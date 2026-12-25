@@ -420,6 +420,10 @@ class PublishingEngine:
                             {"t": job["tenant_id"], "a": job["account_id"]}).scalar()
         if acct in ("suspended", "disabled", "archived"):
             return f"ACCOUNT_{str(acct).upper()}"
+        if job["platform"] == "whatsapp" and job["approval_id"] and conn.execute(text(
+                "SELECT approver_kind FROM approvals WHERE approval_id=:a"), {"a": job["approval_id"]}
+                ).scalar() == "HUMAN_PUBLICATION":
+            return "WAITS_FOR_RELEASE"  # Mission 44: a real update is never used up by a rehearsal delivery
         return self._approval_reason(conn, job, p.actor_id)
 
     @staticmethod

@@ -17,6 +17,7 @@ RC4; sandbox, pre-T00). The RC4 manual admin work order stays the default publis
 | POST | ``/whatsapp/accounts/{account_id}/enforcement/clear`` | human ``tenant_admin`` + reason (human review) |
 | POST | ``/whatsapp/kill-switch`` | human ``tenant_admin`` (tenant or account scope) |
 | POST | ``/whatsapp/jobs/{job_id}/manual-receipt`` | human ``publisher`` (synthetic receipts only; live OFF) |
+| POST | ``/whatsapp/jobs/from-approval`` (Idempotency-Key 8-200) | signed-in ``publisher``: job from an approved piece |
 | GET | ``/whatsapp/jobs/{job_id}/package`` · ``/package/download`` | internal: exact text, file and instructions (Mission 44) |
 | GET | ``/whatsapp/jobs/{job_id}/release`` | internal: is a manual release possible here, and the last one |
 | POST | ``/whatsapp/jobs/{job_id}/release`` | signed-in ``publisher``; closed by default (PROPOSED ADR-0075) |
@@ -39,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.manual_release import ReleaseError
+from brain_nexus.publishing.whatsapp import from_approved
 from brain_nexus.publishing.whatsapp import package as PK
 from brain_nexus.publishing.whatsapp.store import WhatsAppError
 from brain_nexus.sandbox.service import SandboxError, SandboxService
@@ -82,6 +84,18 @@ class WhatsAppManualReceiptBody(_M):
 
 
 _SHA = r"^[0-9a-f]{64}$"
+
+
+class WhatsAppFromApproval(_M):
+    approval_id: str = Field(min_length=36, max_length=36)
+    account_id: str = Field(min_length=1, max_length=64)
+
+
+class WhatsAppPlannedJob(_M):
+    job_id: str
+    account_id: str
+    state: str
+    created: bool
 
 
 class PackageFile(_M):
@@ -297,6 +311,13 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
                     note=body.note)
 
     # ---- content package and manual release (Mission 44) -------------------------------------------------
+    @r.post("/jobs/from-approval", status_code=201, response_model=WhatsAppPlannedJob)
+    def from_approval(body: WhatsAppFromApproval, request: Request, authorization: str | None = Header(default=None),
+                      idempotency_key: str = Header(min_length=8, max_length=200)) -> dict[str, Any]:
+        made, job = call(from_approved.plan, S(request).engine, svc.principal(authorization), approval_id=body.approval_id,
+                         account_id=body.account_id, idempotency_key=idempotency_key)
+        return {"job_id": job["job_id"], "account_id": job["account_id"], "state": job["state"], "created": made}
+
     @r.get("/jobs/{job_id}/package", response_model=WhatsAppPackage)
     def package(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return call(S(request).release.package, svc.principal(authorization), job_id)[0]

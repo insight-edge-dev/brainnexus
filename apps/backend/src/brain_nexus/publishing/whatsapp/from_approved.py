@@ -1,0 +1,143 @@
+"""From a piece a person approved for publication to its WhatsApp job (Mission 44; PROPOSED, beyond RC4).
+
+The job carries exactly the approved words and the one finished file: nothing is typed, shortened or chosen here. Its hash is
+the hash of the approval, which covers the words of the script and the finished files (``production_script.piece_sha``). Making
+the job opens nothing: it waits, the engine keeps its hands off it, and only a manual release (ADR-0075, closed by default) can
+let a person post it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from brain_nexus.core import approval_decision as AD
+from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.media import media_status, output_class
+from brain_nexus.memory import revocation
+from brain_nexus.publishing.engine.service import EngineError, PublishingEngine
+
+FORMAT = "channel_update"
+KIND = {"image": "image", "video": "video", "audio": "audio", "application/pdf": "document"}
+NOT_POSTED = ("CANCELLED", "FAILED_TERMINAL")  # such a job ended without a post: the piece may be planned again
+
+
+def piece(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[str, Any] | None:
+    """The words and finished files of the production run an approval belongs to; ``None``: the run has no real script."""
+    from brain_nexus.agents.central_brain.production_script import piece_sha, text_of
+
+    r = conn.execute(text(
+        "SELECT execution_id, result->'state'->'script' AS script, jsonb_path_query_first(result,"
+        " '$.stages[*].evidence.design.main_sha256') AS main, jsonb_path_exists(result, '$.stages[*] ? (@.key =="
+        " \"script_generation\").provenance ? (@.kind == \"real\")') AS real_words FROM brain_executions WHERE tenant_id=:t"
+        " AND brand_id=:b AND objective->>'kind'='production_run_b9c' AND result->'state'->>'approval_id'=:a"
+        " ORDER BY created_at DESC LIMIT 1"), {"t": tenant, "b": brand, "a": str(approval_id)}).mappings().first()
+    script, main = (json.loads(x) if isinstance(x, str) else x for x in (r["script"], r["main"])) if r else (None, None)
+    if not isinstance(script, dict) or not r["real_words"]:
+        return None
+    words, files = text_of(script), [str(x) for x in main or []]
+    sha = hashlib.sha256(words.encode("utf-8")).hexdigest()
+    return {"run_id": str(r["execution_id"]), "text": words, "text_sha256": sha, "files": files, "sha256": piece_sha(sha, files)}
+
+
+def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sha: str, file_sha: str | None
+            ) -> tuple[str, str] | None:
+    """Why these words and this file are not the approved piece. Asked when the job is made and by every step of a release."""
+    p = piece(conn, tenant, brand, approval_id)
+    if p is None:
+        return "SAMPLE_WORDS", "The words of this piece are sample text. Only words written for a real piece can be posted."
+    approved = conn.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=:a"),
+                            {"a": uuid.UUID(str(approval_id))}).scalar()
+    if text_sha != p["text_sha256"] or p["sha256"] != approved:
+        return "CONTENT_CHANGED", "The words changed after the approval. The piece must be approved again."
+    if len(p["files"]) != 1:
+        return "NOT_ONE_FILE", (f"This piece has {len(p['files'])} finished files. One WhatsApp update carries one file."
+                                if p["files"] else "This piece has no finished file.")
+    if file_sha != p["files"][0]:
+        return "CONTENT_CHANGED", "The file is not the finished file that was approved. The piece must be approved again."
+    st = media_status.of(conn, tenant, brand, [file_sha], run_id=p["run_id"])[file_sha]
+    if st["release"] != "APPROVED_FOR_PUBLICATION":
+        return st["code"] or "NOT_APPROVED_FOR_PUBLICATION", st["reason"] or media_status.WAITING
+    return None
+
+
+def _check(conn: Connection, engine: PublishingEngine, tenant: str, brand: str, row: dict[str, Any]) -> dict[str, Any]:
+    """The approved piece, or the first reason in plain words why it cannot become a job."""
+    aid = row["approval_id"]
+
+    def no(code: str, why: str) -> None:
+        raise EngineError(409, code, why)
+
+    if output_class.is_test_client(conn, tenant):
+        no("DEVELOPMENT_TEST_OUTPUT", "This is an internal test client. Its pieces are never published.")
+    if (why := revocation.approval_block(conn, brand, aid)):
+        no(why, "The approval was withdrawn. The piece must be approved again.")
+    if (bad := media_status.problem(conn, tenant, brand, aid)):
+        no(*bad)
+    if row["decision"] != "GO":
+        no("APPROVAL_NOT_GO", "This piece is not approved.")
+    if row["approver_kind"] != media_status.PUBLICATION_KIND:
+        no("REHEARSAL_APPROVAL", "This piece was approved for the rehearsal only. It needs an approval for publication.")
+    if AD.publish_authorization(conn, row, row["asset_sha256"], regulated_slugs=engine.settings.regulated_properties):
+        no("APPROVAL_NOT_VALID", "The approval expired or is not complete. The piece must be approved again.")
+    p = piece(conn, tenant, brand, aid)
+    if (bad := refusal(conn, tenant, brand, aid, p["text_sha256"] if p else "", p["files"][0] if p and p["files"] else None)):
+        no(*bad)
+    assert p is not None
+    mime = str(conn.execute(text("SELECT mime_type FROM media_assets WHERE tenant_id=:t AND brand_id=:b AND sha256=:s LIMIT 1"),
+                            {"t": tenant, "b": brand, "s": p["files"][0]}).scalar() or "")
+    kind = KIND.get(mime) or KIND.get(mime.split("/", 1)[0])
+    if kind is None:
+        no("FILE_TYPE_NOT_SUPPORTED", "WhatsApp cannot show a file of this kind.")
+    return {**p, "file": p["files"][0], "media_type": kind}
+
+
+def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str
+         ) -> tuple[bool, dict[str, Any]]:
+    """``(created, job)``. Only a signed-in person with the publisher role; everything is read from the records."""
+    if is_client(p) or AD.is_workload(p) or not p.human or not p.user_id:
+        raise EngineError(403, "SIGNED_IN_PERSON_REQUIRED", "Only a person signed in with an own account can plan a real post.")
+    if "publisher" not in p.roles:
+        raise EngineError(403, "PUBLISHER_REQUIRED", "Your account does not have the publisher role.")
+    from brain_nexus.core.clients import ClientError, ClientStore
+
+    t = p.scope.tenant_id
+    with engine.db.scoped(t) as conn:
+        try:
+            ClientStore.require_executable(conn, t)
+        except ClientError as e:
+            raise EngineError(e.status, e.code, "This client is not active, so nothing new can be planned.") from None
+        row = AD.load(conn, approval_id)
+        if row is None or row["tenant_id"] != t or p.scope.brand_id not in (None, row["brand_id"]):
+            raise EngineError(404, "APPROVAL_NOT_FOUND", "This piece was not found.")
+        brand = row["brand_id"]
+        acct = conn.execute(text("SELECT brand_id, property_id, platform, status FROM social_accounts WHERE tenant_id=:t"
+                                 " AND account_id=:a"), {"t": t, "a": account_id}).mappings().first()
+        if acct is None or acct["brand_id"] != brand:
+            raise EngineError(409, "WRONG_CHANNEL", "This channel does not belong to the brand of the piece.")
+        if acct["platform"] != "whatsapp":
+            raise EngineError(409, "WRONG_CHANNEL", "This is not a WhatsApp channel.")
+        if acct["property_id"] != row["property_id"]:
+            raise EngineError(409, "WRONG_CHANNEL", "This channel belongs to another property than the piece.")
+        if acct["status"] in ("suspended", "disabled", "archived"):
+            raise EngineError(409, "CHANNEL_NOT_IN_USE", "This channel is not in use.")
+        conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
+        got = _check(conn, engine, t, brand, row)
+        earlier = conn.execute(text(
+            "SELECT job_id, state, idempotency_key FROM publication_jobs WHERE tenant_id=:t AND account_id=:a"
+            " AND asset_sha256=:s ORDER BY created_at"), {"t": t, "a": account_id, "s": got["sha256"]}).mappings().all()
+    same = next((i for i, j in enumerate(earlier) if j["idempotency_key"] == idempotency_key), None)
+    if same is None and (live := next((j for j in earlier if j["state"] not in NOT_POSTED), None)):
+        raise EngineError(409, "DUPLICATE_PUBLICATION", "This piece already has a job for this channel. It is never planned"
+                          " twice.", {"job_id": str(live["job_id"])})
+    return engine.submit(
+        p, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=got["sha256"], fmt=FORMAT,
+        content={"text": got["text"], "media_type": got["media_type"], "media_sha256": got["file"]},
+        content_version=1 + (len(earlier) if same is None else same), approval_id=str(row["approval_id"]))
+
+
+__all__ = ["piece", "plan", "refusal", "FORMAT"]

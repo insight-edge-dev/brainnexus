@@ -330,7 +330,12 @@ def test_a_person_decides_on_exactly_these_words_and_files(owner, db, settings, 
     assert after["approval"]["status"] == "PASS" and after["scheduling"]["status"] == "NOT_APPLICABLE"
     assert after["scheduling"]["reason"].startswith("PUBLISHING_OFF")
     from brain_nexus.media import media_status
+    from brain_nexus.publishing.whatsapp import from_approved
 
     with db.scoped(x.tn, x.b) as conn:
         st = media_status.of_approval(conn, x.tn, x.b, aid)
+        piece = from_approved.piece(conn, x.tn, x.b, aid)  # what a WhatsApp job would carry: the hash the person decided on
+    assert piece is not None and piece["sha256"] == sha and piece["files"] == [main]
+    shown = x.get(f"/sandbox/v1/content/items/{by(v)['D01']['content']['content_id']}")["script"]
+    assert shown["text"] == piece["text"] and shown["synthetic"] is False  # the item page shows the words that are approved
     assert (st["origin"], st["release"], st["code"]) == ("REAL_AI_GENERATED", "NOT_APPROVED", "DEVELOPMENT_TEST_OUTPUT") and st["rehearsed"]

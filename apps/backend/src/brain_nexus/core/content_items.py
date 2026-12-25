@@ -1027,6 +1027,12 @@ class ContentCenter:
         alts = [str(x.get("alt_text"))[:300] for x in (design.get("assets") or []) if isinstance(x, dict)
                 and x.get("alt_text")][:20]
         tags = [str(t)[:60] for t in (meta.get("tags") or [])][:30] if isinstance(meta.get("tags"), list) else []
+        real = state.get("script") if isinstance(state.get("script"), dict) else None
+        if real:  # Mission 44: the approval is about these words; the simulated draft is no part of a real piece
+            from brain_nexus.agents.central_brain.production_script import text_of
+
+            body, cap, meta, alts, tags = text_of(real), None, {}, [], []
+            res = {"title": real["title"], "payload_sha256": real["sha256"]}
         return {"generation_execution_id": str(eid), "workflow_id": r["spec_workflow_id"],
                 "title": str(res.get("title") or "")[:200] or None, "text": body[:60_000],
                 "chars": len(body), "truncated": len(body) > 60_000,
@@ -1034,7 +1040,7 @@ class ContentCenter:
                 "caption": str(cap)[:4000] if cap else None,
                 "metadata_title": str(meta.get("title"))[:200] if meta.get("title") else None,
                 "metadata_description": str(meta.get("description"))[:5000] if meta.get("description") else None,
-                "tags": tags, "alt_texts": alts, "synthetic": True}
+                "tags": tags, "alt_texts": alts, "synthetic": not real}
 
     @staticmethod
     def _quality(stages: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:

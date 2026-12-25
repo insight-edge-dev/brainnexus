@@ -14,6 +14,8 @@ import { absentReason, type Optional } from "./optional";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
 import type {
+  WhatsAppFromApproval,
+  WhatsAppPlannedJob,
   ReleasePlaceBody,
   ReleaseReceiptBody,
   ReleaseRequestBody,
@@ -305,6 +307,7 @@ export const whatsappApi = {
   clearEnforcement: (id: string, reason: string) => sandboxPost<WaAccount>(`${A(id)}/enforcement/clear`, { reason }, intentKey("wa-clear")),
   killSwitch: (body: WhatsAppKillBody) => sandboxPost<WaKillResult>("whatsapp/kill-switch", body, intentKey("wa-kill")),
   manualReceipt: (jobId: string, body: WhatsAppManualReceiptBody) => sandboxPost<WaManualReceiptResult>(`whatsapp/jobs/${seg(jobId)}/manual-receipt`, body, intentKey("wa-receipt")),
+  fromApproval: (body: WhatsAppFromApproval, key: string) => sandboxPost<WhatsAppPlannedJob>("whatsapp/jobs/from-approval", body, key),
   contentPackage: (jobId: string) => sandboxGet<WhatsAppPackage>(`whatsapp/jobs/${seg(jobId)}/package`),
 };
 
@@ -339,6 +342,7 @@ export const WA_LEDGER_TEXT: Record<string, string> = {
 };
 
 registerErrorText({
+  WAITS_FOR_RELEASE: "This is a real update. It waits until a person may post it by hand; the system never uses it for a rehearsal.",
   MANUAL_RELEASE_CLOSED: "Real posting is closed in this installation.",
   MANUAL_RELEASE_OPEN: "A person is about to post this update by hand; the system does not touch it until that is finished.",
   MANUAL_WORK_ORDER_ISSUED: "The work order is with a person who posts by hand.",

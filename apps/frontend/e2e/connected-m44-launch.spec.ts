@@ -6,6 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { CTX_APPROVER, CTX_EDITOR, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { job, m39Gets } from "./fixtures/m39-backend";
+import { CID, detail, m41Gets, serveMedia } from "./fixtures/m41-backend";
 
 const ID = "11111111-2222-4333-8444-555555555555";
 const REL = "66666666-7777-4888-8999-000000000000";
@@ -63,4 +64,33 @@ test("open: a person without the reviewer role reads the release but cannot sign
   await page.getByTestId("wa-release-reason").fill("checked");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await expect(page.getByTestId("wa-release-role-note")).toContainText("release_reviewer");
+});
+
+const approved = (approver_kind: string) => {
+  const d = detail();
+  return { ...d, approval: { ...(d.approval as Record<string, unknown>), approver_kind, decision: "GO", approver_id: "fx-approver" } };
+};
+const channel = { account_id: "fx-acc-wa", brand_id: "fx-brand-a", display_name: "Fixture channel", handle: "@fixture", platform: "whatsapp", property_id: null, status: "draft", version: 1 };
+
+test("item page: a piece approved for publication becomes a job for the chosen channel, and nothing is typed", async ({ page }) => {
+  const log = await installM37(
+    page,
+    m41Gets("editor", { [`content/items/${CID}`]: approved("HUMAN_PUBLICATION"), accounts: { items: [channel, { ...channel, account_id: "fx-acc-wa2", display_name: "Second channel" }], total: 2, limit: 50, offset: 0 } }),
+    (c) => (c.method === "POST" && c.path === "whatsapp/jobs/from-approval" ? { body: { job_id: ID, account_id: "fx-acc-wa", state: "PENDING", created: true } } : undefined),
+  );
+  await serveMedia(page);
+  await page.goto(`/content/${CID}`);
+  await expect(page.getByTestId("content-wa-plan-go")).toBeDisabled();
+  await page.getByTestId("content-wa-channel").selectOption({ label: "Fixture channel" });
+  await page.getByTestId("content-wa-plan-go").click();
+  await expect(page.getByTestId("content-wa-plan-done")).toContainText("Nothing was posted.");
+  expect(posts(log.calls, "whatsapp/jobs/from-approval").map((c) => c.body)).toEqual([{ approval_id: "fx-approval-c1", account_id: "fx-acc-wa" }]);
+});
+
+test("item page: a piece approved for the rehearsal has no such button", async ({ page }) => {
+  await installM37(page, m41Gets("editor", { [`content/items/${CID}`]: approved("SANDBOX_SYNTHETIC") }));
+  await serveMedia(page);
+  await page.goto(`/content/${CID}`);
+  await expect(page.getByTestId("content-wa-rehearsal")).toContainText("approved for the rehearsal only");
+  await expect(page.getByTestId("content-wa-plan")).toHaveCount(0);
 });

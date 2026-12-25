@@ -11,12 +11,12 @@ reasons are people, a server and one missing piece of the app, not a few missing
 - The staging test (T19), the independent review (T47) and the signed GO (T50) have not taken place. No deadline replaces them.
 - Everything made so far on this computer is a development test. The app marks it so and refuses to publish it, for ever.
 - Financial content needs a qualified financial reviewer. None is named.
-- The app cannot yet carry an approved piece into a publication job. A code change is needed first (row 5).
+- The server cannot make a real piece yet. A code change is needed first (row 5).
 
 **The shortest honest route** is one English update with one real picture or video in one WhatsApp Channel, posted by hand by a
 channel administrator, with its link recorded in the app. Text alone does not work: the app gives the approval for publication only
-to a piece whose files are all real. YouTube comes second. No date can be promised: it depends on the server, the domain, the
-people below and the missing piece in row 5.
+to a piece whose files are all real. A piece with several finished files, such as a carousel, does not work either. YouTube comes
+second. No date can be promised: it depends on the server, the domain, the people below and the missing piece in row 5.
 
 **What can be done today:** the complete rehearsal with invented data (last section), and naming the people.
 
@@ -30,7 +30,7 @@ people below and the missing piece in row 5.
 | 2 | Named people who check independently | Owner | In the app: "People who check independently" |
 | 3 | Server, domain, sign-in provider | Owner | The list in [DEPLOYMENT_READINESS.md](DEPLOYMENT_READINESS.md) |
 | 4 | Staging test (T19) | Lead developer and independent tester | Run and sign it on the server. No command can stand in for it |
-| 5 | Two missing pieces of the app | Owner and lead developer, then a code change | Not built. (a) The server templates switch real providers off, and the worker for real orders runs in development only, so no real piece can be made on the server. (b) Nothing turns a piece approved for publication into a publication job with exactly those words and files. The release refuses such a job, so nothing wrong can go out, but nothing right can either |
+| 5 | A way to make a real piece on the server | Owner and lead developer, then a code change | Not built. The server templates switch real providers off, and the worker for real orders runs in development only, so no real piece can be made on the server |
 | 6 | Financial reviewer | Owner names a qualified person | An administrator gives the role on the page `/admin`. The reviewer decides under **Approvals** |
 | 7 | Hindi financial wording is a draft | Financial reviewer who reads Hindi | Approve or correct the wording. Use English until then |
 | 8 | Notices for each subject | Qualified person | In the app: "Notices for each subject" |
@@ -86,12 +86,14 @@ Go only if every answer is yes. One "no" means no post.
 The person at each step signs in with their own account. All steps are on the job: **Workspace**, **Publishing history**, open the
 job.
 
-These steps can be done only after rows 1 to 13 are settled. Step 3 does not exist in the app yet (row 5).
+These steps can be done only after rows 1 to 13 are settled.
 
 1. **Author** orders the update in a production run and edits it. Every file in it must be real.
 2. **Financial reviewer** opens the piece under **Content**, presses **Approve** and chooses **Approve for publication: exactly these
    words and files**. Any later change needs a new approval.
-3. **Publisher** plans it for the channel. The job appears under **Publishing history**.
+3. **Publisher** opens the same piece, chooses the channel under **Plan for WhatsApp** and presses **Plan exactly this piece**.
+   The job carries exactly the approved words and the one finished file. It appears under **Publishing history** and waits.
+   The app refuses it, and says why, if anything is not exactly what was approved.
 4. **Publisher** presses **Download the package** and reads it. At this point it says
    "DO NOT POST. This package is for checking only."
 5. **Publisher** enters the link of the channel and presses **Ask for the release**. It is valid for 72 hours.

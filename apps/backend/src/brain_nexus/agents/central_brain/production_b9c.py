@@ -2174,8 +2174,7 @@ class _Ctx:
         if not files:
             raise _Held("NOTHING_TO_REVIEW: no finished file was made", rec.evidence)
         words = self.st["script"]["sha256"]
-        sha = hashlib.sha256(json.dumps({"files": files, "script_sha256": words}, sort_keys=True,
-                                        separators=(",", ":")).encode("utf-8")).hexdigest()
+        sha = production_script.piece_sha(words, files)
         rec.evidence = {"script_sha256": words, "files": files}
         if self.st.get("payload_sha256") == sha:
             return

@@ -365,17 +365,18 @@ def test_a_development_test_client_is_never_released(env, admin_engine):
     assert env["rel"].package(who("publisher"), job)[0]["may_post"] is False
 
 
-def _file(admin_engine, *, synthetic: bool, source: str, cleared: bool) -> str:
-    sha = hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+def _file(admin_engine, *, synthetic: bool, source: str, cleared: bool, sha: str | None = None, mime: str = "image/png",
+          prov: dict | None = None) -> str:
+    sha = sha or hashlib.sha256(uuid.uuid4().bytes).hexdigest()
     aid = uuid.uuid4()
-    prov = {"source": source, "license_status": "SYNTHETIC" if synthetic else "UNKNOWN", "synthetic": synthetic}
+    prov = {"source": source, "license_status": "SYNTHETIC" if synthetic else "UNKNOWN", "synthetic": synthetic, **(prov or {})}
     with admin_engine.begin() as c:
         c.execute(text(
             "INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, byte_size, mime_type, source,"
             " license_status, synthetic, provenance, rights_status, retention_days, expires_at, registered_by, registered_human)"
-            " VALUES (:a, :t, :b, :s, 'local', 'k', 4, 'image/png', :src, :lic, :syn, CAST(:p AS jsonb), 'BLOCKED', 30,"
+            " VALUES (:a, :t, :b, :s, 'local', 'k', 4, :m, :src, :lic, :syn, CAST(:p AS jsonb), 'BLOCKED', 30,"
             " now() + interval '30 days', 'm44rel', true)"),
-            {"a": aid, "t": T1, "b": B, "s": sha, "src": source, "syn": synthetic, "p": json.dumps(prov),
+            {"a": aid, "t": T1, "b": B, "s": sha, "m": mime, "src": source, "syn": synthetic, "p": json.dumps(prov),
              "lic": prov["license_status"]})
         if cleared:
             c.execute(text(

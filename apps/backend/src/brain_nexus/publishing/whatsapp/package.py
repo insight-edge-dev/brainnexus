@@ -47,7 +47,7 @@ def build(job: dict[str, Any], account: dict[str, Any], *, content_sha256: str, 
           release: dict[str, Any], test_material: bool) -> dict[str, Any]:
     c = job["content"]
     kind = c.get("media_type", "none")
-    sha = job["asset_sha256"] if kind not in ("none", "poll") else None
+    sha = (c.get("media_sha256") or job["asset_sha256"]) if kind not in ("none", "poll") else None
     file = None if sha is None else {
         "name": f"update-{sha[:12]}.{EXTENSION.get((media or {}).get('mime') or '', 'bin')}", "sha256": sha,
         "mime": (media or {}).get("mime"), "bytes": (media or {}).get("bytes"), "in_library": media is not None}
@@ -79,7 +79,7 @@ def load(engine: Any, adapter: Any, p: Any, job_id: str, *, release: dict[str, A
         acct = adapter.store.social_account(conn, t, job["account_id"], p)
         m = conn.execute(sql("SELECT mime_type AS mime, byte_size AS bytes FROM media_assets WHERE tenant_id=:t AND"
                              " brand_id=:b AND sha256=:s LIMIT 1"),
-                         {"t": t, "b": job["brand_id"], "s": job["asset_sha256"]}).mappings().first()
+                         {"t": t, "b": job["brand_id"], "s": job["content"].get("media_sha256") or job["asset_sha256"]}).mappings().first()
         test = dev.publication_blocked(conn, t, job["brand_id"], job["asset_sha256"], job["approval_id"])
     return build(job, acct, content_sha256=_sha(job["content"]), media=dict(m) if m else None, release=release,
                  test_material=test), {**job, "tenant_id": t}
@@ -96,7 +96,7 @@ def sheet(p: dict[str, Any]) -> str:
     if p["poll_question"]:
         lines += [f"Poll question: {p['poll_question']}", *(f"  - {o}" for o in p["poll_options"])]
     lines += ["", "Steps", *(f"{n}. {s}" for n, s in enumerate(p["steps"], 1)), "", "Fingerprints (for the reviewers)",
-              f"Job: {p['job_id']}", f"Approved file or text: {p['asset_sha256']}", f"Whole update: {p['content_sha256']}",
+              f"Job: {p['job_id']}", f"Approved version: {p['asset_sha256']}", f"Whole update: {p['content_sha256']}",
               f"Text: {p['text_sha256']}", ""]
     return "\n".join(lines)
 

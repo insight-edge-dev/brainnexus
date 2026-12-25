@@ -36,6 +36,7 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, forma
 from brain_nexus.media import media_status, output_class, rights_records
 from brain_nexus.memory import revocation
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
+from brain_nexus.publishing.whatsapp import from_approved
 from brain_nexus.publishing.whatsapp import package as PK
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 
@@ -185,8 +186,11 @@ class ManualRelease:
             if c.get("media_type") == "poll" or sha != PK.text_sha(c.get("text", "")):
                 raise ReleaseError(409, "ASSET_HASH_MISMATCH", "the approved hash is not the hash of exactly this text")
             return
-        if c.get("media_sha256") not in (None, sha):
-            raise ReleaseError(409, "ASSET_HASH_MISMATCH", "the update names another file than the approved one")
+        if (named := c.get("media_sha256")) not in (None, sha):  # a production piece: its approval covers words and file
+            if (bad := from_approved.refusal(conn, job["tenant_id"], job["brand_id"], job["approval_id"],
+                                             PK.text_sha(c.get("text", "")), named)):
+                raise ReleaseError(409, *bad)
+            sha = named
         got = media_status.of(conn, job["tenant_id"], job["brand_id"], [sha])[sha]
         if got["development_test"]:
             raise ReleaseError(409, "DEVELOPMENT_TEST_OUTPUT", "a development test file is never published")
@@ -201,7 +205,11 @@ class ManualRelease:
 
     @staticmethod
     def _check_source(conn: Connection, job: dict[str, Any]) -> None:
-        """The run that wrote the text must have used a real provider and no practice answer."""
+        """The run that wrote the text must have used a real provider and no practice answer. The words of a real production
+        run are those of its script; the simulated draft it was opened with is no part of them."""
+        p = from_approved.piece(conn, job["tenant_id"], job["brand_id"], job["approval_id"])
+        if p is not None and p["sha256"] == job["asset_sha256"]:
+            return
         rows = conn.execute(text(
             "SELECT jsonb_path_exists(result, '$.**.answer_source ? (@ == \"provider\")') AS made,"
             " jsonb_path_exists(result, '$.**.answer_source ? (@ like_regex \"^mock\")') AS mock FROM brain_executions"

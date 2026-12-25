@@ -20,6 +20,12 @@ def text_of(s: dict[str, Any]) -> str:
                         s["closing"], *([s["notice"]] if s.get("notice") else [])])
 
 
+def piece_sha(script_sha256: str, files: list[str]) -> str:
+    """What a person approves for a real piece: exactly the words of its script and exactly its finished files."""
+    return hashlib.sha256(json.dumps({"files": sorted(files), "script_sha256": script_sha256}, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def overlay(full: dict[str, Any], s: dict[str, Any] | None) -> dict[str, Any]:
     """The generation run as the checks read it: with the words of the real script."""
     if not s:
@@ -95,4 +101,4 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
     return prov
 
 
-__all__ = ["HOLD", "copy_of", "description", "overlay", "text_of", "write"]
+__all__ = ["HOLD", "copy_of", "description", "overlay", "piece_sha", "text_of", "write"]

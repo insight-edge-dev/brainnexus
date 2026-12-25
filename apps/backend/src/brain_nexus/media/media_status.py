@@ -36,13 +36,14 @@ RELEASES = ("NOT_APPROVED", "APPROVED_FOR_PUBLICATION")
 PUBLICATION_KIND = "HUMAN_PUBLICATION"  # approvals.approver_kind of an approval for publication
 NAME_PREFIX = "TEST-FIXTURE_"           # the name of a downloaded test fixture starts with it
 
-FIXTURE, TEST, DRAFT, UNKNOWN = ("TEST_FIXTURE_NOT_PUBLISHABLE", "DEVELOPMENT_TEST_OUTPUT", "DRAFT_WORDING",
-                                 "ORIGIN_NOT_RECORDED")
+FIXTURE, TEST, DRAFT, UNKNOWN, WORDS = ("TEST_FIXTURE_NOT_PUBLISHABLE", "DEVELOPMENT_TEST_OUTPUT", "DRAFT_WORDING",
+                                        "ORIGIN_NOT_RECORDED", "OTHER_WORDS")
 WHY = {
     FIXTURE: "This is a test fixture: it contains a stand-in. It can never be approved for publication.",
     TEST: "Development test, not approved for publication: a real provider made it for an internal test client.",
     DRAFT: "It contains draft wording that no named person has approved.",
     UNKNOWN: "The records do not say how it was made.",
+    WORDS: "The approval request is not about the words and files of the finished piece. Make the piece again.",
 }
 REHEARSED = "Approved in the rehearsal. This is not an approval for publication."
 WAITING = "Nobody has approved this version for publication."
@@ -243,6 +244,17 @@ def problem(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> tupl
     """Why this piece can never be approved for publication as it is; ``None``: a person may decide."""
     s = of_approval(conn, tenant, brand, approval_id)
     code = UNKNOWN if s is None else s["code"]
+    if code is None and (r := conn.execute(text(
+            "SELECT e.result #>> '{state,script,sha256}' AS words, a.asset_sha256 AS approved, jsonb_path_query_first(e.result,"
+            " '$.stages[*].evidence.design.main_sha256') AS files FROM brain_executions e JOIN approvals a ON a.tenant_id ="
+            " e.tenant_id AND a.approval_id::text = e.result->'state'->>'approval_id' WHERE e.tenant_id = :t AND e.brand_id = :b"
+            " AND e.objective->>'kind' = 'production_run_b9c' AND a.approval_id::text = :a AND e.result #>> '{state,script}'"
+            " IS NOT NULL ORDER BY e.created_at DESC LIMIT 1"), {"t": tenant, "b": brand, "a": str(approval_id)}
+            ).mappings().first()) is not None:
+        from brain_nexus.agents.central_brain.production_script import piece_sha
+
+        if r["approved"] != piece_sha(str(r["words"]), [str(x) for x in r["files"] or []]):
+            code = WORDS  # a request made before D-08 names the sample words of the simulated draft
     return (code, WHY[code]) if code else None
 
 
