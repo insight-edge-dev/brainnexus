@@ -151,6 +151,32 @@ def test_favourites_belong_to_one_client(env):
     assert get(c, w, f"{a}:viewer", "/people", kind="avatar", only="favourites")["total"] == 0
 
 
+def test_the_voice_list_and_the_preferences_agree_on_what_a_client_may_choose(env):
+    """D-24: what the library calls selectable can be stored, and a setting with such a choice is open."""
+    c, w = env
+    a, b = w.clients
+    admin = f"{a}:admin1"
+    voices = get(c, w, "padmin1", "/people", kind="voice", tenant_id=a, limit=100)["items"]
+    real = next(v["person_id"] for v in voices if v["provider_id"] == "elevenlabs")
+    pref(c, w, "padmin1", {"voice_en": real}, tenant_id=a)
+    try:
+        mine = get(c, w, admin, "/people", kind="voice", limit=100)["items"]
+        assert next(v for v in mine if v["person_id"] == real)["selectable"]
+        for key in ("voice_en", "voice_hi"):
+            assert setting(get(c, w, admin, "/preferences"), key)["may_change"], key
+            for v in mine:
+                out = pref(c, w, admin, {key: v["person_id"]}, 200 if v["selectable"] else 403)
+                assert not v["selectable"] or setting(out, key)["value"] == v["person_id"]
+            pref(c, w, admin, {key: None})
+        assert not setting(get(c, w, f"{a}:viewer", "/preferences"), "voice_en")["may_change"]  # reading only
+        other = next(v for v in get(c, w, f"{b}:admin1", "/people", kind="voice", limit=100)["items"] if v["person_id"] == real)
+        pref(c, w, f"{b}:admin1", {"voice_en": real}, 200 if other["selectable"] else 403)
+        if other["selectable"]:
+            pref(c, w, f"{b}:admin1", {"voice_en": None})
+    finally:
+        pref(c, w, "padmin1", {"voice_en": None}, tenant_id=a)
+
+
 def test_every_level_inherits_and_says_where_the_value_comes_from(env, db, monkeypatch):
     c, w = env
     a, b = w.clients

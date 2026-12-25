@@ -20,10 +20,10 @@ export function ModeIndicator({ mode }: { mode: ApiMode }) {
       className="pill accent"
       data-testid="mode-indicator"
       role="status"
-      title="Local FastAPI backend (synthetic data, mock AI providers)"
+      title="Local FastAPI backend (test files are marked TEST FIXTURE)"
     >
       <span className="dot ok" aria-hidden="true" />
-      Connected Sandbox Mode<span className="sr-only"> — local FastAPI backend (synthetic data, mock AI providers)</span>
+      Connected Sandbox Mode<span className="sr-only"> — local FastAPI backend (test files are marked TEST FIXTURE)</span>
     </span>
   );
 }

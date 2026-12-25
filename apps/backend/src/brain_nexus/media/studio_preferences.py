@@ -96,7 +96,7 @@ class Preferences:
         may = {}
         if not admin and t:
             with self.db.scoped(t, b) as conn:
-                may = ps.open_options(conn, t, now.client_may)
+                may = ps.open_options(conn, t, pp.in_reach(now.client_may, now.avatar, now.voices))
         env = _env_voices()
         out = []
         for k in KEYS:

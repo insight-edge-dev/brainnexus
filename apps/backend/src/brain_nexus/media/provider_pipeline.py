@@ -226,7 +226,10 @@ def collect(brand_id: str, automation_id: str | None = None, *, registry: Pipeli
         with db.scoped(tenant_id, brand_id or None) as conn:
             admin = ps.layers(conn, tenant_id=tenant_id, brand_id=brand_id, language=language, automation_id=automation_id,
                               content_type=content_type, seconds=seconds, account_id=account_id)
-            own = ps.client_layers(conn, tenant_id, brand_id, allowed(layers + admin), account_id=account_id,
+            now = layers + admin
+            may = in_reach(allowed(now), next((o.avatar for _n, o in reversed(now) if o.avatar), None),
+                           {k: v for _n, o in now for k, v in o.voices.items()})
+            own = ps.client_layers(conn, tenant_id, brand_id, may, account_id=account_id,
                                    automation_id=automation_id, steps=steps)
         both = [(ps.LEVELS.index(n.split(":")[1]), i, n, o) for i, part in enumerate((admin, own)) for n, o in part]
         full += [(n, o) for _l, _i, n, o in sorted(both, key=lambda x: x[:2])]  # stable inside one level
@@ -267,6 +270,15 @@ def allowed(layers: list[tuple[str, PipelineOverride]]) -> dict[str, tuple[str, 
     for _name, o in layers:
         out.update(o.client_may or {})
     return {k: v for k, v in out.items() if v}
+
+
+def in_reach(may: dict[str, tuple[str, ...]], avatar: str | None, voices: dict[str, str]) -> dict[str, tuple[str, ...]]:
+    """``client_may`` and the presenter and voices already in force for the client, which are open to it (the rule of the
+    studio library: a voice in force for one language may be chosen for the other)."""
+    out = {**may, "avatar": (*may.get("avatar", ()), *((avatar,) if avatar else ()))}
+    for k in ("voice_en", "voice_hi"):
+        out[k] = (*may.get(k, ()), *voices.values())
+    return {k: tuple(dict.fromkeys(v)) for k, v in out.items() if v}
 
 
 def merge(layers: list[tuple[str, PipelineOverride]]) -> ProviderPipeline:
