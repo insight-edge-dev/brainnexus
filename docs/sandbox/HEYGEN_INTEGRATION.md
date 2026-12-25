@@ -2,6 +2,13 @@
 
 AI-built engineering preparation. **Not gate evidence, not live-validated, not formally accepted.** No HeyGen request has been sent, no key exists on this machine, and nothing was purchased. Production stays on HOLD and live publishing stays OFF.
 
+> **Update 2026-12-25 (Mission 44).** Prices are now planned per second and per engine: Avatar 6 from USD 0.05, Avatar 3 from
+> USD 0.01, Video 1 from USD 0.02 a second, HyperFrames from USD 0.15 a minute (starting prices from the owner's signed-in
+> account, not maximums). The plan counts upper bounds until the owner confirms each price; for Avatar 6 that is USD 0.10, which
+> is also the USD 6 a minute quoted below. Whether HeyGen bills seconds or started minutes is still not documented. Amounts of
+> USD 3 to 6 a minute further down are history. Current plan: `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`; engines and routes:
+> `docs/sandbox/PROVIDER_MEDIA_IN_PRODUCTION.md`.
+
 ## 1. Authority (what RC4 actually allows)
 
 | Source | Statement |
