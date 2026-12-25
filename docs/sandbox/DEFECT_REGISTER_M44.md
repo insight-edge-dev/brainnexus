@@ -24,5 +24,6 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-17 | S3 | Learning proposals of kind `prompt_template` are stored but not used | `memory/active_learning.py` | OPEN |
 | D-18 | S3 | Video 1 clips cannot be a scene of the creative engine | `media/creative` | OPEN, before the full stage |
 | D-19 | S3 | Eight Central Brain runs of 2026-12-20 are still open in Temporal | they wait for a decision that nobody will make | OPEN: decide in the integrated build |
+| D-20 | S2 | Migration 0050 marked no internal test client on a database that already holds clients: forced row security on `tenants` hid the rows from the owner role, and the old test passed on an empty set | found by rehearsing 0049 to 0056 on a restored copy of the live data; `migrations/versions/0050_benchmark_limits.py` | FIXED (`3115522`; all five synthetic clients are marked, the test is strict) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.
