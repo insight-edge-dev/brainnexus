@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -39,8 +40,8 @@ from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, ClientStore, _json, row, target_tenant
-from brain_nexus.core.contracts import EventStatus
+from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
+from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
@@ -88,6 +89,8 @@ EXPLAIN = {
     "EXECUTION_ERROR": "the production pipeline raised an unexpected error; the run can be retried",
     "TAKEOVER_ACTIVE": "a human has taken manual control of this brand; automation is blocked until hand-back",
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
+    "TOPIC_ALREADY_PLANNED": "this topic is already in the brand's calendar, so nothing was made twice. Give the automation "
+                             "several topics, or let it choose from the brand's approved knowledge",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
     # Mission 40 PB: brand budget and scheduler fairness (one running fire per client)
@@ -100,6 +103,8 @@ EXPLAIN = {
 # Mission 40 PB: scheduler fairness. At most one running scheduler fire per client (session advisory lock held by the
 # fire activity); a second fire of the same client is released at once with a retryable TENANT_BUSY error, so the
 # scheduler slot serves other clients, and gives up as DEFERRED_TENANT_BUSY after a bounded number of attempts.
+_INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?[+-]\d\d:\d\d")
+_CODE = re.compile(r"[A-Z][A-Z0-9_]{3,60}")
 FIRE_LOCK_NAMESPACE = "bn-automation-fire"
 TENANT_BUSY_DEFAULT_ATTEMPTS = 8
 TENANT_BUSY_DEFAULT_DELAY_S = 30
@@ -170,6 +175,18 @@ def run_timing(run: dict[str, Any]) -> dict[str, Any]:
             "duration_s": round((fi - st).total_seconds(), 3) if st and fi else None}
 
 
+def wire_times(v: Any) -> Any:
+    """The same record with every stored ISO instant in the wire format (UTC, milliseconds, Z). Found live (Mission 44): the
+    page of a scheduled run refused the "+00:00" instants kept in a fire's detail."""
+    if isinstance(v, dict):
+        return {k: wire_times(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [wire_times(x) for x in v]
+    if isinstance(v, str) and _INSTANT.fullmatch(v):
+        return format_utc(datetime.fromisoformat(v))
+    return v
+
+
 def fire_timing_view(slot: datetime, timing: dict[str, Any]) -> dict[str, Any]:
     """Fire timing: nominal slot, when the activity was first scheduled and when this attempt started, and the
     queueing delay (attempt start - nominal slot) in seconds. Missing instants stay ``None``."""
@@ -212,6 +229,8 @@ class AutomationStore:
     def _author(p: Principal, tenant: str, brand: str) -> None:
         if is_client(p) or not p.human:
             raise ClientError(403, "FORBIDDEN", "only a human internal author edits automations")
+        if is_platform_admin(p):
+            return  # the Super Admin sets up a client's automations (Mission 44); approving stays with the client's approver
         if p.scope.tenant_id != tenant or p.scope.brand_id not in (None, brand):
             raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if not p.roles & AUTHOR_ROLES:
@@ -532,7 +551,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
-            self._require_brand_principal(p, executor)
+            executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             state = self._version(conn, aid, version)["state"]
         if state == "DRAFT":
             res = self.validate_version(p, tid, aid, version)
@@ -546,6 +565,8 @@ class AutomationStore:
                                                  idem=f"api:test:{version}:{idem}", account_id=None, version=version)
         if created and executor is not None:
             run = self.execute(p, tid, run["run_id"], executor)
+        elif created and worker:
+            self._to_worker(tid, run)
         return run, created
 
     def validate_version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
@@ -805,7 +826,7 @@ class AutomationStore:
                 " created_at DESC LIMIT :lim OFFSET :off"), args).mappings()]
         for it in items:
             it["explanation"] = EXPLAIN.get(it.get("reason") or "")
-        return {"items": items, "total": total, "limit": args["lim"], "offset": args["off"]}
+        return {"items": wire_times(items), "total": total, "limit": args["lim"], "offset": args["off"]}
 
     def patch_schedule(self, p: Principal, tenant_id: str | None, sid: str, body: dict[str, Any]) -> dict[str, Any]:
         """Versioned schedule update (``expected_version``); re-synced to Temporal. Archived schedules are terminal."""
@@ -1219,11 +1240,13 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
-            self._require_brand_principal(p, executor)
+            executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=trigger, idem=f"api:{idem}",
                                                  account_id=body.get("account_id"), schedule_id=schedule_id)
         if created and executor is not None:
             run = self.execute(p, tid, run["run_id"], executor)
+        elif created and worker:
+            self._to_worker(tid, run)
         return run, created
 
     def queue_requested_run(self, p: Principal, tenant_id: str | None, brand_id: str, automation_id: str, topic: str, *,
@@ -1288,6 +1311,30 @@ class AutomationStore:
         if executor is not None and p.scope.brand_id is None:
             raise ClientError(409, "BRAND_SCOPED_PRINCIPAL_REQUIRED",
                               "execution needs a brand-scoped principal (sign in to the brand, or use its runner)")
+
+    @classmethod
+    def _who_executes(cls, p: Principal, tid: str, brand_id: str, executor: Executor | None
+                      ) -> tuple[Executor | None, bool]:
+        """(executor, worker). A person who works for the whole client (owner, manager) and the Super Admin start a run of
+        a brand (Mission 44), but it never runs with their wide rights: the core worker carries it out as the workload
+        identity of this one brand. Without a worker setup the refusal stays."""
+        from brain_nexus.config.settings import load_worker_config
+        from brain_nexus.core.client_read import is_whole_client
+        from brain_nexus.workflows.automation import temporal_schedules as TS
+
+        wide = is_platform_admin(p) or (is_whole_client(p) and p.scope.tenant_id == tid)
+        if (executor is not None and wide and
+                TS.scheduler_config().sync_enabled and load_worker_config().dispatch == "queue"):
+            return None, True
+        cls._require_brand_principal(p, executor)
+        return executor, False
+
+    @staticmethod
+    def _to_worker(tid: str, run: dict[str, Any]) -> None:
+        from brain_nexus.workflows.automation.runs import start_run_workflow
+
+        if run.get("status") == "queued":
+            start_run_workflow(tid, str(run["run_id"]))  # Temporal away: the scheduler tick takes the queued run
 
     @staticmethod
     def _others_first(conn: Connection, tid: str, brand: str, free: int) -> bool:
@@ -1769,6 +1816,11 @@ class AutomationStore:
                                      " LIMIT 1"), {"t": tid, "r": r["run_id"]}).mappings().first()
         result = (run.get("detail") or {}).get("result") or {}
         prod_id = result.get("run_id")
+        if prod_id is None:  # the result names the production run once it has ended; while it works, its key names this run
+            with self.db.scoped(tid, run["brand_id"]) as conn:
+                prod_id = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND"
+                                            " idempotency_key=:k"),
+                                       {"t": tid, "k": f"production-b9c:automation:{run['run_id']}"}).scalar()
         progress: dict[str, Any] = {"production_run_id": prod_id, "stages": [], "counts": {}, "run_status": None,
                                     "waiting_for": result.get("waiting_for")}
         if prod_id:
@@ -1788,10 +1840,15 @@ class AutomationStore:
             except Exception as e:  # noqa: BLE001 - progress is reported as unavailable, never invented
                 progress["error"] = type(e).__name__
         code = run.get("error_code")
+        held = next((st for st in progress["stages"] if st["status"] == "held" and st.get("reason")), None)
+        if code is None and run["status"] == "held" and held:  # a held run says why at the top, not only in its stages
+            code, _, why = str(held["reason"]).partition(": ")
+            code, why = (code, why) if _CODE.fullmatch(code) and why else ("STAGE_HELD", str(held["reason"]))
+            result = {**result, "error": why}
         failure = None if not code else {"error_code": code, "explanation": EXPLAIN.get(code, "see the stage"
                                                                                        " detail of the production run"),
                                          "message": result.get("error")}
-        human_author = not is_client(p) and p.human and bool(p.roles & AUTHOR_ROLES)
+        human_author = not is_client(p) and p.human and (bool(p.roles & AUTHOR_ROLES) or is_platform_admin(p))
         retry_ok = run["status"] in ("failed", "held") and run["attempt"] < MAX_ATTEMPTS
         controls = {
             "retry": {"allowed": retry_ok and human_author, "attempt": run["attempt"], "max_attempts": MAX_ATTEMPTS,
@@ -1803,7 +1860,7 @@ class AutomationStore:
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
-        fire_view = row(fire) if fire else None
+        fire_view = wire_times(row(fire)) if fire else None
         if fire_view is not None:  # Mission 40 PB: explain the fire's reason and its earlier attempts
             fire_view["explanation"] = EXPLAIN.get(fire_view.get("reason") or "")
             fire_view["history"] = [{**h, "explanation": EXPLAIN.get(h.get("reason") or "")}

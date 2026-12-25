@@ -39,13 +39,13 @@ function catalog(): Map<string, NavEntry> {
 const PLANNED_SETTINGS: NavEntry = { label: "Settings", icon: "settings", planned: true };
 
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content"] },
+  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/release", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content"] },
   { label: "Content operations", items: ["/operations", "/content", "/content/requests", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media/library", "/media"] },
   // Mission 41 central merge: Lane C creative production lab (briefs, QC & output, Creative DNA; internal principals only)
   { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },
   { label: "Intelligence & automation", items: ["/intelligence", "/intelligence/brain", "/research", "/automations", "/executions", "/workflows", "/memory", "/articles"] },
   // Mission 41 central merge: Lane D category intelligence pages (platform taxonomy and shared-knowledge review first)
-  { label: "Category intelligence", items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Category intelligence", items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
   { label: "Insights & costs", items: ["/analytics", "/cockpit", "/spend", "/usage", "/credits", "/budget"] },
   {
     label: "System",
@@ -58,7 +58,7 @@ const CLIENT: Layout = [
   { label: "Workspace", items: ["/", "/content", "/operations", "/content/requests", "/studio", "/media/library", "/media", "/content/published", "/calendar", "/approvals"] },
   { label: "Brand & intelligence", items: ["/workspace", "/settings/content", "/avatar-studio", "/platforms", "/intelligence", "/intelligence/brain", "/memory"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
-  { label: "Category intelligence", items: ["/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Category intelligence", items: ["/workspace/strategy", "/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
   { label: "Automation", items: ["/automations", "/executions", "/runs", "/workflows"] },
   { label: "Insights", items: ["/analytics", "/cockpit", "/budget"] },
 ];

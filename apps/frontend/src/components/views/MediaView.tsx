@@ -45,6 +45,8 @@ import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ScopeRequired } from "../ScopeRequired";
+import { downloadName } from "../../lib/media-status";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -169,10 +171,10 @@ function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; of
             </p>
           )}
           <p className="small">
-            <a href={probe.url} download={`${a.sha256.slice(0, 12)}`} data-testid="asset-download">
+            <a href={probe.url} download={downloadName(a.sha256.slice(0, 12), { synthetic: true })} data-testid="asset-download">
               Download file
             </a>{" "}
-            <span className="muted">({formatInt(a.byte_size)} bytes, {probe.contentType ?? "type not reported"}) · <SyntheticLabel /></span>
+            <span className="muted">({formatInt(a.byte_size)} bytes, {probe.contentType ?? "type not reported"}) · <MediaBadge of={{ synthetic: true }} /></span>
           </p>
         </>
       )}

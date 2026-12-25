@@ -30,18 +30,24 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Sidebar />
             <div className="workspace">
               <Topbar />
-              <SafetyBanner />
+              <SafetyBanner mode={mode} />
               <main id="main" tabIndex={-1}>
                 <PortalGuard>{children}</PortalGuard>
               </main>
               <footer className="app-footer">
                 <p>
-                  PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is{" "}
-                  <SyntheticLabel />.
+                  PROTOTYPE — not the official baseline; not evidence for any task/gate.{" "}
+                  {mode === "offline-demo" ? (
+                    <>
+                      All data is <SyntheticLabel />.
+                    </>
+                  ) : (
+                    "Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED."
+                  )}
                 </p>
                 <p>
-                  BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only · No real
-                  provider calls.
+                  BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only ·{" "}
+                  {mode === "offline-demo" ? "No real provider calls." : "Real providers are used only with a recorded approval."}
                 </p>
               </footer>
             </div>

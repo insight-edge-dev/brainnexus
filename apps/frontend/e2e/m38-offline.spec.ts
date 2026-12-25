@@ -48,9 +48,9 @@ test.describe("M38 helpers", () => {
     expect(settingsErrors({ ...base, language: "EN" }).join()).toMatch(/Language/);
     expect(settingsErrors({ ...base, language: "en-IN" })).toEqual([]);
     expect(settingsErrors({ ...base, content_instructions: "x".repeat(2001) }).join()).toMatch(/2000/);
-    expect(settingsErrors({ ...base, budget_microcredits: 1.5 }).join()).toMatch(/Per-run budget/);
-    expect(settingsErrors({ ...base, budget_microcredits: NaN }).join()).toMatch(/Per-run budget/);
-    expect(settingsErrors({ ...base, monthly_budget_microcredits: 100 }).join()).toMatch(/below the per-run budget/);
+    expect(settingsErrors({ ...base, budget_microcredits: 1.5 }).join()).toMatch(/Budget per run/);
+    expect(settingsErrors({ ...base, budget_microcredits: NaN }).join()).toMatch(/Budget per run/);
+    expect(settingsErrors({ ...base, monthly_budget_microcredits: 100 }).join()).toMatch(/below the budget per run/);
     expect(settingsErrors(base, { spendLimit: 10000 }).join()).toMatch(/spending limit/);
     expect(settingsErrors(base, { spendLimit: 0 }).join()).not.toMatch(/spending limit/); // none set: the backend accepts it too
     expect(settingsErrors({ ...base, approval_requirements: { stages: ["final"] } }).join()).toMatch(/mandatory/);

@@ -25,6 +25,7 @@ import {
   providerMediaBody,
   repairEntry,
   repairOffered,
+  pieceScore,
   scoreText,
   scriptView,
   verdictView,
@@ -62,6 +63,8 @@ test("verdicts: a pass is pending human review (never accepted); unknown or abse
   expect(verdictView("ACCEPTED")).toEqual({ tone: "neutral", label: "ACCEPTED", detail: expect.stringContaining("does not recognise") });
   expect(scoreText(92.456)).toBe("92.5 / 100");
   expect(scoreText(100)).toBe("100 / 100");
+  expect(pieceScore(100, false)).toBe("100 / 100");
+  expect(pieceScore(100, true)).toBe("not applicable (test fixture, never publishable)");
   expect(scoreText(null)).toBe(NOT_REPORTED);
   expect(scoreText(undefined)).toBe(NOT_REPORTED);
   expect(scoreText(Number.NaN)).toBe(NOT_REPORTED);

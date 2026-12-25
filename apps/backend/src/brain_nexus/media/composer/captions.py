@@ -125,15 +125,21 @@ class Part:
     width_px: int
 
 
-def _runs(cues: list[Any]) -> list[tuple[int, int, list[str]]]:
-    """Cues that follow each other without a gap are one spoken passage; a pause starts a new one."""
-    runs: list[tuple[int, int, list[str]]] = []
+def _runs(cues: list[Any]) -> list[tuple[list[str], list[int]]]:
+    """Cues that follow each other without a gap are one spoken passage; a pause starts a new one. Every cue keeps its
+    own time (``subtitles.cues_from_script``); only the words inside one cue share it by length."""
+    runs: list[tuple[list[str], list[int]]] = []
     for c in cues:
         words = " ".join(c.lines).split()
-        if words and runs and runs[-1][1] == c.start_ms:
-            runs[-1] = (runs[-1][0], c.end_ms, runs[-1][2] + words)
-        elif words:
-            runs.append((c.start_ms, c.end_ms, words))
+        if not words:
+            continue
+        if not runs or runs[-1][1][-1] != c.start_ms:
+            runs.append(([], [c.start_ms]))
+        total, seen = sum(len(w) + 1 for w in words), 0
+        for w in words:
+            seen += len(w) + 1
+            runs[-1][0].append(w)
+            runs[-1][1].append(c.start_ms + round((c.end_ms - c.start_ms) * seen / total))
     return runs
 
 
@@ -149,7 +155,7 @@ def _break_cost(word: str, last: bool, following: str = "") -> float:
 
 def _passages(cues: list[Any], timed: list[tuple[str, int, int]] | None) -> list[tuple[list[str], list[int]]]:
     """Per spoken passage: its words and the time of every word boundary (one more than the words). Measured words keep
-    their own times; without them the passage's time is shared by text length, as in ``subtitles.cues_from_script``."""
+    their own times; without them the times are those of the cues (``_runs``)."""
     out: list[tuple[list[str], list[int]]] = []
     if timed:
         for text, s, e in timed:
@@ -160,12 +166,7 @@ def _passages(cues: list[Any], timed: list[tuple[str, int, int]] | None) -> list
             else:
                 out.append(([text], [s, max(s + 1, e)]))
         return out
-    for start, end, words in _runs(cues):
-        chars = [0]
-        for w in words:
-            chars.append(chars[-1] + len(w) + 1)
-        out.append((words, [start + round((end - start) * c / chars[-1]) for c in chars]))
-    return out
+    return _runs(cues)
 
 
 def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str, int, int]] | None = None,

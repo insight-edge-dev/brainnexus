@@ -25,7 +25,7 @@ export function TemporalBadge({ state }: { state: string | null | undefined }) {
   const cls = state === "active" ? "badge-ok" : state === "paused" ? "badge-warn" : state === "absent" ? "badge-bad" : "badge-neutral";
   return (
     <span className={`badge ${cls}`} data-testid="temporal-state" data-state={state ?? "not_reported"}>
-      Temporal: {state ? humanize(state) : NOT_REPORTED}
+      clock: {state ? humanize(state).toLowerCase() : NOT_REPORTED}
     </span>
   );
 }
@@ -70,7 +70,7 @@ export function SchedulePanel({
   if (!s)
     return (
       <p className="small muted" role="status" data-testid="sched-detail-loading">
-        <span className="spinner" aria-hidden="true" /> Loading the Temporal schedule…
+        <span className="spinner" aria-hidden="true" /> Loading the schedule…
       </p>
     );
   const t = s.temporal ?? null;
@@ -80,27 +80,27 @@ export function SchedulePanel({
     <div className="stack" data-testid="sched-detail" data-schedule={s.schedule_id}>
       <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
         <span className="badge badge-info" data-testid="sched-automatic">
-          automatic (Temporal)
+          starts by itself
         </span>
         <TemporalBadge state={t?.state ?? null} />
         {typeof s.in_sync === "boolean" ? (
           <span className={`badge ${s.in_sync ? "badge-ok" : "badge-warn"}`} data-testid="sched-in-sync" data-in-sync={String(s.in_sync)}>
-            {s.in_sync ? "in sync with Temporal" : "drift: the backend reconciles it"}
+            {s.in_sync ? "the clock knows this schedule" : "the clock is being updated"}
           </span>
         ) : null}
         <span className="small muted">
-          overlap {reported(t?.overlap_policy ?? s.overlap_policy)} · catch-up window {typeof t?.catchup_window_s === "number" ? `${t.catchup_window_s} s` : NOT_REPORTED} · version {s.version}
+          when one run is still working: {(t?.overlap_policy ?? s.overlap_policy) ? humanize(String(t?.overlap_policy ?? s.overlap_policy)).toLowerCase() : NOT_REPORTED} · starts late by at most {typeof t?.catchup_window_s === "number" ? secondsText(t.catchup_window_s) : NOT_REPORTED}
         </span>
       </div>
-      {t === null ? <p className="small muted" data-testid="sched-temporal-missing">The backend did not report a Temporal Schedule for this schedule.</p> : null}
+      {t === null ? <p className="small muted" data-testid="sched-temporal-missing">The state of the clock for this schedule is not known.</p> : null}
       {t?.state === "absent" ? (
         <p className="small" data-testid="sched-temporal-absent">
-          No Temporal Schedule exists for this record, so nothing fires automatically. The backend reconciles it; nothing is started from here.
+          The clock does not know this schedule yet, so nothing starts by itself. This is repaired by itself; nothing is started from here.
         </p>
       ) : null}
       <div className="grid grid-2">
         <div>
-          <strong className="small">Next fires</strong>
+          <strong className="small">Next starts</strong>
           {next === null ? (
             <p className="small muted">{NOT_REPORTED}</p>
           ) : next.length === 0 ? (
@@ -116,7 +116,7 @@ export function SchedulePanel({
           )}
         </div>
         <div>
-          <strong className="small">Recent automatic fires</strong>
+          <strong className="small">Recent automatic starts</strong>
           {recent === null ? (
             <p className="small muted">{NOT_REPORTED}</p>
           ) : recent.length === 0 ? (
@@ -125,7 +125,7 @@ export function SchedulePanel({
             <ul className="small" data-testid="sched-recent" style={{ margin: 0, paddingLeft: "1.1rem" }}>
               {recent.slice(0, 5).map((r, i) => (
                 <li key={`${r.scheduled_at ?? i}`} data-testid="sched-recent-row">
-                  slot {r.scheduled_at ? formatUtc(r.scheduled_at) : NOT_REPORTED} · started {r.started_at ? formatUtc(r.started_at) : NOT_REPORTED}
+                  planned {r.scheduled_at ? formatUtc(r.scheduled_at) : NOT_REPORTED} · started {r.started_at ? formatUtc(r.started_at) : NOT_REPORTED}
                   {r.run_id ? (
                     <>
                       {" "}
@@ -176,18 +176,18 @@ function FireHistory({ fires, automationId }: { fires: FireRow[] | null; automat
   if (fires === null)
     return (
       <p className="small muted" data-testid="sched-fires-missing">
-        Fire history {NOT_REPORTED}.
+        Earlier starts {NOT_REPORTED}.
       </p>
     );
   if (fires.length === 0)
     return (
       <p className="small muted" data-testid="sched-fires-empty">
-        No fires recorded yet.
+        Nothing was started yet.
       </p>
     );
   return (
     <div>
-      <strong className="small">Recent fires</strong>
+      <strong className="small">Recent starts</strong>
       <ul className="small" data-testid="sched-fires" style={{ margin: 0, paddingLeft: "1.1rem" }}>
         {fires.slice(0, 10).map((f, i) => {
           const t = f.detail?.timing ?? null;
@@ -203,7 +203,7 @@ function FireHistory({ fires, automationId }: { fires: FireRow[] | null; automat
                 </>
               ) : null}
               {" "}· attempts {reported(f.attempts)}
-              {t ? <span data-testid="sched-fire-delay"> · queued {secondsText(t.queue_delay_s)} after the slot</span> : null}
+              {t ? <span data-testid="sched-fire-delay"> · started {secondsText(t.queue_delay_s)} after the planned time</span> : null}
               {busy && busy.retry_in_s ? <span> · retry in {busy.retry_in_s} s (attempt {reported(busy.attempt)} of {reported(busy.max_attempts)})</span> : null}
               {f.run_id ? (
                 <>
@@ -256,7 +256,7 @@ function ScheduleEditForm({ tp, s, onSaved }: { tp: string | null; s: ScheduleDe
         void act.run(async () => {
           const r = await automationsApi.patchSchedule(tp, s.schedule_id, build());
           const next = r.next_run_at ?? null;
-          onSaved(`Schedule saved (version ${reported(r.version)}); Temporal fires it automatically, next ${next ? formatUtc(next) : NOT_REPORTED}.`);
+          onSaved(`Schedule saved. It starts by itself, next ${next ? formatUtc(next) : NOT_REPORTED}.`);
         });
       }}
     >

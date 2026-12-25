@@ -5,6 +5,7 @@
  * real generation. A person may pick somebody else, keep the choice, and start a simulated run with it. Nothing on this page
  * orders from a provider.
  */
+import { MediaBadge } from "../m44/MediaBadge";
 import Link from "next/link";
 import { useCallback, useId, useState, type FormEvent } from "react";
 import type { ProductionRunCreate, StudioAsk, StudioCandidate, StudioChanges, StudioEstimate, StudioOverride, StudioPerson, StudioProposal, StudioSelection } from "../../contracts/generated";
@@ -218,7 +219,7 @@ function History({ desk, turn }: { desk: Desk; turn: number }) {
                     <div className="as-grow">
                       <span><strong>{s.result.avatar?.name ?? "No presenter"}</strong> with <strong>{s.result.voice?.name ?? "no separate voice"}</strong></span>
                       <span className="chip-row">
-                        {s.simulated ? <span className="badge badge-info">Simulated</span> : <span className="badge badge-ok">Real</span>}
+                        {s.simulated ? <MediaBadge of={{ synthetic: true }} /> : <span className="badge badge-info">For real generation</span>}
                         {s.status === "OVERRIDDEN" ? <span className="badge badge-accent">Chosen by a person</span> : s.status === "PROPOSED" ? <span className="badge badge-warn">Not decided</span> : null}
                         {replaced.has(s.selection_id) ? <span className="badge badge-neutral">Replaced later</span> : null}
                       </span>

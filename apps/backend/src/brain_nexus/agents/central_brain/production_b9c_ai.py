@@ -30,6 +30,7 @@ from typing import Any, Literal
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, run_brain_task
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
+from brain_nexus.agents.central_brain.intelligence.script_task import SCRIPT_TASK_PURPOSE, SCRIPT_WRITING
 from brain_nexus.agents.central_brain.intelligence.tasks import (
     AGENT_SELECTION,
     COMPLIANCE_ASSIST,
@@ -64,7 +65,8 @@ PRODUCTION_TASKS: dict[str, BrainTaskSpec] = {
     "optimization": OPTIMIZATION,
 }
 # Tasks a stage runs in addition to its own (key -> spec); admitted/decided by deterministic code only.
-AUX_TASKS: dict[str, BrainTaskSpec] = {"agent_selection": AGENT_SELECTION}
+AUX_TASKS: dict[str, BrainTaskSpec] = {"agent_selection": AGENT_SELECTION, "script": SCRIPT_WRITING}
+PURPOSE_OF: dict[str, str] = {**TASK_PURPOSE, **SCRIPT_TASK_PURPOSE}
 ALL_TASKS: dict[str, BrainTaskSpec] = {**PRODUCTION_TASKS, **AUX_TASKS}
 # Output origin per provenance kind (what the UI shows; human-approved knowledge is labelled by the stage).
 ORIGIN = {"real": "real_provider", "mock": "mock_provider", "deterministic": "deterministic"}
@@ -131,15 +133,33 @@ def default_real_gate(ai: "StageAI") -> list[dict[str, str]]:
     scope = ai.scope
     model_ids: list[str | None] = []
     routes_refused: list[str] = []
-    for key, spec in ALL_TASKS.items():
+    for spec in (s for k, s in ALL_TASKS.items() if k in ai.tasks):
         m, why = se.route_for(data, se.probe_request(scope.tenant_id, scope.brand_id, spec.operation,
-                                                     spec.complexity, TASK_PURPOSE[spec.task_kind]))
+                                                     spec.complexity, PURPOSE_OF[spec.task_kind]))
         model_ids.append(m)
         if why:
             routes_refused.append(f"{spec.task_kind}: {why}")
-    items = se.real_run_refusals(ai.gateway, ai.principal, data, problem, sorted(set(model_ids), key=str),
-                                 routes_refused, ai.max_microcredits, ai.environ)
+    ids = sorted(set(model_ids), key=str)
+    items = se.real_run_refusals(ai.gateway, ai.principal, data, problem, ids, routes_refused, ai.max_microcredits,
+                                 ai.environ, instead=_development(ai, ids))
     return [{"code": g.code, "detail": g.detail} for g in items]
+
+
+def _development(ai: "StageAI", model_ids: list[Any]) -> tuple[int, list[dict[str, str]]] | None:
+    """The limit of the owner's development authorization (PROPOSED ADR-0072) and what it still misses; ``None``: there is
+    none and the staging records decide, as for every media order (``benchmark.live``)."""
+    from brain_nexus.connectors import development_mode as dev
+
+    t, gw = ai.scope.tenant_id, ai.gateway
+    with gw.db.scoped(t) as conn:
+        a = gw.development(conn, t, "openai")
+        if a is None:
+            return None
+        out = dev.problems(conn, a, config_sha256=gw.provider_config_sha256, model_ids=model_ids, actor_id=ai.principal.actor_id,
+                           human=bool(getattr(ai.principal, "human", False)), facts=dev.facts_of(gw))
+    if not gw.real_execution_enabled():
+        out = [{"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"}, *out]
+    return int(dev.limit_of(a)["max_microcredits"]), [{"code": m["code"], "detail": m["detail"]} for m in out]
 
 
 def default_real_handle(gateway: Any, principal: Any, scope: Any, run_id: str, max_microcredits: int | None) -> Any:
@@ -169,7 +189,10 @@ class StageAI:
     def __init__(self, gateway: Any, principal: Any, scope: Any, *, run_id: str, mode: AiMode = "mock",
                  max_microcredits: int | None = None, registry: Any = None, real_gate: RealGate | None = None,
                  real_handle_factory: RealHandleFactory | None = None,
-                 router: Callable[["StageAI"], Any] | None = None, environ: Mapping[str, str] | None = None):
+                 router: Callable[["StageAI"], Any] | None = None, environ: Mapping[str, str] | None = None,
+                 tasks: frozenset[str] | None = None):
+        # the tasks a real run gives to the model; the others are answered by their own rules (Mission 44: "script" only)
+        self.tasks = tasks if tasks is not None else frozenset(ALL_TASKS)
         self.gateway, self.principal, self.scope, self.run_id = gateway, principal, scope, run_id
         self.requested_mode: AiMode = mode
         self.max_microcredits = max_microcredits
@@ -223,13 +246,15 @@ class StageAI:
                 inner = BudgetedHandle(self.gateway, self.principal, rid, units)
             else:
                 note = f"MOCK_RESERVATION_REFUSED: {out.reason}"
+        elif self.effective_mode == "real" and stage_key not in self.tasks:
+            note = "NOT_ASKED: this run gives only its script to the model"
         elif self.effective_mode == "real":
             inner, provider_id = self.real_handle, REAL_PROVIDER
         elif self.requested_mode == "real":
             note = "REAL_GATES_CLOSED: " + ", ".join(sorted({r["code"] for r in self.refusals}))
         route = None
         if self.effective_mode == "real" and self._route is not None:
-            def route(r: ProviderRequest, _p=TASK_PURPOSE[spec.task_kind]) -> ProviderRequest:
+            def route(r: ProviderRequest, _p=PURPOSE_OF[spec.task_kind]) -> ProviderRequest:
                 return self._route(r, _p)
         rec = _Recorder(GatewaySchemaHandle(inner), route) if inner is not None else None
         rt = SimpleNamespace(

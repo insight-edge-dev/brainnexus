@@ -34,7 +34,8 @@ test.describe("M37 pages offline", () => {
     const g = NAV_GROUPS.find((x) => x.label === "Clients & Automation");
     // Mission 39 lane G: the Super Admin integration-readiness page joined the group (deliberate change).
     // Mission 43: provider selection and the execution history joined it too (deliberate change).
-    expect(g?.items.map((i) => i.href)).toEqual(["/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content", "/automations", "/executions"]);
+    // Mission 44: the origin of the release joined it.
+    expect(g?.items.map((i) => i.href)).toEqual(["/platform", "/platform/clients", "/platform/plans", "/platform/release", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content", "/automations", "/executions"]);
     expect(findNav("/platform/readiness")?.entry.href).toBe("/platform/readiness");
     expect(findNav("/platform/clients/fx-client-a")?.entry.href).toBe("/platform/clients");
     expect(findNav("/platform")?.entry.href).toBe("/platform");
@@ -92,8 +93,8 @@ test.describe("M37 helpers", () => {
     expect(SECRETISH.test("sk-" + "abcdefghijklmnopqrstu")).toBe(true);
     expect(microcredits(null)).toBe("not reported");
     expect(microcredits(undefined)).toBe("not reported");
-    expect(microcredits(0)).toBe("0 µcr");
-    expect(microcredits(1234567)).toBe("1,234,567 µcr");
+    expect(microcredits(0)).toBe("0 credits");
+    expect(microcredits(1234567)).toBe("1.234567 credits");
     for (const code of ["CLIENT_SUSPENDED", "LIMIT_EXCEEDED", "VERSION_CONFLICT", "SELF_APPROVAL", "NOT_VALIDATED", "BRAND_SCOPED_PRINCIPAL_REQUIRED", "ACCOUNT_BUDGET_EXCEEDED", "CLIENT_SPEND_LIMIT_EXCEEDED", "CONCURRENCY_LIMIT", "PLATFORM_DISABLED", "WEBSITE_SCOPE_PENDING", "SECRET_REFUSED", "MANDATORY_CONTROL_MISSING"]) {
       expect(ERROR_TEXT[code], code).toBeTruthy();
     }

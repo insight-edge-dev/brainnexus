@@ -20,6 +20,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.core import content_strategy
+
 HOOK_STYLES = ("lesson", "question", "key_fact")
 MAX_GUIDANCE = 6
 # metrics where more is better; anything else (cost, bounce, skips ...) is not turned into a score by a guess
@@ -56,8 +58,13 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
             " FROM learning_proposals WHERE tenant_id=:t AND brand_id=:b AND scope_level='brand' AND kind='strategy'"
             " AND status='ACTIVE' ORDER BY activated_at DESC NULLS LAST, target_key"),
             {"t": tenant, "b": brand}).mappings().all()
+        approved = content_strategy.in_force(conn, tenant, brand)
     out: dict[str, Any] = {"source": [], "records": [], "mix": {}, "reinforce": [], "avoid": [], "formats": {},
-                           "hook_style": None, "guidance": []}
+                           "hook_style": None, "guidance": [], "content_strategy": approved}
+    if approved:  # Mission 44, D-11: the strategy the client approved goes first; learning adds what it leaves open
+        s = content_strategy.as_learning(approved)
+        out.update({k: s[k] for k in ("mix", "formats", "avoid", "guidance")}, source=[s["ref"]], records=[s["record"]])
+    fixed = {k: set(out[k]) for k in ("mix", "formats")}
     for r in rows:
         body = r["payload"]
         if payload_sha256(body) != r["payload_sha256"]:
@@ -67,14 +74,16 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
         ref, basis, uses = f"learning:brand:{r['proposal_id']}:v{r['version']}", _basis(body), []
         for k, v in (body.get("topic_mix") or {}).items():
             if k != "other" and isinstance(v, int | float) and not isinstance(v, bool):
-                out["mix"][k] = max(out["mix"].get(k, 0.0), float(v))
+                if k not in fixed["mix"]:
+                    out["mix"][k] = max(out["mix"].get(k, 0.0), float(v))
                 uses.append("topic")
         prefs = body.get("topic_preferences") or {}
         for k in ("reinforce", "avoid"):
             out[k] += [str(x) for x in prefs.get(k) or []]
             uses += ["topic"] if prefs.get(k) else []
         for k, v in (body.get("format_mix") or {}).items():
-            out["formats"][k] = max(out["formats"].get(k, 0.0), float(v))
+            if not fixed["formats"]:
+                out["formats"][k] = max(out["formats"].get(k, 0.0), float(v))
             uses.append("format")
         if body.get("hook_style") and out["hook_style"] is None:
             out["hook_style"] = {"style": body["hook_style"], "ref": ref}
@@ -132,6 +141,11 @@ def measured(db: Any, tenant: str, brand: str, *, exclude_run: str | None = None
             "note": "recorded numbers of independently approved reports only; not reported is never zero"}
 
 
+def title_of(r: dict[str, Any]) -> str:
+    own = r.get("source_kind") == "content_strategies"
+    return f"{'' if own else 'approved learning '}{r['target_key']} v{r['version']}"
+
+
 def pick_format(formats: dict[str, float], possible: set[str], produced: dict[str, int]) -> dict[str, Any] | None:
     """The possible format furthest behind its learned share, counting what the automation already produced."""
     shares = {k: float(v) for k, v in formats.items() if k in possible and v > 0}
@@ -148,11 +162,11 @@ def used_rows(learned: dict[str, Any], step_id: str, usage: str, purpose: str, u
               **extra: Any) -> list[dict[str, Any]]:
     """Knowledge-reference rows for the learning records a step used (append-only trail of the run)."""
     return [{"step_id": step_id, "usage": usage, "purpose": purpose, "level": "brand", "item_ref": r["ref"],
-             "item_id": r["proposal_id"], "title": f"approved learning {r['target_key']} v{r['version']}",
-             "source_label": r["basis_label"][:200], "source_kind": "learning_proposals",
+             "item_id": r["proposal_id"], "title": title_of(r),
+             "source_label": r["basis_label"][:200], "source_kind": r.get("source_kind", "learning_proposals"),
              "permission_basis": "brand_owned", "claim_support": False, "synthetic": r["synthetic"], **extra}
             for r in learned["records"] if uses is None or uses & set(r["uses"])]
 
 
 __all__ = ["BASIS", "HIGHER_IS_BETTER", "HOOK_STYLES", "MAX_GUIDANCE", "active", "measured", "payload_sha256",
-           "pick_format", "used_rows"]
+           "pick_format", "title_of", "used_rows"]

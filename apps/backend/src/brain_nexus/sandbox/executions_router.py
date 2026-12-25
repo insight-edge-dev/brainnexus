@@ -6,7 +6,10 @@
 | ``GET /sandbox/v1/executions/{kind}/{id}/graph`` | nodes, edges, states and the timeline to replay | as above |
 | ``GET /sandbox/v1/executions/{kind}/{id}/nodes/{node}`` | the inspector of one step | as above; clients get the plain part only |
 
-Read-only: polled by the pages while a run moves (``revision`` changes only when something changed). States come from
+| ``POST /sandbox/v1/executions/workflow/{id}/continue`` | goes on with a run whose program stopped (D-19) | client team, platform administrator |
+| ``POST /sandbox/v1/executions/workflow/{id}/end`` | ends an unfinished run, with a reason | as above |
+
+The reads are polled by the pages while a run moves (``revision`` changes only when something changed). States come from
 stored rows, never from a guess; see ``workflows/execution_graph.py``.
 """
 
@@ -16,10 +19,11 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from brain_nexus.core.clients import ClientError
-from brain_nexus.sandbox.media_views import Output, StepRequest
+from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.sandbox.media_views import StepRequest
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.executions import Executions
 
@@ -32,6 +36,25 @@ Origin = Literal["simulated", "real_provider"]
 class RunLink(BaseModel):
     kind: Kind
     id: str
+
+
+class Unfinished(BaseModel):
+    """What the reader can do with a Central Brain run that has not ended (Mission 44, D-19)."""
+    can_end: bool
+    can_continue: bool
+    text: str
+
+
+class EndRunIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class RunDecisionOut(BaseModel):
+    id: str
+    result: Literal["continued", "ended"]
+    status: str
+    scheduler: str
+    approval_id: str | None
 
 
 class ExecutionRow(BaseModel):
@@ -49,6 +72,7 @@ class ExecutionRow(BaseModel):
     created_at: str
     updated_at: str
     duration_ms: int | None
+    stalled: bool = False  # open, and nothing was stored for 15 minutes
     correlation_id: str | None
     test_run: bool
     parent: RunLink | None
@@ -142,6 +166,7 @@ class ExecutionHead(BaseModel):
     production_run_id: str | None = None
     test_run: bool = False  # Mission 44
     client_view: bool
+    unfinished: Unfinished | None = None
 
 
 class StepAsset(BaseModel):
@@ -149,7 +174,7 @@ class StepAsset(BaseModel):
     mime_type: str | None
     role: str | None
     synthetic: bool
-    output: Output | None = None
+    media_status: MediaStatus | None = None
     in_content: bool = True  # else a working file: read through the media library
 
 
@@ -171,7 +196,7 @@ class ExecutionGraphOut(ExecutionHead):
     files: list[RunFile]
     totals: RunTotals | None  # operators only
     costs_visible: bool       # amounts are for the platform and the client's owner, as on the content page
-    output: Output | None     # the strictest true label of the files of this run
+    media_status: MediaStatus | None  # the strictest true answer for the files of this run
 
 
 class Fact(BaseModel):
@@ -315,5 +340,18 @@ def build_executions_router(svc: Any) -> APIRouter:
     def node(kind: Kind, run_id: str, node_id: str, tenant_id: str | None = None,
              view: Literal["workflow", "steps"] = "workflow", authorization: str | None = Header(default=None)):
         return call(store.node, svc.principal(authorization, client_ok=True), tenant_id, kind, run_id, node_id, view)
+
+    def recovery():
+        from brain_nexus.agents.central_brain.run_recovery import RunRecovery
+
+        return RunRecovery(svc.brain)
+
+    @r.post("/workflow/{run_id}/continue", response_model=RunDecisionOut)
+    def continue_run(run_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        return call(recovery().resume, svc.principal(authorization), tenant_id, run_id)
+
+    @r.post("/workflow/{run_id}/end", response_model=RunDecisionOut)
+    def end_run(run_id: str, body: EndRunIn, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
+        return call(recovery().end, svc.principal(authorization), tenant_id, run_id, body.reason)
 
     return r

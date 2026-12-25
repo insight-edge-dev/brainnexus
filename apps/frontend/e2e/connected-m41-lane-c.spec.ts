@@ -232,7 +232,9 @@ test("connected /creative/qc: output, rubric, checks and advisory; a pass after 
   await expect(img).toHaveAttribute("src", `/api/sandbox/creative/assets/${S("a")}/preview?brand_id=${BRAND}`);
   await expect(out).toContainText("not used in the render");
   await expect(page.getByTestId("creative-qc-criterion")).toHaveCount(7);
-  await expect(page.getByTestId("creative-qc-total")).toHaveText("95");
+  // a test fixture has no quality for publication: its points judge the layout only
+  await expect(page.getByTestId("creative-qc-total")).toHaveText("—");
+  await expect(r.getByTestId("creative-qc-score")).toHaveText("not applicable (test fixture, never publishable)");
   const checks = page.getByTestId("creative-qc-check");
   await expect(checks.first()).toContainText("T-SCALE"); // failing major first
   await expect(checks.first()).toHaveAttribute("data-passed", "false");

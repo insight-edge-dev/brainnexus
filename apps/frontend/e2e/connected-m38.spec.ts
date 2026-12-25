@@ -19,8 +19,8 @@ test.describe("Automation Studio: settings and accounts", () => {
     const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => (c.method === "POST" && c.path === "automations/fx-auto-1/versions" ? { status: 201, body: automation({ latest_version: 3 }) } : undefined));
     await page.goto("/automations/fx-auto-1");
     await expect(page.getByTestId("settings-summary")).toContainText("Whatsapp text");
-    await expect(page.getByTestId("settings-summary-instructions")).toHaveText("not reported");
-    await expect(page.getByTestId("settings-providers")).toContainText("runs on mock: paid execution OFF");
+    await expect(page.getByTestId("settings-summary-instructions")).toHaveText("not set");
+    await expect(page.getByTestId("settings-providers")).toContainText("simulated: paid work is switched off");
     await page.getByTestId("settings-edit").click();
     await page.getByTestId("settings-instructions").fill("Explain one savings idea in plain words.");
     await page.getByTestId("settings-language").fill("EN!");
@@ -30,13 +30,13 @@ test.describe("Automation Studio: settings and accounts", () => {
     await page.getByTestId("settings-audience").fill("first-time savers");
     await page.getByTestId("settings-provider-script").selectOption("openai");
     await expect(page.getByTestId("settings-provider-effective")).toHaveAttribute("data-real", "true");
-    await expect(page.getByTestId("settings-provider-effective")).toContainText("runs on mock: paid execution OFF");
+    await expect(page.getByTestId("settings-provider-effective")).toContainText("simulated: paid work is switched off");
     await expect(page.getByTestId("settings-stage-content")).toBeChecked();
     await expect(page.getByTestId("settings-stage-content")).toBeDisabled();
     await page.getByTestId("settings-stage-compliance").check();
-    await page.getByTestId("settings-monthly").fill("100");
-    await expect(page.getByTestId("settings-errors")).toContainText("cannot be below the per-run budget");
-    await page.getByTestId("settings-monthly").fill("200000");
+    await page.getByTestId("settings-monthly").fill("0.0001");
+    await expect(page.getByTestId("settings-errors")).toContainText("cannot be below the budget per run");
+    await page.getByTestId("settings-monthly").fill("0.2");
     // Account picker: the disabled-scope Instagram account and the WhatsApp/YouTube mismatch are explained, not offered.
     const picker = page.getByTestId("settings-accounts");
     await expect(picker.locator('[data-account="fx-acc-ig"]')).toHaveAttribute("data-eligible", "false");
@@ -105,13 +105,13 @@ test.describe("Automation Studio: Temporal schedules", () => {
       return undefined;
     });
     await page.goto("/automations/fx-auto-1");
-    await expect(page.getByTestId("sched-row").first()).toContainText("automatic (Temporal)");
+    await expect(page.getByTestId("sched-row").first()).toContainText("starts by itself");
     await page.getByTestId("sched-details").click();
-    await expect(page.getByTestId("sched-automatic")).toHaveText("automatic (Temporal)");
+    await expect(page.getByTestId("sched-automatic")).toHaveText("starts by itself");
     await expect(page.getByTestId("temporal-state")).toHaveAttribute("data-state", "active");
     await expect(page.getByTestId("sched-next-time")).toHaveCount(3);
     await expect(page.getByTestId("sched-recent-run")).toHaveAttribute("href", "/automations/fx-auto-1/runs/fx-run-sched");
-    await expect(page.getByTestId("sched-detail")).toContainText("catch-up window 900 s");
+    await expect(page.getByTestId("sched-detail")).toContainText("starts late by at most 15 min");
     await page.getByTestId("sched-edit").click();
     await expect(page.getByTestId("sched-edit-save")).toBeDisabled(); // nothing changed yet
     await page.getByTestId("sched-edit-times").fill("8:00");
@@ -122,7 +122,7 @@ test.describe("Automation Studio: Temporal schedules", () => {
     await expect(page.getByTestId("sched-edit-error")).toHaveAttribute("data-code", "VERSION_CONFLICT");
     await expect(page.getByTestId("sched-edit-error")).toContainText("Reload");
     await page.getByTestId("sched-edit-save").click();
-    await expect(page.getByTestId("sched-edit-done")).toContainText("Temporal fires it automatically");
+    await expect(page.getByTestId("sched-edit-done")).toContainText("It starts by itself");
     const bodies = posts(log.calls, "automations/schedules/fx-sched-1", "PATCH").map((c) => c.body);
     expect(bodies).toHaveLength(2);
     expect(bodies[0]).toEqual({ expected_version: 0, spec: { times: ["08:00", "19:30"] }, missed_policy: "run_once" });
@@ -136,7 +136,7 @@ test.describe("Automation Studio: Temporal schedules", () => {
     await page.getByTestId("sched-details").click();
     await expect(page.getByTestId("temporal-state")).toHaveAttribute("data-state", "absent");
     await expect(page.getByTestId("sched-temporal-absent")).toBeVisible();
-    await expect(page.getByTestId("sched-detail")).toContainText("catch-up window not reported");
+    await expect(page.getByTestId("sched-detail")).toContainText("starts late by at most not reported");
     await expect(page.getByTestId("sched-detail")).toContainText("None scheduled.");
   });
 
@@ -232,7 +232,7 @@ test.describe("Automation Studio: runs", () => {
     await page.goto("/automations/fx-auto-1/runs/fx-run-x");
     await expect(page.getByTestId("run-stages-missing")).toContainText("not reported");
     await expect(page.getByTestId("run-production-id")).toHaveText("not reported");
-    await expect(page.getByTestId("run-cost")).toContainText("actual not reported");
+    await expect(page.getByTestId("run-cost")).toContainText("used not reported");
     await page.goto("/automations/fx-auto-1/runs/fx-run-gone");
     // Mission 39 lane G (deliberate change): a 404 is the backend answering "no such record", not a connection
     // failure, so it now renders the "not found" state (no Retry) instead of `connection-error`, mirroring 403.
@@ -313,7 +313,7 @@ test.describe("workflow editor (Mission 38)", () => {
     await expect(page.locator(".react-flow__edge")).toHaveCount(4);
     // The settings panel (no node selected after the delete) carries the Mission 38 fields.
     await expect(page.getByTestId("set-instructions")).toBeVisible();
-    await expect(page.getByTestId("set-provider-effective")).toContainText("runs on mock: paid execution OFF");
+    await expect(page.getByTestId("set-provider-effective")).toContainText("simulated: paid work is switched off");
     await page.getByTestId("editor-save").click();
     await expect(page.getByTestId("editor-save-done")).toContainText("draft v3");
     const save = posts(log.calls, "automations/fx-auto-1/versions")[0].body as { definition: { nodes: { id: string }[]; edges: { from: string; to: string }[] } };
@@ -443,7 +443,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await page.goto("/workspace");
     await page.getByTestId("ws-tab-media").click();
     await expect(page.getByTestId("media-tile")).toHaveCount(2);
-    await expect(page.getByTestId("media-img")).toHaveAttribute("src", /^\/api\/sandbox\/creative\/assets\/1{64}\/preview\?brand_id=fx-brand-a$/);
+    await expect(page.getByTestId("media-img")).toHaveAttribute("src", /^\/api\/sandbox\/creative\/assets\/1{64}\/preview\?brand_id=fx-brand-a&tenant_id=fx-client-a$/);
     await expect(page.locator('[data-kind="video"]')).toContainText("3.0 MB");
     await expect(page.locator('[data-kind="image"]')).toContainText("synthetic");
     await page.getByTestId("media-kind").selectOption("video");

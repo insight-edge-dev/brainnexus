@@ -20,6 +20,7 @@
  * reconcile/resolve/cancel) and YouTube channel analytics under Analytics; brand settings gain the approval policy
  * (single / dual independent, enforced by the backend's single decision function) and the brand voice.
  */
+import { CreditsInput } from "../m44/CreditsInput";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -230,7 +231,7 @@ const MAX_BRAND_BUDGET = 1_000_000_000_000_000;
 function brandBudgetError(v: string): string | null {
   const t = v.trim();
   if (t === "") return null;
-  return /^\d{1,16}$/.test(t) && Number(t) <= MAX_BRAND_BUDGET ? null : "Brand monthly budget: a whole number of microcredits from 0 to 10^15, or blank for no brand budget";
+  return /^\d{1,16}$/.test(t) && Number(t) <= MAX_BRAND_BUDGET ? null : "Brand monthly budget: an amount from 0 to 1,000,000,000 credits, or blank for no brand budget";
 }
 const budgetText = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
 
@@ -321,10 +322,10 @@ function BrandForm({ tid, b, roles, a, onSaved }: { tid: string; b: BrandOut; ro
           ),
         )}
         <div className="field">
-          <label htmlFor={`${id}-budget`}>Brand monthly budget (microcredits)</label>
-          <input id={`${id}-budget`} className="input" inputMode="numeric" data-testid="brand-setting-monthly_budget_microcredits" value={budget} maxLength={16} onChange={(e) => setBudget(e.target.value)} aria-describedby={`${id}-budget-h`} aria-invalid={budgetErr ? true : undefined} />
+          <label htmlFor={`${id}-budget`}>Brand monthly budget (credits)</label>
+          <CreditsInput id={`${id}-budget`} data-testid="brand-setting-monthly_budget_microcredits" value={budget} maxLength={17} onChange={setBudget} aria-describedby={`${id}-budget-h`} aria-invalid={budgetErr ? true : undefined} />
           <span id={`${id}-budget-h`} className="field-hint">
-            Blank = no brand budget. Every automation run of this brand reserves its ceiling against it before execution; a run that would pass it is refused (BRAND_BUDGET_EXCEEDED). Sandbox credits, not prices.
+            Blank = no brand budget. Every automation run of this brand sets its limit aside from it before it starts; a run that would go over it is refused. Credits are limits, not prices.
           </span>
           {budgetErr ? (
             <span className="field-hint" role="alert" style={{ color: "var(--danger)" }} data-testid="brand-budget-error">
@@ -596,7 +597,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
     !handle.trim() ? "Handle: required" : textSecretErr("Handle", handle),
     !name.trim() ? "Display name: required" : textSecretErr("Display name", name),
     credentialErr(cred),
-    budget.trim() && !(Number.isInteger(Number(budget)) && Number(budget) >= 0) ? "Budget: a whole number of microcredits ≥ 0" : null,
+    budget.trim() && !(Number.isInteger(Number(budget)) && Number(budget) >= 0) ? "Budget: an amount of credits, 0 or more" : null,
   ].filter((x): x is string => !!x);
   const hardErrs = errs.filter((e) => !e.includes("records it as disabled"));
   return (
@@ -659,8 +660,8 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
           <span className="field-hint">A pointer to a secret held in the vault. Never paste a token, key or password here.</span>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-b`}>Monthly budget (µcr, optional)</label>
-          <input id={`${id}-b`} className="input" inputMode="numeric" data-testid="acc-budget" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <label htmlFor={`${id}-b`}>Monthly budget (credits, optional)</label>
+          <CreditsInput id={`${id}-b`} data-testid="acc-budget" value={budget} onChange={setBudget} />
         </div>
         <fieldset className="field span-2" style={{ border: 0, padding: 0 }}>
           <legend className="field-label">Approved formats</legend>
@@ -741,8 +742,8 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
           <input id={`${id}-l`} className="input" value={lang} maxLength={16} onChange={(e) => setLang(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-b`}>Monthly budget (µcr)</label>
-          <input id={`${id}-b`} className="input" inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          <label htmlFor={`${id}-b`}>Monthly budget (credits)</label>
+          <CreditsInput id={`${id}-b`} value={budget} onChange={setBudget} />
         </div>
         <div className="field span-2">
           <label htmlFor={`${id}-c`}>Replace credential reference (vault:// only)</label>
@@ -775,7 +776,7 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
 
 // ---- knowledge ------------------------------------------------------------------------------------------------
 function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
-  const load = useCallback(() => knowledgeApi.list(brandId).then((data) => ({ available: true as const, data })), [brandId]);
+  const load = useCallback(() => knowledgeApi.list(brandId, scope.tenantId).then((data) => ({ available: true as const, data })), [brandId, scope.tenantId]);
   const kb = useSandbox(mode, load);
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.knowledgeEditor);
   const [reviewing, setReviewing] = useState<{ c: KnowledgeChunk; decision: "APPROVED" | "REJECTED" } | null>(null);
@@ -1201,7 +1202,7 @@ function BillingBody({ d }: { d: UsageOut }) {
         <KpiCard testId="billing-reserved" label="Reserved ceilings" icon="layers" value={microcredits(d.reserved_ceiling_microcredits)} note={d.month ? `month ${d.month}` : "current month"} />
         <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={`real spend ${d.real_spend_authorized === false ? "not authorized" : "not reported"}`} />
       </section>
-      <p className="small muted">Microcredits are sandbox ceilings and synthetic costs, not prices or invoices. No price is shown until the owner sets one.</p>
+      <p className="small muted">Credits are limits and simulated costs, not prices or invoices. No price is shown until the owner sets one.</p>
       {alerts.length ? (
         <div className="stack" data-testid="billing-alerts">
           {alerts.map((a, i) => (

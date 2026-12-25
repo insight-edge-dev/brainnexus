@@ -12,7 +12,7 @@ from brain_nexus.tests import m41ld_support as S
 
 V = "/sandbox/v1"
 READS = ("/intelligence/dashboard", "/intelligence/sources", "/intelligence/freshness", "/intelligence/competitors",
-         "/memory/feedback", "/memory/learning", "/memory/proposals", "/memory/jobs", "/cockpit/snapshot",
+         "/knowledge", "/memory/feedback", "/memory/learning", "/memory/proposals", "/memory/jobs", "/cockpit/snapshot",
          "/credits/wallet", "/credits/ledger", "/credits/reconciliation", "/credits/price-book")
 
 

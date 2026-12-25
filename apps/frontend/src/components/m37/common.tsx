@@ -376,7 +376,7 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
         </select>
       </div>
       <p className="small muted" style={{ alignSelf: "end", margin: 0 }}>
-        Only the memberships this principal holds are listed; the backend re-checks scope on every request.
+        You see the organizations and brands you belong to.
       </p>
     </div>
   );

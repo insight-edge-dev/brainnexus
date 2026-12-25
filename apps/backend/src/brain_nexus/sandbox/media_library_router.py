@@ -21,7 +21,9 @@ from brain_nexus.media import deliverables
 from brain_nexus.media.api_models import LifecycleEvent, MediaStorageObject, MediaStorageUsage
 from brain_nexus.media.library import MediaLibrary, store_health
 from brain_nexus.media.lifecycle import LifecycleError
-from brain_nexus.sandbox.media_views import Output
+from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.media.media_status import Origin as MediaOrigin
+from brain_nexus.media.media_status import Release as MediaRelease
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 HOLD_ROLES = frozenset({"tenant_admin", "sandbox_approver"})
@@ -91,7 +93,7 @@ class LibraryAsset(_Out):
     in_use: bool
     in_use_reason: str | None
     upload: LibraryUpload | None
-    output: Output | None = None    # Mission 44: real AI, development test, own file or sandbox
+    media_status: MediaStatus | None = None  # Mission 44: origin and release
     content: LibraryContent | None  # the content the file was made for, when a run records it
 
 
@@ -383,11 +385,12 @@ def build_media_library_router(svc: Any) -> APIRouter:
     @r.get("", response_model=LibraryList)
     def assets(tenant_id: str | None = None, brand_id: str | None = None, kind: Kind | None = None,
                state: State | None = None, tier: Tier | None = None, final: bool | None = None,
+               origin: MediaOrigin | None = None, release: MediaRelease | None = None,
                held: bool | None = None, q: str | None = Query(default=None, max_length=200),
                sort: Literal["newest", "finished", "largest", "expiring"] = "newest", limit: int = Query(default=24, ge=1, le=100),
                offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)) -> dict[str, Any]:
         _, tid, b = one(authorization, tenant_id, brand_id, "assets")
-        return call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, q=q or None, sort=sort,
+        return call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, origin=origin, release=release, q=q or None, sort=sort,
                     limit=limit, offset=offset)
 
     @r.get("/usage", response_model=LibraryUsage)

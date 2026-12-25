@@ -92,11 +92,14 @@ def choice_of(o: pp.PipelineOverride) -> dict[str, str]:
 
 
 def open_options(conn: Connection, tenant_id: str, may: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
-    """What a client may choose: the settings opened in a selection, the people of its collections and its own recorded
-    ones, and always whether the choice is manual or automatic."""
+    """What a client may choose: ``may`` (the settings opened in a selection and the people in force, ``pp.in_reach``), the
+    people of its collections, its own recorded ones and the simulated ones, and always whether the choice is manual or
+    automatic. The same people as ``studio_library.judge`` calls selectable, so both pages say the same."""
     from brain_nexus.media.studio_library import open_ids
 
     ids = open_ids(conn, tenant_id)
+    for kind, pid in conn.execute(text("SELECT kind, person_id FROM provider_people WHERE provider_id='mock' AND available")):
+        ids[kind].add(pid)
     out = {**may, "mode": pp.OPTIONS["mode"]}
     for k in pp.PEOPLE:
         out[k] = tuple(dict.fromkeys((*may.get(k, ()), *sorted(ids["avatar" if k == "avatar" else "voice"]))))
@@ -152,9 +155,9 @@ class ClientChoices:
         t, b = self._scope(p, tenant_id, brand_id)
         require_client_admin(p, t)
         at = {"account_id": account_id, "automation_id": automation_id}
-        may = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=self.db, account_id=account_id)[0].client_may
+        sel = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=self.db, account_id=account_id)[0]
         with self.db.scoped(t, b) as conn:
-            may = open_options(conn, t, may)
+            may = open_options(conn, t, pp.in_reach(sel.client_may, sel.avatar, sel.voices))
         new = {k: v for k, v in choice.items() if v is not None}
         bad = sorted(k for k, v in new.items() if v not in may.get(k, ()))
         if bad:

@@ -57,7 +57,7 @@ export function ChangeControlCell({ p }: { p: LearningProposalOut }) {
   );
 }
 
-type Kind = "retrieval_weighting" | "prompt_template" | "strategy";
+type Kind = "retrieval_weighting" | "strategy";
 
 export function HealthCheckCard({
   scope,
@@ -100,12 +100,11 @@ export function HealthCheckCard({
               onChange={(e) => {
                 const k = e.target.value as Kind;
                 setKind(k);
-                setTarget(k === "retrieval_weighting" ? "composer.weights" : k === "prompt_template" ? "prompt:w12.brief" : "strategy:topic_mix");
+                setTarget(k === "retrieval_weighting" ? "composer.weights" : "strategy:topic_mix");
               }}
               data-testid="learning-health-kind"
             >
               <option value="retrieval_weighting">Retrieval weighting (composer)</option>
-              <option value="prompt_template">Prompt template</option>
               <option value="strategy">Content strategy</option>
             </select>
           </div>

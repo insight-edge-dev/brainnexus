@@ -294,6 +294,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
+    from brain_nexus.sandbox.content_strategy_router import build_content_strategy_router  # Mission 44: D-11, D-12, D-16
+    app.include_router(build_content_strategy_router(sandbox))  # …/content-strategy, …/contract-records, …/platform/release
     from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
     from brain_nexus.workflows.automation.events import content_request_starter
     app.include_router(build_content_requests_router(sandbox, content_request_starter(sandbox)))  # …/content/requests

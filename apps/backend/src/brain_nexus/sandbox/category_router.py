@@ -22,12 +22,14 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError
-from brain_nexus.core.taxonomy import LABEL, TaxonomyStore, db_message
+from brain_nexus.core.clients import ClientError, operator_tenant, require_client_admin, require_platform_admin
+from brain_nexus.core.taxonomy import LABEL, TaxonomyStore, brand_principal, db_message
+from brain_nexus.memory import search, semantic
 from brain_nexus.sandbox.models import ErrorBody
 from brain_nexus.sandbox.service import SandboxError
 
@@ -583,6 +585,72 @@ class ComposedProvenance(_Out):
     synthetic: bool
 
 
+class SearchStateOut(_Out):
+    """Mission 44: how the search works for this question: by words, or by meaning too, and why not."""
+    mode: Literal["words", "meaning"]
+    code: str | None = None
+    reason: str | None = None
+    space_id: str | None = None
+    test_vectors: bool = False
+
+
+class SemanticJobOut(_Out):
+    job_id: str
+    levels: list[str]
+    space_id: str
+    status: str
+    attempts: int
+    passages: int
+    done: int
+    reused: int
+    batches: int
+    estimated_microcredits: int | None = None
+    spent_microcredits: int
+    reason: str | None = None
+    started_by: str
+    started_at: str | None = None
+    updated_at: str | None = None
+    finished_at: str | None = None
+
+
+class SemanticStateOut(SearchStateOut):
+    model_id: str | None = None
+    passages_ready: int
+    passages_missing: int
+    items_left_out: int
+    estimated_microcredits: int | None = None
+    may_start: bool
+    start_refusal: str | None = None
+    job: SemanticJobOut | None = None
+
+
+class SemanticIndexIn(_In):
+    brand_id: str | None = Field(default=None, max_length=128)
+    levels: list[Literal["shared", "client", "brand"]] = Field(min_length=1, max_length=3)
+    max_microcredits: int = Field(ge=0, le=5_000_000)
+
+
+class SearchTermGroup(_Out):
+    key: str
+    en: list[str]
+    hi: list[str]
+    active: bool
+    source: str
+    version: int | None = None
+    updated_by: str | None = None
+    updated_at: str | None = None
+
+
+class SearchTermList(_Out):
+    groups: list[SearchTermGroup]
+
+
+class SearchTermIn(_In):
+    en: list[str] = Field(default_factory=list, max_length=40)
+    hi: list[str] = Field(default_factory=list, max_length=40)
+    active: bool = True
+
+
 class ComposedItem(_Out):
     item_ref: str
     item_id: str
@@ -593,6 +661,8 @@ class ComposedItem(_Out):
     distance: float | None = None
     score: float
     usage: str
+    found_by: list[str] = []  # the words of the question this item answers
+    meaning: bool = False     # found or placed by its meaning too
     claim_support: bool
     provenance: ComposedProvenance
     synthetic: bool
@@ -613,6 +683,7 @@ class ComposeOut(_Out):
     weights_source: str
     embedding_space: str
     synthetic_embeddings: bool
+    search: SearchStateOut
     label: str
 
 
@@ -905,6 +976,24 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
             raise SandboxError(403, "FORBIDDEN", "client principals cannot use this endpoint")
         return p
 
+    def may_prepare(authorization: str | None, brand_id: str | None, levels: list[str]) -> Principal:
+        """Brand knowledge: the brand's editors or the client's administrators; client intelligence: the administrators;
+        shared knowledge: the platform (checked again in ``memory.semantic``)."""
+        p = internal(authorization)
+        if "shared" in levels:
+            call(require_platform_admin, p)
+        elif "client" in levels or "brand_editor" not in p.roles:
+            call(require_client_admin, p, p.scope.tenant_id)
+        if "brand" in levels:
+            if not brand_id:
+                raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for brand knowledge")
+            p = call(brand_principal, p, p.scope.tenant_id, brand_id)
+            with svc.db.scoped(p.scope.tenant_id, brand_id) as conn:
+                if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                                {"b": brand_id, "t": p.scope.tenant_id}).first() is None:
+                    raise SandboxError(404, "NOT_FOUND", "brand not found")
+        return p
+
     # ---- platform admin: taxonomy, authorizations, shared knowledge, review queue, platform sources ----------------
     plat = APIRouter(prefix="/sandbox/v1/platform", tags=["category-intelligence-platform"], responses=STANDARD_ERRORS)
 
@@ -953,6 +1042,16 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
     def revoke_authorization(tenant_id: str, authorization_id: str, body: TaxonomyReasonIn,
                              authorization: str | None = Header(default=None)):
         return call(tax.revoke, svc.principal(authorization), tenant_id, authorization_id, body.model_dump())
+
+    @plat.get("/search-terms", response_model=SearchTermList)
+    def search_terms(authorization: str | None = Header(default=None)):
+        call(require_platform_admin, svc.principal(authorization))
+        with svc.db.scoped(operator_tenant()) as conn:
+            return {"groups": search.all_groups(conn)}
+
+    @plat.put("/search-terms/{key}", response_model=SearchTermGroup)
+    def set_search_terms(key: str, body: SearchTermIn, authorization: str | None = Header(default=None)):
+        return call(search.set_group, svc.db, svc.settings, svc.principal(authorization), key, body.en, body.hi, body.active)
 
     @plat.get("/knowledge/shared", response_model=SharedKnowledgeList)
     def platform_shared(node_id: str | None = None, limit: int = Query(default=100, ge=1, le=500),
@@ -1072,6 +1171,20 @@ def build_category_routers(svc: Any) -> list[APIRouter]:
                                    "and client levels only")
         return call(composer.compose, p, body.tenant_id or p.scope.tenant_id, body.brand_id, body.query, k=body.k,
                     levels=levels)
+
+    @ck.get("/search-state", response_model=SemanticStateOut)
+    def search_state(brand_id: str | None = Query(default=None, max_length=128),
+                     levels: list[Literal["shared", "client", "brand"]] = Query(default=["client", "brand"]),
+                     authorization: str | None = Header(default=None)):
+        return call(semantic.state, svc.db, svc.settings, may_prepare(authorization, brand_id, levels), brand_id, levels,
+                    gateway=getattr(svc, "semantic_gateway", None))
+
+    @ck.post("/semantic-index", response_model=SemanticJobOut)
+    def semantic_index(body: SemanticIndexIn, authorization: str | None = Header(default=None)):
+        """Prepare stored knowledge for the search by meaning. Every order is checked by the provider gateway."""
+        return call(semantic.run_index, svc.db, svc.settings, may_prepare(authorization, body.brand_id, body.levels),
+                    body.brand_id, body.levels, max_microcredits=body.max_microcredits,
+                    gateway=getattr(svc, "semantic_gateway", None))
 
     @ck.get("/executions/{execution_id}/why", response_model=WhyThisTopic)
     def why(execution_id: str, brand_id: str = Query(min_length=1, max_length=128), tenant_id: str | None = None,

@@ -11,7 +11,8 @@
  */
 import Link from "next/link";
 import type { ContentItemList, ContentOverview } from "../../contracts/generated";
-import { contentApi, contentHref, statusBadgeClass } from "../../lib/content-client";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
+import { contentApi, contentHref } from "../../lib/content-client";
 import { formatUtc, relativeTime } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { PORTAL_LABEL, portalKind } from "../../lib/portal";
@@ -82,7 +83,7 @@ function ContentHome({ admin }: { admin: boolean }) {
                       </div>
                     </div>
                     <div style={{ textAlign: "right" }}>
-                      <span className={`badge ${statusBadgeClass(it.status)}`}>{it.status_label}</span>
+                      <LifecycleBadge status={it.status} label={it.status_label} />
                       <div className="cell-sub" title={formatUtc(it.updated_at)}>
                         {relativeTime(it.updated_at)}
                       </div>

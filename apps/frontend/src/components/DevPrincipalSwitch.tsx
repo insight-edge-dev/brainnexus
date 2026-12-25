@@ -36,7 +36,7 @@ export function DevPrincipalSwitch({ mode }: { mode: ApiMode }) {
       cancelled = true;
     };
   }, [mode]);
-  if (!info || info.labels.length < 2) return null;
+  if (!info || info.labels.length < 2 || info.session_overrides) return null; // signed in: there is nothing to choose
   async function choose(label: string) {
     setBusy(true);
     setError(null);
@@ -57,7 +57,7 @@ export function DevPrincipalSwitch({ mode }: { mode: ApiMode }) {
   return (
     <div className="field" data-testid="dev-principal">
       <label htmlFor={id}>Sandbox dev principal</label>
-      <select id={id} className="select" value={info.current ?? ""} disabled={busy || info.session_overrides} onChange={(e) => choose(e.target.value)} data-testid="dev-principal-select">
+      <select id={id} className="select" value={info.current ?? ""} disabled={busy} onChange={(e) => choose(e.target.value)} data-testid="dev-principal-select">
         {info.labels.map((l) => (
           <option key={l} value={l}>
             {l}
@@ -65,9 +65,7 @@ export function DevPrincipalSwitch({ mode }: { mode: ApiMode }) {
         ))}
       </select>
       <span className="small muted">
-        {info.session_overrides
-          ? "Signed in: your identity-provider session is used, not a dev principal."
-          : "Development only. Each principal is pinned by the backend to its own tenant/brand scope; switching never widens access."}
+        Development only. Each principal is pinned by the backend to its own tenant/brand scope; switching never widens access.
       </span>
       {error && <span className="small" role="alert">{error}</span>}
     </div>

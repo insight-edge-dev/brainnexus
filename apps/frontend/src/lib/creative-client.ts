@@ -120,9 +120,10 @@ export const INLINE_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
 export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav"]);
 
 /** Same-origin BFF URL of an asset's inline preview (Batch 8 lane C: image/video/audio/caption types only). */
-export function assetPreviewUrl(brandId: string, sha: string): string | null {
+export function assetPreviewUrl(brandId: string, sha: string, tenantId?: string | null): string | null {
   if (!SHA.test(sha) || !brandId) return null;
-  return `/api/sandbox/${clientPath(`creative/assets/${sha}/preview?${b(brandId)}`)}`;
+  const of = tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ""; // a Super Admin names the client it looks at
+  return `/api/sandbox/${clientPath(`creative/assets/${sha}/preview?${b(brandId)}${of}`)}`;
 }
 
 /** Same-origin BFF URL of an asset's bytes (never a backend URL or a credential). */

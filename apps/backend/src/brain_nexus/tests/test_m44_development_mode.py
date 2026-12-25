@@ -185,7 +185,7 @@ def test_the_database_itself_refuses_more(db, settings, admin_engine, ready):
             conn.execute(text(sql), {"t": x.tn} if ":t" in sql else {})
     with pytest.raises(act.ActivationError, match="LIMIT_ABOVE_PROPOSAL"):
         allow(db, settings, x.tn, lim=limits(dev.PROVIDER_CAP + 1))
-    assert dev.PROVIDER_CAP == 15_000_000 and dev.TOTAL_CAP == 45_000_000
+    assert dev.PROVIDER_CAP == 10_000_000 and dev.TOTAL_CAP == 40_000_000
 
 
 # ---- who, where ------------------------------------------------------------------------------------------------------
@@ -494,7 +494,7 @@ def test_the_dashboards_show_it_and_can_stop_it(db, settings, admin_engine, read
     h = lambda t: {"Authorization": f"Bearer {t}"}  # noqa: E731
     g, s = "/sandbox/v1/media/generations/test-mode", f"/sandbox/v1/platform/provider-selections/test-mode?tenant_id={x.tn}"
     v = c.get(g, headers=h(mine)).json()
-    assert v["mode"] == "development" and v["total_spent_microcredits"] == ONE and v["total_limit_microcredits"] == 45_000_000
+    assert v["mode"] == "development" and v["total_spent_microcredits"] == ONE and v["total_limit_microcredits"] == 40_000_000
     a = c.get(s, headers=h(admin))
     assert a.status_code == 200 and a.json()["providers"] == v["providers"]
     assert c.get(s, headers=h(mine)).status_code in (403, 404)

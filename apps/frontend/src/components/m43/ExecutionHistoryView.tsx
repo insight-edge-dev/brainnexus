@@ -12,6 +12,7 @@ import { FLOW_STATES, flowState } from "../../lib/flow-graph";
 import { KIND_LABEL, durationText, executionHref, executionsApi, type ExecutionKind, type HistoryQuery } from "../../lib/executions-client";
 import { formatUtc, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
+import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectionError } from "../ConnectionError";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
@@ -75,12 +76,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   const res = useSandbox<ExecutionPage>(scope.settled ? mode : "offline-demo", load);
   const data = res.state.data;
   const live = !!data?.items.some((r) => ["queued", "running", "retrying"].includes(r.state));
-  const { refresh } = res;
-  useEffect(() => {
-    if (!live) return;
-    const t = window.setInterval(() => document.visibilityState === "visible" && refresh(), 5000);
-    return () => window.clearInterval(t);
-  }, [live, refresh]);
+  usePoll(res.poll, 5000, live);
   const set = (p: Partial<typeof NONE>) => setF((v) => ({ ...v, ...p }));
   const field = (label: string, name: string, control: (cid: string) => React.ReactNode) => (
     <div className="field">
@@ -210,6 +206,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                         </td>
                         <td>
                           <StateChip state={r.state} />
+                          {r.stalled ? <div className="small muted">stands still: open it to continue or end it</div> : null}
                           {r.error_code ? <div className="small muted">{r.error_code}</div> : null}
                         </td>
                         <td>{r.brand_id}</td>

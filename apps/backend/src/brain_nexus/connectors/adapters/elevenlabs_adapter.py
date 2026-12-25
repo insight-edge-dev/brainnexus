@@ -75,8 +75,7 @@ BASE_URLS = frozenset({"https://api.elevenlabs.io", "https://api.us.elevenlabs.i
                        "https://api.eu.residency.elevenlabs.io", "https://api.in.residency.elevenlabs.io",
                        "https://api.sg.residency.elevenlabs.io"})
 DEFAULT_MODEL_ID = "eleven_multilingual_v2"
-# Owner-provided, NON-secret voice ids (Mission 39 brief). Overridable via ELEVENLABS_VOICE_ID_EN / _HI.
-DEFAULT_VOICE_IDS: dict[str, str] = {"en": "cBTYF7NiJbR8Bvmdeuse", "hi": "CN3wrf4wja2qO5yPhs0E"}
+# No voice is built in: a preference of the Avatar & Voice Studio names one, else these settings; without one speech is held.
 VOICE_ENV = {"en": "ELEVENLABS_VOICE_ID_EN", "hi": "ELEVENLABS_VOICE_ID_HI"}
 MODEL_ENV = "ELEVENLABS_MODEL_ID"
 # Documented per-request character limits (docs/models "Character limits"). eleven_v4: the models page
@@ -115,7 +114,7 @@ class ElevenLabsAdapterConfig:
     api_key_ref: SecretRef = field(default_factory=lambda: SecretRef(env_var="ELEVENLABS_API_KEY"))
     base_url: str = DEFAULT_BASE_URL
     model_id: str = DEFAULT_MODEL_ID
-    voice_ids: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_VOICE_IDS))
+    voice_ids: Mapping[str, str] = field(default_factory=dict)
     output_format: str = "mp3_44100_128"               # documented default, available on every tier
     tier_formats_confirmed: bool = False               # owner confirms the plan tier before 192k MP3 / 44.1k WAV
     # Local segmentation ceiling per request (<= the model's documented limit). 5,000 keeps one segment inside the
@@ -182,7 +181,7 @@ def elevenlabs_config_from(data: Mapping[str, Any] | None, *, environ: Mapping[s
     if not isinstance(model, str) or not _TOKEN.match(model):
         raise ValueError("model_id must be a provider id token")
     kw["model_id"] = model
-    voices = dict(DEFAULT_VOICE_IDS)
+    voices: dict[str, str] = {}
     cfg_voices = sec.get("voice_ids") or {}
     if not isinstance(cfg_voices, dict):
         raise ValueError("voice_ids maps a language code to a voice id")
@@ -449,6 +448,7 @@ class VoiceInfo:
     ends_at_unix: int | None = None           # when it stops being usable
     tiers: tuple[str, ...] = ()               # plans it is available on
     preview_url: str | None = None
+    rate: float | None = None                 # factor on the usual price that its owner set; None: not named
 
 
 @dataclass(frozen=True)
@@ -570,13 +570,15 @@ class ElevenLabsClient:
         def whole(v: Any) -> int | None:
             return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
-        url = obj.get("preview_url")
+        url, factor = obj.get("preview_url"), sh.get("rate")
         return VoiceInfo(voice_id=vid, name=str(obj.get("name") or "")[:200], category=_safe(obj.get("category")),
                          verified_languages=langs, shared=bool(sh), notice_days=whole(sh.get("notice_period")),
                          ends_at_unix=whole(sh.get("disable_at_unix")),
                          tiers=tuple(t for t in obj.get("available_for_tiers") or [] if _safe(t))
                          if isinstance(obj.get("available_for_tiers"), list) else (),
-                         preview_url=url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000 else None)
+                         preview_url=url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000 else None,
+                         rate=float(factor) if isinstance(factor, (int, float)) and not isinstance(factor, bool) and factor > 0
+                         else None)
 
     def account_voices(self, *, max_pages: int = 50) -> tuple[set[str], bool]:
         """(the ids of the account's voices, whether that is all of them): ``GET /v2/voices``, 100 a page. The answer is
@@ -734,5 +736,5 @@ __all__ = [
     "ElevenLabsAdapter", "ElevenLabsAdapterConfig", "ElevenLabsClient", "elevenlabs_config_from", "build_tts",
     "classify_http", "audio_problem", "estimate_duration_ms", "sniff_audio", "mime_for_format", "character_cost",
     "voice_check", "model_check", "models_of", "plan_of", "Plan", "VoiceInfo", "ModelInfo", "TtsResult", "PROVIDER_ID", "DEFAULT_MODEL_ID",
-    "DEFAULT_VOICE_IDS", "MODEL_CHAR_LIMITS", "OUTPUT_FORMATS", "VERIFIED_MODEL_LANGUAGES",
+    "MODEL_CHAR_LIMITS", "OUTPUT_FORMATS", "VERIFIED_MODEL_LANGUAGES",
 ]

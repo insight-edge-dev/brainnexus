@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -98,6 +100,8 @@ def test_versions_conflicts_and_retirement(env):
     assert gone["status"] == "retired" and preview(c, w, b, f"{b}-one")["decided_by"] == ["default"]
     assert c.patch(url, headers=h, json={"expected_version": 3, "reason": "revive"}).json()["error_code"] == "SELECTION_RETIRED"
     hist = ok(c.get(f"{url}/history", headers=h), 200)["items"]
+    times = [v for x in hist for r in (x, x["record"]) for k, v in r.items() if k.endswith("_at")]
+    assert len(times) > len(hist) and all(re.fullmatch(r"[\d-]{10}T[\d:]{8}\.\d{3}Z", t) for t in times), times
     assert [x["version"] for x in hist] == [3, 2, 1] and hist[2]["record"]["selection"] == {"narration": "elevenlabs"}
     ok(make(c, w, "Voice", {"narration": "mock"}, tenant_id=b, brand_id=f"{b}-one"))  # the case is free again
 

@@ -1,0 +1,4 @@
+{
+  "about": "Public keys that may sign a release manifest (ADR-0018, PROPOSED). Empty until the owner adds one: every release is then UNSIGNED. Entry: key_id, public_key_pem, role_ref (never a personal name), valid_from, revoked_at.",
+  "signers": []
+}

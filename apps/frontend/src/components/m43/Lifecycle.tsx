@@ -58,7 +58,7 @@ export function LifecycleStrip({
 }) {
   const load = useCallback(() => contentApi.lifecycle(itemId, tenant, version), [itemId, tenant, version]);
   const life = useSandbox<ContentLifecycle>("connected-sandbox", load);
-  const { refresh } = life;
+  const { refresh, poll } = life;
   const now = life.state.data ? `${life.state.data.current}/${life.state.data.stopped}/${life.state.data.versions_count}` : null;
   const seen = useRef<string | null>(null);
   useEffect(() => {
@@ -72,7 +72,7 @@ export function LifecycleStrip({
     known.current = stamp;
     refresh();
   }, [stamp, refresh]);
-  usePoll(refresh, pollMs(!!tenant), !!life.state.data && isMoving(life.state.data));
+  usePoll(poll, pollMs(!!tenant), !!life.state.data && isMoving(life.state.data));
   const [open, setOpen] = useState<string | null>(null);
   return (
     <SectionGate state={life.state} retry={life.retry} what="Lifecycle" testId="lifecycle-state" rows={1}>

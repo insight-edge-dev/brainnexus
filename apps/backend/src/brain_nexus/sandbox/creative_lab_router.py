@@ -36,7 +36,7 @@ from __future__ import annotations
 import json
 import re
 import threading
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -74,6 +74,8 @@ class CreativeLabCopy(BaseModel):
     fact: str = Field(default="", max_length=200)
     takeaway: str = Field(default="", max_length=160)
     exact: bool = Field(default=False, description="a finished script: only these words, no sandbox playbook text")
+    pictures: list[Annotated[str, Field(min_length=8, max_length=300)]] = Field(
+        default_factory=list, max_length=10, description="what each scene's picture shows: opening, one per point, closing")
     sources: list[str] = Field(default_factory=list, max_length=3,
                                description="names of the sources the script rests on (shown on the page)")
 
@@ -192,6 +194,8 @@ class CreativeLabProductionBody(BaseModel):
     request_artwork: bool = True
     ai_advisory: bool = True
     provider_media: CreativeLabProviderMedia | None = None
+    require_real: bool = Field(default=False, description="no stand-in: a missing picture, speech or clip refuses the "
+                                                          "piece with REAL_ASSET_MISSING and nothing is rendered")
 
 
 class CreativeLabRepairBody(BaseModel):
@@ -650,8 +654,12 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         svc.require_client_executable(t)  # suspended clients start nothing
         try:
             own = brand_category(svc.db, t, b) if any(i.category is None for i in body.items) else None
-            reqs = [BriefRequest.model_validate({**i.model_dump(mode="json"), "category": i.category or own})
-                    for i in body.items]
+            reqs = []
+            for i in body.items:
+                d = {**i.model_dump(mode="json"), "category": i.category or own}
+                if d.get("copy_override") and not d["copy_override"].get("pictures"):
+                    d["copy_override"].pop("pictures", None)  # not set: the brief keeps the digest it always had
+                reqs.append(BriefRequest.model_validate(d))
         except ValidationError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "invalid brief item",
                                details={"errors": [str(x.get("msg", "invalid"))[:200] for x in e.errors()][:16]}
@@ -787,7 +795,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(422, "VALIDATION_FAILED", "a video production renders one aspect per request")
         st = store()
         given = provider_inputs(behind(p, b, brief), b, st, body.provider_media.wanted() if body.provider_media else [])
-        ask = body.request_artwork and not any(i.role == "artwork" for i in given)
+        ask = body.request_artwork and not body.require_real and not any(i.role == "artwork" for i in given)
         gw = gateway() if (ask or body.ai_advisory) else None
         artwork = None
         if ask and brief.format_kind != "text":
@@ -801,7 +809,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         res, n = render(p, b, request, st, brief, artwork=artwork,
                         idempotency_key=request.headers.get("Idempotency-Key"),
                         aspects=tuple(body.aspects) or None, scale=body.scale, burn_in=body.burn_in,
-                        provider_inputs=given)
+                        provider_inputs=given, **({"require_real": True} if body.require_real else {}))
         rep = evaluate(p, b, brief, res, attempt=0, ai_advisory=body.ai_advisory, gw=gw, ctx=qc_context(t, b, brief))
         store_report(p, b, rep, res, None)
         return {**qc_out(t, b, rep.report_id), "registered_assets": n}
@@ -877,7 +885,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
                 nonlocal registered
                 res, n = render(p, b, request, st, brief, artwork=artwork if isinstance(artwork, dict) else None,
                                 idempotency_key=f"{report_id}:repair:{attempt}", repair_of=report_id,
-                                provider_inputs=given, **kw)
+                                provider_inputs=given, **kw,
+                                **({"require_real": True} if production.get("require_real") else {}))
                 registered += n
                 return res
 

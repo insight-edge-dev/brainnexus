@@ -9,7 +9,8 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useRef, useState, type FormEvent } from "react";
-import { contentHref, isProducing, statusBadgeClass } from "../../lib/content-client";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
+import { contentHref, isProducing } from "../../lib/content-client";
 import {
   REQUEST_ERROR_TEXT,
   REQUEST_FORMATS,
@@ -114,7 +115,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               <>
                 <ul className="stack" style={{ listStyle: "none", margin: 0, padding: "0 1.25rem 1rem" }} data-testid="requests-list">
                   {d.items.map((r) => (
-                    <Row key={r.request_id} r={r} admin={scope.admin} automations={d.can_accept_with_automation} onChanged={list.refresh} />
+                    <Row key={r.request_id} r={r} admin={scope.admin} automations={d.can_accept_with_automation} onChanged={list.refresh} onFollow={list.poll} />
                   ))}
                 </ul>
                 <div style={{ padding: "0.75rem 1.25rem" }}>
@@ -223,14 +224,14 @@ function RequestForm({ scope, onSent }: { scope: WorkspaceScope; onSent: () => v
   );
 }
 
-function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; admin: boolean; automations: boolean; onChanged: () => void }) {
+function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentRequest; admin: boolean; automations: boolean; onChanged: () => void; onFollow: () => void }) {
   const a = useAction();
   const [ask, setAsk] = useState<"accept" | "decline" | "cancel" | null>(null);
   const [progress, setProgress] = useState(false);
   const [starting, setStarting] = useState(false);
   const busyStart = r.starting || starting;
   const producing = isProducing(r.content_status);
-  usePoll(onChanged, 5_000, r.starting || producing);
+  usePoll(onFollow, 5_000, r.starting || producing);
   // a production takes minutes: it is queued at once and the request itself says what happens
   const accept = async (automationId: string | null) => {
     setAsk(null);
@@ -270,7 +271,7 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
         {r.content_id ? (
           <p className="small" style={{ margin: 0 }} data-testid="request-content">
             <Link href={contentHref(r.content_id, admin ? r.tenant_id : null)}>Open the content</Link>{" "}
-            {r.content_status ? <span className={`badge ${statusBadgeClass(r.content_status)}`}>{r.content_status_label}</span> : <span className="muted">status not reported</span>}{" "}
+            {r.content_status ? <LifecycleBadge status={r.content_status} label={r.content_status_label} /> : <span className="muted">status not reported</span>}{" "}
             {r.content_status_reason ? <span className="muted">{r.content_status_reason}</span> : null}
           </p>
         ) : null}

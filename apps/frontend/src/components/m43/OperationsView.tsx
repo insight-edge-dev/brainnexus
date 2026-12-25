@@ -28,7 +28,7 @@ import { QuickView } from "./QuickView";
 
 const LIMIT = 12;
 /** Who may pause or activate an automation (workflows/automation/store.py AUTHOR_ROLES); the backend checks it again. */
-const AUTHORS = ["tenant_admin", "brand_editor", "publisher"];
+const AUTHORS = ["tenant_admin", "brand_editor", "publisher", "platform_admin"];
 type QueueKey = "review" | "quality" | "failed" | "production" | "schedule" | "published";
 const QUEUES: { key: QueueKey; label: string; statuses: readonly ContentStatus[]; empty: string }[] = [
   { key: "review", label: "Awaiting review", statuses: ["awaiting_approval"], empty: "Nothing waits for a review." },
@@ -100,7 +100,7 @@ function Connected({ mode, admin, ownTenant, mayChange }: { mode: ApiMode; admin
   const list = useSandbox<ContentItemList>(mode, load);
   const loadOverview = useCallback(() => contentApi.overview(tenant), [tenant]);
   const overview = useSandbox<ContentOverview>(mode, loadOverview);
-  usePoll(list.refresh, pollMs(admin), !!list.state.data && !quick);
+  usePoll(list.poll, pollMs(admin), !!list.state.data && !quick);
   const data = list.state.data;
   // the pickers offer everything in scope, whatever the list below is narrowed to
   const all = useSandbox<ContentItemList>(mode, loadEverything);

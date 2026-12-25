@@ -238,7 +238,9 @@ CLIP_PURPOSES: dict[str, tuple[Operation, Complexity]] = {
     "generated_clip": (Operation.VIDEO, Complexity.STANDARD),
     "motion_graphics": (Operation.VIDEO, Complexity.STANDARD),
 }
-_ALL_PURPOSES = {**PURPOSES, **CLIP_PURPOSES}
+# The words of a real piece: only the model the owner verified for it writes them, never the general route.
+SCRIPT_PURPOSES: dict[str, tuple[Operation, Complexity]] = {"script_writing": (Operation.STRUCTURED, Complexity.COMPLEX)}
+_ALL_PURPOSES = {**PURPOSES, **CLIP_PURPOSES, **SCRIPT_PURPOSES}
 PURPOSE_OPTION = "purpose"
 CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER_VERIFIED"})
 _PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED", "AI_DOCS_READ"})  # AI_DOCS_READ: Batch 9 lane 1
@@ -362,7 +364,7 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
         if rates is not None and not rate_known(rates.get((request.provider_id, pr.model_id or ""))):
             raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"rate UNKNOWN for the {purpose} route")
         return stripped.model_copy(update={"model_id": pr.model_id})
-    if purpose in CLIP_PURPOSES and purpose != "presenter_premium":
+    if purpose in SCRIPT_PURPOSES or (purpose in CLIP_PURPOSES and purpose != "presenter_premium"):
         raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"route PENDING_OWNER for {purpose}")
     return resolve(stripped, routes, rates)
 

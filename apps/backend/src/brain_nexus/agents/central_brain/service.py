@@ -125,7 +125,7 @@ class CentralBrain:
         from brain_nexus.connectors.provider_setup import configure_gateway
         configure_gateway(self.gateway)
         self.store = BrainStore(self.db, self.settings)
-        self.context_engine = ContextEngine(self.db)
+        self.context_engine = ContextEngine(self.db, settings=self.settings)
         self.planner = Planner(self.registry, self.limits)
         self.engine = StepEngine(self.registry, self.gateway)
         self.step_slots = step_slots.StepSlots(self.db.engine.url)  # Mission 44: parallel steps per client

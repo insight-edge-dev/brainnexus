@@ -31,6 +31,7 @@ const PLATFORM_TABS = [
 ] as const;
 const CLIENT_TABS = [
   ["/workspace/niches", "Brand niches"],
+  ["/workspace/strategy", "Content strategy"],
   ["/intelligence/knowledge", "Knowledge levels"],
   ["/intelligence/why", "Why this topic"],
   ["/intelligence/brain", "Central Brain"],

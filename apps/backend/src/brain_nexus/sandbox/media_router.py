@@ -37,6 +37,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
@@ -505,7 +506,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         mime = _download_mime(rec.info.mime_type, data)
         return _ranged(request, data, mime, sha, {  # final mission fm-4-media: single byte ranges (206/416)
             "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
-            "Content-Disposition": f'attachment; filename="{sha[:16]}.{_EXT.get(mime, "bin")}"',
+            "Content-Disposition": f'attachment; filename="{"TEST-FIXTURE_" if rec.provenance.synthetic else ""}{sha[:16]}.'
+                                   f'{_EXT.get(mime, "bin")}"',
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     # ---- Batch 8 lane C: carousel, voiceover, subtitle sync, W06, image generation, previews, lifecycle -------
@@ -649,7 +651,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
         from brain_nexus.media.render.presenter_video import _consents
 
-        p, b = scope(authorization, brand_id)
+        if brand_id is None and is_platform_admin(who := svc.principal(authorization)):
+            p, b = who, ""  # the platform's readiness page asks for the installation, not for a brand
+        else:
+            p, b = scope(authorization, brand_id)
         reg: Literal["ABSENT", "LOADED", "INVALID"] = "ABSENT"
         try:
             cons = _consents()

@@ -1,0 +1,116 @@
+/**
+ * Mission 44: the content strategy of a brand, the origin of a release and an unfinished run, against the hermetic fixture
+ * backend. What the backend decides is proved by test_m44_content_strategy.py, test_m44_release_manifest.py and
+ * test_m44_run_recovery.py. Every value here is invented for the test.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, installM37, m37Gets, posts, type Call, type Reply } from "./fixtures/m37-backend";
+
+type Ctx = Parameters<typeof m37Gets>[0];
+const install = (page: Page, ctx: Ctx, gets: Record<string, unknown>, h?: (c: Call) => Reply | undefined) => installM37(page, { ...m37Gets(ctx), ...gets }, (c) => h?.(c) as Reply);
+
+const PLAN = {
+  goals: ["More people bake at home"], audience: "People who bake bread for the first time",
+  pillars: [{ name: "Bread dough", share: 60, words: ["flour"] }, { name: "Crust", share: 40, words: [] }],
+  channels: [{ platform: "youtube", formats: ["youtube_short"], posts_per_week: 3 }],
+  tone: ["Plain words."], languages: ["en", "hi"], avoid: ["gold loan"], kpis: [{ metric: "views", target: null }],
+};
+const version = (over: Record<string, unknown> = {}) => ({
+  strategy_id: "5b0f3c0a-0000-4000-8000-000000000001", ref: "strategy:brand:5b0f3c0a-0000-4000-8000-000000000001:v2", tenant_id: "fx-client-a", brand_id: "fx-brand-a",
+  version: 2, status: "APPROVED", payload: PLAN, payload_sha256: "a".repeat(64), source: "person", basis: {}, valid_from: "2026-12-26", valid_to: null, expired: false,
+  created_by: "fx-editor", edited_by: "fx-editor", created_at: "2026-12-26T08:00:00.000Z", updated_at: "2026-12-26T08:00:00.000Z", submitted_at: "2026-12-26T08:10:00.000Z",
+  decided_by: "fx-approver", decided_at: "2026-12-26T09:00:00.000Z", decision_note: null, can: { edit: false, submit: false, decide: false, withdraw: true }, waits_for: null, ...over,
+});
+const overview = (versions: unknown[], inForce: string | null, over: Record<string, unknown> = {}) => ({
+  tenant_id: "fx-client-a", brand_id: "fx-brand-a", in_force: inForce, versions, used_by_runs: 4, planned_items: 7, can_write: true,
+  note: inForce ? "Planning, calendar and scripts follow this version." : "No approved strategy is in force.", ...over,
+});
+
+test("strategy: a suggestion names its sources and leaves open what nobody told; it is saved as a draft", async ({ page }) => {
+  const log = await install(page, CTX_EDITOR, {
+    "content-strategy": overview([], null),
+    "content-strategy/proposal": {
+      tenant_id: "fx-client-a", brand_id: "fx-brand-a", is_proposal: true, suggested: { pillars: PLAN.pillars, languages: ["en"] },
+      basis: { pillars: { from: "the approved notes of this brand", refs: ["item:1", "item:2"] }, languages: { from: "the brand's settings", refs: [] } },
+      open: { goals: "nobody has written a goal for this brand", audience: "no approved note describes the audience" },
+      valid_from: "2026-12-26", valid_to: "2027-03-26", note: "A suggestion. It counts for nothing until a person has completed it and another has approved it.",
+    },
+  }, (c) => (c.method === "PUT" && c.path === "content-strategy/draft" ? { body: version({ status: "DRAFT", version: 1, decided_by: null, decided_at: null }) } : undefined));
+  await page.goto("/workspace/strategy");
+  await expect(page.getByTestId("strategy-now")).toContainText("No approved strategy yet");
+  await page.getByTestId("strategy-suggest").click();
+  await expect(page.getByTestId("strategy-proposal-note")).toContainText("counts for nothing");
+  await expect(page.getByTestId("strategy-form")).toContainText("the approved notes of this brand");
+  await expect(page.getByTestId("strategy-form")).toContainText("nobody has written a goal for this brand");
+  await expect(page.getByTestId("strategy-pillar")).toHaveCount(2);
+  await page.getByTestId("strategy-save").click(); // what is missing is said, nothing is sent
+  await expect(page.getByTestId("strategy-errors")).toBeVisible();
+  expect(posts(log.calls, "content-strategy/draft", "PUT")).toEqual([]);
+  await page.getByTestId("strategy-goals").fill("More people bake at home");
+  await page.getByTestId("strategy-audience").fill(PLAN.audience);
+  await page.getByTestId("strategy-tone").fill("Plain words.");
+  if (process.env.BN_SHOTS) await page.screenshot({ path: `${process.env.BN_SHOTS}/strategy-form.png`, fullPage: true });
+  await page.getByTestId("strategy-save").click();
+  await expect.poll(() => posts(log.calls, "content-strategy/draft", "PUT").length).toBe(1);
+  expect(posts(log.calls, "content-strategy/draft", "PUT")[0].body).toMatchObject({ brand_id: "fx-brand-a", from_proposal: true, strategy: { goals: ["More people bake at home"], pillars: [{ name: "Bread dough", share: 60 }, { share: 40 }] } });
+  expect(log.external).toEqual([]);
+});
+
+test("strategy: the version in force says who approved it and what follows it; another person decides on the next", async ({ page }) => {
+  const next = version({ strategy_id: "5b0f3c0a-0000-4000-8000-000000000002", version: 3, status: "SUBMITTED", decided_by: null, decided_at: null, can: { edit: false, submit: false, decide: true, withdraw: false }, waits_for: "another approver of the client" });
+  const log = await install(page, CTX_APPROVER, { "content-strategy": overview([next, version()], version().strategy_id) }, (c) => (c.method === "POST" && c.path.endsWith("/decision") ? { body: { ...next, status: "REJECTED" } } : undefined));
+  await page.goto("/workspace/strategy");
+  await expect(page.getByTestId("strategy-now")).toContainText("In force: version 2");
+  await expect(page.getByTestId("strategy-now")).toContainText(/Approved by fx-approver.*4 production run\(s\) and 7 calendar item\(s\)/);
+  await expect(page.getByTestId("strategy-version")).toHaveCount(2);
+  if (process.env.BN_SHOTS) await page.screenshot({ path: `${process.env.BN_SHOTS}/strategy.png`, fullPage: true });
+  await page.getByTestId("strategy-refuse").click();
+  await page.getByRole("dialog").getByRole("textbox").fill("The tone is missing a rule");
+  await page.getByRole("dialog").getByRole("button", { name: /send back|refuse|reject/i }).click();
+  await expect.poll(() => log.calls.filter((c) => c.path.endsWith("/decision")).length).toBe(1);
+  expect(log.calls.find((c) => c.path.endsWith("/decision"))?.body).toMatchObject({ approve: false, note: "The tone is missing a rule" });
+});
+
+test("Super Admin: where every brand stands, and an unsigned release is called unsigned", async ({ page }) => {
+  const log = await install(page, CTX_ADMIN, {
+    "platform/content-strategies": { items: [
+      { tenant_id: "fx-client-a", client_name: "Client A", brand_id: "fx-brand-a", brand_name: "Brand A", in_force_version: 2, valid_to: null, latest_version: 3, latest_status: "SUBMITTED" },
+      { tenant_id: "fx-client-b", client_name: "Client B", brand_id: "fx-brand-b", brand_name: "Brand B", in_force_version: null, valid_to: null, latest_version: null, latest_status: null }] },
+    "platform/release": { state: "UNSIGNED", text: "nobody has signed this release", signed_at: null, key_id: null, manifest: {
+      source: { commit: "c".repeat(40), tree: "d".repeat(40), uncommitted_files: 0 }, migration_head: "0057_final_directive", sbom: { packages: 498, sha256: "e".repeat(64) },
+      digests: { api_contract: "f".repeat(64), backend_lockfile: "1".repeat(64), frontend_lockfile: "2".repeat(64) }, images: [{ image: "postgres:16", digest: null }], tests: [],
+      manifest_sha256: "3".repeat(64), created_at: "2026-12-26T08:00:00.000Z" } },
+  });
+  await page.goto("/platform/strategies");
+  await expect(page.getByTestId("strategies-row")).toHaveCount(2);
+  await page.goto("/platform/release");
+  await expect(page.locator('[data-testid="release"][data-state="UNSIGNED"]')).toContainText("nobody has signed this release");
+  await expect(page.getByTestId("release")).toContainText("none named");
+  if (process.env.BN_SHOTS) await page.screenshot({ path: `${process.env.BN_SHOTS}/release.png`, fullPage: true });
+  expect(log.external).toEqual([]);
+});
+
+test("a run whose program stopped: the page says why it stands still and ends it with a reason", async ({ page }) => {
+  const id = "7c0f3c0a-0000-4000-8000-000000000009";
+  let ended = false;
+  const run = () => ({
+    kind: "workflow", id, tenant_id: "fx-client-a", brand_id: "fx-brand-a", title: "Explain the crust", workflow: "W09", state: ended ? "cancelled" : "running", error_code: null,
+    created_at: "2026-12-20T08:00:00.000Z", updated_at: "2026-12-20T08:01:00.000Z", attempt: 1, correlation_id: null, started_by: "fx-editor", parent: null, content_id: null, automation_id: null,
+    production_run_id: null, test_run: false, client_view: false, unfinished: ended ? null : { can_end: true, can_continue: true, text: "The program that worked on this run has stopped. It waits for no decision and does not go on by itself: continue it or end it." },
+    nodes: [], edges: [], timeline: [], current: [], next: [], moving: !ended, stalled: !ended, origin: "simulated", revision: ended ? "2" : "1", duration_ms: null, files: [], totals: null, costs_visible: false, output: null,
+  });
+  const log = await install(page, CTX_EDITOR, {}, (c) => {
+    if (c.method === "GET" && c.path === `executions/workflow/${id}/graph`) return { body: run() };
+    if (c.method === "POST" && c.path === `executions/workflow/${id}/end`) { ended = true; return { body: { id, result: "ended", status: "CANCELLED", scheduler: "terminated", approval_id: null } }; }
+    return undefined;
+  });
+  await page.goto(`/executions/workflow/${id}`);
+  await expect(page.getByTestId("run-unfinished")).toContainText("waits for no decision");
+  await expect(page.getByTestId("run-continue")).toBeVisible();
+  if (process.env.BN_SHOTS) await page.screenshot({ path: `${process.env.BN_SHOTS}/run.png`, fullPage: true });
+  await page.getByTestId("run-end").click();
+  await page.getByRole("dialog").getByRole("textbox").fill("left over from an old session");
+  await page.getByRole("dialog").getByRole("button", { name: "End the run" }).click();
+  await expect(page.getByTestId("run-unfinished")).toHaveCount(0);
+  expect(posts(log.calls, `executions/workflow/${id}/end`)[0].body).toEqual({ reason: "left over from an old session" });
+});
