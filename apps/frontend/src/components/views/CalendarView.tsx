@@ -62,7 +62,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Planning"
       title="Content Calendar"
-      subtitle="W05 proposes a portfolio from approved brand knowledge; a human approves it. Each entry is drafted by W12 (WhatsApp text), W09 (YouTube Shorts) or W10 (static image / carousel specifications), approved by a human, then W14 prepares a schedule. Publishing stays blocked: nothing is sent."
+      subtitle="What is planned, on which channel and when. Brain Nexus proposes topics from the approved knowledge of the brand; a person approves every piece before it gets a publishing time. Nothing is sent from this page."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -144,7 +144,7 @@ function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string;
     <section className="card" data-testid="calendar-plan">
       <div className="card-head">
         <div>
-          <h2>Propose a plan (W05)</h2>
+          <h2>Propose a plan</h2>
           <p>Opportunities come from approved brand knowledge and the topic requests you enter. No market data is fetched or invented.</p>
         </div>
       </div>
@@ -178,15 +178,15 @@ function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string;
 
 const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long_video" | "static_post" | "carousel"; label: string }[]> = {
   whatsapp: [
-    { value: "text_post", label: "Text post (W12)" },
-    { value: "static_post", label: "Static image post (W10 spec)" },
-    { value: "carousel", label: "Image sequence / carousel (W10 spec)" },
+    { value: "text_post", label: "Text post" },
+    { value: "static_post", label: "Static image post" },
+    { value: "carousel", label: "Image sequence / carousel" },
   ],
   youtube: [
-    { value: "short_video", label: "Short video (W09 spec)" },
-    { value: "long_video", label: "Long-form video (W08 spec)" },
-    { value: "static_post", label: "Community image (W10 spec)" },
-    { value: "carousel", label: "Multi-image post (W10 spec)" },
+    { value: "short_video", label: "Short video" },
+    { value: "long_video", label: "Long-form video" },
+    { value: "static_post", label: "Community image" },
+    { value: "carousel", label: "Multi-image post" },
   ],
 };
 
@@ -237,7 +237,7 @@ function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; st
       <div className="card-head">
         <div>
           <h2>Add an entry</h2>
-          <p>Static image and carousel formats run W10: the images are specified and image prompts prepared; nothing is rendered or generated.</p>
+          <p>For a picture or a carousel this step writes the text and the picture plan; the pictures themselves are made by a production run.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -370,7 +370,7 @@ function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChang
           {e.status === "APPROVED" && (
             <button type="button" className="btn btn-primary btn-sm" disabled={busy} data-testid="schedule-button"
               onClick={() => act(() => sandboxApi.scheduleEntry(e.entry_id, newKey()))}>
-              <Icon name="clock" size={14} /> {busy ? "Working…" : "Prepare schedule (W14)"}
+              <Icon name="clock" size={14} /> {busy ? "Working…" : "Prepare schedule"}
             </button>
           )}
           {prepared && (
@@ -557,6 +557,13 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
   );
 }
 
+/** Every channel with something in it; without any, the first of each platform. The rest open on request. */
+export function shownRows(config: ChannelConfigList["items"], entries: CalendarEntryList["items"], all: boolean): ChannelConfigList["items"] {
+  if (all) return config;
+  const used = config.filter((c) => entries.some((e) => e.channel_id === c.channel_id));
+  return used.length ? used : config.filter((c, i) => config.findIndex((x) => x.platform === c.platform) === i);
+}
+
 function WeekGrid({ days, config, entries, selected, onSelect }: {
   days: string[];
   config: ChannelConfigItem[];
@@ -620,6 +627,7 @@ function ConnectedCalendar() {
   const [selected, setSelected] = useState<string | null>(null);
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   const [brandId, setBrandId] = useState("");
+  const [all, setAll] = useState(false);
   const brand = brandId || brands.state.data?.items[0]?.brand_id || "";
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
 
@@ -667,14 +675,14 @@ function ConnectedCalendar() {
           <KpiCard label="Entries this week" value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${start} → ${addDays(start, 6)}`} icon="calendar" />
           <KpiCard label="Waiting for a human" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="Portfolio or draft approvals" icon="approvals" tone="amber" />
           <KpiCard label="Approved" value={count("APPROVED")} note="Ready to prepare a schedule" icon="check" tone="green" />
-          <KpiCard label="Prepared — not published" value={count("SCHEDULE_PREPARED")} note="W14 prepared; publishing blocked" icon="lock" testId="kpi-prepared" />
+          <KpiCard label="Prepared — not published" value={count("SCHEDULE_PREPARED")} note="Time is set; publishing is off" icon="lock" testId="kpi-prepared" />
         </div>
 
         <section className="card">
           <div className="card-head">
             <div>
               <h2>Week of {start} <SyntheticLabel /></h2>
-              <p>From GET /sandbox/v1/calendar/entries · 7 WhatsApp + 3 YouTube channels only</p>
+              <p>WhatsApp and YouTube. Times are the local times of each channel.</p>
             </div>
             <div className="row">
               {brands.state.data.items.length > 1 && (
@@ -690,7 +698,12 @@ function ConnectedCalendar() {
           {config.state.data.items.length === 0 ? (
             <EmptyState icon="calendar" title="No authorized channels">No WhatsApp or YouTube channel is in the planning scope for this brand.</EmptyState>
           ) : (
-            <WeekGrid days={days} config={config.state.data.items} entries={items} selected={selected} onSelect={setSelected} />
+            <>
+              <WeekGrid days={days} config={shownRows(config.state.data.items, items, all)} entries={items} selected={selected} onSelect={setSelected} />
+              <label className="check-row small card-pad">
+                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="calendar-all" /> Show the empty channels too ({config.state.data.items.length} in all)
+              </label>
+            </>
           )}
           {items.length === 0 && <p className="small muted card-pad">No entries in this week yet. Propose a plan below or move to another week.</p>}
         </section>

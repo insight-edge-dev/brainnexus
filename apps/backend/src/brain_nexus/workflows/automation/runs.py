@@ -24,6 +24,7 @@ EVENT_ACTIVITY = "automation_queue_event"
 PRODUCTION_ACTIVITY = "production_execute_run"  # Mission 44
 CONTINUE_ACTIVITY = "automation_continue_run"
 BUSY = "CONCURRENCY_LIMIT"
+HEARTBEAT = timedelta(seconds=60)  # a dead worker is noticed after this, not after the whole time limit (Mission 44, D-43)
 
 
 @dataclass
@@ -70,7 +71,8 @@ def _policy() -> RetryPolicy:
 
 async def execute_run(req: RunRequest, queue: str) -> RunResult:
     return await workflow.execute_activity(RUN_ACTIVITY, req, result_type=RunResult, task_queue=queue,
-                                           start_to_close_timeout=timedelta(minutes=30), retry_policy=_policy())
+                                           start_to_close_timeout=timedelta(hours=1), heartbeat_timeout=HEARTBEAT,
+                                           retry_policy=_policy())
 
 
 async def retry_failed(tenant_id: str, run_id: str, delay_s: int, queue: str) -> RunResult:
@@ -96,7 +98,7 @@ class AutomationRunWorkflow:
         if inp.resume:
             return await workflow.execute_activity(
                 CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult, task_queue=queue,
-                start_to_close_timeout=timedelta(minutes=30), retry_policy=_policy())
+                start_to_close_timeout=timedelta(minutes=30), heartbeat_timeout=HEARTBEAT, retry_policy=_policy())
         out = await execute_run(RunRequest(inp.tenant_id, inp.run_id), queue)
         return out if out.retry_in_s is None else await retry_failed(inp.tenant_id, out.run_id, out.retry_in_s, queue)
 
@@ -178,6 +180,12 @@ class AutomationRunActivities:
 
     @activity.defn(name=RUN_ACTIVITY)
     def execute(self, req: RunRequest) -> RunResult:
+        from brain_nexus.workflows.media_activities import _heartbeat_while
+
+        again = int(activity.info().attempt or 1) > 1
+        return _heartbeat_while(lambda: self._execute(req, again), 5.0, {"run_id": req.run_id})
+
+    def _execute(self, req: RunRequest, again: bool) -> RunResult:
         import uuid
 
         from sqlalchemy import text
@@ -185,7 +193,7 @@ class AutomationRunActivities:
 
         from brain_nexus.core.clients import ClientError
         from brain_nexus.workflows.automation import events as EV
-        from brain_nexus.workflows.automation.execution import runner_executor
+        from brain_nexus.workflows.automation.execution import RunBusy, runner_executor
         from brain_nexus.workflows.automation.runner_identity import runner_principal
 
         h, store = self._store()
@@ -202,14 +210,17 @@ class AutomationRunActivities:
             if r is None:
                 raise ApplicationError("run not found", type="INPUT_INVALID", non_retryable=True)
             out = dict(r)
-            if r["status"] != "queued":  # an earlier attempt of this activity ended the run: finish what follows it
+            go_on = again and r["status"] == "running"  # the worker of the earlier attempt died in the middle of it
+            if r["status"] != "queued" and not go_on:  # an earlier attempt of this activity ended the run: finish what follows it
                 from brain_nexus.workflows.automation.after_run import finish
 
                 finish(store, req.tenant_id, rid)
-            if r["status"] == "queued":
+            if r["status"] == "queued" or go_on:
                 p = runner_principal(req.tenant_id, r["brand_id"], f"run:{rid}")
                 with runner_executor(h.svc, h.app, p, f"run-{rid[:8]}") as executor:
-                    out = store.execute(p, req.tenant_id, rid, executor, durable=True)
+                    out = store.execute(p, req.tenant_id, rid, executor, durable=True, resume=go_on)
+        except RunBusy as e:
+            raise ApplicationError(str(e), type="RUN_BUSY") from None
         except ClientError as e:  # suspended, taken over, switched off, over budget: nothing runs, and it says why
             return RunResult(rid, "refused", e.code)
         if out["status"] == "queued":  # the client's concurrency limit: free this slot and try again
@@ -220,6 +231,11 @@ class AutomationRunActivities:
 
     @activity.defn(name=CONTINUE_ACTIVITY)
     def continue_decided(self, req: RunRequest) -> RunResult:
+        from brain_nexus.workflows.media_activities import _heartbeat_while
+
+        return _heartbeat_while(lambda: self._continue(req), 5.0, {"run_id": req.run_id})
+
+    def _continue(self, req: RunRequest) -> RunResult:
         from brain_nexus.core.clients import ClientError
         from brain_nexus.workflows.automation.continuation import continue_run
 

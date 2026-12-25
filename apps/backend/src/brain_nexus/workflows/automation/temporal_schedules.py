@@ -217,7 +217,8 @@ class AutomationScheduleWorkflow:
         req = ScheduleFireRequest(tenant_id=inp.tenant_id, schedule_id=inp.schedule_id, slot=slot.isoformat(),
                                   workflow_id=info.workflow_id)
         out = await workflow.execute_activity(
-            FIRE_ACTIVITY, req, result_type=ScheduleFireResult, start_to_close_timeout=timedelta(minutes=30),
+            FIRE_ACTIVITY, req, result_type=ScheduleFireResult, start_to_close_timeout=timedelta(hours=1),
+            heartbeat_timeout=timedelta(seconds=60),
             task_queue=scheduler_queue_for(info.task_queue),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=2), backoff_coefficient=2.0,
                                      maximum_interval=timedelta(seconds=60), maximum_attempts=FIRE_MAX_ATTEMPTS,
@@ -436,6 +437,12 @@ class AutomationSchedulerActivities:
 
     @activity.defn(name=FIRE_ACTIVITY)
     def fire(self, req: ScheduleFireRequest) -> ScheduleFireResult:
+        from brain_nexus.workflows.media_activities import _heartbeat_while
+
+        info = activity.info()
+        return _heartbeat_while(lambda: self._fire(req, info), 5.0, {"schedule_id": req.schedule_id})
+
+    def _fire(self, req: ScheduleFireRequest, info: Any) -> ScheduleFireResult:
         from temporalio.exceptions import ApplicationError
 
         from brain_nexus.workflows.automation.execution import runner_executor
@@ -451,7 +458,6 @@ class AutomationSchedulerActivities:
 
         h = self.host()
         store = AutomationStore(h.svc.db, h.svc.settings)
-        info = activity.info()
         attempt = max(1, int(info.attempt or 1))
         timing = {"activity_scheduled_at": info.scheduled_time, "activity_started_at": info.started_time,
                   "attempt": attempt}

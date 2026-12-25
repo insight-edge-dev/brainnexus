@@ -1351,21 +1351,25 @@ class AutomationStore:
         mine = next((x["going"] for x in rows if x["brand_id"] == brand), 0)
         return bool(mine) and sum(1 for x in rows if x["brand_id"] != brand and x["waiting"] and not x["going"]) >= free
 
-    def execute(self, p: Principal, tid: str, run_id: str, executor: Executor, *, durable: bool = False
-                ) -> dict[str, Any]:
+    def execute(self, p: Principal, tid: str, run_id: str, executor: Executor, *, durable: bool = False,
+                resume: bool = False) -> dict[str, Any]:
         """``durable`` (Mission 43): a Temporal workflow runs this and retries a failure under the automation's
-        failure policy, so a schedule's failure counts once, after its last attempt."""
+        failure policy, so a schedule's failure counts once, after its last attempt. ``resume`` (Mission 44, D-43): the
+        worker that had started this run died; every guard is read again and the run goes on. ``RunBusy`` when it did not."""
+        from brain_nexus.workflows.automation.execution import RunBusy
+
         with self.db.scoped(tid) as conn:
             lim = self._limits(conn, tid, lock=True)
             r = conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r AND tenant_id=:t FOR UPDATE"),
                              {"r": uuid.UUID(run_id), "t": tid}).mappings().first()
-            if r is None or r["status"] != "queued":
+            resumed = resume and r is not None and r["status"] == "running"
+            if r is None or (r["status"] != "queued" and not resumed):
                 return row(r) if r else {}
             running = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND"
                                         " status='running'"), {"t": tid}).scalar_one()
-            if running >= lim["max_concurrent_runs"]:
+            if not resumed and running >= lim["max_concurrent_runs"]:
                 return row(r)  # stays queued; the next tick takes it
-            if self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
+            if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
             ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
             if TK.is_stale(conn, tid, r["brand_id"], dict(r), lock="share"):  # queued before a takeover: never runs
@@ -1383,8 +1387,11 @@ class AutomationStore:
                             {"at": "start", "code": OT.OFF_CODE, "toggle": off["event_id"], "scope": off["scope"]})
                 return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                         {"r": r["run_id"]}).mappings().one())
-            conn.execute(text("UPDATE automation_runs SET status='running', started_at=now() WHERE run_id=:r"),
-                         {"r": r["run_id"]})
+            conn.execute(text("UPDATE automation_runs SET status='running', started_at = CASE WHEN :again THEN started_at"
+                              " ELSE now() END WHERE run_id=:r"), {"r": r["run_id"], "again": resumed})
+            if resumed:
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_resumed", str(r["run_id"]),
+                            {"reason": "the worker that had started this run stopped"})
             run = row(r)
         prop = None
         try:
@@ -1394,6 +1401,8 @@ class AutomationStore:
             result = executor(p, run["detail"]["plan"], {**run, "property_id": prop})
             status = RUN_STATUS.get(result.get("run_status", "FAILED"), "failed")
             err = None if status != "failed" else result.get("error_code") or result.get("run_status")
+        except RunBusy:
+            raise
         except ClientError as e:
             result, status, err = {"error": e.message}, "failed", e.code
         except Exception as e:  # noqa: BLE001 - recorded, never swallowed silently
@@ -1675,10 +1684,11 @@ class AutomationStore:
         if s is None:
             self._remove_temporal(tid, sid)
             return out
-        # execute this slot's run (also resumes a queued run left by a crashed earlier attempt)
-        if run is not None and run["status"] == "queued" and executor_factory is not None:
+        # execute this slot's run (also a queued or half-done run left by a crashed earlier attempt of this fire)
+        again = bool(timing and int(timing.get("attempt") or 1) > 1)
+        if run is not None and (run["status"] == "queued" or (again and run["status"] == "running")) and executor_factory is not None:
             with executor_factory(principal) as executor:
-                r = self.execute(principal, tid, str(run["run_id"]), executor, durable=source == "temporal")
+                r = self.execute(principal, tid, str(run["run_id"]), executor, durable=source == "temporal", resume=again)
                 if source == "temporal" and r.get("status") == "failed":
                     out["retry_in_s"] = EV.retry_delay(r)  # Mission 43: the workflow retries after this delay
                 out.update(run_status=r.get("status"), outcome=_fire_outcome(r.get("status")),

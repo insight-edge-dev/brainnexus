@@ -47,5 +47,6 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-40 | S3 | Knowledge page: the search panel failed for a Super Admin; the review panel showed editors a refusal | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-41 | S4 | Workspace, Team: editors saw a refusal in place of the invitations they do not manage | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-42 | S2 | A finished test run kept its topic in the calendar, so the automation's real run of that topic was held; its page asked a person to resume it | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-43 | S1 | A worker that stopped in the middle of an automation run was noticed only after 30 minutes, and the next attempt did not go on with the run | found by restarting the live workers during three runs; reported by the coordinator | FIXED (development/dec21-home) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.
