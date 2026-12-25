@@ -78,6 +78,22 @@ def with_category_knowledge(ctx: Any) -> Any:
     return ctx.model_copy(update={"items": items})
 
 
+def topic_first(ctx: Any, topic: str | None) -> Any:
+    """Mission 44, D-50: the item a topic was taken from leads the key points of its piece. Its title is the topic; all
+    other items keep their order, and a topic that names no item changes nothing."""
+    from brain_nexus.agents.central_brain.topic_choice import clean_topic
+    from brain_nexus.publishing.calendar import topic_key
+
+    tk, want = ctx.get("topic_knowledge"), topic_key(clean_topic(topic))
+    vals = list((tk.value or []) if tk else [])
+    lead = [k for k in vals if want and topic_key(clean_topic(k.get("title"))) == want]
+    if not lead or vals[:len(lead)] == lead:
+        return ctx
+    vals = lead + [k for k in vals if k not in lead]
+    new = tk.model_copy(update={"value": vals, "ref_ids": tuple(k["item_id"] for k in vals)})
+    return ctx.model_copy(update={"items": tuple(new if i.key == "topic_knowledge" else i for i in ctx.items)})
+
+
 def candidates(ctx: Any) -> dict[str, dict[str, Any]]:
     """Every knowledge item in the context, keyed by the id steps see: category items (``kn:...``), brand memory
     chunks (``mem:...``) and brand knowledge items (``memory_items`` ids)."""
@@ -207,7 +223,7 @@ def install(cls: Any) -> None:
             # the first key points and never displaces it. Without category knowledge nothing changes here.
             from brain_nexus.agents.central_brain.service import b7f_with_memory_knowledge
 
-            ctx = with_category_knowledge(b7f_with_memory_knowledge(ctx))
+            ctx = topic_first(with_category_knowledge(b7f_with_memory_knowledge(ctx)), obj.intent.topic)
         inputs = build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
         inputs, learned = _with_learning(ctx, next(s for s in plan.steps if s.step_id == step_id), inputs)
         if execution_id:

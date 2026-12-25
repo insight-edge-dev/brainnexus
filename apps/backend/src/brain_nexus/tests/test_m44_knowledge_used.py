@@ -9,7 +9,6 @@ knowledge. Every reference is followed back to the stored row.
 from __future__ import annotations
 
 import json
-import uuid
 
 from sqlalchemy import text
 
@@ -105,6 +104,13 @@ def test_an_automation_writes_from_the_clients_own_approved_item_and_records_it(
         assert title in {r["title"] for r in why["references"] if r["usage"] == "cited"}
         assert c.get(f"/sandbox/v1/category-knowledge/executions/{seen[other]['eid']}/why", headers=W.h(f"{cid}-one:editor"),
                      params={"brand_id": f"{cid}-one"}).status_code == 404
-    # an item nobody reviewed fits the theme best and is still never used
-    assert not [b for b in seen[ONE]["stored"] if waiting in b or NOT_REVIEWED[0] in b]
-    assert uuid.UUID(waiting)
+    # an item nobody reviewed fits the theme too: it may stand in the context, marked as such, and goes no further
+    s = seen[ONE]
+    with db.scoped(ONE, f"{ONE}-one") as conn:
+        steps, context = conn.execute(text("SELECT steps, context FROM brain_executions WHERE execution_id=CAST(:e AS uuid)"),
+                                      {"e": s["eid"]}).one()
+    held = [i for x in context["items"] if x["key"] == "category_knowledge" for i in x["value"]["items"] if waiting in i["item_ref"]]
+    assert held and {i["usage"] for i in held} == {"context_only"}
+    for blob in (json.dumps(steps), json.dumps(s["v"]), json.dumps(given[s["eid"]], default=str)):
+        assert waiting not in blob and NOT_REVIEWED[0] not in blob and NOT_REVIEWED[1] not in blob
+    assert {r["usage"] for r in s["refs"] if waiting in r["item_ref"]} <= {"context"}
