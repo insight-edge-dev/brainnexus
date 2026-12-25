@@ -9,6 +9,9 @@
 * ``content_calendar_entries.language`` (en, hi or not asked for) and ``test_run``: the sandbox test of an unpublished
   workflow draft uses an entry of its own that is in no calendar, takes no slot or topic from the client and can never
   be prepared for publishing.
+* ``publication_jobs.destination_ref``: the channel the account was bound to when the job was accepted; compared again
+  right before the upload. ``publication_jobs_to_look_up(stale_s, retry_s, tries, limit)`` (as above): ids of the jobs
+  whose outcome is unknown, for the publisher worker's receipt lookup.
 
 Downgrade: the earlier list of kinds is enforced again for new rows; stored rows are kept (append-only table). Active test entries are
 cancelled first, so they cannot collide with a planned slot or topic.
@@ -51,6 +54,24 @@ BEGIN
 END $$;
 """
 
+LOOK_UP = "publication_jobs_to_look_up(integer, integer, integer, integer)"
+LOOK_UP_TABLES = ("publication_jobs", "publication_job_events")
+DDL_LOOK_UP = """
+CREATE FUNCTION publication_jobs_to_look_up(p_stale_s integer, p_retry_s integer, p_tries integer, p_limit integer)
+  RETURNS TABLE (tenant_id text, brand_id text, job_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM set_config('app.publication_lookup', 'on', true);
+  RETURN QUERY SELECT j.tenant_id, j.brand_id, j.job_id FROM public.publication_jobs j
+   WHERE (j.state = 'DELIVERING' AND j.updated_at < now() - make_interval(secs => greatest(p_stale_s, 0)))
+      OR (j.state = 'RECONCILE_REQUIRED' AND j.updated_at < now() - make_interval(secs => greatest(p_retry_s, 0))
+          AND (SELECT count(*) FROM public.publication_job_events e
+                WHERE e.job_id = j.job_id AND e.event = 'reconcile_unresolved') < p_tries)
+   ORDER BY j.updated_at LIMIT least(greatest(coalesce(p_limit, 50), 1), 500);
+  PERFORM set_config('app.publication_lookup', '', true);
+END $$;
+"""
+
 
 def upgrade() -> None:
     op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT {NAME}")
@@ -68,9 +89,25 @@ def upgrade() -> None:
         op.execute(f"CREATE UNIQUE INDEX {name} ON content_calendar_entries ({cols}) WHERE {ACTIVE} AND NOT test_run")
     op.execute(f"REVOKE ALL ON FUNCTION {RELAY} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION {RELAY} TO {APP_ROLE}")
+    op.execute("ALTER TABLE publication_jobs ADD COLUMN destination_ref text"
+               " CHECK (destination_ref IS NULL OR length(destination_ref) BETWEEN 1 AND 120)")
+    op.execute(f"GRANT UPDATE (destination_ref) ON publication_jobs TO {APP_ROLE}")
+    op.execute(DDL_LOOK_UP)
+    for t in LOOK_UP_TABLES:
+        op.execute(f'CREATE POLICY {t}_lookup ON {t} FOR SELECT TO "{OWNER_ROLE}"'
+                   " USING (current_setting('app.publication_lookup', true) = 'on')")
+    op.execute("CREATE INDEX publication_jobs_unknown_idx ON publication_jobs (updated_at)"
+               " WHERE state IN ('DELIVERING', 'RECONCILE_REQUIRED')")
+    op.execute(f"REVOKE ALL ON FUNCTION {LOOK_UP} FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION {LOOK_UP} TO {APP_ROLE}")
 
 
 def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS publication_jobs_unknown_idx")
+    for t in LOOK_UP_TABLES:
+        op.execute(f"DROP POLICY IF EXISTS {t}_lookup ON {t}")
+    op.execute(f"DROP FUNCTION IF EXISTS {LOOK_UP}")
+    op.execute("ALTER TABLE publication_jobs DROP COLUMN destination_ref")
     op.execute("ALTER TABLE content_calendar_entries NO FORCE ROW LEVEL SECURITY")  # forced RLS binds the owner
     op.execute(f"UPDATE content_calendar_entries SET status='CANCELLED' WHERE test_run AND {ACTIVE}")
     op.execute("ALTER TABLE content_calendar_entries FORCE ROW LEVEL SECURITY")

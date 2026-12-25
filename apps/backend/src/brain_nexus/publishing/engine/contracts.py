@@ -11,16 +11,27 @@ does not declare is refused before any side effect.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-Outcome = Literal["SUCCEEDED", "FAILED_RETRYABLE", "FAILED_TERMINAL", "AMBIGUOUS"]
+# REFUSED (Mission 44): a check made right before sending said no while nothing could exist on the platform yet.
+Outcome = Literal["SUCCEEDED", "FAILED_RETRYABLE", "FAILED_TERMINAL", "AMBIGUOUS", "REFUSED"]
 # The gate delivers in sandbox mode only. An adapter whose transport is not synthetic refuses with this code before
 # anything leaves the process (Mission 42); a real send needs the live gate (T19 -> T47 -> T50 named human GO -> T51).
 REAL_SEND_REFUSED = "REAL_SEND_REQUIRES_LIVE_GATE"
+
+
+class SendRefused(RuntimeError):
+    """Raised by ``DeliveryContext.check``: the send must not go on. ``decision`` is HOLD (may be tried again after the
+    cause is gone) or DENY."""
+
+    def __init__(self, decision: str, code: str):
+        super().__init__(code)
+        self.decision, self.code = decision, code
 
 
 class Capabilities(BaseModel):
@@ -35,7 +46,7 @@ class Capabilities(BaseModel):
     thumbnails: bool
     analytics: bool
     oauth: bool
-    delivery_queue: Literal["core", "media"]
+    delivery_queue: Literal["core", "media", "publisher"]
     max_attempts: int
     transport: str
     synthetic: bool
@@ -62,6 +73,13 @@ class DeliveryContext:
     format: str
     actor_id: str
     synthetic: bool = True
+    # Mission 44: the approval, asset hash, channel, kill switch, owner toggle and live flag, read again from the
+    # database. An adapter calls ``check`` before every request that could make the publication exist.
+    guard: Callable[[], None] | None = field(default=None, repr=False, compare=False)
+
+    def check(self) -> None:
+        if self.guard is not None:
+            self.guard()
 
 
 @dataclass
@@ -110,5 +128,5 @@ class PlatformAdapter(Protocol):
     def verify_receipt(self, ctx: DeliveryContext, receipt: dict[str, Any]) -> tuple[bool, str]: ...
 
 
-__all__ = ["Capabilities", "AccountCheck", "DeliveryContext", "DeliveryResult", "ReconcileResult", "Issue",
+__all__ = ["SendRefused", "Capabilities", "AccountCheck", "DeliveryContext", "DeliveryResult", "ReconcileResult", "Issue",
            "PlatformAdapter", "Outcome"]

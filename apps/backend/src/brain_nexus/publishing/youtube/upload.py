@@ -73,12 +73,17 @@ class ResumableUploader:
         raise GoogleApiError(classify(r.status, r.json()), r.status, "upload status query refused")
 
     def send(self, session_uri: str, access_token: str, data: bytes, start: int,
-             on_progress: Callable[[int], None] | None = None) -> UploadState:
-        """Send from ``start`` to the end. Raises ``UploadInterrupted`` on a lost response (offset + final flag)."""
+             on_progress: Callable[[int], None] | None = None,
+             before: Callable[[bool], None] | None = None) -> UploadState:
+        """Send from ``start`` to the end. Raises ``UploadInterrupted`` on a lost response (offset + final flag) and on
+        500/502/503/504, which the protocol answers with a status query as well. ``before(final)`` runs right before
+        each chunk; the video can only exist once the final chunk was sent."""
         total, offset = len(data), start
         while offset < total:
             end = min(total, offset + self.chunk_bytes)
             final = end == total
+            if before:
+                before(final)
             try:
                 r = self.api._call("PUT", session_uri, headers={
                     "Authorization": f"Bearer {access_token}", "Content-Length": str(end - offset),
@@ -98,6 +103,8 @@ class ResumableUploader:
                 continue
             if r.status == 404:
                 return UploadState("EXPIRED", 0)
+            if not 400 <= r.status < 500:  # 500/502/503/504, or anything the protocol does not name: ask, never assume
+                raise UploadInterrupted(offset, final)
             raise GoogleApiError(classify(r.status, r.json()), r.status, "upload chunk refused")
         return self.query(session_uri, access_token, total)
 

@@ -59,7 +59,8 @@ from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, Publ
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing.engine.contracts import DeliveryContext, DeliveryResult, PlatformAdapter
+from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
+                                                     PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
 from brain_nexus.publishing.gate import PublishGate
 from brain_nexus.publishing.platforms.descriptors import PlatformDenied
@@ -74,7 +75,8 @@ STALE_DELIVERY = timedelta(minutes=15)
 JOB_COLS = ("job_id, brand_id, property_id, platform, account_id, idempotency_key, billable_key, request_sha256,"
             " asset_sha256, content_version, format, content, approval_id, not_before, state, attempts, max_attempts,"
             " platform_ref, receipt, last_code, next_attempt_at, automated, takeover_fence, synthetic, live_enabled,"
-            " created_by, version, created_at, updated_at")
+            " created_by, version, created_at, updated_at, destination_ref")
+NOT_SHOWN = frozenset({"destination_ref"})  # the bound channel: compared before a send, not part of the API view
 
 
 class EngineError(Exception):
@@ -100,7 +102,7 @@ def _iso(v: Any) -> Any:
 
 
 def job_view(r: Any) -> dict[str, Any]:
-    return {k: (list(v) if isinstance(v, (list, tuple)) else _iso(v)) for k, v in dict(r).items()}
+    return {k: (list(v) if isinstance(v, (list, tuple)) else _iso(v)) for k, v in dict(r).items() if k not in NOT_SHOWN}
 
 
 class _GateDelivery:
@@ -117,8 +119,11 @@ class _GateDelivery:
         if req.asset_sha256 != self.ctx.asset_sha256 or req.mode is not PublishMode.sandbox:
             self.result = DeliveryResult("FAILED_TERMINAL", "GATE_REQUEST_MISMATCH")
         else:
-            try:
+            try:  # the gate has just checked again; the adapter calls ``ctx.check`` before each request that counts
                 self.result = self.adapter.deliver(self.ctx)
+            except SendRefused as e:  # Mission 44: stopped by a check before anything could exist on the platform
+                self.result = DeliveryResult("REFUSED", e.code[:64])
+                return {"refused": {"decision": e.decision, "code": e.code[:64]}}
             except Exception as e:  # noqa: BLE001 - an adapter bug must never look like "nothing happened"
                 self.result = DeliveryResult("AMBIGUOUS", f"ADAPTER_ERROR_{type(e).__name__}"[:64])
         r = self.result
@@ -276,6 +281,7 @@ class PublishingEngine:
         rsha = _sha({"account": account_id, "asset": asset_sha256, "format": fmt, "content": content,
                      "version": content_version, "not_before": not_before, "approval": approval_id})
         jid = uuid.uuid4()
+        dest = self._destination(ad, {"tenant_id": tenant, "account_id": account_id})
         try:
             with self.db.scoped(tenant, brand) as conn:
                 conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('publication:' || :t || ':' || :k))"),
@@ -302,13 +308,13 @@ class PublishingEngine:
                 conn.execute(text(
                     "INSERT INTO publication_jobs (job_id, tenant_id, brand_id, property_id, platform, account_id,"
                     " idempotency_key, billable_key, request_sha256, asset_sha256, content_version, format, content,"
-                    " approval_id, not_before, state, automated, takeover_fence, synthetic, created_by) VALUES (:j, :t,"
-                    " :b, :p, :pl, :a, :k, :bk, :rs, :h, :cv, :f, CAST(:c AS jsonb), :ap, :nb, 'PENDING', :au, :fe,"
-                    " :syn, :u)"),
+                    " approval_id, not_before, state, automated, takeover_fence, synthetic, created_by, destination_ref)"
+                    " VALUES (:j, :t, :b, :p, :pl, :a, :k, :bk, :rs, :h, :cv, :f, CAST(:c AS jsonb), :ap, :nb,"
+                    " 'PENDING', :au, :fe, :syn, :u, :dest)"),
                     {"j": jid, "t": tenant, "b": brand, "p": acct["property_id"], "pl": platform, "a": account_id,
                      "k": idempotency_key, "bk": bkey, "rs": rsha, "h": asset_sha256, "cv": content_version, "f": fmt,
                      "c": json.dumps(content, default=str), "ap": aid, "nb": not_before, "au": automated,
-                     "fe": int(tk["fence"]), "syn": caps.synthetic, "u": p.actor_id})
+                     "fe": int(tk["fence"]), "syn": caps.synthetic, "u": p.actor_id, "dest": dest})
                 job = self._job(conn, tenant, str(jid))
                 self._event(conn, job, "submitted", p.actor_id, state="PENDING",
                             detail={"account_id": account_id, "format": fmt, "asset_sha256": asset_sha256,
@@ -379,14 +385,76 @@ class PublishingEngine:
                          scope=Scope(tenant_id=job["tenant_id"], brand_id=job["brand_id"],
                                      property_id=job["property_id"]))
 
+    def _alone(self, job_id: str) -> Any:
+        """Only one process at a time sends or looks up a job (Mission 44). A session lock on a connection of its own,
+        with no transaction: the server releases it when the process dies."""
+        from brain_nexus.workflows.step_slots import exclusive
+
+        return exclusive(self.db.engine.url, f"publication:{job_id}")
+
+    def _hold_reason(self, conn: Connection, job: dict[str, Any], p: Principal) -> str | None:
+        """What holds a due job, read from the database: takeover, account status, approval of the exact asset."""
+        if job["automated"] or not p.human:
+            tk = takeover.state(conn, job["tenant_id"], job["brand_id"], lock="share")
+            if tk["active"] or int(tk["fence"]) != int(job["takeover_fence"]):
+                return takeover.ACTIVE if tk["active"] else takeover.FENCED
+        acct = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
+                            {"t": job["tenant_id"], "a": job["account_id"]}).scalar()
+        if acct in ("suspended", "disabled", "archived"):
+            return f"ACCOUNT_{str(acct).upper()}"
+        return self._approval_reason(conn, job, p.actor_id)
+
+    @staticmethod
+    def _destination(ad: PlatformAdapter, job: dict[str, Any]) -> str | None:
+        fn = getattr(ad, "destination", None)
+        return fn(job["tenant_id"], job["account_id"]) if fn is not None else None
+
+    def _guard(self, p: Principal, dp: Principal, job: dict[str, Any], ad: PlatformAdapter, req: PublishRequest,
+               attempt: int) -> Callable[[], None]:
+        """The check made right before every request that could make the publication exist (Mission 44). Everything is
+        read again: gate decision (kill switch, owner toggle, regulated and independent approval), the job itself, the
+        approval of this hash, the account and its channel, the live flag. Also marks the attempt as alive."""
+        same = ("asset_sha256", "content", "approval_id", "account_id", "format")
+
+        def check() -> None:
+            if ad.capabilities().synthetic is not True:  # no live mode exists: whatever the settings say
+                raise SendRefused("DENY", REAL_SEND_REFUSED)
+            if (out := self.gate.recheck(dp, req)) is not None:
+                raise SendRefused(out.decision.value, out.reason)
+            acc = ad.check_account(job["tenant_id"], job["account_id"])
+            if not acc.ok:
+                raise SendRefused("HOLD", acc.code)
+            if job["destination_ref"] is not None and self._destination(ad, job) != job["destination_ref"]:
+                raise SendRefused("HOLD", "DESTINATION_CHANGED")
+            with self.db.scoped(job["tenant_id"], job["brand_id"]) as conn:
+                cur = self._job(conn, job["tenant_id"], str(job["job_id"]), lock=True)
+                if cur["state"] != "DELIVERING" or cur["attempts"] != attempt:
+                    raise SendRefused("HOLD", "ATTEMPT_SUPERSEDED")
+                if any(cur[k] != job[k] for k in same):
+                    raise SendRefused("HOLD", "JOB_CHANGED")
+                if (why := self._hold_reason(conn, cur, p)):
+                    raise SendRefused("HOLD", why)
+                conn.execute(text("UPDATE publication_jobs SET updated_at=now() WHERE job_id=:j"), {"j": cur["job_id"]})
+
+        return check
+
     def execute(self, p: Principal, job_id: str) -> dict[str, Any]:
+        """One attempt: claim (commit), authorize and reserve at the gate (commit), send with no transaction open,
+        record. ``_guard`` runs right before the send. Safe to kill at any point: the job stays DELIVERING and is
+        settled by ``reconcile`` from what the platform reports."""
         self._internal(p)
-        tenant = p.scope.tenant_id
-        now = self.clock()
-        with self.db.scoped(tenant) as conn:
-            job = self._job(conn, tenant, job_id)
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            job = self._job(conn, p.scope.tenant_id, job_id)
         self._visible(p, job)
         dp = self._delivery_principal(p, job)
+        with self._alone(job_id) as alone:
+            if not alone:
+                raise EngineError(409, "DELIVERY_IN_PROGRESS", "another worker is sending or checking this job")
+            return self._execute(p, dp, job, job_id)
+
+    def _execute(self, p: Principal, dp: Principal, job: dict[str, Any], job_id: str) -> dict[str, Any]:
+        tenant = p.scope.tenant_id
+        now = self.clock()
         ad = self.adapter(job["platform"])
         with self.db.scoped(tenant, job["brand_id"]) as conn:
             job = self._job(conn, tenant, job_id, lock=True)
@@ -409,24 +477,16 @@ class PublishingEngine:
             if job["attempts"] >= job["max_attempts"]:
                 out = self._set(conn, job, p.actor_id, "FAILED_TERMINAL", "MAX_ATTEMPTS", "failed")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
-            if job["automated"] or not p.human:
-                tk = takeover.state(conn, tenant, job["brand_id"], lock="share")
-                if tk["active"] or int(tk["fence"]) != int(job["takeover_fence"]):
-                    code = takeover.ACTIVE if tk["active"] else takeover.FENCED
-                    out = self._set(conn, job, p.actor_id, "HELD", code, "held")
-                    return job_view({k: v for k, v in out.items() if k != "tenant_id"})
-            acct = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
-                                {"t": tenant, "a": job["account_id"]}).scalar()
-            if acct in ("suspended", "disabled", "archived"):
-                out = self._set(conn, job, p.actor_id, "HELD", f"ACCOUNT_{str(acct).upper()}", "held")
-                return job_view({k: v for k, v in out.items() if k != "tenant_id"})
-            if (why := self._approval_reason(conn, job, p.actor_id)):
+            if (why := self._hold_reason(conn, job, p)):
                 out = self._set(conn, job, p.actor_id, "HELD", why, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
         chk = ad.check_account(tenant, job["account_id"])
         attempt = job["attempts"] + 1
         ctx = self._ctx(job, p.actor_id, attempt)
         blocked = None if chk.ok else chk.code
+        dest = self._destination(ad, job) if blocked is None else None
+        if blocked is None and job["destination_ref"] not in (None, dest):
+            blocked = "DESTINATION_CHANGED"  # the account was bound to another channel when the job was accepted
         if blocked is None:
             blocked = ad.budget_check(ctx, now=now)
         gate_key = f"pub:{job['job_id']}:{attempt}"
@@ -438,13 +498,15 @@ class PublishingEngine:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
             job = self._set(conn, job, p.actor_id, "DELIVERING", None, "attempt_started", attempts=attempt,
-                            gate_key=gate_key, detail={"attempt": attempt})
-        delivery = _GateDelivery(ad, ctx)
+                            gate_key=gate_key, destination_ref=job["destination_ref"] or dest,
+                            detail={"attempt": attempt})
         req = PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
                                          format=job["format"]),
                              asset_sha256=job["asset_sha256"], idempotency_key=gate_key, config_generation=1,
                              mode=PublishMode.sandbox, author_id=job["created_by"],
                              approval_id=job["approval_id"])
+        ctx.guard = self._guard(p, dp, job, ad, req, attempt)
+        delivery = _GateDelivery(ad, ctx)
         outcome = self.gate.publish(dp, req, delivery=delivery)  # the sole delivery gateway
         return self._settle(p, job, ad, ctx, outcome, delivery.result)
 
@@ -490,6 +552,12 @@ class PublishingEngine:
             state, code, event = "FAILED_TERMINAL", res.code, "failed"
         with self.db.scoped(tenant, job["brand_id"]) as conn:
             cur = self._job(conn, tenant, str(job["job_id"]), lock=True)
+            if cur["state"] != "DELIVERING" or cur["attempts"] != ctx.attempt:
+                # Mission 44: this attempt was already taken over by a reconciliation. Its late result is recorded and
+                # changes nothing; what the platform holds is found by the lookup.
+                self._event(conn, cur, "late_result", p.actor_id, state=cur["state"], code=code,
+                            detail={"attempt": ctx.attempt, "platform_ref": res.platform_ref if res else None}, ok=False)
+                return job_view({k: v for k, v in cur.items() if k != "tenant_id"})
             out = self._set(conn, cur, p.actor_id, state, code, event,
                             detail={"attempt": ctx.attempt, "gate_decision": outcome.decision.value,
                                     "gate_reason": outcome.reason, "adapter_outcome": res.outcome if res else None,
@@ -501,6 +569,12 @@ class PublishingEngine:
 
     # ---- reconciliation / human actions ----------------------------------------------------------------
     def reconcile(self, p: Principal, job_id: str) -> dict[str, Any]:
+        with self._alone(job_id) as alone:
+            if not alone:
+                raise EngineError(409, "DELIVERY_IN_PROGRESS", "another worker is sending or checking this job")
+            return self._reconcile(p, job_id)
+
+    def _reconcile(self, p: Principal, job_id: str) -> dict[str, Any]:
         self._internal(p)
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
@@ -575,6 +649,8 @@ class PublishingEngine:
             cur = self._job(conn, tenant, job_id, lock=True)
             if cur["state"] != "RECONCILE_REQUIRED":
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
+            if not published and (absent := getattr(ad, "confirm_absent", None)) is not None:
+                absent(conn, ctx)  # a person looked: the earlier upload no longer blocks a new one
             out = self._set(conn, cur, p.actor_id, state, code, event, detail={"reason": reason[:500]}, **extra)
             if state == "PUBLISHED":
                 for hook in self.hooks:

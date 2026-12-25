@@ -67,7 +67,7 @@ class PublishingCapabilityView(_M):
     thumbnails: bool
     analytics: bool
     oauth: bool
-    delivery_queue: Literal["core", "media"]
+    delivery_queue: Literal["core", "media", "publisher"]
     max_attempts: int
     transport: str
     synthetic: bool
@@ -480,7 +480,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
 
     @pub.post("/jobs/{job_id}/start", response_model=PublicationStartView)
     def start(job_id: str, request: Request, authorization: str | None = Header(default=None)):
-        """Mission 39 lane J: preflight + approval decision, then PublicationWorkflow on Temporal (core queue)."""
+        """Mission 39 lane J: preflight + approval decision, then PublicationWorkflow on Temporal (publisher queue)."""
         import hashlib
 
         from brain_nexus.publishing.engine.dispatch import start_publication

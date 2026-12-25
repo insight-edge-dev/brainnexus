@@ -22,6 +22,8 @@ staging and production templates, then checks statically:
   P7  BN_PROVIDER_REAL_ENABLED is "0" wherever the backend image runs; images are digest-pinned
   P8  no Docker socket mount in an application/worker project
   P9  production workers on another host (media host) carry Temporal mTLS settings
+  P11 the publisher worker (Mission 44; compose.publisher.yml): only with the profile, off unless switched on, no egress,
+      no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -202,6 +204,20 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
                 v.append("P4 worker-core loads the migration (admin) secrets file")
         for g in worker_main.guard("core", {k: str(x) for k, x in (c.get("environment") or {}).items()}):
             v.append(f"P4 worker-core guard: {g}")
+    # P11 publisher worker (Mission 44)
+    pub = services.get("worker-publisher")
+    if pub is not None:
+        pnets, penv = _nets(pub), pub.get("environment") or {}
+        for other in ("backend", "frontend", "proxy"):
+            if other in services and pnets & _nets(services[other]):
+                v.append(f"P11 worker-publisher shares network(s) {sorted(pnets & _nets(services[other]))} with {other}")
+        if pnets - internal:
+            v.append(f"P11 worker-publisher is on non-internal network(s) {sorted(pnets - internal)} (egress)")
+        if "publisher" not in (pub.get("profiles") or []):
+            v.append("P11 worker-publisher is not behind the profile 'publisher'")
+        for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING"):
+            if str(penv.get(k)) != "0":
+                v.append(f"P11 worker-publisher does not pin {k}=0")
     # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
     if kind == "app" and env_name == "production":
         for name in ("backend", "worker-core", "worker-media"):

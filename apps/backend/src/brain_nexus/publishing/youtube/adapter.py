@@ -10,6 +10,14 @@ Every delivery is reached only through ``publishing.gate.PublishGate.publish`` (
 adapter as the per-call delivery). With the mock transport every receipt is ``synthetic: true``. The gate has no live
 mode, so a delivery over any other transport is refused here (``REAL_SEND_REQUIRES_LIVE_GATE``, Mission 42) before the
 asset is read, a token is refreshed or a single request is made: checking the receipt afterwards would be too late.
+
+Mission 44, one job makes at most one video:
+
+* the session URI is stored before the first byte; a later attempt, on any worker, continues that session. A resumable
+  session yields one video, so two senders of one session cannot make two;
+* ``DeliveryContext.check`` runs before the session is opened and before every chunk;
+* the session is marked ``UNCERTAIN`` before the final chunk leaves. From then on a video may exist: if the session can
+  no longer be queried the outcome stays unknown (reconciliation, then a person) and nothing is uploaded again.
 """
 
 from __future__ import annotations
@@ -17,7 +25,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
@@ -103,7 +111,7 @@ class YouTubeAdapter:
         return Capabilities(platform="youtube", adapter="youtube_data_api_v3", formats=("short_video", "long_video"),
                             native_scheduling=True, receipt_lookup=True, reconcile_by_lookup=True,
                             resumable_upload=True, thumbnails=True, analytics=True, oauth=True,
-                            delivery_queue="core", max_attempts=3, transport=t.name, synthetic=t.synthetic,
+                            delivery_queue="publisher", max_attempts=3, transport=t.name, synthetic=t.synthetic,
                             sources=SOURCES)
 
     @property
@@ -119,6 +127,31 @@ class YouTubeAdapter:
         if c["status"] != "connected":
             return AccountCheck(False, "ACCOUNT_NEEDS_REAUTH", c.get("last_health_code") or "reconnect required")
         return AccountCheck(True)
+
+    def destination(self, tenant_id: str, account_id: str) -> str | None:
+        """The channel the account is bound to (stored on the job when it is accepted)."""
+        c = self.connections.connection(tenant_id, account_id)
+        return c["youtube_channel_id"] if c is not None else None
+
+    @staticmethod
+    def confirm_absent(conn: Any, ctx: DeliveryContext) -> None:
+        """A person confirmed that no video exists: the job's sessions no longer count as an uncertain upload."""
+        conn.execute(text("UPDATE youtube_upload_sessions SET state='FAILED', updated_at=now() WHERE job_id=:j"
+                          " AND state IN ('UNCERTAIN', 'COMPLETE')"), {"j": uuid.UUID(ctx.job_id)})
+
+    def _token_of_channel(self, ctx: DeliveryContext) -> tuple[str, dict[str, Any]] | None:
+        """An access token that Google confirms to belong to the bound channel, or None when it does not."""
+        token, c = self.connections.access_token(ctx.tenant_id, ctx.account_id)
+        self._reserve(ctx, "channels.list")
+        try:
+            mine = self.connections.api().my_channels(token)
+        except GoogleApiError as e:
+            if e.code != "UNAUTHENTICATED":
+                raise
+            # the stored access token was rejected (revoked/rotated at Google): refresh once and retry
+            token, c = self.connections.access_token(ctx.tenant_id, ctx.account_id, force_refresh=True)
+            mine = self.connections.api().my_channels(token)
+        return (token, c) if [m.get("id") for m in mine] == [c["youtube_channel_id"]] else None
 
     def _meta(self, content: dict[str, Any]) -> formats.YouTubeMetadata:
         return formats.YouTubeMetadata.model_validate(content)
@@ -274,45 +307,77 @@ class YouTubeAdapter:
                 return DeliveryResult("FAILED_TERMINAL", "CAPTIONS_HASH_MISMATCH")
             if not caption_track_ok(track):
                 return DeliveryResult("FAILED_TERMINAL", "CAPTIONS_NOT_A_SUBTITLE_FILE")
-        token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id)
+        try:
+            who = self._token_of_channel(ctx)
+        except quota.QuotaExceeded:
+            return DeliveryResult("FAILED_RETRYABLE", "QUOTA_EXCEEDED",
+                                  retry_after_s=_seconds_to_pt_midnight(self.clock()))
+        except GoogleApiError as e:
+            return DeliveryResult("FAILED_RETRYABLE", f"CHANNEL_CHECK_{e.code}"[:64])
+        if who is None:
+            return DeliveryResult("FAILED_TERMINAL", "ACCOUNT_CHANNEL_MISMATCH")
+        token, conn_row = who
         channel_id = conn_row["youtube_channel_id"]
         up = ResumableUploader(self.connections.api(), self._cfg.chunk_bytes)
         total, mime = len(data), m.mime_type or "application/octet-stream"
-        # crash recovery: an OPEN session for this attempt resumes from the server's confirmed offset
+        # Crash recovery: the job's latest session continues from what the platform confirms, whichever attempt opened it.
         prior = self._session(ctx)
-        uri = self._session_uri(ctx, prior) if prior and prior["attempt"] == ctx.attempt and \
-            prior["state"] == "OPEN" else None
+        if prior and prior["total_bytes"] != total:
+            return DeliveryResult("FAILED_TERMINAL", "UPLOAD_SESSION_MISMATCH")
+        row, uri, uncertain = ctx, None, False
         state = UploadState("INCOMPLETE", 0)
+        if prior and prior["state"] == "COMPLETE" and prior["video_id"]:
+            row = replace(ctx, attempt=prior["attempt"])
+            state = UploadState("COMPLETE", total, {"id": prior["video_id"]})
+        elif prior and prior["state"] != "EXPIRED" and not prior["video_id"]:
+            row, uncertain = replace(ctx, attempt=prior["attempt"]), prior["state"] == "UNCERTAIN"
+            uri = self._session_uri(ctx, prior)
+            if uri is not None:
+                try:
+                    state = up.query(uri, token, total)
+                except GoogleApiError:
+                    return DeliveryResult(*(("AMBIGUOUS", "UPLOAD_OUTCOME_UNKNOWN") if uncertain else
+                                            ("FAILED_RETRYABLE", "UPLOAD_INTERRUPTED")))
+            if (uri is None or state.status == "EXPIRED") and uncertain:
+                return DeliveryResult("AMBIGUOUS", "UPLOAD_SESSION_LOST")
+            if uri is None or state.status == "EXPIRED":  # the final chunk never left: no video can exist
+                if uri is not None:
+                    self._save_session(row, total=total, state="EXPIRED")
+                row, uri, state = ctx, None, UploadState("INCOMPLETE", 0)
+
+        def before(final: bool) -> None:
+            ctx.check()
+            if final:  # stored first: whatever happens from here on, this upload may have become a video
+                self._save_session(row, total=total, state="UNCERTAIN")
+
+        def progress(n: int) -> None:
+            self._save_session(row, total=total, confirmed=n, state="OPEN" if n < total else None)
+
         try:
-            if uri:
-                state = up.query(uri, token, total)
-                if state.status == "EXPIRED":
-                    uri = None
-            if not uri:
+            if not uri and state.status == "INCOMPLETE":
+                ctx.check()
                 try:
                     self._reserve(ctx, "videos.insert")
                 except quota.QuotaExceeded:
                     return DeliveryResult("FAILED_RETRYABLE", "QUOTA_EXCEEDED",
                                           retry_after_s=_seconds_to_pt_midnight(self.clock()))
-                try:
-                    uri = up.init_session(token, video_body(m), total, mime)
-                except GoogleApiError as e:
-                    if e.code != "UNAUTHENTICATED":
-                        raise
-                    # the stored access token was rejected (revoked/rotated at Google): refresh once and retry
-                    token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id, force_refresh=True)
-                    uri = up.init_session(token, video_body(m), total, mime)
+                uri = up.init_session(token, video_body(m), total, mime)
                 self._save_session(ctx, total=total, uri=uri)
-                state = UploadState("INCOMPLETE", 0)
-            interruptions = 0
+            interruptions, refreshed = 0, False
             while state.status == "INCOMPLETE":
+                uncertain = False  # the platform just said it does not have every byte
                 try:
-                    state = up.send(uri, token, data, state.next_offset,
-                                    on_progress=lambda n: self._save_session(ctx, total=total, confirmed=n))
+                    state = up.send(uri, token, data, state.next_offset, on_progress=progress, before=before)
+                except GoogleApiError as e:
+                    if e.code != "UNAUTHENTICATED" or refreshed:
+                        raise
+                    refreshed = True  # the access token ran out during a long upload: renew it once and go on
+                    token, conn_row = self.connections.access_token(ctx.tenant_id, ctx.account_id, force_refresh=True)
+                    state = up.query(uri, token, total)
                 except UploadInterrupted as ui:
                     interruptions += 1
-                    self._save_session(ctx, total=total, interrupted=True,
-                                       state="UNCERTAIN" if ui.final else None)
+                    uncertain = ui.final
+                    self._save_session(row, total=total, interrupted=True)
                     try:
                         state = up.query(uri, token, total)  # resume via the documented status query
                     except GoogleApiError:
@@ -321,15 +386,17 @@ class YouTubeAdapter:
                                                   detail={"interruptions": interruptions})
                         return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INTERRUPTED")
                     if state.status == "INCOMPLETE":
-                        self._save_session(ctx, total=total, state="OPEN")
+                        self._save_session(row, total=total, state="OPEN")
                     if interruptions > MAX_INTERRUPTIONS and state.status == "INCOMPLETE":
                         return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INTERRUPTED")
+                if state.status == "EXPIRED" and uncertain:  # the final chunk left and nobody can say what came of it
+                    return DeliveryResult("AMBIGUOUS", "UPLOAD_SESSION_LOST")
                 if state.status == "EXPIRED":
-                    self._save_session(ctx, total=total, state="EXPIRED")
+                    self._save_session(row, total=total, state="EXPIRED")
                     return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_SESSION_EXPIRED")
-        except GoogleApiError as e:
-            self._save_session(ctx, total=total, state="FAILED")
-            code = "QUOTA_EXCEEDED" if e.code == "QUOTA_EXCEEDED" else e.code
+        except GoogleApiError as e:  # an answer of the platform (a lost answer is UploadInterrupted): no video exists
+            code = e.code
+            self._save_session(row, total=total, state="OPEN" if code in RETRYABLE else "FAILED")
             if e.code == "UNKNOWN_OUTCOME":  # session init lost: no bytes sent, no video can exist
                 return DeliveryResult("FAILED_RETRYABLE", "UPLOAD_INIT_LOST")
             return DeliveryResult("FAILED_RETRYABLE" if code in RETRYABLE else "FAILED_TERMINAL", code,
@@ -339,7 +406,7 @@ class YouTubeAdapter:
         vid = video.get("id")
         if not vid:
             return DeliveryResult("AMBIGUOUS", "UPLOAD_COMPLETE_WITHOUT_ID")
-        self._save_session(ctx, total=total, state="COMPLETE", confirmed=total, video_id=vid)
+        self._save_session(row, total=total, state="COMPLETE", confirmed=total, video_id=vid)
         thumb_state = None
         if thumb is not None:
             try:
@@ -400,6 +467,7 @@ class YouTubeAdapter:
         except YouTubeError as e:
             return ReconcileResult(None, code=e.code)
         api = self.connections.api()
+        s = self._session(ctx)
         if platform_ref:
             try:
                 self._reserve(ctx, "videos.list")
@@ -407,9 +475,11 @@ class YouTubeAdapter:
             except (GoogleApiError, quota.QuotaExceeded):
                 return ReconcileResult(None, code="LOOKUP_FAILED")
             ok = bool(items) and (items[0].get("snippet") or {}).get("channelId") == c["youtube_channel_id"]
+            if not ok and s is not None and s["video_id"] == platform_ref:
+                # Mission 44: this upload did make the video. Not listed (yet) is never a reason to upload it again.
+                return ReconcileResult(None, code="VIDEO_NOT_LISTED")
             return ReconcileResult(True, platform_ref, self._receipt(ctx, items[0], c["youtube_channel_id"], 0, None),
                                    "FOUND_BY_ID") if ok else ReconcileResult(False, code="NOT_FOUND_BY_ID")
-        s = self._session(ctx)
         if s is None:
             return ReconcileResult(False, code="NO_UPLOAD_SESSION")  # nothing was ever sent
         if s["video_id"]:
