@@ -1,0 +1,159 @@
+"""Mission 44 (OP-11): the script of a real piece. A fake model answers; no provider, no key, no spend."""
+
+from __future__ import annotations
+
+import copy
+from types import SimpleNamespace
+
+import pytest
+
+from brain_nexus.agents.central_brain import production_b9c as pb
+from brain_nexus.agents.central_brain import production_design as pd
+from brain_nexus.agents.central_brain import production_script as ps
+from brain_nexus.agents.central_brain.intelligence import script_task as sc
+from brain_nexus.agents.central_brain.intelligence.base import run_brain_task, task_purpose
+from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld, TaskBinding
+from brain_nexus.connectors.provider_types import ProviderResponse, Usage
+from brain_nexus.scenarios.runner import _Held
+
+FACTS = [
+    {"item_id": "f1", "text": "Risk management means deciding in advance how much of your account you are prepared to lose on a"
+                              " single forex trade, and writing that limit down before you open a position."},
+    {"item_id": "f2", "text": "A stop-loss order closes a forex position at a pre-set level to limit a loss. Place it where your"
+                              " trade idea is proven wrong, not where it feels comfortable."},
+    {"item_id": "f3", "text": "Position sizing sets how large a forex trade is, so that the distance to the stop-loss and the size"
+                              " together stay inside the loss you accepted before the trade."}]
+GOOD = {
+    "title": "Decide your loss before you trade", "hook": "Do you know what one trade may cost you before you open it?",
+    "key_message": {"text": "A calm trader sets the limit first and lets the plan decide the rest of the trade.",
+                    "evidence_ids": ["f1"]},
+    "points": [
+        {"heading": "Write down your limit", "text": "Decide in advance how much of your account you are prepared to lose on a "
+         "single trade, and write that limit down.", "evidence_ids": ["f1"]},
+        {"heading": "Give the stop a reason", "text": "A stop-loss order closes the position at a level you set before. Place it "
+         "where your idea is proven wrong.", "evidence_ids": ["f2"]},
+        {"heading": "Let the size follow", "text": "Position size comes last, so that the distance to the stop-loss stays inside "
+         "the loss you accepted.", "evidence_ids": ["f3"]}],
+    "closing": "Set the limit while you are calm, because nobody decides well in a hurry.",
+    "pictures": {
+        "opening": "A shopkeeper in Jaipur pausing at the half-open shutter of a small store at sunrise, seen from the street",
+        "points": ["Close view of a hand writing in a worn cloth notebook beside a steel cup of tea, early light",
+                   "A bicycle resting against a low garden wall where a village path ends, wide view after rain",
+                   "A tailor measuring dark blue cloth with a tape on a long wooden bench, seen from above"],
+        "closing": "An empty wicker chair on a quiet balcony with potted plants at dusk, seen from inside the room"}}
+
+
+class Model:
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def execute(self, request, *, cancel=None):
+        self.asked.append(request)
+        import json
+        return ProviderResponse(idempotency_key=request.idempotency_key, provider_id="openai", model_id="m-text",
+                                operation=request.operation, output_text=json.dumps(self.answers.pop(0)),
+                                synthetic=False, usage=Usage(cost_microcredits=100, cost_status="KNOWN"))
+
+    def estimate_microcredits(self, _r):
+        return 1000
+
+    def remaining_microcredits(self):
+        return 100_000
+
+
+def ask(*answers, fmt="faceless_short", language="en", topic="Loss limits for forex beginners", facts=FACTS):
+    m = Model(*answers)
+    rt = SimpleNamespace(binding=TaskBinding(tenant_id="t", brand_id="b", workflow_id="W12", step_id="s", run_id="r",
+                                             correlation_id="r", provider_id="openai", mode="provider"),
+                         handle=m, step=SimpleNamespace(role_id="A15", capability_id="C096"))
+    return run_brain_task(sc.SCRIPT_WRITING, {"topic": topic, "format": fmt, "language": language, "knowledge": facts}, rt), m
+
+
+def changed(**kw):
+    d = copy.deepcopy(GOOD)
+    d.update(kw)
+    return d
+
+
+def test_a_script_is_written_from_the_approved_facts_only():
+    res, m = ask(GOOD)
+    assert res.output.title == GOOD["title"] and res.provenance.synthetic is False and len(m.asked) == 1
+    said = " ".join(p.text for x in m.asked[0].messages for p in x.parts)
+    assert all(f["text"][:60] in said for f in FACTS) and "words_max=120" in said
+    assert m.asked[0].options["purpose"] == "script_writing" == task_purpose(sc.TASK)
+
+
+@pytest.mark.parametrize("bad", [
+    changed(points=GOOD["points"][:2]), changed(closing=GOOD["hook"]),
+    changed(pictures={**GOOD["pictures"], "opening": "Photo of piles of gold beside a rising chart on a big screen"}),
+    changed(pictures={**GOOD["pictures"], "closing": GOOD["pictures"]["opening"]}),
+    changed(points=[*GOOD["points"][:2], {**GOOD["points"][2], "text": "Cats like warm places near the kitchen in winter, "
+                                          "and they sleep there for many quiet hours."}])])
+def test_a_wrong_form_is_sent_back_once(bad):
+    res, m = ask(bad, GOOD)
+    assert res.output.title == GOOD["title"] and len(m.asked) == 2
+    with pytest.raises(ModelTaskHeld):
+        ask(bad, bad)
+
+
+@pytest.mark.parametrize("text", [
+    "This method gives guaranteed profits on every single trade that you decide to open with your account today.",
+    "Decide in advance to risk 2% of your account on a single trade, and write that limit down first."])
+def test_a_promise_or_an_unknown_figure_is_never_asked_for_again(text):
+    bad = changed(points=[{**GOOD["points"][0], "text": text}, *GOOD["points"][1:]])
+    with pytest.raises(ModelTaskHeld) as e:
+        ask(bad, GOOD)
+    assert "never repaired" in str(e.value.reason) and len(e.value.attempts) == 1
+
+
+def ctx(effective="real", script=None, answer=None, held=None):
+    def run(key, inp):
+        if held:
+            raise held
+        return copy.deepcopy(answer), {"kind": "real" if effective == "real" else "deterministic", "model_id": "m-text"}
+
+    st = {"full": {"intent": {"domain": "finance.forex"}, "result": {"payload": "sample words", "claims": [1]}}}
+    c = SimpleNamespace(req={"topic": "Loss limits"}, st=st, ai=SimpleNamespace(effective_mode=effective, run=run, refusals=[
+        {"code": "NO_APPROVED_SPEND_CAP", "detail": "x"}]), _facts=lambda: FACTS, runner=SimpleNamespace(_art=lambda *_a: None))
+    c.remember = lambda k, v: st.__setitem__(k, v)
+    return c, SimpleNamespace(evidence={}, reason="", artifacts=[])
+
+
+def test_the_run_reads_and_approves_the_words_that_were_written():
+    c, rec = ctx(answer=GOOD)
+    ps.write(c, rec, format_key="faceless_short", platform="youtube", language="en")
+    s = c.st["script"]
+    full = ps.overlay(c.st["full"], s)
+    assert GOOD["points"][0]["text"] in full["result"]["payload"] and "sample words" not in full["result"]["payload"]
+    assert s["notice"] in full["result"]["payload"] and full["result"]["payload_sha256"] == s["sha256"]
+    copy_ = ps.copy_of(s, "run-1")
+    assert copy_["exact"] and len(copy_["pictures"]) == len(copy_["points"]) + 2 and s["sources"] == ["f1", "f2", "f3"]
+
+
+def test_without_the_model_there_is_no_script_and_no_other_text():
+    c, rec = ctx(effective="deterministic", answer=GOOD)
+    with pytest.raises(_Held) as h:
+        ps.write(c, rec, format_key="faceless_short", platform="youtube", language="en")
+    assert "REAL_SCRIPT_MISSING" in h.value.reason and "NO_APPROVED_SPEND_CAP" in h.value.reason and "script" not in c.st
+
+
+def test_every_format_a_run_can_make_has_a_shape_and_a_ceiling():
+    makes = {x for v in pd.MAKES.values() for x in v} | {v[0] for v in pd.FORMAT.values()}
+    assert makes == set(sc.SHAPES) == set(pd.REAL_PIECE)
+    for f in makes:  # a picture for every scene the script can have
+        kind = f in ("educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail")
+        assert kind or pd.REAL_PIECE[f][0] >= sc.SHAPES[f].points[1] + 2 or f == "presenter_short"
+    with pytest.raises(ValueError):
+        pb.ProductionRunCreate(brand_id="b", pipeline="static", design={"format": "presenter_short"})
+
+
+@pytest.mark.parametrize("item,want", [
+    ({"role": "artwork", "provider_id": "openai", "status": "FAILED", "reason": "CONTENT_REFUSED"}, "artwork u02 (openai): FAILED"),
+    ({"role": "narration", "provider_id": "elevenlabs", "status": "NOT_SENT", "reason": "STOPPED"}, "narration u02 (elevenlabs)"),
+    ({"role": "presenter", "provider_id": "heygen", "status": "UNCERTAIN", "reason": "TIMEOUT"}, "presenter u02 (heygen)")])
+def test_a_missing_asset_names_itself_its_provider_and_the_reason(item, want):
+    real = {"status": "INCOMPLETE", "items": [{"need_id": "x:u02", "unit_id": "u02", "required": True, **item}], "codes": []}
+    gone = pd._missing(real)
+    assert want in pd.Blocked(gone, {}).reason and gone[0]["reason"] == item["reason"]
+    assert pd._missing({"status": "REFUSED", "codes": ["NO_GO"], "items": []})[0]["reason"] == "NO_GO"
+    assert not pd._missing({"status": "COMPLETE", "items": [{**real["items"][0], "status": "READY"}]})

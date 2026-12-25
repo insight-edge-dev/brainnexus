@@ -56,6 +56,9 @@ STAGE_INPUTS = {
     "creative_direction": {"brief": "calm explainer", "medium": "video", "knowledge": KN},
     "evaluation": {"candidate": "A stop-loss limits a loss.", "knowledge": KN},
     "optimization": {"objective": "improve reach", "metrics": METRICS, "max_items": 2},
+    "script": {"topic": "risk basics", "format": "youtube_thumbnail", "knowledge": [
+        {"item_id": "k1", "text": "A stop-loss order closes a trading position at a level that was set in advance."},
+        {"item_id": "k2", "text": "Leverage increases both the potential gains and the potential losses of a position."}]},
 }
 
 

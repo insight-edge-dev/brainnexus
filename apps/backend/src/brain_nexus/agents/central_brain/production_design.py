@@ -40,10 +40,19 @@ _KEEP = {"video": "video", "preview": "preview", "srt": "srt", "vtt": "vtt", "po
 _EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt", "text/vtt": "vtt",
         "audio/wav": "wav", "application/json": "json"}
 MAX_POINTS = 8
-# Mission 44, PROPOSED: the most pictures and microcredits one real piece may order
-REAL_LIMITS = {"static": (1, 100_000), "whatsapp": (1, 100_000), "carousel": (4, 400_000), "shorts": (5, 4_500_000),
-               "longform": (10, 5_000_000)}
+# What one real piece may order: a picture for every scene, and the most its media may cost (PROPOSED upper bounds; the
+# owner's authorization, the client's budget and the run's own ceiling are checked again and may all be lower).
+REAL_PIECE: dict[str, tuple[int, int]] = {
+    "educational_graphic": (1, 100_000), "social_static": (1, 100_000), "financial_infographic": (1, 100_000),
+    "youtube_thumbnail": (1, 100_000), "carousel": (6, 500_000), "faceless_short": (6, 700_000),
+    "motion_graphic": (6, 700_000), "presenter_short": (5, 5_500_000), "hybrid_short": (7, 6_000_000),
+    "longform_education": (12, 1_600_000)}
 BUSY_WAIT_S, BUSY_PAUSE_S = 900.0, 5.0
+ALSO = {"youtube_thumbnail": ("youtube", "16:9"), "social_static": ("whatsapp", "1:1"), "educational_graphic": ("whatsapp", "1:1"),
+        "financial_infographic": ("whatsapp", "4:5"), "motion_graphic": ("youtube", "9:16"), "presenter_short": ("youtube", "9:16"),
+        "hybrid_short": ("youtube", "9:16")}
+MAKES = {"static": ("educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail"),
+         "shorts": ("faceless_short", "presenter_short", "hybrid_short", "motion_graphic")}  # else: the pipeline's own format
 
 
 class Declined(RuntimeError):
@@ -52,6 +61,17 @@ class Declined(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
         self.code, self.message = code, message
+
+
+class Blocked(RuntimeError):
+    """A real run cannot be finished with real material only: what is missing, from which provider and why."""
+
+    def __init__(self, missing: list[dict[str, Any]], evidence: dict[str, Any]):
+        self.missing, self.evidence = missing, {**evidence, "missing_assets": missing}
+        self.reason = ("REAL_ASSET_MISSING: " + "; ".join(
+            f"{m['asset']}{' ' + str(m['unit_id']) if m.get('unit_id') else ''} ({m.get('provider_id') or 'no provider'}): "
+            f"{m.get('status')} {m.get('reason') or ''}".strip() for m in missing[:6]) + ". Nothing was put in its place")[:900]
+        super().__init__(self.reason)
 
 
 _DEVA, _LATIN = re.compile(r"[\u0900-\u097F]"), re.compile(r"[A-Za-z]")
@@ -65,6 +85,16 @@ def _hindi(t: str) -> bool:
 
 def enabled() -> bool:
     return (os.environ.get("BN_PRODUCTION_DESIGN") or "engine").strip().lower() != "layout"
+
+
+def format_of(ctx: Any) -> tuple[str, str, str]:
+    """``(format, platform, aspect)`` of this run: what the request names, when its pipeline makes that, else the usual."""
+    want = (ctx.req.get("design") or {}).get("format")
+    if want is None or want == FORMAT[ctx.spec.key][0]:
+        return FORMAT[ctx.spec.key]
+    if want not in MAKES.get(ctx.spec.key, ()):
+        raise Declined("FORMAT_NOT_OF_PIPELINE", f"the pipeline {ctx.spec.key} does not make a {want}")
+    return (want, *ALSO[want])
 
 
 # ---- the run's own words ------------------------------------------------------------------------------------------
@@ -214,15 +244,20 @@ def _call(ctx: Any, path: str, body: dict[str, Any], *, key: str) -> dict[str, A
         return r
     err = (r or {}).get("error_code") if isinstance(r, dict) else None
     msg = (r or {}).get("message") if isinstance(r, dict) else None
+    if err == "REAL_ASSET_MISSING":
+        raise Blocked([{"asset": m.get("kind"), "unit_id": m.get("unit_id"), "need_id": m.get("need_id"), "provider_id": None,
+                        "status": "MISSING", "reason": m.get("reason")} for m in (r.get("details") or {}).get("missing") or [
+                            {"kind": "asset", "reason": msg}]], {})
     raise Declined(str(err or f"HTTP_{code}"), str(msg or "the creative engine gave no answer")[:300])
 
 
-def _brief(ctx: Any, item: dict[str, Any], run_id: str) -> dict[str, Any]:
+def _brief(ctx: Any, item: dict[str, Any], run_id: str, *, whole: bool = False) -> dict[str, Any]:
     """The stored brief. A script longer than the format allows loses its last points (named in the record), never
-    half a sentence."""
+    half a sentence. ``whole``: a script written for this format is used as it is or not at all."""
     copy = item["copy_override"]
     pts = list(copy["points"])
-    one_each = item["format_key"] in ("carousel", "faceless_short", "longform_education")
+    one_each = item["format_key"] in ("carousel", "faceless_short", "longform_education") or (
+        whole and item["format_key"] in ("presenter_short", "hybrid_short", "motion_graphic"))
     while True:
         # first a slide or scene of its own for every point, then the engine's own grouping, then fewer points
         for units in ((len(pts) + 2, None) if one_each else (None,)):
@@ -233,7 +268,7 @@ def _brief(ctx: Any, item: dict[str, Any], run_id: str) -> dict[str, Any]:
                           key=f"prod-{run_id}-brief-{len(pts)}-{units or 'auto'}")
                 return {**r["briefs"][0], "_points_left_out": [p.split(":", 1)[0] for p in copy["points"][len(pts):]]}
             except Declined as e:
-                if units is None and (e.code != "SCRIPT_TOO_LONG_FOR_FORMAT" or len(pts) <= 3):
+                if units is None and (whole or e.code != "SCRIPT_TOO_LONG_FOR_FORMAT" or len(pts) <= 3):
                     raise
                 if units and e.code not in ("SCRIPT_TOO_LONG_FOR_FORMAT", "UNIT_COUNT_OUT_OF_RANGE",
                                             "NOT_ENOUGH_CONTENT"):
@@ -328,7 +363,8 @@ def _real_media(ctx: Any, brief: dict[str, Any], run_id: str) -> dict[str, Any] 
         return None
     from brain_nexus.core.approval_decision import is_workload
 
-    images, limit = REAL_LIMITS[ctx.spec.key]
+    images, limit = REAL_PIECE[format_of(ctx)[0]]
+    limit = min(limit, int(ctx.req.get("max_microcredits") or limit))
     if is_workload(ctx.p):  # a worker carries the run out: the order is placed in the name of the person who started it
         return _order_for_starter(ctx, brief["brief_id"], run_id, images, limit)
     code, r = ctx.api.post("/sandbox/v1/media/generations", ctx.who, {
@@ -365,31 +401,61 @@ def _made(r: dict[str, Any]) -> dict[str, Any]:
             "clips": r.get("clips") or [], "provider_media": r["provider_media"]}
 
 
+def _real_item(ctx: Any, run_id: str, *, financial: bool) -> dict[str, Any]:
+    """The Creative Lab item of a real run: exactly the words of its script."""
+    from brain_nexus.agents.central_brain.production_script import copy_of
+    from brain_nexus.media.creative.brief import CopyOverride
+
+    fmt, platform, aspect = format_of(ctx)
+    copy = copy_of(ctx.st["script"], run_id)
+    if "pictures" not in CopyOverride.model_fields:
+        copy.pop("pictures")
+    ask = ctx.req.get("design") or {}
+    return {**({"language": ctx.req["language"]} if ctx.req.get("language") else {}), "topic": str(ctx.req["topic"]).strip()[:120],
+            "format_key": fmt, "platform": platform, "aspect": aspect, "category": "finance" if financial else "general",
+            **{k: ask[k] for k in ("calc_kind", "calc_inputs") if ask.get(k)}, "copy_override": copy}
+
+
+def _missing(real: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every asset the piece cannot do without that is not there: which, from whom, why."""
+    gone = [{"asset": i["role"], "unit_id": i["unit_id"], "need_id": i["need_id"], "provider_id": i["provider_id"],
+             "status": i["status"], "reason": str(i.get("reason") or "")[:200]}
+            for i in real.get("items") or [] if i["required"] and i["status"] != "READY"]
+    if not gone and real["status"] != "COMPLETE":
+        gone = [{"asset": "all", "unit_id": None, "need_id": None, "provider_id": None, "status": real["status"],
+                 "reason": ", ".join(real.get("codes") or []) or real.get("reason") or "refused"}]
+    return gone
+
+
 def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     """Make this run's media with the creative engine. ``None`` when it is off for this process; ``Declined`` when it
     cannot make the piece. Fills ``rec`` in the shape the package and the content pages read."""
     if not enabled() or ctx.spec.key not in FORMAT:
         return None
-    from brain_nexus.scenarios.runner import is_financial
+    from brain_nexus.scenarios.runner import _Held, is_financial
+
+    must = orders_real_media(ctx)  # a real run has no stand-in: what cannot be made ends it
 
     full, run_id = ctx.st["full"], ctx.runner.out_dir.name
     lang = ctx.req.get("language")
     try:
-        item = _known_fields(order(ctx.spec.key, str(ctx.req["topic"]), full, _titles(ctx, full),
+        item = _known_fields(_real_item(ctx, run_id, financial=is_financial(full))) if must else _known_fields(order(ctx.spec.key, str(ctx.req["topic"]), full, _titles(ctx, full),
                                    financial=is_financial(full), run_id=run_id, language=lang))
     except Declined as e:
         if e.code != "WORDING_MISSING":
             raise
-        from brain_nexus.scenarios.runner import _Held
-
         raise _Held(f"WORDING_MISSING: {e.message}; add and approve Hindi knowledge on it (nothing was translated)",
                     {**rec.evidence, "language": lang, "design": {"status": "NOT_MADE", "code": e.code,
                                                                   "reason": e.message}}) from e
-    brief = _brief(ctx, item, run_id)
+    brief = _brief(ctx, item, run_id, whole=must)
     aspect = item["aspect"]
     lab = "/sandbox/v1/creative/lab"
     real = _real_media(ctx, brief, run_id)
+    if real and (gone := _missing(real)):
+        raise Blocked(gone, {"brief_id": brief["brief_id"], "real_media": {k: v for k, v in real.items() if k != "provider_media"}})
     media = {"provider_media": real["provider_media"]} if real and real["provider_media"] else {}
+    if must:
+        media["require_real"] = True
     rep = _call(ctx, f"{lab}/productions", {"brand_id": ctx.runner.brand_id, "brief_id": brief["brief_id"],
                                             "aspects": [aspect], "request_artwork": False, "ai_advisory": False, **media},
                 key=f"prod-{run_id}-design" + (f"-{_media_key(media)}" if media else ""))
@@ -406,12 +472,12 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     if not _covers(item["topic"], item["copy_override"]["points"]):
         holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
                         "approve knowledge on it, or choose another topic")
-    if real and real["status"] != "COMPLETE":  # asked for real media and did not get all of it: a person must know
-        why = ", ".join(real["codes"][:8]) or real["reason"] or ", ".join(
-            f"{i['need_id']} {i['status']}" for i in real["items"] if i["required"] and i["status"] != "READY")
-        holds.insert(0, f"REAL_MEDIA_{real['status']}: {why}; the sandbox's own artwork stands in for what is missing"[:300])
+    if must and ((rep.get("production") or {}).get("synthetic", True) or (rep.get("summary") or {}).get("synthetic", True)):
+        raise Blocked([{"asset": "file", "unit_id": None, "need_id": None, "provider_id": None, "status": "SYNTHETIC",
+                        "reason": "the finished file contains simulated material"}], {"brief_id": brief["brief_id"]})
     files = _files(ctx, production.get("assets") or [], ctx.st["dir"] / "artifacts" / "media", aspect)
-    main = [f for f in files if f["role"] in ("video", "static_creative") or f["role"].startswith("slide_")]
+    main = [f for f in files if f["role"] in ("video", "static_creative") or f["role"].startswith("slide_")
+            or (item["format_key"] == "youtube_thumbnail" and f["role"].startswith("thumbnail_"))]
     if not main:
         raise Declined("NO_MEDIA_RENDERED", "the creative engine stored no finished file")
     units = brief.get("units") or []
@@ -421,7 +487,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
               "verdict": rep["summary"]["verdict"], "holds": holds,
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
-              "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
+              "main_sha256": [f["sha256"] for f in main], "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
               "real_media": {k: v for k, v in real.items() if k != "provider_media"} if real else None,
               "media_job_id": (production.get("media_job") or {}).get("job_id"),
               "alt_texts": [". ".join(x.rstrip(".") for x in (u.get("headline"), u.get("body")) if x)[:300]
