@@ -4,6 +4,7 @@
  * the account picker's eligibility rule. They mirror the backend so the form can explain a problem before sending;
  * the backend re-validates everything (extra=forbid, budgets, mandatory approval) and is authoritative.
  */
+import { creditsText } from "./credits";
 import { APPROVAL_STAGES, LANGUAGE_TAG, MANDATORY_APPROVAL_STAGE, type AccountRow, type DefSettings, type ProviderPreferences } from "./multiclient-client";
 
 export const MAX_INSTRUCTIONS = 2000;
@@ -52,14 +53,14 @@ export function settingsErrors(s: DefSettings, opts: { spendLimit?: number | nul
   if ((s.audience ?? "").length > 500) e.push("Audience: at most 500 characters");
   if ((s.creative_profile_id ?? "").length > 120) e.push("Creative profile: at most 120 characters");
   if (s.topic_hint && s.topic_hint.trim().length < 3) e.push("Topic hint: at least 3 characters");
-  if (!isInt(s.budget_microcredits) || s.budget_microcredits < 0 || s.budget_microcredits > MAX_BUDGET) e.push(`Per-run budget: a whole number from 0 to ${MAX_BUDGET.toLocaleString("en-US")} µcr`);
+  if (!isInt(s.budget_microcredits) || s.budget_microcredits < 0 || s.budget_microcredits > MAX_BUDGET) e.push(`Budget per run: an amount from 0 to ${creditsText(MAX_BUDGET)}`);
   const m = s.monthly_budget_microcredits;
   if (m !== undefined && m !== null) {
-    if (!isInt(m) || m < 0 || m > MAX_BUDGET) e.push(`Monthly budget: a whole number from 0 to ${MAX_BUDGET.toLocaleString("en-US")} µcr`);
-    else if (isInt(s.budget_microcredits) && m < s.budget_microcredits) e.push("Monthly budget: cannot be below the per-run budget");
+    if (!isInt(m) || m < 0 || m > MAX_BUDGET) e.push(`Monthly budget: an amount from 0 to ${creditsText(MAX_BUDGET)}`);
+    else if (isInt(s.budget_microcredits) && m < s.budget_microcredits) e.push("Monthly budget: cannot be below the budget per run");
   }
   // 0 = no spending limit was set for the client; the backend reads it the same way (store._validate) and nothing is paid.
-  if (typeof opts.spendLimit === "number" && opts.spendLimit > 0 && isInt(s.budget_microcredits) && s.budget_microcredits > opts.spendLimit) e.push("Per-run budget: above the client's monthly spending limit");
+  if (typeof opts.spendLimit === "number" && opts.spendLimit > 0 && isInt(s.budget_microcredits) && s.budget_microcredits > opts.spendLimit) e.push("Budget per run: above the client's monthly spending limit");
   const ar = s.approval_requirements;
   if (ar) {
     if (ar.stages && !ar.stages.includes(MANDATORY_APPROVAL_STAGE)) e.push("Approval: the content approval stage is mandatory");

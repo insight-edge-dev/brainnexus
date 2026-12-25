@@ -36,7 +36,7 @@ export function stepItem(f: StepAsset, at: FileScope, all: readonly StepAsset[] 
     poster: still ? url(still.sha256, "preview") : null,
     loadText: inContent && text ? text(f.sha256) : undefined,
     captions: words && text && f.role !== "poster" ? { label: "Captions", load: text(words.sha256) } : null,
-    output: f.output,
+    media_status: f.media_status,
     synthetic: f.synthetic,
   };
 }

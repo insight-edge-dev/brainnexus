@@ -43,7 +43,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0056_speech_models_and_credits"
+SCHEMA_REVISION = "0058_media_status"
 
 
 def run_root(key: str) -> str:
@@ -61,6 +61,7 @@ STATUS_LABELS = {"researching": "Researching", "planning": "Planning", "generati
                  "cancelled": "Cancelled"}
 FORMAT_LABELS = {"whatsapp": "WhatsApp post", "shorts": "YouTube Short", "longform": "YouTube long-form video",
                  "static": "Static creative", "carousel": "Carousel"}
+LANGUAGES = {"en": "English", "hi": "Hindi"}
 FORMAT_PLATFORM = {"whatsapp": "whatsapp", "static": "whatsapp", "carousel": "whatsapp", "shorts": "youtube",
                    "longform": "youtube"}
 PRODUCTION_KIND = "production_run_b9c"
@@ -479,23 +480,45 @@ class ContentCenter:
         items = self._assemble(d)
         rows = [self._summary(p, d, c, items[c]) for c in content_ids if c in items]
         self._mark_outputs(tid, rows)
+        self._mark_providers(p, tid, rows)
+        for r in rows:
+            r.pop("_found", None)
         return {r["content_id"]: r for r in rows}
 
-    def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> dict[str, str]:
-        """Real AI, development test, own file or sandbox (Mission 44): from the recorded source of each file."""
-        from brain_nexus.media import output_class
+    def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> None:
+        """Origin and release of every piece and its files (Mission 44, ``media.media_status``), each judged by the
+        approval of its own version."""
+        from brain_nexus.media import media_status
 
-        found: dict[str, str] = {}
-        want: dict[str, set[str]] = {}
+        want: dict[str, list[dict[str, Any]]] = {}
         for r in rows:
+            r["media_status"] = None
             if r["brand_id"] and r["_files"]:
-                want.setdefault(r["brand_id"], set()).update(r["_files"])
-        for brand, shas in want.items():
+                want.setdefault(r["brand_id"], []).append(r)
+        for brand, some in want.items():
             with self.db.scoped(tid, brand) as conn:
-                found.update(output_class.classes(conn, tid, brand, shas))
+                found = media_status.of_versions(conn, tid, brand, [(r["production_run_id"], r["_files"]) for r in some])
+            for r, files in zip(some, found, strict=True):
+                r["media_status"], r["_found"] = media_status.overall(files.values()), files
         for r in rows:
-            r["output"] = output_class.overall(found.get(x) for x in r.pop("_files"))
-        return found
+            r.pop("_files")
+
+    def _mark_providers(self, p: Principal | None, tid: str, rows: list[dict[str, Any]]) -> None:
+        """The engines the shown version ordered media from; ``None`` for a client: which engines are used is for operators."""
+        hidden = p is not None and is_client(p)
+        for r in rows:
+            r["providers"] = None if hidden else []
+        if hidden:
+            return
+        for brand in {r["brand_id"] for r in rows if r["brand_id"] and r["production_run_id"]}:
+            mine = [r for r in rows if r["brand_id"] == brand and r["production_run_id"]]
+            with self.db.scoped(tid, brand) as conn:
+                found = dict(conn.execute(text(
+                    "SELECT execution_id, array_agg(DISTINCT provider_id ORDER BY provider_id) FROM provider_request_links"
+                    " WHERE tenant_id = :t AND brand_id = :b AND execution_id = ANY(:e) GROUP BY execution_id"),
+                    {"t": tid, "b": brand, "e": [r["production_run_id"] for r in mine]}).all())
+            for r in mine:
+                r["providers"] = list(found.get(r["production_run_id"]) or [])[:32]
 
     # ---- assembly ----------------------------------------------------------------------------------------------
     @staticmethod
@@ -648,6 +671,7 @@ class ContentCenter:
             "title": str(state.get("title") or state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic") or "Untitled content")[:200],
             "topic": state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic"), "format": pipeline,
             "format_label": FORMAT_LABELS.get(pipeline or "", pipeline),
+            "language": str(obj["language"])[:32] if obj.get("language") else None,
             "platform": (dest or {}).get("platform") or FORMAT_PLATFORM.get(pipeline or ""), "destination": dest,
             "automation": ({"automation_id": str(a["automation_id"]), "name": a.get("automation_name"),
                             "run_id": str(a["run_id"]), "trigger": a["trigger"], "attempt": int(a["attempt"])}
@@ -662,7 +686,7 @@ class ContentCenter:
             "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
             "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
             "synthetic": not assets or any(x["synthetic"] for x in assets),
-            "_files": [x["sha256"] for x in assets], "holds": holds, "created_at": _ts(first.created_at),
+            "_files": {x["sha256"]: x["synthetic"] for x in assets}, "holds": holds, "created_at": _ts(first.created_at),
             "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
                 "finished_at"), cur.created_at] if _dt(x))),
         }
@@ -675,6 +699,7 @@ class ContentCenter:
     # ---- list --------------------------------------------------------------------------------------------------
     def list(self, p: Principal, *, tenant_id: str | None = None, brand_id: str | None = None,
              platform: str | None = None, destination: str | None = None, fmt: str | None = None,
+             origin: str | None = None, release: str | None = None, language: str | None = None, provider: str | None = None,
              status: list[str] | None = None, automation_id: str | None = None, created_from: datetime | None = None,
              created_to: datetime | None = None, q: str | None = None, limit: int = 25, offset: int = 0
              ) -> dict[str, Any]:
@@ -683,14 +708,18 @@ class ContentCenter:
                 raise ContentError(422, "VALIDATION_FAILED", "status must be one of " + ", ".join(STATUSES))
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
             raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        if provider and is_client(p):
+            raise ContentError(403, "SCOPE_DENIED", "which providers are used is visible to operators only")
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
         scopes = self.scopes(p, tenant_id, all_clients=True)
         strict = not is_platform_admin(p) or tenant_id is not None
         prop = None if is_platform_admin(p) else p.scope.property_id
         filters = {"platform": platform or None, "destination": destination or None, "fmt": fmt or None,
-                   "automation": automation_id or None, "since": created_from, "until": created_to, "q": q or None}
+                   "automation": automation_id or None, "origin": origin, "release": release,
+                   "language": language or None, "provider": provider or None,
+                   "since": created_from, "until": created_to, "q": q or None}
         facets: dict[str, dict[str, str | None]] = {k: {} for k in ("clients", "brands", "platforms", "formats",
-                                                                    "destinations", "automations")}
+                                                                    "destinations", "automations", "languages", "providers")}
         found: list[tuple[datetime, str, str, str | None]] = []
         counts = {s: 0 for s in STATUSES}
         truncated = False
@@ -708,6 +737,8 @@ class ContentCenter:
             for s, n in per_status.items():
                 counts[s] += n
             found += [(updated, cid, tid, brand) for updated, cid in page]
+        if is_client(p):
+            facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
         shown = found[off:off + lim]
         live: dict[tuple[str, str], dict[str, Any]] = {}
@@ -747,6 +778,9 @@ class ContentCenter:
                     c.destination_id, c.brand_id or "")
             if c.automation_id:
                 facets["automations"][c.automation_id] = names.get(c.automation_id)
+            if c.language:
+                facets["languages"][c.language] = LANGUAGES.get(c.language, c.language)
+            facets["providers"].update({x: x for x in c.providers or []})
 
     @staticmethod
     def _visible(p: Principal, it: dict[str, Any]) -> bool:
@@ -766,15 +800,16 @@ class ContentCenter:
         versions = self._assemble(d).get(content_id)
         if not versions:
             raise ContentError(404, "NOT_FOUND", "content item not found")
-        summary = {**self._summary(p, d, content_id, versions), "output": None}
+        summary = {**self._summary(p, d, content_id, versions), "media_status": None}
         summary.pop("_files")
+        self._mark_providers(p, d.tid, [summary])
         if not self._visible(p, summary):
             raise ContentError(404, "NOT_FOUND", "content item not found")
         return d, content_id, versions, summary
 
     def get(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
             ) -> dict[str, Any]:
-        from brain_nexus.media import output_class
+        from brain_nexus.media import media_status
 
         d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
         self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid})
@@ -792,10 +827,12 @@ class ContentCenter:
             if v.prun is not None:
                 vs = stages if i == n else _norm_stages(v.prun["stages"])
                 assets += self._assets(vs, state if i == n else (v.prun["state"] or {}), i)
-        shown = {"brand_id": summary["brand_id"], "_files": [a["sha256"] for a in assets]}
-        kinds = self._mark_outputs(d.tid, [shown])
-        assets = [{**a, "output": kinds.get(a["sha256"])} for a in assets]
-        out = {**summary, "output": output_class.overall(a["output"] for a in assets if a["version"] == n),
+        shown = [{"brand_id": summary["brand_id"], "production_run_id": str(v.prun["execution_id"]) if v.prun else None,
+                  "_files": {a["sha256"]: a["synthetic"] for a in assets if a["version"] == i}} for i, v in enumerate(versions, 1)]
+        self._mark_outputs(d.tid, shown)
+        assets = [{**a, "media_status": shown[a["version"] - 1].get("_found", {}).get(a["sha256"])} for a in assets]
+        status_of = media_status.overall(a["media_status"] for a in assets if a["version"] == n)
+        out = {**summary, "media_status": status_of,
                "selected_version": n, "selected_status": status, "selected_status_label": STATUS_LABELS[status],
                "selected_status_reason": reason[:400], "selected_required_action": action,
                "versions": [self._version_view(d, cid, v, i) for i, v in enumerate(versions, 1)],
@@ -1035,7 +1072,7 @@ class ContentCenter:
                               "content_version": int(s["content_version"]), "policy": s["policy"], "note": s["note"],
                               "signed_at": _ts(s["created_at"])} for s in signoffs],
                 "rule": "an independent approver decides; the requester or author is refused (SELF_APPROVAL); a "
-                        "sandbox approval never satisfies the release gate"}
+                        "sandbox approval is a rehearsal and never satisfies the release gate"}
 
     @staticmethod
     def _intent_view(it: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1266,6 +1303,8 @@ class ContentCenter:
     # ---- published library ---------------------------------------------------------------------------------------
     def published(self, p: Principal, *, tenant_id: str | None = None, limit: int = 25, offset: int = 0
                   ) -> dict[str, Any]:
+        from brain_nexus.media import media_status
+
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
         verified: list[dict[str, Any]] = []
         counts = {"synthetic_deliveries": 0, "synthetic_receipts": 0, "prepared_schedules": 0}
@@ -1292,17 +1331,25 @@ class ContentCenter:
                     a).scalar_one()
         self._audit(p, "platform.content.published_listed", {"client": tenant_id, "returned": len(verified)})
         verified.sort(key=lambda x: x["published_at"] or "", reverse=True)
-        return {"items": verified[off:off + lim], "total": len(verified), "limit": lim, "offset": off,
+        page = verified[off:off + lim]
+        for v in page:
+            with self.db.scoped(v["tenant_id"], v["brand_id"]) as conn:
+                v["media_status"] = media_status.of_approval(conn, v["tenant_id"], v["brand_id"], v["approval_id"]) or \
+                    media_status.of(conn, v["tenant_id"], v["brand_id"], [v["asset_sha256"]])[v["asset_sha256"]]
+        return {"items": page, "total": len(verified), "limit": lim, "offset": off,
                 "not_publications": counts, "live_publishing": "OFF", "explanation": LIVE_OFF,
                 "rule": "listed only with a non-synthetic publication job in state PUBLISHED that carries a platform "
                         "reference and a receipt; scheduled, prepared or synthetic deliveries are never listed"}
 
     # ---- overview ------------------------------------------------------------------------------------------------
     def overview(self, p: Principal, *, tenant_id: str | None = None) -> dict[str, Any]:
+        from brain_nexus.media.media_status import ORIGINS
+
         now = datetime.now(timezone.utc)
         week = now + timedelta(days=7)
         clients = []
         tot = {s: 0 for s in STATUSES}
+        made_of: dict[str | None, int] = {}
         upcoming = 0
         pending_approvals = 0
         truncated = False
@@ -1312,6 +1359,8 @@ class ContentCenter:
             with self.db.scoped(tid) as conn:
                 name, _ = self._names(conn, tid, brand)
                 counts = {s: 0 for s in STATUSES} | content_index.counts(conn, tid, brand=brand, prop=prop)
+                for k, n in content_index.origins(conn, tid, brand=brand, prop=prop).items():
+                    made_of[k] = made_of.get(k, 0) + n
                 upcoming += content_index.scheduled_between(conn, tid, now, week, brand=brand, prop=prop)
                 pend = conn.execute(text("SELECT count(*) FROM approvals WHERE tenant_id=:t AND decision='PENDING'"
                                          " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"),
@@ -1327,6 +1376,7 @@ class ContentCenter:
         self._audit(p, "platform.content.overview_viewed", {"client": tenant_id, "clients": len(clients)})
         in_flight = sum(tot[s] for s in ("researching", "planning", "generating", "rendering", "quality_review"))
         return {"items": sum(tot.values()), "in_production": in_flight,
+                "by_origin": {**{o.lower(): made_of.get(o, 0) for o in ORIGINS}, "no_media": made_of.get(None, 0)},
                 "status_counts": [{"status": s, "label": STATUS_LABELS[s], "count": tot[s]} for s in STATUSES],
                 "scheduled_next_7_days": upcoming, "pending_approvals": pending_approvals,
                 "published_verified": tot["published"],

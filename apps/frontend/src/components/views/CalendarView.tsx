@@ -12,6 +12,7 @@ import type {
   ChannelConfigItem,
   ChannelConfigList,
 } from "../../contracts/generated";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
@@ -346,7 +347,7 @@ function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChang
       <div className="card-body stack">
         <p className="small muted">
           {e.angle ? `Angle: ${e.angle} · ` : ""}Category: {e.category} · source {e.source}
-          {e.financial ? " · financial topic (L4 human approval)" : ""} · version {e.version} <SyntheticLabel />
+          {e.financial ? " · financial topic (L4 human approval)" : ""} · version {e.version} {e.media_status ? <MediaBadge of={e} long /> : <SyntheticLabel />}
         </p>
         {e.last_error && <Notice tone="warn">Last attempt: {e.last_error}</Notice>}
         {e.status === "PROPOSED" && <Notice tone="warn" icon="approvals">Waiting for the portfolio approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
@@ -601,7 +602,7 @@ function WeekGrid({ days, config, entries, selected, onSelect }: {
                       data-status={e.status}
                     >
                       <span className="mono small">{e.slot_local}</span> {e.topic}
-                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /></span>
+                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /> {e.media_status ? <MediaBadge of={e} /> : null}</span>
                     </button>
                   ))}
                 </td>

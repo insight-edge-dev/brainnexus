@@ -51,6 +51,7 @@ import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -60,13 +61,9 @@ import { VerdictBadge, useBrands } from "../creative-lab/shared";
 const badge = (t: Tone) => (t === "ok" ? "badge-ok" : t === "warn" ? "badge-warn" : t === "bad" ? "badge-bad" : t === "info" ? "badge-info" : "badge-neutral");
 
 function Origin({ o }: { o: OriginView }) {
-  return o.synthetic ? (
-    <span title={o.detail} data-testid="benchmark-origin" data-origin="SYNTHETIC">
-      <SyntheticLabel />
-    </span>
-  ) : (
-    <span className="badge badge-warn" title={o.detail} data-testid="benchmark-origin" data-origin="REAL">
-      {o.label}
+  return (
+    <span title={o.detail} data-testid="benchmark-origin" data-origin={o.synthetic ? "SYNTHETIC" : "REAL"}>
+      <MediaBadge of={o} />
     </span>
   );
 }
@@ -91,7 +88,7 @@ function PreviewMedia({ brand, p, label, origin }: { brand: string; p: Preview |
     );
   return (
     <figure className="media-tile" style={{ margin: 0 }} data-testid="benchmark-preview" data-kind={p.kind}>
-      <div style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.4rem", minHeight: 60 }}>{media}</div>
+      <div className="with-badge" style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.4rem", minHeight: 60 }}><MediaBadge of={origin} corner />{media}</div>
       <figcaption className="media-meta">
         <code className="muted" title={p.sha}>
           {shortId(p.sha, 12)}
@@ -682,7 +679,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
             <div className="notice info" data-testid="benchmark-scope">
               <Icon name="shield" size={16} />
               <div>
-                Mock runs use the mock provider and the local renderer, so every output is <strong>SYNTHETIC</strong> and never real evidence. A live run is{" "}
+                Mock runs use the mock provider and the local renderer, so every output is a <strong>TEST FIXTURE</strong> and never real evidence. A live run is{" "}
                 <strong>human only</strong> (interactive terminal) and is refused before anything is submitted unless every activation record, approved cap and remaining budget
                 holds. Nothing is published or uploaded to a platform; YouTube thumbnails are produced, never uploaded. Human acceptance is always PENDING here.
               </div>

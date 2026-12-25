@@ -31,6 +31,7 @@ import {
   type PresenterReadiness,
   type PresenterVideoResponse,
 } from "../../lib/presenter-client";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 
@@ -50,7 +51,7 @@ function JobCard({ brandId, job, onCancel, busy }: { brandId: string; job: Prese
     <div className="stack" data-testid="presenter-job" data-state={job.state}>
       <div className="row">
         <StatusBadge value={job.state} label={v.label} />
-        {job.synthetic && <SyntheticLabel />}
+        <MediaBadge of={job} />
         <span className="small muted">{job.provider_id} · attempt {job.attempt} · bound {job.bound_seconds}s</span>
       </div>
       <Notice tone={v.tone === "info" ? "info" : v.tone}>
@@ -62,7 +63,7 @@ function JobCard({ brandId, job, onCancel, busy }: { brandId: string; job: Prese
         <span className="small muted" data-testid="presenter-no-preview">No stored video for this job.</span>
       )}
       <div className="row small">
-        {links.download && <a href={links.download} download data-testid="presenter-download">Download MP4</a>}
+        {links.download && <a href={links.download} download={job.synthetic ? "TEST-FIXTURE_presenter.mp4" : true} data-testid="presenter-download">Download MP4</a>}
         {links.captions && <a href={links.captions} download data-testid="presenter-captions">Captions (SRT)</a>}
         {links.thumbnail && <a href={links.thumbnail} target="_blank" rel="noreferrer" data-testid="presenter-thumbnail">Thumbnail</a>}
       </div>

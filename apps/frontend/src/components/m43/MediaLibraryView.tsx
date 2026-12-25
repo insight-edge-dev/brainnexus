@@ -33,12 +33,13 @@ import {
 } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
 import { intentKey, registerErrorText } from "../../lib/multiclient-client";
+import { ORIGIN_OPTIONS, RELEASE_OPTIONS } from "../../lib/media-status";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope } from "../m37/common";
 import { contentHref } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
 import { Kv, SectionGate } from "../m41/common";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { ScopeRequired } from "../ScopeRequired";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, PageHeader } from "../ui/primitives";
@@ -190,8 +191,8 @@ function Summary({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
 
 // ---- files -----------------------------------------------------------------------------------------------------------
 function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: Rights }) {
-  const ids = { kind: useId(), state: useId(), tier: useId(), sort: useId(), q: useId() };
-  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "finished", q: "", final: "", held: "" });
+  const ids = { kind: useId(), state: useId(), tier: useId(), sort: useId(), q: useId(), origin: useId(), release: useId() };
+  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "finished", q: "", final: "", held: "", origin: "", release: "" });
   const [draft, setDraft] = useState("");
   const [offset, setOffset] = useState(0);
   const asked = useSearchParams().get("file");
@@ -210,8 +211,8 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
   const load = useCallback(() => mediaLibraryApi.list({ tenant, brand }, { ...f, limit: LIMIT, offset }), [tenant, brand, f, offset]);
   const list = useSandbox<LibraryList>(mode, load);
   const set = (p: Partial<typeof f>) => (setOffset(0), setF((c) => ({ ...c, ...p })));
-  const filtered = !!(f.kind || f.state || f.tier || f.q || f.final || f.held);
-  const pick = (id: string, label: string, k: "kind" | "state" | "tier" | "sort", opts: [string, string][]) => (
+  const filtered = !!(f.kind || f.state || f.tier || f.q || f.final || f.held || f.origin || f.release);
+  const pick = (id: string, label: string, k: "kind" | "state" | "tier" | "sort" | "origin" | "release", opts: readonly [string, string][]) => (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <select id={id} className="select" value={f[k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`library-filter-${k}`}>
@@ -228,6 +229,8 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
     <section className="card" aria-label="Stored files">
       <div className="toolbar" style={{ flexWrap: "wrap" }} data-testid="library-filters">
         {pick(ids.kind, "Type", "kind", [["", "All"], ["image", "Images"], ["video", "Videos"], ["audio", "Audio"], ["document", "Documents"]])}
+        {pick(ids.origin, "Origin", "origin", ORIGIN_OPTIONS)}
+        {pick(ids.release, "Release", "release", RELEASE_OPTIONS)}
         {pick(ids.tier, "Stored in", "tier", [["", "Anywhere"], ["MANAGED", "Managed store"], ["WORKING", "Local storage"]])}
         {pick(ids.state, "State", "state", [["", "All"], ...(Object.entries(STATE_LABEL) as [string, string][])])}
         {pick(ids.sort, "Order", "sort", [["finished", "Finished files first"], ["newest", "Newest first"], ["largest", "Largest first"], ["expiring", "Expiring first"]])}
@@ -280,7 +283,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                           {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]}
                         </span>
                         <span>
-                          <OutputLabel of={a} />
+                          <MediaBadge of={a} />
                         </span>
                         {a.on_hold ? <span className="badge badge-hold">Legal hold</span> : null}
                       </div>
@@ -312,7 +315,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                               </button>
                               <span className="cell-sub" style={{ display: "block" }}>
                                 {humanize(a.kind)}
-                                {a.final_deliverable ? " · finished file" : ""} <OutputLabel of={a} />
+                                {a.final_deliverable ? " · finished file" : ""} <MediaBadge of={a} />
                               </span>
                             </span>
                           </span>
@@ -356,7 +359,7 @@ function libraryItem(a: LibraryAsset, at: LibraryScope): ViewerItem {
     mime: a.mime_type,
     url: playable(a) ? libraryFileUrl(at, a.sha256, "preview") : null,
     downloadUrl: a.state === "ACTIVE" ? libraryFileUrl(at, a.sha256, "download") : null,
-    output: a.output,
+    media_status: a.media_status,
     synthetic: a.synthetic,
   };
 }
@@ -371,13 +374,14 @@ function Thumb({ a, at, fill = false }: { a: LibraryAsset; at: LibraryScope; fil
   const [broken, setBroken] = useState(false);
   const url = a.kind === "image" && a.state === "ACTIVE" && !broken ? libraryFileUrl(at, a.sha256, "preview") : null;
   return (
-    <span className="media-thumb" style={fill ? { width: "100%" } : { width: 64, minWidth: 64, height: 40, aspectRatio: "auto", borderRadius: 6 }}>
+    <span className="media-thumb with-badge" style={fill ? { width: "100%" } : { width: 64, minWidth: 64, height: 40, aspectRatio: "auto", borderRadius: 6 }}>
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per read
         <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
       ) : (
         <Icon name="file" size={16} />
       )}
+      {fill ? <MediaBadge of={a} corner /> : null}
     </span>
   );
 }
@@ -464,7 +468,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                       testId="library-detail-content"
                     />
                     <Kv label="Made by" value={d.made_by ? <Link href={executionHref(d.made_by.kind, d.made_by.id, tenant)}>Open the run that made it</Link> : null} testId="library-detail-run" />
-                    <Kv label="Output" value={<OutputLabel of={d} long />} testId="library-detail-output" />
+                    <Kv label="Origin and release" value={<MediaBadge of={d} long />} testId="library-detail-output" />
                     <Kv label="Stored as" value={d.label || null} />
                     <Kv label="Stored in" value={tierText(d)} testId="library-detail-tier" />
                     <Kv label="Purpose" value={d.asset_role ? roleName(d.asset_role) : null} />
@@ -576,7 +580,7 @@ function CompareFiles({ mode, at, d, sha }: { mode: ApiMode; at: LibraryScope; d
       {x.state === "ACTIVE" ? <FileView item={libraryItem(x, at)} /> : <p className="muted">The file cannot be opened: {STATE_LABEL[x.state].toLowerCase()}.</p>}
       <span className="small muted">
         {formatUtc(x.created_at)} · {bytesText(x.byte_size)}
-        {x.width && x.height ? ` · ${x.width}×${x.height}` : ""} <OutputLabel of={x} />
+        {x.width && x.height ? ` · ${x.width}×${x.height}` : ""} <MediaBadge of={x} />
       </span>
     </div>
   );

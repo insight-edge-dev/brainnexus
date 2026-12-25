@@ -259,7 +259,6 @@ function RunRow({ s, brand, actorId, offline, initial }: { s: ProductionRunSumma
         </strong>
         <span className={`badge ${badge(status)}`}>{humanize(status)}</span>
         <span className="badge badge-bad">publish: BLOCKED</span>
-        <SyntheticLabel />
         <button type="button" className="btn btn-sm" onClick={toggle} aria-expanded={open} data-testid="production-run-toggle">
           {open ? "Hide stages" : "Show stages"}
         </button>

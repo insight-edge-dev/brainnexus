@@ -30,6 +30,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.planner import PlanningRefused
+from brain_nexus.core import content_strategy
 from brain_nexus.core.contracts import Decision, format_utc
 from brain_nexus.publishing.calendar import APPROVAL_MAX_AGE_DAYS, CalendarError, local_to_utc
 
@@ -316,12 +317,22 @@ def finalize_w05(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
     assign, dec = role_out.get("A03") or {}, role_out.get("A04") or {}
     disc, port = role_out.get("A10") or {}, role_out.get("A12") or {}
     entries = assign.get("entries", [])
+    with brain.db.scoped(tenant, brand) as conn:  # Mission 44: a subject the approved strategy avoids is never proposed
+        plan_ = content_strategy.in_force(conn, tenant, brand)
+    kept = [e for e in entries if not content_strategy.avoided(plan_, e["topic"])]
+    left_out = [{"topic": e["topic"], "reason": "the approved content strategy avoids this subject"} for e in entries if e not in kept]
+    if entries and not kept:
+        return ExecutionStatus.HELD.value, {"failure": {"failure_class": "POLICY_HOLD", "code": "TOPIC_AVOIDED",
+                                                        "message": "every proposed subject is one the approved content strategy avoids"}}, {}
+    entries = kept
     if not entries or not dec.get("decision_sha256"):
         return ExecutionStatus.HELD.value, {"failure": {"failure_class": "OUTPUT_INVALID",
                                                         "message": "no portfolio entries to propose"}}, {}
     req = row["objective"].get("portfolio") or {}
     lines = [f"Content portfolio from {req.get('start_date')} ({req.get('horizon_days')} days): "
              f"{len(entries)} proposed item(s). Recommendation only; a human decides."]
+    if plan_:
+        lines.append(f"Follows the brand's content strategy, version {plan_['version']}.")
     for e in sorted(entries, key=lambda x: (x["planned_date"], x["slot_local"], x["channel_id"])):
         lines.append(f"- {e['planned_date']} {e['slot_local']} {e['timezone']} | {e['channel_id']} | {e['format']} | "
                      f"P{e['priority']} | {e['topic']}: {e['angle']}")
@@ -351,7 +362,7 @@ def finalize_w05(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "payload_sha256": sha, "entry_ids": ids, "decision_sha256": dec["decision_sha256"],
               "decision_level": dec.get("decision_level"), "approval_level": level,
               "approver_role": "release_human" if level == "L4_qualified_human" else "sandbox_approver",
-              "excluded": disc.get("excluded", []), "unfilled": port.get("unfilled", []),
+              "excluded": [*disc.get("excluded", []), *left_out], "strategy_ref": plan_["ref"] if plan_ else None, "unfilled": port.get("unfilled", []),
               "notes": disc.get("notes", []), "coverage": port.get("coverage", {}),
               "findings": [], "claims": [], "synthetic": True}
     return ExecutionStatus.AWAITING_APPROVAL.value, {"approval_id": approval_id, "result": result}, {

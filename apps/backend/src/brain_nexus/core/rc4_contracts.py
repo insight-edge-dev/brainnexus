@@ -12,8 +12,9 @@ What this module holds
   typed mirror of the real payload (``extra="forbid"``, frozen). A mirror is never free-standing: the conformance
   tests (``tests/test_rc4_contract_conformance.py``) validate the real producer's output against it.
 * ``ENTRIES`` (rendered by ``render_field_map``): one entry per (contract, RC4 field): MAPPED (with the implementing
-  attribute or DB column and the schema path), MISSING (no implementation exists; never invented) or NOT_APPLICABLE
-  (with the reason).
+  attribute or DB column and the schema path), PROJECTED (Mission 44: the stored record alone lacks it, the read model
+  ``core.rc4_projection`` joins it from other stored data, null with a reason where a record has none), NO_SOURCE (the
+  system never records the fact; the read model says why, nothing is invented) or NOT_APPLICABLE (with the reason).
 
 K12, K13 and K14 have no RC4 field list (component, interface and view items only), so no field-level schema exists
 for them: K12 and K14 stay open at component / view level (``NO_FIELD_LIST``); K13, the API and interface boundary
@@ -22,8 +23,8 @@ contract, is covered by ``packages/contracts/openapi.json`` (``COVERED_ELSEWHERE
 Rendered by ``apps/backend/scripts/export_schemas.py`` into ``packages/schemas/k<NN>_<slug>.schema.json`` and
 ``packages/schemas/rc4_contract_field_map.json`` (``./dev.sh test contracts`` runs it with ``--check``).
 
-Import rule: nothing in the application imports this module (it imports producer modules for their types); only
-the schema exporter and the tests do, so it can never create an import cycle.
+Import rule: this module imports producer modules for their types, so nothing imports it at module level except the
+schema exporter and the tests; ``core.rc4_projection`` reads ``ENTRIES`` late, inside a function.
 """
 
 from __future__ import annotations
@@ -41,10 +42,11 @@ from brain_nexus.agents.central_brain.skills_handoff import DecisionRef, Exclusi
 from brain_nexus.agents.central_brain.skills_research import Opportunity
 from brain_nexus.agents.central_brain.skills_security import AuditRecord, GrantRecord
 from brain_nexus.analytics.native_b8e import NativeSnapshot
+from brain_nexus.core import rc4_projection as rp
 from brain_nexus.media.store import StoredAsset
 from brain_nexus.sandbox.watchdog_router import WatchdogStateOut
 
-MAP_VERSION = "0.1.0-proposed"
+MAP_VERSION = "0.2.0-proposed"
 RC4_TREE = ("reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/"
             "TEAM_REQUIREMENTS_TREE_RC3.json")
 V501_CONTRACTS = "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts"
@@ -177,6 +179,7 @@ class K07ApprovalRecord(_Contract):
     content_version: int = Field(ge=1)
     invalidated_at: str | None
     invalidated_reason: str | None
+    decided_at: str | None
 
 
 # ---- K09: an agent prompt version release (skills_prompt.ReleaseOutput) ---------------------------------------------
@@ -530,8 +533,12 @@ def rc4_source(contract: str, tier: str, name: str) -> str:
 
 # ==== field map =====================================================================================================
 MAPPED, MISSING, NOT_APPLICABLE = "MAPPED", "MISSING", "NOT_APPLICABLE"
+PROJECTED, NO_SOURCE = "PROJECTED", "NO_SOURCE"
 STATUS_MEANING = {
     MAPPED: "implemented by the named attribute(s) or DB column(s); the schema path(s) exist in the contract schema",
+    PROJECTED: "the stored record alone lacks it; core.rc4_projection reads it from the named stored data, or returns null with a "
+               "reason for a record that has none",
+    NO_SOURCE: "the system never records this fact; the read model returns null with the reason given here",
     MISSING: "no implementation carries this field (never invented); remaining work",
     NOT_APPLICABLE: "always null for this record type by design; the reason is given",
 }
@@ -1030,6 +1037,10 @@ def field_entries(contract: str) -> list[dict[str, Any]]:
             e["types"] = types.split("|")
             if (contract, field) in STATE_VALUES:
                 e["schema_value"] = STATE_VALUES[(contract, field)]
+        if status == MISSING and field in rp.SOURCES.get(contract, {}):
+            e.update(status=PROJECTED, projected_from=rp.SOURCES[contract][field])
+        elif status == MISSING and field in rp.NO_SOURCE.get(contract, {}):
+            e.update(status=NO_SOURCE, reason=rp.NO_SOURCE[contract][field])
         if note:
             e["note"] = note
         out.append(e)
@@ -1040,11 +1051,11 @@ def contract_summary(contract: str) -> dict[str, Any]:
     spec = CONTRACT_SPECS[contract]
     entries = field_entries(contract)
     by = {s: [f"{e['tier']}:{e['field']}" if e["tier"] != "field" else e["field"] for e in entries
-              if e["status"] == s] for s in (MAPPED, MISSING, NOT_APPLICABLE)}
+              if e["status"] == s] for s in (MAPPED, PROJECTED, NO_SOURCE, MISSING, NOT_APPLICABLE)}
     return {"schema": f"packages/schemas/{spec.stem}.schema.json", "model": _qualname(spec.model),
             "mirror_of" if spec.mirror else "implementing_model": spec.record, "producer": spec.producer,
             "closed": closed(spec.model), "counts": {"rc4_fields": len(entries), **{s: len(v) for s, v in by.items()}},
-            "missing": by[MISSING], "not_applicable": by[NOT_APPLICABLE]}
+            "projected": by[PROJECTED], "no_source": by[NO_SOURCE], "missing": by[MISSING], "not_applicable": by[NOT_APPLICABLE]}
 
 
 def render_field_map() -> dict[str, Any]:
@@ -1086,4 +1097,4 @@ def rc4_contract_schema(stem: str) -> dict[str, Any]:
 __all__ = ["RC4_CONTRACT_MODELS", "CONTRACT_SPECS", "RC4_FIELDS", "RC4_STATES", "V501_PAYLOAD", "ENTRIES",
            "NO_FIELD_LIST", "COVERED_ELSEWHERE", "STATE_VALUES", "MAPPED", "MISSING", "NOT_APPLICABLE",
            "rc4_field_list", "field_entries", "render_field_map", "schema_comment", "rc4_contract_schema", "closed",
-           "rc4_source"]
+           "rc4_source", "PROJECTED", "NO_SOURCE"]

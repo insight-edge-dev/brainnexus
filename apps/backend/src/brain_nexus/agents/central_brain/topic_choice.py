@@ -28,8 +28,9 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import wording
+from brain_nexus.core import content_strategy
 from brain_nexus.core.clients import ClientError
-from brain_nexus.memory import active_learning, category_insights, enrichment
+from brain_nexus.memory import active_learning, category_insights, enrichment, search, semantic
 from brain_nexus.memory.category_knowledge import FRESHNESS_SCORE, KnowledgeComposer
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, cosine_distance
 from brain_nexus.publishing.calendar import topic_key
@@ -100,11 +101,16 @@ def _words(s: str) -> set[str]:
 def _strategy_fit(strategy: dict[str, Any] | None, topic: str, slugs: list[str]) -> tuple[float | None, bool]:
     if strategy is None:
         return None, False
+    plan = strategy.get("content_strategy")
+    if plan and content_strategy.avoided(plan, topic):
+        return 0.0, True
     words = _words(topic) | {w for s in slugs for w in _words(s)}
     if any((w := _words(a)) and w <= words for a in strategy["avoid"]):
         return 0.0, True
     top = max(strategy["mix"].values(), default=0.0)
     share = max((v for k, v in strategy["mix"].items() if (w := _words(k)) and w <= words), default=0.0)
+    if plan and (hit := content_strategy.pillar_of(plan["payload"], topic, slugs)):
+        share = max(share, hit["share"] / 100)
     named = any((w := _words(a)) and w <= words for a in strategy["reinforce"])
     return (1.0 if named else round(share / top, 4) if top else 0.0), False
 
@@ -198,7 +204,13 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     language = _language(db, tenant, brand, run_id) or ("hi" if wording.matches(theme, "hi") and wording.share(theme) else "en")
     found = KnowledgeComposer(db, settings).compose(p, tenant, brand, theme, k=30, levels=("shared", "client"))
     items = [{**it, "freshness": it["provenance"]["freshness"]} for it in found["items"] if it["claim_support"]]
-    items += _brand_rows(memory, p, brand) if memory is not None else []
+    own = _brand_rows(memory, p, brand) if memory is not None else []
+    near = semantic.look(db, settings, p, brand, theme, levels=("brand",)) if own else semantic.off("NOT_INDEXED")
+    asked = search.Query.of(theme)
+    for it, m in zip(own, asked.rate(own), strict=True):  # how much of the theme the brand's own items answer
+        it["relevance"] = semantic.blend(m.relevance, near.closeness("brand_item", it["item_id"],
+                                                                     semantic.item_text(it["title"], it["content"])))
+    items += own
     items = [it for it in items if wording.matches(clean_topic(it.get("title")), language)]
     rivals = _competitor_items(db, tenant, brand, [it["item_ref"] for it in items])
     try:
@@ -211,7 +223,6 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     results = active_learning.measured(db, tenant, brand, exclude_run=run_id)
     topics_of = {it["item_ref"]: [str(x) for x in it.get("topics") or []] for it in items}
     emb = SyntheticHashingEmbedder()
-    q = emb.vector(theme)
     past_vec = [(t, emb.vector(t)) for t in past]
     out: dict[str, dict[str, Any]] = {}
     for it in items:
@@ -226,7 +237,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         want = max((demand[s] for s in slugs if s in demand), default=None)
         if want is not None and rising & set(slugs):
             want = min(1.0, want + 0.1)
-        rel = it["relevance"] if it["level"] != "brand" else 1.0 - cosine_distance(q, emb.vector(f"{topic}\n{it['content']}"))
+        rel = it["relevance"]
         comp = {"relevance": round(max(0.0, min(1.0, float(rel))), 4), "freshness": FRESHNESS_SCORE[it["freshness"]]
                 if it["freshness"] != "unknown" else None, "demand": round(want, 4) if want is not None else None,
                 "novelty": None if nearest is None else round(max(0.0, min(1.0, nearest)), 4), "strategy": fit,
@@ -250,10 +261,11 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
               + (f"; {effect['summary']}" if strategy or results["pieces"] else "") if pick else
               "no approved knowledge item qualifies as a topic" if ranked else
               "the brand may read no approved knowledge for this theme")
-    return {"version": VERSION, "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
+    return {"version": VERSION, "search": found["search"], "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
             "candidates_total": len(ranked), "history_considered": len(past), "weights": WEIGHTS,
             "strategy_source": strategy["source"] if strategy else None,
-            "learning_used": [{k: r[k] for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")}
+            "learning_used": [{**{k: r[k] for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")},
+                               "source_kind": r.get("source_kind", "learning_proposals")}
                               for r in strategy["records"]] if strategy else [],
             "results_used": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
                              for x in results["pieces"][:10]],
@@ -280,8 +292,8 @@ def record_choice(db: Any, tenant: str, brand: str, execution_id: str, choice: d
     # Mission 44: the learning records and the measured pieces that took part in the choice, as references of the run
     for r in choice.get("learning_used") or []:
         rows.append({"step_id": "topic_selection", "usage": "provided", "purpose": "active_learning", "level": "brand",
-                     "item_ref": r["ref"], "item_id": r["ref"].split(":")[2], "title": f"approved learning {r['target_key']}",
-                     "source_label": r["basis_label"][:200], "source_kind": "learning_proposals",
+                     "item_ref": r["ref"], "item_id": r["ref"].split(":")[2], "title": f"approved {'' if r['target_key'] == 'content strategy' else 'learning '}{r['target_key']}",
+                     "source_label": r["basis_label"][:200], "source_kind": r.get("source_kind", "learning_proposals"),
                      "permission_basis": "brand_owned", "claim_support": False, "synthetic": r["synthetic"],
                      "query_sha256": choice["query_sha256"]})
     for x in choice.get("results_used") or []:

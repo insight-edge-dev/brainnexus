@@ -20,7 +20,8 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
-from brain_nexus.media import output_class
+from brain_nexus.agents.central_brain import run_recovery
+from brain_nexus.media import media_status
 from brain_nexus.workflows import execution_graph as eg
 from brain_nexus.workflows import execution_media as em
 
@@ -215,6 +216,7 @@ class Executions:
                "attempt": r["attempt"], "created_at": eg.iso(r["created_at"]), "updated_at": eg.iso(r["updated_at"]),
                "duration_ms": eg.duration_ms(r["created_at"], r["updated_at"])
                if r["state"] not in ("queued", "running", "retrying") else None,
+               "stalled": r["state"] in ("queued", "running", "retrying") and datetime.now(timezone.utc) - r["updated_at"] > eg.STALL_AFTER,
                "correlation_id": r["correlation_id"], "test_run": r["test_run"],
                "parent": {"kind": r["parent_kind"], "id": r["parent_id"]} if r["parent_id"] else None}
         if client:
@@ -249,8 +251,9 @@ class Executions:
                                    str(row.get("approval_id"))))
             plan = row.get("plan") or {}
             parent = self._parent(conn, tid, row)
-            return self._head(kind, row, eg.brain_state(row), client, title=(row["objective"] or {}).get("objective")
-                              or plan.get("workflow_name"), workflow=plan.get("workflow_id"), parent=parent), g
+            head = self._head(kind, row, eg.brain_state(row), client, title=(row["objective"] or {}).get("objective")
+                              or plan.get("workflow_name"), workflow=plan.get("workflow_id"), parent=parent)
+            return {**head, "unfinished": run_recovery.offer(p, row)}, g
 
     def graph(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, view: str = "steps") -> dict[str, Any]:
         head, g = self._load(p, tenant_id, kind, run_id, view)
@@ -266,7 +269,7 @@ class Executions:
                 "moving": moving, "stalled": stalled, "origin": eg.origin(g), "revision": eg.revision(head["state"], g),
                 "duration_ms": None if moving else eg.duration_ms(head["created_at"], head["updated_at"]),
                 "totals": g.totals,
-                "output": output_class.overall(a.get("output") for n in g.nodes for a in n.detail.get("assets") or [])}
+                "media_status": media_status.overall(a.get("media_status") for n in g.nodes for a in n.detail.get("assets") or [])}
         return out if out["costs_visible"] else _without_money(out)
 
     def node(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, node_id: str, view: str = "steps"

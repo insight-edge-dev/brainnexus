@@ -34,9 +34,10 @@ from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
 from brain_nexus.core.authz import AuthError, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
-from brain_nexus.memory import active_learning
-from brain_nexus.memory.brand_memory import BrandMemory, about, rank_by_topic
+from brain_nexus.memory import active_learning, search, semantic
+from brain_nexus.memory.brand_memory import BrandMemory, about
 
+KNOWLEDGE_READ = 2000  # approved items of one brand that are compared with the topic
 LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
 
 PLANNING_PLATFORMS = frozenset({"whatsapp", "youtube"})
@@ -79,6 +80,7 @@ class ContextEngine:
     # (``memory.category_knowledge.CategoryKnowledgeAdapter``). None, or a brand without niches/grants, leaves the
     # assembled context byte-identical to before.
     category_knowledge: Any = None
+    settings: Any = None  # for the search by meaning (Mission 44); the installation's own settings when unset
 
     def resolve_scope(self, p: Principal, req: ObjectiveRequest) -> tuple[Scope, dict[str, Any]]:
         """Checks the brand/property claim against the principal and the DB (RLS-scoped)."""
@@ -167,14 +169,15 @@ class ContextEngine:
         def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6,
                      topic: str | None = None) -> None:
             hindi = key == "topic_knowledge" and req.language == "hi"
-            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, () if hindi else tags,
-                                  limit if topic is None and not hindi else 200)
+            asks = topic is not None or hindi  # Mission 44: the topic decides what is found; a tag alone is not needed
+            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, () if asks else tags, KNOWLEDGE_READ if asks else limit)
             if key == "topic_knowledge":  # Mission 44: a piece is made from knowledge in its own language only
                 rows_ = wording.keep(rows_, req.language)
-            if hindi:
-                rows_ = about(rows_, obj.intent.topic, tags)[:limit]
-            elif topic is not None:  # Mission 43: what is known about this topic first, not what was stored first
-                rows_ = rank_by_topic(rows_, topic)[:limit]
+            if asks:  # Mission 43: what is known about this topic first, not what was stored first
+                near = semantic.look(self.db, self.settings, mp, scope.brand_id or "", obj.intent.topic, levels=("brand",)) \
+                    if obj.intent.topic else None
+                rows_ = about(rows_, obj.intent.topic, tags, near,
+                              search.TOUCHES if hindi else search.GROUNDS)[:limit]  # Hindi items carry no fitting tags
             kept = []
             for r in rows_:
                 if _instruction_like(r["content"]):

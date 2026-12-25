@@ -57,6 +57,12 @@ import type {
   TaxonomyNodeDetail,
   TaxonomyNodeList,
   TaxonomyNodeMove,
+  SearchTermGroup,
+  SearchTermIn,
+  SearchTermList,
+  SemanticIndexIn,
+  SemanticJobOut,
+  SemanticStateOut,
   TaxonomyNodeOut,
   TaxonomyNodeUpdate,
   TaxonomyReasonIn,
@@ -119,6 +125,8 @@ export const sharedKnowledgeAdminApi = {
     sandboxPost<KnowledgeDecisionOut>(`platform/knowledge/shared/${seg(itemId)}/review`, body, key),
   revoke: (itemId: string, body: KnowledgeReasonIn, key: string) =>
     sandboxPost<KnowledgeStatusOut>(`platform/knowledge/shared/${seg(itemId)}/revoke`, body, key),
+  terms: () => sandboxGet<SearchTermList>("platform/search-terms"),
+  setTerms: (group: string, body: SearchTermIn) => sandboxPut<SearchTermGroup>(`platform/search-terms/${seg(group)}`, body),
   promotionQueue: () => sandboxGet<PromotionQueue>("platform/knowledge/promotions"),
   reviewPromotion: (tenantId: string, promotionId: string, body: KnowledgeDecisionIn, key: string) =>
     sandboxPost<PromotionStatusOut>(`platform/clients/${seg(tenantId)}/promotions/${seg(promotionId)}/review`, body, key),
@@ -166,6 +174,9 @@ export const clientKnowledgeApi = {
   withdraw: (tenantId: string, promotionId: string, key: string) =>
     sandboxPost<PromotionStatusOut>(`clients/${seg(tenantId)}/promotions/${seg(promotionId)}/withdraw`, {}, key),
   compose: (body: ComposeIn, key: string) => sandboxPost<ComposeOut>("category-knowledge/compose", body, key),
+  searchState: (brandId: string | null, levels: readonly string[]) =>
+    sandboxGet<SemanticStateOut>(`category-knowledge/search-state${qs({ brand_id: brandId })}${brandId ? "&" : "?"}${levels.map((l) => `levels=${seg(l)}`).join("&")}`),
+  prepareMeaning: (body: SemanticIndexIn, key: string) => sandboxPost<SemanticJobOut>("category-knowledge/semantic-index", body, key),
   why: (executionId: string, brandId: string, tenantId?: string | null) =>
     sandboxGet<WhyThisTopic>(`category-knowledge/executions/${seg(executionId)}/why${qs({ brand_id: brandId, tenant_id: tenantId })}`),
   urlCheck: (url: string, key: string) => sandboxPost<UrlCheckOut>("category-knowledge/url-check", { url }, key),

@@ -411,7 +411,8 @@ class Studio:
         if is_platform_admin(p) or value == now:
             return
         with self.db.scoped(t, b) as conn:
-            may = sl_open(conn, t, pp.resolve_safe(b, tenant_id=t, db=self.db)[0].client_may)
+            sel = pp.resolve_safe(b, tenant_id=t, db=self.db)[0]
+            may = sl_open(conn, t, pp.in_reach(sel.client_may, sel.avatar, sel.voices))
         if value not in may.get(setting, ()):
             raise ClientError(403, "OPTION_NOT_ALLOWED", "this option is not open to your organisation", {"settings": [setting]})
 

@@ -506,7 +506,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         mime = _download_mime(rec.info.mime_type, data)
         return _ranged(request, data, mime, sha, {  # final mission fm-4-media: single byte ranges (206/416)
             "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
-            "Content-Disposition": f'attachment; filename="{sha[:16]}.{_EXT.get(mime, "bin")}"',
+            "Content-Disposition": f'attachment; filename="{"TEST-FIXTURE_" if rec.provenance.synthetic else ""}{sha[:16]}.'
+                                   f'{_EXT.get(mime, "bin")}"',
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     # ---- Batch 8 lane C: carousel, voiceover, subtitle sync, W06, image generation, previews, lifecycle -------

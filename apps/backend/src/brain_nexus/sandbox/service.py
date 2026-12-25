@@ -553,7 +553,7 @@ class SandboxService:
             try:
                 out = AD.decide(conn, p, dict(row), body.decision, asset_hash=body.asset_hash,
                                 content_version=body.content_version, note=body.note,
-                                regulated_slugs=self.settings.regulated_properties)
+                                regulated_slugs=self.settings.regulated_properties, for_publication=body.for_publication)
             except AD.DecisionRefused as e:
                 if e.code == SELF_APPROVAL:
                     raise _SelfDecisionRefused(dict(row)) from None
@@ -575,7 +575,8 @@ class SandboxService:
             )
         return {
             "approval_id": str(row["approval_id"]), "decision": decision, "approver_id": p.actor_id,
-            "approver_kind": "SANDBOX_SYNTHETIC", "receipt": receipt, "synthetic": True,
+            "approver_kind": AD.PUBLICATION_KIND if body.for_publication and decision == "GO" else "SANDBOX_SYNTHETIC",
+            "receipt": receipt, "synthetic": True,
             "capacity": out.capacity, "signoff_id": out.signoff_id, "signoffs": signoffs,  # Mission 39 lane H
         }
 

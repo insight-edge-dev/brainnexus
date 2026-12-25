@@ -126,7 +126,7 @@ test("test, duplicate, compare and restore reach the backend", async ({ page }) 
   await expect(page.getByTestId("editor-test-watch")).toHaveAttribute("href", "/executions/automation/fx-run-t");
   await page.getByTestId("ver-diff-compare").click();
   await expect(page.getByTestId("ver-diff-nodes-changed")).toContainText("config.tone: friendly → educational");
-  await page.getByTestId("set-budget").fill("30000");
+  await page.getByTestId("set-budget").fill("0.03");
   await expect(page.getByTestId("editor-test")).toHaveText("Test this draft");
   await expect(page.getByTestId("ver-restore")).toBeDisabled(); // unsaved changes would be lost
   await page.reload();
@@ -156,7 +156,7 @@ test("an unsaved draft is tested as drawn: it starts at once, the editor stays u
   );
   await page.goto("/automations/fx-auto-1/editor");
   await expect(edges(page)).toHaveCount(6);
-  await page.getByTestId("set-budget").fill("30000");
+  await page.getByTestId("set-budget").fill("0.03");
   await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid");
   await page.getByTestId("editor-test").click();
   const line = page.getByTestId("editor-test-run");
@@ -207,6 +207,6 @@ test("a problem is written on the step in plain words and stops the test", async
   await expect(node(page, "research_1")).toContainText("Nothing leads into this step");
   await expect(node(page, "research_1")).toHaveAttribute("aria-label", /1 problem: Nothing leads into this step/);
   await expect(page.getByTestId("editor-issue")).toContainText("Connect an earlier step");
-  await page.getByTestId("set-budget").fill("30000");
+  await page.getByTestId("set-budget").fill("0.03");
   await expect(page.getByTestId("editor-test")).toBeDisabled();
 });
