@@ -555,6 +555,20 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
                            peer_hashes=ctx["peer_hashes"], dna_profiles=ctx["dna_profiles"],
                            batch_duplicates=ctx["batch_duplicates"], ai=ai)
 
+    def behind(p: Principal, b: str, brief: Any) -> Principal:
+        """Who answers for real provider media: the signed-in person; when a worker carries out a running real production
+        run, the named person who started it, read from the run this brief belongs to (never named by the caller)."""
+        from brain_nexus.core.approval_decision import is_workload
+        from brain_nexus.media import generation as gen
+
+        run = str(brief.messaging.copy_ref or "").removeprefix("script:production-run:")
+        if p.human or not is_workload(p) or run == str(brief.messaging.copy_ref or ""):
+            return p
+        try:
+            return gen.starter_of_run(svc.db, svc.settings, p.scope.tenant_id, b, run)
+        except gen.GenerationRefused:
+            return p
+
     def provider_inputs(p: Principal, b: str, st: Any, wanted: list[tuple[str, str | None, str]]) -> list[Any]:
         from brain_nexus.media.creative import provider_media as pm
 
@@ -593,7 +607,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         if isinstance(job, dict):
             res["media_job"] = {k: (str(v) if v is not None and k == "job_id" else v) for k, v in job.items()}
         shas = [a["asset_sha256"] for a in res.get("assets", []) if a.get("asset_sha256")]
-        n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=p.actor_id, actor_human=p.human,
+        who = behind(p, b, brief) if kw.get("provider_inputs") else p
+        n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=who.actor_id, actor_human=who.human,
                                 roles=asset_roles.roles_of(res.get("assets", [])))
         return res, n
 
@@ -771,7 +786,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         if brief.format_kind == "video" and len(body.aspects) > 1:
             raise SandboxError(422, "VALIDATION_FAILED", "a video production renders one aspect per request")
         st = store()
-        given = provider_inputs(p, b, st, body.provider_media.wanted() if body.provider_media else [])
+        given = provider_inputs(behind(p, b, brief), b, st, body.provider_media.wanted() if body.provider_media else [])
         ask = body.request_artwork and not any(i.role == "artwork" for i in given)
         gw = gateway() if (ask or body.ai_advisory) else None
         artwork = None
@@ -850,8 +865,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             ctx = qc_context(t, b, brief)
             production = doc.get("production") or {}
             artwork = (production.get("artwork") or {}).get("gateway")  # reused: a repair sends nothing new
-            given = provider_inputs(p, b, st, [(i["role"], i.get("unit_id"), i["asset_sha256"])  # verified again
-                                               for i in production.get("provider_inputs") or []])
+            given = provider_inputs(behind(p, b, brief), b, st, [
+                (i["role"], i.get("unit_id"), i["asset_sha256"]) for i in production.get("provider_inputs") or []])  # again
             timed = {i["asset_sha256"]: i.get("words") for i in production.get("provider_inputs") or []}
             given = [type(i).model_validate({**i.model_dump(), "words": timed[i.asset_sha256]})
                      if timed.get(i.asset_sha256) else i for i in given]  # the provider's word times stay with it

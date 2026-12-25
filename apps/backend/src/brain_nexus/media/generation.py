@@ -707,6 +707,7 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
     from sqlalchemy import text
 
     from brain_nexus.media.creative.brief import StructuredCreativeBrief, brief_digest
+    from brain_nexus.media.creative.language import label
 
     t, b = principal.scope.tenant_id, principal.scope.brand_id
     with db.scoped(t, b) as conn:
@@ -721,7 +722,8 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
     return gw, plan(gw, principal, needs_of(brief, max_images=max_images), brief_id=brief_id,
                     max_microcredits=max_microcredits, confirm_spend=confirm_spend, choices=choices,
                     automation_id=automation_id, content_type=brief.format_key, correlation_id=correlation_id,
-                    retakes=retakes, disclosure=" ".join(x.text for x in brief.disclaimers))
+                    retakes=retakes, disclosure=" ".join([  # the engine adds its own line wherever a voice is generated
+                        *(x.text for x in brief.disclaimers), label(brief.audience.language, "tell_ai_voice")]))
 
 
 def _gateway(db: Any, settings: Any, tenant: str, brand: str, store: Any) -> Any:

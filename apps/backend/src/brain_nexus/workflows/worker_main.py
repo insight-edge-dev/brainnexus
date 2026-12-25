@@ -13,8 +13,12 @@ enforced and the two queues must differ):
          ``media_job_execute`` for every media job type: FFmpeg/Pillow, heartbeating, cancellable).
          No database, no provider, no publish credential. Never registers a core workflow or core activity.
 
+  publisher   default ``proto-publisher``, generation  default ``proto-generation`` (Mission 44): each off by default and
+         the only role that may hold the token vault key, or the provider keys (development only).
+
 Deterministic guards (never an LLM) refuse to start a worker whose environment carries anything its role must not
-hold. Names only are reported, never values. Every role refuses BN_PROVIDER_REAL_ENABLED != 0 and live publishing;
+hold. Names only are reported, never values. Every role but ``generation`` refuses
+BN_PROVIDER_REAL_ENABLED != 0; every role refuses live publishing;
 every role refuses publish/provider credentials (only the API's sole delivery gateway may ever hold those); the core
 role refuses migration/admin database credentials and, at start, a database role that is superuser or BYPASSRLS
 (forced RLS must apply to it); the media role refuses any database credential or address at all.
@@ -72,6 +76,8 @@ ROLES: dict[str, RoleSpec] = {
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
     # Mission 44: publications only. The one worker that may hold the token vault key; off by default (see ``guard``).
     "publisher": RoleSpec("publisher", "proto-publisher", True, ("PublicationWorkflow",)),
+    # Mission 44 (PROPOSED ADR-0073): real orders in development only. The one worker that may hold the provider keys.
+    "generation": RoleSpec("generation", "proto-generation", True, ("GenerationRunWorkflow",)),
 }
 # Activities each role may register (names; deterministic allowlists). Anything else is refused at start.
 ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
@@ -86,10 +92,16 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
                        "production_execute_run"}),  # Mission 44: accepted production runs (scheduler queue)
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
     "publisher": frozenset({"publication_attempt", "publication_reconcile"}),
+    "generation": frozenset({"generation_execute_run"}),
 }
 PUBLISHER_ENABLED_ENV, VAULT_KEY = "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_TOKEN_KEY"
 # What the publisher needs to renew an access token of a connected channel. Nothing else, and no other role.
 PUBLISHER_CREDENTIALS = (VAULT_KEY, "BN_YOUTUBE_TOKEN_KEY_ID", "GOOGLE_CLIENT_SECRET")
+GENERATION_ENABLED_ENV = "BN_GENERATION_WORKER_ENABLED"
+GENERATION_CREDENTIALS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY")
+# What the generation worker reads itself from the root .env: these names and no others (dev.sh never reads a secret).
+GENERATION_SETTINGS = ("ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI", "ELEVENLABS_MODEL_ID", "BN_PROVIDER_CONFIG",
+                       "BN_PROVIDER_ACCOUNTS", "BN_HEYGEN_CATALOG", "BN_PROVIDER_PIPELINES")
 
 TRUTHY = frozenset({"1", "true", "on", "yes"})
 # Publish / provider credentials: never in the core or media worker (sole delivery gateway rule; provider keys are vault refs).
@@ -152,7 +164,7 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
     if not spec.queue.startswith(QUEUE_PREFIX):
         out.append(f"task queue must start with {QUEUE_PREFIX!r}")
     out += _config_violations(env)
-    if (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip() != "0":
+    if role != "generation" and (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip() != "0":
         out.append("BN_PROVIDER_REAL_ENABLED must be 0 (paid/real provider execution is OFF)")
     if (env.get("BN_LIVE_PUBLISHING") or "").strip().lower() in TRUTHY:
         out.append("BN_LIVE_PUBLISHING must be off (live publishing is OFF)")
@@ -172,6 +184,18 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
             out.append(f"the publisher worker needs {VAULT_KEY} (the existing key; never a new one)")
         if (env.get("BN_YOUTUBE_REAL_TRANSPORT") or "").strip().lower() in TRUTHY:
             out.append("BN_YOUTUBE_REAL_TRANSPORT must be off (real publishing is OFF)")
+    if role == "generation":
+        allowed = GENERATION_CREDENTIALS + (MEDIA_CLOUDINARY_CREDENTIALS if backend == "cloudinary" else ())
+        cred = [k for k in cred if k not in allowed]
+        if (env.get(GENERATION_ENABLED_ENV) or "0").strip() != "1":
+            out.append(f"the generation worker is off by default: {GENERATION_ENABLED_ENV}=1 starts it (development only)")
+        if not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) != "development":
+            out.append("the generation worker runs only with BN_ENV=dev, on a development computer")
+        if (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip() != "1":
+            out.append("the generation worker needs BN_PROVIDER_REAL_ENABLED=1 (every order still needs the owner's "
+                       "development authorization)")
+        if not any(_present(env, k) for k in GENERATION_CREDENTIALS):
+            out.append("the generation worker needs at least one of " + ", ".join(GENERATION_CREDENTIALS))
     if cred:
         out.append("publish/provider credentials are not allowed in a worker: " + ", ".join(cred))
     forbidden = DB_ADMIN if spec.needs_db else DB_ANY + AUDIT_KEY
@@ -205,7 +229,8 @@ def role_queue(role: str, env: Mapping[str, str]) -> str:
     from brain_nexus.config.settings import load_worker_config
 
     wc = load_worker_config(env.get, for_api=False)
-    return {"core": wc.core_queue, "media": wc.media_queue, "publisher": wc.publisher_queue}[role]
+    return {"core": wc.core_queue, "media": wc.media_queue, "publisher": wc.publisher_queue,
+            "generation": wc.generation_queue}[role]
 
 
 def _config_violations(env: Mapping[str, str]) -> list[str]:
@@ -529,6 +554,16 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                          [acts.publication_attempt, acts.publication_reconcile], env, **_ix(role_queue(role, env)))
         w._bn_services = services
         return [w]
+    if role == "generation":  # Mission 44
+        from brain_nexus.config.settings import load_settings
+        from brain_nexus.infra.db import Database
+        from brain_nexus.workflows.automation.temporal_schedules import AutomationSchedulerActivities
+        from brain_nexus.workflows.generation import GenerationActivities, GenerationRunWorkflow
+
+        _refuse_privileged_db_role(Database(load_settings().app_dsn()), role)
+        return [_make_worker(role, client, executor, [GenerationRunWorkflow],
+                             [GenerationActivities(AutomationSchedulerActivities()).execute], env,
+                             **_ix(role_queue(role, env)))]
     # core: same factories the API uses (one task queue, every core workflow's core-side activities).
     from brain_nexus.agents.central_brain.service import CentralBrain
     from brain_nexus.config.settings import load_settings
@@ -605,6 +640,22 @@ def _install_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> li
     return done
 
 
+def load_generation_settings(environ: Any, root: Any = None) -> list[str]:
+    """Take the provider keys and the voice settings of the root .env into this process: the names above, nothing else, and
+    a value that is already set wins. Returns the names. The other keys of the file stay out of the worker."""
+    from brain_nexus.config.environment import REPO_ROOT, ROOT_ENV_FILE, parse_env_file
+
+    if (environ.get(GENERATION_ENABLED_ENV) or "0").strip() != "1" or _canonical_env(environ.get("BN_ENV")) != "development":
+        return []
+    names = GENERATION_CREDENTIALS + GENERATION_SETTINGS
+    if (environ.get("BN_MEDIA_STORE_BACKEND") or "").strip().lower() == "cloudinary":
+        names += MEDIA_CLOUDINARY_CREDENTIALS
+    values = parse_env_file((root or REPO_ROOT) / ROOT_ENV_FILE)
+    taken = [k for k in names if values.get(k) and not environ.get(k)]
+    environ.update({k: values[k] for k in taken})
+    return taken
+
+
 async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio.Event | None = None) -> None:
     client = await _connect(env)
     stop = stop or asyncio.Event()
@@ -674,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--status-file", default=None, help="JSON status file (default: BN_WORKER_STATUS_FILE)")
     a = ap.parse_args(argv)
     env: Mapping[str, str] = os.environ
+    if a.role == "generation":
+        load_generation_settings(os.environ)
     if a.command == "run" and ROLES[a.role].needs_db:
         # The core worker uses the application's settings layer (development may read the root .env file).
         from brain_nexus.config.environment import bootstrap_environment

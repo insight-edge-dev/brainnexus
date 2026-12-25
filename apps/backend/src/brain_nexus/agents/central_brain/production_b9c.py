@@ -703,11 +703,13 @@ class ProductionCoordinator:
             return False, self.view(row)
         eid = str(row["execution_id"])
         planned = f"production run planned: {len(STAGES)} stages, pipeline {body.pipeline}"
+        real = body.ai_mode == "real"
         if durable and HO.wanted(p, body.ai_mode):
             row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED,
-                                        reason=planned + "; queued for a worker", fields={"result": {
+                                        reason=planned + ("; queued for the generation worker" if real
+                                                          else "; queued for a worker"), fields={"result": {
                                             "kind": KIND, "version": VERSION, "run_status": "QUEUED", "waiting_for": None,
-                                            "state": {"delegation": HO.delegation(p)}, "ai": {}, "synthetic": True}})
+                                            "state": {"delegation": HO.delegation(p)}, "ai": {}, "synthetic": not real}})
             HO.hand_over(row)
             return True, self.view(row)
         self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
@@ -1665,8 +1667,11 @@ class _Ctx:
     # 12 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_image_generation(self, rec: StageRecord) -> dict[str, Any]:
+        from brain_nexus.agents.central_brain import production_design as pd
         from brain_nexus.media.provider_tasks import provider_image_size
 
+        if pd.orders_real_media(self):  # Mission 44: bought once, by the creative engine
+            raise _NotApplicable("real media are ordered once, at stage 14, by the creative engine")
         video = self.spec.render_kind in ("short_video", "long_video")
         # home lane C (G1): the delivery frame is composed at stage 14; the provider is asked for its own size
         frame = ((1280, 720) if self.spec.key == "longform" else (1080, 1920)) if video else (1080, 1080)
@@ -1710,6 +1715,10 @@ class _Ctx:
     def s_voiceover(self, rec: StageRecord) -> dict[str, Any]:
         if self.spec.render_kind not in ("short_video", "long_video"):
             raise _NotApplicable(f"{self.spec.key}: no voiceover in this format")
+        from brain_nexus.agents.central_brain import production_design as pd
+
+        if pd.orders_real_media(self):  # Mission 44: bought once, by the creative engine
+            raise _NotApplicable("real media are ordered once, at stage 14, by the creative engine")
         sb = self._steps().get("C022", {}).get("output")
         if not sb:
             raise _Held("NO_STORYBOARD: the run produced no storyboard (C022) for the voiceover script")
@@ -2192,9 +2201,12 @@ def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
     """Mission 38 lane F: the automatic presenter pipeline of stage 14 (see ``production_b9c_presenter``). The state
     lives in ``ctx.st["presenter_pipeline"]`` (persisted in the run record) and is resumed on the next pass."""
     from brain_nexus.agents.central_brain import production_b9c_presenter as pp
+    from brain_nexus.agents.central_brain import production_design as pd
     from brain_nexus.media import video_tasks
     from brain_nexus.media.render import presenter_video as pv
 
+    if pd.orders_real_media(ctx):  # Mission 44: the creative engine orders the presenter clip as well
+        return
     shorts = ctx.spec.key == "shorts"
     wf = "W09" if shorts else "W08"
     provider, avatar, voice = _presenter_identity(ctx)

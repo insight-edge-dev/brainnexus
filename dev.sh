@@ -15,6 +15,7 @@
 #                                      monitoring only, mock notification sink, never restarts anything)
 #   ./dev.sh workers [start|stop|status|check] [core|media|all]   local Temporal workers (clean env; health :8091/:8092)
 #   ./dev.sh workers start publisher       sandbox publishing worker (off by default: BN_PUBLISHER_WORKER_ENABLED=1; :8093)
+#   ./dev.sh workers start generation      real provider orders, development only (off by default: BN_GENERATION_WORKER_ENABLED=1; :8094)
 #                                      opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up
 #   ./dev.sh idp up|stop|status|env [--export|--check]|seed   dev-only loopback OIDC provider (.run/idp.env auto-loaded)
 #   ./dev.sh setup                     install backend (.venv via uv) and frontend (node_modules) from lockfiles
@@ -68,7 +69,7 @@ root_env_value() { # NAME -> value from the root .env, or empty
   sed -n "s/^[[:space:]]*$1=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d '\r"'"'"
 }
 # Mission 38 lane H: also the worker health ports and the (non-secret) dispatch mode.
-for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_WORKER_PUBLISHER_PORT BN_TEMPORAL_DISPATCH; do
+for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_WORKER_PUBLISHER_PORT BN_WORKER_GENERATION_PORT BN_TEMPORAL_DISPATCH; do
   [ -n "${!_k:-}" ] || { _v="$(root_env_value "$_k")"; [ -z "$_v" ] || export "$_k=$_v"; }
 done
 BACKEND_PORT="${BN_BACKEND_PORT:-8000}"
@@ -77,7 +78,8 @@ WATCHDOG_PORT="${BN_WATCHDOG_PORT:-8090}"
 WORKER_CORE_PORT="${BN_WORKER_CORE_PORT:-8091}"
 WORKER_MEDIA_PORT="${BN_WORKER_MEDIA_PORT:-8092}"
 WORKER_PUBLISHER_PORT="${BN_WORKER_PUBLISHER_PORT:-8093}"
-for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT" "$WORKER_PUBLISHER_PORT"; do
+WORKER_GENERATION_PORT="${BN_WORKER_GENERATION_PORT:-8094}"
+for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT"; do
   case "$_p" in ''|*[!0-9]*) printf 'invalid port setting: %s\n' "$_p" >&2; exit 1 ;; esac
   [ "$_p" -ge 1 ] && [ "$_p" -le 65535 ] || { printf 'port out of range: %s\n' "$_p" >&2; exit 1; }
 done
@@ -560,6 +562,7 @@ cmd_health() {
   [ -f "$RUN_DIR/worker-core.pid" ] && check "Worker core (proto-core)" "http://127.0.0.1:$WORKER_CORE_PORT/readyz"
   [ -f "$RUN_DIR/worker-media.pid" ] && check "Worker media (proto-media)" "http://127.0.0.1:$WORKER_MEDIA_PORT/readyz"
   [ -f "$RUN_DIR/worker-publisher.pid" ] && check "Worker publisher (proto-publisher)" "http://127.0.0.1:$WORKER_PUBLISHER_PORT/readyz"
+  [ -f "$RUN_DIR/worker-generation.pid" ] && check "Worker generation (proto-generation)" "http://127.0.0.1:$WORKER_GENERATION_PORT/readyz"
   curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/sandbox/v1/system/health" 2>/dev/null | sed 's/^/  /' || true
   echo
 }
@@ -703,14 +706,19 @@ write_idp_env() { # print-env output -> .run/idp.env (atomic, 0600)
 # publisher (Mission 44): sandbox publications only, never part of `all`. It is the one worker that gets the token vault
 # key, only from this shell (BN_YOUTUBE_TOKEN_KEY: the existing key, never a new one) and only with
 # BN_PUBLISHER_WORKER_ENABLED=1, which the API needs as well to start a publication in queue mode. Health :8093.
+# generation (Mission 44, PROPOSED ADR-0073): real provider orders of a run that a person started, development only, never part
+# of `all`. The one worker with provider keys, only with BN_GENERATION_WORKER_ENABLED=1. This shell never reads a key: the
+# worker takes the three provider keys from the shell environment or, itself, from the root .env. Every order still needs the
+# owner's development authorization (./dev.sh activate-benchmark). Give the API the same switch, so that it queues real runs
+# while the worker is away. Health :8094.
 # Opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up   (starts both workers before the backend;
 # the default `inprocess` mode starts no worker and is unchanged).
 dispatch_mode() {
   local m; m="$(printf '%s' "${BN_TEMPORAL_DISPATCH:-inprocess}" | tr '[:upper:]' '[:lower:]')"
   case "$m" in inprocess|queue) printf '%s' "$m" ;; *) die "BN_TEMPORAL_DISPATCH must be inprocess or queue (got '$m')" ;; esac
 }
-worker_port() { case "$1" in core) echo "$WORKER_CORE_PORT" ;; publisher) echo "$WORKER_PUBLISHER_PORT" ;; *) echo "$WORKER_MEDIA_PORT" ;; esac; }
-worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media|publisher) echo "$1" ;; *) die "role must be core, media, publisher or all (core and media)" ;; esac; }
+worker_port() { case "$1" in core) echo "$WORKER_CORE_PORT" ;; publisher) echo "$WORKER_PUBLISHER_PORT" ;; generation) echo "$WORKER_GENERATION_PORT" ;; *) echo "$WORKER_MEDIA_PORT" ;; esac; }
+worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media|publisher|generation) echo "$1" ;; *) die "role must be core, media, publisher, generation or all (core and media)" ;; esac; }
 workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$(worker_port "$r")/readyz" || return 1; done; }
 
 # Mission 41 central (item 11): the media store backend the API uses (non-secret: the shell, else the root .env).
@@ -723,9 +731,10 @@ worker_env_lines() { # role
   done
   printf 'BN_ENV=dev\nBN_CONFIG_FILES=0\nPYTHONPATH=%s\nPYTHONUNBUFFERED=1\n' "$BACKEND/src"
   printf 'BN_TEMPORAL_TARGET=%s\nBN_TEMPORAL_NAMESPACE=%s\n' "${BN_TEMPORAL_TARGET:-127.0.0.1:7233}" "${BN_TEMPORAL_NAMESPACE:-brain-nexus-dev}"
-  printf 'BN_PROVIDER_REAL_ENABLED=0\nBN_WORKER_STATUS_FILE=%s\n' "$RUN_DIR/worker-$role.status.json"
+  v=0; [ "$role" = generation ] && [ "${BN_GENERATION_WORKER_ENABLED:-0}" = 1 ] && v=1
+  printf 'BN_PROVIDER_REAL_ENABLED=%s\nBN_WORKER_STATUS_FILE=%s\n' "$v" "$RUN_DIR/worker-$role.status.json"
   # Non-secret worker tuning / media tool settings pass through when the developer set them.
-  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_TEMPORAL_PUBLISHER_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
+  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_TEMPORAL_PUBLISHER_QUEUE BN_TEMPORAL_GENERATION_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
            BN_WORKER_GRACEFUL_SHUTDOWN_S BN_WORKER_HEARTBEAT_S BN_WORKER_HEARTBEAT_TIMEOUT_S BN_FFMPEG_PATH \
            BN_MEDIA_RENDERER BN_MEDIA_VIDEO_CODEC BN_MEDIA_FFMPEG_LICENSE_POLICY BN_MEDIA_SCRATCH_DIR BN_BRAND_FONTS_DIR \
            BN_BRAND_TEMPLATES_FILE; do
@@ -766,7 +775,15 @@ worker_env_lines() { # role
       done
     fi
   fi
-  if [ "$role" = core ] || [ "$role" = publisher ]; then
+  if [ "$role" = generation ]; then
+    printf 'BN_GENERATION_WORKER_ENABLED=%s\n' "${BN_GENERATION_WORKER_ENABLED:-0}"
+    if [ "${BN_GENERATION_WORKER_ENABLED:-0}" = 1 ]; then
+      for k in OPENAI_API_KEY ELEVENLABS_API_KEY HEYGEN_API_KEY; do
+        [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
+      done
+    fi
+  fi
+  if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ]; then
     load_sandbox_env
     printf 'BN_PROTO_APP_PASSWORD=%s\nBN_PROTO_AUDIT_HMAC_KEY=%s\nBN_PROTO_AUDIT_KEY_ID=%s\n' \
       "$BN_SANDBOX_APP_PASSWORD" "$BN_SANDBOX_AUDIT_KEY" "$BN_SANDBOX_AUDIT_KEY_ID"
@@ -816,16 +833,16 @@ cmd_workers() {
         record_listener "worker-$r" "$port"
       done ;;
     stop)
-      for r in $(worker_roles "${1:-all}") $([ "${1:-all}" = all ] && [ -f "$RUN_DIR/worker-publisher.pid" ] && echo publisher); do stop_pidfile "worker-$r"; done ;;
+      for r in $(worker_roles "${1:-all}") $([ "${1:-all}" = all ] && for r in publisher generation; do [ -f "$RUN_DIR/worker-$r.pid" ] && echo "$r"; done); do stop_pidfile "worker-$r"; done ;;
     status)
-      for r in core media publisher; do
+      for r in core media publisher generation; do
         local port body; port="$(worker_port "$r")"
         body="$(curl -s --max-time 3 "http://127.0.0.1:$port/status" 2>/dev/null || true)"
         if [ -n "$body" ]; then printf '  worker %-5s :%s  %s\n' "$r" "$port" "$body"
         else printf '  worker %-5s :%s  not running\n' "$r" "$port"; fi
       done
       say "API dispatch mode for ./dev.sh backend: $(dispatch_mode)" ;;
-    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|publisher|all]" ;;
+    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|publisher|generation|all]" ;;
   esac
 }
 stop_pidfile() { # name -> stops the process recorded in .run/<name>.pid (listener tree on Windows)
@@ -926,6 +943,11 @@ cmd_selftest() {
   pub="$(BN_PUBLISHER_WORKER_ENABLED= BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines publisher)$(BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core)$(BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" worker_env_lines media)"
   case "$pub" in *BN_YOUTUBE_TOKEN_KEY*) bad "the vault key reached a worker that must not have it" ;; *) ok "no vault key for core, media or a publisher that is off" ;; esac
   [ "$(worker_roles all)" = "core media" ] && ok "the publisher is never started by 'all'" || bad "'all' starts the publisher"
+  # Mission 44: provider keys reach the generation worker only, and only when it is switched on
+  pub="$(BN_GENERATION_WORKER_ENABLED=1 OPENAI_API_KEY=x BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines generation | tr '\n' ' ')"
+  case " $pub " in *" BN_YOUTUBE_TOKEN_KEY="*|*" POSTGRES_"*|*" BN_PROVIDER_REAL_ENABLED=0 "*) bad "generation env holds something it must not" ;; *" OPENAI_API_KEY="*) ok "generation env: provider keys, no vault or admin credential" ;; *) bad "generation env lacks the provider key" ;; esac
+  pub="$(BN_GENERATION_WORKER_ENABLED= OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines generation; for r in core media publisher; do BN_GENERATION_WORKER_ENABLED=1 OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines "$r"; done)"
+  case "$pub" in *OPENAI_API_KEY*|*BN_PROVIDER_REAL_ENABLED=1*) bad "a provider key reached a worker that must not have it" ;; *) ok "no provider key for core, media, publisher or a generation worker that is off" ;; esac
   media="$(OPENAI_API_KEY=x HEYGEN_API_KEY=y BN_PROTO_DEV_TOKENS=z SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
   core="$(OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core | cut -d= -f1 | tr '\n' ' ')"
   case " $media $core " in *" OPENAI_API_KEY "*|*" HEYGEN_API_KEY "*|*" BN_PROTO_DEV_TOKENS "*|*" POSTGRES_"*) bad "credential leaked into a worker env" ;; *) ok "no provider/dev/admin credential reaches a worker env" ;; esac

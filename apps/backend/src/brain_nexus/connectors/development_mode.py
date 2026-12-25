@@ -122,6 +122,13 @@ def current(conn: Connection, tenant_id: str, provider_id: str, *, environ: Mapp
     return dict(row) if row else None
 
 
+def live_providers(db: Any, settings: Any, tenant_id: str, *, environ: Mapping[str, str] | None = None) -> list[str]:
+    """The providers that this client's development authorization covers at this moment; read-only."""
+    with db.scoped(tenant_id) as conn:
+        rows = [(p, current(conn, tenant_id, p, environ=environ, settings=settings)) for p in PROVIDERS]
+        return [p for p, a in rows if a is not None and not database_problems(conn, a)]
+
+
 def limit_of(a: Mapping[str, Any]) -> dict[str, Any]:
     """The authorization in the shape of the gateway's approved limit."""
     return {"max_microcredits": int(a["max_microcredits"]),
