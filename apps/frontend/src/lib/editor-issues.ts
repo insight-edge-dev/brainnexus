@@ -38,7 +38,7 @@ export function issueText(catalog: Catalog, i: Issue): string {
   if (i.code === "APPROVAL_GATE_MISSING") return "What this step makes never reaches a human approval. Connect it to the approval step.";
   const feed = i.code === "INCOMPATIBLE_CONNECTION" ? m?.match(/^(\S+) cannot feed (\S+)$/) : null;
   if (feed) return `“${spec(catalog, feed[1])?.label ?? feed[1]}” cannot lead into this step. Remove that connection.`;
-  return (i.code && PLAIN[i.code]) || (m ? named(catalog, m.charAt(0).toUpperCase() + m.slice(1)) : "not reported");
+  return (i.code && PLAIN[i.code]) || (m ? named(catalog, m).replace(/^./, (c) => c.toUpperCase()) : "not reported");
 }
 
 /** The part of a NODE_CONFIG_INVALID message about one field ("tone: Input should be ..."), so it is shown at the field. */
