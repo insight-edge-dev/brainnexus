@@ -9,7 +9,7 @@
 import { Fragment, useCallback, useState } from "react";
 import type { StrategyOverview, StrategyProposal, StrategyVersion } from "../../contracts/generated";
 import { EMPTY, FORMATS, METRICS, PLATFORMS, STATUS_TEXT, fromStrategy, lines, strategyApi, strategyErrors, type Draft, type Where } from "../../lib/content-strategy";
-import { formatUtc, humanize } from "../../lib/format";
+import { formatUtc, humanize, platformLabel } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, newKey } from "../forms/shared";
@@ -121,7 +121,7 @@ function Summary({ v }: { v: StrategyVersion }) {
     ["Goals", s.goals.join("; ")],
     ["Audience", s.audience],
     ["Subjects", s.pillars.map((p) => `${p.name} ${p.share}%`).join(", ")],
-    ["Platforms", s.channels.map((c) => `${humanize(c.platform)}: ${c.formats.map((f) => FORMATS[f]).join(", ")}, ${c.posts_per_week} a week`).join("; ")],
+    ["Platforms", s.channels.map((c) => `${platformLabel(c.platform)}: ${c.formats.map((f) => FORMATS[f]).join(", ")}, ${c.posts_per_week} a week`).join("; ")],
     ["Tone", (s.tone ?? []).join("; ") || "not described"],
     ["Languages", s.languages.map((l) => (l === "hi" ? "Hindi" : "English")).join(", ")],
     ["Never about", (s.avoid ?? []).join(", ") || "nothing named"],
@@ -196,7 +196,7 @@ function Editor({ where, start, onClose, onSaved }: { where: Where; start: { dra
           <div key={i} className="btn-row" data-testid="strategy-pillar">
             <input className="input" style={{ flex: "2 1 12rem", width: "auto" }} aria-label={`Subject ${i + 1}`} value={x.name} maxLength={80} placeholder="Subject" onChange={(e) => put("pillars", change(d.pillars, i, { name: e.target.value }))} />
             <input className="input" style={{ maxWidth: "6rem" }} type="number" min={1} max={100} aria-label={`Share of subject ${i + 1} in percent`} value={x.share} onChange={(e) => put("pillars", change(d.pillars, i, { share: Number(e.target.value) }))} />
-            <span className="small">%</span>
+            <span className="small" style={{ alignSelf: "center" }}>%</span>
             <input className="input" style={{ flex: "3 1 14rem", width: "auto" }} aria-label={`Other words for subject ${i + 1}`} defaultValue={(x.words ?? []).join(", ")} placeholder="Other words, with commas" onChange={(e) => put("pillars", change(d.pillars, i, { words: e.target.value.split(",").map((w) => w.trim()).filter(Boolean) }))} />
             <button type="button" className="btn btn-sm" disabled={d.pillars.length === 1} onClick={() => put("pillars", d.pillars.filter((_, n) => n !== i))}>Remove</button>
           </div>
@@ -210,10 +210,10 @@ function Editor({ where, start, onClose, onSaved }: { where: Where; start: { dra
           <div key={i} className="stack" data-testid="strategy-channel">
             <div className="btn-row">
               <select className="input" style={{ flex: "0 1 16rem", width: "auto" }} aria-label={`Platform ${i + 1}`} value={c.platform} onChange={(e) => put("channels", change(d.channels, i, { platform: e.target.value as (typeof PLATFORMS)[number], formats: c.formats.filter((f) => fits(f, e.target.value)) }))}>
-                {PLATFORMS.map((x) => <option key={x} value={x}>{humanize(x)}</option>)}
+                {PLATFORMS.map((x) => <option key={x} value={x}>{platformLabel(x)}</option>)}
               </select>
               <input className="input" style={{ maxWidth: "6rem" }} type="number" min={0} max={21} aria-label={`Pieces per week on platform ${i + 1}`} value={c.posts_per_week} onChange={(e) => put("channels", change(d.channels, i, { posts_per_week: Number(e.target.value) }))} />
-              <span className="small">a week</span>
+              <span className="small" style={{ alignSelf: "center" }}>a week</span>
               <button type="button" className="btn btn-sm" disabled={d.channels.length === 1} onClick={() => put("channels", d.channels.filter((_, n) => n !== i))}>Remove</button>
             </div>
             <div className="btn-row">

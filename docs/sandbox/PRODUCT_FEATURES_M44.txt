@@ -31,10 +31,10 @@ P03-01 | Agent and capability registry | brain/registry;agents | /factory;/intel
 P03-02 | Routing, delegation, context handoffs | brain/executions;context/handoffs | /runs;/handoffs | planner;handoff
 P03-03 | Brand and category context, retrieval used in content | category-knowledge/compose;why | /intelligence/why | why;knowledge
 P03-04 | Opportunity scoring and planning | intelligence/opportunities;calendar/plan | /intelligence;/calendar | opportunit
-P03-05 | Scripts and copy written by OpenAI in a real run | production/runs | /production | test_ | being built in lane A: until now every run used template words, in real mode too | PARTIALLY_IMPLEMENTED
+P03-05 | Scripts and copy written by OpenAI in a real run | production/runs | /production | without_the_model_there_is_no_script;approves_the_words_that_were_written | built: a real run uses only words from the model or stops; no run has been ordered with real OpenAI words yet, it needs the owner's authorization | BLOCKED_AUTHORIZATION
 P03-06 | Financial claim validation | production/runs | /production | claim
 P03-07 | Model, provider, avatar and voice selection | studio/recommend;provider-options | /studio | recommend;selection
-P03-08 | Asset planning per scene | creative/lab | /creative/briefs | asset_plan | shot-by-shot plan being built in lane C | PARTIALLY_IMPLEMENTED
+P03-08 | Asset planning per scene | creative/lab | /creative/briefs | m44_asset_plan | 
 P03-09 | Quality assessment and bounded repair | creative/lab/qc | /creative/qc | repair;media_quality
 P03-10 | Failure recovery | runs/\{run_id\}/recovery;automations/runs/\{run_id\}/retry | /recovery;/runs | recover
 P03-11 | Learning proposals | learning/proposals | /learning | learning
@@ -91,7 +91,7 @@ P08-04 | Presenter, B-roll and motion clips in the final cut | media/generations
 P08-05 | Audio mix, narration and caption timing | creative/audio;creative/subtitles | /content/[contentId] | speech;caption;subtitle
 P08-06 | Aspect ratios, thumbnails, carousels | creative/render | /creative/briefs | thumbnail;carousel;aspect
 P08-07 | Rights and disclosures | creative/assets/\{sha\}/rights;rights/check | /media/library | rights;disclosure
-P08-08 | A real run never contains a stand-in | production/runs |  | test_ | engine refuses since e39a04d; lane A wires it into real runs | PARTIALLY_IMPLEMENTED
+P08-08 | A real run never contains a stand-in | production/runs |  | without_the_model_there_is_no_script;missing_asset_names_itself | 
 P09-01 | Real benchmark, small stage of four pieces | benchmark | /benchmark | real_benchmark | not generated: preparation in lane A, then the owner's authorization | BLOCKED_AUTHORIZATION
 P09-02 | Real benchmark, all formats | benchmark | /benchmark | real_benchmark | after the small stage is accepted | BLOCKED_AUTHORIZATION
 P10-01 | Checks look at the finished file; a serious defect blocks | creative/lab/qc | /creative/qc | media_quality
@@ -99,7 +99,7 @@ P10-02 | A person's acceptance is separate from the score | content/items/\{cont
 P11-01 | Request to archive: whole life of a piece | content/lifecycle;content/requests | /content;/content/requests | content_lifecycle;lifecycle
 P11-02 | Play, view, download | media/\{sha\}/preview;package/download | /content/[contentId];/media/library | preview;download
 P11-03 | Compare versions, request a revision, regenerate | content/items/\{content_id\}/revision;content/items/\{content_id\}/regenerate | /content/[contentId] | revision;regenerat
-P11-04 | Approval of the real words and the final file | content/items/\{content_id\}/approve | /content/[contentId];/approvals | content_change_invalidates | in real runs an approval is still tied to the template text; planned in lane A | PARTIALLY_IMPLEMENTED
+P11-04 | Approval of the real words and the final file | content/items/\{content_id\}/approve | /content/[contentId];/approvals | content_change_invalidates;approves_the_words_that_were_written | 
 P11-05 | Publication history | content/published | /content/published | published
 P12-01 | Sign-in, roles, isolation | auth | /session | auth
 P12-02 | Secrets, credential encryption, OAuth state | youtube/oauth;security/credentials | /security | vault;encrypt;oauth

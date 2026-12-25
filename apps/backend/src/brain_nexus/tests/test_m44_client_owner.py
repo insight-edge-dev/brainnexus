@@ -65,3 +65,17 @@ def test_the_price_book_an_owner_sees_is_the_client_one(env):
         "brand_id": f"{a}-one", "trigger": "authorized_request", "operations": [{"op": "grant", "operation_key": "g1",
                                                                                  "amount_microcredits": 1}]})
     assert r.status_code in (403, 422)
+
+
+def test_the_presenter_readiness_of_the_platform_needs_no_brand_and_a_clients_does(env):
+    """D-29: the platform's readiness page asks for the installation; whoever works for a client names the brand."""
+    c, w = env
+    a, b = w.clients
+    path = f"{V}/creative/video/presenter/readiness"
+    r = c.get(path, headers=w.h("padmin1"))
+    assert r.status_code == 200, r.text
+    assert r.json()["real_execution_enabled"] is False and r.json()["blockers"]
+    assert not [e for e in r.json()["consents"] if e["covers_brand"]]  # no brand asked: no consent is said to cover it
+    asked = c.get(path, headers=w.h(f"{a}:admin1"))
+    assert asked.status_code == 422, asked.text
+    assert c.get(path, headers=w.h(f"{a}-one:editor"), params={"brand_id": f"{b}-one"}).status_code == 403

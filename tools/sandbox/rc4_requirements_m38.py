@@ -417,8 +417,9 @@ QL: dict[str, tuple] = {
                      [T + "test_contracts.py"], "-", "repository is public by owner choice (B-02 deviation)",
                      "owner/L00 (B-02)", "", ""),
     "QA501-Q10-04": (PA, ["tools/ci/recovery_evidence.py", "tools/ci/image_auth_check.sh", "infra/deploy/release"],
-                     [T + "test_m38_security_hardening.py"], "release provenance/signing (ADR-0018 PROPOSED) not "
-                     "implemented beyond the K-S5 recovery-evidence verifier", "-", "ADR-0018 acceptance (L00)", "", ""),
+                     [T + "test_m38_security_hardening.py", T + "test_m44_release_manifest.py"],
+                     "manifest, list of components and signature check run (M44, page /platform/release); no release is "
+                     "signed yet", "the owner creates and registers a signing key", "ADR-0018 acceptance (L00)", "", ""),
 }
 
 # Mission 44: RC4 original tests that describe one behaviour. The row used to take the status of every capability its
