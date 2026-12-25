@@ -27,6 +27,7 @@ from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, ope
                                       require_platform_admin, row, target_tenant)
 from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.media import provider_accounts as pa
+from brain_nexus.media import studio_minors as minors
 from brain_nexus.media import video_tasks as vt
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.studio_catalogue import WORDS, list_states
@@ -36,6 +37,7 @@ LICENSED = ("stock", "provider_library")
 AVATAR_USES = ("presenter_segment", "long_form_intro", "short_presenter")
 VOICE_USES = ("narration", "short_narration", "presenter_audio")
 SAY = {
+    minors.CODE: minors.SAY,
     "NOT_OFFERED_TO_THIS_CLIENT": "It is in no collection that this client may use.",
     "NO_LONGER_AVAILABLE": "The provider no longer lists it.",
     "WITHDRAWN": "Its owner has withdrawn it.",
@@ -177,6 +179,8 @@ def judge(st: Standing, x: Mapping[str, Any], *, language: str | None = None, us
     key = (x["provider_id"], x["kind"], x["person_id"])
     f, blocked, real = x.get("facts") or {}, [], []
     ends = f.get("ends_at_unix")
+    if minors.labelled(x):  # first, and for everybody: no collection, right or role opens it
+        blocked.append(needs(minors.CODE))
     if not x.get("available", True):
         blocked.append(needs("NO_LONGER_AVAILABLE"))
     if ends is not None and ends <= datetime.now(timezone.utc).timestamp():
@@ -272,7 +276,7 @@ class Library:
             self._see(conn, p, tenant, brand)
             r = conn.execute(text("SELECT * FROM provider_people WHERE provider_id=:p AND kind=:k AND person_id=:i"),
                              {"p": provider, "k": kind, "i": pid}).mappings().first()
-        if r is None:
+        if r is None or minors.labelled(r) and not is_platform_admin(p):
             raise ClientError(404, "NOT_FOUND", "not in the catalogue")
         return dict(r)
 
@@ -286,6 +290,9 @@ class Library:
         where, args = ["kind=:kind"], {"kind": kind, "lim": limit, "off": offset}
         if not include_gone:
             where.append("available")
+        if kind == "avatar" and (only == "selectable" or not is_platform_admin(p)):  # only a Super Admin sees them, blocked
+            where.append(f"NOT {minors.SQL}")
+            args["minor"] = minors.POSTGRES
         for i, w in enumerate((q or "").split()[:8]):
             where.append(f"(name || ' ' || array_to_string(tags, ' ') || ' ' || person_id || ' ' || coalesce(facts->>'description',"
                          f" '')) ILIKE :q{i}")
@@ -340,19 +347,21 @@ class Library:
         out: dict[str, list[dict[str, Any]]] = {}
         with self.db.scoped(t) as conn:
             self._see(conn, p, t, None)
+            hide, args = ("", {"k": kind}) if is_platform_admin(p) else (f" AND NOT {minors.SQL}",
+                                                                        {"k": kind, "minor": minors.POSTGRES})
             for name, col in (("style", "styles"), ("clothing", "clothing"), ("background", "backgrounds"),
                               ("language", "languages"), ("accent", "accents")):
                 out[name] = [{"value": r[0], "count": r[1]} for r in conn.execute(text(
-                    f"SELECT x, count(*) FROM provider_people, unnest({col}) AS x WHERE kind=:k AND available GROUP BY 1"
-                    " ORDER BY 2 DESC, 1 LIMIT 100"), {"k": kind})]
+                    f"SELECT x, count(*) FROM provider_people, unnest({col}) AS x WHERE kind=:k AND available{hide} GROUP BY 1"
+                    " ORDER BY 2 DESC, 1 LIMIT 100"), args)]
             for name, col in (("gender", "gender"), ("orientation", "orientation"), ("type", "person_type"),
                               ("provider", "provider_id")):
                 out[name] = [{"value": r[0], "count": r[1]} for r in conn.execute(text(
-                    f"SELECT {col}, count(*) FROM provider_people WHERE kind=:k AND available AND {col} IS NOT NULL GROUP BY 1"
-                    " ORDER BY 2 DESC, 1 LIMIT 100"), {"k": kind})]
+                    f"SELECT {col}, count(*) FROM provider_people WHERE kind=:k AND available AND {col} IS NOT NULL{hide} GROUP BY 1"
+                    " ORDER BY 2 DESC, 1 LIMIT 100"), args)]
             out["engine"] = [{"value": n, "count": conn.execute(text(
-                "SELECT count(*) FROM provider_people WHERE kind=:k AND available AND :e = ANY(engines)"),
-                {"k": kind, "e": e}).scalar() or 0} for e, n in ENGINE_NAME.items()] if kind == "avatar" else []
+                f"SELECT count(*) FROM provider_people WHERE kind=:k AND available AND :e = ANY(engines){hide}"),
+                {**args, "e": e}).scalar() or 0} for e, n in ENGINE_NAME.items()] if kind == "avatar" else []
         return {"kind": kind, "filters": {k: v for k, v in out.items() if v}, "sorts": list(SORTS),
                 "source": "Styles, clothing and backgrounds are words from the provider's own names and tags. The gender label "
                           "is the provider's own as well. Nothing is derived from a picture or a person's name."
@@ -437,6 +446,8 @@ class Library:
                                   " updated_by=:w, updated_at=clock_timestamp() WHERE collection_id=CAST(:i AS uuid)"),
                              {"i": cid, "n": name or r["name"], "w": p.actor_id, "d": r["description"] if description is None
                               else description, "s": r["status"] if retire is None else "retired" if retire else "active"})
+            if bad := minors.among(self.db, [x["person_id"] for x in add if x["kind"] == "avatar"]):
+                raise ClientError(422, minors.CODE, minors.SAY, {"person_ids": sorted(bad)[:20]})
             for x in add:
                 if conn.execute(text(
                         "INSERT INTO studio_collection_items (collection_id, tenant_id, provider_id, kind, person_id, added_by)"

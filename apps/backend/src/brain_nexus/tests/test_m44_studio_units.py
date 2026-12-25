@@ -16,6 +16,7 @@ from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import studio_catalogue as cat
 from brain_nexus.media import studio_choice as sc
 from brain_nexus.media import studio_estimate as se
+from brain_nexus.media import studio_minors as minors
 from brain_nexus.workflows.automation import definition as D
 
 
@@ -124,3 +125,24 @@ def test_the_steps_become_the_lowest_level_of_the_preferences():
     assert (s["mode"], s["avatar"], s["presenter_engine"]) == ("manual", "look-1", "avatar_3")
     assert s["voices"] == {"en": "voice-1"}
     assert "SELECTION_MODES_DIFFER" in issues(studio(select_avatar={"mode": "manual", "avatar_id": "look-1"}, select_voice={"mode": "automatic"}))
+
+
+@pytest.mark.parametrize("name", ["girl", "Girl", "A realistic selfie of a girl in", "Low-quality selfie of a girl nex", "Girl with a book",
+                                  "a young girl", "Little boy", "Boys", "16 year old avatar wearing red h", "9-year-old", "17 yo",
+                                  "Aged 12", "Playground Star Kid 4", "Cheerful Lunchbox Kid 1", "TEEN", "Teenager in class",
+                                  "Baby", "Toddler", "schoolgirl", "School boy", "The child"])
+def test_a_label_of_a_minor_is_recognised_in_the_name_the_type_and_the_tags(name):
+    assert minors.is_minor(name)
+    assert minors.is_minor("Ana", name) and minors.is_minor("Ana", "studio_avatar", ["Business", name])
+
+
+@pytest.mark.parametrize("name", ["Cowboy", "Cowboy at the bar", "Kidman Office", "Boyd Lee", "Childress", "Luna Student T-Shirt",
+                                  "Teena", "Babette", "Baby Blue Suit", "Baby pink blazer", "18 year old", "25 year old man",
+                                  "116 years", "Office 16", "Woman 30s", "Girlie Smith", "Avatar IV", "Photo 17", "Gym Girlfriend",
+                                  "Schooling", "Kidderminster News", "", None])
+def test_ordinary_names_are_not_hit_by_accident(name):
+    assert not minors.is_minor(name) and not minors.is_minor("Ana", None, [name or ""])
+
+
+def test_a_voice_is_not_judged_by_the_words_for_a_look():
+    assert not minors.labelled({"kind": "voice", "name": "Girl"}) and minors.labelled({"name": "Kid", "avatar_type": "x"})

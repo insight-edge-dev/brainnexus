@@ -12,6 +12,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from brain_nexus.media.studio_minors import labelled
+
 BUSINESS = ("business", "professional", "corporate", "finance", "financial", "office", "suit", "blazer", "formal",
             "executive", "news", "anchor", "consultant", "advisor", "manager", "ceo", "meeting", "conference")
 UNFIT = ("kid", "kids", "child", "children", "baby", "teen", "teenager", "cartoon", "anime", "animated", "gym", "fitness",
@@ -39,7 +41,7 @@ def recommend(avatars: Sequence[Mapping[str, Any]], *, count: int = 3, complete:
     found = []
     for a in avatars:
         engines = a.get("supported_api_engines") or ()
-        if PREMIUM not in engines or a.get("status") not in (None, "completed") or _said(a, UNFIT):
+        if PREMIUM not in engines or a.get("status") not in (None, "completed") or _said(a, UNFIT) or labelled(a):
             continue
         work = _said(a, BUSINESS)
         if not work:

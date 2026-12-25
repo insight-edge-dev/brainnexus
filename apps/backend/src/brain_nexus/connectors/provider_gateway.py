@@ -765,6 +765,11 @@ class ProviderGateway:
             request = request.model_copy(update={"model_id": mock_model_for(request.operation)})
         if (prob := gp.request_problem(request)) is not None:
             return self._refuse(p, request, prob[0], ErrorKind.INVALID_REQUEST, prob[1])
+        if look := request.options.get("avatar_id"):  # the last gate: whatever way the order was made
+            from brain_nexus.media import studio_minors as minors
+
+            if minors.among(self.db, (look,)):
+                return self._refuse(p, request, minors.CODE, ErrorKind.INVALID_REQUEST, minors.SAY)
 
         limiter: ConcurrencyLimiter | None = None
         breaker: CircuitBreaker | None = None

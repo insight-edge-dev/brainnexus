@@ -257,10 +257,13 @@ class ProviderSelections:
             msg = e.errors()[0]["msg"] if isinstance(e, ValidationError) else str(e)
             raise ClientError(422, "SELECTION_INVALID", str(msg)[:300]) from None
         from brain_nexus.media import provider_people as who
+        from brain_nexus.media import studio_minors as minors
 
         if unknown := self._not_listed(who.unknown(o)):  # a typing mistake would otherwise show up much later
             raise ClientError(422, "PERSON_UNKNOWN", "an avatar or voice is neither in the last reading of the provider "
                               "accounts nor on record with a consent", {"unknown": unknown[:20]})
+        if bad := minors.among(self.db, (o.avatar, *(o.client_may or {}).get("avatar", ()))):
+            raise ClientError(422, minors.CODE, minors.SAY, {"person_ids": sorted(bad)[:20]})
         return out
 
     def _coherent(self, conn: Connection, r: dict[str, Any]) -> None:
