@@ -51,7 +51,7 @@ function Budget({ desk }: { desk: Desk }) {
               ) : (
                 <p className="small muted">No limit has been authorized for this client. Simulated work needs none.</p>
               )}
-              <p className="small muted">Checked {formatUtc(d.read_at)}. Prices: {d.rate_verification}</p>
+              <p className="small muted">Checked {formatUtc(d.read_at)}. Prices: {RATES[d.rate_verification] ?? d.rate_verification.toLowerCase().replace(/_/g, " ")}.</p>
               {d.mode !== "none" && !d.stopped ? <span><button type="button" className="btn btn-danger btn-sm" onClick={() => setAsk(true)} data-testid="test-stop">Stop all real generation now</button></span> : null}
               <ActionStatus a={a} testId="test-stop" />
             </div>
@@ -64,7 +64,8 @@ function Budget({ desk }: { desk: Desk }) {
   );
 }
 
-const PART: Record<string, string> = { narration: "Speech", presenter: "Presenter", broll: "Clips and pictures", b_roll: "Clips and pictures", motion: "Moving graphics", text: "Text", image: "Pictures", picture: "Pictures", compose: "Assembly" };
+const RATES: Record<string, string> = { OWNER_VERIFIED_INDEPENDENT_PENDING: "checked by the owner, a second person has not checked them yet" };
+const PART: Record<string, string> = { narration: "Speech", presenter: "Presenter", broll: "Clips and pictures", b_roll: "Clips and pictures", motion: "Moving graphics", text: "Text", image: "Pictures", picture: "Pictures", artwork: "Pictures", compose: "Assembly" };
 const ACCOUNT: Record<string, string> = { LISTED: "in the account", NOT_LISTED: "not in the account", NEEDS_ACCESS: "the account needs access", NOT_READ: "account not read" };
 
 export function EnginesSection({ desk }: { desk: Desk }) {
@@ -74,7 +75,7 @@ export function EnginesSection({ desk }: { desk: Desk }) {
   const models = useSandbox(desk.mode, lm);
   return (
     <div className="stack">
-      {!desk.viewer ? <Budget desk={desk} /> : null}
+      {!desk.viewer && (desk.at.tenant || !desk.admin) ? <Budget desk={desk} /> : null}
       <section className="card" aria-label="Speech models">
         <div className="card-head"><h2>Speech models</h2></div>
         <div className="card-body stack">

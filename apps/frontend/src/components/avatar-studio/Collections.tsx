@@ -173,7 +173,7 @@ export function CollectionsSection({ desk }: { desk: Desk }) {
         <h2>Collections</h2>
         {desk.admin ? (
           <span className="btn-row">
-            <label className="check-row">
+            <label className="check-row" hidden={!tenant}>
               <input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} data-testid="collections-all" /> Show all clients
             </label>
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setEdit("new")} data-testid="collection-new">New collection</button>

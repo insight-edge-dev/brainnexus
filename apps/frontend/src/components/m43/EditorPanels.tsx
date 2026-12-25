@@ -6,6 +6,8 @@
  */
 import { useId, useState } from "react";
 import { fieldIssue, issueText, sideBySide } from "../../lib/editor-issues";
+import type { Desk } from "../avatar-studio/parts";
+import { hasStepSettings, StepSettings } from "../avatar-studio/StepSettings";
 import { cleanConfig, configFields, connectError, fieldError, groupByCategory, removeError, spec, type ConfigField } from "../../lib/automation-graph";
 import { CONTENT_FORMATS, type AutomationRow, type Catalog, type Definition, type Issue } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
@@ -172,6 +174,7 @@ export function NodePanel({
   onConnect,
   onDisconnect,
   automations,
+  studio,
 }: {
   catalog: Catalog;
   d: Definition;
@@ -185,12 +188,15 @@ export function NodePanel({
   onDisconnect: (from: string, to: string) => void;
   /** Other automations of the brand, for the sub-workflow node; null = not loaded. */
   automations: AutomationRow[] | null;
+  /** Mission 44: the steps that choose a person or an engine have their own panel (Avatar & Voice Studio). */
+  studio?: { desk: Desk; automation: string; language: string | null };
 }) {
   const n = d.nodes.find((x) => x.id === nodeId)!;
   const s = spec(catalog, n.type);
   const own = n.type === "conditional_branch" ? "rules" : n.type === "sub_workflow" ? "automation_id" : null; // fields with their own editor
   const all = configFields(s?.config_schema);
-  const fields = all.filter((f) => f.key !== own);
+  const step = studio && hasStepSettings(n.type) ? studio : null;
+  const fields = step ? [] : all.filter((f) => f.key !== own);
   const [target, setTarget] = useState("");
   const targets = d.nodes.filter((x) => connectError(catalog, d, n.id, x.id) === null);
   const mandatoryBlock = removeError(catalog, d, n.id);
@@ -240,6 +246,7 @@ export function NodePanel({
           </select>
         </div>
       ) : null}
+      {step ? <StepSettings desk={step.desk} automation={step.automation} language={step.language} type={n.type} config={n.config} readOnly={readOnly} onConfig={onConfig} /> : null}
       {fields.map((f) => {
         const v = n.config[f.key];
         const err = fieldError(f, v) ?? fieldIssue(issues, f.key);
@@ -258,7 +265,7 @@ export function NodePanel({
                 <option value="">{f.default !== undefined && f.default !== null ? `Default (${String(f.default)})` : f.nullable ? "None" : "Choose…"}</option>
                 {f.options.map((o) => (
                   <option key={o} value={o}>
-                    {o}
+                    {humanize(o)}
                   </option>
                 ))}
               </select>

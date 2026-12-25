@@ -106,7 +106,7 @@ export const PREVIEW_PROBLEM: Record<string, string> = {
 };
 
 // ---- words ---------------------------------------------------------------------------------------------------------------
-export const PROVIDER_NAME: Record<string, string> = { heygen: "HeyGen", elevenlabs: "ElevenLabs", openai: "OpenAI", mock: "Simulated", local: "Made here", none: "Not used" };
+export const PROVIDER_NAME: Record<string, string> = { heygen: "HeyGen", elevenlabs: "ElevenLabs", openai: "OpenAI", mock: "Simulated", cloudinary: "Cloudinary", local: "Made here", none: "Not used" };
 export const providerName = (p: string | null | undefined): string => (p ? (PROVIDER_NAME[p] ?? p) : "not reported");
 
 export const FILTER_LABEL: Record<FilterKey, string> = {
@@ -132,7 +132,7 @@ const SET_BY: Record<string, string> = {
 export const originText = (s: Pick<StudioSetting, "level" | "set_by">): string => `${LEVEL_TEXT[s.level] ?? s.level}, ${SET_BY[s.set_by] ?? s.set_by}`;
 
 const OPTION: Record<string, string> = {
-  automatic: "Automatic", manual: "Exactly the named ones", eleven_multilingual_v2: "Multilingual v2", eleven_v4: "Eleven v4", eleven_v3: "Eleven v3", eleven_flash_v2_5: "Flash v2.5", eleven_flash_v2: "Flash v2",
+  openai_image: "OpenAI picture", heygen_voice: "HeyGen voice",   automatic: "Automatic", manual: "Exactly the named ones", eleven_multilingual_v2: "Multilingual v2", eleven_v4: "Eleven v4", eleven_v3: "Eleven v3", eleven_flash_v2_5: "Flash v2.5", eleven_flash_v2: "Flash v2",
 };
 export const optionText = (v: string | null | undefined): string => (v ? (OPTION[v] ?? choiceName(v)) : "not set");
 export const PEOPLE_SETTINGS: Record<string, { kind: Kind; language: string | null }> = { avatar: { kind: "avatar", language: null }, voice_en: { kind: "voice", language: "en" }, voice_hi: { kind: "voice", language: "hi" } };
@@ -146,12 +146,17 @@ export const rightText = (s: string): string => RIGHT[s] ?? s;
 const usd = (m: number): string => `USD ${(m / 1_000_000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: m !== 0 && Math.abs(m) < 100_000 ? 4 : 2 })}`;
 export const usdText = (m: number | null | undefined): string => (m === null || m === undefined ? "not known" : usd(m));
 
+const UNITS: Record<string, [string, string]> = { image: ["picture", "pictures"], character: ["character", "characters"], second: ["second", "seconds"], clip: ["clip", "clips"], request: ["request", "requests"] };
+const unitWord = (u: string | null, many: boolean): string => (u ? (UNITS[u]?.[many ? 1 : 0] ?? u.replace(/_/g, " ")) : many ? "units" : "unit");
+/** "720 characters". */
+export const unitsText = (n: number, unit: string | null): string => `${n.toLocaleString("en-US")} ${unitWord(unit, n !== 1)}`;
+
 export function priceText(p: Pick<StudioPrice, "status" | "unit" | "expected_per_unit" | "highest_per_unit">): string {
   if (p.status === "NO_REQUEST") return "no cost: no provider request";
   if (p.expected_per_unit === null || p.status === "NOT_KNOWN") return "not known";
-  const per = ` per ${p.unit ? p.unit.replace(/_/g, " ") : "unit"}`;
-  if (p.status === "STARTING_PRICE") return `from ${usd(p.expected_per_unit)}${per}, final price not confirmed`;
-  return usd(p.expected_per_unit) + per;
+  // A single character costs so little that it would round to nothing.
+  const per = p.unit === "character" ? `${usd(p.expected_per_unit * 1000)} per 1,000 characters` : `${usd(p.expected_per_unit)} per ${unitWord(p.unit, false)}`;
+  return p.status === "STARTING_PRICE" ? `from ${per}, final price not confirmed` : per;
 }
 
 export function amountText(m: number | null, status: StudioPrice["status"], side: "expected" | "highest"): string {

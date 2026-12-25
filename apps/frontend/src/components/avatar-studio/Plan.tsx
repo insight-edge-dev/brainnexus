@@ -14,7 +14,7 @@ import { accountsApi, automationsApi, intentKey } from "../../lib/multiclient-cl
 import { productionApi } from "../../lib/production-client";
 import { choiceName } from "../../lib/provider-selection-client";
 
-import { amountText, languageText, optionText, priceText, providerName, studioApi, totalText, type Kind } from "../../lib/studio-client";
+import { amountText, languageText, optionText, priceText, providerName, studioApi, totalText, unitsText, type Kind } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, Pager, RoleNote, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
@@ -125,7 +125,7 @@ function Cost({ e }: { e: StudioEstimate }) {
               <tr key={i} data-testid="estimate-line" data-status={l.price.status}>
                 <td>{l.label}</td>
                 <td>{l.engine ? optionText(l.engine) : providerName(l.provider_id)}</td>
-                <td>{l.price.status === "NO_REQUEST" ? "none" : `${l.units.toLocaleString("en-US")} ${l.unit?.replace(/_/g, " ") ?? ""}`}</td>
+                <td>{l.price.status === "NO_REQUEST" ? "none" : unitsText(l.units, l.unit)}</td>
                 <td>{priceText(l.price)}</td>
                 <td>{amountText(l.expected_microcredits, l.price.status, "expected")}</td>
                 <td>{amountText(l.highest_microcredits, l.price.status, "highest")}</td>

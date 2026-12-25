@@ -15,6 +15,7 @@ import { ConnectionError } from "../ConnectionError";
 import { ActionStatus, ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { CollectionDialog, CollectionsSection } from "./Collections";
+import { deskOf } from "./desk";
 import { EnginesSection } from "./Engines";
 import { ListsSection } from "./Lists";
 import type { Desk } from "./parts";
@@ -23,18 +24,6 @@ import { PlanSection } from "./Plan";
 import { PreferencesSection, type PrefLevel } from "./Preferences";
 import { RightsSection } from "./Rights";
 import { VoiceLibrarySection } from "./VoiceLibrary";
-
-/** What this person may do, from the scope the backend reported. */
-export function deskOf(mode: ApiMode, scope: ReturnType<typeof useWorkspaceScope>): Desk {
-  const roles = scope.roles ?? [];
-  const viewer = roles.includes("client_viewer");
-  const brandOnly = !scope.admin && !scope.options.some((o) => o.tenant_id === scope.tenantId && o.brand_id === null);
-  return {
-    mode, at: { tenant: scope.tenantParam, brand: scope.brandId }, admin: scope.admin, viewer, brandOnly, actorId: scope.actorId,
-    clientAdmin: !scope.admin && !viewer && !brandOnly && roles.includes("tenant_admin"),
-    chooser: !viewer && ["tenant_admin", "publisher", "brand_editor", "platform_admin"].some((r) => roles.includes(r)),
-  };
-}
 
 function People({ desk, kind }: { desk: Desk; kind: "avatar" | "voice" }) {
   const [add, setAdd] = useState<StudioPerson[] | null>(null);
@@ -76,6 +65,8 @@ export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: Se
   const ready = scope.settled && (scope.client.state.status === "ok" || scope.client.state.status === "error");
   const level = q?.get("level") ?? "";
   const platformOnly = section === "lists" || section === "voice-library";
+  // The Super Admin's own organization is no client: only what counts for everyone can be shown without one.
+  const needsClient = scope.admin && !scope.tenantParam && (section === "presenters" || section === "voices" || section === "plan" || section === "rights");
   const key = `${desk.at.tenant ?? scope.tenantId}|${desk.at.brand}`;
   return (
     <>
@@ -88,7 +79,11 @@ export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: Se
         ))}
       </nav>
       {ctx.status === "error" && ctx.error ? <ConnectionError error={ctx.error} onRetry={scope.ctx.retry} /> : null}
-      {ctx.status === "ok" && !platformOnly ? <ScopeBar scope={scope} /> : null}
+      {ctx.status === "ok" && !platformOnly ? (
+        <section className="card as-scope" aria-label="Client and brand">
+          <ScopeBar scope={scope} />
+        </section>
+      ) : null}
       {ctx.status === "error" ? null : !ready ? (
         <LoadingState label="Loading the studio…" rows={2} />
       ) : !now ? (
@@ -97,11 +92,17 @@ export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: Se
         </EmptyState>
       ) : !scope.tenantId ? (
         <EmptyState icon="users" title="No client to show">{scope.admin ? "Create a client first." : "Your account has no client membership."}</EmptyState>
+      ) : needsClient ? (
+        <section className="card">
+          <EmptyState icon="users" title="Choose a client above" testId="studio-choose-client">
+            Who can be chosen, what it costs and which rights exist is answered for one client. Preferences for the whole platform, collections and provider lists do not need one.
+          </EmptyState>
+        </section>
       ) : (
         <div key={platformOnly ? "platform" : key} data-testid={`studio-${section}`}>
           {section === "presenters" ? <People desk={desk} kind="avatar" /> : null}
           {section === "voices" ? <People desk={desk} kind="voice" /> : null}
-          {section === "preferences" ? <PreferencesSection desk={desk} tenantName={scope.client.state.data?.display_name || scope.tenantId} start={LEVELS.includes(level) ? { level: level as PrefLevel, id: q?.get("id") ?? null } : undefined} /> : null}
+          {section === "preferences" ? <PreferencesSection desk={desk} tenantName={scope.client.state.data?.display_name || scope.tenantId} start={scope.admin && !scope.tenantParam ? { level: "platform", id: null } : LEVELS.includes(level) ? { level: level as PrefLevel, id: q?.get("id") ?? null } : undefined} /> : null}
           {section === "plan" ? <PlanSection desk={desk} /> : null}
           {section === "rights" ? <RightsSection desk={desk} brands={scope.brands.map((b) => ({ brand_id: b.brand_id, name: b.name }))} /> : null}
           {section === "collections" ? <CollectionsSection desk={desk} /> : null}

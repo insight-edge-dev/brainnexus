@@ -538,6 +538,28 @@ def test_a_reading_updates_the_list_and_marks_what_is_gone(reading, db):
     switch(c, w, False)
 
 
+def test_a_public_look_with_a_status_stays_open_to_clients(reading, db, tmp_path, monkeypatch):
+    """HeyGen's public list carries a status too. It never makes a public look one of the account's own."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    c, w, _net, state, r = reading
+    rows = [look("pub-1", "Tara Desk Front", "female", "portrait", ["heygen-avatar-6"], [], status="completed")]
+    items, _ = pc.keep_valid("avatars", [{"avatar_id": x["id"], **{k: v for k, v in x.items() if k in pc.AVATAR_FIELDS}} for x in rows])
+    monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "public.json"))
+    pc.write_cache("avatars", items, scope="public", complete=False)
+    ok(c.post(f"{URL}/catalogue/import", headers=w.h("padmin1")), 200)
+    who = w.h(f"{w.clients[0]}:viewer")
+    assert ok(c.get(f"{URL}/people/heygen/avatar/pub-1", headers=who), 200)["own"] is False
+    # reading the whole list later does not hide it; a look with a status that nobody called public stays with the Super Admin
+    switch(c, w, True)
+    private = look("mine-1", "Our own Presenter", "female", "portrait", ["heygen-avatar-6"], [], status="completed")
+    state["answer"] = lambda url: (200, {"data": [*rows, private], "has_more": True, "next_token": "t2"}) if "token=" not in url else (401, b"")
+    r.sync(w.p("padmin1"), "heygen", wait=True, from_start=True)
+    switch(c, w, False)
+    assert ok(c.get(f"{URL}/people/heygen/avatar/pub-1", headers=who), 200)["own"] is False
+    assert c.get(f"{URL}/people/heygen/avatar/mine-1", headers=who).status_code == 404
+
+
 def names(db, provider="heygen"):
     with db.scoped(operator_tenant()) as conn:
         claim(conn, operator_tenant(), platform=True)

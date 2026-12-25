@@ -1,5 +1,5 @@
 /* Avatar & Voice Studio (Mission 44): only what the design system does not have yet. */
-.as-tabs { margin-bottom: 1rem; }
+.as-tabs { margin-bottom: 1rem; } .as-scope { margin-bottom: 1rem; } .as-scope > .toolbar { border-bottom: 0; }
 dialog.modal.as-wide { width: min(920px, calc(100vw - 1rem)); max-height: calc(100dvh - 1rem); overflow: hidden; }
 dialog.modal.as-wide[open] { display: flex; flex-direction: column; }
 .as-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--border); }
@@ -71,3 +71,5 @@ dialog.modal.as-wide[open] { display: flex; flex-direction: column; }
   .as-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; } .as-tabs .tab { white-space: nowrap; flex: none; }
   .as-search .field { flex: 1 1 100%; }
 }
+.as-setting [hidden], .check-row[hidden] { display: none; }
+.as-step-person { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); } .as-step-person .as-face { width: 72px; aspect-ratio: 1; border-radius: var(--radius-sm); flex: none; } .as-step-person .as-noface .small { display: none; } .as-step-person .as-grow { flex: 1 1 80px; display: grid; overflow-wrap: anywhere; }

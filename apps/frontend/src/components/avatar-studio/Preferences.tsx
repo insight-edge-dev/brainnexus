@@ -38,8 +38,8 @@ const GROUPS = [
   { title: "Pictures, graphics and quality", keys: ["broll", "motion", "quality"] },
 ];
 
-const valueText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.value_name ?? (s.value ? "a person who is no longer in the list" : "nobody named")) : optionText(s.value));
-const inheritedText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.inherited_name ?? (s.inherited ? "a person who is no longer in the list" : "nobody named")) : optionText(s.inherited));
+const valueText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.value_name ?? (s.value ? "somebody who is not in the stored list" : "Nobody named")) : optionText(s.value));
+const inheritedText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.inherited_name ?? (s.inherited ? "somebody who is not in the stored list" : "nobody named")) : optionText(s.inherited));
 
 function Setting({ s, draft, name, onDraft, onPick, locked }: { s: StudioSetting; draft: Record<string, string | null>; name: string | undefined; onDraft: (v: string | null) => void; onPick: () => void; locked: boolean }) {
   const id = useId();
@@ -232,7 +232,7 @@ export function PreferencesSection({ desk, tenantName, start }: { desk: Desk; te
     });
   }, [waiting, level, tenant, brand, chosen]);
   const res = useSandbox(desk.mode, load);
-  const levels: { v: PrefLevel; t: string }[] = [
+  const levels: { v: PrefLevel; t: string }[] = desk.admin && !tenant ? [{ v: "platform", t: "The whole platform" }] : [
     ...(desk.admin ? [{ v: "platform" as const, t: "The whole platform" }] : []),
     ...(!desk.brandOnly ? [{ v: "client" as const, t: `Client${tenantName ? `: ${tenantName}` : ""}` }] : []),
     { v: "brand", t: "This brand" },
