@@ -96,6 +96,16 @@ def test_a_wrong_form_is_sent_back_once(bad):
         ask(bad, bad)
 
 
+def test_a_presenter_says_little_on_camera():
+    short = changed(key_message={**GOOD["key_message"], "text": "A written limit keeps one bad trade small."},
+                    closing="Write the limit down before you begin.")
+    res, m = ask({**short, "closing": "Write the limit down before you begin, then stay with it calmly until the whole trade is over."}, short,
+                 fmt="presenter_short")
+    asked = [" ".join(p.text for x in r.messages for p in x.parts) for r in m.asked]
+    assert res.output.closing == short["closing"] and "words_closing_max=12" in asked[0]
+    assert len(asked) == 2 and "words in closing, at most 12" in asked[1]
+
+
 @pytest.mark.parametrize("text", [
     "This method gives guaranteed profits on every single trade that you decide to open with your account today.",
     "Decide in advance to risk 2% of your account on a single trade, and write that limit down first."])
@@ -138,11 +148,13 @@ def test_without_the_model_there_is_no_script_and_no_other_text():
 
 
 def test_every_format_a_run_can_make_has_a_shape_and_a_ceiling():
+    from brain_nexus.media.piece_limits import MOST
+
     makes = {x for v in pd.MAKES.values() for x in v} | {v[0] for v in pd.FORMAT.values()}
     assert makes == set(sc.SHAPES) == set(pd.REAL_PIECE)
     for f in makes:  # a picture for every scene the script can have
         kind = f in ("educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail")
-        assert kind or pd.REAL_PIECE[f][0] >= sc.SHAPES[f].points[1] + 2 or f == "presenter_short"
+        assert kind or MOST[f].pictures >= sc.SHAPES[f].points[1] + 2, f
     with pytest.raises(ValueError):
         pb.ProductionRunCreate(brand_id="b", pipeline="static", design={"format": "presenter_short"})
 

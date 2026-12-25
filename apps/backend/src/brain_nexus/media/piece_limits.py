@@ -24,6 +24,7 @@ class Most:
     speech_characters: int = 0     # of all of them together
     clips: int = 0                 # presenter clips
     clip_seconds: int = 0          # of all of them together
+    longest_clip: int = 0
     scenes: int = 0                # generated background scenes
     scene_seconds: int = 0
     motion: int = 0                # rendered motion graphics
@@ -37,9 +38,9 @@ MOST: dict[str, Most] = {
     "educational_graphic": Most(), "social_static": Most(), "financial_infographic": Most(), "youtube_thumbnail": Most(),
     "carousel": Most(pictures=6),
     "faceless_short": Most(pictures=6, speeches=6, speech_characters=1_600),
-    "presenter_short": Most(pictures=5, speeches=5, speech_characters=1_500, clips=3, clip_seconds=48),
-    "hybrid_short": Most(pictures=7, speeches=7, speech_characters=1_600, clips=3, clip_seconds=36, scenes=2,
-                         scene_seconds=14),
+    "presenter_short": Most(pictures=5, speeches=5, speech_characters=1_500, clips=2, clip_seconds=30, longest_clip=16),
+    "hybrid_short": Most(pictures=7, speeches=7, speech_characters=1_600, clips=2, clip_seconds=30, longest_clip=16,
+                         scenes=2, scene_seconds=14),
     "motion_graphic": Most(pictures=6, motion=1, motion_seconds=31),
     "longform_education": Most(pictures=10, speeches=10, speech_characters=7_000),
 }
@@ -50,9 +51,10 @@ def asked(needs: Iterable[Any]) -> Most:
     n = list(needs)
     of = lambda role: [x for x in n if x.role == role]  # noqa: E731
     said = [*of("narration"), *of("presenter")]
+    clips = [(x.max_seconds or 0) + PADDING_S for x in of("presenter")]
     return Most(
         pictures=len(of("artwork")), speeches=len(said), speech_characters=sum(len(x.text) for x in said),
-        clips=len(of("presenter")), clip_seconds=sum((x.max_seconds or 0) + PADDING_S for x in of("presenter")),
+        clips=len(clips), clip_seconds=sum(clips), longest_clip=max(clips, default=0),
         scenes=len(of("b_roll")), scene_seconds=sum((getattr(x, "seconds", None) or 0) + 1 for x in of("b_roll")),
         motion=len(of("motion")), motion_seconds=sum((getattr(x, "seconds", None) or 0) + 1 for x in of("motion")))
 

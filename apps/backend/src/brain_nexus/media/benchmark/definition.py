@@ -141,6 +141,7 @@ class BenchmarkMost(_M):
     speech_characters: int
     clips: int
     clip_seconds: int
+    longest_clip: int
     scenes: int
     scene_seconds: int
     motion: int

@@ -177,8 +177,11 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
             seen.append((role, aid, name))
     p = a.get("prices") or {}
     prices, _step = prices_of(a)
-    if not _day(p.get("checked_on")) or not (today - timedelta(days=7) <= _day(p.get("checked_on")) <= today):  # type: ignore[operator]
+    if not _day(p.get("checked_on")) or not (  # a day ahead of UTC is still today here
+            today - timedelta(days=7) <= _day(p.get("checked_on")) <= today + timedelta(days=1)):  # type: ignore[operator]
         out.append("prices.checked_on: the day you checked the prices (YYYY-MM-DD, not older than a week)")
+    if p.get("accepted_by_owner") is not True:
+        out.append("prices.accepted_by_owner: the figures are proposals; true, once you accept them as the most to pay")
     need = {"openai_image": "openai_most_per_picture", "elevenlabs": "elevenlabs_per_1000_characters",
             **{e: HEYGEN[e][3] for e in NEEDED.get(str(stage), ())}}
     out += [f"prices.{f}: the price in your account, in USD" for e, f in need.items() if e not in prices]
@@ -864,7 +867,7 @@ def planned_clips() -> list[tuple[str, int, str]]:
         if m.scenes:
             out |= {("video_1", s, "9:16") for s in (m.scene_seconds // m.scenes - 1, m.scene_seconds // m.scenes - 2)}
         if m.clips:
-            out |= {("avatar_6", s, "") for s in (m.clip_seconds // m.clips, m.clip_seconds // m.clips - 1)}
+            out |= {("avatar_6", s, "") for s in (m.longest_clip, m.longest_clip - 1)}
     return sorted(out)
 
 
@@ -1085,13 +1088,43 @@ def _go_ok(r: dict[str, Any] | None, lim: dict[str, int], operator: str) -> bool
         r["max_microcredits"] == lim["go_microcredits"]  # type: ignore[index]
 
 
+def guided(a: dict[str, Any] | None, io: dict[str, Any], path: Path, stage: str | None) -> dict[str, Any] | None:
+    """Everything before the sentence: read the accounts, then ask the owner what only the owner can say. ``None``: it ends here."""
+    import activation_questions as ask
+
+    say = lambda *x: print(*x, file=io["stdout"], flush=True)  # noqa: E731
+    a = ask.prefill(a or _read(TEMPLATE), new=a is None)
+    if a.get("mode") == "staging":
+        say("The questions are for a development test. For staging, fill in the file and start without --guided.")
+        return None
+    a["stage"] = stage or a["stage"]
+    ask.save(path, a)
+    say("STEP 1 of 3  Your accounts are read. This is free and orders nothing.\n")
+    read_accounts(io, a)
+    asked_later = {**a["prices"], "heygen_billing_step_seconds": a["prices"].get("heygen_billing_step_seconds") or 1}
+    if wrong := account_problems({**a, "prices": asked_later}, io["environ"], {}):
+        say("\nThis has to be solved first:\n" + "\n".join(f"  - {x}" for x in wrong))
+        return None
+    say("\nSTEP 2 of 3  A few questions. Your answers are kept in .local/benchmark_approval.json; \"no\" or an empty answer ends here.")
+    try:
+        why = ask.ask_all(a, say=say, read=io["input_fn"], today=datetime.now(timezone.utc).date(), keep=lambda x: ask.save(path, x))
+    except EOFError:
+        why = "no answer was typed"
+    if why is not None:
+        say(f"\nStopped: {why}. Nothing was authorized. Start the same command again to go on.")
+        return None
+    say("\nSTEP 3 of 3  Read this, then decide with one sentence.\n")
+    return a
+
+
 def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> int:
     import openai_activation as cli
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--stage", choices=("smoke", "full"), help="instead of the stage in the approval file")
     ap.add_argument("--check", action="store_true", help="read only and offline: what is missing, what it can cost")
-    ap.add_argument("--new", action="store_true", help="copy the empty approval file")
+    ap.add_argument("--new", action="store_true", help="create the approval file with our proposals; nothing is accepted yet")
+    ap.add_argument("--guided", action="store_true", help="human only, everything in one go: accounts, questions, one sentence")
     ap.add_argument("--read-accounts", action="store_true", help="human only, free reads: plans, voices, avatars, prices")
     ap.add_argument("--stop", action="store_true", help="anyone, at any time: stop all paid orders of this client now")
     ap.add_argument("--presenters", action="store_true", help="offline: the recommended presenters from the last reading")
@@ -1112,14 +1145,17 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
           "db_factory": cli._db_and_settings, "clients": _clients, **(io or {})}
     if args.presenters or args.previews:
         return show_presenters(io, page=args.previews)
+    import activation_questions as ask
+
     path = approval_path(io["environ"])
     if args.new:
         if path.exists():
             cli.emit({"event": "refused", "codes": ["APPROVAL_FILE_EXISTS"], "network_calls": 0})
             return EXIT_REFUSED
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
-        print("Created .local/benchmark_approval.json. Fill it in, then: ./dev.sh activate-benchmark --check", file=io["stdout"])
+        ask.save(path, ask.prefill(_read(TEMPLATE)))
+        print("Created .local/benchmark_approval.json with our proposals. Nothing is accepted yet. Fill in the rest yourself, or let\n"
+              "./dev.sh activate-benchmark --guided ask you.", file=io["stdout"])
         return EXIT_OK
     try:
         a = _read(path)
@@ -1129,6 +1165,12 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
         return EXIT_REFUSED
     if args.read_accounts:
         return read_accounts(io, a)
+    if args.guided:
+        if (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
+            return cli._refused(why)
+        a = guided(a, io, path, args.stage)
+        if a is None:
+            return EXIT_REFUSED
     if a is None:
         cli.emit({"event": "refused", "codes": ["APPROVAL_FILE_MISSING"], "next": "./dev.sh activate-benchmark --new",
                   "network_calls": 0})

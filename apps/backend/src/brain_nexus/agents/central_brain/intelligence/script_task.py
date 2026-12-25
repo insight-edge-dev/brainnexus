@@ -32,7 +32,9 @@ TEMPLATE = (
     "no greeting. The words are shown and, in a video, spoken as written. hook: one line that makes a beginner curious, a "
     "question or a contrast, true to the evidence. key_message: the single idea of the piece. points: points_min to "
     "points_max steps that build on each other, each with a heading of at most six words and a text of at most "
-    "words_per_point words. closing: one calm sentence to remember, not a request to buy, sign up or follow. The spoken "
+    "words_per_point words. closing: one calm sentence to remember, not a request to buy, sign up or follow. Where "
+    "words_opening_max and words_closing_max are given, a presenter says these parts on camera: hook and key_message together "
+    "stay within words_opening_max words, closing within words_closing_max. The spoken "
     "words of all parts together: words_min to words_max. Educational only: no advice to a person, no forecast, no "
     "figure that is not in the evidence. Language 'hi': simple everyday Hindi in Devanagari, common trading terms may "
     "stay in English. "
@@ -58,11 +60,12 @@ class Shape:
     words: tuple[int, int]
     per_point: int
     spoken: bool = True
+    on_camera: tuple[int, int] | None = None  # words the presenter says: the opening (hook and message), the closing
 
 
 SHAPES: dict[str, Shape] = {
-    "faceless_short": Shape((3, 4), (70, 120), 24), "presenter_short": Shape((3, 3), (65, 110), 24),
-    "hybrid_short": Shape((3, 5), (75, 120), 22), "motion_graphic": Shape((3, 4), (35, 80), 14, False),
+    "faceless_short": Shape((3, 4), (70, 120), 24), "presenter_short": Shape((3, 3), (65, 110), 24, on_camera=(22, 12)),
+    "hybrid_short": Shape((3, 5), (75, 120), 22, on_camera=(22, 12)), "motion_graphic": Shape((3, 4), (35, 80), 14, False),
     "longform_education": Shape((6, 8), (330, 620), 70),
     "carousel": Shape((3, 4), (50, 120), 24, False), "educational_graphic": Shape((3, 4), (30, 90), 14, False),
     "social_static": Shape((3, 4), (30, 90), 14, False), "financial_infographic": Shape((3, 4), (30, 90), 14, False),
@@ -121,7 +124,8 @@ def _prepare(i: ScriptIn, ctx: BrainContext):
     s = SHAPES[i.format]
     return ({"format": i.format, "platform": i.platform, "language": i.language, "spoken": s.spoken,
              "points_min": s.points[0], "points_max": s.points[1], "words_min": s.words[0], "words_max": s.words[1],
-             "words_per_point": s.per_point},
+             "words_per_point": s.per_point,
+             **({"words_opening_max": s.on_camera[0], "words_closing_max": s.on_camera[1]} if s.on_camera else {})},
             (*_knowledge_ev(ctx, i.knowledge), _user_ev(ctx, "input.topic", i.topic)))
 
 
@@ -160,6 +164,11 @@ def _checks(o: ScriptOut, i: ScriptIn, ctx: BrainContext) -> list[str]:
     n = sum(len(x.split()) for x in (o.hook, o.key_message.text, *(p.text for p in o.points), o.closing))
     if not s.words[0] <= n <= s.words[1]:
         errs.append(f"$: {n} words in hook, key_message, point texts and closing; {s.words[0]} to {s.words[1]} are asked for")
+    if s.on_camera:  # every second on camera is paid for, and a face that talks for long tires the eye
+        for part, said_, most in (("hook and key_message together", f"{o.hook} {o.key_message.text}", s.on_camera[0]),
+                                  ("closing", o.closing, s.on_camera[1])):
+            if len(said_.split()) > most:
+                errs.append(f"$: {len(said_.split())} words in {part}, at most {most} are asked for")
     for k, p in enumerate(o.points):
         if len(p.text.split()) > s.per_point + 6:
             errs.append(f"$.points[{k}].text: {len(p.text.split())} words, at most {s.per_point} are asked for")

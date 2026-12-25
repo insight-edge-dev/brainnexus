@@ -27,6 +27,7 @@ import json
 import os
 import secrets
 import sys
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -111,6 +112,43 @@ def _seed(settings: Any, db: Any, a: argparse.Namespace) -> None:
             inprocess.seed_memory(settings, db, tenant_id=a.tenant, brand_id=a.brand, topic=topic)
 
 
+DASHBOARD = "http://127.0.0.1:3100/benchmark"
+
+
+def follow(db: Any, settings: Any, a: argparse.Namespace, stop: Any, say: Any, every: float = 5.0) -> None:
+    """Tell the person at the terminal what is being made and what it has cost, from the stored records. Never stops a run."""
+    from datetime import datetime, timezone
+
+    from brain_nexus.agents.central_brain.store import BrainStore
+    from brain_nexus.media.benchmark import pieces as P
+    from brain_nexus.media.benchmark import real as R
+    from brain_nexus.media.benchmark.runner import KIND
+
+    store, since, told, money = BrainStore(db, settings), datetime.now(timezone.utc), set(), ""
+    order = [(p.piece_id, p.title) for p in P.pieces_of(a.stage)]
+    while not stop.wait(every):
+        try:
+            row = next((r for r in store.list(a.tenant, a.brand, limit=5) if (r.get("objective") or {}).get("kind") == KIND
+                        and str(r["status"]) == "RUNNING"), None)
+            if row is None:
+                continue
+            for s in row.get("steps") or []:
+                name = s.get("deliverable_id") or s.get("sample_id")
+                if name and name not in told and s.get("status"):
+                    told.add(name)
+                    say(f"  {name}: {s['status']}" + (f" ({str(s['reason'])[:200]})" if s.get("reason") else ""))
+            if (now := next(((i, t) for i, t in order if i not in told), None)) and f"at {now[0]}" not in told:
+                told.add(f"at {now[0]}")
+                say(f"  {now[0]} is being made: {now[1]}")
+            used = "; ".join(f"{p} {v['requests']} orders, USD {v['microcredits'] / 1_000_000:.2f}"
+                             for p, v in sorted(R.spent(db, a.tenant, since).items()))
+            if used and used != money:
+                money = used
+                say(f"  so far: {used}")
+        except Exception as e:  # noqa: BLE001 - only the display; the run goes on
+            say(f"  (the progress could not be read: {type(e).__name__})")
+
+
 def cmd_run(a: argparse.Namespace) -> int:
     from brain_nexus.scenarios import inprocess
 
@@ -131,6 +169,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         settings, db, tok, table = _client(a, actor)
     except inprocess.PersistentDatabaseRefused as e:
         return refused(["PERSISTENT_DATABASE_REFUSED"], detail=str(e)[:200])
+    stop = threading.Event()
+    say = lambda x: print(x, file=sys.stderr, flush=True)  # noqa: E731
     try:
         if a.seed_synthetic_brand:
             _seed(settings, db, a)
@@ -145,6 +185,10 @@ def cmd_run(a: argparse.Namespace) -> int:
                         presenter_voice_id=a.presenter_voice_id, narration_voice_id=a.narration_voice_id,
                         hindi_voice_id=a.hindi_voice_id,
                         retakes={k: int(v or 1) for k, _, v in (x.partition("=") for x in a.retake or [])})
+        if a.mode == "live":
+            say(f"The {'small' if a.stage == 'smoke' else 'full'} stage starts. Keep this window open. To stop all paid orders, in "
+                "another window: ./dev.sh activate-benchmark --stop")
+            threading.Thread(target=follow, args=(db, settings, a, stop, say), daemon=True).start()
         with inprocess.build_client(settings, db, table) as c:
             r = c.post(f"{B}/runs", json=body, headers={"Authorization": f"Bearer {tok}",
                                                          "Idempotency-Key": a.idempotency_key or str(uuid.uuid4())})
@@ -154,6 +198,7 @@ def cmd_run(a: argparse.Namespace) -> int:
                 e = c.get(f"{B}/runs/{view['run_id']}/evidence", headers={"Authorization": f"Bearer {tok}"})
                 ev = e.json() if e.status_code == 200 else None
     finally:
+        stop.set()
         db.dispose()
     if r.status_code not in (200, 202, 409):
         return refused([str(view.get("error_code") or f"HTTP_{r.status_code}")], detail=view.get("message"))
@@ -173,6 +218,10 @@ def cmd_run(a: argparse.Namespace) -> int:
         emit({"event": "deliverable", "deliverable_id": d.get("deliverable_id"), "format_key": d.get("format_key"),
               "status": d.get("status"), "verdict": d.get("verdict"), "score": d.get("score"),
               "content_id": (d.get("content") or {}).get("content_id"), "synthetic": d.get("synthetic")})
+    if a.mode == "live":
+        good = view.get("status") == "PREPARED"
+        say(("\nFinished. " if good else "\nNot complete: see the codes above. Finished pieces are kept, and the same command makes "
+             "only what is missing. ") + f"Look at the pieces here: {DASHBOARD}\nNothing was published.")
     return EXIT_OK if view.get("status") == "PREPARED" else EXIT_HELD
 
 

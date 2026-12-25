@@ -42,7 +42,7 @@ def answers(tenant="tenant-x", brand="brand-x", **over):
     a |= {"client_id": tenant, "brand_id": brand, "mode": "staging", "decision_reference": "test decision 1"}
     for role, name in (("owner", "Olga Owner"), ("billing_approver", "Bela Biller"), ("operator", "Oskar Operator")):
         a["people"][role] = {"full_name": name, "actor_id": f"{role}-{tenant}"}
-    a["prices"] |= {"checked_on": TODAY.isoformat(), "elevenlabs_per_1000_characters": 0.08, "avatar_6_per_second": 0.05,
+    a["prices"] |= {"checked_on": TODAY.isoformat(), "accepted_by_owner": True, "elevenlabs_per_1000_characters": 0.08, "avatar_6_per_second": 0.05,
                     "avatar_3_per_second": 0.01, "video_1_per_second": 0.02, "hyperframes_per_minute": 0.15,
                     "heygen_billing_step_seconds": 1}
     a["cloudinary"]["free_plan"] = True
@@ -353,3 +353,43 @@ def test_who_and_where_a_development_test_is_refused(desk, internal, scope, db, 
     refused("STAGING_APPROVAL_IN_FORCE")
     with admin_engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM development_authorizations")).scalar() == 0
+
+
+def test_the_guided_way_asks_only_what_the_owner_alone_can_say(desk, monkeypatch, tmp_path):
+    """One command: the accounts, the questions, then the sentence. Every "no" ends it, and nothing is answered for the owner."""
+    import activation_questions as ask
+
+    path = tmp_path / "approval.json"
+    assert cmd.main(["--new"], io={"stdin": _Tty(), "stdout": _Tty(), "environ": desk.env}) == 0
+    a = json.loads(path.read_text(encoding="utf-8"))
+    assert (a["client_id"], a["brand_id"], a["mode"], a["stage"]) == ("demo-forex", "demo-forex-brand", "development", "full")
+    assert a["prices"]["avatar_6_per_second"] == 0.1 and a["limits_usd"] == {"openai": 10, "elevenlabs": 10, "heygen": 10}
+    assert not a["people"]["owner"]["full_name"] and a["prices"]["accepted_by_owner"] is None and not a["prices"]["checked_on"]
+    assert all(v is None for k, v in a["rights"].items() if k.startswith(("we_may", "heygen_api")))
+    said = missing(a, desk.env)
+    assert "accepted_by_owner" in said and "people.owner.full_name" in said and "stock_avatar" in said
+    path.unlink()
+
+    monkeypatch.setattr(cmd, "read_accounts", lambda *_a: 0)  # the fixture's reading is there already
+    went = []
+    monkeypatch.setattr(cmd, "run_development", lambda a, _io: went.append(a) or 0)
+
+    def go(replies, environ=None):
+        left, out = iter(replies), _Tty()
+        rc = cmd.main(["--guided"], io={"stdin": _Tty(), "stdout": out, "input_fn": lambda _p: next(left), "environ": environ or {
+            **desk.env, "BN_ELEVENLABS_VOICE_ID_EN": "v_en"}, "db_factory": lambda: (None, None)})
+        return rc, out.getvalue(), list(left)
+
+    assert go([], {**desk.env, "CLAUDECODE": "1"})[0] == 2 and not path.exists()
+    a = ask.prefill(json.loads(cmd.TEMPLATE.read_text(encoding="utf-8")))
+    a["rights"] |= {"english_voice_id": "v_en", "hindi_voice_id": "v_hi", "avatar_id": "look_1"}
+    ask.save(path, a)
+    rc, out, _ = go(["Olga Owner", "no"])
+    assert rc == 2 and went == [] and "Nothing was authorized" in out
+    assert json.loads(path.read_text(encoding="utf-8"))["prices"]["accepted_by_owner"] is None
+    # the name is kept; the rest is asked in turn, and a right that is not confirmed ends it
+    rc, out, _ = go(["yes", "yes", "yes", "yes", ""])
+    assert rc == 2 and went == [] and "we_may_use_the_voices_for_a_speaking_avatar is not confirmed" in out
+    rc, out, left = go(["yes", "yes", "yes", "", ""])
+    assert rc == 0 and left == [] and len(went) == 1 and went[0]["people"]["operator"]["full_name"] == "Olga Owner", out
+    assert went[0]["prices"]["checked_on"] == TODAY.isoformat() and cmd.problems(went[0], desk.env) == []

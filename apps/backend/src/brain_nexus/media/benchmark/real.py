@@ -93,9 +93,10 @@ def maximum_needs(p: P.Piece) -> list[Any]:
     out += [AssetNeed(need_id=f"say:max{i}", role="narration", purpose="voice_over", text=_filler(lang, each - m.clips - i),
                       language=lang)
             for i in range(m.speeches - m.clips)]
-    secs = m.clip_seconds // m.clips - PADDING_S if m.clips else 0
+    rest = (m.clip_seconds - m.longest_clip) // max(1, m.clips - 1)
     out += [AssetNeed(need_id=f"pres:max{i}", role="presenter", purpose="presenter", text=_filler(lang, each - i),
-                      language=lang, width=w, height=h, max_seconds=secs) for i in range(m.clips)]
+                      language=lang, width=w, height=h, max_seconds=(m.longest_clip if i == 0 else rest) - PADDING_S)
+            for i in range(m.clips)]
     out += [ClipNeed(need_id=f"roll:max{i}", role="b_roll", text=f"{_LATER['en']}{i}", seconds=m.scene_seconds // m.scenes - 1,
                      aspect_ratio=p.aspect) for i in range(m.scenes)]  # type: ignore[arg-type]
     if m.motion:

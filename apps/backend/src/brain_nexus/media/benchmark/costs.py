@@ -70,8 +70,8 @@ def orders_of(p: P.Piece, prices: Mapping[str, int] | None = None, increment_s: 
     up = lambda s: -(-s // increment_s) * increment_s  # noqa: E731
     rows = [("openai_text", SCRIPTS, SCRIPTS, 1), ("openai_image", m.pictures, m.pictures, 1),
             ("elevenlabs", m.speeches, m.speech_characters, min(ONE_SPEECH, m.speech_characters))]
-    if m.clips:  # each clip is rounded up to the billing step on its own; one clip may be as long as all of them
-        rows.append(("avatar_6", m.clips, m.clip_seconds + m.clips * (increment_s - 1), up(m.clip_seconds)))
+    if m.clips:  # each clip is rounded up to the billing step on its own
+        rows.append(("avatar_6", m.clips, m.clip_seconds + m.clips * (increment_s - 1), up(m.longest_clip)))
     if m.scenes:
         one = up(m.scene_seconds // m.scenes)
         rows.append(("video_1", m.scenes, one * m.scenes, one))

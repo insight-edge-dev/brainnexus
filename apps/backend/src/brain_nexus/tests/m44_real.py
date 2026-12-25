@@ -59,6 +59,8 @@ def script(request: Any) -> dict[str, Any]:
         pts.append({"heading": heads[k], "text": " ".join(words[:per + 6]).rstrip(",") + ".", "evidence_ids": [i]})
     key = ("One calm habit helps a beginner more than speed does. It takes a quiet minute, a pencil and some honesty before "
            "anything else happens.") if spoken else "One calm habit beats speed."
+    if re.search(r"\bwords_opening_max=\W*\d", said):  # what a presenter says is short
+        key = "One calm habit helps a beginner more than speed does."
     return {"title": "One idea before you begin", "hook": "What would a careful person look at first?",
             "key_message": {"text": key, "evidence_ids": [ev[0][0]]}, "points": pts, "pictures": pics,
             "closing": "Read it again tomorrow, slowly and without any hurry at all." if spoken else "Read it again tomorrow."}
