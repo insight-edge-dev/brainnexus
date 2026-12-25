@@ -37,6 +37,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
@@ -650,7 +651,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
         from brain_nexus.media.render.presenter_video import _consents
 
-        p, b = scope(authorization, brand_id)
+        if brand_id is None and is_platform_admin(who := svc.principal(authorization)):
+            p, b = who, ""  # the platform's readiness page asks for the installation, not for a brand
+        else:
+            p, b = scope(authorization, brand_id)
         reg: Literal["ABSENT", "LOADED", "INVALID"] = "ABSENT"
         try:
             cons = _consents()

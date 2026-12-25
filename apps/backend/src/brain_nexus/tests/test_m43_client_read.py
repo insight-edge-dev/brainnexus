@@ -13,12 +13,12 @@ from brain_nexus.core.clients import operator_tenant
 from brain_nexus.tests.test_m43_media_library import OTHER, TN, api, brand, h, no, ok, upload, world  # noqa: F401
 
 ROUTERS = ("/sandbox/v1/creative", "/sandbox/v1/media", "/sandbox/v1/platforms", "/sandbox/v1/analytics",
-           "/sandbox/v1/cockpit")
+           "/sandbox/v1/cockpit", "/sandbox/v1/memory", "/sandbox/v1/knowledge")
 
 
 def routes(app, method: str) -> list[str]:
     return sorted(p for p, ops in app.openapi()["paths"].items()
-                  if method.lower() in ops and p.startswith(tuple(f"{r}/" for r in ROUTERS)))
+                  if method.lower() in ops and f"{p}/".startswith(tuple(f"{r}/" for r in ROUTERS)))
 
 
 def reads(db) -> list[str]:

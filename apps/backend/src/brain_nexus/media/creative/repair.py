@@ -91,7 +91,7 @@ def _unit_of(target: str, production: dict[str, Any]) -> str | None:
     if t.startswith("u") and "_" in t:
         return t.split("_")[0]
     for sc in (production.get("video") or {}).get("scenes") or []:
-        if sc.get("scene_id") == target:
+        if sc.get("scene_id") == target.split(".")[0]:  # "s02-point.b": the second shot of a scene
             return sc.get("unit_id")
     return None
 

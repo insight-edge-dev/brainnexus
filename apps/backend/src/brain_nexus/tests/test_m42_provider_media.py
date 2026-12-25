@@ -178,8 +178,10 @@ def test_a_voiced_short_follows_the_real_speech_and_a_remix_keeps_it(tmp_path):
 def test_a_presenter_clip_brings_its_own_voice_and_a_mix_with_placeholders_stays_synthetic(tmp_path):
     ctx = _ctx(tmp_path)
     br = _brief("presenter_short", "Fund costs and expense ratio", "youtube", units=3)
-    assert all(u.presenter for u in br.units)
+    assert [u.presenter for u in br.units] == [True, False, True]  # the opening and the closing on camera
     clips = [_put(ctx, "presenter", _clip(tmp_path / f"c{i}", _seconds(u) + i / 10), provider="heygen", rid=f"req-p{i}",
+                  unit=u.unit_id) if u.presenter else
+             _put(ctx, "narration", _speech(tmp_path / f"n{i}", _seconds(u), 200), provider="elevenlabs", rid=f"req-n{i}",
                   unit=u.unit_id) for i, u in enumerate(br.units)]
     extra = _put(ctx, "narration", _speech(tmp_path / "s", 4, 240), provider="elevenlabs", rid="req-n",
                  unit=br.units[0].unit_id)
@@ -193,7 +195,7 @@ def test_a_presenter_clip_brings_its_own_voice_and_a_mix_with_placeholders_stays
     assert e.value.code == "PROVIDER_MEDIA_UNREADABLE"
     res = P.produce_brief(ctx, br, scale=4, provider_inputs=clips)
     pres = res["video"]["presenter"]
-    assert (pres["synthetic"], pres["provider_id"], len(pres["clips"])) == (False, "heygen", 3)
+    assert (pres["synthetic"], pres["provider_id"], len(pres["clips"])) == (False, "heygen", 2)
     assert res["synthetic"] is True  # the background artwork is still the sandbox stand-in: labelled as such
     by = {c.check_id: c for c in qc.evaluate(br, res, tenant_id=T, brand_id=BR).checks}
     assert by["P-PRESENTER"].passed and by["P-NARRATION"].passed

@@ -24,7 +24,7 @@ export const ROLE_REQUIREMENTS = {
   /** publishing/accounts.py ACCOUNT_ROLES. */
   accountWriter: { anyOf: ["tenant_admin", "publisher", "platform_admin"], what: "Adding or changing a social account" },
   /** workflows/automation/store.py AUTHOR_ROLES. */
-  automationAuthor: { anyOf: ["tenant_admin", "brand_editor", "publisher"], what: "Creating or editing an automation, its schedules or runs" },
+  automationAuthor: { anyOf: ["tenant_admin", "brand_editor", "publisher", "platform_admin"], what: "Creating or editing an automation, its schedules or runs" },
   /** workflows/automation/store.py APPROVER_ROLES (human, never the author: SELF_APPROVAL). */
   automationApprover: { anyOf: ["sandbox_approver", "tenant_admin"], what: "Approving an automation version" },
   /** workflows/automation/store.py RUNNER_ROLE (or a human tenant_admin). */
