@@ -79,14 +79,14 @@ class _OneAtATime:
     two steps, so the requests of one run pass it one after another (otherwise two could pass the same ceiling)."""
 
     def __init__(self, inner: Any):
-        self._inner, self._lock = inner, threading.Lock()
+        self.inner, self._lock = inner, threading.Lock()  # "inner": what model_tasks looks through
 
     def execute(self, request: ProviderRequest, *, cancel: Any = None) -> ProviderResponse:
         with self._lock:
-            return self._inner.execute(request, cancel=cancel)
+            return self.inner.execute(request, cancel=cancel)
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
+        return getattr(self.inner, name)
 
 
 RealGate = Callable[["StageAI"], list[dict[str, str]]]
