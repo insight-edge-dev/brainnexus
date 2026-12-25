@@ -139,6 +139,9 @@ function Summary({ v }: { v: StrategyVersion }) {
   );
 }
 
+/** WhatsApp formats are made for WhatsApp only, the others for every other platform. */
+const fits = (format: string, platform: string) => format.startsWith("whatsapp_") === (platform === "whatsapp");
+
 function Editor({ where, start, onClose, onSaved }: { where: Where; start: { draft: Draft; from: string; to: string; proposal: StrategyProposal | null }; onClose: () => void; onSaved: () => void }) {
   const [d, setD] = useState<Draft>(start.draft);
   const [text, setText] = useState({ goals: start.draft.goals.join("\n"), tone: start.draft.tone.join("\n"), avoid: start.draft.avoid.join("\n") });
@@ -186,27 +189,27 @@ function Editor({ where, start, onClose, onSaved }: { where: Where; start: { dra
         <textarea className="input" rows={2} maxLength={800} value={d.audience} onChange={(e) => put("audience", e.target.value)} data-testid="strategy-audience" />
         {origin("audience")}
       </label>
-      <fieldset className="stack">
+      <fieldset className="fieldset">
         <legend>Subjects and their share of all pieces</legend>
         {origin("pillars")}
         {d.pillars.map((x, i) => (
           <div key={i} className="btn-row" data-testid="strategy-pillar">
-            <input className="input" aria-label={`Subject ${i + 1}`} value={x.name} maxLength={80} placeholder="Subject" onChange={(e) => put("pillars", change(d.pillars, i, { name: e.target.value }))} />
+            <input className="input" style={{ flex: "2 1 12rem", width: "auto" }} aria-label={`Subject ${i + 1}`} value={x.name} maxLength={80} placeholder="Subject" onChange={(e) => put("pillars", change(d.pillars, i, { name: e.target.value }))} />
             <input className="input" style={{ maxWidth: "6rem" }} type="number" min={1} max={100} aria-label={`Share of subject ${i + 1} in percent`} value={x.share} onChange={(e) => put("pillars", change(d.pillars, i, { share: Number(e.target.value) }))} />
             <span className="small">%</span>
-            <input className="input" aria-label={`Other words for subject ${i + 1}`} defaultValue={(x.words ?? []).join(", ")} placeholder="Other words, with commas" onChange={(e) => put("pillars", change(d.pillars, i, { words: e.target.value.split(",").map((w) => w.trim()).filter(Boolean) }))} />
+            <input className="input" style={{ flex: "3 1 14rem", width: "auto" }} aria-label={`Other words for subject ${i + 1}`} defaultValue={(x.words ?? []).join(", ")} placeholder="Other words, with commas" onChange={(e) => put("pillars", change(d.pillars, i, { words: e.target.value.split(",").map((w) => w.trim()).filter(Boolean) }))} />
             <button type="button" className="btn btn-sm" disabled={d.pillars.length === 1} onClick={() => put("pillars", d.pillars.filter((_, n) => n !== i))}>Remove</button>
           </div>
         ))}
         <div><button type="button" className="btn btn-sm" disabled={d.pillars.length >= 8} onClick={() => put("pillars", [...d.pillars, { name: "", share: Math.max(1, 100 - d.pillars.reduce((n, y) => n + (y.share || 0), 0)), words: [] }])} data-testid="strategy-add-pillar">Add a subject</button></div>
       </fieldset>
-      <fieldset className="stack">
+      <fieldset className="fieldset">
         <legend>Platforms, formats and rhythm</legend>
         {origin("channels")}
         {d.channels.map((c, i) => (
           <div key={i} className="stack" data-testid="strategy-channel">
             <div className="btn-row">
-              <select className="input" aria-label={`Platform ${i + 1}`} value={c.platform} onChange={(e) => put("channels", change(d.channels, i, { platform: e.target.value as (typeof PLATFORMS)[number] }))}>
+              <select className="input" style={{ flex: "0 1 16rem", width: "auto" }} aria-label={`Platform ${i + 1}`} value={c.platform} onChange={(e) => put("channels", change(d.channels, i, { platform: e.target.value as (typeof PLATFORMS)[number], formats: c.formats.filter((f) => fits(f, e.target.value)) }))}>
                 {PLATFORMS.map((x) => <option key={x} value={x}>{humanize(x)}</option>)}
               </select>
               <input className="input" style={{ maxWidth: "6rem" }} type="number" min={0} max={21} aria-label={`Pieces per week on platform ${i + 1}`} value={c.posts_per_week} onChange={(e) => put("channels", change(d.channels, i, { posts_per_week: Number(e.target.value) }))} />
@@ -214,7 +217,7 @@ function Editor({ where, start, onClose, onSaved }: { where: Where; start: { dra
               <button type="button" className="btn btn-sm" disabled={d.channels.length === 1} onClick={() => put("channels", d.channels.filter((_, n) => n !== i))}>Remove</button>
             </div>
             <div className="btn-row">
-              {(Object.keys(FORMATS) as (keyof typeof FORMATS)[]).map((f) => (
+              {(Object.keys(FORMATS) as (keyof typeof FORMATS)[]).filter((f) => fits(f, c.platform) || c.formats.includes(f)).map((f) => (
                 <label key={f} className="check-row small">
                   <input type="checkbox" checked={c.formats.includes(f)} onChange={(e) => put("channels", change(d.channels, i, { formats: e.target.checked ? [...c.formats, f] : c.formats.filter((y) => y !== f) }))} /> {FORMATS[f]}
                 </label>
@@ -237,7 +240,7 @@ function Editor({ where, start, onClose, onSaved }: { where: Where; start: { dra
         {origin("languages")}
       </div>
       {area("avoid", "Subjects to avoid, one per line", "for example: crypto trading")}
-      <fieldset className="stack">
+      <fieldset className="fieldset">
         <legend>Numbers to watch</legend>
         {origin("kpis")}
         {d.kpis.map((k, i) => (
