@@ -106,9 +106,7 @@ def area_for(brief: StructuredCreativeBrief, specs: list[H.PageSpec], fr: tuple[
 
 
 def foot_px(specs: list[H.PageSpec], width: float, u: float) -> float:
-    lh = 1.5 if specs and specs[0].language == "hi" else SH.FINE_LH
-    rows = max((sum(SH.quiet_rows(t, width, u) for t in SH.quiet_lines(s)) for s in specs), default=1)
-    return rows * SH.FINE * lh * u
+    return max((SH.quiet_h(s, width) for s in specs), default=SH.FINE * SH.FINE_LH * u)
 
 
 def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int, int], *, media: PM.ProviderMedia,

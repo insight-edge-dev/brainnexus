@@ -21,7 +21,7 @@ from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines,
 from brain_nexus.media.creative.illustration import _n
 from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance
 
-LAYOUT_VERSION = "m44.2"  # a stored production of another version is repaired by a full render, never layer by layer
+LAYOUT_VERSION = "m44.3"  # a stored production of another version is repaired by a full render, never layer by layer
 CALLOUT_MIN = 18.0  # px at 1080: a smaller diagram is shown without its labels
 E = H.E
 
