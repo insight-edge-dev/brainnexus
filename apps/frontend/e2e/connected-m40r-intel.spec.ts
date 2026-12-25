@@ -287,7 +287,7 @@ test.describe("Intelligence Hub", () => {
   test("a viewer sees every write control disabled with the reason, and nothing is posted", async ({ page }) => {
     const log = await open(page, CTX_VIEWER);
     await expect(page.getByTestId("run-analysis")).toBeDisabled();
-    await expect(page.getByTestId("intelligence-actions")).toContainText("needs the publisher or brand_editor or platform_admin role");
+    await expect(page.getByTestId("intelligence-actions")).toContainText("needs the publisher or brand_editor or tenant_admin or platform_admin role");
     await page.getByTestId("tab-sources").click();
     await expect(page.getByTestId("register-source-submit")).toBeDisabled();
     await expect(page.getByTestId("bulk-submit")).toBeDisabled();
