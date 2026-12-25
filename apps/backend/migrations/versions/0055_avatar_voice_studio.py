@@ -19,7 +19,7 @@ Downgrade: refused while a client's record, a collection or a channel or automat
 The catalogue itself is a copy of the providers' lists and is dropped.
 
 Revision ID: 0055_avatar_voice_studio
-Revises: 0052_owner_decisions
+Revises: 0054_learning_and_limits
 """
 
 from alembic import op
@@ -27,7 +27,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0055_avatar_voice_studio"
-down_revision = "0052_owner_decisions"
+down_revision = "0054_learning_and_limits"
 branch_labels = None
 depends_on = None
 

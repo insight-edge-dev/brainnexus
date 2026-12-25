@@ -65916,6 +65916,48 @@
         "title": "StudioAsk",
         "type": "object"
       },
+      "StudioBalance": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "integer"
+          },
+          "held": {
+            "description": "reserved by open orders of ours",
+            "title": "Held",
+            "type": "integer"
+          },
+          "left": {
+            "title": "Left",
+            "type": "integer"
+          },
+          "read_at": {
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          },
+          "spent_since": {
+            "description": "used by finished orders of ours since then",
+            "title": "Spent Since",
+            "type": "integer"
+          },
+          "used": {
+            "description": "as the account said at read_at",
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allowed",
+          "used",
+          "read_at",
+          "held",
+          "spent_since",
+          "left"
+        ],
+        "title": "StudioBalance",
+        "type": "object"
+      },
       "StudioCandidate": {
         "properties": {
           "engines": {
@@ -65986,6 +66028,17 @@
       },
       "StudioCatalogueState": {
         "properties": {
+          "credits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioBalance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ElevenLabs speech credits; null: nobody has read them yet"
+          },
           "lists": {
             "items": {
               "$ref": "#/components/schemas/StudioListState"
@@ -66007,7 +66060,8 @@
         "required": [
           "switch",
           "lists",
-          "readings"
+          "readings",
+          "credits"
         ],
         "title": "StudioCatalogueState",
         "type": "object"
@@ -66361,6 +66415,51 @@
         "title": "StudioCollections",
         "type": "object"
       },
+      "StudioCredits": {
+        "properties": {
+          "enough": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nobody has read the balance yet",
+            "title": "Enough"
+          },
+          "highest": {
+            "description": "the most speech credits this piece can use",
+            "title": "Highest",
+            "type": "integer"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of the provider account; for a platform administrator only",
+            "title": "Left"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "highest",
+          "left",
+          "enough",
+          "source"
+        ],
+        "title": "StudioCredits",
+        "type": "object"
+      },
       "StudioEngine": {
         "properties": {
           "clip_seconds": {
@@ -66530,6 +66629,16 @@
             "title": "Complete",
             "type": "boolean"
           },
+          "credits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioCredits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expected_microcredits": {
             "title": "Expected Microcredits",
             "type": "integer"
@@ -66558,6 +66667,14 @@
               "$ref": "#/components/schemas/StudioNote"
             },
             "title": "Needed For Real",
+            "type": "array"
+          },
+          "not_confirmed": {
+            "description": "parts the provider only prices 'from'; the owner states a maximum before an order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Confirmed",
             "type": "array"
           },
           "not_known": {
@@ -66601,6 +66718,7 @@
           "highest_usd",
           "complete",
           "not_known",
+          "not_confirmed",
           "assumed",
           "shape",
           "within_budget",
@@ -66985,19 +67103,371 @@
         "title": "StudioFilters",
         "type": "object"
       },
-      "StudioListState": {
+      "StudioLastTry": {
         "properties": {
-          "available": {
-            "title": "Available",
+          "can_go_on": {
+            "description": "the next reading starts at the page where this one stopped",
+            "title": "Can Go On",
+            "type": "boolean"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "RUNNING",
+              "DONE",
+              "PARTIAL",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "error_code",
+          "started_at",
+          "can_go_on"
+        ],
+        "title": "StudioLastTry",
+        "type": "object"
+      },
+      "StudioLibraryAdd": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "exactly: ADD THIS VOICE TO THE ACCOUNT",
+            "maxLength": 100,
+            "title": "Confirm",
+            "type": "string"
+          },
+          "name": {
+            "description": "how the voice is called in the account",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "confirm"
+        ],
+        "title": "StudioLibraryAdd",
+        "type": "object"
+      },
+      "StudioLibraryAdded": {
+        "properties": {
+          "in_voice_list": {
+            "title": "In Voice List",
+            "type": "boolean"
+          },
+          "voice_id": {
+            "title": "Voice Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voice_id",
+          "in_voice_list"
+        ],
+        "title": "StudioLibraryAdded",
+        "type": "object"
+      },
+      "StudioLibraryVoice": {
+        "properties": {
+          "accent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accent"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/StudioNote"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "can_be_added": {
+            "title": "Can Be Added",
+            "type": "boolean"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "descriptive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descriptive"
+          },
+          "free_plan_allowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Plan Allowed"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "has_preview": {
+            "title": "Has Preview",
+            "type": "boolean"
+          },
+          "in_account": {
+            "title": "In Account",
+            "type": "boolean"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notice_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice Days"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "factor on the credits, set by the owner of the voice",
+            "title": "Rate"
+          },
+          "read_at": {
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          },
+          "selectable": {
+            "const": false,
+            "title": "Selectable",
+            "type": "boolean"
+          },
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "voice_id": {
+            "title": "Voice Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voice_id",
+          "name",
+          "gender",
+          "language",
+          "accent",
+          "category",
+          "use_case",
+          "descriptive",
+          "age",
+          "description",
+          "locale",
+          "rate",
+          "notice_days",
+          "free_plan_allowed",
+          "in_account",
+          "selectable",
+          "can_be_added",
+          "blocked_by",
+          "has_preview",
+          "read_at"
+        ],
+        "title": "StudioLibraryVoice",
+        "type": "object"
+      },
+      "StudioLibraryVoices": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StudioLibraryVoice"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
             "type": "integer"
           },
-          "kind": {
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "description": "stored: seen earlier; the provider was not asked or did not answer",
             "enum": [
-              "avatar",
-              "voice"
+              "provider",
+              "stored"
             ],
-            "title": "Kind",
+            "title": "Source",
             "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total",
+          "more",
+          "source",
+          "problem"
+        ],
+        "title": "StudioLibraryVoices",
+        "type": "object"
+      },
+      "StudioListAge": {
+        "properties": {
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "complete_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the whole list was read last; null: never to its end",
+            "title": "Complete Read At"
           },
           "provider_id": {
             "title": "Provider Id",
@@ -67013,7 +67483,88 @@
                 "type": "null"
               }
             ],
+            "description": "the newest entry",
             "title": "Read At"
+          },
+          "stale": {
+            "description": "older than 7 days; the entries stay usable",
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider_id",
+          "read_at",
+          "complete_read_at",
+          "age_days",
+          "stale"
+        ],
+        "title": "StudioListAge",
+        "type": "object"
+      },
+      "StudioListState": {
+        "properties": {
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "complete_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the whole list was read last; null: never to its end",
+            "title": "Complete Read At"
+          },
+          "kind": {
+            "enum": [
+              "avatar",
+              "voice"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_try": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioLastTry"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a failed one changes nothing in the list"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest entry",
+            "title": "Read At"
+          },
+          "stale": {
+            "description": "older than 7 days; the entries stay usable",
+            "title": "Stale",
+            "type": "boolean"
           },
           "total": {
             "title": "Total",
@@ -67022,12 +67573,75 @@
         },
         "required": [
           "provider_id",
+          "read_at",
+          "complete_read_at",
+          "age_days",
+          "stale",
           "kind",
           "total",
           "available",
-          "read_at"
+          "last_try"
         ],
         "title": "StudioListState",
+        "type": "object"
+      },
+      "StudioModelChoice": {
+        "properties": {
+          "automatic": {
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "passed_over": {
+            "items": {
+              "$ref": "#/components/schemas/StudioModelPassedOver"
+            },
+            "title": "Passed Over",
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_id",
+          "automatic",
+          "reasons",
+          "passed_over"
+        ],
+        "title": "StudioModelChoice",
+        "type": "object"
+      },
+      "StudioModelPassedOver": {
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "reason"
+        ],
+        "title": "StudioModelPassedOver",
         "type": "object"
       },
       "StudioNote": {
@@ -67083,6 +67697,18 @@
             "minLength": 3,
             "title": "Reason",
             "type": "string"
+          },
+          "speech_model": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Model"
           },
           "voice_id": {
             "anyOf": [
@@ -67172,6 +67798,14 @@
             "title": "Limit",
             "type": "integer"
           },
+          "lists": {
+            "description": "how old each provider's list is",
+            "items": {
+              "$ref": "#/components/schemas/StudioListAge"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
@@ -67192,6 +67826,7 @@
           "total",
           "limit",
           "offset",
+          "lists",
           "items"
         ],
         "title": "StudioPeople",
@@ -67668,9 +68303,11 @@
             "type": "string"
           },
           "status": {
+            "description": "STARTING_PRICE: the provider only says 'from'; the highest figure is our planning limit, not its price",
             "enum": [
               "VERIFIED",
               "PUBLISHED",
+              "STARTING_PRICE",
               "NOT_KNOWN",
               "NO_REQUEST"
             ],
@@ -67738,6 +68375,17 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudioModelChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this speech model; null: ElevenLabs does not narrate"
           },
           "narration": {
             "anyOf": [
@@ -67888,6 +68536,10 @@
             "title": "Kind",
             "type": "string"
           },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
           "provider_id": {
             "title": "Provider Id",
             "type": "string"
@@ -67939,6 +68591,7 @@
           "source",
           "status",
           "rows_read",
+          "pages",
           "added",
           "updated",
           "gone",
@@ -68795,6 +69448,133 @@
         "title": "StudioSetting",
         "type": "object"
       },
+      "StudioSpeechModel": {
+        "properties": {
+          "account": {
+            "enum": [
+              "LISTED",
+              "NOT_LISTED",
+              "NEEDS_ACCESS",
+              "NOT_READ"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "credits_from": {
+            "enum": [
+              "documentation",
+              "account"
+            ],
+            "title": "Credits From",
+            "type": "string"
+          },
+          "credits_per_character": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not known, at least 1 is counted",
+            "title": "Credits Per Character"
+          },
+          "good_for": {
+            "title": "Good For",
+            "type": "string"
+          },
+          "languages": {
+            "description": "of the languages this product uses",
+            "items": {
+              "type": "string"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "max_characters": {
+            "description": "per request; longer texts become several requests",
+            "title": "Max Characters",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "$ref": "#/components/schemas/StudioPrice"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "model_id",
+          "name",
+          "good_for",
+          "languages",
+          "max_characters",
+          "usable",
+          "why_not",
+          "account",
+          "price",
+          "credits_per_character",
+          "credits_from"
+        ],
+        "title": "StudioSpeechModel",
+        "type": "object"
+      },
+      "StudioSpeechModels": {
+        "properties": {
+          "automatic": {
+            "title": "Automatic",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StudioSpeechModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the account's own list was read; null: documentation only",
+            "title": "Read At"
+          }
+        },
+        "required": [
+          "items",
+          "read_at",
+          "automatic"
+        ],
+        "title": "StudioSpeechModels",
+        "type": "object"
+      },
       "StudioSwitch": {
         "properties": {
           "changed_at": {
@@ -68881,7 +69661,14 @@
       "StudioSync": {
         "additionalProperties": false,
         "properties": {
+          "from_start": {
+            "default": false,
+            "description": "true: not from the page where the last reading stopped",
+            "title": "From Start",
+            "type": "boolean"
+          },
           "provider_id": {
+            "description": "elevenlabs: voices, speech models and credits",
             "enum": [
               "heygen",
               "elevenlabs"
@@ -76015,6 +76802,18 @@
             "maxItems": 500,
             "title": "Segments",
             "type": "array"
+          },
+          "speech_model": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Model"
           },
           "storyboard": {
             "anyOf": [
@@ -130639,6 +131438,7 @@
     },
     "/sandbox/v1/studio/catalogue/sync": {
       "post": {
+        "description": "Read a provider's whole list in the background. A reading that fails or stops changes nothing about the entries it\ndid not see and goes on later from its page.",
         "operationId": "sync_sandbox_v1_studio_catalogue_sync_post",
         "parameters": [
           {
@@ -131585,6 +132385,591 @@
         ]
       }
     },
+    "/sandbox/v1/studio/library-voices": {
+      "get": {
+        "description": "Voices anybody can add to an ElevenLabs account. None can be chosen here: it must be in the account first.",
+        "operationId": "library_voices_sandbox_v1_studio_library_voices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "professional",
+                    "famous",
+                    "high_quality"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gender",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^[A-Za-z_ -]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gender"
+            }
+          },
+          {
+            "in": "query",
+            "name": "age",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "pattern": "^[A-Za-z_ -]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age"
+            }
+          },
+          {
+            "in": "query",
+            "name": "accent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Accent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en",
+                    "hi"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language"
+            }
+          },
+          {
+            "in": "query",
+            "name": "use_case",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Use Case"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_notice_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 3650,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Notice Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "trending",
+              "enum": [
+                "trending",
+                "created_date",
+                "usage_character_count_1y",
+                "cloned_by_count"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioLibraryVoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Library Voices",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/sandbox/v1/studio/library-voices/{voice_id}/add": {
+      "post": {
+        "description": "Changes the ElevenLabs account: takes one of its voice places. A person confirms it in words; nothing is billed.",
+        "operationId": "add_library_voice_sandbox_v1_studio_library_voices__voice_id__add_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voice_id",
+            "required": true,
+            "schema": {
+              "title": "Voice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioLibraryAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioLibraryAdded"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Add Library Voice",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/sandbox/v1/studio/library-voices/{voice_id}/preview": {
+      "get": {
+        "operationId": "library_preview_sandbox_v1_studio_library_voices__voice_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voice_id",
+            "required": true,
+            "schema": {
+              "title": "Voice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Library Preview",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
     "/sandbox/v1/studio/people": {
       "get": {
         "description": "One page of avatars or voices. A client also sees what is not open to it, with the reason.",
@@ -132394,7 +133779,7 @@
     },
     "/sandbox/v1/studio/people/{provider_id}/{kind}/{person_id}/preview/{part}": {
       "get": {
-        "description": "The preview file itself, read by the backend from the provider's own file host. Byte ranges are supported.",
+        "description": "The preview file itself, read by the backend from the provider's own file host. Byte ranges are supported.\n``X-Preview-Source``: ``stored`` (kept earlier, with ``X-Preview-Stored-At``) or ``provider``.",
         "operationId": "preview_sandbox_v1_studio_people__provider_id___kind___person_id__preview__part__get",
         "parameters": [
           {
@@ -134255,6 +135640,126 @@
           }
         },
         "summary": "Override",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/sandbox/v1/studio/speech-models": {
+      "get": {
+        "description": "Every ElevenLabs speech model with limits, price, credits and why it can or cannot be used.",
+        "operationId": "speech_models_sandbox_v1_studio_speech_models_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioSpeechModels"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Speech Models",
         "tags": [
           "studio"
         ]

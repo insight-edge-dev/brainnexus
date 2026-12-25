@@ -10058,6 +10058,18 @@ export interface StudioAsk {
   "simulated"?: boolean;
 }
 
+export interface StudioBalance {
+  "allowed": number;
+  /** reserved by open orders of ours */
+  "held": number;
+  "left": number;
+  "read_at": UtcTimestamp;
+  /** used by finished orders of ours since then */
+  "spent_since": number;
+  /** as the account said at read_at */
+  "used": number;
+}
+
 export interface StudioCandidate {
   "engines": string[];
   "gender"?: string | null;
@@ -10071,6 +10083,8 @@ export interface StudioCandidate {
 }
 
 export interface StudioCatalogueState {
+  /** ElevenLabs speech credits; null: nobody has read them yet */
+  "credits": StudioBalance | null;
   "lists": StudioListState[];
   "readings": StudioReading[];
   "switch": StudioSwitch;
@@ -10125,6 +10139,16 @@ export interface StudioCollections {
   "items": StudioCollection[];
 }
 
+export interface StudioCredits {
+  /** null: nobody has read the balance yet */
+  "enough": boolean | null;
+  /** the most speech credits this piece can use */
+  "highest": number;
+  /** of the provider account; for a platform administrator only */
+  "left": number | null;
+  "source": string;
+}
+
 export interface StudioEngine {
   "clip_seconds": number[] | null;
   "key": string;
@@ -10154,12 +10178,15 @@ export interface StudioEstimate {
   "assumed": string[];
   /** false: at least one price is not known, so the real total is higher */
   "complete": boolean;
+  "credits"?: StudioCredits | null;
   "expected_microcredits": number;
   "expected_usd": string;
   "highest_microcredits": number;
   "highest_usd": string;
   "lines": StudioEstimateLine[];
   "needed_for_real": StudioNote[];
+  /** parts the provider only prices 'from'; the owner states a maximum before an order */
+  "not_confirmed": string[];
   "not_known": string[];
   "note": string;
   "shape": string;
@@ -10221,12 +10248,98 @@ export interface StudioFilters {
   "source": string;
 }
 
-export interface StudioListState {
-  "available": number;
-  "kind": "avatar" | "voice";
+export interface StudioLastTry {
+  /** the next reading starts at the page where this one stopped */
+  "can_go_on": boolean;
+  "error_code": string | null;
+  "started_at": UtcTimestamp;
+  "status": "RUNNING" | "DONE" | "PARTIAL" | "FAILED";
+}
+
+export interface StudioLibraryAdd {
+  /** exactly: ADD THIS VOICE TO THE ACCOUNT */
+  "confirm": string;
+  /** how the voice is called in the account */
+  "name": string;
+}
+
+export interface StudioLibraryAdded {
+  "in_voice_list": boolean;
+  "voice_id": string;
+}
+
+export interface StudioLibraryVoice {
+  "accent": string | null;
+  "age": string | null;
+  "blocked_by": StudioNote[];
+  "can_be_added": boolean;
+  "category": string | null;
+  "description": string | null;
+  "descriptive": string | null;
+  "free_plan_allowed": boolean | null;
+  "gender": string | null;
+  "has_preview": boolean;
+  "in_account": boolean;
+  "language": string | null;
+  "locale": string | null;
+  "name": string;
+  "notice_days": number | null;
+  /** factor on the credits, set by the owner of the voice */
+  "rate": number | null;
+  "read_at": UtcTimestamp;
+  "selectable": false;
+  "use_case": string | null;
+  "voice_id": string;
+}
+
+export interface StudioLibraryVoices {
+  "items": StudioLibraryVoice[];
+  "limit": number;
+  "more": boolean;
+  "page": number;
+  "problem": StudioNote | null;
+  /** stored: seen earlier; the provider was not asked or did not answer */
+  "source": "provider" | "stored";
+  "total": number | null;
+}
+
+export interface StudioListAge {
+  "age_days": number;
+  /** when the whole list was read last; null: never to its end */
+  "complete_read_at": UtcTimestamp | null;
   "provider_id": string;
+  /** the newest entry */
   "read_at": UtcTimestamp | null;
+  /** older than 7 days; the entries stay usable */
+  "stale": boolean;
+}
+
+export interface StudioListState {
+  "age_days": number;
+  "available": number;
+  /** when the whole list was read last; null: never to its end */
+  "complete_read_at": UtcTimestamp | null;
+  "kind": "avatar" | "voice";
+  /** a failed one changes nothing in the list */
+  "last_try": StudioLastTry | null;
+  "provider_id": string;
+  /** the newest entry */
+  "read_at": UtcTimestamp | null;
+  /** older than 7 days; the entries stay usable */
+  "stale": boolean;
   "total": number;
+}
+
+export interface StudioModelChoice {
+  "automatic": boolean;
+  "model_id": string | null;
+  "passed_over": StudioModelPassedOver[];
+  "reasons": string[];
+}
+
+export interface StudioModelPassedOver {
+  "model_id": string;
+  "reason": string;
 }
 
 export interface StudioNote {
@@ -10238,6 +10351,7 @@ export interface StudioOverride {
   "avatar_id"?: string | null;
   "presenter_engine"?: "avatar_6" | "avatar_3" | null;
   "reason": string;
+  "speech_model"?: string | null;
   "voice_id"?: string | null;
 }
 
@@ -10254,6 +10368,8 @@ export interface StudioPeople {
   "items": StudioPerson[];
   "kind": "avatar" | "voice";
   "limit": number;
+  /** how old each provider's list is */
+  "lists": StudioListAge[];
   "offset": number;
   "tenant_id": string;
   "total": number;
@@ -10329,7 +10445,8 @@ export interface StudioPrice {
   "expected_per_unit": number | null;
   "highest_per_unit": number | null;
   "source": string;
-  "status": "VERIFIED" | "PUBLISHED" | "NOT_KNOWN" | "NO_REQUEST";
+  /** STARTING_PRICE: the provider only says 'from'; the highest figure is our planning limit, not its price */
+  "status": "VERIFIED" | "PUBLISHED" | "STARTING_PRICE" | "NOT_KNOWN" | "NO_REQUEST";
   "unit": string | null;
 }
 
@@ -10338,6 +10455,8 @@ export interface StudioProposal {
   "candidates": Record<string, StudioCandidate[]>;
   "engine"?: StudioEngineChoice | null;
   "mode": "manual" | "automatic";
+  /** why this speech model; null: ElevenLabs does not narrate */
+  "model"?: StudioModelChoice | null;
   "narration"?: string | null;
   "needed_for_real": StudioNote[];
   "notes": string[];
@@ -10357,6 +10476,7 @@ export interface StudioReading {
   "finished_at": UtcTimestamp | null;
   "gone": number;
   "kind": string;
+  "pages": number;
   "provider_id": string;
   "rows_read": number;
   "source": "file" | "provider";
@@ -10498,6 +10618,30 @@ export interface StudioSetting {
   "value_name"?: string | null;
 }
 
+export interface StudioSpeechModel {
+  "account": "LISTED" | "NOT_LISTED" | "NEEDS_ACCESS" | "NOT_READ";
+  "credits_from": "documentation" | "account";
+  /** null: not known, at least 1 is counted */
+  "credits_per_character": number | null;
+  "good_for": string;
+  /** of the languages this product uses */
+  "languages": string[];
+  /** per request; longer texts become several requests */
+  "max_characters": number;
+  "model_id": string;
+  "name": string;
+  "price": StudioPrice;
+  "usable": boolean;
+  "why_not": string | null;
+}
+
+export interface StudioSpeechModels {
+  "automatic": string;
+  "items": StudioSpeechModel[];
+  /** when the account's own list was read; null: documentation only */
+  "read_at": UtcTimestamp | null;
+}
+
 export interface StudioSwitch {
   "changed_at": UtcTimestamp | null;
   "changed_by": string | null;
@@ -10512,6 +10656,9 @@ export interface StudioSwitchBody {
 }
 
 export interface StudioSync {
+  /** true: not from the page where the last reading stopped */
+  "from_start"?: boolean;
+  /** elevenlabs: voices, speech models and credits */
   "provider_id": "heygen" | "elevenlabs";
 }
 
@@ -11620,6 +11767,7 @@ export interface VoiceoverBody {
   "language"?: string;
   "provider_id"?: string;
   "segments"?: ScriptSegment[];
+  "speech_model"?: string | null;
   "storyboard"?: StoryboardOutput | null;
   "submit"?: boolean;
   "task_id": string;

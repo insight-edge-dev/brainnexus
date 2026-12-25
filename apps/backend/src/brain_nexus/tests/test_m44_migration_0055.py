@@ -12,7 +12,7 @@ from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 from brain_nexus.tests.test_m43_provider_selection import drop_selections
 
-PREV, TN = "0052_owner_decisions", "tenant-m44-0055"
+PREV, TN = "0054_learning_and_limits", "tenant-m44-0055"
 TABLES = ("provider_people", "provider_people_syncs", "provider_catalogue_switch", "studio_collections", "studio_collection_items",
           "studio_collection_clients", "studio_favourites", "studio_rights", "studio_selections")
 
