@@ -390,6 +390,7 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
     facts = (getattr(gw, "account_facts", None) or pa.load)()
     for code, prov, why in pa.problems(facts, list(per_provider), voice_ids=voices):
         miss(code, why, prov)
+    notes = pa.warnings(facts, voices)
     if speech := [r for _s, _e, r, replay in per_provider.get("elevenlabs", ()) if not replay]:
         from brain_nexus.connectors import speech_credits as sc
 
@@ -419,7 +420,7 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
                 kk: v["billing"][kk] for kk in ("max_microcredits", "per_request_max_microcredits",
                                                 "per_run_max_microcredits", "daily_max_microcredits")}),
                 "go": v["go"]} for k, v in limits_seen.items()},
-            "store": store_seen, "network_calls": 0, "reserved": 0 if probs else total}
+            "warnings": notes, "store": store_seen, "network_calls": 0, "reserved": 0 if probs else total}
 
 
 def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, stage: str, confirm_spend: bool,

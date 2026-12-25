@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -40,7 +41,7 @@ from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
-from brain_nexus.core.contracts import EventStatus
+from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
@@ -88,6 +89,8 @@ EXPLAIN = {
     "EXECUTION_ERROR": "the production pipeline raised an unexpected error; the run can be retried",
     "TAKEOVER_ACTIVE": "a human has taken manual control of this brand; automation is blocked until hand-back",
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
+    "TOPIC_ALREADY_PLANNED": "this topic is already in the brand's calendar, so nothing was made twice. Give the automation "
+                             "several topics, or let it choose from the brand's approved knowledge",
     "CANCELLED_BY_USER": "cancelled by a user", "RETRY_EXHAUSTED": "all attempts are used; a human must decide",
     "ESCALATED_CONSECUTIVE_FAILURES": "the schedule was paused after repeated consecutive failures",
     # Mission 40 PB: brand budget and scheduler fairness (one running fire per client)
@@ -100,6 +103,8 @@ EXPLAIN = {
 # Mission 40 PB: scheduler fairness. At most one running scheduler fire per client (session advisory lock held by the
 # fire activity); a second fire of the same client is released at once with a retryable TENANT_BUSY error, so the
 # scheduler slot serves other clients, and gives up as DEFERRED_TENANT_BUSY after a bounded number of attempts.
+_INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?[+-]\d\d:\d\d")
+_CODE = re.compile(r"[A-Z][A-Z0-9_]{3,60}")
 FIRE_LOCK_NAMESPACE = "bn-automation-fire"
 TENANT_BUSY_DEFAULT_ATTEMPTS = 8
 TENANT_BUSY_DEFAULT_DELAY_S = 30
@@ -168,6 +173,18 @@ def run_timing(run: dict[str, Any]) -> dict[str, Any]:
             "finished_at": run.get("finished_at"),
             "start_delay_s": round((st - sf).total_seconds(), 3) if sf and st else None,
             "duration_s": round((fi - st).total_seconds(), 3) if st and fi else None}
+
+
+def wire_times(v: Any) -> Any:
+    """The same record with every stored ISO instant in the wire format (UTC, milliseconds, Z). Found live (Mission 44): the
+    page of a scheduled run refused the "+00:00" instants kept in a fire's detail."""
+    if isinstance(v, dict):
+        return {k: wire_times(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [wire_times(x) for x in v]
+    if isinstance(v, str) and _INSTANT.fullmatch(v):
+        return format_utc(datetime.fromisoformat(v))
+    return v
 
 
 def fire_timing_view(slot: datetime, timing: dict[str, Any]) -> dict[str, Any]:
@@ -809,7 +826,7 @@ class AutomationStore:
                 " created_at DESC LIMIT :lim OFFSET :off"), args).mappings()]
         for it in items:
             it["explanation"] = EXPLAIN.get(it.get("reason") or "")
-        return {"items": items, "total": total, "limit": args["lim"], "offset": args["off"]}
+        return {"items": wire_times(items), "total": total, "limit": args["lim"], "offset": args["off"]}
 
     def patch_schedule(self, p: Principal, tenant_id: str | None, sid: str, body: dict[str, Any]) -> dict[str, Any]:
         """Versioned schedule update (``expected_version``); re-synced to Temporal. Archived schedules are terminal."""
@@ -1823,6 +1840,11 @@ class AutomationStore:
             except Exception as e:  # noqa: BLE001 - progress is reported as unavailable, never invented
                 progress["error"] = type(e).__name__
         code = run.get("error_code")
+        held = next((st for st in progress["stages"] if st["status"] == "held" and st.get("reason")), None)
+        if code is None and run["status"] == "held" and held:  # a held run says why at the top, not only in its stages
+            code, _, why = str(held["reason"]).partition(": ")
+            code, why = (code, why) if _CODE.fullmatch(code) and why else ("STAGE_HELD", str(held["reason"]))
+            result = {**result, "error": why}
         failure = None if not code else {"error_code": code, "explanation": EXPLAIN.get(code, "see the stage"
                                                                                        " detail of the production run"),
                                          "message": result.get("error")}
@@ -1838,7 +1860,7 @@ class AutomationStore:
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
-        fire_view = row(fire) if fire else None
+        fire_view = wire_times(row(fire)) if fire else None
         if fire_view is not None:  # Mission 40 PB: explain the fire's reason and its earlier attempts
             fire_view["explanation"] = EXPLAIN.get(fire_view.get("reason") or "")
             fire_view["history"] = [{**h, "explanation": EXPLAIN.get(h.get("reason") or "")}

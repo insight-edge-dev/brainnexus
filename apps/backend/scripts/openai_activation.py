@@ -11,7 +11,7 @@ append-only ``provider_activation_records`` (+ ``staging_eval_authorizations``),
   authorize        owner (account_owner): provider approval for the staging evaluation + model allow-list + the
                    named-human staging authorization; writes the registry decision override (gateway settings file).
   billing-approve  independent billing_approver (not the authorizer, not the operator): total/request/run/daily
-                   limits <= the USD 15 proposal (lower allowed), expiry <= 7 days.
+                   limits <= the USD 10 proposal (lower allowed), expiry <= 7 days.
   go               named human (account_owner, not the operator): GO for ONE bounded run (requests, microcredits).
   revoke           anyone: end GO / PROVIDER_APPROVE / BILLING_APPROVE / OWNER_VERIFY / ALL (never blocked).
   kill             anyone: emergency shutdown of the tenant's staging evaluation (resume needs an authorizer).

@@ -10,7 +10,7 @@ reference, its other brands or anything about the account.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any
 
 from brain_nexus.media import presenter_catalog as pc
@@ -84,8 +84,8 @@ def _voices(consents: Mapping[str, Any], facts: pa.AccountFacts | None, brand: s
         why = [vo.consent_problem(vid, brand_id=brand or "", language=lang, use=u, consents=consents)
                for lang in (langs or ["en"]) for u in ("short_narration", "narration", "presenter_audio")]
         note = None
-        if f is not None and f.ends_at_unix:
-            note = f"Its owner ends the voice on {datetime.fromtimestamp(f.ends_at_unix, timezone.utc):%Y-%m-%d}."
+        if f is not None and (end := pa.end_of(f, facts)) is not None:
+            note = end.note
         elif f is not None and f.shared:
             note = "From the Voice Library: its owner can withdraw it" + (
                 f" with {f.notice_days} days' notice." if f.notice_days is not None else ".")

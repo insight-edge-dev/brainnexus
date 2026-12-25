@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -76,8 +77,22 @@ def env(db, settings, admin_engine, tmp_path_factory):
     drop_selections(admin_engine)
 
 
+def wire(v, at="$"):
+    """The rule of the dashboards (``apps/frontend/src/lib/contract.ts``): snake_case keys, times in UTC milliseconds."""
+    if isinstance(v, list):
+        for i, x in enumerate(v):
+            wire(x, f"{at}[{i}]")
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            assert re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)*", k), f"{at}.{k}"
+            if k.endswith(("_at", "_until")) and x is not None:
+                assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", str(x)), f"{at}.{k}: {x}"
+            wire(x, f"{at}.{k}")
+    return v
+
+
 def get(c, w, who, path, code=200, **q):
-    return ok(c.get(URL + path, headers=w.h(who), params=q), code)
+    return wire(ok(c.get(URL + path, headers=w.h(who), params=q), code))
 
 
 def collection(c, w, name, ids, clients):

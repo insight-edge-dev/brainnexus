@@ -36,7 +36,7 @@ MODEL = "eleven_multilingual_v2"
 ENV_ON = {"BN_ENV": "dev", "BN_PROVIDER_REAL_ENABLED": "1", **KEY_ENV}
 RATE = RateSnapshot(provider_id="elevenlabs", model_id=MODEL, version="test-owner-verified", unit="character",
                     input_microcredits_per_unit=80, output_microcredits_per_unit=0, source="OWNER_VERIFIED")
-EN = el.DEFAULT_VOICE_IDS["en"]
+EN = "testVoiceEn"
 P = principal
 
 
@@ -68,7 +68,8 @@ def limits(admin_engine, **kw):
     insert_limit(admin_engine, **base)
 
 
-CFG = el.elevenlabs_config_from({"providers": {"elevenlabs": {"enabled": True, "output_format": "wav_22050"}}},
+CFG = el.elevenlabs_config_from({"providers": {"elevenlabs": {"enabled": True, "output_format": "wav_22050",
+                                                                "voice_ids": {"en": EN}}}},
                                 environ={})
 
 

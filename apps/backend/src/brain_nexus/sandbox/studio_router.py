@@ -318,6 +318,7 @@ class StudioCandidate(BaseModel):
     reasons: list[str]
     rights: str
     needed_for_real: list[StudioNote]
+    warning: str | None = Field(default=None, description="a voice that its provider is going to end, with the day")
 
 
 class StudioPassedOver(BaseModel):

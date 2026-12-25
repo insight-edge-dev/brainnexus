@@ -1,201 +1,31 @@
-# Owner approval request: development test with real providers
+# Owner approval request: first real content for at most USD 5.02
 
-Prepared on 2026-12-25 for the account owner. **Nothing is approved yet. No provider has been called and nothing has been
-paid.** Prices come from public pages and from your own signed-in HeyGen account. You confirm them before they count.
+Prepared on 2026-12-26 for the account owner. **Nothing has been bought and no provider has produced anything yet.** This page
+replaces all earlier requests about licences, prices and spending. It follows your written test budget of 2026-12-26: at most
+USD 10 for each provider, with HeyGen and HyperFrames sharing one USD 10.
 
-## What you decide
+There are two stages. **The small stage is ready:** a financial graphic, a YouTube thumbnail, a narrated Short, a Short with a
+realistic presenter and one spoken Hindi scene, for at most USD 5.02. The full stage makes 18 pieces in all, small stage included,
+for at most USD 19.68. We are still testing it, and you decide about it later.
 
-**One decision: may we run one paid development test on this computer, for at most USD 16.81 in total?** It has two stages:
+## What you do: one command, about ten questions, one sentence
 
-1. **Small stage**, at most USD 3.42: one picture post, one presenter video, one spoken sentence.
-2. **Full stage**: all 12 pieces. It starts only when you, or the operator you name, start it after looking at the first
-   results.
+You type this in Windows PowerShell, in the project folder. An AI session is refused at this point, on purpose.
 
-One typed sentence covers both stages. You decide alone, no separate billing approver is needed, and you may start the test
-yourself. If you prefer to decide twice, approve only the small stage first (see "What to do").
-
-With the sentence you permit exactly this:
-
-| You permit | Limit |
-|---|---|
-| Paid orders at OpenAI | at most USD 1.50 |
-| Paid orders at ElevenLabs | at most USD 0.38; we expect no more than about 4,700 of your credits |
-| Paid orders at HeyGen | at most USD 14.93 |
-| Private storage at Cloudinary | at most 23 files and 591 MB, no charge on the free plan |
-| Use of the presenter Kavya and the voices Bella and Anjali | for the internal test brand only |
-| Time | at most 7 days |
-
-You also confirm the prices you typed and your right to use the presenter and the voices commercially.
-
-Your keys stay as they are ("existing keys kept, owner decision 2026-12-25; exposure risk known"). We still recommend
-replacing them later.
-
-## Your accounts
-
-| Account | Last known state (2026-12-25) | Enough? |
-|---|---|---|
-| ElevenLabs | Creator plan active, 131,000 credits shown, none used, renews 2027-01-25 | Yes. Commercial use needs a paid plan, and you have one |
-| HeyGen | Wallet with USD 100 | Yes for the amount. One open question about the licence, see below |
-| OpenAI | Balance not read | Please check that at least USD 1.50 is available |
-| Cloudinary | Plan not read | You confirm in the form that it is the free plan |
-
-**Please read the accounts once more before you approve** (step 2). The command now also reads your ElevenLabs credits. While
-they are not known, the system refuses every paid speech order.
-
-## Which rules apply where
-
-| | Who approves | What is allowed |
-|---|---|---|
-| **Development test** (this request) | You alone | Paid tests on this computer, only for the internal demo clients. Results cannot be published. |
-| **Staging and acceptance** | You, plus an independent billing approver, plus a separate operator | Unchanged. Not part of this request. |
-| **Production and real clients** | As for staging, after the independent production gates | Unchanged: on hold. |
-
-The specification asks for a spending limit that you approve explicitly. It does not ask for a separate billing approver
-during development; that was our own stricter rule (ADR-0028, ADR-0045). ADR-0072 proposes the change. The specification does
-want the prices checked by a second person. **That check is still open**, so results of this test are no evidence for an
-acceptance or for production.
-
-## What protects your money
-
-- **Fixed upper limits.** Whatever you approve, all development tests together can never cost more than USD 15 per provider and
-  USD 45 in total. These limits do not start again: they count everything these tests ever spent, reserved or left unclear.
-  A new approval or a restart does not change that.
-- **Every order is checked and reserved before it is sent.** An order whose charge is unclear is never sent again.
-- **A person starts every test.** Schedules and automations cannot.
-- **An approval is valid for at most 7 days.**
-- **Credits are checked first.** All speech of a stage must fit into your remaining ElevenLabs credits before the first order
-  is sent.
-- **The test stops by itself** when the approved stages are finished, a limit is reached, a charge is unclear, a provider
-  fails three times in a row, an order costs more than reserved, or the prices, models, plan or balance change. Then only a new sentence
-  from you starts it again.
-- **Anyone may stop it** at any time, in the dashboard or with the command below.
-
-A changed plan or balance is noticed only when a person reads the accounts again (step 2 below).
-
-## What it can cost at most
-
-| | OpenAI | ElevenLabs | HeyGen | Together |
-|---|---|---|---|---|
-| **Small stage:** orders | 1 | 2 | 1 | 4 |
-| Most for one order | USD 0.08 | USD 0.04 | USD 3.30 | |
-| Most in total | USD 0.08 | USD 0.04 | USD 3.30 | **USD 3.42** |
-| **Full stage:** orders, small stage included | 14 | 12 | 6 | 32 |
-| Paid replacements a person may order | 6 | 3 | 0 | 9 |
-| Most for one order | USD 0.08 | USD 0.06 | USD 6.10 | |
-| Most in total | USD 1.50 | USD 0.38 | USD 14.93 | **USD 16.81** |
-
-These totals use the higher prices we assume until you confirm yours. At the "from" prices you saw in HeyGen, the full stage
-costs at most USD 12.82. That includes the Avatar 3 comparison and two HeyGen replacements.
-
-**The one price that matters most:** Avatar 6, 1080p, normal speed, per second. You saw "from USD 0.05"; we plan with
-USD 0.10, the price in an older quote. Up to USD 0.08, everything fits. Above that, the Avatar 3 comparison is left out. Above
-USD 0.10, the full stage may not fit into USD 15, and the command then refuses it.
-
-| Price used for the plan | You saw or the page says | We plan with | Still to confirm |
-|---|---|---|---|
-| OpenAI picture, high quality | USD 0.053 plus the text of the order | USD 0.075 | Yes |
-| ElevenLabs, 1,000 characters | USD 0.08 | USD 0.08 | Yes |
-| HeyGen Avatar 6, second | from USD 0.05 | USD 0.10 | **Yes, and whether every second or every started minute is billed** |
-| HeyGen Avatar 3, second | from USD 0.01 | USD 0.04 | Yes, only for the comparison |
-| HeyGen Video 1, second | from USD 0.02 | USD 0.06 | Yes, for the full stage |
-| HeyGen HyperFrames, minute | from USD 0.15 | USD 0.60 | Yes, for the full stage |
-
-**HeyGen publishes only "from" prices, no upper prices.** So type the most you accept per second or minute. That figure is the
-limit of each order. If HeyGen charges more, the test stops. For Video 1 your account check answered "not estimable": HeyGen
-cannot say the price in advance. We treat it as not known, never as free, and order it only under the maximum you type.
-
-**ElevenLabs credits:** the small stage needs at most 480 credits, both stages together at most 4,739 with replacements. That
-is under 4 % of the 131,000 shown. The count is one credit per character; a Voice Library voice such as Anjali can cost more,
-and the system then uses the factor ElevenLabs names. The credits come out of the plan you already pay. We still count them in
-dollars against the limit.
-
-Reading the accounts (step 2) also asks HeyGen to calculate Video 1 and Avatar 6 for our lengths. HeyGen does not charge for
-this. For some kinds of billing HeyGen cannot calculate in advance; the command then says "not estimable", and the limits
-above stay as they are. HeyGen never calculates Avatar 3, HyperFrames or our exact presenter order. The price list decides.
-
-**Storage:** the finished files go to your private Cloudinary space: 3 files (at most 96 MB) in the small stage, 20 files
-(at most 495 MB) in the full stage. The approval keeps room for both, 23 files and 591 MB. The test runs only if you
-confirm that this account is on the free plan.
-
-## What you get
-
-| Piece | Language | Made with |
-|---|---|---|
-| 3 static posts, 1 infographic, 1 carousel (4 slides), 2 YouTube thumbnails | English | OpenAI pictures (`gpt-image-2.6-sunburst`); text and figures by our own design engine |
-| Motion graphics video, 30 seconds | English | HeyGen HyperFrames |
-| Faceless Short with narration | Hindi | ElevenLabs (`eleven_multilingual_v2`), OpenAI pictures |
-| Presenter Short, 30 seconds of presenter | English | HeyGen Avatar 6, ElevenLabs voice |
-| Presenter and cinematic scenes | Hindi | Avatar 6 for 30 seconds, HeyGen Video 1 for 15 seconds |
-| Long educational video | English | Avatar 6 for 60 seconds, Video 1 for 15 seconds, narration, pictures |
-| Comparison clip, 60 seconds, if the money allows | English | HeyGen Avatar 3 |
-
-The small stage makes one static post, the English presenter Short and one sentence of Hindi narration. The full stage uses
-them again and does not buy them twice. On the screen, Hindi videos show English headings; the Hindi words come as subtitles.
-
-Every result is marked "development test, not approved for publication". **Nothing is published, and the system refuses to
-publish these files later.** You review everything in the dashboard at `/benchmark`.
-
-## Presenter and voices
-
-- **Presenter:** Kavya Indoor Front (`Kavya_standing_indoor_front`), your choice of 2026-12-25 for this benchmark. HeyGen lists
-  it for Avatar 6 and Avatar 3. The form is already filled in with it; you can enter another ID in `rights.avatar_id`. It is
-  used only for this benchmark and is not the presenter of any client. **You still have to confirm the right to use it**: the
-  form asks for that, and nothing runs before you answer.
-- **Bella** (English, `hpp4J3VqNfWAUOO0d1Us`): a standard ElevenLabs voice. Your account check found it.
-- **Anjali** (Hindi, `Kfn3fYy8XcPyUvbTxn1H`): from the public Voice Library. Your account check found it. Its owner must give
-  730 days' notice before withdrawing it.
-- You can change both voices in the form. For all three you confirm: commercial use, use of the voice for a speaking avatar,
-  where the licence is written down, and until when it is valid.
-
-| What the terms say (read 2026-12-25) | What the system does |
-|---|---|
-| ElevenLabs allows commercial use only on a **paid plan**. | Refuses a free or unknown plan. |
-| The owner of a Voice Library voice can withdraw it. Files made before the notice period ends stay usable. | Shows the notice period; refuses a withdrawn voice. |
-| ElevenLabs forbids personal financial advice without a qualified professional and an AI notice. | The texts are general education only. |
-| HeyGen allows commercial use of stock presenters on eligible paid plans. | Refuses the free plan. |
-| HeyGen requires a notice that the video was made with AI. | Every video with a voice or presenter says so, or it is not made. |
-
-**Please ask HeyGen one question:** does bought API credit count as a paid plan for commercial use? Their terms do not say.
-
-## What to do
-
-You type these commands in Windows PowerShell, in the project folder. An AI session is refused.
-
-1. Create the form `.local\benchmark_approval.json`:
+1. **Decide about the small stage.**
 
    ```powershell
-   .\dev.ps1 activate-benchmark --new
+   .\dev.ps1 activate-benchmark --guided --stage smoke
    ```
 
-2. Read your plans, voices, presenters and prices. This is free and orders nothing:
+   The command reads your accounts (free, it orders nothing). Then it asks for your name, whether you accept the prices below, and
+   whether you hold the rights to the voices and the presenter. It shows the highest cost and the facts for the scripts. At the
+   end you type one sentence. The answers are kept, so you can stop and continue later.
 
-   ```powershell
-   .\dev.ps1 activate-benchmark --read-accounts
-   ```
-
-   The command first shows the settings file, when it was last saved, and the voice IDs it really uses. **Save `.env` in the
-   editor first (Ctrl+S):** an unsaved change is not read. At the end it names a local page with the presenter pictures. To
-   open that page again later: `.\dev.ps1 activate-benchmark --previews`.
-
-3. Fill in the form. Leave `mode` at `development`. Name yourself as owner, and yourself or another person as operator. Type
-   the prices you accept; the column "We plan with" above holds our proposal. Do not put a key or password into the form.
-4. See everything that is still missing, and the highest cost:
-
-   ```powershell
-   .\dev.ps1 activate-benchmark --stage full --check
-   ```
-
-5. Decide. The command shows the prices, rights and limits and asks for your one sentence for both stages:
-
-   ```powershell
-   .\dev.ps1 activate-benchmark --stage full
-   ```
-
-6. The command then shows two start commands. Start the **small stage** with the first one and look at the results in the
-   dashboard at `/benchmark`.
-7. Only if you are satisfied, start the **full stage** with the second one.
-
-To approve only the small stage, write `--stage smoke` in steps 4 and 5. The full stage then needs a second decision.
+2. **Start it.** Copy the start command it prints. You see each piece and the money spent while it works.
+3. **Look at the results** at `http://127.0.0.1:3100/benchmark`.
+4. **Only if you are satisfied, decide about the full stage** with the same command without `--stage smoke`. Your answers are still
+   there; it asks for one new sentence and prints the start command. Finished pieces are used again and not paid twice.
 
 To stop all paid orders at once:
 
@@ -203,7 +33,121 @@ To stop all paid orders at once:
 .\dev.ps1 activate-benchmark --stop
 ```
 
+## What it can cost at most
+
+| | OpenAI | ElevenLabs | HeyGen | Together |
+|---|---|---|---|---|
+| **Small stage:** orders | 21 | 12 | 2 | 35 |
+| Most in total | USD 1.76 | USD 0.26 | USD 3.00 | **USD 5.02** |
+| **Full stage,** small stage included: orders | 100 | 43 | 11 | 154 |
+| Most in total, with paid replacements | USD 8.40 | USD 1.44 | USD 9.84 | **USD 19.68** |
+| **Your limit** | USD 10 | USD 10 | USD 10 | |
+| Most for one order | USD 0.10 | USD 0.08 | USD 1.60 | |
+
+Cloudinary keeps up to 36 finished files privately. That costs nothing on the free plan.
+
+The scripts are written during the test, so we cannot list every text now. Every piece has a fixed maximum of orders, characters
+and seconds, and an order above it is refused before it is sent. If HeyGen charges its lowest prices, the small stage costs at
+most USD 3.03 and the full stage at most USD 11.96.
+
+### Prices you confirm
+
+| Price | You saw or the page says | We plan with |
+|---|---|---|
+| OpenAI picture, high quality | USD 0.053 plus the text of the order | USD 0.075 |
+| OpenAI script model `gpt-6.2-sol`, one million tokens | USD 2 in, USD 10 out | the same |
+| ElevenLabs, 1,000 characters | USD 0.08 | USD 0.08 |
+| **HeyGen Avatar 6, one second** | from USD 0.05 | **USD 0.10** |
+| HeyGen Avatar 3, one second (full stage) | from USD 0.01 | USD 0.04 |
+| HeyGen Video 1, one second (full stage) | from USD 0.02 | USD 0.06 |
+| HeyGen HyperFrames, one minute (full stage) | from USD 0.15 | USD 0.60 |
+
+**HeyGen shows only "from" prices.** The figure you accept is the most you will pay: if HeyGen charges more, the test stops.
+Please check whether HeyGen bills every second or every started minute. With whole minutes the test does not fit into your limit,
+and the command refuses it.
+
+## What you get: 18 pieces
+
+| Piece | Language | Made with | Stage |
+|---|---|---|---|
+| Financial graphic | English | OpenAI picture, our own design engine | small |
+| YouTube thumbnail | English | OpenAI picture, our own design engine | small |
+| Faceless Short | English | ElevenLabs voice, one OpenAI picture per scene | small |
+| Presenter Short | English | HeyGen Avatar 6, ElevenLabs voice, OpenAI pictures | small |
+| Presenter Short | **Hindi** | HeyGen **Avatar 3**, ElevenLabs voice, OpenAI pictures | full |
+| Faceless Short | **Hindi** | ElevenLabs voice, OpenAI pictures | full |
+| Hybrid Short: presenter and moving scenes | English | Avatar 6, HeyGen Video 1, ElevenLabs, OpenAI pictures | full |
+| Motion graphics video | English | HeyGen HyperFrames, ElevenLabs, OpenAI pictures | full |
+| Long educational video | English | ElevenLabs, OpenAI pictures, our own charts | full |
+| Three social media graphics | English | OpenAI pictures, our own design engine | full |
+| Market education graphic | English | OpenAI picture, our own design engine | full |
+| Infographic | English | OpenAI picture, our own design engine | full |
+| Carousel | English | OpenAI pictures, our own design engine | full |
+| Second YouTube thumbnail | English | OpenAI picture, our own design engine | full |
+| WhatsApp post | English | OpenAI picture, our own design engine | full |
+| Branded announcement | English | OpenAI picture, our own design engine | full |
+
+The small stage also makes one spoken Hindi scene, so that you can judge the voice before a Hindi video is made.
+
+**What USD 10 at HeyGen does not cover.** A third video with Avatar 6 does not fit. The Hindi presenter therefore uses the simpler
+Avatar 3, and there is no Hindi hybrid video. The presenter is on screen at the beginning and the end of a Short, and the
+pictures tell the part between.
+
+OpenAI writes every script from seven approved facts and nothing else. **There are no stand-ins:** if a picture, voice or
+presenter clip is missing or refused, that piece is not made, and you see which part failed and why.
+
+**Nothing is published.** Every result is marked as a development test, and the system refuses to publish it later.
+
+## Rights
+
+Checked on the official pages; the sources are in `M44_RIGHTS_EVIDENCE.md`.
+
+| | Commercial use | Please know |
+|---|---|---|
+| **HeyGen**, prepaid API balance, stock presenter Kavya | Yes, HeyGen says so in its explanation of 2026-12-07 | The terms do not name the API balance. Ask HeyGen support for a written answer before the first real publication. Other customers can use the same presenter. |
+| **Anjali**, Hindi, Voice Library | Yes, on your paid plan | The voice's owner must give 730 days' notice before withdrawing the voice. |
+| **Bella**, English, standard voice | Yes, on your paid plan | **ElevenLabs has announced that its standard voices end on 31 December 2026.** |
+
+**We recommend another English voice for lasting use.** Look for the ∞ sign in the ElevenLabs Voice Library: those voices have no
+end date. Bella is fine for a test until 31 December. After that day the system refuses this voice unless a new reading of your account
+still finds the voice.
+
+Kavya, Bella and Anjali are only the choice for this test. You can change all three in the Avatar & Voice Studio, or in the form
+`.local\benchmark_approval.json` before you type the sentence.
+
+## Facts and Hindi wording
+
+**Seven facts.** They cover risk per trade, position sizing, placing a stop-loss, stop-loss discipline, leverage in practice,
+keeping a trading journal and reading a currency pair. The command shows the full text of each. With your sentence you confirm
+that they are correct, for this test only. If a fact changes later, the permission ends.
+
+**Hindi notice.** The risk notice in the Hindi videos uses our draft wording, as you allowed for tests. A financial reviewer still
+has to approve it before publication.
+
+## What protects your money
+
+- **Your limits never start again.** All development tests together can never cost more than USD 10 for each provider.
+- Every order is checked and its cost reserved before it is sent. An order with an unclear charge is never sent again.
+- Only a person can start a test. Schedules and automations cannot.
+- The test stops by itself when a limit is reached, a charge is unclear, a provider fails three times in a row, an order costs
+  more than planned, or the prices, facts or accounts change.
+- All speech must fit into your ElevenLabs credits before the first order is sent.
+- The permission ends after 7 days. Anyone may stop the test at any time.
+
+## If you prefer single steps
+
+```powershell
+.\dev.ps1 activate-benchmark --new                    # writes the form with our proposals
+.\dev.ps1 activate-benchmark --read-accounts          # reads your accounts, free
+.\dev.ps1 activate-benchmark --stage smoke --check    # shows what is missing and the highest cost
+.\dev.ps1 activate-benchmark --stage smoke            # asks for your sentence
+```
+
+Between the second and the third step you fill in the form. Never write a key or password into it. Please read the accounts again
+even if you did it before: the older reading does not contain your ElevenLabs credits.
+
 ## Not part of this request
 
-Publishing to any channel, tests for real clients, staging and production, server purchases, deployment, pushing the code,
-and the independent T00 approval that production still needs.
+Publishing to any channel, tests for real clients, staging and production, server purchases, deployment, pushing the code, and the
+independent approvals that production still needs. The prices were not checked by a second person, so results of this test are no
+evidence for an acceptance. Your keys stay as they are, as you decided on 2026-12-25; we still recommend replacing them later.

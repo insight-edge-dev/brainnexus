@@ -159,3 +159,13 @@ def test_free_fire_runs_with_timing_and_the_first_attempt_as_lateness_reference(
     kw = _FakeStore.calls[-1][1]
     assert kw["lateness_ref"] == SLOT + timedelta(seconds=1)  # retries never count against the slot's lateness
     assert kw["timing"]["activity_started_at"] == SLOT + timedelta(seconds=40)
+
+
+def test_stored_instants_leave_in_the_wire_format():
+    """Found live (Mission 44): a scheduled run's page refused "+00:00" instants kept in the fire's detail."""
+    stored = {"timing": ST.fire_timing_view(SLOT, {"activity_started_at": SLOT + timedelta(seconds=2)}),
+              "history": [{"at": "2026-12-25T20:57:00.917739+00:00", "reason": "not 2026-12-25T20:57:00+00:00 alone"}], "n": 1}
+    got = ST.wire_times(stored)
+    assert got["timing"]["activity_started_at"].endswith("Z") and got["timing"]["activity_scheduled_at"] is None
+    assert got["history"] == [{"at": "2026-12-25T20:57:00.917Z", "reason": "not 2026-12-25T20:57:00+00:00 alone"}]
+    assert got["n"] == 1

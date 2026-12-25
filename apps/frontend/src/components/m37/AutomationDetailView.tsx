@@ -43,7 +43,7 @@ import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
+import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
@@ -426,6 +426,8 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const errs = scheduleErrors(kind, kind === "interval" ? anchor : times, weekdays, tz);
   const schedules = a.schedules ?? [];
+  const set = a.latest_definition?.settings;
+  const oneTopic = !!set && set.topic_source !== "knowledge" && (set.topic_rotation ?? []).length < 2;
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-schedules">
       <div className="card-head">
@@ -608,6 +610,11 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               ))}
             </ul>
           ) : null}
+          {oneTopic && (
+            <Notice tone="warn">
+              This automation has one fixed topic, so only its first run makes something; every later run is held because the topic is already planned. In the settings, list several topics or choose &ldquo;The brand&rsquo;s approved knowledge&rdquo;.
+            </Notice>
+          )}
           <RoleNote reason={block} />
           <div>
             <button type="submit" className="btn btn-primary" data-testid="sched-submit" disabled={act.busy || errs.length > 0 || !!block || a.status === "archived"}>

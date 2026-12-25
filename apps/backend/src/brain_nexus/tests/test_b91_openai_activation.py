@@ -236,7 +236,7 @@ def test_confirmed_billing_approval_reaches_the_recorder_with_proposal_limits(mo
     iox["db_factory"] = lambda: (object(), object())
     assert cli.main(ARGS, io=iox) == 0
     b = act.PROPOSED_BUDGET
-    assert seen["max_microcredits"] == b.max_microcredits == 15_000_000  # Mission 44: owner planning ceiling
+    assert seen["max_microcredits"] == b.max_microcredits == 10_000_000  # Mission 44: the owner's test budget
     assert (seen["per_request_max_microcredits"], seen["per_run_max_microcredits"], seen["daily_max_microcredits"]) \
         == (100_000, 5_000_000, 5_000_000)
     assert seen["h"].attestation == "TTY_TYPED_PHRASE" and seen["p"].human and seen["p"].roles == {"billing_approver"}

@@ -456,6 +456,7 @@ def _level(layer: str | None) -> str:
 def _entry(x: Mapping[str, Any], j: Mapping[str, Any], points: int, why: list[str]) -> dict[str, Any]:
     return {"provider_id": x["provider_id"], "person_id": x["person_id"], "name": x.get("name") or x["person_id"],
             "gender": x.get("gender"), "engines": sl.engines(x), "points": points, "reasons": why,
+            "warning": end.note if (end := sl.voice_end(x)) else None,
             "rights": j["rights"]["status"], "needed_for_real": list(j["needed_for_real"])}
 
 
@@ -549,6 +550,10 @@ class _Ctx:
             choice = next((e for e in fine if e["person_id"] == named), None) if named else None
         else:
             choice = fine[0] if fine else None
+            if choice and choice["warning"]:  # a voice that is going to end is only taken when no lasting one fits
+                lasting = {x["person_id"] for x in people if x["provider_id"] != "mock" and self.ask.language in (
+                    x.get("languages") or ())}
+                choice = next((e for e in fine if not e["warning"] and e["person_id"] in lasting), choice)
         return {"choice": choice, "candidates": (fine or [e for *_x, e in ranked])[:TOP]}
 
 

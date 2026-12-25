@@ -1,0 +1,98 @@
+"""The words of a real production run come from the language model, or the run stops (Mission 44, OP-11).
+
+A run in ``real`` mode asks once for the script of its piece (``intelligence.script_task``): approved knowledge in, the
+finished words and one picture idea per scene out. When it cannot be written (a closed gate, no verified price, an answer
+that is still wrong after one repair, a claim without a source) the run ends BLOCKED; the sample words of the simulated run
+are never used instead. The claim ledger, the claim check, the content policy and the language check then read these words.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+HOLD = "real_hold"  # state: why this real run stopped; every later stage is BLOCKED with it
+
+
+def text_of(s: dict[str, Any]) -> str:
+    return "\n\n".join([s["title"], s["hook"], s["key_message"], *(f"{p['heading']}. {p['text']}" for p in s["points"]),
+                        s["closing"], *([s["notice"]] if s.get("notice") else [])])
+
+
+def overlay(full: dict[str, Any], s: dict[str, Any] | None) -> dict[str, Any]:
+    """The generation run as the checks read it: with the words of the real script."""
+    if not s:
+        return full
+    return {**full, "result": {**(full.get("result") or {}), "title": s["title"], "payload": text_of(s),
+                               "payload_sha256": s["sha256"], "claims": []}}
+
+
+def copy_of(s: dict[str, Any], run_id: str) -> dict[str, Any]:
+    """The Creative Lab's copy: exactly these words."""
+    return {"exact": True, "script_ref": f"production-run:{run_id}", "headline": s["title"][:140], "hook": s["hook"],
+            "key_message": s["key_message"], "points": [f"{p['heading']}: {p['text']}" for p in s["points"]],
+            "takeaway": s["closing"], "pictures": s["pictures"]}
+
+
+def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
+    """The text under the piece: its message, its chapters or steps, and the notice."""
+    rows = [f"{a // 60}:{a % 60:02d} {t}" for a, t in chapters] if len(chapters) >= 3 else [f"• {p['heading']}" for p in s["points"]]
+    return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice")) if x)
+
+
+def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) -> dict[str, Any]:
+    """Ask for the script; ``rec`` is filled. Raises ``_Held``; the caller remembers why for the later stages."""
+    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+    from brain_nexus.agents.central_brain.intelligence.script_task import SHAPES
+    from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
+    from brain_nexus.media.creative.language import prohibited
+    from brain_nexus.scenarios import claims_adapter
+    from brain_nexus.scenarios.runner import _Held, is_financial
+
+    facts = ctx._facts()
+    if ctx.ai.effective_mode != "real":
+        why = ", ".join(sorted({r["code"] for r in ctx.ai.refusals})) or "the model is not available"
+        raise _Held(f"REAL_SCRIPT_MISSING: the script cannot be ordered now ({why})",
+                    {"provider_id": "openai", "asset": "script", "refusals": ctx.ai.refusals[:20]})
+    if format_key not in SHAPES:
+        raise _Held(f"REAL_SCRIPT_MISSING: no script is written for the format {format_key}", {"asset": "script"})
+    if not facts:
+        raise _Held(f"NO_APPROVED_FACTS: nothing approved is known about '{str(ctx.req['topic'])[:80]}'; add and approve "
+                    "knowledge on it", {"asset": "script"})
+    try:
+        out, prov = ctx.ai.run("script", {"topic": str(ctx.req["topic"])[:200], "format": format_key, "platform": platform,
+                                          "language": language, "knowledge": facts})
+    except ModelTaskHeld as e:
+        raise _Held(f"REAL_SCRIPT_MISSING: {str(e.reason)[:300]}", {"provider_id": "openai", "asset": "script",
+                                                                    "model_task": e.record()}) from e
+    if prov["kind"] != "real":
+        raise _Held(f"REAL_SCRIPT_MISSING: {prov.get('fallback_reason') or 'no answer of the provider'}",
+                    {"provider_id": "openai", "asset": "script"})
+    pics = out["pictures"]
+    s = {"title": out["title"], "hook": out["hook"], "key_message": out["key_message"]["text"],
+         "points": [{"heading": p["heading"], "text": p["text"], "sources": p["evidence_ids"]} for p in out["points"]],
+         "closing": out["closing"], "pictures": [pics["opening"], *pics["points"], pics["closing"]],
+         "language": language, "format": format_key, "model_id": prov.get("model_id"),
+         "sources": sorted({x for p in out["points"] for x in p["evidence_ids"]} | set(out["key_message"]["evidence_ids"])),
+         "facts_sha256": {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts}}
+    financial = is_financial(ctx.st["full"])
+    if financial:  # the notice the engine puts on every page of a financial piece belongs to its words
+        s["notice"] = FINANCE_DISCLAIMER
+    s["sha256"] = hashlib.sha256(text_of(s).encode()).hexdigest()
+    ctx.runner._art(ctx.st, rec, "script.json", {"script": s, "provenance": prov})
+    bad = [f for f in claims_adapter.policy_findings(text_of(s), financial=financial)
+           if f["severity"] == "BLOCK"]
+    if bad or (hi := prohibited(text_of(s))):
+        raise _Held("REAL_SCRIPT_REFUSED: the content policy refuses these words: " + ", ".join(
+            [f["rule_id"] if "rule_id" in f else json.dumps(f)[:80] for f in bad] or hi)[:300],
+            {"provider_id": "openai", "asset": "script", "policy": bad})
+    rec.evidence.update(script={k: v for k, v in s.items() if k != "facts_sha256"}, title=s["title"],
+                        payload_sha256=s["sha256"], sources=s["sources"])
+    rec.reason = (f"script written by {s['model_id']} from {len(s['sources'])} approved fact(s): {len(s['points'])} points, "
+                  f"one picture idea per scene; every claim UNVERIFIED until a person has read it")
+    ctx.remember("script", s)
+    return prov
+
+
+__all__ = ["HOLD", "copy_of", "description", "overlay", "text_of", "write"]
