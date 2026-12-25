@@ -197,6 +197,7 @@ class Facts:
     waiting_stage: str | None = None         # result.waiting_for.stage
     stages: tuple[tuple[int, str, str, str], ...] = ()  # (index, key, status, reason)
     approval: str | None = None              # approvals.decision of the run's approval (PENDING/GO/REJECTED/REVOKED)
+    decision_note: str | None = None         # what the approver wrote with the decision
     revision_feedback: str | None = None     # a reviewer revision request recorded for this version
     schedule_state: str | None = None        # schedule_intents.state (PREPARED/CANCELLED/SUPERSEDED)
     publications: tuple[tuple[str, bool, bool], ...] = ()  # (state, synthetic, verified: platform_ref + receipt)
@@ -232,7 +233,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
         reason = failed[0][1] if failed else "the production run failed"
         return "failed", reason, "regenerate a new version (or retry the automation run)"
     if f.approval in ("REJECTED", "REVOKED"):
-        why = f.revision_feedback or ("the approver rejected this version" if f.approval == "REJECTED" else
+        said = f": {f.decision_note}" if f.decision_note else ""
+        why = f.revision_feedback or (f"the approver rejected this version{said}" if f.approval == "REJECTED" else
                                       "the approval was revoked by a brand policy change")
         return "revision_required", why, "regenerate a new version"
     if f.revision_feedback and f.approval != "GO":
@@ -550,7 +552,8 @@ class ContentCenter:
             has_run=True, run_status=r["run_status"] or "RUNNING", exec_status=r["status"],
             waiting_stage=(r["waiting_for"] or {}).get("stage") if isinstance(r["waiting_for"], dict) else None,
             stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),
-            approval=decision, revision_feedback=fb, schedule_state=intent["state"] if intent else None,
+            approval=decision, decision_note=(ap or {}).get("decision_note"), revision_feedback=fb,
+            schedule_state=intent["state"] if intent else None,
             publications=tuple((p["state"], bool(p["synthetic"]), bool(p["platform_ref"] and p["has_receipt"]))
                                for p in pubs),
             stalled=stalled), ctx
@@ -622,8 +625,8 @@ class ContentCenter:
         out = {
             "content_id": cid, "tenant_id": d.tid, "client_name": d.name if p is not None and is_platform_admin(p) else None,
             "brand_id": brand, "brand_name": d.brands.get(brand or ""), "property_id": (r or {}).get("property_id"),
-            "title": str(state.get("title") or obj.get("topic") or (a or {}).get("topic") or "Untitled content")[:200],
-            "topic": obj.get("topic") or (a or {}).get("topic"), "format": pipeline,
+            "title": str(state.get("title") or state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic") or "Untitled content")[:200],
+            "topic": state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic"), "format": pipeline,
             "format_label": FORMAT_LABELS.get(pipeline or "", pipeline),
             "platform": (dest or {}).get("platform") or FORMAT_PLATFORM.get(pipeline or ""), "destination": dest,
             "automation": ({"automation_id": str(a["automation_id"]), "name": a.get("automation_name"),
@@ -1142,6 +1145,8 @@ class ContentCenter:
             res = no("This version has no production run.")
         elif run["status"] != "RUNNING" or not waiting:
             res = no(f"Nothing to resume: the run is {run['run_status'] or run['status']}.")
+        elif run["actor_id"] != p.actor_id and str(run["actor_id"]).startswith("automation-runner:"):
+            res = no("The automation continues this run by itself after the decision.")
         elif run["actor_id"] != p.actor_id:
             res = no(f"Only the run's requester ({run['actor_id']}) can resume it.")
         elif waiting.get("stage") == "approval" and (ap is None or ap["decision"] == "PENDING"):

@@ -45,7 +45,7 @@ SELECT 'automation' AS kind, r.run_id AS id, r.brand_id, a.name AS title, 'autom
 _BRAIN_SQL = """
 SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' ELSE 'workflow' END AS kind,
        e.execution_id AS id, e.brand_id,
-       left(coalesce(nullif(e.objective->>'topic', ''), nullif(e.objective->>'objective', ''), e.plan->>'workflow_name',
+       left(coalesce(e.result->'state'->>'selected_topic', nullif(e.objective->>'topic', ''), nullif(e.objective->>'objective', ''), e.plan->>'workflow_name',
                      'Execution'), 200) AS title,
        coalesce(e.plan->>'workflow_id', e.spec_workflow_id, e.objective->>'pipeline', '') AS workflow,
        NULL::text AS automation_id, NULL::text AS trigger, e.correlation_id, e.actor_id,
@@ -221,7 +221,8 @@ class Executions:
             if kind == "production":
                 g = self._production(conn, tid, row, client, EXPLAIN)
                 parent = str(row["idempotency_key"] or "").removeprefix("production-b9c:automation:")
-                return self._head(kind, row, eg.brain_state(row), client, title=(row["objective"] or {}).get("topic"),
+                return self._head(kind, row, eg.brain_state(row), client, title=((row["result"] or {}).get("state") or {}).get("selected_topic")
+                                  or (row["objective"] or {}).get("topic"),
                                   workflow=(row["objective"] or {}).get("pipeline"),
                                   parent=("automation", parent) if parent != row["idempotency_key"] else None,
                                   content_id=self._content_id(conn, tid, row)), g

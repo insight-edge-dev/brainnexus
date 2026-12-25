@@ -26,7 +26,7 @@ export function BenchmarkReadinessPanel({ mode }: { mode: ApiMode }) {
       <div>
         <h2>Real-provider benchmark readiness</h2>
         <p>
-          Mission 41 Lane E (operator-approved beyond RC4): five providers × fifteen checks. Credentials appear as variable names only; prices are AI-read and ESTIMATED; nothing
+          Five providers × fifteen checks. Credentials appear as variable names only; prices are AI-read and ESTIMATED; nothing
           here verifies, approves or calls a provider.
         </p>
       </div>

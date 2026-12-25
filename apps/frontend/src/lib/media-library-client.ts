@@ -83,6 +83,29 @@ export function bytesText(n: number | null | undefined): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
+const ROLE_NAME: Record<string, string> = {
+  video: "Video", static: "Image", static_image: "Image", static_creative: "Image", slide: "Slide", thumbnail: "Cover image", poster: "Poster frame", preview: "Preview",
+  srt: "Captions (SRT)", vtt: "Captions (VTT)", audio_mix: "Audio track", storyboard: "Storyboard", manifest: "Production record", voiceover_script: "Voiceover script",
+  voiceover_placeholder: "Narration placeholder", video_joined: "Joined scenes, no sound", scene_keyframe: "Scene frame",
+  "layer:artwork": "Artwork layer", "layer:background": "Background layer", "layer:chart": "Chart layer", "layer:surface": "Surface layer", "layer:typography": "Text layer",
+};
+
+/**
+ * What a person calls this file: what it is, which slide or scene and shape (read from its technical name), and the
+ * content it was made for. A file whose purpose is not known keeps the name it was stored with.
+ */
+export function fileName(a: Pick<LibraryAsset, "asset_role" | "label" | "sha256"> & { content?: LibraryAsset["content"] }): string {
+  const own = a.label || `${a.sha256.slice(0, 12)}…`;
+  const what = a.asset_role ? ROLE_NAME[a.asset_role] : undefined;
+  if (!what) return own;
+  const unit = /\bu(\d{2})_(\d+x\d+)\b/.exec(a.label);
+  const scene = /\bs(\d{2})-/.exec(a.label);
+  const nth = unit ? ` ${Number(unit[1])}` : scene ? ` ${Number(scene[1])}` : "";
+  const part = a.asset_role === "slide" || a.asset_role === "scene_keyframe" ? nth : unit && a.asset_role?.startsWith("layer:") ? `, picture${nth}` : "";
+  const shape = unit ? ` (${unit[2].replace("x", ":")})` : "";
+  return `${what}${part}${shape}${a.content?.title ? ` · ${a.content.title}` : ""}`;
+}
+
 /** Why a file is where it is, in the words of the storage policy. */
 export function tierText(a: Pick<LibraryAsset, "tier" | "final_deliverable" | "upload">): string {
   if (a.tier === "MANAGED") return "Managed store";

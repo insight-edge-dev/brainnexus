@@ -56,6 +56,12 @@ class LibraryUpload(_Out):
     stored_at: str | None
 
 
+class LibraryContent(_Out):
+    content_id: str | None
+    title: str | None
+    production_run_id: str
+
+
 class LibraryAsset(_Out):
     asset_id: str
     sha256: str
@@ -84,6 +90,7 @@ class LibraryAsset(_Out):
     in_use: bool
     in_use_reason: str | None
     upload: LibraryUpload | None
+    content: LibraryContent | None  # the content the file was made for, when a run records it
 
 
 class LibraryList(_Out):
@@ -369,7 +376,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
     def assets(tenant_id: str | None = None, brand_id: str | None = None, kind: Kind | None = None,
                state: State | None = None, tier: Tier | None = None, final: bool | None = None,
                held: bool | None = None, q: str | None = Query(default=None, max_length=200),
-               sort: Literal["newest", "largest", "expiring"] = "newest", limit: int = Query(default=24, ge=1, le=100),
+               sort: Literal["newest", "finished", "largest", "expiring"] = "newest", limit: int = Query(default=24, ge=1, le=100),
                offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)) -> dict[str, Any]:
         _, tid, b = one(authorization, tenant_id, brand_id, "assets")
         return call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, q=q or None, sort=sort,

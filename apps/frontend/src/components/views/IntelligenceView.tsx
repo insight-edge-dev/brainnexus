@@ -36,7 +36,7 @@ type Tab = "overview" | "sources" | "collections" | "items" | "competitors" | "t
 function Header({ actions }: { actions?: ReactNode }) {
   return (
     <PageHeader
-      eyebrow="Mission 40 · Client Intelligence Hub"
+      eyebrow="Client intelligence"
       title={
         <>
           Intelligence Hub <SyntheticLabel />

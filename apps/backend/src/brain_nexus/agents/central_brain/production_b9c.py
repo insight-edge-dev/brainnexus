@@ -487,6 +487,7 @@ def _trim(v: Any, depth: int = 0) -> Any:
 
 
 # Persisted cross-stage state (ids only; everything else is re-read through the API).
+LEAD_DAYS = 2  # a run without a requested date plans the first free slot from here on (time for the approval)
 _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_sha256", "w16", "schedule",
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
@@ -690,7 +691,8 @@ class ProductionCoordinator:
         out_dir = runs_dir() / rid
         api = CallerApi(AsgiClient(self.app), self.forward, run_id=rid)
         who = Identity("caller", "<forwarded>")
-        planned = date.fromisoformat(req["planned_date"]) if req.get("planned_date") else None
+        planned = date.fromisoformat(req["planned_date"]) if req.get("planned_date") \
+            else date.today() + timedelta(days=LEAD_DAYS)
         runner = ScenarioRunner(api, author=who, approver=who, brand_id=row["brand_id"],
                                 property_id=row["property_id"], out_dir=out_dir, planned_date=planned,
                                 topic=req["topic"], run_tag=rid[:8])
@@ -1252,11 +1254,31 @@ class _Ctx:
                         "start a run with another topic (nothing was cancelled or changed)",
                         {"channel_id": self.st["channel"], "topic": topic})
         if not self.req.get("planned_date"):
-            slots = {(r.get("planned_date"), r.get("slot_local")) for r in rows}
-            d = self.runner.planned_date
-            while (d.isoformat(), self.spec.slot) in slots:
-                d += timedelta(days=2)
-            self.runner.planned_date = d
+            self.runner.planned_date = self._free_day(rows, self.runner.planned_date, step=2)
+
+    def _free_day(self, rows: list[dict[str, Any]], d: date, *, step: int = 1) -> date:
+        slots = {(r.get("planned_date"), r.get("slot_local")) for r in rows}
+        while (d.isoformat(), self.spec.slot) in slots:
+            d += timedelta(days=step)
+        return d
+
+    def _move_past_day(self, rec: StageRecord) -> dict[str, Any] | None:
+        """The approval came after the planned day: the entry moves to the next free day (the calendar records it). A
+        date that a person asked for is never moved: its preparation is held by the schedule check."""
+        first = datetime.now(timezone.utc).date() + timedelta(days=1)
+        eid = self.st["entry"]["entry_id"]
+        rows = self.api.all_items("/sandbox/v1/calendar/entries", self.who,
+                                  {"channel_id": self.st["channel"], "brand_id": self.runner.brand_id,
+                                   "include_inactive": "false"})
+        e = next((r for r in rows if r.get("entry_id") == eid), None)
+        if self.req.get("planned_date") or e is None or date.fromisoformat(e["planned_date"]) >= first:
+            return None
+        day = self._free_day(rows, first)
+        code, got = self.api.post(f"/sandbox/v1/calendar/entries/{eid}/reschedule", self.who, {
+            "planned_date": day.isoformat(), "slot_local": e["slot_local"], "timezone": e["timezone"],
+            "expected_version": e["version"]})
+        self.api.ok(code, got, 200)
+        return {"from": e["planned_date"], "to": day.isoformat(), "reason": "approved after the planned day"}
 
     # 5 ------------------------------------------------------------------------------------------------------------
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
@@ -1725,7 +1747,9 @@ class _Ctx:
     # 17 -----------------------------------------------------------------------------------------------------------
     @_needs("approval", "entry", "run")
     def s_scheduling(self, rec: StageRecord) -> dict[str, Any]:
+        moved = self._move_past_day(rec)
         self.runner._s10_schedule(self.spec, self.st, rec)
+        rec.evidence["moved"] = moved
         got = [i for i in self._all_items("/sandbox/v1/receipts") if i.get("asset_sha256") == self.st["payload_sha256"]]
         rec.evidence["receipts"] = [{"receipt_id": g["receipt_id"], "delivery": g["delivery"],
                                      "synthetic": g["synthetic"]} for g in got]

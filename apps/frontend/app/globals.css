@@ -436,7 +436,8 @@ dialog.lightbox:fullscreen { width: 100vw; height: 100vh; border: 0; border-radi
 .lifecycle-detail { display: grid; gap: 0.4rem; padding: 0.6rem 0.75rem; border-radius: 8px; background: var(--surface-2); }
 dialog.quick-view { width: min(980px, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; }
 .media-tile button.media-thumb { width: 100%; padding: 0; border: 0; cursor: pointer; }
-.thumb-button { width: 64px; min-width: 64px; height: 40px; aspect-ratio: auto; padding: 0; border: 0; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.thumb-button { width: 56px; min-width: 56px; height: 56px; aspect-ratio: auto; padding: 0; border: 0; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.thumb-button img { width: 100%; height: 100%; object-fit: contain; }
 .thumb-button:focus-visible, .media-tile .media-thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 @media (max-width: 760px) {
   dialog.lightbox { width: 100vw; height: 100vh; border-radius: 0; }

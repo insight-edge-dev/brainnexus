@@ -189,3 +189,9 @@ def test_the_team_sees_the_focused_tasks_it_can_start(c):
     assert (hook["workflow_id"], hook["start"], hook["platforms"]) == ("W12", "objective", ["whatsapp"])
     assert next(t for t in items if t["format"] == "sitemap")["prefix"] == "seo-diagnostics"
     err(c.get(f"{BASE}/tasks", headers=W.h(f"{A}:viewer")), 403, "FORBIDDEN")
+
+
+def test_every_stored_execution_status_has_a_state():
+    from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+
+    assert {s.value for s in ExecutionStatus} == set(MON.EXEC_STATE)

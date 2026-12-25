@@ -174,6 +174,14 @@ def test_copy_deck_drops_overlong_points():
     assert "kL" in r.output.dropped_points and r.status is ResultStatus.DRAFT
     assert [s.slide_no for s in r.output.slides] == list(range(1, len(r.output.slides) + 1))  # renumbered
     assert all(s.index_label == f"{s.slide_no}/{len(r.output.slides)}" for s in r.output.slides)
+    # a static post leaves out whole points until its caption fits; the point on the image always stays
+    concept = _concept("static_post").output
+    full = _copy(concept, "static_post", limit=5000).output
+    fits = _copy(concept, "static_post", limit=len(full.caption) - 1)
+    assert not full.dropped_points and fits.status is ResultStatus.DRAFT and fits.output.checks["caption_length_ok"]
+    assert len(fits.output.dropped_points) == 1 and fits.output.slides[0].support[0] not in fits.output.dropped_points
+    kept = [p.text for p in PTS if p.item_id not in fits.output.dropped_points]
+    assert all(f"• {t}" in fits.output.caption for t in kept) and len(kept) == len(PTS) - 1
     tight = _copy(_concept("static_post").output, "static_post", limit=200)
     assert tight.status is ResultStatus.HELD and tight.output.checks["caption_length_ok"] is False
 

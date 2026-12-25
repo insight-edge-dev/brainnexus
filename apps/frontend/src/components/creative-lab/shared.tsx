@@ -28,7 +28,7 @@ export function LabHeader({ title, subtitle, current, onRefresh }: { title: stri
   return (
     <>
       <PageHeader
-        eyebrow={`Creative production · ${LANE_C_LABEL}`}
+        eyebrow={LANE_C_LABEL}
         title={
           <>
             {title} <SyntheticLabel />
@@ -73,7 +73,7 @@ export function LaneNotice() {
     <div className="notice info" data-testid="creative-lab-scope">
       <Icon name="shield" size={16} />
       <div>
-        {LANE_C_LABEL}: outputs are labelled <strong>SYNTHETIC</strong> unless they were made from recorded provider media. Nothing is published (publish BLOCKED),
+        Outputs are labelled <strong>SYNTHETIC</strong> unless they were made from recorded provider media. Nothing is published (publish BLOCKED),
         approved (approval effect NONE) or accepted: a QC pass reads &quot;pending human review&quot; and human acceptance is a separate, independent step.
       </div>
     </div>

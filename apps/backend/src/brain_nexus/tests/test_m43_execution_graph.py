@@ -221,3 +221,15 @@ def test_replay_entries_are_in_time_order_and_the_revision_follows_the_state():
     assert same == eg.revision("running", g)
     g.nodes[0].state = "failed"
     assert eg.revision("running", g) != same
+
+
+def test_a_scheduled_run_is_not_busy_because_no_performance_record_exists():
+    d = definition()
+    d["nodes"].insert(5, {"id": "scheduling_preparation", "type": "scheduling_preparation", "position": {"x": 1, "y": 2}})
+    rows = [stage(k) for k in KEYS[:17]] + [stage("performance", "WAITING", finished_at=None, reason="no observations")]
+    s = states(eg.automation_graph(auto("succeeded"), d, eg.production_graph(run(rows, run_status="AWAITING_EVIDENCE"))))
+    assert s["scheduling_preparation"] == "completed" and s["authorized_publication"] == "held"
+    assert "running" not in s.values()
+    rows[-1] = stage("performance", "FAILED", reason="the metrics import failed")
+    s = states(eg.automation_graph(auto("succeeded"), d, eg.production_graph(run(rows, "FAILED", "FAILED"))))
+    assert s["scheduling_preparation"] == "failed"  # a failure stays visible

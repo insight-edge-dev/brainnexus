@@ -1113,9 +1113,10 @@ def build_content_router(svc: Any) -> APIRouter:
                     raise SandboxError(rel.status_code, str(err.get("error_code") or "CALENDAR_RELEASE_FAILED"),
                                        str(err.get("message") or "the previous version's calendar entry could not"
                                                                  " be released"))
+            topic = (src["state"] or {}).get("selected_topic") or obj.get("topic")
             create = ProductionRunCreate.model_validate({
                 "brand_id": src["brand_id"], "property_id": src["property_id"], "pipeline": obj["pipeline"],
-                **({"topic": obj["topic"]} if obj.get("topic") else {}),
+                **({"topic": topic} if topic else {}),
                 **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "narration_language",
                                        "narration_voice_id") if obj.get(k) is not None}})
             co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))

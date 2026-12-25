@@ -12,6 +12,7 @@ Performance and learning follow a publication, so synthetic observations of an u
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from brain_nexus.core.content_items import FINAL_STAGE, STATUS_LABELS, Facts, derive
@@ -56,6 +57,13 @@ def _phase(key: str, state: State = "not_started", *, started: str | None = None
             "note": note or None, "outputs": []}
 
 
+def _day(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).strftime("%d %b %Y, %H:%M UTC").lstrip("0")
+    except ValueError:
+        return iso
+
+
 def stop_of(f: Facts, status: str) -> Stop | None:
     """Why an item is not moving, or None."""
     if status == "revision_required":
@@ -98,7 +106,7 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
                                       note=f"the schedule was {f.schedule_state.lower()}")
         elif f.schedule_state == "PREPARED":
             out["scheduled"] = _phase("scheduled", "done", started=i.get("created_at"), finished=i.get("created_at"),
-                                      note=f"for {i['scheduled_at']}" if i.get("scheduled_at") else None)
+                                      note=f"planned for {_day(i['scheduled_at'])}" if i.get("scheduled_at") else None)
         elif s17.get("status") in ("HELD", "BLOCKED", "FAILED"):
             out["scheduled"] = _phase("scheduled", "failed" if s17["status"] == "FAILED" else "held",
                                       started=s17.get("started_at"), note=s17.get("reason"))

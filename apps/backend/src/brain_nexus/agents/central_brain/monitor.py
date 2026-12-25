@@ -42,7 +42,7 @@ STATE = {"PASS": "completed", "HELD": "held", "BLOCKED": "held", "FAILED": "fail
          "PENDING": "not_started", "NOT_APPLICABLE": "skipped"}
 STEP_STATE = {"FAILED": "failed", "HELD": "held"}
 EXEC_STATE = {"RECEIVED": "queued", "PLANNED": "queued", "RUNNING": "running", "AWAITING_APPROVAL": "waiting_approval",
-              "HELD": "held", "DENIED": "held", "FAILED": "failed", "CANCELLED": "cancelled"}
+              "PREPARED": "completed", "HELD": "held", "DENIED": "held", "FAILED": "failed", "CANCELLED": "cancelled"}
 PRECEDENCE = ("failed", "held", "waiting_approval", "running", "queued", "completed", "skipped", "not_started")
 CHECK_STAGES = {8, 9, 10, 15}
 REVIEW_CAPS = frozenset({"C037", "C038", "C039"})  # claim, compliance and quality review capabilities

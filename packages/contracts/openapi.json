@@ -31907,6 +31907,16 @@
             "title": "Byte Size",
             "type": "integer"
           },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "anyOf": [
               {
@@ -32099,7 +32109,8 @@
           "final_deliverable",
           "in_use",
           "in_use_reason",
-          "upload"
+          "upload",
+          "content"
         ],
         "title": "LibraryAsset",
         "type": "object"
@@ -32129,6 +32140,16 @@
           "byte_size": {
             "title": "Byte Size",
             "type": "integer"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "anyOf": [
@@ -32390,6 +32411,7 @@
           "in_use",
           "in_use_reason",
           "upload",
+          "content",
           "provenance",
           "storage_object",
           "used_by",
@@ -32494,6 +32516,44 @@
           "managed_usage"
         ],
         "title": "LibraryBrandUsage",
+        "type": "object"
+      },
+      "LibraryContent": {
+        "additionalProperties": false,
+        "properties": {
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          },
+          "production_run_id": {
+            "title": "Production Run Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "content_id",
+          "title",
+          "production_run_id"
+        ],
+        "title": "LibraryContent",
         "type": "object"
       },
       "LibraryCopy": {
@@ -105367,6 +105427,7 @@
               "default": "newest",
               "enum": [
                 "newest",
+                "finished",
                 "largest",
                 "expiring"
               ],

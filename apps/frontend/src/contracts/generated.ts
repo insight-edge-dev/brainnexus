@@ -4866,6 +4866,7 @@ export interface LibraryAsset {
   "asset_role": string | null;
   "brand_id": string;
   "byte_size": number;
+  "content": LibraryContent | null;
   "created_at": string | null;
   "duration_ms": number | null;
   "expired_by_date": boolean;
@@ -4896,6 +4897,7 @@ export interface LibraryAssetDetail {
   "asset_role": string | null;
   "brand_id": string;
   "byte_size": number;
+  "content": LibraryContent | null;
   "created_at": string | null;
   "duration_ms": number | null;
   "expired_by_date": boolean;
@@ -4947,6 +4949,12 @@ export interface LibraryBrandUsage {
   "uploads_failed": number;
   "uploads_open": number;
   "working": LibrarySize;
+}
+
+export interface LibraryContent {
+  "content_id": string | null;
+  "production_run_id": string;
+  "title": string | null;
 }
 
 export interface LibraryCopy {

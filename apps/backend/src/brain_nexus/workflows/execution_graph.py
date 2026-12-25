@@ -446,10 +446,14 @@ def combine(states: list[str]) -> str:
     return "queued" if "queued" in rest else rest[0]
 
 
+AFTER_PUBLICATION = ("performance", "optimization")
+
+
 def stage_owners(nodes: list[dict[str, Any]], stage: dict[str, Node]) -> dict[str, list[str]]:
     """Which production stages each step of a definition shows. Every production runs all stages, whatever the
     definition names: a stage no step names belongs to the step before it, so work in progress and failures are never
-    invisible. Approval steps take a foreign stage only when it stopped (they must not look busy or undecided)."""
+    invisible. What follows a publication (performance, optimization) is work of no other step: it waits for records
+    that may never come, so only its failure is shown. Approval steps take a foreign stage only when it stopped (they must not look busy or undecided)."""
     own = {d["id"]: [k for k in NODE_STAGES.get(d["type"], ()) if k in stage] for d in nodes}
     approvals = {d["id"] for d in nodes if d["type"] == "human_approval"}
     named = {k: i for i, ks in own.items() for k in ks}
@@ -461,6 +465,8 @@ def stage_owners(nodes: list[dict[str, Any]], stage: dict[str, Node]) -> dict[st
             before = max(before or named[k], named[k], key=rank.get)  # the furthest step reached so far
         elif k in stage and (before or first):
             i = before or first
+            if k in AFTER_PUBLICATION and stage[k].state != "failed":
+                continue
             if i not in approvals or stage[k].state in ("held", "failed"):
                 own[i].append(k)
     return own

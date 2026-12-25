@@ -59,7 +59,7 @@ export type {
   CreativeQcReport,
 };
 
-export const LANE_C_LABEL = "Mission 41 Lane C (operator-approved beyond RC4)";
+export const LANE_C_LABEL = "Creative production";
 export const BRIEF_ID = /^bf-[0-9a-f]{16}$/;
 export const REPORT_ID = /^qc-[0-9a-f]{16}$/;
 export const ASPECTS = ["1:1", "4:5", "9:16", "16:9"] as const;

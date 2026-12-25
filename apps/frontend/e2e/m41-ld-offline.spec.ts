@@ -19,7 +19,7 @@ test.describe("M41 Lane D pages offline", () => {
       await page.goto(path);
       await expect(page.getByTestId("offline-demo-indicator")).toBeVisible();
       await expect(page.getByTestId("connected-only")).toBeVisible();
-      await expect(page.getByText("Mission 41 Lane D (operator-approved beyond RC4)").first()).toBeVisible();
+      await expect(page.locator(".eyebrow", { hasText: "Category intelligence" }).first()).toBeVisible();
       await page.waitForLoadState("networkidle");
       expect(hits.filter((h) => LANE_D_API.test(h))).toEqual([]);
     });

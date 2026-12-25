@@ -84,7 +84,7 @@ const SHA2 = "b".repeat(64);
 const asset = (over: Record<string, unknown> = {}) => ({
   asset_id: `fx-asset-${String(over.sha256 ?? SHA).slice(0, 4)}`, asset_role: "final_video", brand_id: "fx-brand-a", byte_size: 2_621_440, created_at: T, duration_ms: 6000, expired_by_date: false,
   expires_at: "2027-01-20T10:00:00.000Z", final_deliverable: true, height: 1920, in_use: false, in_use_reason: null, kind: "document", label: "Fixture final file", license_status: "OWNED", mime_type: "text/plain",
-  on_hold: false, registered_by: "fx-editor", retention_days: 30, rights_status: "CLEARED", sha256: SHA, source: "GENERATED", state: "ACTIVE", synthetic: true, tier: "WORKING", upload: null, width: 1080, ...over,
+  on_hold: false, registered_by: "fx-editor", retention_days: 30, rights_status: "CLEARED", sha256: SHA, source: "GENERATED", state: "ACTIVE", synthetic: true, tier: "WORKING", upload: null, width: 1080, content: null, ...over,
 });
 const detail = (over: Record<string, unknown> = {}) => ({
   ...asset(), history: [{ event_id: "fx-ev-1", event: "REGISTERED", from_state: null, to_state: "ACTIVE", actor_id: "fx-editor", reason: null, created_at: T }], holds: [], made_from: [], made_from_unregistered: [], made_into: [],
@@ -98,7 +98,7 @@ const size = (files: number, bytes: number | null) => ({ files, bytes });
 const libraryGets = () => {
   const row = { brand_id: "fx-brand-a", brand_name: "Fixture Brand A", by_kind: [{ kind: "video", files: 2, bytes: null }], by_state: [], managed: size(1, 1024), managed_usage: null, on_hold: 1, total: size(3, null), uploads_failed: 1, uploads_open: 0, working: size(2, null) };
   return {
-    "media/library": { items: [asset(), asset({ sha256: SHA2, label: "Fixture older file", on_hold: true, in_use: true, in_use_reason: "approved content", tier: "MANAGED" })], total: 2, limit: 24, offset: 0 },
+    "media/library": { items: [asset(), asset({ sha256: SHA2, label: "carousel u04_1x1 1080x1080", asset_role: "slide", content: { content_id: "pr-fx", title: "Fixture topic", production_run_id: "fx-run" }, on_hold: true, in_use: true, in_use_reason: "approved content", tier: "MANAGED" })], total: 2, limit: 24, offset: 0 },
     "media/library/usage": { brands: [row], managed: size(1, 1024), tenant_id: "fx-client-a", total: size(3, null), working: size(2, null) },
     "media/library/store": { backend: "local", codes: [], free_bytes: null, managed_provider: null, managed_state: "NOT_SELECTED", managed_uploads: "NOT_SELECTED", provider_contacted: false, working_state: "AVAILABLE" },
     "media/library/duplicates": { brands_compared: 2, extra_bytes: 2048, limit: 24, offset: 0, total: 1, items: [{ byte_size: 2048, extra_bytes: 2048, kind: "image", sha256: SHA2, copies: [{ asset_id: "x", brand_id: "fx-brand-a", brand_name: "Fixture Brand A", label: "one", created_at: T, state: "ACTIVE", tier: "WORKING" }, { asset_id: "y", brand_id: "fx-brand-b", brand_name: "Fixture Brand B", label: "two", created_at: T, state: "ACTIVE", tier: "WORKING" }] }] },
@@ -120,6 +120,10 @@ test.describe("media library", () => {
     await expect(page.locator(`[data-sha="${SHA2}"]`)).toContainText("Legal hold");
     await expect(page.locator(`[data-sha="${SHA2}"]`)).toContainText("In use: approved content");
     await expect(page.getByTestId("library-store")).toContainText("not selected");
+    // a produced file is named by what it is and the content it was made for, not by its technical name
+    await expect(page.locator(`[data-sha="${SHA2}"]`)).toContainText("Slide 4 (1:1) · Fixture topic");
+    await expect(page.locator(`[data-sha="${SHA2}"]`)).not.toContainText("u04_1x1");
+    expect(q(log.calls.find((c) => c.path === "media/library")!).get("sort")).toBe("finished");
     await page.getByTestId("library-filter-tier").selectOption("MANAGED");
     await page.getByTestId("library-filter-held").check();
     await expect.poll(() => log.calls.filter((c) => c.path === "media/library").map((c) => `${q(c).get("tier")}/${q(c).get("held")}`).at(-1)).toBe("MANAGED/true");

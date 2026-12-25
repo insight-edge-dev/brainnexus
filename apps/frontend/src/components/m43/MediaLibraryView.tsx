@@ -15,6 +15,7 @@ import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
 import {
   LIBRARY_ERROR_TEXT,
   bytesText,
+  fileName,
   libraryFileUrl,
   mediaLibraryApi,
   tierText,
@@ -185,7 +186,7 @@ function Summary({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
 // ---- files -----------------------------------------------------------------------------------------------------------
 function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: Rights }) {
   const ids = { kind: useId(), state: useId(), tier: useId(), sort: useId(), q: useId() };
-  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "newest", q: "", final: "", held: "" });
+  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "finished", q: "", final: "", held: "" });
   const [draft, setDraft] = useState("");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
@@ -215,7 +216,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
         {pick(ids.kind, "Type", "kind", [["", "All"], ["image", "Images"], ["video", "Videos"], ["audio", "Audio"], ["document", "Documents"]])}
         {pick(ids.tier, "Stored in", "tier", [["", "Anywhere"], ["MANAGED", "Managed store"], ["WORKING", "Local storage"]])}
         {pick(ids.state, "State", "state", [["", "All"], ...(Object.entries(STATE_LABEL) as [string, string][])])}
-        {pick(ids.sort, "Order", "sort", [["newest", "Newest first"], ["largest", "Largest first"], ["expiring", "Expiring first"]])}
+        {pick(ids.sort, "Order", "sort", [["finished", "Finished files first"], ["newest", "Newest first"], ["largest", "Largest first"], ["expiring", "Expiring first"]])}
         <label className="row small" style={{ alignSelf: "end", gap: "0.35rem" }}>
           <input type="checkbox" checked={f.final === "true"} onChange={(e) => set({ final: e.target.checked ? "true" : "" })} data-testid="library-filter-final" /> Finished files only
         </label>
@@ -254,12 +255,12 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                 <ul className="media-grid" style={{ listStyle: "none", margin: 0 }} data-testid="library-grid">
                   {d.items.map((a) => (
                     <li key={a.asset_id} className="media-tile" data-testid="library-row" data-sha={a.sha256} data-tier={a.tier} data-state={a.state}>
-                      <button type="button" className="media-thumb" onClick={() => (playable(a) ? setLarge(a.sha256) : setOpen(a.sha256))} aria-label={`Open ${a.label || shortId(a.sha256, 12)}`} data-testid="library-tile">
+                      <button type="button" className="media-thumb" onClick={() => (playable(a) ? setLarge(a.sha256) : setOpen(a.sha256))} aria-label={`Open ${fileName(a)}`} data-testid="library-tile">
                         <Thumb a={a} at={at} fill />
                       </button>
                       <div className="media-meta">
                         <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left" }} onClick={() => setOpen(a.sha256)} data-testid="library-open">
-                          {a.label || shortId(a.sha256, 12)}
+                          {fileName(a)}
                         </button>
                         <span className="muted">
                           {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]}
@@ -286,15 +287,15 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                     {d.items.map((a) => (
                       <tr key={a.asset_id} data-testid="library-row" data-sha={a.sha256} data-tier={a.tier} data-state={a.state}>
                         <th scope="row">
-                          <span className="row" style={{ gap: "0.6rem", alignItems: "flex-start" }}>
+                          <span className="row" style={{ gap: "0.6rem", alignItems: "flex-start", flexWrap: "nowrap" }}>
                             <Thumb a={a} at={at} />
                             <span>
                               <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left" }} onClick={() => setOpen(a.sha256)} data-testid="library-open">
-                                {a.label || shortId(a.sha256, 12)}
+                                {fileName(a)}
                               </button>
                               <span className="cell-sub" style={{ display: "block" }}>
                                 {humanize(a.kind)}
-                                {a.asset_role ? ` · ${humanize(a.asset_role)}` : ""}
+                                {a.final_deliverable ? " · finished file" : ""}
                                 {a.synthetic ? " · synthetic" : ""}
                               </span>
                             </span>
@@ -334,7 +335,7 @@ const playable = (a: LibraryAsset) => a.state === "ACTIVE" && ["image", "video",
 function libraryItem(a: LibraryAsset, at: LibraryScope): ViewerItem {
   return {
     id: a.sha256,
-    label: a.label || shortId(a.sha256, 12),
+    label: fileName(a),
     kind: a.kind,
     mime: a.mime_type,
     url: playable(a) ? libraryFileUrl(at, a.sha256, "preview") : null,
@@ -434,11 +435,17 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
             <>
               <section className="card" aria-labelledby={`${confirmId}-h`}>
                 <div className="card-head">
-                  <h2 id={`${confirmId}-h`}>{d.label || shortId(d.sha256, 12)}</h2>
+                  <h2 id={`${confirmId}-h`}>{fileName(d)}</h2>
                 </div>
                 <div className="card-body stack">
                   {active ? <Preview d={d} at={at} /> : <p className="muted">The file cannot be opened: {STATE_LABEL[d.state].toLowerCase()}.</p>}
                   <dl className="kv">
+                    <Kv
+                      label="Made for"
+                      value={d.content?.content_id ? <Link href={`/content/${d.content.content_id}`}>{d.content.title ?? "Open the content"}</Link> : (d.content?.title ?? "No content is recorded for this file")}
+                      testId="library-detail-content"
+                    />
+                    <Kv label="Stored as" value={d.label || null} />
                     <Kv label="Stored in" value={tierText(d)} testId="library-detail-tier" />
                     <Kv label="Purpose" value={d.asset_role ? humanize(d.asset_role) : null} />
                     <Kv label="Type and size" value={`${d.mime_type ?? d.kind}, ${bytesText(d.byte_size)}${d.width && d.height ? `, ${d.width}×${d.height}` : ""}${d.duration_ms ? `, ${(d.duration_ms / 1000).toFixed(1)} s` : ""}`} />
@@ -550,8 +557,7 @@ function Versions({ d, current, onOpen }: { d: LibraryAssetDetail; current: stri
         <ul className="small" style={{ margin: 0 }}>
           {items.map((x) => (
             <li key={x.sha256}>
-              {link(x.sha256, x.label || shortId(x.sha256, 12))}
-              {x.asset_role ? ` · ${humanize(x.asset_role)}` : ""}
+              {link(x.sha256, fileName(x))}
             </li>
           ))}
         </ul>

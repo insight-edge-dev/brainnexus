@@ -23,7 +23,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Super Admin"
       title="Platform overview"
-      subtitle="All clients, brands, accounts, automations and runs across the platform, as the backend reports them. Proposed multi-client foundation beyond RC4: synthetic sandbox data only, production HOLD."
+      subtitle="All clients, brands, accounts, automations and runs across the platform, as the backend reports them. Synthetic sandbox data only, production HOLD."
       actions={<PlatformTabs current="/platform" />}
     />
   );

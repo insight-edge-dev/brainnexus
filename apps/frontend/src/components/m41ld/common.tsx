@@ -16,7 +16,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 export function LdHeader({ title, subtitle, actions, area }: { title: ReactNode; subtitle: ReactNode; actions?: ReactNode; area: "platform" | "client" }) {
   return (
     <PageHeader
-      eyebrow={`${area === "platform" ? "Platform · Super Admin" : "Client"} · Mission 41 Lane D (operator-approved beyond RC4)`}
+      eyebrow={area === "platform" ? `Platform · ${LD_LABEL}` : LD_LABEL}
       title={title}
       subtitle={subtitle}
       actions={actions}
@@ -119,7 +119,7 @@ export function ScopeNote({ children }: { children: ReactNode }) {
 export function LabelLine() {
   return (
     <p className="small muted" data-testid="ld-label" style={{ margin: 0 }}>
-      {LD_LABEL} · sandbox, pre-T00 · real collectors, provider calls and publishing stay disabled.
+      Sandbox: real collectors, provider calls and publishing stay disabled.
     </p>
   );
 }

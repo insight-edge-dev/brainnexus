@@ -99,7 +99,7 @@ function PreviewMedia({ brand, p, label, origin }: { brand: string; p: Preview |
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow={`Benchmark · ${LANE_E_LABEL}`}
+      eyebrow={LANE_E_LABEL}
       title={
         <>
           Provider Benchmark <SyntheticLabel />
@@ -602,7 +602,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
             <div className="notice info" data-testid="benchmark-scope">
               <Icon name="shield" size={16} />
               <div>
-                {LANE_E_LABEL}: mock runs use the mock provider and the local renderer, so every output is <strong>SYNTHETIC</strong> and never real evidence. A live run is{" "}
+                Mock runs use the mock provider and the local renderer, so every output is <strong>SYNTHETIC</strong> and never real evidence. A live run is{" "}
                 <strong>human only</strong> (interactive terminal) and is refused before anything is submitted unless every activation record, approved cap and remaining budget
                 holds. Nothing is published or uploaded to a platform; YouTube thumbnails are produced, never uploaded. Human acceptance is always PENDING here.
               </div>

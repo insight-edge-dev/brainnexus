@@ -117,3 +117,8 @@ def test_an_approved_automated_item_continues_by_itself():
     assert (v["current"], v["required_action"]) == ("approved", None)
     v, _ = life(15, "WAITING", approval="GO")
     assert "resumes" in v["required_action"]
+
+
+def test_a_rejection_says_what_the_approver_wrote():
+    v, _ = life(16, approval="REJECTED", decision_note="vary the exercise shown")
+    assert v["stopped"] == "rejected" and v["reason"].endswith("rejected this version: vary the exercise shown")

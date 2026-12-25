@@ -455,8 +455,16 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
     intro = f"A short learning note on {inp.topic}."
     closing = CLOSING_BODY if inp.format == "carousel" else "Save this note and review it before your next session."
     if inp.format == "static_post":
-        bullets = "\n".join(f"• {p.text}" for p in inp.points if p.item_id not in dropped)
-        caption = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+        tail = len(f"\n\n_{FINANCE_DISCLAIMER}_") if inp.financial else 0
+        on_image = {s.support[0] for s in slides if s.role in ("single", "point")}
+        while True:  # Mission 43: whole points are left out (never shortened) until the caption fits, as in text drafts
+            shown = [p for p in inp.points if p.item_id not in dropped]
+            bullets = "\n".join(f"• {p.text}" for p in shown)
+            caption = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+            extra = [p.item_id for p in shown if p.item_id not in on_image]
+            if len(caption) + tail <= inp.caption_limit_chars or not extra:
+                break
+            dropped.append(extra[-1])
         for p in inp.points:
             if p.item_id not in dropped:
                 sentences.append(DraftSentence(text=p.text, support=(p.item_id,)))

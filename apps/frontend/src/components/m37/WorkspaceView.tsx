@@ -59,7 +59,7 @@ function Header() {
     <PageHeader
       eyebrow="Client workspace"
       title="Workspace"
-      subtitle="One client organization and its brands: settings, connected accounts, knowledge base and activity. Proposed client dashboard beyond RC4: synthetic sandbox only, live publishing OFF."
+      subtitle="One client organization and its brands: settings, connected accounts, knowledge base and activity. Synthetic sandbox only, live publishing OFF."
     />
   );
 }

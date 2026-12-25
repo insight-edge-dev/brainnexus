@@ -286,3 +286,26 @@ def test_a_run_without_a_topic_is_about_the_brands_own_niche(c):
     assert v["topic"] in {t for t, _ in FACTS} or v["run_status"] == "COMPLETED_WITH_HOLDS"
     text_of = str(v["stages"][0]).lower()
     assert "sourdough" in text_of and "forex" not in text_of
+
+
+def test_a_late_approval_moves_the_planned_day_and_the_real_topic_is_shown(c, store, db):
+    from datetime import date
+
+    from brain_nexus.workflows.automation import continuation as CO
+
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Late", event="content_request")
+    rid, made = _made(c, store, aid, "Cooling a loaf on a rack", "lt-1")
+    with db.scoped(A, BR) as conn:
+        e = conn.execute(text("SELECT entry_id, planned_date FROM content_calendar_entries WHERE tenant_id=:t AND"
+                              " topic='Cooling a loaf on a rack'"), {"t": A}).mappings().one()
+        assert 2 <= (e["planned_date"] - date.today()).days <= 40  # the next free slot, not months ahead
+        conn.execute(text("UPDATE content_calendar_entries SET planned_date=:d WHERE entry_id=:e"),
+                     {"d": date.today() - timedelta(days=3), "e": e["entry_id"]})
+    _decide(c, made, "approve")
+    assert CO.continue_run(c.app.state.sandbox, c.app, store, A, rid)["status"] == "succeeded"
+    v = ok(c.get(f"/sandbox/v1/production/runs/{made['run_id']}", headers=W.h(f"{BR}:editor")))
+    moved = next(s for s in v["stages"] if s["key"] == "scheduling")["evidence"]["moved"]
+    assert moved["reason"] == "approved after the planned day" and moved["to"] > date.today().isoformat()
+    it = ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))
+    assert it["status"] == "scheduled" and it["scheduled_at"][:10] == moved["to"]
+    assert "by itself" in it["actions"]["resume"]["reason"] or not it["actions"]["resume"]["allowed"]

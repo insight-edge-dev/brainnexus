@@ -327,6 +327,25 @@ def test_a_file_current_content_needs_is_not_deleted(api, db, brand, world, deci
     assert no(r) == (409, "ASSET_IN_USE") if kept else r.status_code == 200, r.text
 
 
+def test_a_file_names_the_content_it_was_made_for(api, db, brand, world, tmp_path):
+    """The library shows a readable name: the title of the run that lists the file or that its provenance names; a file
+    without such a record has no content. Finished files come first when asked, and the shown title can be searched."""
+    c, _ = api
+    b, st = brand(), LocalAssetStore(tmp_path / "work")
+    final = add(db, st, b, "static", tag="final")
+    run = run_row(world, b, [{"asset_sha256": final, "role": "static", "mime_type": "image/png"}], decision=None)
+    layer = add(db, st, b, "layer:chart", tag="layer",
+                prov=SYN.model_copy(update={"derived_from": [f"ref:script:production-run:{run}"]}))
+    loose = add(db, st, b, None, tag="loose")
+    want = {"content_id": f"pr-{run}", "title": "M43 topic", "production_run_id": run}
+    d = ok(c.get(LIB, headers=h("editor"), params={"brand_id": b, "sort": "finished"}))["items"]
+    assert d[0]["sha256"] == final
+    assert {x["sha256"]: x["content"] for x in d} == {final: want, layer: want, loose: None}
+    assert ok(c.get(f"{LIB}/assets/{final}", headers=h("editor"), params={"brand_id": b}))["content"] == want
+    q = ok(c.get(LIB, headers=h("editor"), params={"brand_id": b, "q": "m43 TOPIC"}))
+    assert {x["sha256"] for x in q["items"]} == {final, layer} and q["total"] == 2
+
+
 def test_approved_run_files_come_into_the_library_and_other_files_do_not(api, brand, world):
     c, root = api
     b = brand()

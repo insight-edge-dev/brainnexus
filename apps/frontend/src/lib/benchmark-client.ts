@@ -41,7 +41,7 @@ export type {
   BenchmarkRunSummary,
 };
 
-export const LANE_E_LABEL = "Mission 41 Lane E (operator-approved beyond RC4)";
+export const LANE_E_LABEL = "Benchmark";
 export const NOT_REPORTED_MOCK = "not reported (mock provider)";
 export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const STAGES = ["first", "full"] as const;

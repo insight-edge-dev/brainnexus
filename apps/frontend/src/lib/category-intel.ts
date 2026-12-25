@@ -68,7 +68,7 @@ import type {
 } from "../contracts/generated";
 import { SandboxApiError, sandboxGet, sandboxPatch, sandboxPost, sandboxPut } from "./sandbox-client";
 
-export const LD_LABEL = "Mission 41 Lane D (operator-approved beyond RC4)";
+export const LD_LABEL = "Category intelligence";
 
 // ---- request helpers ----------------------------------------------------------------------------------------------
 /** The BFF proxy accepts only these path segments (app/api/sandbox/[...path]/route.ts): refuse anything else early. */

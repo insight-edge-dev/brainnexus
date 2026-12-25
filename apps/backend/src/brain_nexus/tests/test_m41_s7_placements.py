@@ -330,25 +330,20 @@ def test_descriptors_are_relevant_distinct_bounded_and_never_spam():
     assert S._placement("AVAILABLE")["inserted"] is False and S._placement("NOT_USED")["inserted"] is False
 
 
-def test_keyword_static_post_on_whatsapp_holds_exactly_like_the_default(reg):
-    # With this synthetic knowledge the WhatsApp static-post caption is longer than the sandbox WhatsApp format limit
-    # (1000 characters, as in context.SANDBOX_FORMAT_LIMITS), so the DEFAULT plan already holds at step 2 (A18 C026
-    # copy). The variant must hold at the same step for the same reason: it changes nothing before step 5. (The full
-    # chain is proven below on YouTube static posts and on WhatsApp / YouTube carousels.)
+def test_keyword_static_post_on_whatsapp_leaves_out_points_exactly_like_the_default(reg):
+    # With this synthetic knowledge the caption with every point is longer than the sandbox WhatsApp limit (1000
+    # characters, as in context.SANDBOX_FORMAT_LIMITS). Since Mission 43 the copy step leaves out whole points until it
+    # fits (before, every such post was held at step 2). The variant changes nothing before step 5.
     run, default = t6._chain(reg, "whatsapp", "static_post_keyword_metadata"), t6._chain(reg, "whatsapp", "static_post")
-    assert _caps(run.plan) == ["C023", "C026", "C024", "C033", "C027", "C034"]
-    assert _caps(default.plan) == ["C023", "C026", "C024", "C033", "C036", "C034"]
-    statuses = {k: o.result.status for k, o in run.outs.items()}
-    assert statuses == {k: o.result.status for k, o in default.outs.items()}
-    assert statuses == {"s1": ResultStatus.COMPLETED, "s2": ResultStatus.HELD}
-    assert run.outs["s2"].result.warnings == default.outs["s2"].result.warnings
-    assert run.prior["s2"]["checks"] == default.prior["s2"]["checks"]
-    assert run.prior["s2"]["checks"]["caption_length_ok"] is False
-    assert run.inputs["s2"] == default.inputs["s2"]
+    for r in (run, default):
+        assert r.outs["s2"].result.status is ResultStatus.DRAFT and r.prior["s2"]["checks"]["caption_length_ok"] is True
+        assert r.prior["s2"]["dropped_points"] and "• " in r.prior["s2"]["caption"]
+    assert run.prior["s2"] == default.prior["s2"] and run.inputs["s2"] == default.inputs["s2"]
 
 
 @pytest.mark.parametrize("platform,fmt,base", [("whatsapp", "carousel_keyword_metadata", "carousel"),
                                                ("youtube", "carousel_keyword_metadata", "carousel"),
+                                               ("whatsapp", "static_post_keyword_metadata", "static_post"),
                                                ("youtube", "static_post_keyword_metadata", "static_post")])
 def test_keyword_package_keeps_the_payload_and_respects_field_availability(reg, platform, fmt, base):
     run, default = t6._chain(reg, platform, fmt), t6._chain(reg, platform, base)
@@ -785,7 +780,8 @@ def test_typed_variant_fields_match_the_formats():
     from brain_nexus.sandbox import models as m
 
     assert _values(ManualEvidenceParams) == _values(m.ManualEvidenceCreate) == set(MANUAL_EVIDENCE_VARIANTS)
-    assert _values(ArticleParams) == _values(m.ArticleCreate) == set(ARTICLE_VARIANTS)
+    assert _values(ArticleParams) == _values(m.ArticleCreate) == {
+        *ARTICLE_VARIANTS, "glossary", "claim_ledger"}  # the two older W14 variants are typed since Mission 43
     by_wf = {w: {v for v, x in ANALYTICS_VARIANT_WORKFLOW.items() if x == w} for w in ("W16", "W17", "W18")}
     assert _values(AnalyticsParams) == {"link_tag_validation", *ANALYTICS_VARIANT_WORKFLOW}
     assert _values(m.AnalyticsMetricsCreate) == by_wf["W16"]
