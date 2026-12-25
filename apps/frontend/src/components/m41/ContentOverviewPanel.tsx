@@ -47,7 +47,7 @@ export function ContentOverviewPanel({
                   value={count("awaiting_approval")}
                   icon="approvals"
                   tone="amber"
-                  note={`${o.pending_approvals} pending approval request(s)`}
+                  note={`${o.pending_approvals} open approval request(s), working steps included`}
                   testId="content-kpi-approval"
                 />
                 <KpiCard label="Needs attention" value={attention} icon="alert" tone="red" note="revision required, failed or held" testId="content-kpi-attention" />
@@ -60,8 +60,10 @@ export function ContentOverviewPanel({
                   note={o.live_publishing === "OFF" ? "live publishing is OFF" : "verified platform receipts"}
                   testId="content-kpi-published"
                 />
-                <KpiCard label="Performance" value={o.performance.reported ? "reported" : "not reported"} icon="analytics" note={o.performance.reason} testId="content-kpi-performance" />
               </div>
+              <p className="small muted" style={{ margin: 0 }} data-testid="content-kpi-performance">
+                Performance: {o.performance.reported ? "reported" : "not reported"} ({o.performance.reason}).
+              </p>
               {quickLinks ? (
                 <div className="btn-row" data-testid="content-quick-links">
                   <Link className="btn btn-sm" href="/content?status=awaiting_approval" data-testid="content-quick-approval">

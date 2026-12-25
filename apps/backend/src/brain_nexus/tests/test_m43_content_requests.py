@@ -253,11 +253,14 @@ def test_a_request_being_accepted_cannot_be_answered_in_another_way(api, automat
                          {"m": minutes, "r": rid})
 
     mark(1)
+    row = lambda who: next(x for x in ok(c.get(URL, headers=h(who)))["items"] if x["request_id"] == rid)  # noqa: E731
+    assert row("editor")["starting"] and not row("editor")["can_accept"] and not row("asker")["can_cancel"]
     body = {"automation_id": automation["ids"][BA]}
     assert no(c.post(f"{URL}/{rid}/accept", headers=h("editor"), json=body)) == (409, "REQUEST_IN_PRODUCTION")
     assert c.post(f"{URL}/{rid}/cancel", headers=h("asker")).status_code == 409
     assert automation["calls"] == []
     mark(11)  # that acceptance never finished
+    assert not row("editor")["starting"] and row("editor")["can_accept"]
     assert ok(c.post(f"{URL}/{rid}/accept", headers=h("editor"), json=body))["automation_run_id"]
 
 

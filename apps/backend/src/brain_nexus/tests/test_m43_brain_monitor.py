@@ -195,3 +195,11 @@ def test_every_stored_execution_status_has_a_state():
     from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 
     assert {s.value for s in ExecutionStatus} == set(MON.EXEC_STATE)
+
+
+def test_work_the_platform_starts_itself_shows_its_workflow_not_ids():
+    row = {"brand_id": "b-one", "workflow_name": "Live signals"}
+    assert MON._topic({**row, "topic": "monitor signals brand b-one"}) == "Live signals"
+    assert MON._topic({**row, "topic": "schedule entry f079940a-f89d-4d31-b8c7-5464c0c9413b"}) == "Live signals"
+    assert MON._topic({**row, "topic": "Bread dough hydration"}) == "Bread dough hydration"
+    assert MON._topic({**row, "topic": None}) is None

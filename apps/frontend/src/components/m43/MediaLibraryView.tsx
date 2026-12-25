@@ -18,6 +18,7 @@ import {
   fileName,
   libraryFileUrl,
   mediaLibraryApi,
+  roleName,
   tierText,
   type LibraryAsset,
   type LibraryAssetDetail,
@@ -447,7 +448,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                     />
                     <Kv label="Stored as" value={d.label || null} />
                     <Kv label="Stored in" value={tierText(d)} testId="library-detail-tier" />
-                    <Kv label="Purpose" value={d.asset_role ? humanize(d.asset_role) : null} />
+                    <Kv label="Purpose" value={d.asset_role ? roleName(d.asset_role) : null} />
                     <Kv label="Type and size" value={`${d.mime_type ?? d.kind}, ${bytesText(d.byte_size)}${d.width && d.height ? `, ${d.width}×${d.height}` : ""}${d.duration_ms ? `, ${(d.duration_ms / 1000).toFixed(1)} s` : ""}`} />
                     <Kv label="Added" value={`${formatUtc(d.created_at)} by ${d.registered_by}`} />
                     <Kv label="Source" value={`${humanize(d.source)}${d.synthetic ? " (synthetic)" : ""}`} />
@@ -768,7 +769,7 @@ function Uploads({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights
                       {d.items.map((t) => (
                         <tr key={t.task_id}>
                           <th scope="row">
-                            <code>{shortId(t.sha256, 12)}</code> {t.asset_role ? humanize(t.asset_role) : ""}
+                            <code>{shortId(t.sha256, 12)}</code> {t.asset_role ? roleName(t.asset_role) : ""}
                           </th>
                           <td>{t.reason === "FINAL_DELIVERABLE" ? "Finished file" : "Reusable asset"}</td>
                           <td>

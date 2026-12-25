@@ -16,6 +16,7 @@ import type {
   LibraryUploads,
   LibraryUsage,
 } from "../contracts/generated";
+import { humanize } from "./format";
 import { intentKey, qs } from "./multiclient-client";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -87,8 +88,17 @@ const ROLE_NAME: Record<string, string> = {
   video: "Video", static: "Image", static_image: "Image", static_creative: "Image", slide: "Slide", thumbnail: "Cover image", poster: "Poster frame", preview: "Preview",
   srt: "Captions (SRT)", vtt: "Captions (VTT)", audio_mix: "Audio track", storyboard: "Storyboard", manifest: "Production record", voiceover_script: "Voiceover script",
   voiceover_placeholder: "Narration placeholder", video_joined: "Joined scenes, no sound", scene_keyframe: "Scene frame",
+  presenter_segment: "Presenter video", presenter_timeline: "Presenter timeline", presenter_timeline_srt: "Presenter captions (SRT)", presenter_timeline_vtt: "Presenter captions (VTT)",
+  presenter_timeline_manifest: "Presenter record", audio: "Audio track",
   "layer:artwork": "Artwork layer", "layer:background": "Background layer", "layer:chart": "Chart layer", "layer:surface": "Surface layer", "layer:typography": "Text layer",
 };
+
+/** The name of a file's purpose: "thumbnail_9x16" reads "Cover image (9:16)", "slide_2" reads "Slide 2". */
+export function roleName(role: string): string {
+  const v = /^(slide|thumbnail)_(\d+)(x\d+)?$/.exec(role);
+  if (v) return v[3] ? `${ROLE_NAME[v[1]]} (${v[2]}${v[3].replace("x", ":")})` : `${ROLE_NAME[v[1]]} ${Number(v[2])}`;
+  return ROLE_NAME[role] ?? humanize(role);
+}
 
 /**
  * What a person calls this file: what it is, which slide or scene and shape (read from its technical name), and the

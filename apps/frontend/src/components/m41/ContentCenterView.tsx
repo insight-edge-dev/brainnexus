@@ -222,7 +222,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
             </button>
           ) : null}
         </div>
-        <div className="chip-row" role="group" aria-label="Lifecycle status" data-testid="content-status-chips" style={{ padding: "0 1.25rem 0.75rem" }}>
+        <div className="chip-row" role="group" aria-label="Lifecycle status" data-testid="content-status-chips" style={{ padding: "0.75rem 1.25rem" }}>
           {CONTENT_STATUSES.map((s) => {
             const c = counts.get(s);
             const on = statuses.includes(s);

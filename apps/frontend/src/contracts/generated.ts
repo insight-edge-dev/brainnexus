@@ -1488,6 +1488,7 @@ export interface ClientContentRequest {
   "language": string | null;
   "request_id": string;
   "requested_by": string;
+  "starting": boolean;
   "state": "SUBMITTED" | "ACCEPTED" | "DECLINED" | "CANCELLED";
   "tenant_id": string;
   "topic": string;

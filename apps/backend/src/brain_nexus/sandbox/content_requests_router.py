@@ -69,6 +69,7 @@ class ClientContentRequest(_Out):
     wanted_by: str | None
     language: str | None
     state: RequestState
+    starting: bool  # somebody accepted it and its production is being started right now
     requested_by: str
     decided_by: str | None
     decided_at: str | None

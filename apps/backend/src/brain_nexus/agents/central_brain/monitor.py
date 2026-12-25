@@ -452,8 +452,16 @@ class BrainMonitor:
 _HEAD = ("SELECT execution_id, tenant_id, brand_id, spec_workflow_id, status, correlation_id, created_at, updated_at,"
          " objective->>'kind' AS kind, objective->>'pipeline' AS pipeline, result->>'run_status' AS run_status,"
          " left(coalesce(result->'state'->>'selected_topic', objective->>'topic', normalized->'intent'->>'topic'), 200)"
-         " AS topic FROM brain_executions")
+         " AS topic, plan->>'workflow_name' AS workflow_name FROM brain_executions")
+_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-")
 _RANK = {"context": 0, "provided": 1, "cited": 2}
+
+
+def _topic(r: dict[str, Any]) -> Any:
+    """The topic a person reads. Work the platform starts itself (reading sources, checking signals, preparing a schedule)
+    has a request that names ids, not a topic: there the name of the workflow is shown."""
+    t = str(r["topic"] or "")
+    return r["workflow_name"] or t if str(r["brand_id"]) in t or _ID.search(t) else r["topic"]
 
 
 def _head(r: dict[str, Any]) -> dict[str, Any]:
@@ -464,7 +472,7 @@ def _head(r: dict[str, Any]) -> dict[str, Any]:
             {"AWAITING_APPROVAL": "waiting_approval", "AWAITING_EVIDENCE": "waiting_dependency",
              "AWAITING_REVIEW": "waiting_approval", "COMPLETED": "completed", "COMPLETED_WITH_HOLDS": "held",
              "REJECTED": "held", "FAILED": "failed"}.get(r["run_status"], "running"),
-            "topic": _s(r["topic"], 200), "created_at": _ts(r["created_at"]), "updated_at": _ts(r["updated_at"])}
+            "topic": _s(_topic(r), 200), "created_at": _ts(r["created_at"]), "updated_at": _ts(r["updated_at"])}
 
 
 def _relation(r: dict[str, Any], row: dict[str, Any], run: dict[str, Any] | None) -> str:

@@ -28,6 +28,7 @@ import {
   versionAssets,
 } from "../../lib/content-client";
 import { formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
+import { roleName } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
 import { automationsApi, intentKey, microcredits, registerErrorText } from "../../lib/multiclient-client";
 import { productionApi } from "../../lib/production-client";
@@ -228,7 +229,7 @@ function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: num
 // ---- preview ------------------------------------------------------------------------------------------------------
 function assetLabel(a: ContentAsset): string {
   if (a.slide_index !== null) return `Slide ${a.slide_index}`;
-  return a.role ? humanize(a.role) : humanize(a.kind);
+  return a.role ? roleName(a.role) : humanize(a.kind);
 }
 
 /** The still shown before the video plays: the rendered poster frame, else a thumbnail of the same orientation. */

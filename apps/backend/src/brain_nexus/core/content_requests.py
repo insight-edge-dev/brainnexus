@@ -20,7 +20,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -33,6 +33,7 @@ from brain_nexus.core.contracts import format_utc
 STATES = ("SUBMITTED", "ACCEPTED", "DECLINED", "CANCELLED")
 RUN_KEY = "content-request:"            # the production run's idempotency key: one run per request, ever
 _STORED_RUN_KEY = "production-b9c:" + RUN_KEY
+CLAIM_FOR = timedelta(minutes=10)
 CLAIM = "interval '10 minutes'"         # after that, an acceptance that never finished no longer blocks the request
 _SCOPE = "tenant_id = :t AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
 
@@ -91,7 +92,9 @@ class ContentRequests:
         out = []
         for r in rows:
             it = items.get(r["content_id"] or "")
-            open_ = own and r["state"] == "SUBMITTED"
+            starting = (r["state"] == "SUBMITTED" and r["accept_via"] is not None
+                        and r["updated_at"] > datetime.now(timezone.utc) - CLAIM_FOR)
+            open_ = own and r["state"] == "SUBMITTED" and not starting
             answers = open_ and bool(p.roles & REGEN_ROLES)
             out.append({
                 "request_id": str(r["request_id"]), "tenant_id": tid,
@@ -99,7 +102,7 @@ class ContentRequests:
                 "brand_name": brands.get(r["brand_id"]), "topic": r["topic"], "details": r["details"],
                 "format": r["format"], "format_label": FORMAT_LABELS[r["format"]],
                 "wanted_by": r["wanted_by"].isoformat() if r["wanted_by"] else None,
-                "language": r["language"], "state": r["state"],
+                "language": r["language"], "state": r["state"], "starting": starting,
                 "requested_by": r["requested_by"], "decided_by": r["decided_by"],
                 "decided_at": format_utc(r["decided_at"]) if r["decided_at"] else None,
                 "decision_note": r["decision_note"], "content_id": r["content_id"],

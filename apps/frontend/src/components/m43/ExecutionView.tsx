@@ -12,6 +12,7 @@ import type { ExecutionGraphOut, NodeInspector, StepAsset } from "../../contract
 import { collapseGroups, flowState, groupNodeId } from "../../lib/flow-graph";
 import { KIND_LABEL, contentHref, durationText, executionHref, executionsApi, pollEvery, replayEdge, replayStates, usdText, type ExecutionKind, type GraphView } from "../../lib/executions-client";
 import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
+import { roleName } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
 import { qs } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -471,7 +472,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 function Asset({ m, contentId, tenant }: { m: StepAsset; contentId: string | null; tenant: string | null }) {
   const [gone, setGone] = useState(false);
   const type = m.mime_type ?? "";
-  const label = `${humanize(m.role ?? (type.split("/")[0] || "working file"))}${m.synthetic ? " · simulated" : ""}`;
+  const label = `${m.role ? roleName(m.role) : humanize(type.split("/")[0] || "working file")}${m.synthetic ? " · simulated" : ""}`;
   const url = contentId ? `/api/sandbox/content/items/${contentId}/media/${m.sha256}/preview${qs({ tenant_id: tenant })}` : null;
   return (
     <figure>

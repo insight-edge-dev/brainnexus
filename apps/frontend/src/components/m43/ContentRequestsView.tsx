@@ -8,7 +8,7 @@
  * shown for an accepted request is the status of its content item. A Super Admin reads all requests and answers none.
  */
 import Link from "next/link";
-import { useCallback, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { contentHref, statusBadgeClass } from "../../lib/content-client";
 import {
   REQUEST_ERROR_TEXT,
@@ -95,7 +95,7 @@ function Connected({ mode }: { mode: ApiMode }) {
         <div className="card-head">
           <h2 id="requests-h">Requests</h2>
         </div>
-        <div className="chip-row" role="group" aria-label="Request state" style={{ padding: "0 1.25rem 0.75rem" }}>
+        <div className="chip-row" role="group" aria-label="Request state" style={{ padding: "0.75rem 1.25rem" }}>
           {(["", ...REQUEST_STATES] as const).map((s) => (
             <button key={s || "all"} type="button" className={`btn btn-sm ${state === s ? "btn-primary" : ""}`} aria-pressed={state === s} data-testid={`requests-state-${s || "all"}`} onClick={() => (setOffset(0), setState(s))}>
               {s ? REQUEST_STATE_LABEL[s] : "All"}
@@ -226,6 +226,20 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
   const a = useAction();
   const [ask, setAsk] = useState<"accept" | "decline" | "cancel" | null>(null);
   const [progress, setProgress] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const busyStart = r.starting || starting;
+  useEffect(() => {
+    if (!r.starting) return;
+    const t = setInterval(onChanged, 15_000);
+    return () => clearInterval(t);
+  }, [r.starting, onChanged]);
+  // starting a production takes minutes: the dialog closes at once and the request itself says what happens
+  const accept = async (automationId: string | null) => {
+    setAsk(null);
+    setStarting(true);
+    await act(() => contentRequestsApi.accept(r.request_id, automationId), automationId ? "Accepted. The automation run is queued." : "Accepted. The content was produced and is linked below.");
+    setStarting(false);
+  };
   const act = async (fn: () => Promise<unknown>, done: string) => {
     const ok = await a.run(async () => {
       await fn();
@@ -240,7 +254,7 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
         <div className="row" style={{ justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
           <strong>{r.topic}</strong>
           <span className={`badge ${STATE_BADGE[r.state]}`} data-testid="request-state">
-            {REQUEST_STATE_LABEL[r.state]}
+            {busyStart ? "Production is starting" : REQUEST_STATE_LABEL[r.state]}
           </span>
         </div>
         <p className="small muted" style={{ margin: 0 }}>
@@ -266,7 +280,12 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
           <summary className="small">Progress</summary>
           {progress ? <LifecycleStrip itemId={`rq-${r.request_id}`} tenant={admin ? r.tenant_id : null} onChange={onChanged} /> : null}
         </details>
-        {r.can_accept || r.can_decline || r.can_cancel ? (
+        {busyStart ? (
+          <p className="small" style={{ margin: 0 }} role="status" data-testid="request-starting">
+            <span className="spinner" aria-hidden="true" /> The content is being produced. This can take a few minutes; you can leave this page and come back.
+          </p>
+        ) : null}
+        {!busyStart && (r.can_accept || r.can_decline || r.can_cancel) ? (
           <div className="btn-row">
             {r.can_accept ? (
               <button type="button" className="btn btn-sm btn-primary" disabled={a.busy} onClick={() => setAsk("accept")} data-testid="request-accept">
@@ -288,7 +307,7 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
         <ActionStatus a={a} testId="request-action" />
       </div>
       {ask === "accept" ? (
-        <AcceptDialog r={r} automations={automations} busy={a.busy} onCancel={() => setAsk(null)} onAccept={(id) => act(() => contentRequestsApi.accept(r.request_id, id), id ? "Accepted. The automation run is queued." : "Accepted. Production has started.")} />
+        <AcceptDialog r={r} automations={automations} busy={a.busy} onCancel={() => setAsk(null)} onAccept={(id) => void accept(id)} />
       ) : null}
       {ask === "decline" ? (
         <ReasonDialog title="Decline this request" confirmLabel="Decline" tone="danger" busy={a.busy} reasonLabel="Reason (the person who asked sees it)" onCancel={() => setAsk(null)} onConfirm={(reason) => act(() => contentRequestsApi.decline(r.request_id, reason), "Declined.")} testId="request-decline-dialog" />
