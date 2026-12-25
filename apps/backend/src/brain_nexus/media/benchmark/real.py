@@ -198,7 +198,7 @@ def video_request(did: str, got: Mapping[str, Mapping[str, Any]], *, script_id: 
     s = O.SCRIPTS[did]
     req: dict[str, Any] = {
         "format": s["format"], "presenter_route": "external_audio_lipsync", "scale": scale,
-        "burn_in": s["language"] == "en",  # the brand fonts have no Devanagari letters: Hindi words come as subtitles
+        "burn_in": True,
         "script": {"script_id": script_id, "title": s["title"], "brand_name": brand_name, "language": s["language"],
                    "cta": s["cta"], "sections": s["sections"]}, "narration": [], "presenter_clips": [], "scene_media": []}
     for o in O.ORDERS:

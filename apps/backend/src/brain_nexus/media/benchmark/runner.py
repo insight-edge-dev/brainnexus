@@ -427,7 +427,7 @@ class BenchmarkRunner:
                   "spent_microcredits": sample_view.get("spent_microcredits", {}),
                   "halted": sample_view.get("halted"), "managed_store": sample_view.get("managed_store"),
                   "left_out": sample_view.get("left_out", []),
-                  "test_mode": sample_view.get("test_mode"), "real_outputs": len(real), "human_acceptance": "PENDING",
+                  "test_mode": sample_view.get("test_mode"), "next_stage": sample_view.get("next_stage"), "real_outputs": len(real), "human_acceptance": "PENDING",
                   "publish": "BLOCKED"}
         fields: dict[str, Any] = {"result": result}
         if sample_view.get("halted"):

@@ -295,6 +295,11 @@ def test_the_words_of_every_order_pass_the_rules_and_the_clips_fit_their_length(
                if p.severity in ("BLOCK", "HOLD")]
         assert bad == [], (bad, t)
         assert not any(ch.isdigit() for ch in t), t  # no figure without approved evidence
+    from brain_nexus.media.creative import language as lang
+
+    for s in O.SCRIPTS.values():  # everything on the screen is in the language of the speech, borrowed names aside
+        shown = [s["title"], s["cta"], *(x[k] for x in s["sections"] for k in ("heading", "text", "speaker") if x.get(k))]
+        assert [t for t in shown if not lang.matches(t, s["language"])] == []
     for did, s in O.SCRIPTS.items():  # the speech of an order is the text of its section, word for word
         for o in O.ORDERS:
             if o.deliverable_id == did and o.need.role in ("narration", "presenter"):

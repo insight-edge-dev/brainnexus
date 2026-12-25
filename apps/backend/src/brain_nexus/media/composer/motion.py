@@ -70,7 +70,12 @@ class Canvas:
         self.u = min(w, h) / 1080.0  # layout unit (1.0 at 1080 px short side)
         mode, fill = ("RGBA", (0, 0, 0, 0)) if rgba else ("RGB", style.rgb(bg))
         self.img = Image.new(mode, (w, h), fill)
-        self.d = ImageDraw.Draw(self.img)
+        if style.language == "hi":
+            from brain_nexus.media.composer.shaped import Draw
+
+            self.d: Any = Draw(self.img)
+        else:
+            self.d = ImageDraw.Draw(self.img)
 
     @property
     def box(self) -> tuple[int, int, int, int]:

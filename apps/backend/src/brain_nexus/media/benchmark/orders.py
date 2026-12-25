@@ -5,8 +5,7 @@ stage and in every later run: nothing is bought twice. The owner's HeyGen set (H
 (presenter Short, hybrid, long form, motion graphic); only H6, the Avatar 3 comparison, stands alone.
 
 Words: approved brand knowledge of the deliverable (``definition``), no price, return, prediction or number. The person
-who speaks reads exactly these words; English headings stand on the screen, also for Hindi speech, because the
-composer's brand fonts have no Devanagari letters yet (the Hindi words are delivered as subtitles).
+who speaks reads exactly these words; everything on the screen is in the language of the speech.
 
 Order of ``PRIORITY``: when the approved money does not cover everything, the last ones are left out first and the plan
 says so. An order that is not in ``MAY_BE_LEFT_OUT`` is never dropped: the stage is refused instead.
@@ -81,30 +80,32 @@ STORY = MotionStory(
 # The videos of the real benchmark: exactly the script the composer renders (``media/composer``).
 Disclosure = {"kind": "disclosure", "heading": "", "text": "The voice, the pictures and any presenter are made with AI. "
               "Educational content only. Not financial advice. Trading involves risk of loss."}
+DisclosureHi = {"kind": "disclosure", "heading": "", "text": "इस वीडियो की आवाज़, चित्र और दिखने वाला कोई भी प्रस्तुतकर्ता AI से बने हैं। "
+                "यह सामग्री केवल शिक्षा के लिए है, वित्तीय सलाह नहीं। ट्रेडिंग में नुकसान का जोखिम होता है।"}
 SCRIPTS: dict[str, dict[str, Any]] = {
     "D08": {"format": "youtube_short", "language": "en", "title": "Keep a trading plan and a journal",
             "cta": "Review decisions, not just results", "sections": [
                 {"kind": "point", "heading": "", "text": "Write the plan before the trade, record each decision and "
                  "review the journal."}]},
-    "D09": {"format": "youtube_short", "language": "hi", "title": "Placing a stop-loss",
-            "cta": "Plan the exit before the entry", "sections": [
-                {"kind": "hook", "heading": "What a stop-loss does",
+    "D09": {"format": "youtube_short", "language": "hi", "title": "स्टॉप-लॉस कहाँ रखें",
+            "cta": "एंट्री से पहले एग्ज़िट तय करें", "sections": [
+                {"kind": "hook", "heading": "स्टॉप-लॉस क्या करता है",
                  "text": "स्टॉप-लॉस ऑर्डर आपकी पोज़ीशन को पहले से तय स्तर पर बंद करता है, ताकि नुकसान सीमित रहे।"},
-                {"kind": "point", "heading": "Where the idea is wrong",
+                {"kind": "point", "heading": "जहाँ आइडिया गलत साबित हो",
                  "text": "इसे वहाँ रखें जहाँ आपका ट्रेड आइडिया गलत साबित होता है, और यह स्तर ट्रेड खोलने से पहले तय करें।"},
-                {"kind": "point", "heading": "Not for comfort",
+                {"kind": "point", "heading": "तसल्ली के लिए नहीं",
                  "text": "सिर्फ़ मन की तसल्ली के लिए दूरी न चुनें। अपना फ़ैसला लिखकर रखें।"},
-                {"kind": "point", "heading": "Fast markets",
-                 "text": "ध्यान रखें, तेज़ बाज़ार में यह ऑर्डर तय स्तर से खराब कीमत पर भी पूरा हो सकता है।"}, Disclosure]},
+                {"kind": "point", "heading": "तेज़ बाज़ार में सावधानी",
+                 "text": "ध्यान रखें, तेज़ बाज़ार में यह ऑर्डर तय स्तर से खराब कीमत पर भी पूरा हो सकता है।"}, DisclosureHi]},
     "D10": {"format": "presenter_short", "language": "en", "title": "Your loss limit comes first",
             "cta": "Save this before your next trade", "sections": [
                 {"kind": "presenter", "heading": "Limit first", "speaker": "AI presenter", "text": H1}, Disclosure]},
-    "D11": {"format": "presenter_short", "language": "hi", "title": "How leverage changes a small move",
-            "cta": "Know the loss before you use leverage", "sections": [
-                {"kind": "presenter", "heading": "Leverage", "speaker": "AI presenter", "text": H2},
-                {"kind": "point", "heading": "Write the plan first",
+    "D11": {"format": "presenter_short", "language": "hi", "title": "लीवरेज छोटी चाल को कैसे बदलता है",
+            "cta": "लीवरेज से पहले संभावित नुकसान जानें", "sections": [
+                {"kind": "presenter", "heading": "लीवरेज", "speaker": "AI प्रस्तुतकर्ता", "text": H2},
+                {"kind": "point", "heading": "पहले योजना लिखें",
                  "text": "अपना ट्रेडिंग प्लान पहले लिखें और हर फ़ैसले को जर्नल में दर्ज करें। इससे आप अपने फ़ैसलों की समीक्षा कर सकते हैं और "
-                         "भावना में किए गए ट्रेड से बच सकते हैं।"}, Disclosure]},
+                         "भावना में किए गए ट्रेड से बच सकते हैं।"}, DisclosureHi]},
     "D12": {"format": "presenter_long", "language": "en", "title": "Position sizing, step by step",
             "cta": "Plan the size before you trade", "sections": [
                 {"kind": "hook", "heading": "Why size matters",
