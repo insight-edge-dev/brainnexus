@@ -79,6 +79,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_TEMPORAL_PUBLISHER_QUEUE` | | | Publisher task queue (default `proto-publisher`); must differ from core and media |
 | `BN_PUBLISHER_LOOKUP_EVERY_S` | | | Publisher worker: seconds between receipt lookups of unknown outcomes (default 60, 5 to 3600) |
 | `BN_GENERATION_WORKER_ENABLED` | | | `1` switches the generation worker on (development only, default off, PROPOSED ADR-0073): the one worker with provider keys. With the same switch the API queues real runs for it. Every order still needs the owner's development authorization |
+| `BN_STUDIO_PREVIEW_CACHE` | | | Folder for previews already loaded in the Avatar & Voice Studio (development only, PROPOSED ADR-0074). Default: `.local/studio_previews`. Safe to delete; the files are loaded again on demand while reading is switched on |
 | `BN_TEMPORAL_GENERATION_QUEUE` | | | Generation task queue (default `proto-generation`); must differ from the other queues |
 | `BN_WORKER_GENERATION_PORT` | | | Health port of the generation worker for `./dev.sh workers` (default 8094) |
 | `BN_BRAIN_MAX_PARALLEL_STEPS` / `BN_BRAIN_MAX_CLIENT_STEPS` | | | Steps of one run at the same time (default 3, at most 8) / of one client (default 6, at most 64) |

@@ -5,7 +5,9 @@ the provider's own name and tags and nothing else (``WORDS``); nobody's origin, 
 or offered as a filter, and no picture is analysed. An entry that disappears is marked unavailable, never deleted.
 
 The lists come from the files a person already read (``import_files``: no request) or from a reading that a human Super
-Admin starts while the switch is on (``Reader.sync``). Development mode only. Previews reach the browser through our own
+Admin starts while the switch is on (``Reader.sync``). A reading that stops, comes back empty or much shorter than the known
+list changes nothing about the entries it did not see; it goes on later from the page it had reached. Neither provider
+documents a "changed since" filter, so a reading is always the whole list, stored page by page. Development mode only. Previews reach the browser through our own
 route: the provider's signed address never leaves the server, and a run-out address is read again for that one entry.
 """
 
@@ -22,7 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, text
 
@@ -37,7 +39,9 @@ log = logging.getLogger(__name__)
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 KIND = {"heygen": "avatar", "elevenlabs": "voice"}   # what is read from whom
 STALE = timedelta(minutes=30)                        # a reading nobody finished
-PARTS = {"avatar": ("image", "video"), "voice": ("audio",)}
+OLD = timedelta(days=7)                              # a list is called old after this
+GO_ON = timedelta(hours=24)                          # how long a stopped reading can go on from its page
+PARTS = {"avatar": ("image", "video"), "voice": ("audio",), "library_voice": ("audio",)}
 MAX_CACHE = 600 * 1024 * 1024
 COLS = ("provider_id", "kind", "person_id", "name", "group_id", "person_type", "gender", "orientation", "status", "engines",
         "tags", "styles", "clothing", "backgrounds", "languages", "accents", "facts", "restricted", "preview_image_url",
@@ -86,6 +90,10 @@ def _whole(v: Any) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+def _number(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1000 else None
+
+
 def _url(provider: str, v: Any) -> str | None:
     return v if cc.preview_allowed(provider, v) else None
 
@@ -122,7 +130,7 @@ def voice_row(r: Mapping[str, Any]) -> dict[str, Any] | None:
     facts = {"labels": labels, "description": _short(r.get("description"), 500), "verified_languages": langs,
              "tiers": _texts(r.get("available_for_tiers")), "models": _texts(r.get("high_quality_base_model_ids")),
              "shared": bool(sharing), "notice_days": _whole(sharing.get("notice_period")),
-             "ends_at_unix": _whole(sharing.get("disable_at_unix")),
+             "ends_at_unix": _whole(sharing.get("disable_at_unix")), "rate": _number(sharing.get("rate")),
              "free_plan_allowed": sharing.get("free_users_allowed") if isinstance(sharing.get("free_users_allowed"), bool)
              else None, "legacy": r.get("is_legacy") is True}
     return {"provider_id": "elevenlabs", "kind": "voice", "person_id": pid, "name": _short(r.get("name"), 200) or "",
@@ -137,6 +145,40 @@ def voice_row(r: Mapping[str, Any]) -> dict[str, Any] | None:
             "preview_image_url": None, "preview_video_url": None, "preview_audio_url": _url("elevenlabs", r.get("preview_url"))}
 
 
+def library_row(r: Mapping[str, Any]) -> dict[str, Any] | None:
+    """One entry of ``GET /v1/shared-voices``."""
+    vid, owner = r.get("voice_id"), r.get("public_owner_id")
+    if not all(isinstance(x, str) and ID.match(x) for x in (vid, owner)):
+        return None
+    facts = {"use_case": _short(r.get("use_case")), "descriptive": _short(r.get("descriptive")), "age": _short(r.get("age")),
+             "description": _short(r.get("description"), 500), "locale": _short(r.get("locale")), "rate": _number(r.get("rate")),
+             "fiat_rate": _number(r.get("fiat_rate")), "notice_days": _whole(r.get("notice_period")),
+             "free_plan_allowed": r["free_users_allowed"] if isinstance(r.get("free_users_allowed"), bool) else None,
+             "in_account": r.get("is_added_by_user") is True or None, "cannot_add": _short(r.get("add_blocked_reason"), 300)}
+    return {"voice_id": vid, "public_owner_id": owner, "name": _short(r.get("name"), 200) or "",
+            "gender": (_short(r.get("gender")) or "").lower() or None, "language": _short(r.get("language")),
+            "accent": _short(r.get("accent")), "category": _short(r.get("category")),
+            "facts": {k: v for k, v in facts.items() if v is not None},
+            "preview_audio_url": _url("elevenlabs", r.get("preview_url"))}
+
+
+def _library_view(r: Mapping[str, Any]) -> dict[str, Any]:
+    f = dict(r["facts"] or {})
+    mine = bool(r["mine"] or f.get("in_account"))
+    note = {"code": "IN_ACCOUNT_LIST", "message": "This voice is in the account: choose it in the voice list."} if mine else \
+        {"code": "NOT_IN_ACCOUNT", "message": "This voice must be added to the ElevenLabs account first. That changes the account "
+                                              "and is a separate step for a person."}
+    notes = [note] + ([{"code": "CANNOT_BE_ADDED", "message": f["cannot_add"]}] if f.get("cannot_add") else [])
+    if (f.get("rate") or 1) > 1:
+        notes.append({"code": "OWN_RATE", "message": f"Its owner set an own rate: it uses {f['rate']:g} times the credits."})
+    return {"voice_id": r["voice_id"], "name": r["name"], "gender": r["gender"], "language": r["language"], "accent": r["accent"],
+            "category": r["category"], **{k: f.get(k) for k in ("use_case", "descriptive", "age", "description", "locale",
+                                                                "rate", "notice_days", "free_plan_allowed")},
+            "in_account": mine, "selectable": False, "can_be_added": not mine and not f.get("cannot_add"), "blocked_by": notes,
+            "has_preview": bool(r["preview_audio_url"]), "read_at": r["read_at"]}
+
+
+ADD_WORDS = "ADD THIS VOICE TO THE ACCOUNT"
 MOCK = ({"provider_id": "mock", "kind": "avatar", "person_id": MOCK_AVATAR, "name": "Simulated presenter (placeholder)",
          "tags": ["simulated"], "facts": {"synthetic": True}},
         {"provider_id": "mock", "kind": "voice", "person_id": MOCK_VOICE, "name": "Simulated voice (test tone)",
@@ -177,6 +219,56 @@ def mark_gone(conn: Connection, provider: str, kind: str, before: datetime) -> i
         " available AND last_seen_at < :at"), {"p": provider, "k": kind, "at": before}).rowcount
 
 
+def believable(seen: int, known: int) -> str | None:
+    """Why a list that was read to its end is still no proof that the others are gone (``None``: it is)."""
+    return "EMPTY_LIST" if not seen else "LIST_MUCH_SHORTER" if known >= 20 and 2 * seen < known else None
+
+
+def store_models(conn: Connection, models: Iterable[Any], at: datetime) -> int:
+    """The account's own model list (``GET /v1/models``). One it no longer names stays, but cannot be chosen."""
+    rows = [{"model_id": m.model_id, "name": m.name, "description": m.description, "speaks": m.can_do_text_to_speech,
+             "languages": list(m.languages)[:200], "max_characters": m.maximum_text_length_per_request,
+             "credits_per_character": m.character_cost_multiplier, "needs_access": m.needs_access} for m in models]
+    newest = conn.execute(text("SELECT max(read_at) FROM provider_speech_models")).scalar()
+    if not rows or newest is not None and newest > at:
+        return 0  # an empty answer is no statement about the known models, an older one neither
+    cols = list(rows[0])
+    conn.execute(text(
+        f"INSERT INTO provider_speech_models (tenant_id, provider_id, {', '.join(cols)}, read_at) SELECT :op, 'elevenlabs',"
+        f" {', '.join('x.' + c for c in cols)}, :at FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS x(model_id text, name text,"
+        " description text, speaks boolean, languages text[], max_characters integer, credits_per_character numeric,"
+        " needs_access boolean) ON CONFLICT (provider_id, model_id) DO UPDATE SET "
+        + ", ".join(f"{c} = excluded.{c}" for c in cols[1:]) + ", read_at = excluded.read_at, available = true"),
+        {"op": operator_tenant(), "at": at, "rows": json.dumps(rows)})
+    conn.execute(text("UPDATE provider_speech_models SET available=false WHERE available AND read_at < :at"), {"at": at})
+    return len(rows)
+
+
+def list_states(db: Any, kind: str | None = None) -> list[dict[str, Any]]:
+    """How old each list is. For everybody: a client sees the age, not who read it."""
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        rows = [dict(r) for r in conn.execute(text(
+            """SELECT p.provider_id, p.kind, count(*) AS total, count(*) FILTER (WHERE p.available) AS available,
+                 max(p.last_seen_at) AS read_at,
+                 (SELECT max(coalesce(s.chain_started_at, s.started_at)) FROM provider_people_syncs s WHERE s.provider_id=p.provider_id
+                   AND s.kind=p.kind AND s.complete AND s.status='DONE') AS complete_read_at
+               FROM provider_people p WHERE p.provider_id <> 'mock' AND (CAST(:k AS text) IS NULL OR p.kind=:k)
+               GROUP BY 1, 2 ORDER BY 1, 2"""), {"k": kind}).mappings()]
+        last = {(r["provider_id"], r["kind"]): dict(r) for r in conn.execute(text(
+            "SELECT DISTINCT ON (provider_id, kind) provider_id, kind, status, error_code, started_at, next_page IS NOT NULL AND"
+            " finished_at > clock_timestamp() - :g AS can_go_on FROM provider_people_syncs WHERE source='provider' ORDER BY"
+            " provider_id, kind, started_at DESC"), {"g": GO_ON}).mappings()}
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        at = r["complete_read_at"] or r["read_at"]
+        t = last.get((r["provider_id"], r["kind"]))
+        r["age_days"] = max(0, (now - at).days)
+        r["stale"] = now - at > OLD
+        r["last_try"] = {k: t[k] for k in ("status", "error_code", "started_at", "can_go_on")} if t else None
+    return rows
+
+
 def _when(v: Any) -> datetime:
     try:
         d = v if isinstance(v, datetime) else datetime.fromisoformat(str(v).replace("Z", "+00:00"))
@@ -186,6 +278,12 @@ def _when(v: Any) -> datetime:
 
 
 # ---- the service -------------------------------------------------------------------------------------------------------
+class Preview(NamedTuple):
+    data: bytes
+    mime: str
+    stored_at: datetime | None = None  # from our own store, read then; None: read from the provider just now
+
+
 @dataclass
 class Reader:
     """Import, switch, reading and previews. ``environ`` and ``transport`` are replaced in tests."""
@@ -266,7 +364,10 @@ class Reader:
                 own = sec.get("scope") not in ("public", None)
                 rows = [x for r in sec["items"] if (x := avatar_row(r, restricted=own or None))]
                 n = upsert(conn, rows, source="file", seen_at=at)
-                gone = mark_gone(conn, "heygen", "avatar", at) if sec.get("complete") and not own else 0
+                known = conn.execute(text("SELECT count(*) FROM provider_people WHERE provider_id='heygen' AND kind='avatar' AND"
+                                          " available")).scalar_one()
+                whole = sec.get("complete") and not own and believable(len(rows), known) is None
+                gone = mark_gone(conn, "heygen", "avatar", at) if whole else 0
                 out.append(("heygen", "avatar", len(rows), *n, gone, sec.get("complete"), at))
             if sec := cache.get("voices"):
                 at = _when(sec["fetched_at"])
@@ -291,6 +392,7 @@ class Reader:
                         for v in {x.voice_id: x for x in facts.elevenlabs.voices.values()}.values()]
                 out.append(("elevenlabs", "voice", len(rows), *upsert(conn, rows, source="file", seen_at=facts.read_at), 0,
                             False, facts.read_at))
+            store_models(conn, facts.models if facts else (), facts.read_at if facts else datetime.now(timezone.utc))
             for prov, kind, n, added, updated, gone, complete, at in out:
                 conn.execute(text(
                     "INSERT INTO provider_people_syncs (sync_id, tenant_id, provider_id, kind, source, status, rows_read, added,"
@@ -303,8 +405,9 @@ class Reader:
         return self.status()
 
     # -- reading the provider --
-    def sync(self, p: Principal, provider: str, *, wait: bool = False) -> dict[str, Any]:
-        """Start one reading of a provider's whole list; it goes on in the background and reports in ``status``."""
+    def sync(self, p: Principal, provider: str, *, wait: bool = False, from_start: bool = False) -> dict[str, Any]:
+        """Start one reading of a provider's whole list; it goes on in the background and reports in ``status``. A reading that
+        stopped within the last day goes on where it was, unless ``from_start``."""
         require_platform_admin(p)
         client = self._open(provider)
         sid = str(uuid.uuid4())
@@ -316,32 +419,52 @@ class Reader:
             if conn.execute(text("SELECT 1 FROM provider_people_syncs WHERE status='RUNNING' AND provider_id=:p"),
                             {"p": provider}).first():
                 raise ClientError(409, "ALREADY_READING", "this list is being read right now")
+            old = conn.execute(text(
+                "SELECT next_page, chain_started_at, finished_at > clock_timestamp() - :g AS fresh FROM provider_people_syncs"
+                " WHERE provider_id=:p AND source='provider' ORDER BY started_at DESC LIMIT 1"),
+                {"p": provider, "g": GO_ON}).mappings().first()
+            token = old["next_page"] if old and old["fresh"] and not from_start else None
+            start = old["chain_started_at"] if token else datetime.now(timezone.utc)  # type: ignore[index]
             conn.execute(text(
-                "INSERT INTO provider_people_syncs (sync_id, tenant_id, provider_id, kind, source, status, started_by)"
-                " VALUES (CAST(:i AS uuid), :t, :p, :k, 'provider', 'RUNNING', :w)"),
-                {"i": sid, "t": operator_tenant(), "p": provider, "k": KIND[provider], "w": p.actor_id})
+                "INSERT INTO provider_people_syncs (sync_id, tenant_id, provider_id, kind, source, status, started_by, next_page,"
+                " chain_started_at) VALUES (CAST(:i AS uuid), :t, :p, :k, 'provider', 'RUNNING', :w, :n, :c)"),
+                {"i": sid, "t": operator_tenant(), "p": provider, "k": KIND[provider], "w": p.actor_id, "n": token, "c": start})
             audit_event(conn, self.settings, tenant=operator_tenant(), actor=p.actor_id, ref=sid,
-                        event_type="studio.reading_started", detail={"provider": provider})
+                        event_type="studio.reading_started", detail={"provider": provider, "goes_on": token is not None})
+        args = (client, provider, sid, p.actor_id, start, token)
         if wait:
-            self._read(client, provider, sid, p.actor_id)
+            self._read(*args)
         else:
-            threading.Thread(target=self._read, args=(client, provider, sid, p.actor_id), daemon=True,
-                             name=f"studio-read-{provider}").start()
+            threading.Thread(target=self._read, args=args, daemon=True, name=f"studio-read-{provider}").start()
         return self.status()
 
-    def _read(self, client: cc.CatalogueClient, provider: str, sid: str, actor: str) -> None:
-        start, n, new, old, code, complete, gone = datetime.now(timezone.utc), 0, 0, 0, None, False, 0
+    def _read(self, client: cc.CatalogueClient, provider: str, sid: str, actor: str, start: datetime, token: str | None
+              ) -> None:
+        n, new, old, pages, code, complete, gone, kind = 0, 0, 0, 0, None, False, 0, KIND[provider]
+        again = token is not None  # a page of an earlier reading: the provider may not know it any more
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            known = conn.execute(text("SELECT count(*) FROM provider_people WHERE provider_id=:p AND kind=:k AND available"),
+                                 {"p": provider, "k": kind}).scalar_one()
         try:
-            # HeyGen's list also holds the account's own looks; those carry a training status and stay with the Super Admin
-            for rows, last in client.pages(stop=lambda: not self.switch()["on"]):
-                got = [x for r in rows if (x := avatar_row(r) if provider == "heygen" else voice_row(r))]
-                with self.db.scoped(operator_tenant()) as conn:
-                    claim(conn, operator_tenant(), platform=True)
-                    a, u = upsert(conn, got, source="provider", seen_at=datetime.now(timezone.utc))
-                    n, new, old, complete = n + len(got), new + a, old + u, last
-                    conn.execute(text("UPDATE provider_people_syncs SET rows_read=:n, added=:a, updated=:u,"
-                                      " beat_at=clock_timestamp() WHERE sync_id=CAST(:i AS uuid)"),
-                                 {"n": n, "a": new, "u": old, "i": sid})
+            while True:
+                try:
+                    # HeyGen's list also holds the account's own looks; those carry a training status and stay with the Super Admin
+                    for rows, last, token in client.pages(stop=lambda: not self.switch()["on"], token=token):
+                        got = [x for r in rows if (x := avatar_row(r) if provider == "heygen" else voice_row(r))]
+                        with self.db.scoped(operator_tenant()) as conn:
+                            claim(conn, operator_tenant(), platform=True)
+                            a, u = upsert(conn, got, source="provider", seen_at=datetime.now(timezone.utc))
+                            n, new, old, pages, complete, again = n + len(got), new + a, old + u, pages + 1, last, False
+                            conn.execute(text("UPDATE provider_people_syncs SET rows_read=:n, added=:a, updated=:u, pages=:g,"
+                                              " next_page=:t, chain_started_at=:c, beat_at=clock_timestamp() WHERE"
+                                              " sync_id=CAST(:i AS uuid)"),
+                                         {"n": n, "a": new, "u": old, "g": pages, "t": token, "c": start, "i": sid})
+                    break
+                except cc.CatalogueError as e:
+                    if not again or e.code != "PROVIDER_ERROR" or (e.http_status or 500) >= 500:
+                        raise
+                    again, token, start = False, None, datetime.now(timezone.utc)  # refused: from the first page
             if not complete:
                 code = "SWITCHED_OFF" if not self.switch()["on"] else "LIST_GOES_ON"
         except cc.CatalogueError as e:
@@ -349,32 +472,168 @@ class Reader:
         except Exception as e:  # noqa: BLE001 - the reading ends with its reason in the record
             log.warning("studio reading failed: %s", type(e).__name__)
             code = "INTERNAL_ERROR"
+        extra = self._account_lists(client, actor) if provider == "elevenlabs" and code not in ("SWITCHED_OFF",) else None
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
-            if complete and n:
-                gone = mark_gone(conn, provider, KIND[provider], start)
+            if complete:
+                seen = conn.execute(text("SELECT count(*) FROM provider_people WHERE provider_id=:p AND kind=:k AND last_seen_at"
+                                         " >= :c"), {"p": provider, "k": kind, "c": start}).scalar_one()
+                # an answer that suddenly lacks (nearly) everybody is no proof that they are gone
+                code = believable(seen, known)
+                complete = code is None
+                if complete:
+                    gone = mark_gone(conn, provider, kind, start)
+            code = code or extra
             conn.execute(text("UPDATE provider_people_syncs SET status=:s, error_code=:e, complete=:c, gone=:g,"
                               " finished_at=clock_timestamp() WHERE sync_id=CAST(:i AS uuid)"),
-                         {"s": "DONE" if code is None else "PARTIAL" if n else "FAILED", "e": code, "c": complete, "g": gone,
+                         {"s": "DONE" if complete else "PARTIAL" if n else "FAILED", "e": code, "c": complete, "g": gone,
                           "i": sid})
             audit_event(conn, self.settings, tenant=operator_tenant(), actor=actor, ref=sid, ok=code is None,
                         event_type="studio.reading_finished", detail={"provider": provider, "rows": n, "gone": gone,
                                                                       "code": code})
 
+    def _account_lists(self, client: cc.CatalogueClient, actor: str) -> str | None:
+        """The speech models and the credits, after the voices. The code of what could not be read; the old values stay."""
+        code = None
+        try:
+            models = client.models()
+            with self.db.scoped(operator_tenant()) as conn:
+                claim(conn, operator_tenant(), platform=True)
+                if not store_models(conn, models, datetime.now(timezone.utc)):
+                    code = "MODELS_NOT_READ"
+        except cc.CatalogueError:
+            code = "MODELS_NOT_READ"
+        try:
+            at, plan = datetime.now(timezone.utc), client.plan()  # the moment before the question: later use is counted by us
+        except cc.CatalogueError:
+            return "CREDITS_NOT_READ"
+        if plan.used is None or plan.allowed is None:
+            return "CREDITS_NOT_READ"
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            conn.execute(text(
+                "INSERT INTO provider_credit_readings (tenant_id, provider_id, plan, status, used, allowed, resets_at, read_by,"
+                " read_at) VALUES (:t, 'elevenlabs', :p, :s, :u, :a, to_timestamp(:r), :w, :at)"),
+                {"t": operator_tenant(), "p": plan.plan, "s": plan.status, "u": plan.used, "a": plan.allowed,
+                 "r": plan.resets_at_unix, "w": actor[:200], "at": at})
+        return code
+
+    # -- the public Voice Library --
+    def library_voices(self, p: Principal, *, page: int = 0, limit: int = 30, **wish: Any) -> dict[str, Any]:
+        """One page of ElevenLabs' public Voice Library. Without the switch or an answer: what was seen before, said so."""
+        require_platform_admin(p)
+        problem, n, more = None, None, False
+        try:
+            rows, more, n = self._open("elevenlabs").shared_voices(page=page, page_size=limit, **wish)
+            at = datetime.now(timezone.utc)
+            seen = [x for r in rows if (x := library_row(r))]
+            with self.db.scoped(operator_tenant()) as conn:
+                claim(conn, operator_tenant(), platform=True)
+                for x in seen:
+                    conn.execute(text(
+                        "INSERT INTO provider_library_voices (tenant_id, provider_id, voice_id, public_owner_id, name, gender,"
+                        " language, accent, category, facts, preview_audio_url, read_at) VALUES (:t, 'elevenlabs', :voice_id,"
+                        " :public_owner_id, :name, :gender, :language, :accent, :category, CAST(:facts AS jsonb),"
+                        " :preview_audio_url, :at) ON CONFLICT (provider_id, voice_id) DO UPDATE SET public_owner_id="
+                        "excluded.public_owner_id, name=excluded.name, gender=excluded.gender, language=excluded.language,"
+                        " accent=excluded.accent, category=excluded.category, facts=excluded.facts,"
+                        " preview_audio_url=excluded.preview_audio_url, read_at=excluded.read_at"),
+                        {**x, "facts": json.dumps(x["facts"]), "t": operator_tenant(), "at": at})
+                audit_event(conn, self.settings, tenant=operator_tenant(), actor=p.actor_id, ref="voice-library",
+                            event_type="studio.voice_library_read", detail={"page": page, "rows": len(seen)})
+            ids = [x["voice_id"] for x in seen]
+            sql, args = "voice_id = ANY(:ids)", {"ids": ids}
+        except (cc.CatalogueError, ClientError) as e:
+            if isinstance(e, ClientError) and e.code not in ("READING_IS_OFF", "KEY_NOT_CONFIGURED"):
+                raise
+            problem, ids = {"code": e.code, "message": e.message}, None
+            args = {k: wish.get(k) for k in ("gender", "language", "accent", "category")}
+            args["q"] = f"%{wish['search'].lower()}%" if wish.get("search") else None
+            sql = "(CAST(:q AS text) IS NULL OR lower(name) LIKE :q)" + "".join(
+                f" AND (CAST(:{k} AS text) IS NULL OR {k}=:{k})" for k in ("gender", "language", "accent", "category"))
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            found = conn.execute(text(
+                "SELECT v.*, EXISTS (SELECT 1 FROM provider_people p WHERE p.provider_id='elevenlabs' AND p.kind='voice' AND"
+                f" p.person_id=v.voice_id AND p.available) AS mine, count(*) OVER () AS total FROM provider_library_voices v WHERE"
+                f" {sql} ORDER BY lower(name), voice_id LIMIT :n OFFSET :o"),
+                {**args, "n": limit, "o": 0 if ids is not None else page * limit}).mappings().all()
+        if ids is not None:
+            found = sorted(found, key=lambda r: ids.index(r["voice_id"]))
+        else:
+            n = found[0]["total"] if found else 0
+            more = (page + 1) * limit < n
+        return {"items": [_library_view(r) for r in found], "page": page, "limit": limit, "total": n, "more": more,
+                "source": "provider" if ids is not None else "stored", "problem": problem}
+
+    def library_voice(self, voice_id: str) -> dict[str, Any]:
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            r = conn.execute(text("SELECT * FROM provider_library_voices WHERE provider_id='elevenlabs' AND voice_id=:v"),
+                             {"v": voice_id}).mappings().first()
+        if r is None:
+            raise ClientError(404, "NOT_FOUND", "search the Voice Library for this voice first")
+        return dict(r)
+
+    def library_preview(self, p: Principal, voice_id: str) -> Preview:
+        require_platform_admin(p)
+        r = self.library_voice(voice_id)
+        return self.preview({"provider_id": "elevenlabs", "kind": "library_voice", "person_id": voice_id, "restricted": False,
+                             "preview_audio_url": r["preview_audio_url"]}, "audio", actor=p.actor_id)
+
+    def add_library_voice(self, p: Principal, voice_id: str, *, name: str, confirm: str) -> dict[str, Any]:
+        """Add one public voice to the provider account: a change of the account, so a person confirms it in words."""
+        from brain_nexus.connectors import library_voice_add as lva
+
+        require_platform_admin(p)
+        if not p.human:
+            raise ClientError(403, "HUMAN_REQUIRED", "only a person can add a voice to the provider account")
+        if confirm != ADD_WORDS:
+            raise ClientError(422, "CONFIRMATION_REQUIRED", f"type exactly: {ADD_WORDS}")
+        client, r = self._open("elevenlabs"), self.library_voice(voice_id)
+
+        def said(event: str, ok: bool, detail: dict[str, Any]) -> None:
+            with self.db.scoped(operator_tenant()) as conn:
+                claim(conn, operator_tenant(), platform=True)
+                audit_event(conn, self.settings, tenant=operator_tenant(), actor=p.actor_id, ref=voice_id[:100], ok=ok,
+                            event_type=event, detail=detail)
+
+        said("studio.voice_add_started", True, {"provider": "elevenlabs"})
+        try:
+            new = lva.add(self.keys(), owner_id=r["public_owner_id"], voice_id=voice_id, new_name=name, transport=self.transport)
+        except cc.CatalogueError as e:
+            said("studio.voice_add_failed", False, {"code": e.code})
+            raise ClientError(502, e.code, e.message) from None
+        said("studio.voice_added", True, {"voice_id": new})
+        try:
+            got = voice_row(client.one(new))
+        except cc.CatalogueError:
+            got = None
+        if got:
+            with self.db.scoped(operator_tenant()) as conn:
+                claim(conn, operator_tenant(), platform=True)
+                upsert(conn, [got], source="provider", seen_at=datetime.now(timezone.utc))
+        return {"voice_id": new, "in_voice_list": got is not None}
+
     def status(self) -> dict[str, Any]:
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
-            lists = [dict(r) for r in conn.execute(text(
-                "SELECT provider_id, kind, count(*) AS total, count(*) FILTER (WHERE available) AS available,"
-                " max(last_seen_at) AS read_at FROM provider_people WHERE provider_id <> 'mock' GROUP BY 1, 2 ORDER BY 1, 2"
-            )).mappings()]
             runs = [row(r) for r in conn.execute(text(
-                "SELECT sync_id, provider_id, kind, source, status, rows_read, added, updated, gone, complete, error_code,"
+                "SELECT sync_id, provider_id, kind, source, status, rows_read, pages, added, updated, gone, complete, error_code,"
                 " started_by, started_at, finished_at FROM provider_people_syncs ORDER BY started_at DESC LIMIT 20")).mappings()]
-        return {"switch": self.switch(), "lists": lists, "readings": runs}
+        return {"switch": self.switch(), "lists": list_states(self.db), "readings": runs, "credits": self.credits()}
+
+    def credits(self) -> dict[str, Any] | None:
+        """The speech credits of the account (Super Admin): the last reading, less what our own requests took since."""
+        from brain_nexus.connectors import speech_credits as sc
+        from brain_nexus.media import provider_accounts as pa
+
+        with self.db.scoped(operator_tenant()) as conn:
+            b = sc.balance(conn, pa.load(pa.path_of(self._env())))
+        return b.view() if b else None
 
     # -- previews --
-    def preview(self, person: Mapping[str, Any], part: str, *, actor: str) -> tuple[bytes, str]:
+    def preview(self, person: Mapping[str, Any], part: str, *, actor: str) -> Preview:
         """The bytes of one preview. ``person`` is a row the caller is allowed to see. A file seen before is served from the
         local cache, also while reading is off; a run-out address is read again for this one entry."""
         if part not in PARTS[person["kind"]]:
@@ -400,11 +659,13 @@ class Reader:
                     continue
                 raise ClientError(502, e.code, e.message) from None
             _keep(file, data)
-            return data, mime
+            return Preview(data, mime)
         raise ClientError(502, "PREVIEW_EXPIRED", "the provider's preview address does not work")
 
     def _refresh(self, person: Mapping[str, Any], actor: str) -> dict[str, Any]:
         prov, pid = person["provider_id"], person["person_id"]
+        if person["kind"] == "library_voice":
+            raise ClientError(502, "PREVIEW_EXPIRED", "the preview address ran out; search the Voice Library again")
         try:
             raw = self._open(prov).one(pid)
         except cc.CatalogueError as e:
@@ -428,13 +689,13 @@ class Reader:
 LANGUAGE = {"english": "en", "hindi": "hi", "en": "en", "hi": "hi"}
 
 
-def _cached(file: Path) -> tuple[bytes, str] | None:
+def _cached(file: Path) -> Preview | None:
     try:
-        data = file.read_bytes()
+        data, at = file.read_bytes(), file.stat().st_mtime
     except OSError:
         return None
     mime = cc.sniff(data)
-    return (data, mime) if mime else None
+    return Preview(data, mime, datetime.fromtimestamp(at, timezone.utc)) if mime else None
 
 
 def _keep(file: Path, data: bytes) -> None:
@@ -456,4 +717,5 @@ def _keep(file: Path, data: bytes) -> None:
         log.info("studio preview cache not written")
 
 
-__all__ = ["KIND", "PARTS", "Reader", "WORDS", "avatar_row", "mark_gone", "upsert", "voice_row", "words_of"]
+__all__ = ["KIND", "OLD", "PARTS", "Preview", "Reader", "WORDS", "avatar_row", "list_states", "mark_gone", "store_models",
+           "upsert", "voice_row", "words_of"]

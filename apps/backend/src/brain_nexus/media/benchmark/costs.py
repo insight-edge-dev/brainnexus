@@ -44,6 +44,7 @@ PRICES: dict[str, dict[str, Any]] = {
     "hyperframes": {"unit": "second", "starting": 2_500, "upper": 10_000, "model_id": "hyperframes-render",
                     "source": f"owner's signed-in account ({READ}): from USD 0.15 a minute; upper bound four times that"},
 }
+STARTING_ONLY = frozenset({"avatar_6", "avatar_3", "video_1", "hyperframes"})  # HeyGen states "from" prices, no upper one
 PADDING_S = 3  # a lip-synced clip may run this much longer than its speech (``video_tasks.PADDING_S``)
 # Finished files per deliverable (Mission 43 decision D5): only these go to Cloudinary, once, after the stage; samples,
 # layers, captions, manifests and replaced attempts stay on local storage. Checked against real compositions in the tests.
@@ -148,6 +149,13 @@ def benchmark_plan(stage: str = "full", *, prices: Mapping[str, int] | None = No
             "max_microcredits": whole, "max_usd": usd(whole), "fits": not problems, "conflicts": problems,
             "unconfirmed_prices": sorted(e for e in {o.engine for o in orders} if e not in prices),
             "billing_increment_s": increment_s, "store_uploads": up}
+
+
+def whole_test() -> dict[str, int]:
+    """Orders and stored files by provider that one authorization for both stages needs at least. The first stage's files
+    are counted on top: the full stage checks room for all of its own files before it buys anything."""
+    out = {x["provider_id"]: x["requests"] for x in benchmark_plan("full", left_out=MAY_BE_LEFT_OUT)["by_provider"]}
+    return {**out, "cloudinary": sum((store_uploads(s, "cloudinary") or {})["planned_uploads"] for s in ("smoke", "full"))}
 
 
 def store_uploads(stage: str, backend: str) -> dict[str, Any] | None:

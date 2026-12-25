@@ -83,7 +83,7 @@ def playable(adapters, folder) -> list:
     return seen
 
 
-def owner_allows(db, settings, admin_engine, tn: str) -> None:
+def owner_allows(db, settings, admin_engine, tn: str, files: int = 20) -> None:
     """The owner's development authorization (PROPOSED ADR-0072) instead of the staging records."""
     from brain_nexus.connectors import development_mode as dev
     from brain_nexus.media import cloudinary_store as cs
@@ -95,7 +95,7 @@ def owner_allows(db, settings, admin_engine, tn: str) -> None:
     provs = (*PROVIDERS, "cloudinary")
     dev.authorize(db, settings, w["owner"], w["h_owner"], environ=ENV_ON, operator_actor_id=w["op_id"],
                   operator_name="Opal Operator", models={p: [cs.CAPABILITY if p == "cloudinary" else MODELS[p]] for p in provs},
-                  limits={p: lim if p != "cloudinary" else {**dict.fromkeys(lim, 0), "requests": 20, "bytes": 10 ** 9}
+                  limits={p: lim if p != "cloudinary" else {**dict.fromkeys(lim, 0), "requests": files, "bytes": 10 ** 9}
                           for p in provs}, config_sha256=dict.fromkeys(provs, SHA), evidence_ref="decision:m44-test",
                   expires_at=datetime.now(timezone.utc) + timedelta(days=1), facts=None)
 
@@ -109,12 +109,12 @@ def stage(db, settings, admin_engine, scope, monkeypatch, tmp_path):
 
     made = []
 
-    def make(tag: str, *, limits=LIMITS, heygen=None, development=False, **scripts):
+    def make(tag: str, *, limits=LIMITS, heygen=None, development=False, files=20, **scripts):
         tn, b = scope(tag)
         made.append(tn)
         if development:
             monkeypatch.setenv("BN_ENV", "dev")
-            owner_allows(db, settings, admin_engine, tn)
+            owner_allows(db, settings, admin_engine, tn, files)
         for prov in () if development else (*PROVIDERS, "cloudinary"):
             activate(db, settings, tn, prov, **({**limits, **(heygen or {})} if prov == "heygen" else limits))
         adapters = fakes(**scripts)
@@ -213,6 +213,25 @@ def test_a_development_stage_ends_its_own_authorization(stage, db, settings):
     n = len(seen)
     again = run("full", status=409)
     assert "DEVELOPMENT_STOPPED" in again["failure"]["codes"] and len(seen) == n
+
+
+@needs_renderer
+def test_one_authorization_covers_the_small_stage_and_then_the_full_one(stage, db, settings):
+    from brain_nexus.connectors import development_mode as dev
+    from brain_nexus.media.benchmark import costs
+
+    assert costs.whole_test() == {"openai": 14, "elevenlabs": 12, "heygen": 6, "cloudinary": 23}
+    _tn, _b, adapters, seen, run, _read = stage("devboth", development=True, files=23)
+    v = run("smoke")
+    assert v["status"] == "PREPARED" and v["result"]["next_stage"] == "full", (v["failure"], v["result"])
+    assert dev.status(db, settings, _tn)["ready"] is True and calls(adapters) == {"openai": 1, "elevenlabs": 2, "heygen": 1}
+    assert v["result"]["test_mode"] == dev.LABEL  # still a test: nothing of it can be published
+    v = run("full")
+    assert v["status"] == "PREPARED", (v["failure"], v["result"])
+    keys = [r.idempotency_key for r in seen]
+    assert len(set(keys)) == len(keys) and calls(adapters) == {"openai": 14, "elevenlabs": 12, "heygen": 7}
+    st = dev.status(db, settings, _tn)
+    assert st["stopped"]["code"] == "BENCHMARK_FINISHED" and not st["ready"]
 
 
 def test_the_comparison_is_left_out_when_the_money_is_short_and_nothing_else(stage):

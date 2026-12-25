@@ -393,7 +393,7 @@ def test_more_than_a_hundred_pages_are_read_and_a_cut_list_says_so(tmp_path):
 
 
 def test_the_preview_page_escapes_what_a_provider_wrote(tmp_path):
-    rows = [{**vars_, "name": "Priya <script>alert(1)</script>"} for vars_ in pc.keep_valid("avatars", [
+    rows = [{**vars_, "name": "Priya <script>alert(1)</script>", "tags": ["Business"]} for vars_ in pc.keep_valid("avatars", [
         {"avatar_id": "x1", **{k: v for k, v in look(1, "Priya").items() if k in pc.AVATAR_FIELDS}}])[0]]
     text = cmd.write_previews(rows, False, tmp_path / "p.html").read_text(encoding="utf-8")
     assert "<script" not in text and "&lt;script&gt;" in text and "HeyGen has more" in text and "default-src 'none'" in text

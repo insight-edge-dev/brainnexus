@@ -7,7 +7,11 @@ in development mode. ``fetch_preview`` reads one preview file from the provider'
 key, no redirect, a size limit, and the bytes must be what they are said to be.
 
 Documented addresses (read 2026-12-25): HeyGen ``GET /v3/avatars/looks`` and ``/v3/avatars/looks/{id}``; ElevenLabs
-``GET /v2/voices``, ``GET /v1/voices/{id}`` and ``GET /v1/user/subscription`` (the plan only).
+``GET /v2/voices``, ``GET /v1/voices/{id}``, ``GET /v1/user/subscription`` (plan and credits only), ``GET /v1/models`` and
+``GET /v1/shared-voices`` (the public Voice Library; adding one of its voices is another module, ``library_voice_add``).
+
+A request that got no answer, or a 5xx one, is sent again up to three times with growing pauses: these are free reads
+without any effect. After that the reading stops with its reason and can go on from the page it had reached.
 """
 
 from __future__ import annotations
@@ -20,17 +24,23 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
+from brain_nexus.connectors.adapters.elevenlabs_adapter import ModelInfo, Plan, models_of, plan_of
 from brain_nexus.connectors.adapters.heygen_adapter import HttpResponse, StdlibTransport, Transport, TransportError
+from brain_nexus.connectors.provider_types import ProviderError
 
 BASE = {"heygen": "https://api.heygen.com", "elevenlabs": "https://api.elevenlabs.io"}
 KEY_NAME = {"heygen": "HEYGEN_API_KEY", "elevenlabs": "ELEVENLABS_API_KEY"}
 KEY_HEADER = {"heygen": "X-Api-Key", "elevenlabs": "xi-api-key"}
 _ONE = r"[A-Za-z0-9_-]{1,128}"
 PATHS = {"heygen": re.compile(rf"/v3/avatars/looks(/{_ONE})?"),
-         "elevenlabs": re.compile(rf"/v2/voices|/v1/voices/{_ONE}|/v1/user/subscription")}
+         "elevenlabs": re.compile(rf"/v2/voices|/v1/voices/{_ONE}|/v1/user/subscription|/v1/models|/v1/shared-voices")}
 QUERY = frozenset({"limit", "token", "page_size", "include_total_count", "next_page_token"})
+SHARED = frozenset({"page_size", "page", "search", "category", "gender", "age", "accent", "language", "use_cases",
+                    "min_notice_period_days", "sort"})
 PAGE = {"heygen": 50, "elevenlabs": 100}
 MAX_PAGES = 400
+RETRIES = 3
+PAUSE_S = (2.0, 6.0, 15.0)  # before the 2nd, 3rd and 4th try
 MIN_GAP_S = 0.35            # between two requests to one provider, for the whole process
 MAX_ANSWER = 8 * 1024 * 1024
 
@@ -79,22 +89,32 @@ class CatalogueClient:
         return f"CatalogueClient({self.provider!r}, configured={self.configured})"
 
     def _get(self, path: str, **query: Any) -> dict[str, Any]:
+        obj = self._ask(path, query)
+        if not isinstance(obj, dict):
+            raise CatalogueError("ANSWER_NOT_READABLE", "the provider's answer is not the documented one")
+        return obj
+
+    def _ask(self, path: str, query: Mapping[str, Any]) -> Any:
         """The only way out: a documented catalogue address, by ``GET``."""
-        if not PATHS[self.provider].fullmatch(path) or set(query) - QUERY:
+        if not PATHS[self.provider].fullmatch(path) or set(query) - (SHARED if path == "/v1/shared-voices" else QUERY):
             raise CatalogueError("ADDRESS_NOT_ALLOWED", "this client only reads the provider's catalogue")
         if not self.configured:
             raise CatalogueError("KEY_NOT_CONFIGURED", f"{KEY_NAME[self.provider]} is not set")
         q = urlencode({k: v for k, v in query.items() if v is not None})
-        for turn in range(4):
+        for turn in range(RETRIES + 1):
             _PACE.wait(self.provider, self._sleep, self._clock)
             try:
                 r = self._transport.request("GET", BASE[self.provider] + path + (f"?{q}" if q else ""),
                                             headers=self._headers(), body=None, connect_timeout_s=5.0,
                                             read_timeout_s=30.0, max_bytes=MAX_ANSWER)
-            except TransportError:
-                raise CatalogueError("PROVIDER_NOT_REACHED", "the provider did not answer") from None
-            if r.status == 429 and turn < 3:
-                self._sleep(min(_retry_after(r), 60.0))
+            except TransportError as e:
+                if turn < RETRIES and "size bound" not in str(e):
+                    self._sleep(PAUSE_S[turn])
+                    continue
+                raise CatalogueError("PROVIDER_NOT_REACHED", f"the provider did not answer ({e.phase}), tried "
+                                     f"{turn + 1} time(s)") from None
+            if turn < RETRIES and (r.status == 429 or r.status >= 500):
+                self._sleep(min(_retry_after(r), 60.0) if r.status == 429 else PAUSE_S[turn])
                 continue
             break
         if r.status != 200:
@@ -102,12 +122,9 @@ class CatalogueClient:
                 r.status, "NOT_FOUND" if b"voice_not_found" in r.body[:4000] else "PROVIDER_ERROR")
             raise CatalogueError(code, f"the provider answered with HTTP {r.status}", http_status=r.status)
         try:
-            obj = json.loads(r.body.decode("utf-8"))
+            return json.loads(r.body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
-            obj = None
-        if not isinstance(obj, dict):
-            raise CatalogueError("ANSWER_NOT_READABLE", "the provider's answer is not the documented one")
-        return obj
+            raise CatalogueError("ANSWER_NOT_READABLE", "the provider's answer is not the documented one") from None
 
     def one(self, person_id: str) -> dict[str, Any]:
         """One look or voice as the provider sends it now (with a fresh preview address)."""
@@ -120,9 +137,8 @@ class CatalogueClient:
             raise CatalogueError("ANSWER_NOT_READABLE", "the answer is not about this entry")
         return data
 
-    def pages(self, stop: Callable[[], bool] = lambda: False):
-        """``(rows, is this the last page)`` for every page of the whole list, at most ``MAX_PAGES``."""
-        token = None
+    def pages(self, stop: Callable[[], bool] = lambda: False, *, token: str | None = None):
+        """``(rows, is this the last page, where the next page starts)``, at most ``MAX_PAGES``. ``token``: go on from there."""
         for _ in range(MAX_PAGES):
             if stop():
                 return
@@ -135,16 +151,32 @@ class CatalogueClient:
                 rows, token = obj.get("voices"), obj.get("next_page_token")
             if not isinstance(rows, list):
                 raise CatalogueError("ANSWER_NOT_READABLE", "the list has an unexpected shape")
-            last = not obj.get("has_more") or not isinstance(token, str) or not token
-            yield [r for r in rows if isinstance(r, dict)], last
-            if last:
+            token = token if isinstance(token, str) and 0 < len(token) <= 4000 else None
+            more = obj.get("has_more") is True or token is not None and obj.get("has_more") is not False
+            if more and token is None:  # the list goes on, but the provider does not say where
+                raise CatalogueError("ANSWER_NOT_READABLE", "the list goes on, but its next page is not named")
+            yield [r for r in rows if isinstance(r, dict)], not more, token if more else None
+            if not more:
                 return
 
-    def plan(self) -> tuple[str | None, str | None]:
-        """(plan, status) of the ElevenLabs account; nothing else of the answer is kept."""
-        obj = self._get("/v1/user/subscription")
-        return tuple(v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", v) else None
-                     for v in (obj.get("tier"), obj.get("status")))  # type: ignore[return-value]
+    def plan(self) -> Plan:
+        """Plan, status and credits of the ElevenLabs account; nothing else of the answer is kept."""
+        return plan_of(self._get("/v1/user/subscription"))
+
+    def models(self) -> list[ModelInfo]:
+        try:
+            return models_of(self._ask("/v1/models", {}))
+        except ProviderError:
+            raise CatalogueError("ANSWER_NOT_READABLE", "the model list has an unexpected shape") from None
+
+    def shared_voices(self, *, page: int = 0, page_size: int = 30, **wish: Any) -> tuple[list[dict[str, Any]], bool, int | None]:
+        """(rows, does the list go on, how many there are) of one page of the public Voice Library."""
+        obj = self._get("/v1/shared-voices", page=page, page_size=page_size, **wish)
+        rows = obj.get("voices")
+        if not isinstance(rows, list):
+            raise CatalogueError("ANSWER_NOT_READABLE", "the list has an unexpected shape")
+        n = obj.get("total_count")
+        return [r for r in rows if isinstance(r, dict)], obj.get("has_more") is True, n if isinstance(n, int) and n >= 0 else None
 
 
 def _retry_after(r: HttpResponse) -> float:

@@ -65,7 +65,8 @@ def desk(tmp_path, monkeypatch):
         monkeypatch.setenv(k, env[k])
     monkeypatch.setattr(pv, "consents_path", lambda: tmp_path / "avatars.json")
     pa.save(pa.AccountFacts(read_at=datetime.now(timezone.utc), heygen=pa.VideoAccount(billing="wallet", balance=100),
-                            elevenlabs=pa.SpeechAccount(plan="creator", status="active", voices={
+                            elevenlabs=pa.SpeechAccount(plan="creator", status="active", credits_used=0,
+                                                         credits_allowed=131_000, voices={
                                 k: pa.VoiceFacts(voice_id=v) for k, v in (("en", "v_en"), ("hi", "v_hi"))})),
             tmp_path / "accounts.json")
 
@@ -98,9 +99,12 @@ def test_an_ai_session_and_a_pipe_are_refused_before_anything_is_written(desk, c
 def test_one_full_list_and_a_check_that_writes_nothing(desk, capsys):
     rc, out, asked = desk({**json.loads(cmd.TEMPLATE.read_text(encoding="utf-8")), "mode": "staging"}, "--check",
                           environ={k: v for k, v in desk.env.items() if k != "HEYGEN_API_KEY"} | {"CLAUDECODE": "1"})
-    for part in ("client_id", "people.billing_approver", "prices.avatar_6_per_second", "rights.avatar_id", "free_plan",
+    for part in ("client_id", "people.billing_approver", "prices.avatar_6_per_second", "rights.licence_reference", "free_plan",
                  "HEYGEN_API_KEY", "heygen_api_credit_counts_as_a_paid_plan"):
         assert part in out, part
+    assert "rights.avatar_id" not in out  # the owner's benchmark presenter is filled in, and only there
+    src = cmd.TEMPLATE.parents[1] / "src" / "brain_nexus"
+    assert not [p.name for p in src.rglob("*.py") if "tests" not in p.parts and "Kavya" in p.read_text(encoding="utf-8")]
     assert rc == 2 and asked == [] and "test-x7" not in out + capsys.readouterr().out
     before = {p.name: p.read_bytes() for p in desk.dir.iterdir() if p.name != "approval.json"}
     rc, out, asked = desk(answers(), "--check", environ={**desk.env, "CLAUDECODE": "1"})
@@ -242,6 +246,17 @@ def test_the_template_asks_for_the_development_mode_and_needs_no_approver(desk):
     assert "mode:" in missing({**a, "mode": "production"}, desk.env)
     a["limits_usd"]["heygen"] = 16
     assert "limits_usd.heygen: more than 0 and at most 15" in missing(a, desk.env)
+
+
+def test_one_sentence_for_the_full_test_names_the_small_stage_first(desk, internal, db, settings, admin_engine):
+    tenant, brand = internal
+    rc, out, asked = desk(dev_answers(tenant, brand, stage="full"), db=db, settings=settings, environ={**desk.env, "BN_ENV": "dev"})
+    assert rc == 0 and len(asked) == 1, out
+    assert out.index("starts the small stage first") < out.index("--stage smoke") < out.index("Only when they are good") \
+        < out.index("--stage full")
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT max_requests, max_bytes FROM development_authorizations WHERE tenant_id=:t AND"
+                              " provider_id='cloudinary'"), {"t": tenant}).one() == (23, 591_000_000)
 
 
 def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(desk, internal, db, settings, admin_engine,

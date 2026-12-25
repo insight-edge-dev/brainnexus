@@ -14,12 +14,15 @@ from fastapi import APIRouter, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import DBAPIError
 
+from brain_nexus.connectors import speech_credits as sc
+from brain_nexus.connectors import speech_models as sm
 from brain_nexus.core.audit import AuditUnavailable
-from brain_nexus.core.clients import ClientError, require_platform_admin
+from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin
+from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import studio_estimate as se
 from brain_nexus.media.http_range import UNSATISFIABLE, parse_range
-from brain_nexus.media.studio_catalogue import Reader
+from brain_nexus.media.studio_catalogue import Preview, Reader
 from brain_nexus.media.studio_choice import Ask, Studio, narrated
 from brain_nexus.media.studio_library import Library
 from brain_nexus.media.studio_preferences import Preferences
@@ -93,6 +96,14 @@ class StudioPerson(BaseModel):
     voice: StudioVoiceFacts | None = None
 
 
+class StudioListAge(BaseModel):
+    provider_id: str
+    read_at: datetime | None = Field(description="the newest entry")
+    complete_read_at: datetime | None = Field(description="when the whole list was read last; null: never to its end")
+    age_days: int
+    stale: bool = Field(description="older than 7 days; the entries stay usable")
+
+
 class StudioPeople(BaseModel):
     tenant_id: str
     brand_id: str | None
@@ -100,6 +111,7 @@ class StudioPeople(BaseModel):
     total: int
     limit: int
     offset: int
+    lists: list[StudioListAge] = Field(description="how old each provider's list is")
     items: list[StudioPerson]
 
 
@@ -312,6 +324,18 @@ class StudioPassedOver(BaseModel):
     reason: str
 
 
+class StudioModelPassedOver(BaseModel):
+    model_id: str
+    reason: str
+
+
+class StudioModelChoice(BaseModel):
+    model_id: str | None
+    automatic: bool
+    reasons: list[str]
+    passed_over: list[StudioModelPassedOver]
+
+
 class StudioEngineChoice(BaseModel):
     engine: str | None
     provider_id: str | None
@@ -329,6 +353,7 @@ class StudioProposal(BaseModel):
     narration: str | None = None
     presenter: str | None = None
     speech_model: str | None = None
+    model: StudioModelChoice | None = Field(default=None, description="why this speech model; null: ElevenLabs does not narrate")
     quality: str | None = None
     candidates: dict[str, list[StudioCandidate]]
     passed_over: list[StudioPassedOver]
@@ -372,6 +397,7 @@ class StudioOverride(_In):
     avatar_id: str | None = Field(default=None, pattern=PERSON)
     voice_id: str | None = Field(default=None, pattern=PERSON)
     presenter_engine: Literal["avatar_6", "avatar_3"] | None = None
+    speech_model: str | None = Field(default=None, pattern=PERSON)
     reason: str = Field(min_length=3, max_length=300)
 
 
@@ -383,7 +409,8 @@ class StudioEstimateBody(StudioAsk):
 
 
 class StudioPrice(BaseModel):
-    status: Literal["VERIFIED", "PUBLISHED", "NOT_KNOWN", "NO_REQUEST"]
+    status: Literal["VERIFIED", "PUBLISHED", "STARTING_PRICE", "NOT_KNOWN", "NO_REQUEST"] = Field(
+        description="STARTING_PRICE: the provider only says 'from'; the highest figure is our planning limit, not its price")
     unit: str | None
     expected_per_unit: int | None
     highest_per_unit: int | None
@@ -404,6 +431,13 @@ class StudioEstimateLine(BaseModel):
     reasons: list[str]
 
 
+class StudioCredits(BaseModel):
+    highest: int = Field(description="the most speech credits this piece can use")
+    left: int | None = Field(description="of the provider account; for a platform administrator only")
+    enough: bool | None = Field(description="null: nobody has read the balance yet")
+    source: str
+
+
 class StudioEstimate(BaseModel):
     lines: list[StudioEstimateLine]
     expected_microcredits: int
@@ -412,6 +446,8 @@ class StudioEstimate(BaseModel):
     highest_usd: str
     complete: bool = Field(description="false: at least one price is not known, so the real total is higher")
     not_known: list[str]
+    not_confirmed: list[str] = Field(description="parts the provider only prices 'from'; the owner states a maximum before an order")
+    credits: StudioCredits | None = None
     assumed: list[str]
     shape: str
     within_budget: bool | None
@@ -433,12 +469,27 @@ class StudioSwitchBody(_In):
     reason: str = Field(min_length=3, max_length=500)
 
 
-class StudioListState(BaseModel):
-    provider_id: str
+class StudioLastTry(BaseModel):
+    status: Literal["RUNNING", "DONE", "PARTIAL", "FAILED"]
+    error_code: str | None
+    started_at: datetime
+    can_go_on: bool = Field(description="the next reading starts at the page where this one stopped")
+
+
+class StudioListState(StudioListAge):
     kind: Kind
     total: int
     available: int
-    read_at: datetime | None
+    last_try: StudioLastTry | None = Field(description="a failed one changes nothing in the list")
+
+
+class StudioBalance(BaseModel):
+    allowed: int
+    used: int = Field(description="as the account said at read_at")
+    read_at: datetime
+    held: int = Field(description="reserved by open orders of ours")
+    spent_since: int = Field(description="used by finished orders of ours since then")
+    left: int
 
 
 class StudioReading(BaseModel):
@@ -448,6 +499,7 @@ class StudioReading(BaseModel):
     source: Literal["file", "provider"]
     status: Literal["RUNNING", "DONE", "PARTIAL", "FAILED"]
     rows_read: int
+    pages: int
     added: int
     updated: int
     gone: int
@@ -462,10 +514,75 @@ class StudioCatalogueState(BaseModel):
     switch: StudioSwitch
     lists: list[StudioListState]
     readings: list[StudioReading]
+    credits: StudioBalance | None = Field(description="ElevenLabs speech credits; null: nobody has read them yet")
 
 
 class StudioSync(_In):
-    provider_id: Literal["heygen", "elevenlabs"]
+    provider_id: Literal["heygen", "elevenlabs"] = Field(description="elevenlabs: voices, speech models and credits")
+    from_start: bool = Field(default=False, description="true: not from the page where the last reading stopped")
+
+
+class StudioSpeechModel(BaseModel):
+    model_id: str
+    name: str
+    good_for: str
+    languages: list[str] = Field(description="of the languages this product uses")
+    max_characters: int = Field(description="per request; longer texts become several requests")
+    usable: bool
+    why_not: str | None
+    account: Literal["LISTED", "NOT_LISTED", "NEEDS_ACCESS", "NOT_READ"]
+    price: StudioPrice
+    credits_per_character: float | None = Field(description="null: not known, at least 1 is counted")
+    credits_from: Literal["documentation", "account"]
+
+
+class StudioSpeechModels(BaseModel):
+    items: list[StudioSpeechModel]
+    read_at: datetime | None = Field(description="when the account's own list was read; null: documentation only")
+    automatic: str
+
+
+class StudioLibraryVoice(BaseModel):
+    voice_id: str
+    name: str
+    gender: str | None
+    language: str | None
+    accent: str | None
+    category: str | None
+    use_case: str | None
+    descriptive: str | None
+    age: str | None
+    description: str | None
+    locale: str | None
+    rate: float | None = Field(description="factor on the credits, set by the owner of the voice")
+    notice_days: int | None
+    free_plan_allowed: bool | None
+    in_account: bool
+    selectable: Literal[False]
+    can_be_added: bool
+    blocked_by: list[StudioNote]
+    has_preview: bool
+    read_at: datetime
+
+
+class StudioLibraryVoices(BaseModel):
+    items: list[StudioLibraryVoice]
+    page: int
+    limit: int
+    total: int | None
+    more: bool
+    source: Literal["provider", "stored"] = Field(description="stored: seen earlier; the provider was not asked or did not answer")
+    problem: StudioNote | None
+
+
+class StudioLibraryAdd(_In):
+    name: str = Field(min_length=1, max_length=100, description="how the voice is called in the account")
+    confirm: str = Field(max_length=100, description="exactly: ADD THIS VOICE TO THE ACCOUNT")
+
+
+class StudioLibraryAdded(BaseModel):
+    voice_id: str
+    in_voice_list: bool
 
 
 class StudioEngine(BaseModel):
@@ -496,7 +613,7 @@ def to_override(d: dict[str, str]) -> pp.PipelineOverride:
 SETTING = {"artwork": None, "narration": "narration", "presenter": "presenter_engine", "b_roll": "broll", "motion": "motion"}
 ENGINE_NOTE = {
     "openai_image": "Makes the pictures. There is no other picture provider.",
-    "elevenlabs": "Commercial use needs a paid ElevenLabs plan and a recorded right to the voice.",
+    "elevenlabs": "Commercial use needs a paid ElevenLabs plan (read from the account) and a recorded right to the voice.",
     "heygen": "HeyGen's own speech. It uses a voice that the avatar's recorded right names.",
     "avatar_6": "The premium presenter. Not every avatar supports it.", "avatar_3": "The cheaper presenter. Fewer avatars support it.",
     "video_1": "Moving background scenes without people speaking.", "picture": "Our own animated pictures. No provider request.",
@@ -505,7 +622,6 @@ ENGINE_NOTE = {
 
 def engines_view(rates: Any, facts: Any) -> list[dict[str, Any]]:
     """Every engine the product can use, with what is known about price and account; it activates nothing."""
-    from brain_nexus.media import provider_accounts as pa
     from brain_nexus.media import provider_routing as pr
     from brain_nexus.media.studio_library import needs
 
@@ -525,9 +641,23 @@ def engines_view(rates: Any, facts: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _file(data: bytes, mime: str, range_: str | None) -> Response:
+def models_view(rows: dict[str, dict[str, Any]], rates: Any) -> dict[str, Any]:
+    return {"items": [{"model_id": m.model_id, "name": m.name, "good_for": m.good_for, "languages": sorted(m.languages),
+                       "max_characters": m.max_characters, "usable": m.usable is None, "why_not": m.usable, "account": m.account,
+                       "price": se.price("elevenlabs", "elevenlabs", m.model_id, rates),
+                       "credits_per_character": m.credits_per_character, "credits_from": m.factor_from}
+                      for m in sm.catalogue(rows).values()],
+            "read_at": max((r["read_at"] for r in rows.values()), default=None),
+            "automatic": "By language, length, quality, price and credits: short premium pieces get the most expressive model, "
+                         "long ones the most even voice, economy the cheapest. Speed does not count for a finished file."}
+
+
+def _file(x: Preview, range_: str | None) -> Response:
+    data, mime = x.data, x.mime
     head = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": "inline"}
+            "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": "inline",
+            "X-Preview-Source": "stored" if x.stored_at else "provider",
+            **({"X-Preview-Stored-At": x.stored_at.isoformat()} if x.stored_at else {})}
     got = parse_range(range_, len(data))
     if got == UNSATISFIABLE:
         return Response(status_code=416, headers={**head, "Content-Range": f"bytes */{len(data)}"})
@@ -609,13 +739,14 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
     def preview(provider_id: Provider, kind: Kind, person_id: str, part: Literal["image", "video", "audio"],
                 tenant_id: str | None = T, range_: str | None = Header(default=None, alias="Range"),
                 authorization: str | None = Header(default=None)) -> Response:
-        """The preview file itself, read by the backend from the provider's own file host. Byte ranges are supported."""
+        """The preview file itself, read by the backend from the provider's own file host. Byte ranges are supported.
+        ``X-Preview-Source``: ``stored`` (kept earlier, with ``X-Preview-Stored-At``) or ``provider``."""
         p = who(authorization)
 
-        def load() -> tuple[bytes, str]:
+        def load() -> Preview:
             t, b = lib.scope(p, tenant_id, None)
             return read.preview(lib.person(p, t, b, kind, provider_id, person_id), part, actor=p.actor_id)
-        return _file(*call(load), range_)
+        return _file(call(load), range_)
 
     @r.put("/favourites", response_model=StudioFavourite)
     def favourite(body: StudioFavourite, tenant_id: str | None = T, authorization: str | None = Header(default=None)
@@ -683,11 +814,17 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
 
     @r.get("/engines", response_model=StudioEngines)
     def engines(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        from brain_nexus.media import provider_accounts as pa
-
         p = who(authorization)
         rates = se.verified_rates(svc.db, svc.settings, p.scope.tenant_id, p.scope.brand_id or "")
         return {"items": engines_view(rates, pa.load())}
+
+    @r.get("/speech-models", response_model=StudioSpeechModels)
+    def speech_models(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Every ElevenLabs speech model with limits, price, credits and why it can or cannot be used."""
+        p = who(authorization)
+        with svc.db.scoped(p.scope.tenant_id) as conn:
+            rows = sm.stored(conn)
+        return models_view(rows, se.verified_rates(svc.db, svc.settings, p.scope.tenant_id, p.scope.brand_id or ""))
 
     # -- choice --
     @r.post("/recommend", response_model=StudioProposal)
@@ -737,10 +874,23 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
             sel, _why = pp.resolve_safe(body.brand_id, body.automation_id, tenant_id=plan["tenant_id"], db=svc.db,
                                         account_id=body.account_id, language=body.language, request=body.wish(),
                                         content_type=body.content_format or None, seconds=body.seconds)
-            out = se.estimate(narrated(sel, plan["narration"]), ask, rates=se.verified_rates(svc.db, svc.settings, plan["tenant_id"], body.brand_id),
+            sel = narrated(sel, plan["narration"]).model_copy(update={"speech_model": plan["speech_model"]})
+            out = se.estimate(sel, ask, rates=se.verified_rates(svc.db, svc.settings, plan["tenant_id"], body.brand_id),
                               characters=body.characters, pictures=body.pictures, b_roll=body.b_roll, motion=body.motion,
                               avatar_engines=(plan["avatar"] or {}).get("engines"))
-            return {**out, "needed_for_real": plan["needed_for_real"]}
+            return {**out, "needed_for_real": plan["needed_for_real"], "credits": credits(p, plan, out)}
+
+        def credits(p: Any, plan: dict[str, Any], out: dict[str, Any]) -> dict[str, Any] | None:
+            line = next((x for x in out["lines"] if x["part"] == "narration" and x["provider_id"] == "elevenlabs"), None)
+            if line is None:
+                return None
+            voice = plan["voice"] or {}
+            with svc.db.scoped(plan["tenant_id"], plan["brand_id"]) as conn:
+                have = sc.balance(conn, pa.load())
+                rate = sc.voice_rate(conn, voice["person_id"]) if voice.get("provider_id") == "elevenlabs" else None
+                model = sm.catalogue(sm.stored(conn)).get(plan["speech_model"] or sm.DEFAULT)
+            return se.credits_of(model, line["units"], voice_rate=rate, left=have.left if have else None,
+                                 show_left=is_platform_admin(p))
         return call(go)
 
     # -- the lists (platform administrator) --
@@ -765,7 +915,37 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
 
     @r.post("/catalogue/sync", response_model=StudioCatalogueState, status_code=202)
     def sync(body: StudioSync, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return call(read.sync, svc.principal(authorization), body.provider_id)
+        """Read a provider's whole list in the background. A reading that fails or stops changes nothing about the entries it
+        did not see and goes on later from its page."""
+        return call(read.sync, svc.principal(authorization), body.provider_id, from_start=body.from_start)
+
+    # -- the public Voice Library (platform administrator) --
+    @r.get("/library-voices", response_model=StudioLibraryVoices)
+    def library_voices(q: str | None = Query(default=None, max_length=100), page: int = Query(default=0, ge=0, le=1000),
+                       limit: int = Query(default=30, ge=1, le=100),
+                       category: Literal["professional", "famous", "high_quality"] | None = None,
+                       gender: str | None = Query(default=None, max_length=40, pattern=r"^[A-Za-z_ -]*$"),
+                       age: str | None = Query(default=None, max_length=40, pattern=r"^[A-Za-z_ -]*$"),
+                       accent: str | None = Query(default=None, max_length=64), language: Literal["en", "hi"] | None = None,
+                       use_case: str | None = Query(default=None, max_length=64),
+                       min_notice_days: int | None = Query(default=None, ge=0, le=3650),
+                       sort: Literal["trending", "created_date", "usage_character_count_1y", "cloned_by_count"] = "trending",
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Voices anybody can add to an ElevenLabs account. None can be chosen here: it must be in the account first."""
+        return call(read.library_voices, who(authorization), page=page, limit=limit, search=q or None, category=category,
+                    gender=gender or None, age=age or None, accent=accent or None, language=language, use_cases=use_case or None,
+                    min_notice_period_days=min_notice_days, sort=sort)
+
+    @r.get("/library-voices/{voice_id}/preview", response_class=Response, responses={200: {"content": {"audio/mpeg": {}}}})
+    def library_preview(voice_id: str, range_: str | None = Header(default=None, alias="Range"),
+                        authorization: str | None = Header(default=None)) -> Response:
+        return _file(call(read.library_preview, who(authorization), voice_id), range_)
+
+    @r.post("/library-voices/{voice_id}/add", response_model=StudioLibraryAdded, status_code=201)
+    def add_library_voice(voice_id: str, body: StudioLibraryAdd, authorization: str | None = Header(default=None)
+                          ) -> dict[str, Any]:
+        """Changes the ElevenLabs account: takes one of its voice places. A person confirms it in words; nothing is billed."""
+        return call(read.add_library_voice, svc.principal(authorization), voice_id, name=body.name, confirm=body.confirm)
 
     return r
 

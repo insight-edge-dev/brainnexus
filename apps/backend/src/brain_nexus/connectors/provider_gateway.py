@@ -46,6 +46,7 @@ from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
 from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors import speech_credits as sc
 from brain_nexus.connectors import staging_usage as su
 from brain_nexus.connectors import usage_cost_b8a as _b8a_cost  # Batch 8 lane A  # Batch 6 lane A: staging-evaluation usage accounting
 from brain_nexus.connectors.circuit_breaker import CircuitBreaker, ConcurrencyLimiter
@@ -883,6 +884,18 @@ class ProviderGateway:
                 adapter: ProviderAdapter = self.mock_adapter if mock else self._real_adapter(request.provider_id)
                 if (prob := gp.request_problem(request, adapter.supported_operations)) is not None:
                     return self._refuse(p, request, prob[0], ErrorKind.UNSUPPORTED, prob[1], conn)
+                credits = None  # speech credits of the provider account, besides the money
+                if not mock and request.provider_id == sc.PROVIDER and request.operation is Operation.SPEECH:
+                    from brain_nexus.connectors.development_mode import facts_of
+
+                    credits, have = sc.needed(conn, request), sc.balance(conn, facts_of(self), lock=True)
+                    if have is None and not adapter.synthetic:
+                        return self._refuse(p, request, sc.UNKNOWN, ErrorKind.NOT_AUTHORIZED,
+                                            "nobody has read the credits of the ElevenLabs account yet", conn)
+                    if have is not None and credits > have.left:
+                        return self._refuse(p, request, sc.EXCEEDED, ErrorKind.BUDGET_EXCEEDED,
+                                            f"needs up to {credits} credits, {have.left} are left in the account", conn,
+                                            credits=credits, credits_left=have.left)
                 # 5. atomic reservation (own) or the step's reservation (handle), then the request row
                 if handle is None:
                     sp = conn.begin_nested() if test is not None else None
@@ -909,11 +922,11 @@ class ProviderGateway:
                                             "step reservation missing, not RESERVED or for another provider", conn)
                 req_id = conn.execute(
                     text("INSERT INTO provider_requests (tenant_id, brand_id, provider_id, operation, model_id,"
-                         " idempotency_key, correlation_id, reservation_id, state, synthetic)"
-                         " VALUES (:t, :b, :p, :o, :m, :k, :c, :r, 'PENDING', :s) RETURNING request_id"),
+                         " idempotency_key, correlation_id, reservation_id, state, synthetic, credits_reserved)"
+                         " VALUES (:t, :b, :p, :o, :m, :k, :c, :r, 'PENDING', :s, :cr) RETURNING request_id"),
                     {"t": scope.tenant_id, "b": scope.brand_id, "p": request.provider_id,
                      "o": request.operation.value, "m": request.model_id, "k": request.idempotency_key,
-                     "c": request.correlation_id, "r": rid, "s": mock}).scalar_one()
+                     "c": request.correlation_id, "r": rid, "s": mock, "cr": credits}).scalar_one()
                 if not mock:  # Batch 6 lane A: append-only staging usage record (estimate reserved)
                     su.record(conn, scope.tenant_id, su.UsageEvent(
                         kind="RESERVED", request_key=request.idempotency_key, provider_id=request.provider_id,
@@ -924,6 +937,7 @@ class ProviderGateway:
                                 {"request_id": str(req_id), "reservation_id": str(rid),
                                  "estimate_microcredits": estimate, "own_reservation": handle is None,
                                  "requester_id": p.actor_id, "requester_human": bool(p.human), "synthetic": mock,
+                                 **({} if credits is None else {"credits_reserved": credits}),
                                  **({} if test is None else {"mode": "development", "authorization_seq": test["seq"]})})
             out = self._attempts(p, scope, request, adapter, rate, cancel, req_id, rid, estimate, own=handle is None,
                                  breaker=breaker)
@@ -1126,7 +1140,7 @@ class ProviderGateway:
                     self._pr_update(conn, req_id, state="UNCERTAIN", charge_status="CONFIRMED", attempts=attempts,
                                     error_kind=ErrorKind.BUDGET_EXCEEDED.value,
                                     provider_request_ref=resp.provider_request_ref, input_units=usage.input_units,
-                                    output_units=usage.output_units, cost_microcredits=cost)
+                                    output_units=usage.output_units, cost_microcredits=cost, credits_used=sc.used(resp))
                     self._mark_uncertain(conn, rid)
                     self._staging(conn, p, scope, request, "UNCERTAIN", req_id, rid, charge_status="CONFIRMED",
                                   reason="ACTUAL_COST_OVER_CAP", input_units=usage.input_units,
@@ -1140,7 +1154,8 @@ class ProviderGateway:
                                                               charge=ChargeStatus.CONFIRMED))
             self._pr_update(conn, req_id, state="SUCCEEDED", charge_status="CONFIRMED" if not resp.synthetic else "NONE",
                             attempts=attempts, provider_request_ref=resp.provider_request_ref,
-                            input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost)
+                            input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
+                            credits_used=sc.used(resp))
             # Batch 6 lane A: provider-reported tokens + cost vs. the reserved estimate (variance)
             self._staging(conn, p, scope, request, "SETTLED", req_id, rid, charge_status="CONFIRMED",
                           input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
@@ -1213,7 +1228,8 @@ class ProviderGateway:
                                 "the actual cost cannot be settled within the cap; owner decision required"
                                 if st == "OVER_CAP" else "reservation is not UNCERTAIN", conn)
                 charge, cost = "CONFIRMED", actual_cost_microcredits
-            self._pr_update(conn, row["request_id"], state="RECONCILED", charge_status=charge, cost_microcredits=cost)
+            self._pr_update(conn, row["request_id"], state="RECONCILED", charge_status=charge, cost_microcredits=cost,
+                            **({"credits_used": 0} if actual_cost_microcredits is None else {}))  # evidence of no charge
             if self._is_real(row["provider_id"]):  # Batch 6 lane A: append-only reconciliation record
                 est = conn.execute(text("SELECT estimate_microcredits FROM staging_usage_records WHERE tenant_id=:t"
                                         " AND request_key=:k AND kind='RESERVED'"), {"t": s.tenant_id, "k": key}

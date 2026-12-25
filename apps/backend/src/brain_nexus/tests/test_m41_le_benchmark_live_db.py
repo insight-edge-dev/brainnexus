@@ -213,7 +213,7 @@ def live_gw(db, settings, adapters: dict[str, FakeMedia]):
     # what a person would have read from the two accounts (Mission 44): paid, and these voices exist
     gw.account_facts = lambda: pa.AccountFacts(
         read_at=datetime.now(timezone.utc), heygen=pa.VideoAccount(billing="wallet", balance=50),
-        elevenlabs=pa.SpeechAccount(plan="creator", status="active", voices={
+        elevenlabs=pa.SpeechAccount(plan="creator", status="active", credits_used=0, credits_allowed=10_000_000, voices={
             NVOICE: pa.VoiceFacts(voice_id=NVOICE)}))
     return gw
 

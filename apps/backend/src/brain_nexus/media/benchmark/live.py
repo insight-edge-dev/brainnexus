@@ -390,6 +390,16 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
     facts = (getattr(gw, "account_facts", None) or pa.load)()
     for code, prov, why in pa.problems(facts, list(per_provider), voice_ids=voices):
         miss(code, why, prov)
+    if speech := [r for _s, _e, r, replay in per_provider.get("elevenlabs", ()) if not replay]:
+        from brain_nexus.connectors import speech_credits as sc
+
+        with gw.db.scoped(t) as conn:  # all of it before the first order, not half of it after the pictures are paid
+            credits, have = sum(sc.needed(conn, r) for r in speech), sc.balance(conn, facts)
+        if have is None:
+            miss(sc.UNKNOWN, "nobody has read the credits of the ElevenLabs account yet (./dev.sh activate-benchmark "
+                             "--read-accounts, or the reading in the Avatar & Voice Studio)", "elevenlabs")
+        elif credits > have.left:
+            miss(sc.EXCEEDED, f"the speech needs up to {credits} credits, {have.left} are left", "elevenlabs")
     store_seen = None
     if store_uploads:
         with gw.db.scoped(t) as conn:

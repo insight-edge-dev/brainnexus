@@ -29,7 +29,7 @@ from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import video_tasks as vt
 from brain_nexus.media import voice_tasks as vo
-from brain_nexus.media.studio_catalogue import WORDS
+from brain_nexus.media.studio_catalogue import WORDS, list_states
 
 ENGINE_NAME = {"heygen-avatar-6": "avatar_6", "avatar_iii": "avatar_3"}  # the engines our pipeline uses
 LICENSED = ("stock", "provider_library")
@@ -315,7 +315,9 @@ class Library:
             rows = [dict(r) for r in conn.execute(text(
                 f"SELECT * FROM provider_people WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :lim OFFSET :off"),
                 args).mappings()]
-        return {"tenant_id": t, "brand_id": b, "kind": kind, "total": total, "limit": limit, "offset": offset,
+        lists = [{k: r[k] for k in ("provider_id", "read_at", "complete_read_at", "age_days", "stale")}
+                 for r in list_states(self.db, kind)]
+        return {"tenant_id": t, "brand_id": b, "kind": kind, "total": total, "limit": limit, "offset": offset, "lists": lists,
                 "items": [person_view(st, r, language=f.get("language")) for r in rows]}
 
     def _only(self, p: Principal, st: Standing, kind: str, only: str) -> list[str]:

@@ -60,6 +60,13 @@ POLICY_EXCEPTIONS = {
     # installation. Owner-role only SELECT used solely inside SECURITY DEFINER functions that return sums or refusal
     # codes, never rows; the application role sees its own client only (same pattern as youtube_quota_ledger above).
     ("development_ledger", "development_ledger_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total"),
+    # Mission 44 (0056; PROPOSED ADR-0074): the credits of the one ElevenLabs account are shared by the installation. Owner-role
+    # only SELECTs used solely inside the SECURITY DEFINER function provider_credits, which returns sums, never rows.
+    ("provider_requests", "provider_requests_credits"): ("SELECT", "{" + OWNER_ROLE + "}", "app.provider_credits"),
+    ("provider_credit_readings", "provider_credit_readings_credits"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                       "app.provider_credits"),
+    # 0056: ElevenLabs' public list of speech models (names, limits, factors); no client data.
+    ("provider_speech_models", "provider_speech_models_read"): ("SELECT", "{public}", "true"),
     ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                       "app.development_total"),
 }

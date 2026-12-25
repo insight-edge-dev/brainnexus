@@ -405,9 +405,11 @@ def development_limits(conn: Any, a: dict[str, Any], plan: dict[str, Any]) -> di
         out[prov] = {"total": total, "per_request": min(x["max_per_request_microcredits"] or most, most, total),
                      "per_run": min(most, total), "daily": min(total, dev.committed(conn, prov, today=True) + most),
                      "requests": max(1, x["max_requests"])}
-    up = costs.store_uploads(plan["stage"], "cloudinary") or {}
-    out["cloudinary"] = {"total": 0, "per_request": 0, "per_run": 0, "daily": 0, "requests": up["planned_uploads"],
-                         "bytes": min(dev.STORAGE_CAP, dev.stored_bytes(conn) + up["max_bytes"])}
+    # one decision for the full stage covers the small one that is started first: room for the files of both
+    ups = [costs.store_uploads(s, "cloudinary") or {} for s in (("smoke", "full") if plan["stage"] == "full" else ("smoke",))]
+    out["cloudinary"] = {"total": 0, "per_request": 0, "per_run": 0, "daily": 0,
+                         "requests": sum(u["planned_uploads"] for u in ups),
+                         "bytes": min(dev.STORAGE_CAP, dev.stored_bytes(conn) + sum(u["max_bytes"] for u in ups))}
     return out
 
 
@@ -443,7 +445,9 @@ def price_lines(a: dict[str, Any], models: dict[str, list[str]]) -> list[str]:
     from brain_nexus.media.benchmark import costs
 
     prices, step = prices_of(a)
-    return [*(f"   {e:<13} USD {Decimal(v) / MICRO} per {costs.PRICES[e]['unit']}" for e, v in sorted(prices.items())),
+    return [*(f"   {e:<13} USD {Decimal(v) / MICRO} per {costs.PRICES[e]['unit']}"
+              + (" (your stated maximum: HeyGen names only a starting price)" if e in costs.STARTING_ONLY else "")
+              for e, v in sorted(prices.items())),
             f"   HeyGen bills in steps of {step} second(s). Allowed models: "
             + "; ".join(f"{p}: {', '.join(models[p])}" for p in PROVIDERS)]
 
@@ -487,7 +491,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
     say(f"\nVoices and avatar: licence reference {r['licence_reference']}, valid until {r['valid_until']}, for the brand "
         f"{a['brand_id']} only. Avatar {r['avatar_id']}.")
     say(f"Keys: {KEPT_KEYS}.")
-    say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the stage is finished, a limit is reached, a "
+    say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the {plan['stage']} stage is finished, a limit is reached, a "
         "charge is unclear,\na provider fails three times, an order costs more than planned, or the prices, the models or the "
         "account change.\nThe results are test material: they cannot be published and are no evidence for an acceptance.")
     if (why := cli.confirm(f"CONFIRM THE RIGHTS AND PRICES ABOVE AND AUTHORIZE A DEVELOPMENT TEST UP TO USD {plan['max_usd']}",
@@ -502,9 +506,16 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
                          facts=pa.load(pa.path_of(io["environ"])))
     if stopped == "tenant":  # stopped earlier with --stop: the owner has just decided again
         su.resume(db, settings, p, reason="the owner authorized a development test")
-    say("\nRecorded. Nothing was sent and nothing was paid.\nThe operator starts the stage, in a new terminal that is closed "
-        "afterwards.\n\nPowerShell:\n    " + powershell(start_command(a, plan)) + "\n\nGit Bash:\n    "
-        + start_command(a, plan) + "\n")
+    say("\nRecorded. Nothing was sent and nothing was paid.")
+    small = {**a, "stage": "smoke"}
+    steps = [("The operator starts the stage", a, plan)] if plan["stage"] == "smoke" else [
+        ("1. The operator starts the small stage first", small, plan_of(small)),
+        ("2. Look at its results at /benchmark. Only when they are good, the operator starts the full stage. It uses the "
+         "small stage's\n   results again. To end the test instead: ./dev.sh activate-benchmark --stop\n   Start", a, plan)]
+    for head, aa, pl in steps:
+        cmdline = start_command(aa, pl)
+        say(f"\n{head}, in a new terminal that is closed afterwards.\n\nPowerShell:\n    {powershell(cmdline)}"
+            f"\n\nGit Bash:\n    {cmdline}\n")
     cli.emit({"event": "development-test-authorized", "stage": plan["stage"], "providers": sorted(seqs),
               "max_usd": plan["max_usd"], "rate_verification": dev.RATES, "network_calls": 0})
     return EXIT_OK
@@ -736,17 +747,18 @@ def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
     if absent := [n for n, c in (("ELEVENLABS_API_KEY", speech), ("HEYGEN_API_KEY", video)) if not c.configured]:
         cli.emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "missing": absent, "network_calls": 0})
         return EXIT_REFUSED
-    avatars, note, more = [], "", None
+    avatars, note, more, old = [], "", None, 0
     try:
         looks, bad, more = video.read_avatar_looks(ownership="public", progress=lambda page, n: say(
             f"  HeyGen stock avatars: {n:,} looks read ...") if page % 20 == 0 else None)
         avatars, odd = pc.keep_valid("avatars", [vars(x) for x in looks])
         if avatars:
-            pc.write_cache("avatars", avatars, scope="public", complete=not more)
+            old = pc.write_cache("avatars", avatars, scope="public", complete=not more).get("kept_from_earlier", 0)
         note = (f"{len(avatars):,} stock looks read" + (f", {bad + odd} rows could not be used" if bad + odd else "")
-                + (", THE LIST IS NOT COMPLETE: HeyGen has more" if more else ", the whole list"))
+                + (", THE LIST IS NOT COMPLETE: HeyGen has more" if more else ", the whole list")
+                + (f"; the {old:,} others of the earlier list were kept" if old else ""))
     except ProviderError as e:
-        note = f"the avatar list could not be read ({e.kind.value})"
+        note = f"the avatar list could not be read ({e.kind.value}); an earlier list stays as it is"
     best = recommend(avatars, complete=not more)
     image = next((x["preview_image_url"] for x in best["items"] if x["preview_image_url"]), None)
     facts = pa.read(speech, video, voices={k: used[k][0] for k in ("en", "hi")}, clips=planned_clips(), reference_image=image,
@@ -769,6 +781,10 @@ def account_lines(f: Any) -> list[str]:
     if (e := f.elevenlabs) is not None:
         out.append(f"\nElevenLabs plan: {e.plan or 'not named'} ({e.status or 'status not named'}). Commercial use needs a paid "
                    "plan.")
+        out.append("  Credits: not named by the account." if e.credits_used is None or e.credits_allowed is None else
+                   f"  Credits: {e.credits_used:,} of {e.credits_allowed:,} used"
+                   + (f", counted anew on {datetime.fromtimestamp(e.credits_reset_unix, timezone.utc):%Y-%m-%d}"
+                      if e.credits_reset_unix else "") + ".")
         for lang, v in sorted(e.voices.items()):
             until = (f"; stops being usable on {datetime.fromtimestamp(v.ends_at_unix, timezone.utc):%Y-%m-%d}"
                      if v.ends_at_unix else "")
@@ -794,8 +810,10 @@ def account_lines(f: Any) -> list[str]:
     for engine in f.not_estimable:
         out.append(f"{'Avatar 6' if engine == 'avatar_6' else 'HeyGen Video 1'}: NOT ESTIMABLE. HeyGen accepted the request but "
                    "cannot price it in advance for this account (documented for several kinds of billing). The upper bounds of "
-                   "the plan stay in force; take the price from your price list.")
-    out.append("HeyGen does not calculate Avatar 3 or HyperFrames: take both from your price list.")
+                   "the plan stay in force. Not known is not zero: an order runs only when you type the most you accept per "
+                   "second into the approval file.")
+    out.append("HeyGen does not calculate Avatar 3 or HyperFrames: take both from your price list, and where it only says "
+               "'from', type the most you accept.")
     out += [f"NOT READ {k}: {v}" for k, v in f.not_read.items()]
     for code, prov, text in pa.problems(f, ["elevenlabs", "heygen"], voice_ids=[
             v.voice_id for v in (f.elevenlabs.voices.values() if f.elevenlabs else ())]):
