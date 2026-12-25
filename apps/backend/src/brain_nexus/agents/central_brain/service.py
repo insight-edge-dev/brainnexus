@@ -61,6 +61,7 @@ from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
 from brain_nexus.publishing.calendar import CalendarError, CalendarStore
+from brain_nexus.workflows import step_slots
 
 # Review steps that also apply the brand's current versioned policy (W26) to the exact candidate.
 POLICY_REVIEW_STEPS = frozenset({("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W10", "A43", "C034"),
@@ -79,6 +80,12 @@ def default_registry() -> CentralRegistry:
 # Workflows whose spec exceptions turn a step TIMEOUT into an escalation to a human (HELD), never FAILED
 # (W07: "Timeout ... -> escalate/hold; failed agent output not silently ignored"). Single source: skills_recovery.
 from brain_nexus.agents.central_brain.skills_recovery import ESCALATE_ON_TIMEOUT  # noqa: E402
+
+
+def _clock() -> str:
+    from brain_nexus.core.contracts import format_utc, utc_now_ms
+
+    return format_utc(utc_now_ms())
 
 
 def status_for_failure(cls: FailureClass, workflow_id: str | None = None) -> ExecutionStatus:
@@ -117,6 +124,7 @@ class CentralBrain:
         self.context_engine = ContextEngine(self.db)
         self.planner = Planner(self.registry, self.limits)
         self.engine = StepEngine(self.registry, self.gateway)
+        self.step_slots = step_slots.StepSlots(self.db.engine.url)  # Mission 44: parallel steps per client
         self.memory = BrandMemory(self.db)
         self.calendar = CalendarStore(self.db, self.settings)
         self.policy = PolicyStore(self.db, self.settings)
@@ -195,8 +203,10 @@ class CentralBrain:
         plan = row.get("plan")
         return {"status": row["status"], "plan_sha256": plan.get("plan_sha256") if plan else None,
                 "steps": [{"step_id": s["step_id"], "disposition": s["disposition"], "timeout_s": s["timeout_s"],
-                           "max_attempts": s["max_attempts"]} for s in (plan or {}).get("steps", [])],
-                "reason": (row.get("failure") or {}).get("message")}
+                           "max_attempts": s["max_attempts"], "depends_on": list(s.get("depends_on") or [])}
+                          for s in (plan or {}).get("steps", [])],
+                "reason": (row.get("failure") or {}).get("message"),
+                "max_parallel": step_slots.max_parallel()}  # Mission 44: stored in the workflow history
 
     # ---- activity: execute one step ---------------------------------------------------------------
     def build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
@@ -509,14 +519,20 @@ class CentralBrain:
 
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
+        started_at = _clock()
         row = self._row(tenant_id, brand_id, execution_id)
         plan = ExecutionPlan.model_validate(row["plan"])
         if plan.plan_sha256 != plan_sha256:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "stale plan: digest differs from the workflow's")
         status = ExecutionStatus(row["status"])
         if status is ExecutionStatus.PLANNED:
-            self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.RUNNING,
-                                  reason="first executable step started")
+            try:
+                self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.RUNNING,
+                                      reason="first executable step started")
+            except ValueError:  # Mission 44: a step that started at the same time was first
+                now = ExecutionStatus(self._row(tenant_id, brand_id, execution_id)["status"])
+                if now is not ExecutionStatus.RUNNING:
+                    raise StepFailure(FailureClass.POLICY_BLOCKED, step_id, f"execution is {now.value}") from None
         elif status is not ExecutionStatus.RUNNING:
             raise StepFailure(FailureClass.POLICY_BLOCKED, step_id, f"execution is {status.value}")
         ctx = ExecutionContext.model_validate(row["context"])
@@ -524,6 +540,8 @@ class CentralBrain:
         step = next((s for s in plan.steps if s.step_id == step_id), None)
         if step is None:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
+        self.store.record(tenant_id, brand_id, execution_id, "step_started", {"attempt": attempt, "at": started_at},
+                          step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
         inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
         try:
@@ -531,9 +549,10 @@ class CentralBrain:
                 execution_id=execution_id, correlation_id=row["correlation_id"], scope=scope, plan=plan, step=step,
                 inputs=inputs, attempt=attempt, worker_id=self.worker_id, inject=(inject or {}).get(step_id)))
         except StepFailure as f:
-            payload: dict[str, Any] = {"attempt": attempt, "failure": f.failure.model_dump(mode="json")}
+            times = {"started_at": started_at, "finished_at": _clock()}  # Mission 44: the real times of the attempt
+            payload: dict[str, Any] = {"attempt": attempt, "failure": f.failure.model_dump(mode="json"), **times}
             view: dict[str, Any] = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
-                                    "status": "FAILED", "attempt": attempt,
+                                    "status": "FAILED", "attempt": attempt, **times,
                                     "failure": f.failure.model_dump(mode="json")}
             detail = getattr(f, "detail", None)
             if detail:  # Mission 38 lane C: every repair attempt of a held model task, in the step record + audit
@@ -543,14 +562,15 @@ class CentralBrain:
                               audit_type="brain.model_task.held" if detail else None)
             raise
         r = out.result
+        times = {"started_at": started_at, "finished_at": _clock()}
         view = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
                 "status": r.status.value, "attempt": attempt, "warnings": list(r.warnings),
                 "evidence_ids": list(r.evidence_ids), "tools_used": list(out.tools_used),
                 "reservation_id": out.reservation_id, "confidence": r.confidence, "next_handoff": r.next_handoff,
-                "output": r.output, "created_at": r.model_dump(mode="json")["created_at"]}
+                "output": r.output, "created_at": r.model_dump(mode="json")["created_at"], **times}
         self.store.record(tenant_id, brand_id, execution_id, "step",
                           {"status": r.status.value, "attempt": attempt, "evidence": out.receipt.model_dump(mode="json"),
-                           "tools_used": list(out.tools_used), "warnings": list(r.warnings)},
+                           "tools_used": list(out.tools_used), "warnings": list(r.warnings), **times},
                           step_view=view, step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
                           audit_type=f"brain.step.{r.status.value.lower()}")
         self.store.record(tenant_id, brand_id, execution_id, "handoff", out.handoff.model_dump(mode="json"),

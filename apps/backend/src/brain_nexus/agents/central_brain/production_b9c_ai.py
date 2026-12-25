@@ -21,6 +21,7 @@ deterministic output and the refusal codes are recorded (fail closed). Nothing h
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
@@ -71,6 +72,22 @@ ORIGIN = {"real": "real_provider", "mock": "mock_provider", "deterministic": "de
 # evaluation harness (attribution only: this registers no capability).
 ATTRIBUTION = {"role_id": "A15", "capability_id": "C096", "workflow_id": "W12"}
 MOCK_PROVIDER, REAL_PROVIDER = "mock", "openai"
+
+
+class _OneAtATime:
+    """Mission 44: stages of a run may run at the same time; its real handle checks the run ceiling and adds the cost in
+    two steps, so the requests of one run pass it one after another (otherwise two could pass the same ceiling)."""
+
+    def __init__(self, inner: Any):
+        self._inner, self._lock = inner, threading.Lock()
+
+    def execute(self, request: ProviderRequest, *, cancel: Any = None) -> ProviderResponse:
+        with self._lock:
+            return self._inner.execute(request, cancel=cancel)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
 
 RealGate = Callable[["StageAI"], list[dict[str, str]]]
 RealHandleFactory = Callable[..., Any]
@@ -172,8 +189,8 @@ class StageAI:
             except Exception as e:  # noqa: BLE001 - an unreadable gate is a closed gate
                 self.refusals.append({"code": "REAL_GATE_UNAVAILABLE", "detail": type(e).__name__})
             if not self.refusals:
-                self.real_handle = (real_handle_factory or default_real_handle)(
-                    gateway, principal, scope, run_id, max_microcredits)
+                self.real_handle = _OneAtATime((real_handle_factory or default_real_handle)(
+                    gateway, principal, scope, run_id, max_microcredits))
                 self._route = (router or default_router)(self)
         self.effective_mode: AiMode = ("real" if self.real_handle is not None else "deterministic") \
             if mode == "real" else mode

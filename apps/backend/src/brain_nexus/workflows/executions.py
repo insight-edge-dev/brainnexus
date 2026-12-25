@@ -293,7 +293,7 @@ class Executions:
     def _events(conn: Connection, rid: uuid.UUID) -> list[dict[str, Any]]:
         return [dict(r) for r in conn.execute(text(
             "SELECT seq, kind, from_status, to_status, step_id, role_id, capability_id, payload, created_at"
-            " FROM brain_execution_events WHERE execution_id=:e AND kind IN ('step','transition') ORDER BY seq"),
+            " FROM brain_execution_events WHERE execution_id=:e AND kind IN ('step','step_started','transition') ORDER BY seq"),
             {"e": rid}).mappings()]
 
     @staticmethod

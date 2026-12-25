@@ -2,8 +2,9 @@
 
 Pure functions: rows in, graph out. Every node, state, time, agent and asset comes from a stored row (automation run,
 production run, Central Brain execution, media job, approval, publication job). Nothing is estimated: a step that has not
-reported anything is ``not_started`` / ``queued`` / ``waiting_dependency``, and ``running`` is only the first unfinished
-step of an execution whose own row says it is running (stages run one after another).
+reported anything is ``not_started`` / ``queued`` / ``waiting_dependency``. ``running`` is a step whose recorded start has
+no recorded end yet (several at once when steps run in parallel, Mission 44); for rows stored before starts were recorded
+it is the first unfinished step of an execution whose own row says it is running.
 
 A client sees names, states, times, its own media and plain explanations. Agents, providers, costs, evidence, reasons
 with internal detail and sub-executions are operator information and are not put in a client's graph at all.
@@ -221,8 +222,8 @@ def _provider(prov: dict[str, Any]) -> dict[str, Any]:
 
 
 def pending_states(order: list[str], done: dict[str, str], deps: dict[str, list[str]], *, moving: bool,
-                   cancelled: bool, pointer: str | None) -> dict[str, str]:
-    """States of the steps that have not reported yet. ``pointer`` = the step running now (None when nothing runs)."""
+                   cancelled: bool, active: set[str]) -> dict[str, str]:
+    """States of the steps that have not reported yet. ``active`` = the steps running now (empty when nothing runs)."""
     out = {}
     for k in order:
         if k in done:
@@ -231,7 +232,7 @@ def pending_states(order: list[str], done: dict[str, str], deps: dict[str, list[
             out[k] = "cancelled"
         elif not moving:
             out[k] = "not_started"
-        elif k == pointer:
+        elif k in active:
             out[k] = "running"
         else:
             out[k] = "queued" if all(d in done for d in deps.get(k, [])) else "waiting_dependency"
@@ -239,10 +240,10 @@ def pending_states(order: list[str], done: dict[str, str], deps: dict[str, list[
 
 
 # ---- production run -------------------------------------------------------------------------------------------------
-def stage_deps() -> dict[str, list[str]]:
-    from brain_nexus.agents.central_brain.production_b9c import STAGE_INPUTS
+def stage_deps(knowledge_topic: bool = False) -> dict[str, list[str]]:
+    from brain_nexus.agents.central_brain.production_b9c import stage_waits
 
-    return {k: [i[6:] for i in v if i.startswith("stage:")] for k, v in STAGE_INPUTS.items()}
+    return {k: list(v) for k, v in stage_waits(knowledge_topic).items()}
 
 
 def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = (), jobs: list[dict[str, Any]] = (),
@@ -253,7 +254,8 @@ def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = ()
 
     g, res = Graph(), row.get("result") or {}
     by = {s["key"]: s for s in res.get("stages") or []}
-    order, deps = [k for _, k, _ in STAGES], stage_deps()
+    order = [k for _, k, _ in STAGES]
+    deps = stage_deps((row.get("objective") or {}).get("topic_source") == "knowledge")
     waiting = res.get("waiting_for") or {}
     running = row["status"] == "RUNNING" and not cancelled
     moving = running and (res.get("run_status") in (None, "RUNNING")
@@ -271,8 +273,12 @@ def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = ()
                 done[k] = "waiting_approval"
             else:
                 done[k] = "waiting_dependency"
-    pointer = next((k for k in order if k not in done), None) if moving and "running" not in done.values() else None
-    states = {**done, **pending_states(order, done, deps, moving=running, cancelled=cancelled, pointer=pointer)}
+    active: set[str] = set()
+    if moving and "running" not in done.values():
+        active = {k for k in order if k not in done and (by.get(k) or {}).get("started_at")}
+        if not active:  # stored before starts were recorded, or between two stages
+            active = {next((k for k in order if k not in done), "")}
+    states = {**done, **pending_states(order, done, deps, moving=running, cancelled=cancelled, active=active)}
     if waiting and running:  # nothing after a waiting step runs until it is answered
         states = {k: ("waiting_dependency" if v in ("queued", "running") and k not in done else v)
                   for k, v in states.items()}
@@ -654,9 +660,16 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
             done[s["step_id"]] = "held" if s.get("disposition") == "BLOCKED_BY_POLICY" else "skipped"
         elif r:
             done[s["step_id"]] = {"HELD": "held", "FAILED": "failed"}.get(r.get("status"), "completed")
-    pointer = next((i for i in order if i not in done), None) if row["status"] == "RUNNING" else None
+    begun: dict[str, list[str]] = {}  # real starts, one per attempt
+    for e in events:
+        if e["kind"] == "step_started" and e.get("step_id"):
+            begun.setdefault(e["step_id"], []).append((e.get("payload") or {}).get("at") or iso(e["created_at"]))
+    active: set[str] = set()
+    if row["status"] == "RUNNING":
+        active = {i for i in begun if i not in done} if begun else {i for i in order if i not in done and all(
+            j in done for j in order[:order.index(i)])}
     states = {**done, **pending_states(order, done, deps, moving=live, cancelled=row["status"] == "CANCELLED",
-                                       pointer=pointer)}
+                                       active=active)}
     base = iso(row.get("created_at"))
     context = (row.get("context") or {}).get("items") or []
     if context and not prefix:
@@ -682,8 +695,9 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
         ends = [e["created_at"] for e in log.get(i, []) if e["kind"] == "step"]
         fin = iso(ends[-1]) if ends else r.get("created_at")
         n = Node(prefix + i, _text(s.get("action"), 120), "agent", state, sub=who["role"] or role, group=group,
-                 started_at=last if state in FINAL | {"running", "retrying"} and s.get("disposition") == "EXECUTE"
-                 else None, finished_at=fin if state in FINAL else None)
+                 started_at=(begun.get(i) or [r.get("started_at") or last])[0]
+                 if state in FINAL | {"running", "retrying"} and s.get("disposition") == "EXECUTE"
+                 and (i in begun or not begun) else None, finished_at=fin if state in FINAL else None)
         if fin:
             last = fin
         out = r.get("output") if isinstance(r.get("output"), dict) else {}

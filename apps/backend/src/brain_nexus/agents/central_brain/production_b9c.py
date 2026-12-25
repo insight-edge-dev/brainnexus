@@ -27,6 +27,7 @@ workflow keeps its own Temporal-backed execution. Nothing here publishes, spends
 
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import hashlib
 import json
@@ -35,6 +36,7 @@ import re
 import tempfile
 import time
 import uuid
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -52,6 +54,7 @@ from brain_nexus.agents.central_brain.production_package import build_package, p
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
+from brain_nexus.workflows import step_slots
 
 KIND = "production_run_b9c"
 VERSION = "b9c-1"
@@ -513,6 +516,56 @@ def _own_automation(p: Any, row: dict[str, Any]) -> bool:
             and str(row.get("idempotency_key") or "").startswith("production-b9c:automation:"))
 
 
+def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | None
+               ) -> tuple[_Stage, dict[str, Any] | None]:
+    """One stage: its record and, when it waits, what for."""
+    fn = getattr(ctx, f"s_{s.key}")
+    t0 = time.perf_counter()
+    waiting: dict[str, Any] | None = None
+    s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
+    missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
+    if reuse_hold and "full" in getattr(fn, "needs", ()):
+        s.status, s.reason = "HELD", reuse_hold
+        s.provenance = dict(DETERMINISTIC)
+    elif missing:
+        s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
+        s.provenance = dict(DETERMINISTIC)
+    else:
+        rec = StageRecord(index=s.index, name=s.name)
+        prov: dict[str, Any] = {}
+        try:
+            prov = fn(rec) or {}
+            s.status, s.reason = "PASS", rec.reason
+        except _Waiting as w:
+            s.status, s.reason, waiting = "WAITING", w.reason, {"stage": s.key, **w.waiting_for}
+        except _NotApplicable as n:
+            s.status, s.reason = "NOT_APPLICABLE", str(n)
+        except _Held as h:
+            s.status, s.reason = "HELD", h.reason
+            rec.evidence.update(h.evidence)
+        except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
+            cancelled = isinstance(e, ModelTaskCancelled)
+            s.status = "HELD"
+            s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
+            rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
+        except ApiError as e:
+            s.status, s.reason = "FAILED", str(e)
+        except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
+            s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
+        prov = prov or rec.evidence.pop("_provenance", None) or {}
+        s.provenance = {**DETERMINISTIC, **prov}
+        # Final mission fm-3-brain: one UI-facing origin label per stage (real_provider | mock_provider |
+        # deterministic | human_approved_knowledge | human_decision | recorded_observations).
+        s.provenance.setdefault("origin", ORIGIN.get(str(s.provenance.get("kind")), "deterministic"))
+        s.evidence = _trim({k: v for k, v in rec.evidence.items() if k != "_provenance"})
+        s.artifacts = list(dict.fromkeys(rec.artifacts))
+        s.media = st.pop("_media", []) if s.key in MEDIA_STAGES else []  # never the media of a stage next to it
+    if s.status != "WAITING":
+        s.finished_at = _now()
+    _finish_stage(s, t0, st)
+    return s, waiting
+
+
 class ProductionCoordinator:
     """One coordinator per request. ``app`` is the ASGI application; ``forward`` the caller's credential headers."""
 
@@ -724,59 +777,8 @@ class ProductionCoordinator:
         # it is held by a revocation (every remaining stage HOLDs; nothing is forced).
         reuse_hold = ctx.reuse_problem("brain_execution", str((st.get("run") or {}).get("execution_id") or "")) \
             if st.get("run") else None
-        waiting: dict[str, Any] | None = None
-        for s in stages:
-            if s.status in FINAL:
-                continue
-            s.started_at = s.started_at or _now()
-            fn = getattr(ctx, f"s_{s.key}")
-            t0 = time.perf_counter()
-            s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
-            missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
-            if reuse_hold and "full" in getattr(fn, "needs", ()):
-                s.status, s.reason = "HELD", reuse_hold
-                s.provenance = dict(DETERMINISTIC)
-            elif missing:
-                s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
-                s.provenance = dict(DETERMINISTIC)
-            else:
-                rec = StageRecord(index=s.index, name=s.name)
-                prov: dict[str, Any] = {}
-                try:
-                    prov = fn(rec) or {}
-                    s.status, s.reason = "PASS", rec.reason
-                except _Waiting as w:
-                    s.status, s.reason, waiting = "WAITING", w.reason, {"stage": s.key, **w.waiting_for}
-                except _NotApplicable as n:
-                    s.status, s.reason = "NOT_APPLICABLE", str(n)
-                except _Held as h:
-                    s.status, s.reason = "HELD", h.reason
-                    rec.evidence.update(h.evidence)
-                except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
-                    cancelled = isinstance(e, ModelTaskCancelled)
-                    s.status = "HELD"
-                    s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
-                    rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
-                except ApiError as e:
-                    s.status, s.reason = "FAILED", str(e)
-                except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
-                    s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
-                prov = prov or rec.evidence.pop("_provenance", None) or {}
-                s.provenance = {**DETERMINISTIC, **prov}
-                # Final mission fm-3-brain: one UI-facing origin label per stage (real_provider | mock_provider |
-                # deterministic | human_approved_knowledge | human_decision | recorded_observations).
-                s.provenance.setdefault("origin", ORIGIN.get(str(s.provenance.get("kind")), "deterministic"))
-                s.evidence = _trim({k: v for k, v in rec.evidence.items() if k != "_provenance"})
-                s.artifacts = list(dict.fromkeys(rec.artifacts))
-                s.media = st.pop("_media", [])
-            if s.status != "WAITING":
-                s.finished_at = _now()
-            _finish_stage(s, t0, st)
-            self._event(row, s)
-            res.update(self._result(stages, st, ai, waiting, ctx))
-            self._save(row, res)
-            if s.status == "WAITING":
-                break
+        waiting = self._run_stages(row, res, stages, st, ai, ctx, reuse_hold,
+                                   stage_waits(req.get("topic_source") == "knowledge"))
         final = waiting is None
         res.update(self._result(stages, st, ai, waiting, ctx, final=final))
         if not final:
@@ -788,6 +790,58 @@ class ProductionCoordinator:
         self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]), target,
                               reason=f"production run {res['run_status']}", fields={"result": res})
         return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
+
+    def _run_stages(self, row: dict[str, Any], res: dict[str, Any], stages: list[_Stage], st: dict[str, Any], ai: StageAI,
+                    ctx: "_Ctx", reuse_hold: str | None, waits: dict[str, tuple[str, ...]]) -> dict[str, Any] | None:
+        """Mission 44: every open stage starts when the stages it waits for are done, in stage order and at most
+        ``step_slots.max_parallel`` at a time; a stage next to another one also needs a free slot of the client. The run
+        record is written by this thread only: stages work on a copy that is taken over when they end. Returns what the
+        run waits for (a person, evidence), or None when every stage is done."""
+        done = {s.key for s in stages if s.status in FINAL}
+        waiting: dict[str, Any] | None = None
+        running: dict[Future, tuple[_Stage, Any]] = {}
+        limit = step_slots.max_parallel()
+        slots = step_slots.StepSlots(self.svc.db.engine.url, namespace=step_slots.STAGES)
+
+        def save() -> None:
+            res.update(self._result(stages, st, ai, waiting, ctx))
+            self._save(row, res)
+
+        with ThreadPoolExecutor(limit, thread_name_prefix="production-stage") as pool:
+            while True:
+                fresh = False
+                for s in stages if waiting is None else ():
+                    if s.key in done or any(r.key == s.key for r, _ in running.values()) \
+                            or not set(waits[s.key]) <= done or len(running) >= limit:
+                        continue
+                    slot = None
+                    if running:
+                        slot = slots.acquire(row["tenant_id"])
+                        if not slot.__enter__():
+                            slot.__exit__(None, None, None)
+                            break  # the client's other work uses every slot: this stage runs when one ends
+                    s.started_at, fresh = s.started_at or _now(), True
+                    # the caller's identity (a context variable for the automation runner) goes with the stage
+                    f = pool.submit(contextvars.copy_context().run, _run_stage, ctx, dataclasses.replace(s), st, reuse_hold)
+                    running[f] = (s, slot)
+                if not running:
+                    return waiting
+                if fresh:
+                    save()  # what runs now is visible while it runs
+                ended, _ = wait(running, return_when=FIRST_COMPLETED)
+                for f in sorted(ended, key=lambda x: running[x][0].index):
+                    s, slot = running.pop(f)
+                    if slot is not None:
+                        slot.__exit__(None, None, None)
+                    got, w = f.result()
+                    for k in _Stage.__dataclass_fields__:
+                        setattr(s, k, getattr(got, k))
+                    if s.status == "WAITING":
+                        waiting = w
+                    else:
+                        done.add(s.key)
+                    self._event(row, s)
+                    save()
 
     def _result(self, stages: list[_Stage], st: dict[str, Any], ai: StageAI, waiting: dict[str, Any] | None,
                 ctx: "_Ctx", *, final: bool = False) -> dict[str, Any]:
@@ -841,19 +895,41 @@ STAGE_COMPONENTS: dict[str, tuple[str, str | None]] = {
 # ---- home lane C (2026-12-21): stage records (timing, refs, errors, cost) and the content views ------------------
 STAGE_INPUTS: dict[str, tuple[str, ...]] = {
     "research": ("request:topic", "source:W02/W03 synthetic fixture"),
-    "opportunity_discovery": ("stage:research",), "topic_selection": ("stage:opportunity_discovery",),
+    "opportunity_discovery": ("request:topic", "source:approved knowledge"),
+    "topic_selection": ("request:topic", "source:approved knowledge"),
     "content_strategy": ("stage:topic_selection",), "agent_delegation": ("stage:content_strategy",),
-    "script_generation": ("stage:agent_delegation",), "brand_memory": ("stage:research",),
-    "claim_extraction": ("stage:script_generation",), "evidence_matching": ("stage:claim_extraction",
-                                                                            "stage:brand_memory"),
-    "compliance": ("stage:script_generation", "stage:evidence_matching"),
+    "script_generation": ("stage:agent_delegation",), "brand_memory": ("stage:research", "stage:agent_delegation"),
+    "claim_extraction": ("stage:script_generation",), "evidence_matching": ("stage:script_generation",),
+    "compliance": ("stage:script_generation",),
     "creative_direction": ("stage:script_generation",), "image_generation": ("stage:creative_direction",),
     "voiceover": ("stage:script_generation", "step:C022 storyboard"),
     "video_composition": ("stage:script_generation", "stage:image_generation", "stage:voiceover"),
-    "evaluation": ("stage:script_generation", "stage:video_composition"), "approval": ("stage:video_composition",),
+    "evaluation": ("stage:script_generation",), "approval": ("stage:video_composition",),
     "scheduling": ("stage:approval",), "performance": ("stage:scheduling", "request:observations"),
     "optimization": ("stage:performance",),
 }
+MEDIA_STAGES = frozenset({"voiceover", "video_composition"})
+# Mission 44: what each stage waits for = what it reads (above), and the controls: the generation run (which reserves
+# budget) starts after all planning, nothing is made or bought before the compliance check, and the quality review, the
+# approval and everything after it run one after another as before.
+STAGE_WAITS: dict[str, tuple[str, ...]] = {
+    "research": (), "opportunity_discovery": (), "topic_selection": (), "content_strategy": ("topic_selection",),
+    "agent_delegation": ("research", "opportunity_discovery", "content_strategy"),
+    "script_generation": ("agent_delegation",), "brand_memory": ("agent_delegation",),
+    "claim_extraction": ("script_generation",), "evidence_matching": ("script_generation",),
+    "compliance": ("brand_memory", "claim_extraction", "evidence_matching"),
+    "creative_direction": ("compliance",), "voiceover": ("compliance",), "image_generation": ("creative_direction",),
+    "video_composition": ("image_generation", "voiceover"), "evaluation": ("video_composition",),
+    "approval": ("evaluation",), "scheduling": ("approval",), "performance": ("scheduling",),
+    "optimization": ("performance",),
+}
+
+
+def stage_waits(knowledge_topic: bool = False) -> dict[str, tuple[str, ...]]:
+    """A topic chosen from stored knowledge replaces the search of the research stage and the topic of the run."""
+    return {**STAGE_WAITS, "topic_selection": ("research", "opportunity_discovery")} if knowledge_topic else STAGE_WAITS
+
+
 _CODE = re.compile(r"^([A-Z][A-Z0-9_]{2,})\b")
 
 

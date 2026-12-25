@@ -161,7 +161,7 @@ def collect(db: Database, tenant_id: str, brand_id: str, window_days: int,
             "SELECT e.execution_id, x.brand_id, x.spec_workflow_id, e.seq, e.kind, e.to_status, e.step_id,"
             " e.role_id, e.capability_id, e.created_at FROM brain_execution_events e"
             " JOIN brain_executions x ON x.execution_id = e.execution_id"
-            " WHERE x.tenant_id=:t AND x.brand_id=:b AND e.created_at >= :since"
+            " WHERE x.tenant_id=:t AND x.brand_id=:b AND e.created_at >= :since AND e.kind <> 'step_started'"
             " ORDER BY e.created_at DESC, e.event_id DESC LIMIT 50"), p).mappings().all()
         last = conn.execute(text(
             "SELECT max(e.created_at) FROM brain_execution_events e JOIN brain_executions x"
