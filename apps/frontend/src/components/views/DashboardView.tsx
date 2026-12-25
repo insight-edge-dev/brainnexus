@@ -23,7 +23,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { validateScope } from "../../contracts/validate";
 import { APPROVAL_QUEUE, PLATFORM_ROWS, SAFETY } from "../../mock/data";
-import { formatInrMinor, formatInt, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
+import { formatInrMinor, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
 import { NOT_REPORTED, flagText, reported } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
 import { KpiCard, LoadingState, Notice } from "../ui/primitives";
@@ -63,7 +63,7 @@ function OfflineDashboard() {
         <SyntheticLabel />
       </Hero>
       <div className="grid grid-kpi">
-        <KpiCard label="Channels in scope" value={counts.inScope} unit={`of ${counts.total}`} note="7 WhatsApp + 3 YouTube (mock rows)" icon="platforms" />
+        <KpiCard label="Channels planned" value={counts.inScope} unit={`of ${counts.total}`} note="7 WhatsApp + 3 YouTube (mock rows)" icon="platforms" />
         <KpiCard label="Approvals waiting" value={APPROVAL_QUEUE.length} note="Mock queue" icon="approvals" tone="amber" />
         <KpiCard label="Spend cap" value={`₹${SAFETY.spend_cap}`} note="All real provider calls denied" icon="spend" tone="green" />
         <KpiCard label="System health" value="—" note="Not available offline" icon="health" tone="red" />
@@ -205,7 +205,7 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
           <Icon name="user" size={13} /> {c.actor_id} · roles: {c.roles.length ? c.roles.join(", ") : "none"}
         </span>
         <span className={`pill ${scopesValid ? "ok" : "bad"}`} data-testid="scope-validation">
-          <Icon name="shield" size={13} /> {c.scopes.length} scope(s) · scope validation: {scopesValid ? "PASSED" : "FAILED"}
+          <Icon name="shield" size={13} /> {scopesValid ? "Access checked by the server" : "Access check FAILED"}
         </span>
         <span className="spacer" />
         <button type="button" className="btn btn-sm" onClick={refreshAll}>
@@ -227,9 +227,9 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
 
       <div className="grid grid-kpi" data-testid="kpi-grid">
         <KpiCard
-          label="Channels in scope"
+          label="Channels planned"
           value={counts.inScope}
-          unit={`of ${counts.total} records`}
+          unit={`of ${counts.total}`}
           note={`${counts.whatsapp.inScope} WhatsApp · ${counts.youtube.inScope} YouTube · ${counts.live} live`}
           icon="platforms"
           testId="kpi-channels"
@@ -240,7 +240,7 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
           unit={`of ${a.items.length}${a.next_cursor ? "+" : ""}`}
           note={
             <span data-testid="approvals-waiting">
-              {pendingItems.length} pending of {a.items.length} loaded{a.next_cursor ? " (first page only; more exist)" : ""} (synthetic sandbox approvals)
+              {pendingItems.length} wait for a decision{a.next_cursor ? " (first page only; more exist)" : ""}
             </span>
           }
           icon="approvals"
@@ -255,9 +255,9 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
         />
         <KpiCard
           label="Current spend"
-          value={formatInt(realConsumed)}
-          unit="real µcredits"
-          note={`Cap ${formatInrMinor(sp.spend_cap_minor)} · ${sp.denied_attempts} denied attempts`}
+          value={realConsumed === 0 ? "0" : (realConsumed / 1_000_000).toFixed(2)}
+          unit="credits"
+          note={`Limit ${formatInrMinor(sp.spend_cap_minor)} · ${sp.denied_attempts} paid orders refused`}
           icon="spend"
           tone="green"
         />

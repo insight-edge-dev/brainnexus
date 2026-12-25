@@ -684,14 +684,14 @@ function ConnectedCalendar() {
               <h2>Week of {start} <SyntheticLabel /></h2>
               <p>WhatsApp and YouTube. Times are the local times of each channel.</p>
             </div>
-            <div className="row">
+            <div className="row" style={{ flexWrap: "nowrap" }}>
               {brands.state.data.items.length > 1 && (
                 <select className="select" aria-label="Brand" value={brand} onChange={(e) => { setBrandId(e.target.value); setSelected(null); }}>
                   {brands.state.data.items.map((b) => <option key={b.brand_id} value={b.brand_id}>{b.name}</option>)}
                 </select>
               )}
               <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week">←</button>
-              <input className="input" type="date" aria-label="Week start" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
+              <input className="input" type="date" style={{ width: "10.5rem" }} aria-label="Week start" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
               <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, 7))} aria-label="Next week">→</button>
             </div>
           </div>

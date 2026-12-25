@@ -1,41 +1,130 @@
 # Mission 44: morning handoff
 
-DRAFT, filled during the night of 2026-12-26. Sections without text are not finished yet.
+For the owner. Night of 2026-12-26. One page per topic; the action list is section F.
 
 ## A. Status in short
 
-- **Real AI content:** none yet. The application accepts the decision for paid orders only from a person who types one sentence.
-  The written budget of USD 10 per provider is recorded; the sentence is the first step of section F.
-- **First real publication today at 3 PM IST: not reachable** on any route. Reasons in section G.
+- **The application works on this computer** with both dashboards, automations on their own schedules, a live view of every run,
+  and three invented clients side by side. The complete way from "start" to "approved and in the calendar" was walked in a
+  real browser.
+- **There is still no real AI content.** The app takes the permission for paid orders only from a person who types one sentence. That
+  protection refuses an AI session, and it was not bypassed. **Everything you can see today is a drawn stand-in**, marked
+  TEST FIXTURE. The first four real pieces need you for about ten questions and cost at most USD 5.02 (section F, step 1).
+- **A first real publication today at 3 PM IST is not possible.** Reasons and the shortest honest way: section G.
+- USD 0 was spent. Nothing was published, uploaded or pushed. No data was deleted.
 
-## F. What only you can do, in order
+## B. What was checked
 
-1. Allow and start the small paid test (commands follow when the build is final).
-2. Look at the real results in the dashboard; then start the full set or ask for changes.
-3. Choose a lasting English voice. ElevenLabs ends its standard voices, Bella among them, on 2026-12-31.
-4. Name the people for a first publication:
+@@B@@
 
-| Role | Decides | Must be different from |
+## C. Content
+
+| What | State |
+|---|---|
+| Real pictures, voices, presenters | none yet; they wait for step 1 of section F |
+| Small real stage: financial graphic, thumbnail, English Short without presenter, English Short with presenter, one Hindi scene | ready to start |
+| Full real stage, 18 pieces in English and Hindi | built, its own complete test has not passed yet. Do not start it yet |
+| Look of graphics, carousel, Shorts | new type, layouts and shot-by-shot editing. Judged only with neutral stand-in pictures. **You decide when you see real ones** |
+| Hindi risk notice | your draft wording, for tests only; a financial reviewer must approve it |
+
+Every piece of the paid test is marked as a development test and can never be published, whatever its quality.
+
+## D. Money
+
+| Provider | Your limit | Reserved or spent | Orders | Small stage, at most | Full stage, at most |
+|---|---|---|---|---|---|
+| OpenAI | USD 10 | USD 0 | 0 | USD 1.76 | USD 8.40 |
+| ElevenLabs | USD 10 | USD 0 | 0 | USD 0.26 | USD 1.44 |
+| HeyGen with HyperFrames | USD 10 together | USD 0 | 0 | USD 3.00 | USD 9.84 |
+| Cloudinary | USD 10 | USD 0 | 0 | USD 0 | USD 0 |
+
+The database itself refuses an order above USD 10 for one provider. The full stage includes the small one.
+
+## E. Open the application
+
+It is running now. Address: <http://127.0.0.1:3100/session>. It opens only on this computer.
+
+| You want to be | Do this |
+|---|---|
+| Super Admin | "Platform operator", then `dev-platform-admin` |
+| Owner of a client | the client, no brand, then for example `demo-forex-owner` |
+| The person who approves | the client **and** its brand, then for example `demo-forex-approver` |
+
+The clients are `demo-forex`, `demo-bakery` and `demo-fitness`. All are invented. This sign-in is for development and has no passwords.
+
+If a page does not open, in Git Bash in the project folder:
+
+```bash
+export BN_MEDIA_STORE_BACKEND=local BN_TEMPORAL_DISPATCH=queue
+./dev.sh idp up && ./dev.sh up && ./dev.sh wa up && ./dev.sh health
+```
+
+More: [operator guide](../guides/OPERATOR_GUIDE.md), [showing it to a client](../guides/CLIENT_DEMONSTRATION.md).
+
+## F. What only you can do, in this order
+
+**1. Allow and start the small real test** (about ten questions, at most USD 5.02). Open **Windows PowerShell** in the project folder:
+
+```powershell
+.\dev.ps1 activate-benchmark --guided --stage smoke
+```
+
+It asks about ten questions, shows the highest cost and lets you type one sentence. Then copy the start command it prints. What it
+asks and why: [approval request](../approvals/M44_OWNER_APPROVAL_REQUEST.md). To stop at any time:
+`.\dev.ps1 activate-benchmark --stop`.
+
+**2. Look at the results** at <http://127.0.0.1:3100/benchmark> and say in one sentence per piece what is good and what is not.
+
+**3. Choose an English voice that stays.** ElevenLabs ends its standard voices, Bella among them, on 31 December 2026. Take one with
+the ∞ sign. You change it in the Avatar & Voice Studio.
+
+**4. Name the people.** A finance brand needs at least four:
+
+| Role | Decides | Must not be |
 |---|---|---|
-| Owner | hosting, domain, budget, channel accounts | |
-| Financial reviewer | claims, risk notice, wording (Hindi is still a draft) | the author |
-| Brand approver of the client | this is what the client wants to say | the author |
-| Independent reviewer (T47) | staging system, security, recovery and evidence are acceptable | whoever built it, release approver, publisher |
-| Release approver (T50) | GO for one exact file on one exact channel | author, independent reviewer, publisher |
-| Publisher, channel admin | posts by hand, records link and time | independent reviewer, release approver |
-| Operator on duty | server, backup, alerts, stop switch for 24 hours | |
+| Author | orders and edits the content | any of the others below |
+| Financial reviewer, may also approve for the brand | claims, risk notice, Hindi wording | the author |
+| Independent reviewer (T47) | the system and the release are acceptable | anyone who built it or made the content |
+| Release approver (T50) | GO for one exact piece on one exact channel | author, reviewer, publisher |
+| Publisher, administrator of the channel | posts once, records the link | author, reviewer, release approver |
 
-   At least four people are needed for a finance brand. You can take one of the places, not two.
-5. Choose the server and the domain.
+You can take one of these places, not two. Someone must also be on duty for 24 hours after the post.
 
-## G. Way to the first publication
+**5. Choose the server, the domain and the sign-in provider.** The list with sizes and prices:
+[deployment readiness](DEPLOYMENT_READINESS.md). For orientation: USD 100 to 168 a month for one server, read on 21 December.
 
-Why not today:
+**6. Ask HeyGen support in writing** whether prepaid API credit allows commercial use of its stock presenters. The answer is needed
+before the first real publication with a presenter.
 
-- There is no live mode in the code: every live publication is refused, also a receipt for a post made by hand.
-- No hosted test system exists (T19): no server, no domain.
-- The independent review (T47), the named GO (T50) and one exact first post (T51) are still open. No deadline replaces them.
-- Everything from the paid development test is refused for publication for ever. It shows quality only.
+**Decisions that can wait**
 
-Narrowest route: one English WhatsApp text or a graphic drawn by our own engine, posted by a channel admin in the official app from
-the work order of Brain Nexus, with a recorded receipt. YouTube comes second, after a private test upload.
+| Decision | Where |
+|---|---|
+| Let the app read your provider accounts, for current lists of voices and presenters (free) | Provider Selection, "Reading from the providers" |
+| Search by meaning: allow one OpenAI embedding model (cents) | Owner decisions |
+| Eight old runs of 20 December are still open: continue or end each | the page of the run |
+| A signing key for releases | Release page |
+| Copy the backups to another disk; the backup folder is `.local\backups` | this computer |
+| Logo, colours and fonts of the first real brand | Client Workspace, brand settings |
+
+## G. This afternoon, and the way to the first publication
+
+**Why not today:** there is no server and no domain; the test on a server (T19), the independent review (T47) and the signed GO (T50) have not
+taken place; the people are not named; real content does not exist yet, and what the paid test makes can never be published.
+No deadline replaces these steps.
+
+**The shortest honest way:** one English update with one picture in one WhatsApp Channel. A channel administrator posts it by hand and
+records the link. YouTube comes second. No date can be promised, because it depends on the server and the people.
+
+**What this afternoon can bring:**
+
+| Time | Who | What |
+|---|---|---|
+| start | you | section F, step 1; the small test then runs by itself |
+| then | you | section F, step 2 |
+| then | you and a colleague | the rehearsal at the end of the [launch runbook](M44_LAUNCH_RUNBOOK.md): the whole way of a WhatsApp update with invented data, free |
+| then | you | names, server and domain (steps 4 and 5) |
+
+## H. What is left
+
+@@H@@

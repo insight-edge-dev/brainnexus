@@ -164,7 +164,7 @@ test.describe("absent backend fields are 'not reported', never a policy-looking 
     await installBackend(page, baseFixtures());
     await page.goto("/");
     await expect(page.getByTestId("kpi-channels")).toContainText("2");
-    await expect(page.getByTestId("approvals-waiting")).toContainText("1 pending of 2 loaded (first page only; more exist)");
+    await expect(page.getByTestId("approvals-waiting")).toContainText("1 wait for a decision (first page only; more exist)");
     await expect(page.getByTestId("brand-list")).toHaveText("Fixture Brand One");
     await expect(page.getByTestId("dashboard-safety-flags")).toContainText("live publishing OFF");
     await expect(page.getByTestId("platform-live-whatsapp")).toHaveText("Live OFF");
