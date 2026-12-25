@@ -179,21 +179,35 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
             if abs(ly - prev) < fs_end * 1.2:
                 ly = prev + fs_end * 1.25
         end_y_used.append(ly)
+    # a value beside the wrong line is worse than none there: when the labels would stand in another order than their
+    # lines or nearer to another line's end (a low chart has no room), the values move into the legend, next to the name of their series
+    rank = sorted(range(len(series)), key=lambda i: -series[i].points[-1][1])
+    at = [Y(s.points[-1][1]) for s in series]
+    mid = [y - fs_end * 0.35 for y in end_y_used]
+    in_legend = len(series) > 1 and (
+        any(end_y_used[a] >= end_y_used[b] for a, b in zip(rank, rank[1:], strict=False))
+        or any(abs(mid[i] - y) < abs(mid[i] - at[i]) for i in range(len(series)) for y in at))
+    for si, s in enumerate(series):
+        col = pal.data[si % len(pal.data)]
+        ex, ey, ly = X(m - 1), Y(s.points[-1][1]), end_y_used[si]
+        words = "" if in_legend else ends[si]
         out.append(f'<g data-anim="appear" data-at="0.98" style="opacity:1">'
                    f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="{9 * u:.1f}" fill="{pal.background}" stroke="{col}" '
                    f'stroke-width="{5 * u:.1f}"/>'
                    f'<text x="{ex - 18 * u:.1f}" y="{ly:.1f}" text-anchor="end" style="{E_FONT};'
                    f'font-size:{fs_end:.1f}px;font-weight:760;font-variant-numeric:tabular-nums;paint-order:stroke" '
                    f'fill="{pal.display}" stroke="{pal.background}" stroke-width="{7 * u:.1f}" stroke-linejoin="round">'
-                   f'{_esc(ends[si])}</text></g>')  # a background halo keeps gridlines out of the label
+                   f'{_esc(words)}</text></g>')  # a background halo keeps gridlines out of the label
     # legend
     lx = px
     for si, s in enumerate([] if low else series):
         col = pal.data[si % len(pal.data)]
+        told = (f' <tspan dx="{4 * u:.1f}" style="font-weight:760" fill="{pal.display}">{_esc(ends[si])}</tspan>'
+                if in_legend else "")
         out.append(f'<rect x="{lx:.1f}" y="{py - 40 * u:.1f}" width="{26 * u:.1f}" height="{8 * u:.1f}" rx="{4 * u:.1f}" '
                    f'fill="{col}"/><text x="{lx + 36 * u:.1f}" y="{py - 30 * u:.1f}" style="{E_FONT};'
-                   f'font-size:{fs_leg:.1f}px;font-weight:600" fill="{pal.ink}">{_esc(s.label)}</text>')
-        lx += (56 + 13 * len(s.label)) * u
+                   f'font-size:{fs_leg:.1f}px;font-weight:600" fill="{pal.ink}">{_esc(s.label)}{told}</text>')
+        lx += (56 + 13 * len(s.label) + (20 + 13 * len(ends[si]) if in_legend else 0)) * u
     out.append("</svg>")
     return ChartRender(svg="".join(out), kind="area_line", series=[s.key for s in series], axis_labels=labels,
                        end_labels=list(ends), calc_id=calc.calc_id)

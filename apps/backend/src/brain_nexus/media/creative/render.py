@@ -36,10 +36,11 @@ class Shot:
     clip_element: str | None = None
     progress: float | None = None
     step: int | None = None  # 0: without the parts that appear one by one (``data-step``); k: only part k
+    hide: str | None = None  # the id of one element to leave out (a picture that moves on its own)
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "layers": self.layers, "element": self.element, "transparent": self.transparent,
-                "clip_element": self.clip_element, "progress": self.progress, "step": self.step}
+                "clip_element": self.clip_element, "progress": self.progress, "step": self.step, "hide": self.hide}
 
 
 @dataclass

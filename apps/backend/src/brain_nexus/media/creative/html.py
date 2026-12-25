@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from brain_nexus.media.creative.design import TypeScale
+from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative.fonts import FontSet, font_stack
 from brain_nexus.media.creative.palette import Palette, contrast, mix
 
@@ -80,12 +81,18 @@ class PageSpec:
     source_line: str = ""
     counter: str = ""
     badge: str = "Synthetic sandbox render"
+    badge_px: float = 17.0  # at the 1080 reference; larger where a voice or presenter has to be disclosed
     brand_name: str = ""
     video: bool = False
     presenter: dict[str, int] | None = None  # {x,y,w,h}: a reserved window (video presenter scenes)
     lower_third: tuple[str, str] | None = None
     max_lines: dict[str, int] = field(default_factory=dict)
     thumb: bool = False  # thumbnail: one big message, display sizes boosted
+    language: str = "en"
+    image: Any = None  # ``provider_media.Artwork``: the picture is the main visual (``photo``)
+    variant: int = 0  # 0: the picture as it is; more: another view of a picture the piece already showed
+    placed: list[dict[str, Any]] = field(default_factory=list)  # filled by the page: where the picture stands, its crop
+    presenter_full: bool = False  # the presenter's clip fills the (tall) frame under the words
 
 
 # ---- page API ---------------------------------------------------------------------------------------------------
@@ -158,6 +165,7 @@ window.__bn={
    return {box:{x:r.x-pad,y:r.y-pad,w:r.width+2*pad,h:r.height+2*pad}};}
   nodes.forEach(n=>{n.style.visibility=(!shot.layers||shot.layers.includes(n.dataset.layer))?'visible':'hidden';});
   if(shot.step!=null)nodes.forEach(n=>{const h=n.closest('[data-step]');if((h?parseInt(h.dataset.step):0)!==shot.step)n.style.visibility='hidden';});
+  if(shot.hide)document.querySelectorAll('[data-el="'+shot.hide+'"]').forEach(n=>{n.style.visibility='hidden';});
   progress(shot.progress==null?1:shot.progress);
   if(shot.clip_element){const t=document.querySelector('[data-el="'+shot.clip_element+'"]');if(!t)return {box:null};
    const r=t.getBoundingClientRect();return {box:{x:r.x,y:r.y,w:r.width,h:r.height}};}
@@ -192,10 +200,21 @@ def _size(s: PageSpec, lv: Any) -> float:
     return lv.size_px * _u(s) * k
 
 
+def _lh(s: PageSpec, lv: Any) -> float:
+    """Line height of a type level; Devanagari has signs above and below its letters and needs more."""
+    if s.language != "hi":
+        return float(lv.line_height)
+    return max(float(lv.line_height), 1.3 if lv.role in ("display", "headline", "figure") else 1.48)
+
+
+def _vis(text: str) -> int:
+    return lang.visible_len(text)
+
+
 def _line_px(s: PageSpec, role: str) -> float:
     """Line height in px of a type role at this frame (layout boxes sized to the copy they hold)."""
     lv = next(x for x in s.scale.levels if x.role == role)
-    return _size(s, lv) * lv.line_height
+    return _size(s, lv) * _lh(s, lv)
 
 
 def _type_css(s: PageSpec) -> str:
@@ -204,8 +223,9 @@ def _type_css(s: PageSpec) -> str:
         size = _size(s, lv)
         num = "font-variant-numeric:tabular-nums lining-nums;" if lv.numerals == "tabular" else ""
         case = "text-transform:uppercase;" if lv.case == "upper" else ""
-        out.append(f".{lv.role}{{font-size:{_px(size)};font-weight:{lv.weight};line-height:{lv.line_height};"
-                   f"letter-spacing:{lv.tracking_em}em;{num}{case}}}")
+        track = lv.tracking_em if s.language != "hi" else 0  # spacing would tear the headline stroke of Devanagari
+        out.append(f".{lv.role}{{font-size:{_px(size)};font-weight:{lv.weight};line-height:{_lh(s, lv)};"
+                   f"letter-spacing:{track}em;{num}{case}}}")
     return "\n".join(out)
 
 
@@ -276,7 +296,8 @@ def _footer(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
         side.append(f'<div class="label counter" data-layer="furniture" data-el="counter" data-text="1">'
                     f'{E(s.counter)}</div>')
     if s.badge:
-        side.append(f'<div class="badge" data-layer="furniture" data-el="badge" data-text="1">{E(s.badge)}</div>')
+        side.append(f'<div class="badge" data-layer="furniture" data-el="badge" data-text="1"'
+                    f'{"" if s.badge_px == 17 else f' style="font-size:{_px(s.badge_px * u)}"'}>{E(s.badge)}</div>')
     src = (f'<div class="caption source" data-layer="furniture" data-el="source" data-text="1" data-fit '
            f'data-max-lines="2">{E(s.source_line)}</div>') if s.source_line else ""
     return (f'<div class="footer" data-fit-box="footer" style="{_box(x, y, w, h)}">'
@@ -285,13 +306,16 @@ def _footer(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
             f'{"".join(side)}</div></div></div>')
 
 
+TIGHT = ' style="line-height:1.15"'  # one line: its box needs no room for signs of a next line
+
+
 def _kicker(s: PageSpec, el: str = "kicker") -> str:
     if not s.kicker:
         return ""
     # the measured element carries the label size itself (a bare div would report the browser default 16 px)
     return (f'<div class="kick label" data-layer="typography" data-el="{el}" data-role="label" data-text="1">'
             f'<span class="kbar" data-layer="surface" data-el="{el}_bar"></span>'
-            f'<span class="label">{E(s.kicker)}</span></div>')
+            f'<span class="label"{TIGHT if s.language == "hi" else ""}>{E(s.kicker)}</span></div>')
 
 
 def _points(s: PageSpec, items: list[str], el: str, *, numbered: bool = True, max_lines: int = 3) -> str:
@@ -337,7 +361,7 @@ def _foot_height(s: PageSpec, z: dict[str, float], w: float) -> float:
         return z["fh"]
     u, most = _u(s), z["fh"] * 1.5  # a narrow column wraps the fine print more: estimate it, never above the old rule
     cap, dis = s.scale.level("caption"), s.scale.level("disclaimer")
-    side = (250 if s.badge else 0) * u + (90 if s.counter else 0) * u + (24 * u if s.badge or s.counter else 0)
+    side = (0 if not s.badge else 250 if s.badge_px == 17 else 30 + _vis(s.badge) * s.badge_px * 0.6) * u + (90 if s.counter else 0) * u + (24 * u if s.badge or s.counter else 0)
     src = min(_est_lines(s.source_line, _size(s, cap), w, em=0.56), 2) * _line_px(s, "caption") + 14 * u if s.source_line else 0
     row = min(_est_lines(s.disclaimer, _size(s, dis), max(w - side, w * 0.4), em=0.58), 3) * _line_px(s, "disclaimer")
     return min(most, max(z["fh"] * 0.8, (src + max(row, 44 * u) + 30 * u) * 1.08))
@@ -351,9 +375,9 @@ def _est_lines(text: str, font_px: float, width: float, em: float = 0.56) -> int
     per_line = max(1.0, width / (font_px * em))
     lines, cur = 1, 0.0
     for word in text.split():
-        add = len(word) + (1 if cur else 0)
+        add = _vis(word) + (1 if cur else 0)
         if cur and cur + add > per_line:
-            lines, cur = lines + 1, float(len(word))
+            lines, cur = lines + 1, float(_vis(word))
         else:
             cur += add
     return lines
@@ -363,7 +387,7 @@ def _poster_need(s: PageSpec, w: float, big: float) -> float:
     """Estimated height of the poster text column at full type size: kicker, headline, accent rule, subhead, gaps."""
     u, gap = _u(s), 30 * _u(s)
     lines = min(_est_lines(s.headline, big, w), s.max_lines.get("headline", 5))
-    need = lines * big * s.scale.level("display").line_height
+    need = lines * big * _lh(s, s.scale.level("display"))
     need += gap + 10 * u  # accent rule
     if s.kicker:
         need += _line_px(s, "label") + gap
@@ -390,9 +414,9 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
                      f'{_t("figure_label", "body", s.figure_label, max_lines=2)}</div>')
     elif s.myth or s.fact:
         parts.append(f'<div class="pcard" data-layer="surface" data-el="mf_box"><div class="grp" '
-                     f'style="gap:{_px(10 * u)}">{_t("myth_label", "label", "Myth", max_lines=1)}'
+                     f'style="gap:{_px(10 * u)}">{_t("myth_label", "label", lang.label(s.language, "myth"), max_lines=1)}'
                      f'{_t("myth", "body", s.myth, cls="struck sinkc", max_lines=3)}'
-                     f'{_t("fact_label", "label", "Fact", max_lines=1, style=f"margin-top:{_px(12 * u)}")}'
+                     f'{_t("fact_label", "label", lang.label(s.language, "fact"), max_lines=1, style=f"margin-top:{_px(12 * u)}")}'
                      f'{_t("fact", "subhead", s.fact, cls="sinkh", max_lines=4)}</div></div>')
     elif s.milestones:
         chips = "".join(f'<div class="pchip" data-layer="surface" data-el="ms_{i + 1}">'
@@ -426,18 +450,20 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
 def _video_extras(s: PageSpec) -> str:
     out = []
     u = _u(s)
-    if s.presenter:
+    if s.presenter and not s.presenter_full:
         p = s.presenter
         out.append(f'<div class="pslot" data-layer="surface" data-el="presenter_frame" '
                    f'style="{_box(p["x"] - 6 * u, p["y"] - 6 * u, p["w"] + 12 * u, p["h"] + 12 * u)}"></div>')
     if s.lower_third:
         name, role = s.lower_third
-        if s.presenter:  # inside the presenter window, bottom left (never over the layout's own text)
+        if s.presenter_full:  # at the shoulder, just above the words: clear of the face
+            x, y, mw = s.safe["left_px"], s.safe["top_px"] - 84 * u, s.width * 0.6
+        elif s.presenter:  # inside the presenter window, bottom left (never over the layout's own text)
             p = s.presenter
             x, y, mw = p["x"] + 24 * u, p["y"] + p["h"] - 140 * u, p["w"] - 48 * u
         else:
             x, y, mw = s.safe["left_px"], s.height - s.safe["bottom_px"] - 300 * u, s.width * 0.7
-        out.append(f'<div class="lt" data-layer="typography" data-el="lower_third" data-text="1" '
+        out.append(f'<div class="lt{" small" if s.presenter_full else ""}" data-layer="typography" data-el="lower_third" data-text="1" '
                    f'style="left:{_px(x)};top:{_px(y)};max-width:{_px(mw)}">'
                    f'<span class="ltbar" data-layer="surface"></span><span class="ltin">'
                    f'<span class="subhead">{E(name)}</span><span class="caption">{E(role)}</span></span></div>')
@@ -446,22 +472,25 @@ def _video_extras(s: PageSpec) -> str:
 
 def page_html(s: PageSpec) -> str:
     from brain_nexus.media.creative import layouts as L
+    from brain_nexus.media.creative import photo as PH
 
+    s.placed.clear()
     if s.family not in L.FAMILY:
         raise ValueError(f"unknown layout family {s.family}")
     u = _u(s)
     p = s.palette
     css_vars = ";".join(f"{k}:{v}" for k, v in p.css_vars().items())
     z = _zones(s)
-    family = (L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
+    family = (PH.presenter_full if s.presenter_full else L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
               else L.thumbnail if s.thumb else L.FAMILY[s.family])
     body = family(s, z) + (_video_extras(s) if s.video else "")
-    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and 'data-el="artwork_base"' not in body:
+    covers = any(q["box"]["y"] + q["box"]["h"] > s.height * 0.95 for q in s.placed)
+    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and not covers and not s.presenter_full:
         # the platform's own controls cover this strip (and a video's captions sit in it): a quiet colour, no content
         body = L.base_strip(s, s.safe["bottom_px"] - 22 * u) + body
     radius = 26 * u
     css = f"""
-{s.fonts.css()}
+{s.fonts.css(hindi=s.language == 'hi')}
 :root{{{css_vars};--p:1}}
 *{{box-sizing:border-box;margin:0;padding:0}}
 html,body{{width:{s.width}px;height:{s.height}px;overflow:hidden;background:var(--bg);
@@ -533,12 +562,14 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
 .pslot{{position:absolute;border-radius:{_px(8 * u)};background:var(--surface);border:{_px(4 * u)} solid var(--accent)}}
 .lt{{position:absolute;display:flex;align-items:stretch;gap:{_px(16 * u)};background:var(--surface);
  border-radius:{_px(18 * u)};padding:{_px(18 * u)} {_px(26 * u)}}}
+.lt.small{{padding:{_px(10 * u)} {_px(20 * u)};border-radius:{_px(14 * u)}}} .lt.small .subhead{{font-size:{_px(32 * u)}}}
+.lt.small .caption{{font-size:{_px(24 * u)}}}
 .ltbar{{width:{_px(8 * u)};background:var(--accent);border-radius:{_px(4 * u)}}}
 .ltin{{display:flex;flex-direction:column;gap:{_px(4 * u)}}} .lt .subhead,.lt .caption{{color:var(--surface-ink)}}
-{L.css(s)}
+{L.css(s)}{PH.css(s)}
 {_type_css(s)}
 """
-    return ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    return (f"<!DOCTYPE html><html lang=\"{'hi' if s.language == 'hi' else 'en'}\"><head><meta charset=\"utf-8\">"
             f"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; "
             f"font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">"
             f"<style>{css}</style></head><body>"

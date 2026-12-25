@@ -3,8 +3,8 @@
 Every family starts from one *stage*: a full-bleed colour band that holds the kicker, the headline and the
 illustration. In vertical and square frames the band runs across the top; in wide frames it is a sidebar. The rest
 of the frame belongs to the content, which is sized to fill it (cards share the height; nothing floats in an empty
-field). The picture is an own-drawn concept scene (``illustration``), an authorized provider image, or, when neither
-fits, the abstract stand-in. Text never sits on a provider image: its colours are unknown.
+field). The picture is an own-drawn concept scene (``illustration``), an authorized provider image (arranged by
+``photo``, which measures its colours before words stand on it), or, when neither fits, the abstract stand-in.
 
 Layer rules (``html``): the band is ``artwork``; cards and the pictures inside them are ``surface`` (they are drawn
 above the artwork layer); bars whose length is a verified ratio are ``chart``; words are ``typography``.
@@ -16,12 +16,13 @@ from dataclasses import dataclass
 
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import illustration as ill
+from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines, _px, _size, _t, _u
 from brain_nexus.media.creative.illustration import _n
-from brain_nexus.media.creative.palette import contrast, luminance
+from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance
 
-LAYOUT_VERSION = "m43.1"
-CALLOUT_MIN = 18.0  # px at 1080: a smaller diagram is shown without its labels  # a stored production of another version is repaired by a full render, never layer by layer
+LAYOUT_VERSION = "m44.1"  # a stored production of another version is repaired by a full render, never layer by layer
+CALLOUT_MIN = 18.0  # px at 1080: a smaller diagram is shown without its labels
 E = H.E
 
 
@@ -34,12 +35,26 @@ def drawn(s: PageSpec) -> bool:
 def picture(s: PageSpec, x: float, y: float, w: float, h: float, *, size: float | None = None, cx: float = 0.5,
             ground: float | None = None, el: str = "artwork") -> str:
     """A box filled by the picture: the scene with its own backdrop, or the provider image / stand-in cropped to it."""
+    if s.image is not None:
+        from brain_nexus.media.creative import photo as PH
+
+        return PH.place(s, x, y, w, h, el=el)[0]
     if not drawn(s):
         return H._artwork(s, x, y, w, h, el=el)
     side = size or min(w, h) * 0.96
     words = not s.thumb and side / 1000 * ill.CALLOUT_PX >= CALLOUT_MIN * _u(s)
     svg = ill.scene_svg(str(s.scene), s.palette, w, h, size=size, cx=cx, ground=ground, callouts=words)
     return f'<div class="art" data-layer="artwork" data-el="{el}" style="{_box(x, y, w, h)}">{svg}</div>'
+
+
+def _on_ground(s: PageSpec, foot: str) -> str:
+    """The fine print where it stands on the picture's own ground, which is darker (or lighter) than the page: its
+    muted colour is corrected for that field."""
+    c = ill.ink_for(s.palette)
+    muted = s.palette.ink_muted
+    for field in (c.bg, c.back):
+        muted = ensure_contrast(muted, field, 4.7)[0]
+    return f'<div style="display:contents;--ink-muted:{muted}">{foot}</div>'
 
 
 def _spot(s: PageSpec, scene: str | None, size: float, el: str) -> str:
@@ -103,6 +118,8 @@ def stage(s: PageSpec, z: dict[str, float], *, lines: int = 4, role: str = "head
         y = z["y0"] + hh + 26 * u
         return Stage(art + _headline(s, z["x0"], z["y0"], z["w"], hh, role=role, lines=lines, body=body), z["x0"], y,
                      z["w"], H._foot_top(s, z, z["w"]) - y, H._foot(s, z, z["x0"], z["w"]))
+    if s.image is not None:
+        return _photo_stage(s, z, lines=lines, role=role, body=body, dense=dense)
     if asp == "16:9":
         bw = W * (min_band or 0.4)
         right = (side or ("right" if s.flip else "left")) == "right"
@@ -149,13 +166,74 @@ def stage(s: PageSpec, z: dict[str, float], *, lines: int = 4, role: str = "head
     return Stage(art + head, z["x0"], y, z["w"], H._foot_top(s, z, z["w"]) - y, H._foot(s, z, z["x0"], z["w"]))
 
 
+def _photo_stage(s: PageSpec, z: dict[str, float], *, lines: int, role: str, body: str, dense: bool) -> Stage:
+    """The stage around a real picture: a full-width band (a column in wide frames) with the headline on it."""
+    from brain_nexus.media.creative import photo as PH
+
+    u, W, H_ = _u(s), float(s.width), float(s.height)
+    asp = _aspect(s)
+    assert s.image is not None
+    if asp == "16:9":
+        bw = W * 0.4
+        right = s.flip
+        bx = W - bw if right else 0.0
+        pad = 48 * u
+        tx, tw = bx + (pad if right else z["x0"]), bw - pad - (W - z["x1"] if right else z["x0"])
+        need = min(_need(s, tw, role=role, lines=lines, body=body), H_ * 0.56)
+        area = (0.0, 0.0, 1.0, (z["y0"] + need) / H_)
+        view = s.image.crop(bw, H_, at=(0.5, (z["y0"] + need + H_) / 2 / H_), text=area, variant=s.variant)
+        cx0 = z["x0"] if right else bw + pad * 1.3
+        cw = (W - bw - pad * 1.3 - z["x0"]) if right else z["x1"] - cx0
+        fy = H._foot_top(s, z, cw)
+        if not view.holds_words:  # the subject would stand under the words or be cut: the picture keeps its own area
+            iy = z["y0"] + need + 34 * u
+            art, _ = PH.place(s, bx, iy, bw, H_ - iy, at=(0.5, 0.5),
+                              css=f"border-radius:{_px(46 * u)} 0 0 0" if right else f"border-radius:0 {_px(46 * u)} 0 0")
+            head = _headline(s, tx, z["y0"], tw, need, role=role, lines=lines, body=body)
+            return Stage(art + head, cx0, z["y0"], cw, fy - z["y0"], H._foot(s, z, cx0, cw))
+        crop = view.box
+        art, _ = PH.place(s, bx, 0, bw, H_, crop=crop)
+        sc = PH.scrim_for(s, PH._tones(s, crop, (bx, 0, bw, H_), (tx, z["y0"], tw, need)))
+        shade = PH._gradient(s, sc, bx, 0, bw, H_, solid=(bx, 0, bw, z["y0"] + need), axis="y", fade=H_ * 0.2)
+        head = PH._on(sc, _headline(s, tx, z["y0"], tw, need, role=role, lines=lines, body=body))
+        return Stage(art + shade + head, cx0, z["y0"], cw, fy - z["y0"], H._foot(s, z, cx0, cw))
+    tw = min(z["w"], W * 0.8)
+    need = _need(s, tw, role=role, lines=lines, body=body)
+    base = {"9:16": 0.33, "4:5": 0.36, "1:1": 0.34}[asp]
+    if dense:
+        base = {"9:16": 0.3, "4:5": 0.31, "1:1": 0.29}[asp]
+    bh = max(H_ * base, min(z["y0"] + need + 60 * u, H_ * (0.42 if not dense else 0.37)))
+    hh = min(need, bh - z["y0"] * (1 if asp == "9:16" else 0.6) - 34 * u)
+    ty = bh - 34 * u - hh  # the words close the band; the picture shows above and beside them
+    view = min((s.image.crop(W, bh, at=(ax, 0.45), text=(0.0, ty / bh, (z["x0"] + tw * 0.8) / W, hh / bh),
+                             variant=s.variant) for ax in (0.8, 0.66)), key=lambda v: v.cost)
+    y = bh + 32 * u
+    if not view.holds_words:  # a tall subject in a wide band would lose its head: the picture stands beside the words
+        px = W * 0.6
+        tw = px - z["x0"] - 28 * u
+        need = _need(s, tw, role=role, lines=lines, body=body)
+        bh = max(H_ * base, min(z["y0"] + need + 40 * u, H_ * (0.42 if not dense else 0.36)))
+        art, _ = PH.place(s, px, 0, W - px, bh, at=(0.5, 0.55), css=f"border-radius:0 0 0 {_px(46 * u)}")
+        top = z["y0"]
+        head = _headline(s, z["x0"], top, tw, bh - top - 20 * u, role=role, lines=lines, just="center"
+                         if asp != "9:16" else "flex-end", body=body)
+        y = bh + 32 * u
+        return Stage(art + head, z["x0"], y, z["w"], H._foot_top(s, z, z["w"]) - y, H._foot(s, z, z["x0"], z["w"]))
+    best = (view.box,)
+    art, _ = PH.place(s, 0, 0, W, bh, crop=best[0])
+    sc = PH.scrim_for(s, PH._tones(s, best[0], (0, 0, W, bh), (z["x0"], ty, tw, hh)))
+    shade = PH._gradient(s, sc, 0, 0, W, bh, solid=(0, ty, W, bh - ty), axis="y", fade=bh * 0.5)
+    head = PH._on(sc, _headline(s, z["x0"], ty, tw, hh, role=role, lines=lines, just="flex-end", body=body))
+    return Stage(art + shade + head, z["x0"], y, z["w"], H._foot_top(s, z, z["w"]) - y, H._foot(s, z, z["x0"], z["w"]))
+
+
 def _grown(text: str, w: float, h: float, base: float, line: float, *, up: float, lines: int = 4) -> float:
     """The largest size up to ``up`` x ``base`` at which a short line still fits ``w`` x ``h`` (estimate): a short
     message is set large instead of floating in an empty field."""
     k = up
     while k > 1.0:
         size = base * k
-        longest = max((len(x) for x in text.split()), default=1)
+        longest = max((H._vis(x) for x in text.split()), default=1)
         if longest * size * 0.6 <= w and _est_lines(text, size, w, em=0.58) <= lines and _est_lines(
                 text, size, w, em=0.58) * size * line <= h:
             return size
@@ -200,8 +278,8 @@ def explainer(s: PageSpec, z: dict[str, float]) -> str:
     line = H._line_px(s, "body")
     y0 = z["y0"]
     for up, said in ((1.3, s.body), (1.0, s.body), (1.0, "" if pts else s.body)):  # a small frame drops the body copy
-        head = _grown(s.headline, w, H_ * 0.2, _size(s, lev) * (1.15 if up > 1 else 1.0), lev.line_height, up=up, lines=3)
-        top_h = (min(_est_lines(s.headline, head, w, em=0.54), 3) * head * lev.line_height * 1.06
+        head = _grown(s.headline, w, H_ * 0.2, _size(s, lev) * (1.15 if up > 1 else 1.0), H._lh(s, lev), up=up, lines=3)
+        top_h = (min(_est_lines(s.headline, head, w, em=0.54), 3) * head * H._lh(s, lev) * 1.06
                  + (H._line_px(s, "label") + 24 * u if s.kicker else 0))
         low_h = min(_est_lines(said, body_px, w), 3) * line if said else 0
         if pts:
@@ -233,6 +311,10 @@ def _point_rows(s: PageSpec, pts: list[str]) -> str:
 
 def editorial(s: PageSpec, z: dict[str, float]) -> str:
     """The idea as a large picture, the statement beside or under it, up to three short points."""
+    if s.image is not None and not s.presenter:
+        from brain_nexus.media.creative import photo as PH
+
+        return PH.compose(s, z)
     if _is_diagram(s):
         return explainer(s, z)
     u, W, H_ = _u(s), float(s.width), float(s.height)
@@ -309,13 +391,17 @@ def data_hero(s: PageSpec, z: dict[str, float]) -> str:
 
 def poster(s: PageSpec, z: dict[str, float]) -> str:
     """One statement at full size over the whole band, the picture large beside or under it."""
+    if s.image is not None and not s.presenter:
+        from brain_nexus.media.creative import photo as PH
+
+        return PH.compose(s, z)
     if _is_diagram(s):
         return explainer(s, z)
     u, W, H_ = _u(s), float(s.width), float(s.height)
     asp = _aspect(s)
     big = _size(s, s.scale.level("display")) * (1.12 if asp != "16:9" else 1.2)
     big = _grown(s.headline, z["w"] * (0.54 if asp == "16:9" else 1.0), H_ * (0.5 if asp == "16:9" else 0.34), big,
-                 s.scale.level("display").line_height, up=1.45)
+                 H._lh(s, s.scale.level("display")), up=1.45)
     room = H._foot_top(s, z, z["w"]) - z["y0"]
     low = 0.72 * _size(s, s.scale.level("display"))
     while (H._poster_need(s, z["w"] * (0.54 if asp == "16:9" else 1.0), big) > room * (0.95 if asp == "16:9" else 0.62)
@@ -355,7 +441,7 @@ def poster(s: PageSpec, z: dict[str, float]) -> str:
            f'{_t("headline", "display", s.headline, max_lines=s.max_lines.get("headline", 5), inner=H._headline_html(s.headline, s.highlight), style=f"text-align:{ta};font-size:{_px(big)}")}'
            f'<div class="accentrule" data-layer="surface" data-el="poster_rule"></div>'
            f'{_t("body", "subhead", s.body, max_lines=3, style=f"text-align:{ta}")}</div>')
-    return art + col + foot
+    return art + col + (_on_ground(s, foot) if drawn(s) else foot)
 
 
 def framework(s: PageSpec, z: dict[str, float]) -> str:
@@ -440,7 +526,7 @@ def comparison(s: PageSpec, z: dict[str, float]) -> str:
                 vis = (f'<div class="sbarwrap" data-layer="surface" style="top:{_px(24 * u)};height:{_px(ph - 24 * u)}">'
                        f'<div class="sbar{" sbarB" if i else ""}" data-layer="chart" data-el="side{i + 1}_bar" '
                        f'style="width:36%;height:calc(var(--p) * {r * 100:.2f}%)"></div></div>')
-        pad = 28 * u
+        pad = (28 if rows or vis else 46) * u  # clear of the disc between the two sides
         if vis and not rows:
             tb = f'left:{_px(pad)};right:{_px(pad)};top:{_px(ph + 20 * u)};bottom:{_px(pad * 0.7)}'
         elif vis:
@@ -453,11 +539,11 @@ def comparison(s: PageSpec, z: dict[str, float]) -> str:
                    f'style="inset:auto;{tb};justify-content:{just};gap:{_px(16 * u)}">{text}</div></div>')
     vs = ""
     if len(sides) == 2:
-        d = 88 * u
+        d = 76 * u
         vx, vy = (st.x + st.w - d * 1.4, st.y + h / 2 - d / 2) if rows else (st.x + st.w / 2 - d / 2,
                                                                             st.y + h * 0.23 - d / 2)
         vs = (f'<div class="vs" data-layer="surface" data-el="vs" style="{_box(vx, vy, d, d)}">'
-              f'<span class="label" data-layer="typography" data-el="vs_t">vs</span></div>')
+              f'<span class="label" data-layer="typography" data-el="vs_t">{E(lang.label(s.language, "vs"))}</span></div>')
     verdict = (f'<div class="col" data-fit-box="verdict" style="{_box(st.x, st.y + h + 14 * u, st.w, vh - 14 * u)}'
                f'justify-content:center">{_t("body", vrole, s.body, max_lines=max(2, vlines))}</div>') if s.body else ""
     return st.html + "".join(out) + vs + verdict + st.foot
@@ -490,11 +576,11 @@ def myth_fact(s: PageSpec, z: dict[str, float]) -> str:
         return (f'<div class="mflab"><span data-layer="surface">{_mark(mk, ok)}</span>'
                 f'{_t(el, "label", text, max_lines=1, fit=False, style=f"font-size:{_px(28 * u)}")}</div>')
     myth = (f'<div class="myth" data-layer="surface" data-el="myth_box" style="{_box(*mb)}"><div class="cellin" '
-            f'data-fit-box="myth" style="{inset};justify-content:center;gap:{_px(14 * u)}">{lab("myth_label", "Myth", False)}'
+            f'data-fit-box="myth" style="{inset};justify-content:center;gap:{_px(14 * u)}">{lab("myth_label", lang.label(s.language, "myth"), False)}'
             f'{_t("myth", "subhead", s.myth, cls="struck", max_lines=5)}</div></div>')
     fact = (f'<div class="factp" data-layer="surface" data-el="fact_box" style="{_box(*fb)}"><div class="cellin" '
             f'data-fit-box="fact" style="{inset};justify-content:center;gap:{_px(16 * u)}">'
-            f'{lab("fact_label", "Fact", True)}{_t("fact", "headline", s.fact, max_lines=6, style=fs)}'
+            f'{lab("fact_label", lang.label(s.language, "fact"), True)}{_t("fact", "headline", s.fact, max_lines=6, style=fs)}'
             f'{_t("body", "body", s.body, max_lines=4)}</div></div>')
     return st.html + myth + fact + st.foot
 
@@ -561,12 +647,16 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
 
 def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
     """One short message, one picture, read at a glance in a feed: the picture fills its half of the frame."""
+    if s.image is not None and not s.presenter:
+        from brain_nexus.media.creative import photo as PH
+
+        return PH.compose(s, z)
     u, W, H_ = _u(s), float(s.width), float(s.height)
     asp = _aspect(s)
     lv = s.scale.level("display")
     big = _size(s, lv) * 1.12
     big = _grown(s.headline, (W * 0.54 - z["x0"]) if asp == "16:9" else z["w"], H_ * (0.56 if asp == "16:9" else 0.3), big,
-                 lv.line_height, up=1.9)
+                 H._lh(s, lv), up=1.9)
     if asp == "16:9":
         tw = W * 0.54 - z["x0"]
         x, y = z["x0"], z["y0"]
