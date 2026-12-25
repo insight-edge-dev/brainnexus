@@ -18,6 +18,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.creative import language as lang
+from brain_nexus.media.creative import stamp
 from brain_nexus.media.creative.brief import VOICED_FORMATS, StructuredCreativeBrief, numbers_outside, timed_text
 
 LARGE_PX = 48.0  # at the 1080 reference: display type is readable at a lower contrast
@@ -91,6 +92,11 @@ def external(reviewer: Reviewer | None, brief: StructuredCreativeBrief, producti
 def _sources(production: dict[str, Any]) -> list[dict[str, Any]]:
     audio = (production.get("video") or {}).get("audio") or {}
     return list((audio.get("provider_voice") or {}).get("sources") or [])
+
+
+def is_fixture_piece(production: dict[str, Any]) -> bool:
+    """Made from marked test fixtures: no AI media, so nothing to disclose as AI (it carries its own mark instead)."""
+    return any(stamp.is_fixture(i.get("provider_id")) for i in production.get("provider_inputs") or [])
 
 
 def stand_ins(brief: StructuredCreativeBrief, production: dict[str, Any]) -> list[str]:
@@ -222,7 +228,7 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
     add(f"L-LANGUAGE:{tid}", "readability_storytelling", not wrong, "blocker", "copy",
         f"every text in the language of the piece ({want})" if not wrong else
         f"not in the language of the piece ({want}): {wrong[:5]}", target=tid)
-    if production.get("provider_inputs"):  # the providers' terms: AI voice, presenter and pictures are disclosed
+    if production.get("provider_inputs") and not is_fixture_piece(production):  # the providers' terms: AI voice, presenter and pictures are disclosed
         told = production.get("ai_disclosure") or {}
         t = next((t for t in m.get("texts") or [] if t["id"] == "badge"), {})
         shown, size = str(t.get("text") or "").strip(), float(t.get("font_px") or 0) * 1080 / side
@@ -285,7 +291,7 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
         add("C-WORDING", "compliance", not missing, "blocker", "compliance",
             "required sentences in their approved wording" if not missing else
             "WORDING_MISSING: the owner has to approve a wording in the language of the piece for: " + " | ".join(missing))
-    if production.get("provider_inputs"):
+    if production.get("provider_inputs") and not is_fixture_piece(production):
         told = str((production.get("ai_disclosure") or {}).get("caption") or "")
         carried = not production.get("video") or production["video"].get("file_comment") == told
         ok = "AI" in told and lang.matches(told.replace("AI", ""), want) and carried

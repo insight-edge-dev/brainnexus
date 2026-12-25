@@ -1,15 +1,18 @@
 """Mission 44 (operator OP-11/OP-16, beyond RC4): finished pieces from provider media, and a quality check that cannot
 pass a visibly broken one.
 
-Two pieces are made once from local test pictures, recordings and talking-head clips (``m44_media``: test fixtures,
-never real AI output, no provider is called). The good versions must have no defect; then each kind of damage is done to
-them and has to block, whatever the average score says.
+Pieces are made from local test pictures, recordings and talking-head clips (``m44_media``: test fixtures, never real AI
+output, no provider is called) and carry the mark of a test fixture. Two pieces (``design``, ``film``) are recorded as a
+provider's answer instead, in a temporary folder only: the path of a real production, with its disclosure and its rights,
+has to be tested too. The good versions must have no defect; then each kind of damage is done to them and has to block,
+whatever the average score says.
 """
 
 from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import uuid
 
 import pytest
@@ -39,15 +42,17 @@ def _brief(fmt, topic, platform, **kw):
         B.BriefRequest(topic=topic, format_key=fmt, platform=platform, **kw)]).briefs[0]
 
 
-def _put(ctx, role, data, unit=None, **kw):
+def _put(ctx, role, data, unit=None, *, as_provider=False, **kw):
     rid = hashlib.sha256(data).hexdigest()[:32]
-    rec = ctx.store.put(T, BR, data, Provenance(source="provider_generated", provider_id=PROVIDER[role], request_id=rid),
-                        label=M.FIXTURE)
-    return PM.ProviderInput(role=role, unit_id=unit, asset_sha256=rec.sha256, provider_id=PROVIDER[role],
+    who = PROVIDER[role] if as_provider else f"fixture_{role}"
+    p = Provenance(source="provider_generated", provider_id=who, request_id=rid) if as_provider else Provenance(
+        source="synthetic", license_status="SYNTHETIC", synthetic=True, provider_id=who, request_id=rid)
+    rec = ctx.store.put(T, BR, data, p, label=M.FIXTURE)
+    return PM.ProviderInput(role=role, unit_id=unit, asset_sha256=rec.sha256, provider_id=who,
                             provider_request_id=rid, receipt=str(uuid.uuid4()), **kw)
 
 
-def _pictures(ctx, b):
+def _pictures(ctx, b, **kw):
     """One test picture per unit, in the format and with the subject where the asset plan orders it."""
     out = []
     for i, n in enumerate(x for x in plan_assets(b, max_images=99) if x.role == "artwork"):
@@ -55,7 +60,8 @@ def _pictures(ctx, b):
         size = (1536, 1024) if q > 1.25 else (1024, 1536) if q < 0.8 else (1024, 1024)
         cx = 0.76 if "in the right third" in n.text and size[0] >= size[1] else 0.5
         out.append(_put(ctx, "artwork", M.photo(i + 1, size, subject=SUBJECTS[i % 4], bright=i % 3 == 2, cx=cx,
-                                                base=0.45 if "upper third" in n.text else 0.84), n.unit_id))
+                                                base=0.45 if "upper third" in n.text else 0.84), n.unit_id,
+                        **kw))
     return out
 
 
@@ -63,7 +69,7 @@ def _pictures(ctx, b):
 def design(tmp_path_factory):
     ctx = _ctx(tmp_path_factory.mktemp("design"))
     b = _brief("carousel", "Diversification basics", "whatsapp", units=4)
-    return b, P.produce_brief(ctx, b, provider_inputs=_pictures(ctx, b))
+    return b, P.produce_brief(ctx, b, provider_inputs=_pictures(ctx, b, as_provider=True), require_real=True)
 
 
 @pytest.fixture(scope="module")
@@ -72,18 +78,19 @@ def film(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("film")
     ctx = _ctx(tmp)
     b = _brief("hybrid_short", "Inflation and your savings", "youtube", units=4)
-    given = _pictures(ctx, b)
+    given = _pictures(ctx, b, as_provider=True)
     with_times = None
     for i, u in enumerate(b.units):
         wav, words = M.speech(B.timed_text(u, True), seed=i + 1)
         if u.presenter:
-            given.append(_put(ctx, "presenter", M.head(wav, tmp / "fx", name=u.unit_id, close=False), u.unit_id))
+            given.append(_put(ctx, "presenter", M.head(wav, tmp / "fx", name=u.unit_id, close=False), u.unit_id,
+                              as_provider=True))
         elif with_times is None:
             with_times = u.unit_id
-            given.append(_put(ctx, "narration", wav, u.unit_id, words=tuple(words)))
+            given.append(_put(ctx, "narration", wav, u.unit_id, as_provider=True, words=tuple(words)))
         else:
-            given.append(_put(ctx, "narration", wav, u.unit_id))
-    return b, P.produce_brief(ctx, b, provider_inputs=given, scale=2), with_times, ctx
+            given.append(_put(ctx, "narration", wav, u.unit_id, as_provider=True))
+    return b, P.produce_brief(ctx, b, provider_inputs=given, scale=2, require_real=True), with_times, ctx
 
 
 def _report(b, production, **kw):
@@ -92,6 +99,96 @@ def _report(b, production, **kw):
 
 def _ids(defects):
     return {d.check_id.split(":")[0] for d in defects}
+
+
+OF_A_FIXTURE = {"V-PLACEHOLDER", "P-PRESENTER"}  # every piece made from test fixtures has these
+
+
+def _own_faults(rep):
+    """The defects of the layout itself in a piece made from test fixtures."""
+    return {x for x in _ids(rep.blocking_defects)} - OF_A_FIXTURE
+
+
+def _marked(png):
+    """The red strip of a test fixture lies over the upper edge."""
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    return all(p[0] > 150 and p[1] < 70 and p[2] < 70 for p in (im.getpixel((x, 2)) for x in (3, im.width // 2, im.width - 4)))
+
+
+# ---- test fixtures and real mode --------------------------------------------------------------------------------------
+def test_a_piece_from_test_fixtures_says_so_in_the_picture_and_never_claims_to_be_ai(tmp_path):
+    ctx = _ctx(tmp_path)
+    b = _brief("social_static", "Inflation and your savings", "whatsapp")
+    given = _pictures(ctx, b)
+    res = P.produce_brief(ctx, b, provider_inputs=given)
+    page = res["pages"][0]
+    assert _marked(ctx.store.get(T, BR, page["asset_sha256"]))
+    assert res["fixture"] and res["synthetic"] and res["ai_disclosure"] is None and res["require_real"] is False
+    assert all(a["synthetic"] for a in res["assets"]) and res["artwork"]["gateway"]["decision"] == "TEST_FIXTURE"
+    shown = qc.rendered_text(page["metrics"])
+    assert "AI" not in shown.replace("AIM", "") and "Test fixture" in shown
+    rep = _report(b, res)
+    assert not {c.check_id.split(":")[0] for c in rep.checks} & {"C-AI-LABEL", "C-AI-CAPTION"} and rep.synthetic
+    # never beside real media, never through the door of the API
+    real = _put(ctx, "artwork", M.photo(9), None, as_provider=True)
+    with pytest.raises(P.CreativeProductionError, match="FIXTURE_MIXED"):
+        P.produce_brief(ctx, b, provider_inputs=[real, *given])
+    rec = ctx.store.head(T, BR, given[0].asset_sha256)
+    with pytest.raises(PM.ProviderMediaRefused, match="NOT_PROVIDER_MEDIA"):
+        PM.check_provenance(rec, "artwork")
+    with pytest.raises(PM.ProviderMediaRefused, match="NOT_PROVIDER_MEDIA"):  # a fixture's name on "real" media
+        PM.check_provenance(rec.model_copy(update={"provenance": rec.provenance.model_copy(update={
+            "source": "provider_generated", "synthetic": False})}), "artwork", fixtures=True)
+
+
+def _refused(ctx, b, given, **kw):
+    with pytest.raises(P.CreativeProductionError) as e:
+        P.produce_brief(ctx, b, provider_inputs=given, require_real=True, **kw)
+    assert e.value.code == "REAL_ASSET_MISSING"
+    return {(m["kind"], m["unit_id"]): m for m in e.value.details["missing"]}
+
+
+def test_real_mode_names_every_missing_asset_and_renders_nothing(tmp_path, monkeypatch):
+    ctx = _ctx(tmp_path)
+    monkeypatch.setattr(P.R, "render_pages", lambda *a, **k: pytest.fail("rendered"))
+    monkeypatch.setattr(P, "render_video", lambda *a, **k: pytest.fail("rendered"))
+    b = _brief("hybrid_short", "Inflation and your savings", "youtube", units=4)
+    needs = plan_assets(b, max_images=99)
+    gaps = _refused(ctx, b, None)
+    assert set(gaps) == {(n.role, n.unit_id) for n in needs}
+    assert all(gaps[(n.role, n.unit_id)]["need_id"] == n.need_id for n in needs)
+    # one real picture for a piece that orders one per scene: the others would show it again
+    wav, _ = M.speech("One short sentence.", seed=1)
+    pics = _pictures(ctx, b, as_provider=True)
+    gaps = _refused(ctx, b, pics[:1])
+    assert ("artwork", pics[0].unit_id) not in gaps
+    assert "shown again" in gaps[("artwork", pics[1].unit_id)]["reason"]
+    gaps = _refused(ctx, b, _pictures(ctx, b))
+    assert all("test fixture" in m["reason"] for k, m in gaps.items() if k[0] == "artwork")
+    said = next(u.unit_id for u in b.units if not u.presenter)
+    mock = ctx.store.put(T, BR, wav, Provenance(source="synthetic", license_status="SYNTHETIC", synthetic=True,
+                                                provider_id="mock", request_id="m"), label="mock")
+    gaps = _refused(ctx, b, [PM.ProviderInput(role="narration", unit_id=said, asset_sha256=mock.sha256, provider_id="mock",
+                                              provider_request_id="m", receipt=str(uuid.uuid4()))])
+    assert set(gaps) == {("narration", said)}
+    whole = _put(ctx, "artwork", M.photo(7), None, as_provider=True)
+    assert "shown again" in _refused(ctx, b, [whole])[("artwork", pics[0].unit_id)]["reason"]
+    assert not list(ctx.store.root.rglob("*manifest*")) if hasattr(ctx.store, "root") else True
+
+
+def test_real_mode_refuses_to_build_on_a_draft(tmp_path):
+    ctx = _ctx(tmp_path)
+    b = _brief("social_static", "Inflation and your savings", "whatsapp")
+    draft = P.produce_brief(ctx, b, scale=4)
+    assert draft["synthetic"] and not draft["fixture"]
+    pics = _pictures(ctx, b, as_provider=True)
+    pid = draft["pages"][0]["page_id"]
+    gaps = _refused(ctx, b, pics, reuse={pid: draft["pages"][0]["layers"]}, only_layers={pid: ["typography"]})
+    assert "stored layers of a draft" in gaps[("artwork", pid.split("_")[0])]["reason"]
+    gaps = _refused(ctx, b, pics, video_repair={"prior_manifest_sha256": draft["manifest_sha256"]})
+    assert "stand-ins" in gaps[("broll", None)]["reason"]
 
 
 # ---- the good pieces -------------------------------------------------------------------------------------------------
@@ -147,7 +244,8 @@ def test_hindi_slides_are_shaped_from_a_licensed_font_and_stay_in_their_boxes(tm
     given = _pictures(ctx, b)
     rep = _report(b, P.produce_brief(ctx, b, provider_inputs=given))
     # no approved Hindi wording of the required sentence exists: English is not mixed in silently, the piece waits
-    assert [(d.check_id, d.needs) for d in rep.blocking_defects] == [("C-WORDING", "decision")], rep.blocking_defects
+    assert [(d.check_id, d.needs) for d in rep.blocking_defects if d.check_id not in OF_A_FIXTURE] == [
+        ("C-WORDING", "decision")], rep.blocking_defects
     assert rep.verdict == "HELD"
     held = next(c for c in rep.checks if c.check_id == "C-WORDING")
     assert not held.passed and "WORDING_MISSING" in held.detail and "Not financial advice" in held.detail
@@ -157,7 +255,7 @@ def test_hindi_slides_are_shaped_from_a_licensed_font_and_stay_in_their_boxes(tm
         "text": "परीक्षण वाक्य", "approved_by": "test", "approved_at": "2026-12-25"}}})
     res = P.produce_brief(ctx, b, provider_inputs=given)
     rep = _report(b, res)
-    assert rep.blocking_defects == (), rep.blocking_defects
+    assert not _own_faults(rep), rep.blocking_defects
     assert all("परीक्षण वाक्य" in qc.rendered_text(p["metrics"]) for p in res["pages"])
     by = {c.check_id.split(":")[0]: c for c in rep.checks}
     assert by["P-GLYPHS"].passed and by["L-LANGUAGE"].passed and by["V-FIT"].passed
@@ -170,7 +268,7 @@ def test_a_long_video_has_named_chapters_that_follow_the_speech(tmp_path):
                                  for i, u in enumerate(b.units)]
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=4)
     v = res["video"]
-    assert _ids(_report(b, res).blocking_defects) <= {"T-SCALE"}
+    assert _own_faults(_report(b, res)) <= {"T-SCALE"}
     ch = v["chapters"]
     assert len(ch) >= 3 and ch[0]["start_ms"] == 0 and ch[-1]["end_ms"] == v["duration_ms"]
     assert all(c["end_ms"] - c["start_ms"] >= 10_000 for c in ch)
@@ -196,8 +294,9 @@ def test_a_landscape_presenter_fits_a_vertical_video(tmp_path, look):
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=2, overrides=ov)
     scenes = res["video"]["scenes"]
     assert {s["presenter_shown"] for s in scenes} == {"framed" if look == "framed" else "full_frame"}
-    assert _ids(_report(b, res).blocking_defects) == {"T-SCALE"}, _report(b, res).blocking_defects
+    assert _own_faults(_report(b, res)) == {"T-SCALE"}, _report(b, res).blocking_defects
     for s in scenes:
+        assert _marked(ctx.store.get(T, BR, s["keyframe_sha256"]))
         assert s["metrics"]["fills_frame"] and not s["metrics"]["presenter_overlap"]
 
 
