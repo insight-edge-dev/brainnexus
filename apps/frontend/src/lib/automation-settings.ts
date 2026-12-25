@@ -58,7 +58,8 @@ export function settingsErrors(s: DefSettings, opts: { spendLimit?: number | nul
     if (!isInt(m) || m < 0 || m > MAX_BUDGET) e.push(`Monthly budget: a whole number from 0 to ${MAX_BUDGET.toLocaleString("en-US")} µcr`);
     else if (isInt(s.budget_microcredits) && m < s.budget_microcredits) e.push("Monthly budget: cannot be below the per-run budget");
   }
-  if (typeof opts.spendLimit === "number" && isInt(s.budget_microcredits) && s.budget_microcredits > opts.spendLimit) e.push("Per-run budget: above the client's monthly spending limit");
+  // 0 = no spending limit was set for the client; the backend reads it the same way (store._validate) and nothing is paid.
+  if (typeof opts.spendLimit === "number" && opts.spendLimit > 0 && isInt(s.budget_microcredits) && s.budget_microcredits > opts.spendLimit) e.push("Per-run budget: above the client's monthly spending limit");
   const ar = s.approval_requirements;
   if (ar) {
     if (ar.stages && !ar.stages.includes(MANDATORY_APPROVAL_STAGE)) e.push("Approval: the content approval stage is mandatory");

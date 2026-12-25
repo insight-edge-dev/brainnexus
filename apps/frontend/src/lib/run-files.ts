@@ -41,9 +41,9 @@ export function stepItem(f: StepAsset, at: FileScope, all: readonly StepAsset[] 
   };
 }
 
-/** Slides in their order, then the finished file, then everything else, as the backend lists them. */
-export function viewingOrder<T extends { role: string | null }>(files: readonly T[]): T[] {
-  const slide = (f: T) => Number(/^slide_(\d+)$/.exec(f.role ?? "")?.[1] ?? Number.MAX_SAFE_INTEGER);
+/** Slides in their order, then what can be seen or heard as the backend lists it, then records and other documents. */
+export function viewingOrder<T extends { role: string | null; mime_type: string | null }>(files: readonly T[]): T[] {
+  const slide = (f: T) => Number(/^slide_(\d+)$/.exec(f.role ?? "")?.[1] ?? (fileKind(f.mime_type) === "document" ? 1e6 : 1e5));
   return files.map((f, i) => ({ f, i })).sort((a, b) => slide(a.f) - slide(b.f) || a.i - b.i).map((x) => x.f);
 }
 

@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
   ApprovalDecisionResponse,
   ApprovalItem as ApiApproval,
   ApprovalList,
+  ContentItemDetail,
   ContentRequestList,
   ContentRequestOut,
   ContextResponse,
@@ -18,6 +20,11 @@ import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
+import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
+import { executionHref } from "../../lib/executions-client";
+import { SectionGate } from "../m41/common";
+import { PreviewPanel } from "../m41/ContentDetailView";
+import { OutputLabel } from "../m44/OutputLabel";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
@@ -125,6 +132,29 @@ function OfflineApprovals() {
 
 /* ---------------- Connected sandbox ---------------- */
 
+const GROUP: Record<string, string> = { content: "Content", draft: "Draft", working_step: "Working step" };
+
+/** The title a person knows; the stored reference stays in the details. */
+const titleOf = (i: ApiApproval): string => i.display_title ?? parseSubject(i.title).title;
+
+/** The files of the content item this approval is about, in the viewer every page uses. */
+function ItemPreview({ contentId }: { contentId: string }) {
+  const load = useCallback(() => contentApi.get(contentId, null), [contentId]);
+  const item = useSandbox<ContentItemDetail>("connected-sandbox", load);
+  return (
+    <SectionGate state={item.state} retry={item.retry} what="Content item" testId="approval-content-state" rows={1}>
+      {(d) => <PreviewPanel key={`${d.content_id}:${d.selected_version}`} d={d} tenant={null} />}
+    </SectionGate>
+  );
+}
+
+function Thumb({ item }: { item: ApiApproval }) {
+  const a = item.about;
+  const url = a?.content_id && a.thumbnail_sha256 ? contentMediaUrl(a.content_id, a.thumbnail_sha256, "preview", null) : null;
+  // eslint-disable-next-line @next/next/no-img-element -- same-origin preview, authorized on each request
+  return <span className="media-thumb approval-thumb">{url ? <img src={url} alt="" loading="lazy" /> : <Icon name={item.group === "working_step" ? "database" : "file"} size={16} />}</span>;
+}
+
 type Tab = "all" | "PENDING" | "GO" | "REJECTED" | "REVOKED";
 interface PendingDecision {
   item: ApiApproval;
@@ -147,14 +177,30 @@ function blockReason(item: ApiApproval, canDecide: boolean): string | null {
 }
 
 function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiApproval; request: ContentRequestOut | null; onClose: () => void; roles: string[] | null; onChanged: () => void }) {
-  const { title, category } = parseSubject(item.title);
+  const { category } = parseSubject(item.title);
+  const title = titleOf(item);
+  const about = item.about;
   const revision = useAction();
   return (
     <section className="card" data-testid="approval-detail">
       <div className="card-head">
         <div>
           <h2>{title}</h2>
-          <p>Approval details · synthetic sandbox item</p>
+          <p>
+            {[item.group ? GROUP[item.group] : null, about?.workflow, about?.format_label, about?.status_label].filter(Boolean).join(" · ") || "Approval details"} {about?.output ? <OutputLabel of={about} long /> : <SyntheticLabel />}
+          </p>
+          <p className="btn-row mt-1">
+            {about?.content_id ? (
+              <Link className="btn btn-sm btn-primary" href={contentHref(about.content_id, null)} data-testid="approval-open-content">
+                Open the content
+              </Link>
+            ) : null}
+            {about?.execution ? (
+              <Link className="btn btn-sm" href={executionHref(about.execution.kind, about.execution.id)} data-testid="approval-open-execution">
+                See how it was made
+              </Link>
+            ) : null}
+          </p>
         </div>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close details">
           <Icon name="x" size={15} />
@@ -166,6 +212,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
           <Classification kind={item.kind} />
           {category && <span className="badge badge-neutral">{category}</span>}
         </div>
+        {about?.content_id ? <ItemPreview contentId={about.content_id} /> : null}
         <dl className="kv">
           <dt>Approval ID</dt>
           <dd className="mono">{item.approval_id}</dd>
@@ -201,38 +248,44 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
           )}
         </dl>
         <SignoffPanel key={`${item.approval_id}-${item.decision}-${item.content_version ?? ""}`} approvalId={item.approval_id} roles={roles} revision={revision} onChanged={onChanged} />
-        <div>
-          <div className="field-label" style={{ marginBottom: "0.4rem" }}>Content preview</div>
-          {request ? (
-            <>
-              <p className="small muted" style={{ marginBottom: "0.4rem" }}>
-                {platformLabel(request.platform)} · {humanize(request.format)} · request {shortId(request.request_id)}
-              </p>
-              <div className="draft" data-testid="approval-draft">{request.draft ?? "(no draft text)"}</div>
-              {isCreativeMedia(request.media) && (
-                <div className="mt-1">
-                  <CreativePackage media={request.media} />
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="small muted">
-              This seeded synthetic item has no draft body attached; only its subject and asset hash are recorded. Drafts
-              created in Content Studio show their full text here.
+        {request ? (
+          <div>
+            <div className="field-label" style={{ marginBottom: "0.4rem" }}>Content preview</div>
+            <p className="small muted" style={{ marginBottom: "0.4rem" }}>
+              {platformLabel(request.platform)} · {humanize(request.format)} · request {shortId(request.request_id)}
             </p>
-          )}
-        </div>
+            <div className="draft" data-testid="approval-draft">{request.draft ?? "(no draft text)"}</div>
+            {isCreativeMedia(request.media) && (
+              <div className="mt-1">
+                <CreativePackage media={request.media} />
+              </div>
+            )}
+          </div>
+        ) : about?.words ? (
+          <div>
+            <div className="field-label" style={{ marginBottom: "0.4rem" }}>The words</div>
+            <div className="draft" data-testid="approval-draft">{about.words}</div>
+          </div>
+        ) : about?.content_id ? null : (
+          <p className="small muted" data-testid="approval-no-preview">
+            {item.group === "working_step" ? "A working step of the Central Brain: a source, a record or a report. It has no files to look at." : "Only the subject and the asset hash of this item are recorded; it has no draft text."}
+          </p>
+        )}
       </div>
     </section>
   );
 }
 
 function ConnectedApprovals() {
-  const approvals = useSandbox<ApprovalList>("connected-sandbox", sandboxApi.approvals);
+  const [tab, setTab] = useState<Tab>("PENDING");
+  const [workingSteps, setWorkingSteps] = useState(false);
+  const [trail, setTrail] = useState<string[]>([]);
+  const cursor = trail.at(-1) ?? null;
+  const loadQueue = useCallback(() => sandboxApi.approvalQueue({ decision: tab === "all" ? null : tab, workingSteps, cursor }), [tab, workingSteps, cursor]);
+  const approvals = useSandbox<ApprovalList>("connected-sandbox", loadQueue);
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
   const requests = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
   const retryAll = useRetryAll(approvals.retry, ctx.retry, requests.retry);
-  const [tab, setTab] = useState<Tab>("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const [note, setNote] = useState("");
@@ -273,7 +326,7 @@ function ConnectedApprovals() {
     <PageHeader
       eyebrow="Governance"
       title="Approvals"
-      subtitle="Review drafted content before anything can move toward delivery. Decisions here are sandbox decisions and only produce synthetic receipts."
+      subtitle="Look at the finished content, then approve or reject it. Nothing is published by an approval: decisions here are sandbox decisions and only produce synthetic receipts."
       actions={
         <button type="button" className="btn btn-sm" onClick={refreshApprovals}>
           <Icon name="refresh" size={14} /> Refresh
@@ -304,14 +357,16 @@ function ConnectedApprovals() {
   const canDecide = ctx.state.data.roles.includes("sandbox_approver");
   const byApproval = new Map<string, ContentRequestOut>();
   for (const r of requests.state.data.items) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
-  const counts: Record<Tab, number> = {
-    all: items.length,
-    PENDING: items.filter((i) => i.decision === "PENDING").length,
-    GO: items.filter((i) => i.decision === "GO").length,
-    REJECTED: items.filter((i) => i.decision === "REJECTED").length,
-    REVOKED: items.filter((i) => i.decision === "REVOKED").length,
-  };
+  const c = approvals.state.data.counts;
+  const counts: Record<Tab, number> | null = c ? { all: c.pending + c.approved + c.rejected + c.revoked, PENDING: c.pending, GO: c.approved, REJECTED: c.rejected, REVOKED: c.revoked } : null;
+  // a backend that does not filter yet still shows only what was asked for
   const shown = tab === "all" ? items : items.filter((i) => i.decision === tab);
+  const next = approvals.state.data.next_cursor ?? null;
+  const choose = (k: Tab, steps: boolean) => {
+    setTab(k);
+    setWorkingSteps(steps);
+    setTrail([]);
+  };
   const sel = items.find((i) => i.approval_id === selected) ?? null;
 
   return (
@@ -365,15 +420,24 @@ function ConnectedApprovals() {
                     ["REVOKED", "Revoked"],
                   ] as const
                 ).map(([k, label]) => (
-                  <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
-                    {label} <span className="tab-count">{counts[k]}</span>
+                  <button key={k} type="button" role="tab" className="tab" aria-selected={tab === k} onClick={() => choose(k, workingSteps)} data-testid={`approvals-tab-${k}`}>
+                    {label} {counts ? <span className="tab-count">{counts[k]}</span> : null}
                   </button>
                 ))}
               </div>
+              <label className="row small" style={{ gap: "0.35rem" }}>
+                <input type="checkbox" checked={workingSteps} onChange={(e) => choose(tab, e.target.checked)} data-testid="approvals-working-steps" /> Show working steps of the Central Brain{c ? ` (${c.working_steps})` : ""}
+              </label>
             </div>
-            {items.length === 0 ? (
+            {items.length === 0 && (tab === "all" || counts?.all === 0) ? (
               <EmptyState icon="approvals" title="No approvals in this scope (empty state).">
-                Drafts created in Content Studio enter this queue automatically.
+                {ctx.state.data.roles.includes("platform_admin") ? (
+                  <>
+                    Each brand has its own queue, and a brand&apos;s approvers decide there. <Link href="/content?status=awaiting_approval">See the content of every client that waits for approval</Link>.
+                  </>
+                ) : (
+                  "Finished content and drafts from Content Studio enter this queue automatically."
+                )}
               </EmptyState>
             ) : shown.length === 0 ? (
               <EmptyState icon="inbox" title="No items with this status" testId="tab-empty" />
@@ -394,19 +458,22 @@ function ConnectedApprovals() {
                   </thead>
                   <tbody>
                     {shown.map((item) => {
-                      const { title } = parseSubject(item.title);
                       const reason = blockReason(item, canDecide);
                       const reasonId = `reason-${item.approval_id}`;
                       const req = byApproval.get(item.approval_id);
                       return (
                         <tr key={item.approval_id} data-testid="approval-row" data-kind={item.kind} data-decision={item.decision} data-own={item.viewer_is_author === true ? "true" : "false"}>
                           <th scope="row">
-                            <span className="cell-title">
-                              <span>
-                                {req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()} draft` : title} <SyntheticLabel />
-                              </span>
-                              <span className="cell-sub">
-                                {item.brand_id ?? "—"} / {item.property_id ?? "—"}
+                            <span className="row" style={{ gap: "0.6rem", alignItems: "flex-start", flexWrap: "nowrap" }}>
+                              <Thumb item={item} />
+                              <span className="cell-title">
+                                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left", whiteSpace: "normal", justifyContent: "flex-start" }} onClick={() => setSelected(selected === item.approval_id ? null : item.approval_id)} data-testid="approval-title">
+                                  {req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()} draft` : titleOf(item)}
+                                </button>
+                                <span className="cell-sub">
+                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
+                                </span>
+                                <span>{item.about?.output ? <OutputLabel of={item.about} /> : <SyntheticLabel />}</span>
                               </span>
                             </span>
                           </th>
@@ -431,7 +498,7 @@ function ConnectedApprovals() {
                                 className="btn btn-sm btn-success"
                                 disabled={reason !== null}
                                 aria-describedby={reason ? reasonId : undefined}
-                                aria-label={`Approve ${item.title}`}
+                                aria-label={`Approve ${titleOf(item)}`}
                                 data-testid="approve-button"
                                 onClick={() => open(item, "approve")}
                               >
@@ -441,7 +508,7 @@ function ConnectedApprovals() {
                                 type="button"
                                 className="btn btn-sm btn-danger"
                                 disabled={reason !== null}
-                                aria-label={`Reject ${item.title}`}
+                                aria-label={`Reject ${titleOf(item)}`}
                                 data-testid="reject-button"
                                 onClick={() => open(item, "reject")}
                               >
@@ -450,7 +517,7 @@ function ConnectedApprovals() {
                               <button
                                 type="button"
                                 className="btn btn-sm btn-ghost"
-                                aria-label={`Details for ${item.title}`}
+                                aria-label={`Details for ${titleOf(item)}`}
                                 aria-pressed={selected === item.approval_id}
                                 onClick={() => setSelected(selected === item.approval_id ? null : item.approval_id)}
                               >
@@ -468,6 +535,16 @@ function ConnectedApprovals() {
                 </table>
               </div>
             )}
+            {trail.length || next ? (
+              <div className="btn-row" style={{ padding: "0.75rem 1.25rem" }}>
+                <button type="button" className="btn btn-sm" disabled={!trail.length} onClick={() => setTrail(trail.slice(0, -1))} data-testid="approvals-newer">
+                  Newer
+                </button>
+                <button type="button" className="btn btn-sm" disabled={!next} onClick={() => next && setTrail([...trail, next])} data-testid="approvals-older">
+                  Older
+                </button>
+              </div>
+            ) : null}
           </section>
         </div>
       </div>
@@ -482,7 +559,7 @@ function ConnectedApprovals() {
           onCancel={() => setPending(null)}
         >
           <p>
-            <strong>{parseSubject(pending.item.title).title}</strong>
+            <strong>{titleOf(pending.item)}</strong>
             <br />
             <span className="small mono">{pending.item.approval_id}</span>
           </p>

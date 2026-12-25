@@ -379,7 +379,18 @@ class Executions:
     def _content_id(conn: Connection, tid: str, row: dict[str, Any]) -> str:
         r = conn.execute(text("SELECT content_id FROM content_revisions WHERE tenant_id=:t AND new_run_id=:r LIMIT 1"),
                          {"t": tid, "r": row["execution_id"]}).first()
-        return r[0] if r else f"pr-{row['execution_id']}"
+        if r:
+            return str(r[0])
+        key = str(row["idempotency_key"] or "")
+        if not key.startswith("production-b9c:automation:"):
+            return f"pr-{row['execution_id']}"
+        # the item of an automation is named after the first of its runs: a retry is its next version
+        rid = key.removeprefix("production-b9c:automation:")
+        own = conn.execute(text("SELECT idempotency_key FROM automation_runs WHERE tenant_id=:t AND run_id::text=:r"),
+                           {"t": tid, "r": rid}).scalar()
+        root = conn.execute(text("SELECT run_id FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k"),
+                            {"t": tid, "k": run_root(own)}).scalar() if own else None
+        return f"ar-{root or rid}"
 
     @staticmethod
     def _parent(conn: Connection, tid: str, row: dict[str, Any]) -> tuple[str, str] | None:

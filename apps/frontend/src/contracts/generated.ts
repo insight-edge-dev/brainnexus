@@ -348,10 +348,10 @@ export interface ApprovalAboutExecution {
 }
 
 export interface ApprovalCounts {
-  "GO": number;
-  "PENDING": number;
-  "REJECTED": number;
-  "REVOKED": number;
+  "approved": number;
+  "pending": number;
+  "rejected": number;
+  "revoked": number;
   "working_steps": number;
 }
 
@@ -6451,6 +6451,61 @@ export interface OverviewPerformance {
   "reason": string;
   "reported": boolean;
   "views": number | null;
+}
+
+export interface OwnerDecisionGroup {
+  "key": string;
+  "title": string;
+}
+
+export interface OwnerDecisionIn {
+  /** the wording that was read */
+  "item_sha256": string;
+  "note": string;
+  /** follow the recommendation, decide something else (say what in the note), or later */
+  "outcome": "recommendation" | "other" | "later";
+  /** who decided */
+  "person_name": string;
+  /** the decision shown on the page */
+  "replaces"?: string | null;
+}
+
+export interface OwnerDecisionItem {
+  "decision": OwnerDecisionRecord | null;
+  "earlier": OwnerDecisionRecord[];
+  "effect": string;
+  "group": string;
+  "item_id": string;
+  "item_sha256": string;
+  "link": string | null;
+  "question": string;
+  "recommendation": string;
+  /** false: this decision is typed in a terminal */
+  "recordable": boolean;
+  "refs": string[];
+  "title": string;
+  "where": string;
+}
+
+export interface OwnerDecisionList {
+  "decided": number;
+  "effect"?: "NONE";
+  "groups": OwnerDecisionGroup[];
+  "items": OwnerDecisionItem[];
+  "open": number;
+}
+
+export interface OwnerDecisionRecord {
+  /** UTC */
+  "decided_at": string;
+  "decided_by": string;
+  "decision_id": string;
+  "note": string;
+  "outcome": "recommendation" | "other" | "later";
+  "person_name": string;
+  "replaces": string | null;
+  /** false: the text of the question changed after this decision */
+  "same_wording": boolean;
 }
 
 export interface OwnerToggleEvent {

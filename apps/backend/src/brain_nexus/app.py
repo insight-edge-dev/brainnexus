@@ -257,6 +257,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.studio_router import build_studio_router
 
     app.include_router(build_studio_router(sandbox))  # /sandbox/v1/studio (avatars, voices, preferences, choices)
+    from brain_nexus.sandbox.owner_decision_router import build_owner_decision_router  # Mission 44
+
+    app.include_router(build_owner_decision_router(sandbox))  # /sandbox/v1/platform/decisions
     from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
 
     app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations

@@ -9,8 +9,8 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { BrandList, ContextResponse } from "../../contracts/generated";
-import { assetDownloadUrl, assetPreviewUrl, previewKind } from "../../lib/creative-client";
+import type { BrandList, ContextResponse, StepAsset } from "../../contracts/generated";
+import { executionHref } from "../../lib/executions-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
 import type { ApiMode } from "../../lib/mode";
@@ -20,6 +20,7 @@ import {
   PRODUCTION_PIPELINES,
   REAL_MODE_REASON,
   isAwaiting,
+  isWorking,
   productionApi,
   provenanceKind,
   provenanceOrigin,
@@ -31,10 +32,11 @@ import {
   type ProductionRunList,
   type ProductionRunOut,
   type ProductionRunSummary,
-  type StageOut,
 } from "../../lib/production-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
+import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { validateWire } from "../../contracts/validate";
 import { opaqueFor, SandboxApiError } from "../../lib/sandbox-client";
@@ -43,6 +45,7 @@ import { MOCK_CONTEXT } from "../../mock/session";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { MediaDeck } from "../m43/MediaViewer";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
@@ -92,36 +95,25 @@ function badge(status: string): string {
   return "badge-ok";
 }
 
-function StageMediaList({ s, brand }: { s: StageOut; brand: string }) {
-  const media = readMedia(s);
-  if (media.length === 0) return null;
+/** Every file the stages recorded, once, in the viewer that every page uses. */
+function RunFiles({ run, brand }: { run: ProductionRunOut; brand: string }) {
+  const [index, setIndex] = useState(0);
+  const seen = new Set<string>();
+  const assets = new Map((run.assets ?? []).map((a) => [a.asset_sha256, a]));
+  const files = run.stages.flatMap(readMedia).filter((m) => !seen.has(m.sha) && seen.add(m.sha));
+  const items = viewingOrder(
+    files.map((m) => ({ sha256: m.sha, mime_type: m.mime, role: assets.get(m.sha)?.role ?? null, synthetic: assets.get(m.sha)?.synthetic ?? true, in_content: false })) as StepAsset[],
+  ).map((f, i, all) => stepItem(f, { contentId: null, tenant: null, brand }, all));
+  if (!items.length) return null;
+  const at = Math.min(index, items.length - 1);
   return (
-    <ul className="stack" style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>
-      {media.map((m) => {
-        const kind = previewKind(m.mime, m.mime);
-        const pv = assetPreviewUrl(brand, m.sha);
-        const dl = assetDownloadUrl(brand, m.sha);
-        return (
-          <li key={m.sha} className="stack" data-testid="production-media" data-mime={m.mime ?? ""}>
-            <span className="small">
-              {m.mime ?? "type not reported"} · <code>{shortId(m.sha, 12)}</code> · publish {m.publish ?? NOT_REPORTED}
-              {dl ? (
-                <>
-                  {" "}
-                  · <a href={dl} download={m.sha.slice(0, 12)}>Download</a>
-                </>
-              ) : null}
-            </span>
-            {pv && kind === "image" && (
-              // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes of the locally rendered artifact
-              <img src={pv} alt={`Stage ${s.index} media`} style={{ maxWidth: "100%", maxHeight: 240, objectFit: "contain" }} />
-            )}
-            {pv && kind === "video" && <video src={pv} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 240 }} />}
-            {pv && kind === "audio" && <audio src={pv} controls preload="metadata" />}
-          </li>
-        );
-      })}
-    </ul>
+    <div data-testid="production-media">
+      <MediaDeck items={items} index={at} onIndex={setIndex} title="Files of this run">
+        <Link className="btn btn-sm" href={libraryHref(items[at].id, null, brand)}>
+          Media library
+        </Link>
+      </MediaDeck>
+    </div>
   );
 }
 
@@ -166,6 +158,14 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
           </span>
         </Notice>
       )}
+      {!offline ? (
+        <p className="btn-row" style={{ margin: 0 }}>
+          <Link className="btn btn-sm btn-primary" href={executionHref("production", run.run_id)} data-testid="production-open-canvas">
+            {isWorking(run.run_status) ? "Watch it live" : "See every step"}
+          </Link>
+        </p>
+      ) : null}
+      {offline ? null : <RunFiles run={run} brand={brand} />}
       {run.activity && <ProductionActivityPanel a={run.activity} />}
       <ProductionRecovery run={run} actorId={actorId} offline={offline} />
       <ProductionPipelinePanel run={run} />
@@ -197,7 +197,6 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
                   </td>
                   <td className="small">
                     {s.reason || "—"}
-                    <StageMediaList s={s} brand={brand} />
                   </td>
                   <td className="small">
                     {provenanceText(kind)}
@@ -248,6 +247,10 @@ function RunRow({ s, brand, actorId, offline, initial }: { s: ProductionRunSumma
     }
   }
   const status = run?.run_status ?? s.run_status;
+  const follow = useCallback(() => {
+    productionApi.get(s.run_id).then(setRun, () => undefined); // the next look tries again
+  }, [s.run_id]);
+  usePoll(follow, 3_000, !offline && isWorking(status));
   return (
     <li className="card card-pad stack" style={{ boxShadow: "none" }} data-testid="production-run" data-status={status} data-run={s.run_id}>
       <div className="row">
@@ -264,6 +267,11 @@ function RunRow({ s, brand, actorId, offline, initial }: { s: ProductionRunSumma
       <p className="small muted" style={{ margin: 0 }}>
         {formatUtc(s.created_at)}
       </p>
+      {isWorking(status) ? (
+        <p className="small" style={{ margin: 0 }} role="status" data-testid="production-working">
+          <span className="spinner" aria-hidden="true" /> {status === "QUEUED" ? "Waiting for a worker." : "Working."} You can leave this page: the run goes on. <Link href={executionHref("production", s.run_id)}>Watch it live</Link>
+        </p>
+      ) : null}
       <StageProgress counts={countsFrom(run ?? s)} testId="production-progress" />
       {open && error && <Notice tone="bad">{error}</Notice>}
       {open && !run && !error && <p className="small muted">Loading stages…</p>}
@@ -300,7 +308,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
           <h2>
             Start a production run <SyntheticLabel />
           </h2>
-          <p>POST /sandbox/v1/production/runs with an Idempotency-Key per click (202 new run, 200 replay).</p>
+          <p>The run is queued at once and works in the background; its progress appears below.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -332,7 +340,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
         </div>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={dis} title={reason ?? ""} onClick={start} data-testid="production-submit">
-            <Icon name="activity" size={14} /> {busy ? "Running…" : "Run production"}
+            <Icon name="activity" size={14} /> {busy ? "Starting…" : "Run production"}
           </button>
         </div>
         {reason && (
@@ -396,7 +404,7 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
                     <h2>
                       Recent runs <SyntheticLabel />
                     </h2>
-                    <p>GET /sandbox/v1/production/runs (summaries for this principal, filtered to the brand in scope); expand a run for its stages.</p>
+                    <p>Runs of the chosen brand. Open one for its files and its stages.</p>
                   </div>
                 </div>
                 <div className="card-body">

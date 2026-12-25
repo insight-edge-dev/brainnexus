@@ -28,6 +28,8 @@ import type {
   ClientTransition,
   ClientUpdate,
   DocumentIn,
+  DraftTestIn,
+  DraftTestOut,
   IngestOut,
   ItemIn,
   ItemOut,
@@ -646,6 +648,8 @@ export const automationsApi = {
   restoreVersion: (tenantId: string | null, id: string, v: number, expectedLatest: number) =>
     sandboxPost<AutomationDetail>(`automations/${seg(id)}/versions/${v}/restore${qs(T(tenantId))}`, { expected_latest_version: expectedLatest }, intentKey("restore")),
   testVersion: (tenantId: string | null, id: string, v: number, idempotencyKey: string) => sandboxPost<RunRow>(`automations/${seg(id)}/versions/${v}/test-run${qs(T(tenantId))}`, {}, idempotencyKey),
+  /** Mission 44: one mock test of the definition as it stands in the editor; nothing of it is saved. */
+  testDefinition: (tenantId: string | null, body: DraftTestIn, idempotencyKey: string) => sandboxPost<DraftTestOut>(`automations/test-definition${qs(T(tenantId))}`, body, idempotencyKey),
   setStatus: (tenantId: string | null, id: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
     sandboxPost<AutomationDetail>(`automations/${seg(id)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("automation-status")),
   clone: (tenantId: string | null, id: string, name: string) => sandboxPost<AutomationDetail>(`automations/${seg(id)}/clone${qs(T(tenantId))}`, { name }, intentKey("clone")),

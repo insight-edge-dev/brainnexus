@@ -56,7 +56,7 @@ test("navigation keeps the console entries: Command Center and Published Library
 test("Super Admin navigation: platform administration first, no console page lost", () => {
   const nav = portalNav("super_admin");
   expect(nav[0].label).toBe("Platform");
-  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/provider-selection", "/workspace"]);
+  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/workspace", "/settings/content"]);
   expect(nav[nav.length - 1].label).toBe("Administration");
   const got = hrefs(nav);
   for (const h of ALL) expect(got, h).toContain(h);
@@ -77,12 +77,12 @@ test("client team navigation: content first, every non-platform console page kep
   for (const l of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health", "Analytics", "Brand Memory"]) {
     expect(labels, l).toContain(l);
   }
-  expect(nav[nav.length - 1].items.some((e) => e.planned && e.label === "Settings")).toBe(true);
+  expect(got).toContain("/settings/content"); // Mission 44: a real page in place of the planned "Settings"
 });
 
 test("read-only client navigation: only pages whose endpoints accept a client principal", () => {
   const got = hrefs(portalNav("client_viewer"));
-  expect(got).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/automations", "/executions", "/cockpit", "/session"]);
+  expect(got).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/settings/content", "/automations", "/executions", "/cockpit", "/session"]);
   for (const h of ["/approvals", "/studio", "/platform", "/spend", "/health", "/memory", "/credits"]) expect(got).not.toContain(h);
 });
 

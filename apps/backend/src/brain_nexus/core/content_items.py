@@ -43,7 +43,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0051_parallel_steps"
+SCHEMA_REVISION = "0052_owner_decisions"
 
 
 def run_root(key: str) -> str:
@@ -292,7 +292,7 @@ _PROD_SQL = (
     "  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(result->'stages') = 'array' THEN result->'stages'"
     "                                 ELSE '[]'::jsonb END) s) AS stages"
     " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
-    " AND NOT (objective ? 'test')")  # Mission 44: a draft test is not content
+    " AND (:tests OR NOT (objective ? 'test'))")  # Mission 44: a draft test is not content (only its files are readable)
 _AUTO_SQL = (
     "SELECT r.run_id, r.brand_id, r.automation_id, r.automation_version, r.schedule_id, r.account_id, r.trigger,"
     " r.scheduled_for, r.idempotency_key, r.status, r.attempt, r.error_code, r.detail->'result' AS result,"
@@ -409,11 +409,12 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "brand not found")
         return name, brands
 
-    def _load(self, tid: str, brand: str | None, content_ids: list[str]) -> _Tenant:
+    def _load(self, tid: str, brand: str | None, content_ids: list[str], *, tests: bool = False) -> _Tenant:
         """The records the named content items consist of (and no others): only these ids can be read from it."""
         roots = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("ar-")]
         runs = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("pr-")]
         args: dict[str, Any] = {"t": tid, "b": brand}
+        pargs = {**args, "tests": tests}
         bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
         auto: dict[str, dict[str, Any]] = {}
         prod: dict[str, dict[str, Any]] = {}
@@ -429,7 +430,7 @@ class ContentCenter:
             linked = [u for u in (_uuid((a["result"] or {}).get("run_id")) for a in auto.values()) if u]
             for r in conn.execute(text(_PROD_SQL + bsql + " AND (execution_id = ANY(:ids) OR"
                                        " idempotency_key = ANY(:keys)) ORDER BY created_at DESC"),
-                                  {**args, "ids": runs + linked, "keys": [AUTOMATION_PREFIX + k for k in auto]}
+                                  {**pargs, "ids": runs + linked, "keys": [AUTOMATION_PREFIX + k for k in auto]}
                                   ).mappings():
                 prod[str(r["execution_id"])] = dict(r)
         revisions: list[dict[str, Any]] = []
@@ -444,7 +445,7 @@ class ContentCenter:
         with self.db.scoped(tid) as conn:
             if regen_runs:
                 for r in conn.execute(text(_PROD_SQL + bsql + " AND execution_id = ANY(:rr)"),
-                                      {**args, "rr": regen_runs}).mappings():
+                                      {**pargs, "rr": regen_runs}).mappings():
                     prod[str(r["execution_id"])] = dict(r)
             aids = list({u for u in (_uuid((r["state"] or {}).get("approval_id")) for r in prod.values()) if u})
             iids = list({u for u in (_uuid(((r["state"] or {}).get("schedule") or {}).get("intent_id"))
@@ -756,12 +757,12 @@ class ContentCenter:
         return not (p.scope.property_id is not None and it["property_id"] not in (None, p.scope.property_id))
 
     # ---- one item ----------------------------------------------------------------------------------------------
-    def _resolve(self, p: Principal, tenant_id: str | None, content_id: str
+    def _resolve(self, p: Principal, tenant_id: str | None, content_id: str, *, tests: bool = False
                  ) -> tuple[_Tenant, str, list[_Version], dict[str, Any]]:
         if not CONTENT_ID.match(content_id or ""):
             raise ContentError(404, "NOT_FOUND", "content item not found")
         (tid, scope_brand), = self.scopes(p, tenant_id)
-        d = self._load(tid, scope_brand, [content_id])
+        d = self._load(tid, scope_brand, [content_id], tests=tests)
         versions = self._assemble(d).get(content_id)
         if not versions:
             raise ContentError(404, "NOT_FOUND", "content item not found")
@@ -1236,10 +1237,11 @@ class ContentCenter:
                     audit: bool = True) -> dict[str, Any]:
         """One asset of one item in the caller's scope (404 for anything else) and where its bytes may be read:
         the configured media store, else the production run's own artifact file (named by the run record in RLS
-        scope; the router verifies the bytes hash to ``sha`` before serving)."""
+        scope; the router verifies the bytes hash to ``sha`` before serving). The files of a draft test are readable
+        by the team that can open the test, never by the client; the test itself stays out of the content."""
         if not SHA.match(sha or ""):
             raise ContentError(404, "NOT_FOUND", "asset not found")
-        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id, tests=not is_client(p))
         for i, v in enumerate(versions, 1):
             if v.prun is None:
                 continue
