@@ -3,7 +3,7 @@
 ``voice_pronunciations`` (new, ``media.voice_direction``): an entry is ended, never changed or deleted. Nothing else changes;
 the downgrade drops the table.
 
-Revision ID: 0059_voice_pronunciations
+Revision ID: 0060_voice_pronunciations
 Revises: 0058_media_status
 """
 
@@ -11,8 +11,8 @@ from alembic import op
 
 from brain_nexus.config.settings import load_settings
 
-revision = "0059_voice_pronunciations"
-down_revision = "0058_media_status"
+revision = "0060_voice_pronunciations"
+down_revision = "0058_media_status"  # becomes the 0059 of the WhatsApp release gate when that is merged
 branch_labels = None
 depends_on = None
 

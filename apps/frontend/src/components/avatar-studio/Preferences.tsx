@@ -15,6 +15,7 @@ import { SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
 import { VoiceEnds, type Desk } from "./parts";
 import { PickDialog } from "./PeopleBrowser";
+import { Pronunciations } from "./Pronunciations";
 
 export type PrefLevel = "platform" | "client" | "brand" | "channel" | "automation";
 
@@ -24,6 +25,8 @@ const HINT: Record<string, string> = {
   voice_en: "Speaks English pieces.",
   voice_hi: "Speaks Hindi pieces.",
   speech_model: "Automatic looks at language, length, quality and remaining credits.",
+  pace: "For ElevenLabs voices. Eleven v3 and v4 keep their own pace.",
+  delivery: "For ElevenLabs voices: calm and even, or lively.",
   presenter_engine: "How the presenter is animated.",
   narration: "Who turns the script into speech.",
   presenter: "Who makes the presenter video.",
@@ -34,6 +37,7 @@ const HINT: Record<string, string> = {
 };
 const GROUPS = [
   { title: "Presenter and voice", keys: ["mode", "avatar", "voice_en", "voice_hi"] },
+  { title: "How the voice speaks", keys: ["pace", "delivery"] },
   { title: "How speech and presenter are made", keys: ["narration", "speech_model", "presenter", "presenter_engine", "presenter_audio"] },
   { title: "Pictures, graphics and quality", keys: ["broll", "motion", "quality"] },
 ];
@@ -249,6 +253,7 @@ export function PreferencesSection({ desk, tenantName, start }: { desk: Desk; te
   ];
   const place: Place = { tenant: level === "platform" ? null : tenant, brand: level === "platform" || level === "client" ? null : brand, account: level === "channel" ? chosen : null, automation: level === "automation" ? chosen : null };
   return (
+    <div className="stack">
     <section className="card" aria-label="Preferences">
       <div className="card-head">
         <h2>Preferences</h2>
@@ -302,5 +307,7 @@ export function PreferencesSection({ desk, tenantName, start }: { desk: Desk; te
         )}
       </div>
     </section>
+    {brand && (level === "brand" || level === "channel" || level === "automation") ? <Pronunciations desk={desk} /> : null}
+    </div>
   );
 }

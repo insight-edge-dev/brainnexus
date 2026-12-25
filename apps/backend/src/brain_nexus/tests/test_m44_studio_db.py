@@ -881,3 +881,53 @@ def test_every_option_the_page_offers_can_be_opened_to_the_clients_and_then_chos
     pref(c, w, "padmin1", {"narration": "elevenlabs", "presenter_audio": "external_audio_lipsync"}, client_may=may, tenant_id=a)
     out = pref(c, w, f"{a}:admin1", {"presenter_audio": "assembly"})
     assert setting(out, "presenter_audio")["value"] == "assembly"
+
+
+def test_a_brand_says_how_its_words_are_spoken_and_the_plan_keeps_it(env, db):
+    c, w = env
+    a, other = w.clients[0], w.clients[1]
+    at = {"brand_id": f"{a}-one"}
+    put = lambda who, code=201, **body: ok(c.post(f"{URL}/pronunciations", headers=w.h(who), params=at if who != "padmin1" else {  # noqa: E731
+        **at, "tenant_id": a}, json=body), code)
+    first = put(f"{a}:admin1", written="SIP", spoken="S I P")
+    assert first["may_change"] and [(x["written"], x["spoken"], x["language"]) for x in first["items"]] == [("SIP", "S I P", None)]
+    again = put("padmin1", written="SIP", spoken="sip plan", language="en")
+    assert len(again["items"]) == 2  # one for every language, one for English
+    assert [x["spoken"] for x in put(f"{a}:admin1", written="sip", spoken="ess eye pee", language="en")["items"]] == ["S I P", "ess eye pee"]
+    assert put(f"{a}:viewer", 403, written="NAV", spoken="N A V")
+    assert put(f"{a}:admin1", 422, written="return", spoken="return of 12 percent")
+    seen = get(c, w, f"{a}:viewer", "/pronunciations", **at)
+    assert seen["may_change"] is False and len(seen["items"]) == 2
+    get(c, w, f"{other}:admin1", "/pronunciations", 404, **at)
+    ask = {"brand_id": f"{a}-one", "language": "en", "content_format": "youtube_short", "seconds": 30,
+           "preferences": {"narration": "elevenlabs", "speech_model": "eleven_v4", "pace": "slower", "delivery": "steady"}}
+    plan = ok(c.post(f"{URL}/recommend", headers=w.h(f"{a}:admin1"), json=ask), 200)
+    assert plan["direction"]["pace"] == "slower" and any("no setting for the pace" in n for n in plan["notes"])
+    assert {x["spoken"] for x in plan["direction"]["say"]} == {"S I P", "ess eye pee"}
+    for x in seen["items"]:
+        left = ok(c.post(f"{URL}/pronunciations/{x['pronunciation_id']}/end", headers=w.h(f"{a}:admin1"), params=at), 200)
+    assert left["items"] == []
+    ok(c.post(f"{URL}/pronunciations/{seen['items'][0]['pronunciation_id']}/end", headers=w.h(f"{a}:admin1"), params=at), 404)
+    with db.scoped(a, f"{a}-one") as conn:  # ended, not deleted; and an entry is never rewritten
+        assert conn.execute(text("SELECT count(*) FROM voice_pronunciations")).scalar() == 3
+    for bad in ("UPDATE voice_pronunciations SET spoken='x'", "DELETE FROM voice_pronunciations"):
+        with pytest.raises(DBAPIError), db.scoped(a, f"{a}-one") as conn:
+            conn.execute(text(bad))
+    with db.scoped(other, f"{other}-one") as conn:
+        assert conn.execute(text("SELECT count(*) FROM voice_pronunciations")).scalar() == 0
+
+
+def test_pace_and_delivery_inherit_like_every_other_setting(env):
+    c, w = env
+    a = w.clients[0]
+    at = {"brand_id": f"{a}-one"}
+    now = get(c, w, "padmin1", "/preferences", tenant_id=a, **at)
+    assert (setting(now, "pace")["value"], setting(now, "delivery")["value"], setting(now, "pace")["level"]) == ("normal", "natural", "built_in")
+    pref(c, w, f"{a}:admin1", {"pace": "slower"}, 403, **at)  # not open to the client yet
+    out = pref(c, w, "padmin1", {"delivery": "steady"}, client_may={"pace": ["slower", "faster"]}, tenant_id=a, **at)
+    assert setting(out, "delivery")["value"] == "steady"
+    mine = pref(c, w, f"{a}:admin1", {"pace": "slower"}, **at)
+    assert (setting(mine, "pace")["value"], setting(mine, "pace")["set_by"]) == ("slower", "client")
+    assert setting(mine, "delivery")["may_change"] is False
+    pref(c, w, f"{a}:admin1", {"pace": None}, **at)
+    pref(c, w, "padmin1", {"delivery": None}, tenant_id=a, **at)

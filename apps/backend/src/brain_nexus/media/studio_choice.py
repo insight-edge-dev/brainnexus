@@ -244,13 +244,14 @@ class Studio:
                 else "Nothing open to this client can be used for real generation now."))
         out["engine"] = self._engine(ask, sel, avatar, usual) if wants_face else None
         model = self._model(t, b, ask, sel, usual) if speaks and narrator == "elevenlabs" else None
-        said = vd.direction(self.db, t, b, ask.language, sel) if speaks else None
-        if said:
-            notes += said.notes(model.model_id if model else None, narrator)
+        how = vd.direction(self.db, t, b, ask.language, sel) if speaks else None
+        if how:
+            notes += how.notes(model.model_id if model else None, narrator)
         if model and model.model_id is None:
             notes.append("No speech model fits this piece now: " + "; ".join(
                 f"{x['model_id']}: {x['reason']}" for x in model.passed_over) + ".")
-        out |= {"direction": said.model_dump(mode="json") if said else None, "narration": narrator, "presenter": sel.presenter, "model": model.record() if model else None,
+        out |= {"direction": how.model_dump(mode="json") if how else None,
+                "narration": narrator, "presenter": sel.presenter, "model": model.record() if model else None,
                 "speech_model": model.model_id if model else sel.speech_model,
                 "quality": sel.quality, "notes": notes, "ask": ask.view(), "tenant_id": t, "brand_id": b,
                 "needed_for_real": list({(n["code"]): n for x in ready.values() if x for n in x["needed_for_real"]}.values()),

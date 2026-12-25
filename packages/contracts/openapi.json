@@ -24275,6 +24275,43 @@
         "title": "DesignVersion",
         "type": "object"
       },
+      "Direction": {
+        "additionalProperties": false,
+        "description": "What the run was asked for. The default changes nothing in an order.",
+        "properties": {
+          "delivery": {
+            "default": "natural",
+            "enum": [
+              "steady",
+              "natural",
+              "expressive"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "pace": {
+            "default": "normal",
+            "enum": [
+              "slower",
+              "normal",
+              "faster"
+            ],
+            "title": "Pace",
+            "type": "string"
+          },
+          "say": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Say"
+            },
+            "maxItems": 200,
+            "title": "Say",
+            "type": "array"
+          }
+        },
+        "title": "Direction",
+        "type": "object"
+      },
       "DocumentIn": {
         "additionalProperties": false,
         "properties": {
@@ -44493,6 +44530,22 @@
             ],
             "title": "Client May"
           },
+          "delivery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "steady",
+                  "natural",
+                  "expressive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
           "mode": {
             "anyOf": [
               {
@@ -44541,6 +44594,22 @@
               }
             ],
             "title": "Narration"
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "enum": [
+                  "slower",
+                  "normal",
+                  "faster"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace"
           },
           "presenter": {
             "anyOf": [
@@ -54005,7 +54074,7 @@
                   },
                   "type": "array"
                 },
-                "maxProperties": 10,
+                "maxProperties": 16,
                 "type": "object"
               },
               {
@@ -54014,6 +54083,22 @@
             ],
             "description": "setting -> options the client may choose itself (see client_options); avatar, voice_en and voice_hi take ids from /presenters",
             "title": "Client May"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "steady",
+                  "natural",
+                  "expressive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
           },
           "mode": {
             "anyOf": [
@@ -54064,6 +54149,22 @@
               }
             ],
             "title": "Narration"
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "enum": [
+                  "slower",
+                  "normal",
+                  "faster"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace"
           },
           "presenter": {
             "anyOf": [
@@ -54393,6 +54494,18 @@
             ],
             "title": "Broll"
           },
+          "delivery": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
           "mode": {
             "anyOf": [
               {
@@ -54428,6 +54541,18 @@
               }
             ],
             "title": "Narration"
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace"
           },
           "presenter": {
             "anyOf": [
@@ -55042,6 +55167,10 @@
             "title": "Decided By",
             "type": "array"
           },
+          "delivery": {
+            "title": "Delivery",
+            "type": "string"
+          },
           "mode": {
             "title": "Mode",
             "type": "string"
@@ -55056,6 +55185,10 @@
           },
           "note": {
             "title": "Note",
+            "type": "string"
+          },
+          "pace": {
+            "title": "Pace",
             "type": "string"
           },
           "presenter": {
@@ -55119,6 +55252,8 @@
           "quality",
           "mode",
           "speech_model",
+          "pace",
+          "delivery",
           "avatar",
           "client_may",
           "voices",
@@ -61569,6 +61704,29 @@
         "title": "RunTotals",
         "type": "object"
       },
+      "Say": {
+        "additionalProperties": false,
+        "properties": {
+          "spoken": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Spoken",
+            "type": "string"
+          },
+          "written": {
+            "maxLength": 60,
+            "minLength": 2,
+            "title": "Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "written",
+          "spoken"
+        ],
+        "title": "Say",
+        "type": "object"
+      },
       "Scene": {
         "additionalProperties": false,
         "properties": {
@@ -67846,6 +68004,18 @@
             ],
             "title": "Broll"
           },
+          "delivery": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
           "mode": {
             "anyOf": [
               {
@@ -67881,6 +68051,18 @@
               }
             ],
             "title": "Narration"
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace"
           },
           "presenter": {
             "anyOf": [
@@ -70097,6 +70279,132 @@
         "title": "StudioPrice",
         "type": "object"
       },
+      "StudioPronunciation": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "hi"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: in every language",
+            "title": "Language"
+          },
+          "pronunciation_id": {
+            "title": "Pronunciation Id",
+            "type": "string"
+          },
+          "spoken": {
+            "title": "Spoken",
+            "type": "string"
+          },
+          "written": {
+            "title": "Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pronunciation_id",
+          "language",
+          "written",
+          "spoken",
+          "created_by",
+          "created_at"
+        ],
+        "title": "StudioPronunciation",
+        "type": "object"
+      },
+      "StudioPronunciationSet": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "hi"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "spoken": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Spoken",
+            "type": "string"
+          },
+          "written": {
+            "maxLength": 60,
+            "minLength": 2,
+            "title": "Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "written",
+          "spoken"
+        ],
+        "title": "StudioPronunciationSet",
+        "type": "object"
+      },
+      "StudioPronunciations": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StudioPronunciation"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "may_change": {
+            "title": "May Change",
+            "type": "boolean"
+          },
+          "most": {
+            "title": "Most",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "brand_id",
+          "items",
+          "may_change",
+          "most"
+        ],
+        "title": "StudioPronunciations",
+        "type": "object"
+      },
       "StudioProposal": {
         "properties": {
           "avatar": {
@@ -70118,6 +70426,17 @@
             },
             "title": "Candidates",
             "type": "object"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Direction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the voice speaks; null: a silent format or an older choice"
           },
           "engine": {
             "anyOf": [
@@ -78578,6 +78897,16 @@
               }
             ],
             "title": "Brand Id"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Direction"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "language": {
             "default": "en",
@@ -138668,6 +138997,489 @@
           }
         },
         "summary": "Change Preferences",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/sandbox/v1/studio/pronunciations": {
+      "get": {
+        "operationId": "pronunciations_sandbox_v1_studio_pronunciations_get",
+        "parameters": [
+          {
+            "description": "the client; needed for a platform administrator only",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the client; needed for a platform administrator only",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioPronunciations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Pronunciations",
+        "tags": [
+          "studio"
+        ]
+      },
+      "post": {
+        "description": "A new entry; one for the same word and language is ended. Script, captions and approval keep the written word.",
+        "operationId": "set_pronunciation_sandbox_v1_studio_pronunciations_post",
+        "parameters": [
+          {
+            "description": "the client; needed for a platform administrator only",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the client; needed for a platform administrator only",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioPronunciationSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioPronunciations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Set Pronunciation",
+        "tags": [
+          "studio"
+        ]
+      }
+    },
+    "/sandbox/v1/studio/pronunciations/{pronunciation_id}/end": {
+      "post": {
+        "operationId": "end_pronunciation_sandbox_v1_studio_pronunciations__pronunciation_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pronunciation_id",
+            "required": true,
+            "schema": {
+              "title": "Pronunciation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the client; needed for a platform administrator only",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the client; needed for a platform administrator only",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioPronunciations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "End Pronunciation",
         "tags": [
           "studio"
         ]

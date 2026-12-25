@@ -45,9 +45,11 @@ class ProviderChoice(BaseModel):
     quality: pp.Quality | None = None
     mode: pp.Mode | None = Field(default=None, description="who picks avatar and voice: manual or automatic")
     speech_model: str | None = Field(default=None, pattern=PERSON, description="ElevenLabs model id")
+    pace: pp.Pace | None = None
+    delivery: pp.Delivery | None = None
     avatar: str | None = Field(default=None, pattern=PERSON, description="HeyGen avatar id that presents")
     voices: dict[str, str] = Field(default_factory=dict, max_length=20)
-    client_may: dict[str, list[str]] | None = Field(default=None, max_length=10, description="setting -> options the client "
+    client_may: dict[str, list[str]] | None = Field(default=None, max_length=16, description="setting -> options the client "
                                                     "may choose itself (see client_options); avatar, voice_en and voice_hi "
                                                     "take ids from /presenters")
 
@@ -142,6 +144,8 @@ class ProviderSelectionPreview(BaseModel):
     quality: str
     mode: str
     speech_model: str | None
+    pace: str
+    delivery: str
     avatar: str | None
     client_may: dict[str, list[str]]
     voices: dict[str, str]
@@ -163,6 +167,8 @@ class ProviderOptionsChoice(BaseModel):
     quality: str | None = Field(default=None, max_length=40)
     mode: str | None = Field(default=None, max_length=40)
     speech_model: str | None = Field(default=None, max_length=40)
+    pace: str | None = Field(default=None, max_length=40)
+    delivery: str | None = Field(default=None, max_length=40)
     avatar: str | None = Field(default=None, pattern=PERSON)
     voice_en: str | None = Field(default=None, pattern=PERSON)
     voice_hi: str | None = Field(default=None, pattern=PERSON)

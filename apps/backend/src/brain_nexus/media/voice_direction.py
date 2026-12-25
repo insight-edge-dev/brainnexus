@@ -1,5 +1,5 @@
 """How a voice speaks: pace, delivery and the pronunciation list of a brand (Avatar & Voice Studio, Mission 44, beyond RC4;
-migration 0059; sandbox, pre-T00).
+migration 0060; sandbox, pre-T00).
 
 Pace and delivery are ordinary preferences (``provider_pipeline``: every level from platform to the single request). The
 pronunciations belong to a brand: how a name or an abbreviation is to be said. They change only the text the voice reads,

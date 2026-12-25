@@ -58,6 +58,7 @@ class Choices:
     avatar_consents: Mapping[str, Any] | None = None         # tests; default: the owner's git-ignored registries
     voice_consents: Mapping[str, Any] | None = None
     as_of: date | None = None
+    direction: Any = None  # ``voice_direction.Direction`` of the run's choice; None: as the voice speaks by itself
 
 
 @dataclass
@@ -203,7 +204,8 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
         lang = n.language or "en"
         return vo.prepare_narration(
             vo.NarrationTask(task_id=_task(brief_id, n), script=n.text, language=lang,
-                             voice_id=choices.voices.get(lang), use=use, variant=variant),
+                             voice_id=choices.voices.get(lang), use=use, variant=variant,
+                             **({"direction": choices.direction} if choices.direction is not None else {})),
             consents=voices, brand_voices=selection.voices, as_of=choices.as_of, run_id=run,
             model_id=getattr(selection, "speech_model", None), **about)
 
@@ -741,6 +743,7 @@ def _studio(db: Any, settings: Any, tenant: str, brand: str, brief: Any, choices
 
     from brain_nexus.media import provider_pipeline as pp
     from brain_nexus.media import studio_choice as sc
+    from brain_nexus.media import voice_direction as vd
     from brain_nexus.media.studio_library import in_force
 
     if choices.avatar_consents is None or choices.voice_consents is None:
@@ -760,7 +763,7 @@ def _studio(db: Any, settings: Any, tenant: str, brand: str, brief: Any, choices
                  steps=pp.PipelineOverride.model_validate(s["preferences"]) if s.get("preferences") else None)
     who = sc.choices_for(db, settings, tenant, brand, run)
     if who is None:
-        return choices, sel
+        return replace(choices, direction=choices.direction or vd.direction(db, tenant, brand, brief.audience.language, sel)), sel
     sel = sc.narrated(sel, who["narration"])
     if presenter and sel.presenter != "none" and not (choices.avatar_id or who["avatar_id"]):
         raise GenerationRefused("PRESENTER_NOT_CHOSEN", "nobody is chosen to present this piece yet; choose one of the "
@@ -769,7 +772,8 @@ def _studio(db: Any, settings: Any, tenant: str, brand: str, brief: Any, choices
         sel = sel.model_copy(update={"speech_model": who["speech_model"]})
     if who["engine"] in ("avatar_6", "avatar_3"):
         sel = sel.model_copy(update={"presenter_engine": who["engine"]})
-    return replace(choices, avatar_id=choices.avatar_id or who["avatar_id"], voices={**who["voices"], **choices.voices}), sel
+    return replace(choices, avatar_id=choices.avatar_id or who["avatar_id"], voices={**who["voices"], **choices.voices},
+                   direction=choices.direction or who["direction"]), sel
 
 
 def _gateway(db: Any, settings: Any, tenant: str, brand: str, store: Any) -> Any:
