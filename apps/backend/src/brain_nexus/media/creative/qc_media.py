@@ -27,7 +27,14 @@ SAME_PICTURE_BITS = 3  # of 64: two "different" pictures this close are the same
 SUBJECT_CUT, SUBJECT_TIGHT = 0.5, 0.75  # share of the picture's subject that is visible
 MAX_DRIFT_MS = 250  # a caption further from its first spoken word is out of sync
 REUSED_UNITS = 4
-AI_VOICE_PX = 20.0  # smallest size of the AI voice or presenter line at the 1080 reference
+PHONE_W = 360  # a vertical video on a phone; a wide one shows its short side about as large
+PHONE_FINE_PX, PHONE_TEXT_PX = 8.9, 9.9  # smallest fine print and smallest other word there
+AI_VOICE_PX = PHONE_FINE_PX * 1080 / PHONE_W  # smallest size of the AI voice or presenter line at the 1080 reference
+FACE_WORDS_MS, FACE_WORDS_CHARS = 4000, 130  # words on a presenter who fills the frame: for how long, how many
+GHOST_MS = 120  # a longer dissolve between presenter and picture shows a ghost of the face
+ON_SUBJECT = 0.1  # share of the picture's subject that one text may cover
+THIN_PAGE = 0.34  # share of the picture's height the words beside it take at least
+_FINE = frozenset({"disclaimer", "source", "badge", "counter"})
 _ENGLISH_IDS = frozenset({"disclaimer", "source", "lower_third"})  # fixed compliance wording, English in every piece
 _ART = frozenset({"static", "carousel", "thumbnail"})
 
@@ -134,8 +141,41 @@ def caption_drift(srt: str, sources: list[dict[str, Any]]) -> tuple[int | None, 
 
 
 # ---- checks -------------------------------------------------------------------------------------------------------
+def _scene_checks(add: Add, tid: str, m: dict[str, Any], scene: dict[str, Any], real_art: bool, side: float) -> None:
+    """What a viewer sees on a phone: words large enough, a filled frame, a clear face, clean cuts."""
+    _phone_size(add, tid, m, side)
+    if "fills_frame" in m:
+        add(f"V-DEAD-BLOCK:{tid}", "visual_design", bool(m["fills_frame"]), "major" if real_art else "minor", "layout",
+            "the picture or the presenter runs to the lower edge" if m["fills_frame"] else
+            "an empty block below the content of a vertical frame", target=tid)
+    ms = scene.get("words_on_presenter_ms")
+    if ms is not None:
+        ids = {"headline", "fact", "body", "figure_label"} if scene.get("cutaway_ms") is None else {"headline"}
+        n = sum(len(str(t.get("text") or "")) for t in m.get("texts") or [] if t["id"] in ids or (
+            scene.get("cutaway_ms") is None and str(t["id"]).startswith(("item_", "side"))))
+        ok = ms <= FACE_WORDS_MS and n <= FACE_WORDS_CHARS
+        add(f"V-FACE:{tid}", "visual_design", ok, "major", "layout",
+            f"the headline leaves the presenter after {ms / 1000:.1f} s" if ok else
+            f"{n} characters stand on the presenter for {ms / 1000:.1f} s", target=tid)
+    if scene.get("cut_fade_ms") is not None:
+        add(f"V-GHOST:{tid}", "visual_design", scene["cut_fade_ms"] <= GHOST_MS, "major", "render",
+            f"clean cut between presenter and picture ({scene['cut_fade_ms']} ms)" if scene["cut_fade_ms"] <= GHOST_MS
+            else f"a ghost of the face over the picture for {scene['cut_fade_ms']} ms", target=tid)
+
+
+def _phone_size(add: Add, tid: str, m: dict[str, Any], side: float) -> None:
+    small = []
+    for t in m.get("texts") or []:
+        px = float(t.get("font_px") or 0) * PHONE_W / side
+        if str(t.get("text") or "").strip() and px < (PHONE_FINE_PX if t["id"] in _FINE else PHONE_TEXT_PX):
+            small.append((t["id"], round(px, 1)))
+    add(f"V-PHONE-SIZE:{tid}", "readability_storytelling", not small, "major", "typography",
+        f"every word readable on a phone ({PHONE_W} px wide)" if not small else
+        f"too small on a phone ({PHONE_W} px wide): {small[:5]}", target=tid)
+
+
 def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str, Any], tid: str,
-                   m: dict[str, Any]) -> None:
+                   m: dict[str, Any], scene: dict[str, Any] | None = None) -> None:
     """One page or scene: contrast, how the picture is cut, language, disclosure of AI media."""
     real_art = bool((production.get("artwork") or {}).get("used_in_render"))
     side = min(m.get("frame") or [1080, 1080])
@@ -157,6 +197,21 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
         s = min(seen)
         add(f"V-SUBJECT:{tid}", "visual_design", s >= SUBJECT_TIGHT, "major" if s < SUBJECT_CUT else "minor", "artwork",
             f"{s:.0%} of the picture's subject is visible", target=tid, repairable=s < SUBJECT_CUT)
+    over = [(o["id"], f"{o['share']:.0%}") for o in m.get("on_subject") or [] if o["share"] > ON_SUBJECT]
+    if m.get("photo"):
+        add(f"V-ON-SUBJECT:{tid}", "visual_design", not over, "major", "layout", "no words over the picture's subject"
+            if not over else f"words over the picture's subject: {over[:4]}", target=tid)
+    if m.get("beside_picture") is not None:
+        add(f"V-THIN:{tid}", "visual_design", m["beside_picture"] >= THIN_PAGE, "major", "layout",
+            f"words take {m['beside_picture']:.0%} of the height beside the picture (at least {THIN_PAGE:.0%})", target=tid)
+    if m.get("struck") is not None:
+        add(f"S-STRIKE:{tid}", "readability_storytelling", not m["struck"], "major", "typography",
+            "no words struck through" if not m["struck"] else f"struck through, hard to read: {m['struck'][:4]}", target=tid)
+    frame = m.get("frame") or [1, 1]
+    if tid.startswith("thumbnail_") and frame[1] > 1.5 * frame[0]:  # the cover of an upright video
+        _phone_size(add, tid, m, side)
+    elif not tid.startswith("thumbnail_") and production.get("video"):
+        _scene_checks(add, tid, m, scene or {}, real_art, side)
     want = brief.audience.language
     wrong = [t["id"] for t in m.get("texts") or [] if t["id"] not in _ENGLISH_IDS
              and len(re.findall(r"[^\W\d_]", str(t.get("text") or ""))) >= 4 and not lang.matches(str(t["text"]), want)]
@@ -173,6 +228,12 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
             f"AI-generated media disclosed on screen: {shown!r}" if ok else
             "the AI voice or presenter is not disclosed on screen in a readable size" if spoken else
             "AI-generated media is not disclosed on screen", target=tid)
+
+
+def _surf(production: dict[str, Any]) -> Iterable[tuple[str, str, dict[str, Any], Any, dict[str, Any]]]:
+    from brain_nexus.media.creative.qc import surfaces
+
+    return surfaces(production)
 
 
 def _each(add: Add, cid: str, criterion: str, severity: str, component: str, bad: dict[str, str], fine: str) -> None:
@@ -213,6 +274,13 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
         add("P-DRAFT", "professional_presentation", False, "info", "none", f"sandbox draft: contains {', '.join(left)}")
     said = {u.unit_id: timed_text(u, True) for u in brief.units}
     want = brief.audience.language
+    if brief.audience.language != "en":
+        missing = sorted({str(t["text"]).strip() for _t, _k, m, _v, _r in _surf(production) for t in m.get("texts") or []
+                          if t["id"] in ("disclaimer", "source") and str(t.get("text") or "").strip()
+                          and not lang.matches(str(t["text"]), brief.audience.language)})
+        add("C-WORDING", "compliance", not missing, "blocker", "compliance",
+            "required sentences in their approved wording" if not missing else
+            "WORDING_MISSING: the owner has to approve a wording in the language of the piece for: " + " | ".join(missing))
     if production.get("provider_inputs"):
         told = str((production.get("ai_disclosure") or {}).get("caption") or "")
         carried = not production.get("video") or production["video"].get("file_comment") == told

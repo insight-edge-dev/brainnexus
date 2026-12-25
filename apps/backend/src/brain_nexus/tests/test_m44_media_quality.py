@@ -15,6 +15,7 @@ import uuid
 import pytest
 
 from brain_nexus.media.creative import brief as B
+from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import produce as P
 from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import qc, repair
@@ -53,7 +54,8 @@ def _pictures(ctx, b):
         q = n.width / n.height
         size = (1536, 1024) if q > 1.25 else (1024, 1536) if q < 0.8 else (1024, 1024)
         cx = 0.76 if "in the right third" in n.text and size[0] >= size[1] else 0.5
-        out.append(_put(ctx, "artwork", M.photo(i + 1, size, subject=SUBJECTS[i % 4], bright=i % 3 == 2, cx=cx), n.unit_id))
+        out.append(_put(ctx, "artwork", M.photo(i + 1, size, subject=SUBJECTS[i % 4], bright=i % 3 == 2, cx=cx,
+                                                base=0.45 if "upper third" in n.text else 0.84), n.unit_id))
     return out
 
 
@@ -75,7 +77,7 @@ def film(tmp_path_factory):
     for i, u in enumerate(b.units):
         wav, words = M.speech(B.timed_text(u, True), seed=i + 1)
         if u.presenter:
-            given.append(_put(ctx, "presenter", M.head(wav, tmp / "fx", name=u.unit_id), u.unit_id))
+            given.append(_put(ctx, "presenter", M.head(wav, tmp / "fx", name=u.unit_id, close=False), u.unit_id))
         elif with_times is None:
             with_times = u.unit_id
             given.append(_put(ctx, "narration", wav, u.unit_id, words=tuple(words)))
@@ -139,11 +141,24 @@ def test_a_repair_of_the_captions_uses_the_measured_words_again(film):
     assert again["video"]["srt"] == res["video"]["srt"] and again["video"]["joined_sha256"] == res["video"]["joined_sha256"]
 
 
-def test_hindi_slides_are_shaped_from_a_licensed_font_and_stay_in_their_boxes(tmp_path):
+def test_hindi_slides_are_shaped_from_a_licensed_font_and_stay_in_their_boxes(tmp_path, monkeypatch):
     ctx = _ctx(tmp_path)
     b = _brief("carousel", "SIP की समझ", "whatsapp", units=4, language="hi", copy_override=HINDI)
-    rep = _report(b, P.produce_brief(ctx, b, provider_inputs=_pictures(ctx, b)))
+    given = _pictures(ctx, b)
+    rep = _report(b, P.produce_brief(ctx, b, provider_inputs=given))
+    # no approved Hindi wording of the required sentence exists: English is not mixed in silently, the piece waits
+    assert [(d.check_id, d.needs) for d in rep.blocking_defects] == [("C-WORDING", "decision")], rep.blocking_defects
+    assert rep.verdict == "HELD"
+    held = next(c for c in rep.checks if c.check_id == "C-WORDING")
+    assert not held.passed and "WORDING_MISSING" in held.detail and "Not financial advice" in held.detail
+    # with an approved entry (made up for this test) the piece shows it and the hold is gone
+    english = next(d.text for d in b.disclaimers if d.kind == "finance")
+    monkeypatch.setattr(lang, "_wording", lambda: {"hi": {english: {
+        "text": "परीक्षण वाक्य", "approved_by": "test", "approved_at": "2026-12-25"}}})
+    res = P.produce_brief(ctx, b, provider_inputs=given)
+    rep = _report(b, res)
     assert rep.blocking_defects == (), rep.blocking_defects
+    assert all("परीक्षण वाक्य" in qc.rendered_text(p["metrics"]) for p in res["pages"])
     by = {c.check_id.split(":")[0]: c for c in rep.checks}
     assert by["P-GLYPHS"].passed and by["L-LANGUAGE"].passed and by["V-FIT"].passed
 
@@ -165,6 +180,25 @@ def test_a_long_video_has_named_chapters_that_follow_the_speech(tmp_path):
     engine.run_ffmpeg(["-y", "-i", "v.mp4", "-f", "ffmetadata", "meta.txt"], cwd=tmp_path)
     written = (tmp_path / "meta.txt").read_text(encoding="utf-8")
     assert written.count("[CHAPTER]") == len(ch) and f"title={ch[1]['title']}" in written
+
+
+@pytest.mark.parametrize("look", ["framed", "full"])
+def test_a_landscape_presenter_fits_a_vertical_video(tmp_path, look):
+    """Presenter services deliver stock presenters as 16:9: framed above the words, or cropped to the whole frame."""
+    ctx = _ctx(tmp_path)
+    b = _brief("presenter_short", "How an emergency fund protects a family", "youtube", units=3)
+    given = _pictures(ctx, b)
+    for i, u in enumerate(b.units):
+        wav, _ = M.speech(B.timed_text(u, True), seed=i + 1)
+        given.append(_put(ctx, "presenter", M.head(wav, tmp_path / "fx", name=u.unit_id, size=(1280, 720), close=False,
+                                                   at=0.36), u.unit_id))
+    ov = {u.unit_id: {"presenter_look": look} for u in b.units} if look == "full" else None
+    res = P.produce_brief(ctx, b, provider_inputs=given, scale=2, overrides=ov)
+    scenes = res["video"]["scenes"]
+    assert {s["presenter_shown"] for s in scenes} == {"framed" if look == "framed" else "full_frame"}
+    assert _ids(_report(b, res).blocking_defects) == {"T-SCALE"}, _report(b, res).blocking_defects
+    for s in scenes:
+        assert s["metrics"]["fills_frame"] and not s["metrics"]["presenter_overlap"]
 
 
 # ---- broken on purpose -----------------------------------------------------------------------------------------------
@@ -201,6 +235,9 @@ DESIGN_DAMAGE = {
     "unreadable headline": ("V-CONTRAST", _contrast),
     "unreadable small print": ("V-CONTRAST", _fine_contrast),
     "beheaded subject": ("V-SUBJECT", lambda r: _pg(r)["photo"][0].update(subject_seen=0.3)),
+    "words over the subject": ("V-ON-SUBJECT", lambda r: _pg(r).update(on_subject=[{"id": "headline", "share": 0.4}])),
+    "one word on an empty page": ("V-THIN", lambda r: _pg(r).update(beside_picture=0.12)),
+    "struck through words": ("S-STRIKE", lambda r: _pg(r).update(struck=["myth"])),
     "empty picture": ("V-BLANK", lambda r: r["artwork"]["units"][2].update(detail=0.01)),
     "same picture twice": ("V-DUPLICATE", _twin),
     "stand-in shown as final": ("P-STANDIN", _stand_in),
@@ -258,6 +295,14 @@ def _badge(r, **change):
     next(t for t in r["video"]["scenes"][1]["metrics"]["texts"] if t["id"] == "badge").update(change)
 
 
+def _scene(r):
+    return next(s for s in r["video"]["scenes"] if s["presenter"])
+
+
+def _scene_text(r, i):
+    return next(t for t in _scene(r)["metrics"]["texts"] if t["id"] == i)
+
+
 FILM_DAMAGE = {
     "AI voice not named on screen": ({"C-AI-LABEL"}, lambda r: _badge(r, text="Includes AI-generated media")),
     "AI line too small to read": ({"C-AI-LABEL"}, lambda r: _badge(r, font_px=7.0)),
@@ -271,6 +316,12 @@ FILM_DAMAGE = {
     "no captions": ({"T-CAPTION-DRIFT"}, lambda r: r["video"].update(srt="", cues=0)),
     "mock presenter": ({"P-PRESENTER", "P-STANDIN"}, lambda r: r["video"]["presenter"].update(
         provider_id="mock", synthetic=True)),
+    "words too small for a phone": ({"V-PHONE-SIZE"}, lambda r: _scene_text(r, "disclaimer").update(font_px=9.0)),
+    "a dead block under the content": ({"V-DEAD-BLOCK"}, lambda r: _scene(r)["metrics"].update(fills_frame=False)),
+    "the headline stays on the presenter": ({"V-FACE"}, lambda r: _scene(r).update(words_on_presenter_ms=9000)),
+    "a ghost face over the picture": ({"V-GHOST"}, lambda r: _scene(r).update(cut_fade_ms=500)),
+    "words over the subject": ({"V-ON-SUBJECT"}, lambda r: _scene(r)["metrics"].update(
+        on_subject=[{"id": "headline", "share": 0.4}])),
     "too loud": ({"T-LOUDNESS"}, lambda r: r["video"]["validation"]["loudness"].update(within_target=False))}
 
 
