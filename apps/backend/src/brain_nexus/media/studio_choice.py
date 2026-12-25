@@ -35,6 +35,7 @@ from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import provider_routing as pr
 from brain_nexus.media import studio_library as sl
 from brain_nexus.media import video_tasks as vt
+from brain_nexus.media import voice_direction as vd
 from brain_nexus.media.benchmark.costs import PRICES
 from brain_nexus.media.studio_catalogue import MOCK
 
@@ -243,10 +244,14 @@ class Studio:
                 else "Nothing open to this client can be used for real generation now."))
         out["engine"] = self._engine(ask, sel, avatar, usual) if wants_face else None
         model = self._model(t, b, ask, sel, usual) if speaks and narrator == "elevenlabs" else None
+        how = vd.direction(self.db, t, b, ask.language, sel) if speaks else None
+        if how:
+            notes += how.notes(model.model_id if model else None, narrator)
         if model and model.model_id is None:
             notes.append("No speech model fits this piece now: " + "; ".join(
                 f"{x['model_id']}: {x['reason']}" for x in model.passed_over) + ".")
-        out |= {"narration": narrator, "presenter": sel.presenter, "model": model.record() if model else None,
+        out |= {"direction": how.model_dump(mode="json") if how else None,
+                "narration": narrator, "presenter": sel.presenter, "model": model.record() if model else None,
                 "speech_model": model.model_id if model else sel.speech_model,
                 "quality": sel.quality, "notes": notes, "ask": ask.view(), "tenant_id": t, "brand_id": b,
                 "needed_for_real": list({(n["code"]): n for x in ready.values() if x for n in x["needed_for_real"]}.values()),
@@ -276,7 +281,7 @@ class Studio:
             have = None if ask.simulated else sc.balance(conn, pa.load())
         return sm.choose(sel.speech_model, language=ask.language, quality=sel.quality, models=models, simulated=ask.simulated,
                          characters=(ask.seconds or usual) * CHARACTERS_PER_SECOND, left_microcredits=ask.max_microcredits,
-                         left_credits=have.left if have else None, default=cfg.model_id if cfg else sm.DEFAULT,
+                         left_credits=have.left if have else None, paced=sel.pace != "normal", default=cfg.model_id if cfg else sm.DEFAULT,
                          priced=None if ask.simulated else {m for p, m in verified_rates(self.db, self.settings, t, b)
                                                             if p == "elevenlabs"})
 
@@ -346,7 +351,7 @@ class Studio:
             if old["brand_id"] != brand_id:
                 raise ClientError(404, "NOT_FOUND", "selection not found")
             keep = ("mode", "status", "avatar", "voice", "engine", "candidates", "passed_over", "notes", "needed_for_real",
-                    "speech_model", "narration", "model")
+                    "speech_model", "narration", "model", "direction")
             plan |= {k: old["result"].get(k, plan.get(k)) for k in keep}
             plan["status"] = "CHOSEN" if old["status"] == "OVERRIDDEN" else old["status"]
         return self.store(p, plan, execution_id=execution_id, based_on=selection_id)
@@ -562,7 +567,8 @@ def choices_for(db: Any, settings: Any, tenant: str, brand: str, execution_id: s
     return {"status": s["status"], "avatar_id": s["avatar_id"] if s["avatar_provider"] == "heygen" else None,
             "voices": {lang: s["voice_id"]} if s["voice_provider"] == "elevenlabs" else {},
             "engine": s["presenter_engine"], "selection_id": s["selection_id"], "narration": s["result"].get("narration"),
-            "speech_model": s["result"].get("speech_model") if s["result"].get("narration") == "elevenlabs" else None}
+            "speech_model": s["result"].get("speech_model") if s["result"].get("narration") == "elevenlabs" else None,
+            "direction": vd.of_record(s["result"].get("direction"))}
 
 
 def narrated(sel: pp.ProviderPipeline, narration: str | None) -> pp.ProviderPipeline:

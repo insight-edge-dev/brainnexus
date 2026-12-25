@@ -126,13 +126,13 @@ def _lead(s: PageSpec, tight: float) -> float:
     return max(tight, 1.28) if s.language == "hi" else tight
 
 
-def _largest(s: PageSpec, text: str, w: float, h: float, *, most: float, least: float, lines: int, tight: float = 1.0
-             ) -> float:
+def _largest(s: PageSpec, text: str, w: float, h: float, *, most: float, least: float, lines: int, tight: float = 1.0,
+             em: float = 0.55) -> float:
     """The largest size at which the line fits the box in at most ``lines`` lines."""
-    u, px = _u(s), most
+    u, px, least = _u(s), max(least * s.type_k, most * s.type_k), least * s.type_k
     longest = max((H._vis(x) for x in text.split()), default=1)
-    while px > least and (_est_lines(text, px * u, w, em=0.55) > lines or longest * px * u * 0.6 > w
-                          or _est_lines(text, px * u, w, em=0.55) * px * u * _lead(s, tight) > h):
+    while px > least and (_est_lines(text, px * u, w, em=em) > lines or longest * px * u * 0.6 > w
+                          or _est_lines(text, px * u, w, em=em) * px * u * _lead(s, tight) > h):
         px -= 4
     return px
 
@@ -243,6 +243,8 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0)
     u, W, H_ = _u(s), float(s.width), float(s.height)
     wide = _aspect(s) == "16:9"
     head = sh.head
+    if s.words_off and head and s.image is not None and sh.kind != "clip":  # a repair: the line and the picture part
+        return type_(s, a, replace(sh, tone=1))
     tight = 0.98
     clip = sh.kind == "clip" or s.image is None
     tw = min(a.w, W * 0.5) if wide else a.w
@@ -365,7 +367,7 @@ H_FRAMED = 0.46  # the share of a tall frame a wide clip fills
 
 # ---- on the brand's colours ---------------------------------------------------------------------------------------
 def _field(s: PageSpec, colour: str, ink: str, inner: str, extra: str = "") -> str:
-    hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 3.7)[0]
+    hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 4.0)[0]
     on = "#0B0F14" if luminance(hot) > 0.2 else WHITE
     return (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:{colour}"></div>{extra}'
             f'<div style="--ink:{ink};--display:{ink};--ink-muted:{ink};--accent:{hot};--on-accent:{on}">{inner}</div>')

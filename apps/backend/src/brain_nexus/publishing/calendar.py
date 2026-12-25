@@ -275,7 +275,8 @@ class CalendarStore:
 
     def transition(self, tenant_id: str, brand_id: str, entry_id: str, new: str, *, actor: str, reason: str,
                    fields: dict[str, Any] | None = None, expected_version: int | None = None,
-                   correlation_id: str = "calendar") -> dict[str, Any]:
+                   correlation_id: str = "calendar", request: str | None = None) -> dict[str, Any]:
+        """``request``: the idempotency key of the request that asks for this step (``started_by``)."""
         allowed = {"content_execution_id", "approval_id", "schedule_execution_id", "last_error", "plan_approval_id"}
         fields = fields or {}
         if set(fields) - allowed:
@@ -290,9 +291,16 @@ class CalendarStore:
                               + (f", {sets}" if sets else "") + " WHERE entry_id=:e"),
                          {"st": new, "e": row["entry_id"], **fields})
             self._event(conn, tenant_id, brand_id, actor, "status_changed", {"reason": reason, **{
-                k: str(v) for k, v in fields.items()}}, entry_id=row["entry_id"], from_status=row["status"],
-                to_status=new, correlation_id=correlation_id)
+                k: str(v) for k, v in fields.items()}, **({"request": request[:300]} if request else {})},
+                entry_id=row["entry_id"], from_status=row["status"], to_status=new, correlation_id=correlation_id)
             return _row(self._locked(conn, entry_id))
+
+    def started_by(self, tenant_id: str, brand_id: str, entry_id: str, status: str, request: str) -> bool:
+        """Did this very request bring the entry into the status it is in? (its worker died right after)"""
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            last = conn.execute(text("SELECT to_status, payload->>'request' AS request FROM calendar_events WHERE entry_id=:e AND"
+                                     " to_status IS NOT NULL ORDER BY event_id DESC LIMIT 1"), {"e": uuid.UUID(entry_id)}).first()
+        return last is not None and (last[0], last[1]) == (status, request[:300])
 
     def reschedule(self, tenant_id: str, brand_id: str, entry_id: str, *, actor: str, planned_date: str,
                    slot_local: str, tz: str, expected_version: int, correlation_id: str) -> dict[str, Any]:

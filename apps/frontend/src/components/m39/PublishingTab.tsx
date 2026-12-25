@@ -11,6 +11,8 @@
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { ERROR_TEXT } from "../../lib/multiclient-client";
+import { ManualRelease } from "./ManualRelease";
+import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { PUBLICATION_STATES, PUBLISH_ROLES, STATE_TEXT, jobActions, publishingApi, type PublicationJobView } from "../../lib/publishing-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
@@ -270,7 +272,13 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                     <p>A cancelled job is closed; queue a new one to publish later.</p>
                   </ReasonDialog>
                 ) : null}
-                {j.platform === "whatsapp" && j.state === "RECONCILE_REQUIRED" ? (
+                {j.platform === "whatsapp" && j.state !== "CANCELLED" ? (
+                  <>
+                    <WhatsAppPackage jobId={j.job_id} version={j.version} />
+                    <ManualRelease jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
+                  </>
+                ) : null}
+                {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (
                   <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
                 ) : null}
                 {dialog === "resolve" ? (

@@ -85,7 +85,7 @@ def segments_from_shots(shots: Any) -> list[subtitles.ScriptSegment]:
 # ---- voiceover preparation -------------------------------------------------------------------------------------
 def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegment], workflow_id: str | None,
                       task_id: str, voice_id: str | None = None, provider_id: str = "mock",
-                      language: str = "en", speech_model: str | None = None) -> RenderBundle:
+                      language: str = "en", speech_model: str | None = None, direction: Any = None) -> RenderBundle:
     """Prepare (and, with a bound gateway, submit) the speech task; render the timed synthetic placeholder + cues.
 
     Home lane C (gap G2): a script longer than ``MAX_REALTIME_SCRIPT_CHARS`` is split by segment into speech tasks of
@@ -97,7 +97,7 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     if provider_id == "elevenlabs":  # Mission 39 lane E: consented ElevenLabs narration (cache + segmentation); stays in
         # the API process (the sole gateway + the adapter's reader live here), like any non-synthetic provider voice
         return _elevenlabs_voiceover(ctx, segments=segments, workflow_id=workflow_id, task_id=task_id,
-                                     voice_id=voice_id, language=language, speech_model=speech_model)
+                                     voice_id=voice_id, language=language, speech_model=speech_model, direction=direction)
     from brain_nexus.media.render import remote
 
     if remote.should_dispatch(ctx):  # Mission 38 lane B: queue mode -> media worker
@@ -145,8 +145,8 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
 
 
 def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegment], workflow_id: str | None,
-                          task_id: str, voice_id: str | None, language: str, speech_model: str | None = None
-                          ) -> RenderBundle:
+                          task_id: str, voice_id: str | None, language: str, speech_model: str | None = None,
+                          direction: Any = None) -> RenderBundle:
     """Mission 39 lane E. Voice = explicit > automation/brand override (``provider_pipeline``) > language default;
     consent checked per segment; segments <= the documented/configured character limit; an identical narration is
     reused from the cache (no request); every new segment goes through the gateway (budget reserved before the call).
@@ -154,30 +154,37 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
     anything else keeps the labelled placeholder."""
     from datetime import date as _date
 
-    from brain_nexus.media import provider_pipeline, voice_tasks
+    from brain_nexus.media import provider_pipeline, voice_direction, voice_tasks
 
     cfg = voice_tasks._config()
     sel, _prob = provider_pipeline.resolve_safe(ctx.brand_id, getattr(ctx, "automation_id", None), language=language,
                                                 tenant_id=ctx.tenant_id, db=ctx.db)
+    said = direction or voice_direction.direction(ctx.db, ctx.tenant_id, ctx.brand_id, language, sel) if ctx.db is not None \
+        else direction or voice_direction.Direction()
     consents = voice_tasks.load_consents_safe()
     as_of = _date.fromisoformat(ctx.as_of[:10]) if ctx.as_of else None
     # the run's stored choice (``speech_model``) or the settings; the limit per request belongs to that model
     model = voice_tasks.settled_model(speech_model or sel.speech_model, language=language, config=cfg,
                                       characters=sum(len(s.text) for s in segments))
     limit = (cfg.char_limit(model) if cfg is not None else None) or provider_tasks.MAX_REALTIME_SCRIPT_CHARS
-    chunks = provider_tasks.chunk_script([s.text for s in segments], max_chars=limit,
+    chunks = provider_tasks.chunk_script([s.text for s in segments],
+                                         max_chars=voice_direction.longest(said, [s.text for s in segments], limit),
                                          ceiling=provider_tasks.MAX_SEGMENT_CHARS)
     cache = voice_tasks.VoiceCache()
     reqs: list[dict[str, Any]] = []
     for c in chunks:
         tid = task_id if len(chunks) == 1 else provider_tasks.chunk_task_id(task_id, c.index)
         preps = voice_tasks.prepare_narration(
-            voice_tasks.NarrationTask(task_id=tid, script=c.text, language=language, voice_id=voice_id),
+            voice_tasks.NarrationTask(task_id=tid, script=c.text, language=language, voice_id=voice_id,
+                                      direction=said),
             tenant_id=ctx.tenant_id, brand_id=ctx.brand_id, correlation_id=ctx.correlation_id, config=cfg,
             consents=consents, brand_voices=sel.voices, as_of=as_of,
             # per-run budget key: the real path refuses a request without one (RUN_ID_REQUIRED); the render's
             # correlation id identifies the production run that asked for this narration
             run_id=getattr(ctx, "run_id", None) or ctx.correlation_id, model_id=model)
+        if len(preps) > 1:  # never a part of the text: what does not fit is not ordered
+            preps = [voice_tasks.PreparedTask(task_id=tid, status="HELD", reason="PRONUNCIATIONS_TOO_LONG: the respelled text "
+                                              "does not fit into one request")]
         prep = preps[0]  # chunk text <= the segment limit: exactly one request (or one HELD task)
         if ctx.gateway is None or ctx.principal is None:
             reqs.append({"operation": "speech", "task_id": prep.task_id, "prepared": prep.status,

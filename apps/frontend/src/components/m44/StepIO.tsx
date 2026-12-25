@@ -53,7 +53,7 @@ export function StepIO({ g, node, tenant, onSelect }: { g: ExecutionGraphOut; no
       </dd>
       <dt>Passes on to</dt>
       <dd>
-        {to.length === 0 ? "nothing: the run ends here" : null}
+        {to.length > 0 ? null : g.nodes.find((x) => x.id === node)?.state === "failed" ? "nothing: the step failed" : "nothing: this is the last step"}
         {to.map((id) => (
           <span key={id}>{step(id)} </span>
         ))}

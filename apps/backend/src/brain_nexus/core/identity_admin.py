@@ -44,7 +44,8 @@ DEFAULT_ASSIGNABLE_ROLES = frozenset({"publisher", "brand_editor", "sandbox_revi
 # tenant admin (not even one of the operator tenant) can grant platform administration through the admin API.
 NEVER_ASSIGNABLE = frozenset({"agent", "platform_admin"})
 APPROVAL_POWERS = APPROVER_ROLES | frozenset({"approver", "billing_approver", "account_owner",
-                                              "financial_reviewer"})  # Mission 39 lane H
+                                              "financial_reviewer",  # Mission 39 lane H
+                                              "release_reviewer", "release_human"})  # Mission 44, ADR-0075
 STATUSES = ("active", "suspended", "disabled")
 DENIED_EVENT = "auth.login_denied"
 

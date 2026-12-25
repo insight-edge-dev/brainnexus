@@ -44,6 +44,10 @@ def run_create(plan: dict[str, Any], *, brand_id: str, property_id: str | None, 
                                **({"topic": plan["topic_hint"]} if plan.get("topic_hint") else {}))
 
 
+class RunBusy(Exception):
+    """Another process still works on this production run: try again later, the run is neither failed nor finished."""
+
+
 def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correlation_id: str | None = None):
     from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator, ProductionError
 
@@ -59,8 +63,12 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
                           account_id=run_row.get("account_id"))
         coord = ProductionCoordinator(svc, app, forward)
         try:
-            _, view = coord.start(p, body, f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"]))
+            created, view = coord.start(p, body, f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"]))
+            if not created and view["run_status"] in ("RUNNING", "PLANNED", "QUEUED"):  # its worker died: go on with it
+                view = coord.view(coord.carry_out(p, coord._row(p, view["run_id"])))
         except ProductionError as e:
+            if e.code == "RUN_BUSY":
+                raise RunBusy(e.message) from None
             return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
         return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
                 "topic": view.get("topic"),
@@ -77,4 +85,4 @@ def runner_executor(svc: Any, app: Any, principal: Principal, correlation_id: st
         yield make_production_executor(svc, app, {"authorization": authorization}, correlation_id)
 
 
-__all__ = ["make_production_executor", "run_create", "runner_executor"]
+__all__ = ["RunBusy", "make_production_executor", "run_create", "runner_executor"]

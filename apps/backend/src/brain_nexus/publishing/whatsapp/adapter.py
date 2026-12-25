@@ -384,7 +384,8 @@ class WhatsAppAdapter:
                               actor_id=p.actor_id)
         with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
             last = self._last(conn, ctx)
-            if last is None or last["state"] != "MANUAL_WORK_ORDER" or job["state"] != "RECONCILE_REQUIRED":
+            if last is None or last["state"] != "MANUAL_WORK_ORDER" or job["state"] != "RECONCILE_REQUIRED" \
+                    or not job["synthetic"]:  # a released work order takes its own receipt (publishing.manual_release)
                 raise WhatsAppError(409, "NO_OPEN_WORK_ORDER", "this job has no open manual work order")
             self._ledger(conn, ctx, path="manual", state="MANUAL_RECEIPT", code="RECORDED_BY_HUMAN",
                          message_id=placement_url,

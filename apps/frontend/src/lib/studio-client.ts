@@ -6,7 +6,7 @@
 import type {
   StudioCatalogueState, StudioChanges, StudioCollection, StudioCollectionCreate, StudioCollections, StudioCollectionUpdate, StudioEngines, StudioEstimate, StudioEstimateBody,
   StudioAsk, StudioFavourite, StudioFilters, StudioLibraryAdded, StudioLibraryVoices, StudioNote, StudioOverride, StudioPeople, StudioPerson, StudioPersonRef, StudioPreferences,
-  StudioPreferencesUpdate, StudioPrice, StudioProposal, StudioRight, StudioRightCreate, StudioRightDecision, StudioRights, StudioSelection, StudioSelections, StudioSetting,
+  StudioPreferencesUpdate, StudioPrice, StudioPronunciations, StudioPronunciationSet, StudioProposal, StudioRight, StudioRightCreate, StudioRightDecision, StudioRights, StudioSelection, StudioSelections, StudioSetting,
   StudioSpeechModels, StudioSwitch, StudioSync, TestModeOut,
 } from "../contracts/generated";
 import { intentKey, qs, seg } from "./multiclient-client";
@@ -53,6 +53,9 @@ export const studioApi = {
   decideRight: (a: At, id: string, body: StudioRightDecision) => sandboxPost<StudioRight>(`studio/rights/${seg(id)}/decision${qs({ tenant_id: a.tenant })}`, body, intentKey("studio-right-decision")),
   preferences: (p: Place) => sandboxGet<StudioPreferences>(`studio/preferences${qs(place(p))}`),
   savePreferences: (p: Place, body: StudioPreferencesUpdate) => sandboxPut<StudioPreferences>(`studio/preferences${qs(place(p))}`, body),
+  pronunciations: (a: At) => sandboxGet<StudioPronunciations>(`studio/pronunciations${qs(at(a))}`),
+  setPronunciation: (a: At, body: StudioPronunciationSet) => sandboxPost<StudioPronunciations>(`studio/pronunciations${qs(at(a))}`, body, intentKey("studio-pronunciation")),
+  endPronunciation: (a: At, id: string) => sandboxPost<StudioPronunciations>(`studio/pronunciations/${seg(id)}/end${qs(at(a))}`, {}, intentKey("studio-pronunciation-end")),
   engines: () => sandboxGet<StudioEngines>("studio/engines"),
   speechModels: () => sandboxGet<StudioSpeechModels>("studio/speech-models"),
   recommend: (a: At, body: StudioAsk) => sandboxPost<StudioProposal>(`studio/recommend${qs({ tenant_id: a.tenant })}`, body, intentKey("studio-recommend")),
@@ -132,6 +135,7 @@ const SET_BY: Record<string, string> = {
 export const originText = (s: Pick<StudioSetting, "level" | "set_by">): string => `${LEVEL_TEXT[s.level] ?? s.level}, ${SET_BY[s.set_by] ?? s.set_by}`;
 
 const OPTION: Record<string, string> = {
+  slower: "A little slower", normal: "As the voice speaks", faster: "A little faster", steady: "Calm and even", natural: "As the voice speaks", expressive: "Lively",
   openai_image: "OpenAI picture", heygen_voice: "HeyGen voice",   automatic: "Automatic", manual: "Exactly the named ones", eleven_multilingual_v2: "Multilingual v2", eleven_v4: "Eleven v4", eleven_v3: "Eleven v3", eleven_flash_v2_5: "Flash v2.5", eleven_flash_v2: "Flash v2",
 };
 export const optionText = (v: string | null | undefined): string => (v ? (OPTION[v] ?? choiceName(v)) : "not set");

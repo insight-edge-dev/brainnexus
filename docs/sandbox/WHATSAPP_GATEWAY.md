@@ -118,6 +118,17 @@ account, scanned a QR code, or sent a message. Every receipt this code produces 
   the gateway.
 - **Takeover:** the engine's takeover fence holds automated jobs (`TAKEOVER_ACTIVE`, then `TAKEOVER_FENCED`).
 
+### 1.3a Content package and manual release (Mission 44)
+- **Content package.** Publishing tab, one WhatsApp job, "Content package": the exact text, the file, their hashes, the
+  channel and numbered steps for the person who posts. The ZIP holds the same things. A package says
+  `DO NOT POST. This package is for checking only.` unless a release has reached the posting step.
+- **Manual release (PROPOSED ADR-0075, closed).** The only route by which a real update could be recorded:
+  request → independent review → GO → place → receipt. Closed unless the server is staging or production and
+  `BN_MANUAL_RELEASE_ENABLED=1`; nothing sets that today. Steps: `docs/operations/M44_LAUNCH_RUNBOOK.md`.
+  Even when open, it refuses every real piece today: nothing yet links an approved production run to a publication job.
+- **Roles.** `release_reviewer` and `release_human` need MFA and can be given only when they are named in
+  `BN_AUTH_ADMIN_ASSIGNABLE_ROLES`.
+
 ### 1.4 Migration `0035_whatsapp_gateway`
 - **Local chain:** `down_revision = "0032_youtube_publishing"`, because the 0033/0034 lanes are not on this branch.
   **Central integration must re-chain it as 0032 → 0033 → (0034) → 0035** and update the revision pin test
@@ -150,6 +161,12 @@ account, scanned a QR code, or sent a message. Every receipt this code produces 
 | GET | `/accounts/{id}/ledger` · `/events` | brand member |
 | POST | `/kill-switch` | human `tenant_admin` (tenant scope needs a tenant-wide admin) |
 | POST | `/jobs/{job_id}/manual-receipt` | human publisher; synthetic receipts only |
+| GET | `/jobs/{job_id}/package` · `/package/download` | brand member; the content package for the person who posts |
+| GET · POST | `/jobs/{job_id}/release` | brand member reads; human `publisher` asks for a release |
+| POST | `/releases/{id}/review` | human `release_reviewer` |
+| POST | `/releases/{id}/go` | human `release_human` |
+| POST | `/releases/{id}/place` · `/receipt` · `/not-placed` | human `publisher` |
+| POST | `/releases/{id}/revoke` | any human with one of these three roles, before the work order is opened |
 
 Gateway (loopback, HMAC): `GET /v1/health`; `POST /v1/accounts/{connect,qr,status,capabilities,destinations,
 disconnect,revoke}`; `POST /v1/lease/observe`; `POST /v1/kill`; `POST /v1/enforcement/clear`; `POST /v1/send`;

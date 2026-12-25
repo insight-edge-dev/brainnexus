@@ -14,7 +14,7 @@ def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
+        for t in ("voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from brain_nexus.core import release_manifest as rm
 
 ROOT = Path(__file__).resolve().parents[5]
-AT = "2026-12-26T00:00:00Z"
+AT = "2026-12-26T00:00:00.000Z"
 
 
 @pytest.fixture(scope="module")
@@ -38,6 +39,7 @@ def test_the_manifest_names_what_the_release_is_made_of(made):
     assert (ROOT / "apps/backend/migrations/versions" / f"{m['migration_head']}.py").is_file()
     assert m["sbom"]["packages"] == len(bom["components"]) > 100 and any(c["name"] == "fastapi" for c in bom["components"])
     assert m["images"] and rm.digest_ok(m)
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", m["created_at"])  # the pages refuse any other form
 
 
 def test_only_the_registered_key_makes_a_release_signed(made):
@@ -49,7 +51,7 @@ def test_only_the_registered_key_makes_a_release_signed(made):
         "REVOKED_KEY": (m, ok, [listed(owner, revoked_at=AT)]), "INVALID": (m, signed(m, other), [listed(owner)]),
         "CHANGED": ({**m, "migration_head": "0001_other"}, ok, [listed(owner)])}
     assert {k: rm.signature_state(*v)[0] for k, v in cases.items()} == {k: k for k in cases}
-    later = {**ok, "signed_at": "2027-01-01T00:00:00Z"}
+    later = {**ok, "signed_at": "2027-01-01T00:00:00.000Z"}
     assert rm.signature_state(m, later, [listed(owner)])[0] == "INVALID"  # the time of the signature is signed too
 
 

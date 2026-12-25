@@ -428,6 +428,20 @@ def test_test_material_cannot_be_published(db, settings, admin_engine, ready):
                           " brief_id, need_id, role, ordered_by) VALUES (:t, :b, 'request-key-1', 'ORDERED', 'openai', 'run-9',"
                           " 'brief', 'need', 'artwork', 'me')"), {"t": x.tn, "b": x.b})
         assert dev.is_test_output(conn, x.tn, x.b, clean, ["run-9"]) and not dev.is_test_output(conn, x.tn, x.b, clean, ["run-8"])
+    run, approval = uuid.uuid4(), uuid.uuid4()
+    with admin_engine.begin() as c:  # the run is found by the approval, in each of the places where its id may stand
+        c.execute(text(
+            "INSERT INTO brain_executions (execution_id, tenant_id, brand_id, property_id, actor_id, correlation_id, idempotency_key,"
+            " request_sha256, temporal_workflow_id, spec_workflow_id, status, objective, result) VALUES (:e, :t, :b, :p, 'agent:run',"
+            " 'c', :k, :h, :k, 'W12', 'AWAITING_APPROVAL', '{}', CAST(:r AS jsonb))"),
+            {"e": run, "t": x.tn, "b": x.b, "p": prop, "k": f"k-{run}", "h": "0" * 64,
+             "r": json.dumps({"state": {"approval_id": str(approval)}})})
+        c.execute(text("INSERT INTO provider_request_links (tenant_id, brand_id, request_key, kind, provider_id, execution_id,"
+                       " brief_id, need_id, role, ordered_by) VALUES (:t, :b, 'request-key-2', 'ORDERED', 'openai', :e,"
+                       " 'brief', 'need', 'artwork', 'me')"), {"t": x.tn, "b": x.b, "e": str(run)})
+    with db.scoped(x.tn, x.b) as conn:
+        assert dev.publication_blocked(conn, x.tn, x.b, clean, approval)
+        assert not dev.publication_blocked(conn, x.tn, x.b, clean, uuid.uuid4())
 
 
 # ---- the media store -------------------------------------------------------------------------------------------------

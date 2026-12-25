@@ -63,4 +63,4 @@ services:
     networks: [db, temporal-rpc]
     deploy:
       resources:
-        limits: { cpus: "${BN_WORKER_PUBLISHER_CPUS:-1.0}", memory: "${BN_WORKER_PUBLISHER_MEMORY:-1g}" }
+        limits: { cpus: "${BN_WORKER_PUBLISHER_CPUS:-1.0}", memory: "${BN_WORKER_PUBLISHER_MEMORY:-1g}", pids: 256 }

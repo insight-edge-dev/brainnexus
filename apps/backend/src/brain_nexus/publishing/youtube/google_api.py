@@ -48,8 +48,10 @@ def classify(status: int, body: Any) -> str:
         return {"invalid_grant": "INVALID_GRANT", "invalid_client": "INVALID_CLIENT"}.get(err, "BAD_REQUEST")
     if status == 401:
         return "UNAUTHENTICATED"
+    reasons = [e.get("reason") for e in err.get("errors") or [] if isinstance(e, dict)] if isinstance(err, dict) else []
+    if status == 400 and "uploadLimitExceeded" in reasons:  # the channel's own daily limit; documented as 400
+        return "QUOTA_EXCEEDED"
     if status == 403:
-        reasons = [e.get("reason") for e in (err or {}).get("errors", [])] if isinstance(err, dict) else []
         return "QUOTA_EXCEEDED" if any(r in ("quotaExceeded", "uploadLimitExceeded", "rateLimitExceeded")
                                        for r in reasons) else "PERMISSION_DENIED"
     if status == 404:

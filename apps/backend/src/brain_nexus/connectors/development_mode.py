@@ -430,7 +430,7 @@ def publication_blocked(conn: Connection, tenant_id: str, brand_id: str | None, 
         return False
     runs = [] if approval_id is None else [str(x) for x in conn.execute(text(
         "SELECT execution_id FROM brain_executions WHERE tenant_id=:t AND brand_id=:b AND (approval_id = CAST(:a AS uuid)"
-        " OR result->'state'->>'approval_id' = :a OR result->'state'->'w16'->>'approval_id' = :a)"),
+        " OR result->'state'->>'approval_id' = CAST(:a AS text) OR result->'state'->'w16'->>'approval_id' = CAST(:a AS text))"),
         {"t": tenant_id, "b": brand_id, "a": str(approval_id)}).scalars()]
     return is_test_output(conn, tenant_id, brand_id, sha256, runs)
 

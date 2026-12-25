@@ -28,11 +28,11 @@ from brain_nexus.media.studio_library import Library
 
 LEVELS = ("platform", "client", "brand", "channel", "automation")
 KEYS = ("mode", "avatar", "voice_en", "voice_hi", "speech_model", "presenter_engine", "narration", "presenter",
-        "presenter_audio", "broll", "motion", "quality")
+        "presenter_audio", "broll", "motion", "quality", "pace", "delivery")
 LABEL = {"mode": "Selection", "avatar": "Presenter", "voice_en": "English voice", "voice_hi": "Hindi voice",
          "speech_model": "Speech model", "presenter_engine": "Presenter engine", "narration": "Narration by",
          "presenter": "Presenter video by", "presenter_audio": "How the presenter speaks", "broll": "Background scenes",
-         "motion": "Motion graphics", "quality": "Quality"}
+         "motion": "Motion graphics", "quality": "Quality", "pace": "Pace of the voice", "delivery": "Delivery"}
 CHOICES = pp.OPTIONS  # every option the page offers can be stored, and can be opened to a client
 INITIAL = Path(__file__).resolve().parents[3] / "config" / "studio_initial_preferences.json"
 

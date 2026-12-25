@@ -19,7 +19,9 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import production_b9c_handover as HO
 from brain_nexus.connectors import development_mode as dev
-from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, ProviderError
+from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, Operation, ProviderError
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
 from brain_nexus.media import video_tasks as vt
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.creative import render as R
@@ -292,9 +294,6 @@ def test_who_is_handed_over_and_where_to(client, db, monkeypatch):
     monkeypatch.setattr(G, "start", lambda *a: sent.append(a) or "wf")
     HO.relay_pending(db)  # the core worker, which holds no key, only passes the id on
     assert (x.tn, x.b, rid) in sent
-    from brain_nexus.core.authz import Principal
-    from brain_nexus.core.contracts import Scope
-
     p = Principal(actor_id="a", roles=frozenset({"publisher"}), human=True,
                   scope=Scope(tenant_id=x.tn, brand_id=x.b, property_id=None))
     monkeypatch.setenv("BN_TEMPORAL_DISPATCH", "queue")

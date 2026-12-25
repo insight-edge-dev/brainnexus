@@ -499,10 +499,18 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
             hit = [f"{tid}:{t['id']}" for tid, kind, m, _v, rec in surf if kind == "scene" and not rec.get("captions_muted")
                    for t in m.get("texts", []) if b and t.get("box") and t["box"]["y"] + t["box"]["h"] > b["y"] + 2
                    and t["box"]["y"] < b["y"] + b["h"] - 2]
+            for tid, kind, m, _v, rec in surf:  # nor may they stand on a chart or on the presenter's face
+                if kind != "scene" or rec.get("captions_muted") or not b:
+                    continue
+                height = (m.get("frame") or [1, 1])[1]
+                face = (rec.get("sync") or {}).get("face")
+                lows = [("chart", c["y"], c["y"] + c["h"]) for c in m.get("charts") or []] + (
+                    [("face", face[1] * height, (face[1] + face[3]) * height)] if face else [])
+                hit += [f"{tid}:{what}" for what, top, end in lows if end > b["y"] + 2 and top < b["y"] + b["h"] - 2]
             add("S-CAPTION-COVER", "readability_storytelling", bool(b) and not hit, "major", "layout",
-                "captions have their own strip; no text under them" if b and not hit else
+                "captions have their own strip; no text, chart or face under them" if b and not hit else
                 "captions were drawn over the design (no reserved strip)" if not b else
-                f"text under the captions: {hit[:4]}", repairable=True)
+                f"under the captions: {hit[:4]}", repairable=True)
         said = [" ".join(u.narration.lower().split()) for u in brief.units if u.narration]
         twice = sorted({x for x in said if said.count(x) > 1})
         add("S-REPEAT", "readability_storytelling", not twice, "major", "plan",

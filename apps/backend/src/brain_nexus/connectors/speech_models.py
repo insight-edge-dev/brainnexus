@@ -64,6 +64,7 @@ DOCUMENTED: dict[str, SpeechModel] = {m.model_id: m for m in (
 )}
 USABLE = tuple(k for k, m in DOCUMENTED.items() if m.route != "live")
 OPTIONS = (*USABLE[:1], AUTOMATIC, *USABLE[1:])
+FIXED_PACE = frozenset({"eleven_v3", "eleven_v4"})  # no ``speed`` in their settings (documentation, read 2026-12-26)
 LONG = 2_000  # characters: from here on an even voice matters more than expression, and v4 would need several requests
 
 
@@ -126,9 +127,10 @@ def _order(quality: str, characters: int | None) -> tuple[Iterable[str], str]:
 
 def choose(wanted: str | None, *, language: str, quality: str = "standard", characters: int | None = None,
            models: Mapping[str, SpeechModel] | None = None, simulated: bool = True, priced: Collection[str] | None = None,
-           left_microcredits: int | None = None, left_credits: int | None = None, default: str = DEFAULT) -> ModelChoice:
+           left_microcredits: int | None = None, left_credits: int | None = None, default: str = DEFAULT,
+           paced: bool = False) -> ModelChoice:
     """``priced``: models with a rate the owner verified (``None``: not asked). Speed is no criterion: a finished file is
-    made once, nobody waits for its first sound."""
+    made once, nobody waits for its first sound. ``paced``: the voice is to speak slower or faster than usual."""
     models = models or DOCUMENTED
     lang = language.split("-")[0]
     named = wanted not in (None, AUTOMATIC)
@@ -142,7 +144,9 @@ def choose(wanted: str | None, *, language: str, quality: str = "standard", char
             no = f"is not documented for {lang!r}"
         if m is not None and no is None and wanted == AUTOMATIC:
             n = characters or 0
-            if not simulated and m.account == "NOT_READ" and k != default:
+            if paced and k in FIXED_PACE:
+                no = "its pace cannot be set"
+            elif not simulated and m.account == "NOT_READ" and k != default:
                 no = "the account's model list was not read yet, so it is not known whether the account has it"
             elif not simulated and priced is not None and k not in priced:
                 no = "the owner has not verified a price for it"

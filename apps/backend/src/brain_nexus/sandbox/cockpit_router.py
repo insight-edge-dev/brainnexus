@@ -28,6 +28,7 @@ from brain_nexus.agents.central_brain.contracts import CockpitParams
 from brain_nexus.agents.central_brain.skills_cockpit import audience_for
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope, is_client_owner, is_reader
+from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -62,6 +63,8 @@ def build_cockpit_router(svc: SandboxService) -> APIRouter:
     def audience(p: Principal) -> str:
         # a platform administrator and the client's own administrator see the team's view
         a = "team" if is_reader(p) or is_client_owner(p) else audience_for(p.roles)
+        if a is None and is_platform_admin(p):  # not refused: the page asks which client and brand to open
+            raise SandboxError(422, BRAND_REQUIRED, "choose the client and brand to read")
         if a is None:
             raise SandboxError(403, "FORBIDDEN", "no cockpit view for the authenticated roles (deny by default)")
         return a

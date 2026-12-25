@@ -186,6 +186,7 @@ live test procedure: `docs/sandbox/WHATSAPP_GATEWAY.md`.
 |---|---|---|---|
 | `BN_WA_GATEWAY_SECRET` | S | gateway only | Shared HMAC-SHA256 service secret (at least 32 characters) for backend → gateway calls. Read on demand; never logged or returned. |
 | `BN_WA_SESSION_KEY` | S | gateway only | 64 hex characters (AES-256-GCM key) sealing every stored WhatsApp session file. Gateway process only. |
+| `BN_MANUAL_RELEASE_ENABLED` | | | `0` (default). `1` opens the manual release of single WhatsApp updates, in staging and production only (PROPOSED ADR-0075). Do not set it before a named independent reviewer has accepted the ADR. |
 | `BN_WHATSAPP_GATEWAY_ENABLED` | | | `0` (default). `1` permits the real gateway transport and real engines only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests, in development/sandbox. |
 | `BN_WA_GATEWAY_URL` | | | Gateway base URL; loopback hosts only (default `http://127.0.0.1:47811`). |
 | `BN_WA_GATEWAY_PORT` | | | Gateway listen port on 127.0.0.1 (default 47811). |

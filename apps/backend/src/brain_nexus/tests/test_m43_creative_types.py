@@ -198,7 +198,7 @@ def test_earlier_requests_keep_their_ids():
     doc = req.identity()
     assert not any(k in doc for k in ('"category"', '"dataset"', '"sources"', '"artwork_led"', '"language"'))
     old = req.model_dump_json(exclude={"artwork_led": True, "category": True, "dataset": True, "language": True,
-                                       "copy_override": {"sources"}})
+                                       "copy_override": {"sources", "pictures", "exact"}})
     assert hashlib.sha256(doc.encode()).digest() == hashlib.sha256(old.encode()).digest()
 
 

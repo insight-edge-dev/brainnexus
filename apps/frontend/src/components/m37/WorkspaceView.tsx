@@ -1039,7 +1039,7 @@ function ItemForm({ brandId, block, onDone }: { brandId: string; block: string |
 // ---- activity -------------------------------------------------------------------------------------------------
 function Activity({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
   const tid = scope.tenantId as string;
-  const tp = scope.tenantParam;
+  const tp = scope.tenantParam ?? (scope.admin ? tid : null); // a Super Admin always names the client, also their own organization
   const brand = scope.brandId ?? undefined;
   const loadLife = useCallback(() => clientsApi.lifecycle(tid).then((data) => ({ available: true as const, data })), [tid]);
   const loadRuns = useCallback(() => automationsApi.runs(tp, { brand_id: brand, limit: 25 }).then((data) => ({ available: true as const, data })), [tp, brand]);

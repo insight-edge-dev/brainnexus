@@ -94,6 +94,7 @@ export function Proposal({ desk, p, onUse, busy = false, onBrowse }: { desk: Des
         {p.engine ? <Kv label="Presenter engine" value={p.engine.engine ? `${choiceName(p.engine.engine)}: ${p.engine.reasons.join("; ")}` : `none fits: ${p.engine.passed_over.map((x) => x.reason).join("; ")}`} testId="plan-engine" /> : null}
         {p.model ? <Kv label="Speech model" value={p.model.model_id ? `${optionText(p.model.model_id)}: ${p.model.reasons.join("; ")}` : "none fits now"} testId="plan-model" /> : null}
         <Kv label="Narration" value={p.narration ? providerName(p.narration) : null} />
+        {p.direction && p.narration === "elevenlabs" ? <Kv label="How the voice speaks" value={[p.direction.pace === "normal" && p.direction.delivery === "natural" ? "as the voice speaks by itself" : [p.direction.pace, p.direction.delivery].filter((x) => x !== "normal" && x !== "natural").map(optionText).join(", "), ...(p.direction.say?.length ? [`said differently: ${p.direction.say.map((x) => `${x.written} as “${x.spoken}”`).join(", ")}`] : [])].join("; ")} testId="plan-direction" /> : null}
         <Kv label="Quality" value={p.quality ? optionText(p.quality) : null} />
       </dl>
       <Reasons items={p.notes} testId="plan-notes" />

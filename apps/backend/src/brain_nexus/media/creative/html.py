@@ -16,6 +16,7 @@ fallbacks give different widths only when the embedded font lacks the glyph).
 from __future__ import annotations
 
 import html as _html
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from brain_nexus.media.creative.design import TypeScale
 from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative.fonts import FontSet, font_stack
 from brain_nexus.media.creative.palette import Palette, contrast, mix
+from brain_nexus.media.subtitles import UNITS
 
 E = _html.escape
 
@@ -104,6 +106,13 @@ class PageSpec:
     words_up: bool = False  # on a B-roll clip: the words stand in the upper part
     whole: bool = True  # of a motion-graphics clip: it fills the frame; False: it stands on the brand colour
     quiet_note: str = ""  # a source that is named in the line of fine print
+    type_k: float = 1.0  # a repair sets display type this much smaller
+    words_off: bool = False  # a repair took the words off the picture: they get the brand's colour beside or after it
+    cards: bool = False  # a static page around a real picture (``cards``)
+    borrowed: bool = False  # the picture belongs to another page of the piece: this page is one of type
+    deep: bool = False  # the words stand on the brand's deep colour (covers, closing lines)
+    half: bool = False  # the picture takes one half of the page, the words the other
+    saves: bool = False  # the last page of a carousel: its line says what to do next
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
 
 
@@ -134,6 +143,19 @@ function fit(){for(const box of document.querySelectorAll('[data-fit-box]')){con
  const gs={};document.querySelectorAll('[data-fit-group]').forEach(b=>{(gs[b.dataset.fitGroup]=gs[b.dataset.fitGroup]||[]).push(b);});
  for(const g of Object.values(gs)){const m=Math.min(...g.map(b=>parseFloat(b.dataset.fitScale)));g.forEach(b=>{b.dataset.fitScale=m.toFixed(3);
   Array.from(b.querySelectorAll('[data-fit]')).forEach((n,i)=>{n.style.fontSize=(b.__b[i]*m)+'px';n.dataset.fitScale=m.toFixed(3);});});}}
+// words that are read together stay on one line: a figure and its unit, a Hindi word and the particle after it. Only where
+// that costs neither a line nor size.
+const UNITS=new Set(@UNITS@),PARTICLE=/^(में|का|की|के|को|से|पर|है|हैं|तक|ने|भी|ही|था|थे|थी)[.,;:?!।]*$/;
+function hold(){for(const el of document.querySelectorAll('[data-text="1"]')){if(lines(el)<2)continue;
+ const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),ns=[];while(w.nextNode())ns.push(w.currentNode);
+ const all=ns.map(n=>n.data).join('');const at=p=>{for(const n of ns){if(p<n.length)return [n,p];p-=n.length;}return null;};
+ const put=(p,c)=>{const [n,i]=at(p);n.data=n.data.slice(0,i)+c+n.data.slice(i+1);};
+ for(const m of all.matchAll(/(\S+) (?=(\S+))/g)){const next=m[2].replace(/[.,;:?!।"')]+$/,'').toLowerCase();
+  if(!(/^[^\w\s]*\d[\d,.]*%?$/.test(m[1])&&UNITS.has(next))&&!PARTICLE.test(m[2]))continue;
+  const p=m.index+m[1].length,was=lines(el),wide=el.scrollWidth;put(p,'\u00a0');
+  const g=document.createRange(),a=at(m.index),b=at(p+m[2].length);g.setStart(a[0],a[1]);g.setEnd(b[0],b[1]+1);
+  const tops=Array.from(g.getClientRects()).filter(r=>r.width>1).map(r=>r.top+r.height/2);
+  if(lines(el)>was||el.scrollWidth>Math.max(wide,el.clientWidth+1)||Math.max(...tops)-Math.min(...tops)>lh(el)*0.5)put(p,' ');}}}
 function progress(p){const q=Math.max(0,Math.min(1,p));document.documentElement.style.setProperty('--p',q);
  document.querySelectorAll('[data-anim="reveal"]').forEach(n=>{n.setAttribute('width',String(parseFloat(n.dataset.full)*q));});
  document.querySelectorAll('[data-anim="grow"]').forEach(n=>{const w=parseFloat(n.dataset.full)*Math.min(1,q/0.92);
@@ -147,9 +169,9 @@ function progress(p){const q=Math.max(0,Math.min(1,p));document.documentElement.
  document.querySelectorAll('[data-anim="appear"]').forEach(n=>{n.style.opacity=(q>=parseFloat(n.dataset.at||'1')-1e-6)?'1':'0';});}
 window.__bn={
  async prepare(){const all=document.body.innerText;for(const w of [300,400,500,600,700,800,900]){try{await document.fonts.load(w+" 48px 'BN Sans'",all);}catch(e){}}
-  await document.fonts.ready;fit();progress(1);},
+  await document.fonts.ready;fit();hold();progress(1);},
  metrics(){const out=[];document.querySelectorAll('[data-el]').forEach(n=>{const r=n.getBoundingClientRect();const cs=getComputedStyle(n);
-  const t=n.dataset.text==='1'?n.innerText:'';out.push({id:n.dataset.el,layer:n.dataset.layer||null,role:n.dataset.role||null,
+  const t=n.dataset.text==='1'?n.innerText.replace(/\u00a0/g,' '):'';out.push({id:n.dataset.el,layer:n.dataset.layer||null,role:n.dataset.role||null,
   box:{x:r.x,y:r.y,w:r.width,h:r.height},font_px:parseFloat(cs.fontSize),weight:cs.fontWeight,lines:t?lines(n):0,
   max_lines:parseInt(n.dataset.maxLines||'0'),overflow:t?(n.scrollWidth>n.clientWidth+1):false,
   fit_scale:parseFloat(n.dataset.fitScale||'1'),fit_ok:n.dataset.fitOk!=='0',chars:t.length,text:t.slice(0,600),
@@ -175,7 +197,8 @@ window.__bn={
   const pics=[];document.querySelectorAll('[data-layer="artwork"] svg[data-scene]').forEach(v=>{const f=v.closest('[data-layer]').getBoundingClientRect();
    v.querySelectorAll('[data-anim="rise"]').forEach((n,i)=>{if(i===0)return;const r=(n.closest('[clip-path]')?v.querySelector('[data-anim="rise"]'):n).getBoundingClientRect();const x=Math.max(r.x,f.x),y=Math.max(r.y,f.y);
     pics.push({scene:v.dataset.scene,x:x,y:y,w:Math.min(r.right,f.right)-x,h:Math.min(r.bottom,f.bottom)-y});});});
-  return {elements:out,pictures:pics,fit_boxes:boxes,collisions:coll,chart_collisions:cc,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
+  const charts=Array.from(document.querySelectorAll('[data-layer="chart"] svg')).map(v=>{const r=v.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};}).filter(r=>r.w&&r.h);
+  return {elements:out,charts:charts,pictures:pics,fit_boxes:boxes,collisions:coll,chart_collisions:cc,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
  show(shot){const root=document.documentElement;root.classList.toggle('transparent',!!shot.transparent);
   const nodes=Array.from(document.querySelectorAll('[data-layer]'));
   if(shot.element){const t=document.querySelector('[data-el="'+shot.element+'"]');nodes.forEach(n=>{n.style.visibility='hidden';});
@@ -191,6 +214,7 @@ window.__bn={
   return {box:null};}
 };})();
 """
+_SCRIPT = _JS.replace("@UNITS@", json.dumps(sorted(UNITS)))
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------------
@@ -527,13 +551,19 @@ def page_html(s: PageSpec) -> str:
     p = s.palette
     css_vars = ";".join(f"{k}:{v}" for k, v in p.css_vars().items())
     z = _zones(s)
-    if s.shot is not None:
+    if s.shot is not None or s.cards:
+        from brain_nexus.media.creative import cards as CA
         from brain_nexus.media.creative import shots as SH
     family = (PH.presenter_full if s.presenter_full else PH.presenter_framed if s.presenter_framed else L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
               else L.thumbnail if s.thumb else L.FAMILY[s.family])
-    body = f'<div class="shot">{SH.page(s)}</div>' if s.shot is not None else family(s, z) + (_video_extras(s) if s.video else "")
+    if s.shot is not None:
+        body = f'<div class="shot">{SH.page(s)}</div>'
+    elif s.cards:
+        body = f'<div class="shot cards">{CA.page(s) or family(s, z)}</div>'
+    else:
+        body = family(s, z) + (_video_extras(s) if s.video else "")
     covers = s.backdrop or any(q["box"]["y"] + q["box"]["h"] > s.height * 0.95 for q in s.placed)
-    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and not covers and not s.presenter_full and s.shot is None:
+    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and not covers and not s.presenter_full and s.shot is None and not s.cards:
         # the platform's own controls cover this strip (and a video's captions sit in it): a quiet colour, no content
         body = L.base_strip(s, s.safe["bottom_px"] - 22 * u) + body
     radius = 26 * u
@@ -611,7 +641,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
  border-radius:{_px(18 * u)};padding:{_px(18 * u)} {_px(26 * u)}}}
 .ltbar{{width:{_px(8 * u)};background:var(--accent);border-radius:{_px(4 * u)}}}
 .ltin{{display:flex;flex-direction:column;gap:{_px(4 * u)}}} .lt .subhead,.lt .caption{{color:var(--surface-ink)}}
-{L.css(s)}{PH.css(s)}{SH.css(s) if s.shot is not None else ""}
+{L.css(s)}{PH.css(s)}{SH.css(s) if s.shot is not None or s.cards else ""}{CA.css(s) if s.cards else ""}
 {_type_css(s)}
 """
     return (f"<!DOCTYPE html><html lang=\"{'hi' if s.language == 'hi' else 'en'}\"><head><meta charset=\"utf-8\">"
@@ -619,7 +649,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
             f"font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">"
             f"<style>{css}</style></head><body>"
             f'<div class="bg" data-layer="background" data-el="background"></div>{body}'
-            f"<script>{_JS}</script></body></html>")
+            f"<script>{_SCRIPT}</script></body></html>")
 
 
 __all__ = ["Cell", "PageSpec", "Side", "overlay_opacity", "page_html"]
