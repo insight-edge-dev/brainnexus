@@ -7,7 +7,7 @@ sound come from ``/people/.../preview/...``. Nothing here orders, pays or publis
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Response
@@ -18,6 +18,7 @@ from brain_nexus.connectors import speech_credits as sc
 from brain_nexus.connectors import speech_models as sm
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin
+from brain_nexus.core.contracts import AnswerTimestamp, format_utc
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import studio_estimate as se
@@ -86,7 +87,7 @@ class StudioPerson(BaseModel):
     previews: list[Literal["image", "video", "audio"]] = Field(description="previews our own route can deliver")
     available: bool
     own: bool = Field(description="belongs to the provider account, not to the public list")
-    last_seen_at: datetime | None = None
+    last_seen_at: AnswerTimestamp | None = None
     selectable: bool
     blocked_by: list[StudioNote] = Field(description="why it cannot be chosen; empty when it can")
     needed_for_real: list[StudioNote] = Field(description="needed for real generation only; never an error in a simulated run")
@@ -98,8 +99,8 @@ class StudioPerson(BaseModel):
 
 class StudioListAge(BaseModel):
     provider_id: str
-    read_at: datetime | None = Field(description="the newest entry")
-    complete_read_at: datetime | None = Field(description="when the whole list was read last; null: never to its end")
+    read_at: AnswerTimestamp | None = Field(description="the newest entry")
+    complete_read_at: AnswerTimestamp | None = Field(description="when the whole list was read last; null: never to its end")
     age_days: int
     stale: bool = Field(description="older than 7 days; the entries stay usable")
 
@@ -140,7 +141,7 @@ class StudioFavourite(StudioPersonRef):
 class StudioRecentItem(BaseModel):
     provider_id: str
     person_id: str
-    last_used_at: datetime
+    last_used_at: AnswerTimestamp
     times: int
     simulated: bool = Field(description="used in simulated runs only")
 
@@ -159,7 +160,7 @@ class StudioCollection(BaseModel):
     avatars: int
     voices: int
     clients: list[str]
-    updated_at: datetime
+    updated_at: AnswerTimestamp
 
 
 class StudioCollections(BaseModel):
@@ -221,9 +222,9 @@ class StudioRight(BaseModel):
     in_force: bool
     requested_by: str
     decided_by: str | None = None
-    decided_at: datetime | None = None
+    decided_at: AnswerTimestamp | None = None
     decision_note: str | None = None
-    created_at: datetime
+    created_at: AnswerTimestamp
 
 
 class StudioRights(BaseModel):
@@ -379,7 +380,7 @@ class StudioSelection(BaseModel):
     supersedes: str | None
     made_by: str
     made_by_human: bool
-    created_at: datetime
+    created_at: AnswerTimestamp
     ask: dict[str, Any]
     result: StudioProposal
 
@@ -459,7 +460,7 @@ class StudioEstimate(BaseModel):
 class StudioSwitch(BaseModel):
     on: bool
     changed_by: str | None
-    changed_at: datetime | None
+    changed_at: AnswerTimestamp | None
     reason: str | None
     not_possible_here: str | None
 
@@ -472,7 +473,7 @@ class StudioSwitchBody(_In):
 class StudioLastTry(BaseModel):
     status: Literal["RUNNING", "DONE", "PARTIAL", "FAILED"]
     error_code: str | None
-    started_at: datetime
+    started_at: AnswerTimestamp
     can_go_on: bool = Field(description="the next reading starts at the page where this one stopped")
 
 
@@ -486,7 +487,7 @@ class StudioListState(StudioListAge):
 class StudioBalance(BaseModel):
     allowed: int
     used: int = Field(description="as the account said at read_at")
-    read_at: datetime
+    read_at: AnswerTimestamp
     held: int = Field(description="reserved by open orders of ours")
     spent_since: int = Field(description="used by finished orders of ours since then")
     left: int
@@ -506,8 +507,8 @@ class StudioReading(BaseModel):
     complete: bool | None
     error_code: str | None
     started_by: str
-    started_at: datetime
-    finished_at: datetime | None
+    started_at: AnswerTimestamp
+    finished_at: AnswerTimestamp | None
 
 
 class StudioCatalogueState(BaseModel):
@@ -538,7 +539,7 @@ class StudioSpeechModel(BaseModel):
 
 class StudioSpeechModels(BaseModel):
     items: list[StudioSpeechModel]
-    read_at: datetime | None = Field(description="when the account's own list was read; null: documentation only")
+    read_at: AnswerTimestamp | None = Field(description="when the account's own list was read; null: documentation only")
     automatic: str
 
 
@@ -562,7 +563,7 @@ class StudioLibraryVoice(BaseModel):
     can_be_added: bool
     blocked_by: list[StudioNote]
     has_preview: bool
-    read_at: datetime
+    read_at: AnswerTimestamp
 
 
 class StudioLibraryVoices(BaseModel):
@@ -657,7 +658,7 @@ def _file(x: Preview, range_: str | None) -> Response:
     head = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": "inline",
             "X-Preview-Source": "stored" if x.stored_at else "provider",
-            **({"X-Preview-Stored-At": x.stored_at.isoformat()} if x.stored_at else {})}
+            **({"X-Preview-Stored-At": format_utc(x.stored_at)} if x.stored_at else {})}
     got = parse_range(range_, len(data))
     if got == UNSATISFIABLE:
         return Response(status_code=416, headers={**head, "Content-Range": f"bytes */{len(data)}"})
