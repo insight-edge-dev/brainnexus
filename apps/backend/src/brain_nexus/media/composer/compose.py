@@ -152,19 +152,21 @@ def narration_cues(sb: ProductionStoryboard) -> tuple[list[subtitles.Cue], list[
     return (subtitles.cues_from_script(segs) if segs else []), windows
 
 
-def caption_band(frame: tuple[int, int], safe: dict[str, int], *, burn_in: bool) -> captions.Band | None:
+def caption_band(frame: tuple[int, int], safe: dict[str, int], *, burn_in: bool, foot_px: int = 0, font_px: float = 0,
+                 accent: str = "") -> captions.Band | None:
     """The strip a layout keeps free, or None when this production burns no captions in."""
-    return captions.band(frame, safe) if burn_in and engine.capabilities().subtitle_burn_in else None
+    return captions.band(frame, safe, foot_px=foot_px, font_px=font_px, accent=accent) if burn_in and engine.capabilities().subtitle_burn_in else None
 
 
 def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path, *, cues: list[subtitles.Cue],
                  band: captions.Band | None, brand_id: str | None = None, timeout_s: int = 900,
                  language: str = "en", timed_words: list[tuple[str, int, int]] | None = None,
-                 chapters: list[dict[str, Any]] | None = None, comment: str | None = None) -> tuple[Path, bool]:
+                 chapters: list[dict[str, Any]] | None = None, comment: str | None = None,
+                 without: list[tuple[int, int]] | None = None) -> tuple[Path, bool]:
     """``band``: where the captions are burned in (``caption_band``, kept free by the layout); None burns none.
     ``timed_words``: measured speech, so that every burned-in part appears with its first word. ``chapters``
     (``start_ms``, ``end_ms``, ``title``): written into the MP4, for players that show them.
-    ``comment``: the file's comment tag (the disclosure of AI-generated media travels with the video)."""
+    ``without``: windows in which the picture shows the spoken line itself. ``comment``: the file's comment tag (the disclosure of AI-generated media travels with the video)."""
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
     w, h = sb.frame
@@ -175,7 +177,7 @@ def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path,
         font = captions.font_for(brand_id, language)
         (work / "fonts").mkdir(parents=True, exist_ok=True)
         (work / "fonts" / font.file).write_bytes(font.data)
-        (work / "subs.ass").write_text(captions.ass(captions.split(cues, band, font, timed=timed_words), band, (w, h), font),
+        (work / "subs.ass").write_text(captions.ass(captions.split(cues, band, font, timed=timed_words, without=without), band, (w, h), font),
                                        encoding="utf-8")
         vf = "subtitles=subs.ass:fontsdir=fonts,format=yuv420p"
     dur = f"{sb.duration_ms / 1000:.3f}"
@@ -212,7 +214,8 @@ def extract_audio(clip: Path, work: Path, name: str) -> Path:
     if clip.parent != work:
         (work / f"{name}.mp4").write_bytes(clip.read_bytes())
         clip = work / f"{name}.mp4"
-    engine.run_ffmpeg(["-y", "-i", clip.name, "-vn", "-ac", "2", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
+    # the sound may start later than the picture in the file: that gap belongs to the lips
+    engine.run_ffmpeg(["-y", "-i", clip.name, "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "2", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
                        "-map_metadata", "-1", f"{name}.wav"], cwd=work)
     return work / f"{name}.wav"
 

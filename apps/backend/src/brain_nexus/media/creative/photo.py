@@ -6,7 +6,10 @@ When a unit has an authorized provider image, the picture is the main visual, no
 * ``split``  the picture takes a side or the top, the words stand on the brand field that overlaps it;
 * ``frame``  the picture as a rounded print on the brand field;
 * ``arch``   the picture cut out as an arch under a centred statement;
-* ``band``   the full-width picture that opens a list, a comparison or a figure (``layouts.stage``).
+* ``band``   the full-width picture that opens a list, a comparison or a figure (``layouts.stage``);
+* ``tall``   a vertical video: the picture runs from the top to the bottom of the frame, its subject in the upper third,
+  the words below it (``tall_stage``, ``tall_statement``). A picture whose subject stands elsewhere is shown sharp in
+  the upper part and goes on out of focus.
 
 The same functions tell ``asset_plan`` which size and which free area each arrangement needs, so the picture is asked
 for in the shape it will be shown. Where words stand on a picture, the darkest and lightest colours really under them
@@ -16,7 +19,7 @@ keep the subject (``provider_media.Artwork.crop``).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from brain_nexus.media.creative import html as H
@@ -24,14 +27,16 @@ from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines,
 from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance, mix
 from brain_nexus.media.creative.provider_media import Box, View, _cover
 
-Arrangement = Literal["bleed", "split", "frame", "arch", "band", "presenter"]
+Arrangement = Literal["bleed", "split", "frame", "arch", "band", "tall", "presenter"]
 ON_PICTURE_MIN = 4.8  # a little above 4.5:1: a moving picture shows slightly other colours than the measured ones
 SCRIM_MAX = 0.9
 
 
-def arrangement(family: str, composition: str, aspect: str, *, thumb: bool = False) -> Arrangement:
+def arrangement(family: str, composition: str, aspect: str, *, thumb: bool = False, video: bool = False) -> Arrangement:
     if thumb:
         return "bleed"
+    if video and aspect == "9:16":
+        return "tall"
     if family == "editorial_split":
         return {"art_right": "split", "art_left": "frame"}.get(composition, "bleed")  # type: ignore[return-value]
     if family == "typographic_poster":
@@ -41,7 +46,7 @@ def arrangement(family: str, composition: str, aspect: str, *, thumb: bool = Fal
 
 def picture_box(arr: Arrangement, aspect: str, *, video: bool = False) -> Box:
     """The picture's box as fractions of the frame (what a picture is ordered for; the page adjusts it to its text)."""
-    if arr in ("bleed", "presenter"):
+    if arr in ("bleed", "presenter", "tall"):
         return 0.0, 0.0, 1.0, 1.0
     if aspect == "16:9":
         return {"split": (0.46, 0.0, 0.54, 1.0), "frame": (0.52, 0.09, 0.42, 0.82), "arch": (0.56, 0.1, 0.34, 0.9),
@@ -57,8 +62,8 @@ def free_area(arr: Arrangement, aspect: str) -> str:
     """Where the words will stand, for the picture's prompt. Empty: nowhere on the picture."""
     if arr == "bleed":
         return "the left half" if aspect == "16:9" else "the upper half"
-    if arr == "presenter":
-        return "the lower half"
+    if arr in ("tall", "presenter"):
+        return "the lower two thirds"
     if arr == "band":
         return "the upper half" if aspect == "16:9" else "the left two thirds"
     return ""
@@ -103,8 +108,9 @@ def _rgba(c: str, a: float) -> str:
 
 
 def _gradient(s: PageSpec, sc: Scrim, x: float, y: float, w: float, h: float, *, solid: Box, axis: str,
-              fade: float, el: str = "scrim") -> str:
-    """A scrim over ``(x, y, w, h)``: full strength over ``solid`` and an eased fall-off over ``fade`` px around it."""
+              fade: float, el: str = "scrim", rest: float = 0.0) -> str:
+    """A scrim over ``(x, y, w, h)``: full strength over ``solid`` and an eased fall-off over ``fade`` px around it.
+    ``rest``: the share of its strength it keeps from there to the end, so that no bright strip opens below the words."""
     if sc.opacity < 0.04:
         return ""
     a0, size = (x, w) if axis == "x" else (y, h)
@@ -113,6 +119,9 @@ def _gradient(s: PageSpec, sc: Scrim, x: float, y: float, w: float, h: float, *,
     for at, k in ((lo - fade, 0.0), (lo - fade * 0.66, 0.26), (lo - fade * 0.33, 0.7), (lo, 1.0), (hi, 1.0),
                   (hi + fade * 0.33, 0.7), (hi + fade * 0.66, 0.26), (hi + fade, 0.0)):
         stops.append((max(0.0, min(1.0, (at - a0) / size)), k))
+    if rest:
+        at = min(1.0, (hi - a0) / size)
+        stops = [*stops[:5], (at + (1 - at) * 0.35, 1 - (1 - rest) * 0.6), (1.0, rest)]
     if lo <= a0 + 2:
         stops = [(0.0, 1.0), *stops[4:]]
     if hi >= a0 + size - 2:
@@ -127,13 +136,23 @@ def _on(sc: Scrim, inner: str) -> str:
 
 
 # ---- the picture --------------------------------------------------------------------------------------------------
+def _on_page(focus: Box, crop: Box, frame: Box) -> dict[str, float]:
+    """The visible part of the subject in page px."""
+    x0, y0 = max(focus[0], crop[0]), max(focus[1], crop[1])
+    x1, y1 = min(focus[0] + focus[2], crop[0] + crop[2]), min(focus[1] + focus[3], crop[1] + crop[3])
+    kx, ky = frame[2] / crop[2], frame[3] / crop[3]
+    return {"x": round(frame[0] + (x0 - crop[0]) * kx, 1), "y": round(frame[1] + (y0 - crop[1]) * ky, 1),
+            "w": round(max(0.0, x1 - x0) * kx, 1), "h": round(max(0.0, y1 - y0) * ky, 1)}
+
+
 def place(s: PageSpec, x: float, y: float, w: float, h: float, *, at: tuple[float, float] = (0.5, 0.5),
           crop: Box | None = None, css: str = "", el: str = "artwork") -> tuple[str, Box]:
     """The picture in a box, cropped around its subject; the page remembers it (motion, quality checks)."""
     assert s.image is not None
     c = crop or s.image.crop(w, h, at=at, variant=s.variant).box
     s.placed.append({"el": el, "box": {"x": x, "y": y, "w": w, "h": h}, "crop": [round(v, 5) for v in c],
-                     "subject_seen": round(_cover(s.image.focus, c), 3)})
+                     "subject_seen": round(_cover(s.image.focus, c), 3),
+                     "subject": _on_page(s.image.focus, c, (x, y, w, h))})
     return (f'<div class="art photo" data-layer="artwork" data-el="{el}" style="{_box(x, y, w, h)}{css}">'
             f'{s.image.svg(c)}</div>'), c
 
@@ -148,7 +167,7 @@ def _tones(s: PageSpec, crop: Box, frame: Box, area: Box) -> tuple[str, ...]:
 
 # ---- one statement and one picture --------------------------------------------------------------------------------
 def _words(s: PageSpec, x: float, y: float, w: float, h: float, *, just: str, big: float, centred: bool = False,
-           lines: int = 5, points: bool = True, rule: bool = False) -> str:
+           lines: int = 5, points: bool = True, rule: bool = False, body_k: float = 1.0) -> str:
     u = _u(s)
     ta = "center" if centred else "left"
     pts = s.points[:3] if points else []
@@ -160,11 +179,12 @@ def _words(s: PageSpec, x: float, y: float, w: float, h: float, *, just: str, bi
             f'align-items:{"center" if centred else "flex-start"};gap:{_px(24 * u)}">{H._kicker(s)}'
             f'{_t("headline", "display", s.headline, max_lines=s.max_lines.get("headline", lines), inner=H._headline_html(s.headline, s.highlight), style=st)}'
             + ('<div class="accentrule" data-layer="surface" data-el="poster_rule"></div>' if rule else "")
-            + _t("body", "body", s.body, max_lines=4, style=f"text-align:{ta}")
+            + _t("body", "body", s.body, max_lines=6 if body_k > 1 else 4, style=f"text-align:{ta}" + (
+                f";font-size:{_px(_size(s, s.scale.level('body')) * body_k)}" if body_k > 1 else ""))
             + (f'<div class="clist" data-layer="surface">{rows}</div>' if rows else "") + "</div>")
 
 
-def _need(s: PageSpec, w: float, big: float, *, points: bool = True, rule: bool = False) -> float:
+def _need(s: PageSpec, w: float, big: float, *, points: bool = True, rule: bool = False, body_k: float = 1.0) -> float:
     u, gap = _u(s), 24 * _u(s)
     lv = s.scale.level("display")
     out = min(_est_lines(s.headline, big, w, em=0.55), s.max_lines.get("headline", 5)) * big * H._lh(s, lv)
@@ -173,7 +193,8 @@ def _need(s: PageSpec, w: float, big: float, *, points: bool = True, rule: bool 
     if rule:
         out += 10 * u + gap
     if s.body:
-        out += gap + min(_est_lines(s.body, _size(s, s.scale.level("body")), w, em=0.53), 4) * H._line_px(s, "body")
+        size = _size(s, s.scale.level("body")) * body_k
+        out += gap + min(_est_lines(s.body, size, w, em=0.53), 6 if body_k > 1 else 4) * H._line_px(s, "body") * body_k
     if points and s.points:
         out += gap + sum(min(2, _est_lines(p, _size(s, s.scale.level("body")), w - 50 * u, em=0.53)) * H._line_px(
             s, "body") + 26 * u for p in s.points[:3])
@@ -193,6 +214,19 @@ def _big(s: PageSpec, w: float, h: float, *, up: float, points: bool = True, rul
             break
         k -= 0.04
     return base * k
+
+
+def _roomy(s: PageSpec, w: float, h: float, *, up: float) -> tuple[float, float]:
+    """(headline size, body factor). A page with one word and one line sets them large instead of leaving an empty
+    field; both grow together."""
+    big = _big(s, w, h, up=up)
+    if s.points or _need(s, w, big) > h * 0.62:
+        return big, 1.0
+    big = _big(s, w, h * 0.62, up=2.3)
+    k = 1.0
+    while s.body and k < 1.62 and _need(s, w, big, body_k=k + 0.06) <= h * 0.84:
+        k += 0.06
+    return big, round(k, 2)
 
 
 def bleed(s: PageSpec, z: dict[str, float]) -> str:
@@ -218,8 +252,16 @@ def bleed(s: PageSpec, z: dict[str, float]) -> str:
         art, _ = place(s, 0, 0, W, H_, crop=crop)
         solid = (x - z["x0"] if side == "left" else x - 40 * u, 0.0, tw + z["x0"] + 10 * u if side == "left" else W, H_)
         sc = scrim_for(s, _tones(s, crop, (0, 0, W, H_), (x, z["y0"], tw, z["y1"] - z["y0"])))
-        return (art + _gradient(s, sc, 0, 0, W, H_, solid=solid, axis="x", fade=W * 0.26)
-                + _on(sc, _words(s, x, z["y0"], tw, fy - z["y0"], just="center", big=big) + H._foot(s, z, x, tw)))
+        # the fine print often stands on something else (a table under a bright wall): it gets the scrim it needs there
+        low = _tones(s, crop, (0, 0, W, H_), (x, fy + 10 * u, tw, z["y1"] - fy - 10 * u))
+        fc = scrim_for(s, tuple(mix(t, sc.colour, sc.opacity) for t in low))
+        end = (x + tw + 20 * u) / W * 100 if side == "left" else (W - x + 20 * u) / W * 100
+        mask = f"linear-gradient(to {'right' if side == 'left' else 'left'},#000 {end:.1f}%,transparent {end + 24:.1f}%)"
+        shade = _gradient(s, fc, 0, 0, W, H_, solid=(0, fy + 10 * u, W, H_ - fy), axis="y", fade=H_ * 0.12, el="scrim_foot")
+        if shade:
+            shade = f'<div style="position:absolute;inset:0;-webkit-mask-image:{mask};mask-image:{mask}">{shade}</div>'
+        return (art + _gradient(s, sc, 0, 0, W, H_, solid=solid, axis="x", fade=W * 0.26) + shade
+                + _on(sc, _words(s, x, z["y0"], tw, fy - z["y0"], just="center", big=big)) + _on(fc, H._foot(s, z, x, tw)))
     x, w = z["x0"], z["w"]
     fy = H._foot_top(s, z, w)
     room = fy - z["y0"]
@@ -299,14 +341,14 @@ def column(s: PageSpec, z: dict[str, float]) -> str:
     fy = H._foot_top(s, z, w)
     px = W * 0.585
     tw = px - x - 40 * u
-    big = _big(s, tw, (fy - z["y0"]) * 0.97, up=1.2)
-    if _need(s, tw, big) > (fy - z["y0"]) * 1.05:  # too narrow for these words
+    big, body_k = _roomy(s, tw, (fy - z["y0"]) * 0.97, up=1.2)
+    if body_k == 1.0 and _need(s, tw, big) > (fy - z["y0"]) * 1.05:  # too narrow for these words
         px, tw = W * 0.66, W * 0.66 - x - 36 * u
         big = _big(s, tw, (fy - z["y0"]) * 0.97, up=1.2)
     art, _ = place(s, px, 0, W - px, fy - 6 * u, at=(0.5, 0.56), css=f"border-radius:0 0 0 {_px(56 * u)}")
     bar = (f'<div class="pband" data-layer="surface" data-el="split_bar" style="{_box(px - 5 * u, z["y0"], 10 * u, 120 * u)}'
            f'border-radius:{_px(5 * u)}"></div>')
-    return art + bar + _words(s, x, z["y0"], tw, fy - z["y0"], just="center", big=big) + H._foot(s, z, x, w)
+    return art + bar + _words(s, x, z["y0"], tw, fy - z["y0"], just="center", big=big, body_k=body_k) + H._foot(s, z, x, w)
 
 
 def frame(s: PageSpec, z: dict[str, float]) -> str:
@@ -378,54 +420,246 @@ def arch(s: PageSpec, z: dict[str, float]) -> str:
             + H._foot(s, z, x, w))
 
 
+# ---- a vertical video ---------------------------------------------------------------------------------------------
+def _tall(s: PageSpec, bh: float) -> tuple[str, Box, Box]:
+    """The picture over the whole frame with its subject above ``bh``: (html, the crop behind the words, its box).
+    Only a picture ordered for this shape can do that sharp all the way; any other one keeps its subject sharp in the
+    upper part and goes on below it out of focus."""
+    assert s.image is not None
+    W, H_ = float(s.width), float(s.height)
+    whole = (0.0, 0.0, W, H_)
+    v = s.image.crop(W, H_, at=(0.5, bh * 0.56 / H_), text=(0.0, bh / H_, 1.0, 1 - bh / H_), variant=s.variant)
+    f = _on_page(s.image.focus, v.box, whole)
+    s.backdrop = True
+    if v.seen >= 0.9 and f["y"] + f["h"] <= bh * 1.02:
+        art, crop = place(s, 0, 0, W, H_, crop=v.box)
+        return art, crop, whole
+    back = s.image.crop(W, H_, at=(0.5, 0.5))
+    k = 0.12
+    under = (f'<div class="art" data-layer="background" data-el="backdrop" style="{_box(0, 0, W, H_)}">'
+             f'<div style="position:absolute;inset:-{k:.0%};filter:blur({_px(64 * _u(s))}) saturate(1.08)">{s.image.svg(back.box)}'
+             '</div></div>')
+    fade = "linear-gradient(#000 80%,transparent)"
+    art, _ = place(s, 0, 0, W, bh, at=(0.5, 0.53), css=f"-webkit-mask-image:{fade};mask-image:{fade}")
+    f = s.placed[-1]["subject"]  # its foot fades out where the words and their scrim begin: it is no longer seen there
+    f["h"] = round(max(0.0, min(f["y"] + f["h"], bh * 0.92) - f["y"]), 1)
+    return under + art, back.box, whole
+
+
+def _shade(s: PageSpec, crop: Box, frame: Box, top: float, foot: float) -> tuple[Scrim, str]:
+    """The scrim from the first word down past the captions; below them the picture comes back a little."""
+    u, W, H_ = _u(s), float(s.width), float(s.height)
+    sc = scrim_for(s, _tones(s, crop, frame, (0, top, W, foot - top)))
+    sc = Scrim(sc.colour, max(sc.opacity, 0.5), sc.ink, sc.muted, sc.accent)
+    end = min(H_, foot + 190 * u)
+    return sc, _gradient(s, sc, 0, 0, W, H_, solid=(0, top, W, end - top), axis="y", fade=H_ * 0.09, rest=REST)
+
+
+def tall_stage(s: PageSpec, z: dict[str, float], *, lines: int, role: str, body: str, dense: bool) -> object:
+    """The stage of a list, a figure or a comparison in a vertical video."""
+    from brain_nexus.media.creative.layouts import Stage, _headline
+    from brain_nexus.media.creative.layouts import _need as head_need
+
+    u, H_ = _u(s), float(s.height)
+    # the AI line stands on the picture and the small line above the headline is left out: the room goes to the picture
+    page, s = s, replace(s, badge="", kicker="")
+    x, w, fy = z["x0"], z["w"], H._foot_top(s, z, z["w"])
+    need = head_need(s, w, role=role, lines=lines, body=body)
+    n = len(s.cells)  # what the content below the headline needs
+    least = (112 * n + 12 * (n - 1) if n else 470 if s.chart_svg else 610 if s.fact else 520 if dense else 470) * u
+    ty = max(z["y0"] + 30 * u, min(H_ * 0.31, fy - least - need - 28 * u))
+    art, crop, frame_ = _tall(page, ty / 0.92)
+    sc, shade = _shade(s, crop, frame_, ty, z["y1"])
+    y = ty + need + 28 * u
+    rule = mix(sc.colour, sc.ink, 0.45)
+    names = f"--ink:{sc.ink};--display:{sc.ink};--ink-muted:{sc.muted};--rule:{rule}"
+    head = _on(sc, _headline(s, x, ty, w, need, role=role, lines=lines, body=body))
+    # the parts of the content that stand on no card of their own take the picture's ink too
+    art += _on(Scrim(sc.colour, 0.0, "#FFFFFF", "#F1F4F7", "#FFFFFF"), _ai_line(page, x, page.top_safe, _dark(s)))
+    return Stage(f'{art}{shade}{head}<div style="{names}">', x, y, w, fy - y, f'</div>{_on(sc, H._foot(s, z, x, w))}')
+
+
+def tall_statement(s: PageSpec, z: dict[str, float]) -> str:
+    """One statement in a vertical video: the picture fills the frame, the words close its safe part."""
+    u, H_ = _u(s), float(s.height)
+    page, s = s, replace(s, badge="")
+    x, w, fy = z["x0"], z["w"], H._foot_top(s, z, z["w"])
+    centred = s.composition == "centered_axis"
+    big = _big(s, w, fy - H_ * 0.33, up=1.5, points=True)
+    need = min(_need(s, w, big), fy - z["y0"])
+    ty = fy - need
+    art, crop, frame_ = _tall(page, min(H_ * 0.6, ty / 0.95))
+    sc, shade = _shade(s, crop, frame_, ty, z["y1"])
+    line = _on(Scrim(sc.colour, 0.0, "#FFFFFF", "#F1F4F7", "#FFFFFF"), _ai_line(page, x, page.top_safe, _dark(s)))
+    return (art + shade + line + _on(sc, _words(s, x, ty, w, need, just="flex-end", big=big, centred=centred)
+                              + H._foot(s, z, x, w)))
+
+
 def compose(s: PageSpec, z: dict[str, float]) -> str:
-    arr = arrangement(s.family, s.composition, _aspect(s), thumb=s.thumb)
+    arr = arrangement(s.family, s.composition, _aspect(s), thumb=s.thumb, video=s.video)
+    if arr == "tall":
+        return tall_statement(s, z)
     return {"bleed": bleed, "split": split, "frame": frame, "arch": arch}[arr](s, z)
 
 
-# ---- the presenter fills the frame --------------------------------------------------------------------------------
+# ---- a presenter in a vertical video ------------------------------------------------------------------------------
 FACE_ZONE = (0.06, 0.455)  # top and bottom of the part of a tall frame that belongs to the presenter's face
+REST = 0.35  # how much of a video's scrim goes on below the captions
+FRAMED_TOP = 0.38  # the share of a tall frame a wide clip fills
+
+
+def _support(s: PageSpec, *, big: bool, step: bool) -> list[str]:
+    """The one thing shown beside the spoken words: a figure, a fact, a pair or a short list."""
+    head = _size(s, s.scale.level("headline"))
+    if s.figure:
+        return [f'<div class="figwrap">{_t("figure", "figure", s.figure, max_lines=1)}'
+                f'{_t("figure_label", "subhead" if big else "body", s.figure_label, max_lines=2)}</div>']
+    if s.fact:
+        return [_t("fact", "headline" if big else "subhead", s.fact, max_lines=4)]
+    if s.milestones or s.sides:
+        pairs = [(H.when(a), b) for a, b in (s.milestones[:1] + s.milestones[-1:])] if s.milestones else [
+            (sd.label, sd.figure or (sd.points[0] if sd.points else "")) for sd in s.sides[:2]]
+        return ['<div class="pgrid full">' + "".join(
+            f'<div class="grp">{_t(f"side{i + 1}_label", "label", a, max_lines=2)}'
+            f'{_t(f"side{i + 1}_figure", "subhead", b, max_lines=3)}</div>' for i, (a, b) in enumerate(pairs)) + "</div>"]
+    items = [c.title for c in s.cells[:4]] or s.points[:4]
+    if items:
+        st = f' style="font-size:{_px(min(head * 0.8, _size(s, s.scale.level("subhead"))))}"' if big else ""
+        return ['<div class="clist tight" data-layer="surface">' + "".join(
+            f'<div class="crow body"{f' data-step="{i + 1}"' if step else ""} data-layer="typography" '
+            f'data-el="item_{i + 1}" data-text="1" data-fit data-max-lines="2"{st}><span class="pbar" data-layer="surface">'
+            f'</span><span>{H.E(t)}</span></div>' for i, t in enumerate(items)) + "</div>"]
+    return [_t("body", "subhead" if big else "body", s.body, max_lines=3)] if s.body else []
+
+
+def card_colours(s: PageSpec) -> tuple[str, str]:
+    """Top and bottom colour of the brand field that carries the longer words of a presenter scene without a picture."""
+    return mix(s.palette.primary, "#05080C", 0.45), mix(s.palette.primary, "#05080C", 0.78)
+
+
+def _dark(s: PageSpec) -> str:
+    return mix(s.palette.primary, "#05080C", 0.74)
+
+
+def _ai_line(s: PageSpec, x: float, y: float, colour: str) -> str:
+    """The AI line of a presenter: at the top beside the head, or right under a framed clip; not with the captions."""
+    u = _u(s)
+    return (f'<div class="pill" data-layer="surface" data-el="ai_pill" style="position:absolute;left:{_px(x)};'
+            f'top:{_px(y)};background:{_rgba(colour, 0.78)};border-radius:{_px(40 * u)};display:flex">'
+            f'<div class="badge" data-layer="furniture" data-el="badge" data-text="1" '
+            f'style="font-size:{_px(s.badge_px * u)}">{H.E(s.badge)}</div></div>') if s.badge else ""
+
+
+def words_alone(s: PageSpec) -> bool:
+    """The captions already show all there is to read: no headline stands on the presenter."""
+    more = s.figure or s.fact or s.cells or s.points or s.milestones or s.sides
+    return s.headline_spoken and (s.cut or not more)
+
+
+def _cut_need(s: PageSpec, w: float) -> float:
+    """Estimated height of the words of a cutaway: the line and its one supporting element."""
+    u, sub = _u(s), H._line_px(s, "subhead")
+    size = _size(s, s.scale.level("subhead"))
+    out = min(4, _est_lines(s.headline, size, w, em=0.54)) * sub + 28 * u
+    items = [c.title for c in s.cells[:4]] or s.points[:4]
+    if s.figure:
+        out += H._line_px(s, "figure") + sub + 28 * u
+    elif s.fact:
+        out += min(4, _est_lines(s.fact, _size(s, s.scale.level("headline")), w)) * H._line_px(s, "headline") + 28 * u
+    elif s.milestones or s.sides:
+        out += 3.4 * sub
+    elif items:
+        out += sum(min(2, _est_lines(t, size, w - 60 * u, em=0.54)) * sub + 12 * u for t in items) + 28 * u
+    elif s.body:
+        out += min(3, _est_lines(s.body, size, w, em=0.54)) * sub + 28 * u
+    return out * 1.04
 
 
 def presenter_full(s: PageSpec, z: dict[str, float]) -> str:
-    """A tall presenter scene: the clip is the picture (it is composited under this page's surface layer); below the
-    face one statement and at most one supporting element stand on a scrim that suits any clip."""
+    """A tall presenter scene: the clip is the picture (it is composited under this page's surface layer). Its headline
+    stands on the chest for a few seconds only (step 1; left out when the speech begins with it: the captions show it);
+    then the presenter is alone with the captions. The longer words are shown while the unit's picture, or the brand
+    field when it has none, takes over (step 2). A scene too short for that shows them with the headline."""
     u, W, H_ = _u(s), float(s.width), float(s.height)
-    art = ""
-    if s.image is not None:  # seen behind a presenter filmed on a plain screen, and in the cutaway
-        art, _ = place(s, 0, 0, W, H_, at=(0.5, 0.36))
+    s.backdrop = True
     x, w = z["x0"], z["w"]
-    fy = H._foot_top(s, z, w)
-    y = H_ * FACE_ZONE[1] + 14 * u
-    sc = Scrim(mix(s.palette.primary, "#05080C", 0.74), 0.76, "#FFFFFF", "#F1F4F7",
-               ensure_contrast(s.palette.accent, mix(s.palette.primary, "#05080C", 0.74), 3.0)[0])
+    dark = _dark(s)
+    sc = Scrim(dark, 0.76, "#FFFFFF", "#F1F4F7", ensure_contrast(s.palette.accent, dark, 3.0)[0])
+    top_line = _ai_line(s, x, s.top_safe, dark)
+    foot_s = replace(s, badge="", counter="")  # the calculation note stays for the whole scene
+    fy = H._foot_top(foot_s, z, w)
+    art, crop, low = "", (0.0, 0.0, 1.0, 1.0), H_ * 0.42
+    if s.image is not None:  # seen behind a presenter filmed on a plain screen, and in the cutaway
+        if s.cut:
+            low = max(low, fy - _cut_need(s, w))
+        art, crop, _ = _tall(s, low)
+    # the fine print and the captions stand on the clothes for the whole scene
+    foot = Scrim(dark, 0.72, sc.ink, sc.muted, sc.accent)
+    base = _gradient(s, foot, 0, 0, W, H_, solid=(0, fy + 20 * u, W, z["y1"] - fy + 170 * u), axis="y", fade=H_ * 0.05,
+                     el="scrim_foot", rest=REST)
+    head = f"font-size:{_px(_size(s, s.scale.level('headline')))}"
+
+    def group(step: int, parts: list[str], top: float, scrim: Scrim, just: str) -> str:
+        ground = "" if not scrim.opacity else _gradient(s, scrim, 0, 0, W, fy + 14 * u, solid=(0, top + 20 * u, W, fy - 6 * u - top),
+                                                        axis="y", fade=H_ * 0.075, el=f"scrim_{step}")
+        return (f'<div data-step="{step}" data-alt="{step}">' + ground
+                + _on(scrim, f'<div class="col" data-fit-box="text_{step}" style="{_box(x, top, w, fy - top)}'
+                             f'justify-content:{just};gap:{_px((28 if step == 2 else 22) * u)}">{"".join(parts)}</div>')
+                + "</div>")
+    title = _t("headline", "headline", s.headline, max_lines=s.max_lines.get("headline", 3),
+               inner=H._headline_html(s.headline, s.highlight), style=head)
+    lines = min(3, _est_lines(s.headline, _size(s, s.scale.level("headline")), w))
+    chin = H_ * FACE_ZONE[1] + 14 * u
+    top = chin if not s.cut else max(chin, fy - lines * H._line_px(s, "headline") * 1.2 - 20 * u)
+    out = ""
+    if not words_alone(s):
+        extra = [] if s.cut else _support(s, big=False, step=False)
+        tall = lines * H._line_px(s, "headline") * 1.08 + H._line_px(s, "figure") + H._line_px(s, "body") + 60 * u
+        # a figure and a long line do not both fit under the chin at a size a phone shows: the figure stays, the line is spoken
+        out = group(1, extra if extra and s.figure and tall > fy - top else [title, *extra], top, sc, "flex-end")
+    if s.cut:
+        if s.image is not None:
+            just = "flex-end"
+            tones = scrim_for(s, _tones(s, crop, (0, 0, W, H_), (0, low, W, fy - low)))
+            tones = Scrim(tones.colour, max(0.5, tones.opacity), tones.ink, tones.muted, tones.accent)
+        else:  # the brand field: nothing to keep clear, the words take the middle of the frame
+            low, just = s.top_safe + (s.badge_px * 1.3 + 60) * u, "center"
+            field = card_colours(s)[0]
+            tones = Scrim(field, 0.0, "#FFFFFF", "#F1F4F7", ensure_contrast(s.palette.accent, field, 3.0)[0])
+        said = _t("cut_headline", "subhead" if s.image is not None else "headline", s.headline, max_lines=4)
+        out += group(2, [said, *_support(s, big=True, step=False)], low, tones, just)
+    return art + base + _on(sc, top_line) + out + _on(sc, H._foot(foot_s, z, x, w))
+
+
+def presenter_framed(s: PageSpec, z: dict[str, float]) -> str:
+    """A tall scene with a wide clip: the presenter fills the upper part from edge to edge (the unit's picture takes over
+    there for a while), the words stand large under it, and the picture goes on behind them to the lower edge."""
+    u, W, H_ = _u(s), float(s.width), float(s.height)
+    ph = float(s.presenter["h"]) if s.presenter else H_ * FRAMED_TOP
+    x, w, y = z["x0"], z["w"], ph + (24 + s.badge_px * 1.3 + 44) * u
+    dark = _dark(s)
+    foot_s = replace(s, badge="", counter="")  # the AI line stands right under the clip
+    fy = H._foot_top(foot_s, z, w)
+    art, open_, close = "", "", ""
+    if s.image is not None:
+        back = s.image.crop(W, H_, at=(0.5, 0.5)).box
+        art = (f'<div class="art" data-layer="background" data-el="backdrop" style="{_box(0, 0, W, H_)}">'
+               f'<div style="position:absolute;inset:-12%;filter:blur({_px(64 * u)})">{s.image.svg(back)}</div></div>')
+        art += place(s, 0, 0, W, ph, at=(0.5, 0.55))[0]
+        s.backdrop = True
+        sc = scrim_for(s, _tones(s, back, (0, 0, W, H_), (0, ph, W, z["y1"] - ph)))
+        sc = Scrim(sc.colour, max(sc.opacity, 0.6), sc.ink, sc.muted, sc.accent)
+        art += _gradient(s, sc, 0, ph, W, H_ - ph, solid=(0, ph, W, z["y1"] + 190 * u - ph), axis="y", fade=H_ * 0.09, rest=REST)
+        open_, close = f'<div class="onpic" style="{sc.style()}">', "</div>"
+    edge = f'<div class="pband" data-layer="surface" data-el="presenter_edge" style="{_box(0, ph - 5 * u, W, 10 * u)}"></div>'
     size = _size(s, s.scale.level("headline"))
     parts = [_t("headline", "headline", s.headline, max_lines=s.max_lines.get("headline", 3),
-                inner=H._headline_html(s.headline, s.highlight), style=f"font-size:{_px(size)}")]
-    if s.figure:
-        parts.append(f'<div class="figwrap">{_t("figure", "figure", s.figure, max_lines=1)}'
-                     f'{_t("figure_label", "body", s.figure_label, max_lines=2)}</div>')
-    elif s.fact:
-        parts.append(_t("fact", "subhead", s.fact, max_lines=3))
-    elif s.milestones or s.sides:
-        pairs = [(H.when(a), b) for a, b in (s.milestones[:1] + s.milestones[-1:])] if s.milestones else [
-            (sd.label, sd.figure or (sd.points[0] if sd.points else "")) for sd in s.sides[:2]]
-        parts.append('<div class="pgrid full">' + "".join(
-            f'<div class="grp">{_t(f"side{i + 1}_label", "label", a, max_lines=2)}'
-            f'{_t(f"side{i + 1}_figure", "subhead", b, max_lines=2)}</div>' for i, (a, b) in enumerate(pairs)) + "</div>")
-    else:
-        items = [c.title for c in s.cells[:3]] or s.points[:3]
-        if items:
-            parts.append('<div class="clist tight" data-layer="surface">' + "".join(
-                f'<div class="crow body" data-step="{i + 1}" data-layer="typography" data-el="item_{i + 1}" data-text="1" '
-                f'data-fit data-max-lines="2"><span class="pbar" data-layer="surface"></span><span>{H.E(t)}</span></div>'
-                for i, t in enumerate(items)) + "</div>")
-        elif s.body:
-            parts.append(_t("body", "body", s.body, max_lines=3))
-    col = (f'<div class="col" data-fit-box="text" style="{_box(x, y, w, fy - y)}justify-content:flex-end;'
-           f'gap:{_px(18 * u)}">{"".join(parts)}</div>')
-    return (art + _gradient(s, sc, 0, 0, W, H_, solid=(0, y + 30 * u, W, H_), axis="y", fade=H_ * 0.075)
-            + _on(sc, col + H._foot(s, z, x, w)))
+                inner=H._headline_html(s.headline, s.highlight), style=f"font-size:{_px(size * 1.06)}"),
+             *_support(s, big=True, step=True)]
+    col = (f'<div class="col" data-fit-box="text" style="{_box(x, y, w, fy - y)}justify-content:center;'
+           f'gap:{_px(24 * u)}">{"".join(parts)}</div>')
+    line = _on(Scrim(dark, 0.0, "#FFFFFF", "#F1F4F7", "#FFFFFF"), _ai_line(s, x, ph + 24 * u, dark))
+    return art + edge + open_ + col + H._foot(foot_s, z, x, w) + close + line
 
 
 def css(s: PageSpec) -> str:
@@ -441,5 +675,6 @@ def css(s: PageSpec) -> str:
 """
 
 
-__all__ = ["Arrangement", "FACE_ZONE", "ON_PICTURE_MIN", "Scrim", "arrangement", "compose", "css", "free_area",
-           "picture_box", "place", "presenter_full", "scrim_for"]
+__all__ = ["Arrangement", "FACE_ZONE", "FRAMED_TOP", "ON_PICTURE_MIN", "Scrim", "arrangement", "card_colours", "compose", "css", "free_area",
+           "picture_box", "place", "presenter_framed", "presenter_full", "scrim_for",
+           "tall_stage", "words_alone"]

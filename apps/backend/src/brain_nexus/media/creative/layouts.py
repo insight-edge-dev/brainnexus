@@ -12,7 +12,7 @@ above the artwork layer); bars whose length is a verified ratio are ``chart``; w
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import illustration as ill
@@ -118,6 +118,10 @@ def stage(s: PageSpec, z: dict[str, float], *, lines: int = 4, role: str = "head
         y = z["y0"] + hh + 26 * u
         return Stage(art + _headline(s, z["x0"], z["y0"], z["w"], hh, role=role, lines=lines, body=body), z["x0"], y,
                      z["w"], H._foot_top(s, z, z["w"]) - y, H._foot(s, z, z["x0"], z["w"]))
+    if s.image is not None and asp == "9:16" and s.video:
+        from brain_nexus.media.creative import photo as PH
+
+        return PH.tall_stage(s, z, lines=lines, role=role, body=body, dense=dense)
     if s.image is not None:
         return _photo_stage(s, z, lines=lines, role=role, body=body, dense=dense)
     if asp == "16:9":
@@ -197,15 +201,18 @@ def _photo_stage(s: PageSpec, z: dict[str, float], *, lines: int, role: str, bod
         shade = PH._gradient(s, sc, bx, 0, bw, H_, solid=(bx, 0, bw, z["y0"] + need), axis="y", fade=H_ * 0.2)
         head = PH._on(sc, _headline(s, tx, z["y0"], tw, need, role=role, lines=lines, body=body))
         return Stage(art + shade + head, cx0, z["y0"], cw, fy - z["y0"], H._foot(s, z, cx0, cw))
-    tw = min(z["w"], W * 0.8)
+    low = s.video and bool(s.chart_svg)  # a square video: the chart needs the height more than the band
+    if low:
+        s = replace(s, kicker="")
+    tw = min(z["w"], W * (0.8 if asp == "9:16" else 0.6))  # the words never reach the side of the subject
     need = _need(s, tw, role=role, lines=lines, body=body)
     base = {"9:16": 0.33, "4:5": 0.36, "1:1": 0.34}[asp]
     if dense:
-        base = {"9:16": 0.3, "4:5": 0.31, "1:1": 0.29}[asp]
+        base = 0.22 if low else {"9:16": 0.3, "4:5": 0.31, "1:1": 0.29}[asp]
     bh = max(H_ * base, min(z["y0"] + need + 60 * u, H_ * (0.42 if not dense else 0.37)))
     hh = min(need, bh - z["y0"] * (1 if asp == "9:16" else 0.6) - 34 * u)
     ty = bh - 34 * u - hh  # the words close the band; the picture shows above and beside them
-    view = min((s.image.crop(W, bh, at=(ax, 0.45), text=(0.0, ty / bh, (z["x0"] + tw * 0.8) / W, hh / bh),
+    view = min((s.image.crop(W, bh, at=(ax, 0.45), text=(0.0, ty / bh, (z["x0"] + tw) / W, hh / bh),
                              variant=s.variant) for ax in (0.8, 0.66)), key=lambda v: v.cost)
     y = bh + 32 * u
     if not view.holds_words:  # a tall subject in a wide band would lose its head: the picture stands beside the words
@@ -335,7 +342,7 @@ def editorial(s: PageSpec, z: dict[str, float]) -> str:
         need = _need(s, w, role="display", lines=4, body=s.body) + (len(pts) * (H._line_px(s, "body") + 20 * u)
                                                                     + 30 * u if pts else 0)
         room = (fy - z["y0"]) if not top else fy
-        ah = max(H_ * 0.32, min(H_ * 0.56, room - need - 40 * u))
+        ah = max(H_ * (0.24 if s.video and pts else 0.32), min(H_ * 0.56, room - need - 40 * u))
         size = min(W * 0.9, ah * 1.02)
         if s.presenter:
             art, y = "", z["y0"]
@@ -366,24 +373,31 @@ def data_hero(s: PageSpec, z: dict[str, float]) -> str:
     asp = _aspect(s)
     # little height (also a tall video, whose lower part belongs to the captions): the chart needs it more than the caption
     small = bool(s.chart_svg) and (asp in ("1:1", "16:9") or (asp == "9:16" and s.video))
+    # beside a real picture the chart takes the room of the second line of words (its legend names the same amounts)
+    small = small or (bool(s.chart_svg) and s.image is not None and asp == "4:5")
+    lrole = "body" if small and asp == "4:5" else "subhead"
     fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block">'
-           f'{_t("figure", "figure", s.figure, max_lines=1)}{_t("figure_label", "subhead", s.figure_label, max_lines=2)}'
+           f'{_t("figure", "figure", s.figure, max_lines=1)}{_t("figure_label", lrole, s.figure_label, max_lines=2)}'
            f'{_t("figure_caption", "body", "" if small else s.figure_caption, cls="muted", max_lines=2)}</div>')
-    fh = H._line_px(s, "figure") + min(_est_lines(s.figure_label, _size(s, s.scale.level("subhead")), st.w, em=0.5), 2) \
-        * H._line_px(s, "subhead") + (min(_est_lines(s.figure_caption, _size(s, s.scale.level("body")), st.w, em=0.5), 2)
+    fh = H._line_px(s, "figure") + min(_est_lines(s.figure_label, _size(s, s.scale.level(lrole)), st.w, em=0.5), 2) \
+        * H._line_px(s, lrole) + (min(_est_lines(s.figure_caption, _size(s, s.scale.level("body")), st.w, em=0.5), 2)
                                       * H._line_px(s, "body") if s.figure_caption and not small else 0) + 26 * u
-    if small and asp != "16:9":  # little height: the label stands beside the figure, the chart gets the room
+    if small and asp not in ("16:9", "4:5"):  # little height: the label stands beside the figure, the chart gets the room
         fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block" style="display:flex;flex-direction:row;'
                f'align-items:center;gap:{_px(28 * u)}">{_t("figure", "figure", s.figure, max_lines=1, style="flex:0 0 auto")}'
                f'{_t("figure_label", "body", s.figure_label, max_lines=3, cls="grow")}</div>')
-        fh = max(H._line_px(s, "figure"), 3 * H._line_px(s, "body")) + 8 * u
+        beside = st.w - H._vis(s.figure) * _size(s, s.scale.level("figure")) * 0.62 - 28 * u
+        rows = min(3, _est_lines(s.figure_label, _size(s, s.scale.level("body")), max(beside, 1), em=0.55))
+        if rows > 2:  # a long figure leaves its label a narrow column: the figure gives way, not the small words
+            fig = fig.replace('style="flex:0 0 auto"', f'style="flex:0 0 auto;font-size:{_px(_size(s, s.scale.level("figure")) * 0.8)}"')
+        fh = max(H._line_px(s, "figure"), rows * H._line_px(s, "body")) + 8 * u
     fh = min(fh, st.h * 0.5) if s.chart_svg else st.h
     first = s.composition != "chart_first" or asp == "16:9" or not s.chart_svg
     ch_h = st.h - fh - 22 * u
     fy, cy = (st.y, st.y + fh + 22 * u) if first else (st.y + ch_h + 22 * u, st.y)
     box = (f'<div class="col" data-fit-box="text" style="{_box(st.x, fy, st.w, fh)}'
            f'justify-content:center">{fig}</div>')
-    pad = (18 if small else 26) * u
+    pad = (12 if s.video else 18 if small else 26) * u
     card = (f'<div class="card" data-layer="surface" data-el="chart_card" style="{_box(st.x, cy, st.w, ch_h)}"></div>'
             + H._chart(s, st.x + pad, cy + pad, st.w - 2 * pad, ch_h - 2 * pad)) if s.chart_svg else ""
     return st.html + box + card + st.foot
@@ -459,9 +473,10 @@ def framework(s: PageSpec, z: dict[str, float]) -> str:
         spot = min(chh * 0.74, chh - 48 * u, 150 * u) if not grid else min(chh * 0.32, 76 * u)
         scene = s.cell_scenes[i] if i < len(s.cell_scenes) and drawn(s) else None
         icon = _spot(s, scene, spot, f"cell_{i + 1}_pic") or _num(s, i, f"cell_{i + 1}_num", min(spot, 92 * u))
-        tst = f"font-size:{_px(_size(s, s.scale.level('subhead')) * 0.88)}" if s.video and not grid else ""
+        tst = f"font-size:{_px(_size(s, s.scale.level('subhead')) * (0.88 if _aspect(s) != "9:16" else 1.0))}" if s.video and not grid else ""
         title = _t(f"cell_{i + 1}_title", "subhead", c.title, max_lines=2, style=tst)
-        text = _t(f"cell_{i + 1}_text", "caption", c.text, cls="sinkc", max_lines=3)
+        said = s.video and _aspect(s) == "9:16" and n > 2  # the voice says it; on a phone the line would be too small
+        text = _t(f"cell_{i + 1}_text", "caption", "" if said else c.text, cls="sinkc", max_lines=3)
         if grid:  # the picture shares the title's line, so the copy keeps its size
             inner = (f'<div class="ctl" style="display:flex;gap:{_px(18 * u)};align-items:center">{icon}'
                      f'<div class="grow">{title}</div></div>{text}')
@@ -483,6 +498,8 @@ def comparison(s: PageSpec, z: dict[str, float]) -> str:
     vrole = "caption" if any(sd.figure for sd in sides) else "body"
     vlines = min(3, max(1, _est_lines(s.body, _size(s, s.scale.level(vrole)), st.w, em=0.52))) if s.body else 0
     vh = vlines * H._line_px(s, vrole) + (24 * u if s.body else 0)
+    if asp == "9:16" and s.video and s.body and st.h - vh < 380 * u:  # the voice says it: the two sides need the room
+        s, vh = replace(s, body=""), 0.0
     h = st.h - vh
     g = 24 * u
     rows = asp == "9:16"
@@ -574,10 +591,10 @@ def myth_fact(s: PageSpec, z: dict[str, float]) -> str:
 
     def lab(el: str, text: str, ok: bool) -> str:
         return (f'<div class="mflab"><span data-layer="surface">{_mark(mk, ok)}</span>'
-                f'{_t(el, "label", text, max_lines=1, fit=False, style=f"font-size:{_px(28 * u)}")}</div>')
+                f'{_t(el, "label", text, max_lines=1, fit=False, style=f"font-size:{_px((H.SMALL_VIDEO_PX if s.video else 28) * u)}")}</div>')
     myth = (f'<div class="myth" data-layer="surface" data-el="myth_box" style="{_box(*mb)}"><div class="cellin" '
             f'data-fit-box="myth" style="{inset};justify-content:center;gap:{_px(14 * u)}">{lab("myth_label", lang.label(s.language, "myth"), False)}'
-            f'{_t("myth", "subhead", s.myth, cls="struck", max_lines=5)}</div></div>')
+            f'{_t("myth", "subhead", s.myth, max_lines=5)}</div></div>')
     fact = (f'<div class="factp" data-layer="surface" data-el="fact_box" style="{_box(*fb)}"><div class="cellin" '
             f'data-fit-box="fact" style="{inset};justify-content:center;gap:{_px(16 * u)}">'
             f'{lab("fact_label", lang.label(s.language, "fact"), True)}{_t("fact", "headline", s.fact, max_lines=6, style=fs)}'
@@ -619,6 +636,12 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
     vl = min(3, _est_lines(s.body, _size(s, s.scale.level("body")), st.w, em=0.5)) if s.body else 0
     vh = vl * H._line_px(s, "body") + (22 * u if vl else 0)
     g = 12 * u
+    ratio = s.milestone_ratio
+    if _aspect(s) == "9:16" and s.video and (st.h - vh - g * (n - 1)) / n < 90 * u:
+        s, vh = replace(s, body=""), 0.0  # the voice says it; the rows have to be read on a phone
+        if n > 4 and (st.h - g * (n - 1)) / n < 76 * u:
+            keep = sorted({0, round((n - 1) / 3), round(2 * (n - 1) / 3), n - 1})
+            ms, ratio, n = [ms[k] for k in keep], [ratio[k] for k in keep] if len(ratio) >= n else [], 4
     rh = min((st.h - vh - g * (n - 1)) / n, 170 * u)
     top = st.y + max(0.0, (st.h - vh - n * rh - (n - 1) * g) / 2)
     lw = st.w * (0.2 if _aspect(s) != "9:16" else 0.24)
@@ -628,7 +651,7 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
     out = []
     for i, (lab, val) in enumerate(ms):
         y = top + i * (rh + g)
-        r = s.milestone_ratio[i] if i < len(s.milestone_ratio) else None
+        r = ratio[i] if i < len(ratio) else None
         last = i == n - 1
         out.append(f'<div class="ms row" data-fit-box="ms_{i + 1}" data-fit-group="ms" style="{_box(st.x, y, st.w, rh)}">'
                    f'<div style="flex:0 0 {_px(lw)};min-width:0">{_t(f"ms{i + 1}_lab", "subhead", H.when(lab), max_lines=1, style=f"font-size:{_px(vsize * 0.8)}")}</div>'
@@ -661,13 +684,19 @@ def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
         tw = W * 0.54 - z["x0"]
         x, y = z["x0"], z["y0"]
         h = H._foot_top(s, z, tw) - y
+        while H._est_lines(s.headline, big, tw, em=0.6) * big * H._lh(s, lv) + 70 * u > h and big > _size(s, lv) * 0.4:
+            big *= 0.95  # a headline too long for its half of the frame gets smaller, not cut
         art = (picture(s, 0, 0, W, H_, size=min(W * 0.44, H_ * 0.96), cx=0.775, ground=0.93) if drawn(s)
                else picture(s, W * 0.56, 0, W * 0.44, H_))
         foot, just = H._foot(s, z, x, tw), "center"
     else:
         x, tw, y = z["x0"], z["w"], z["y0"]
         fy = H._foot_top(s, z, tw)
-        need = min(H._poster_need(s, tw, big), (fy - y) * 0.6)
+        # a headline too long for the words' part of the frame gets smaller, not cut
+        while H._est_lines(s.headline, big, tw, em=0.6) * big * H._lh(s, lv) + 90 * u > (fy - y) * 0.6 and big > _size(s, lv) * 0.6:
+            big *= 0.95
+        need = min(max(H._poster_need(s, tw, big), H._est_lines(s.headline, big, tw, em=0.6) * big * H._lh(s, lv) + 90 * u),
+                   (fy - y) * 0.6)
         size = min(W * 0.98, (fy - y - need) * 1.05)
         art = (picture(s, 0, 0, W, H_, size=size, ground=(fy - 24 * u) / H_) if drawn(s)
                else picture(s, 0, y + need + 20 * u, W, fy - y - need - 36 * u))
@@ -675,7 +704,7 @@ def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
     col = (f'<div class="col" data-fit-box="text" style="{_box(x, y, tw, h)}justify-content:{just};'
            f'align-items:flex-start;gap:{_px(22 * u)}">{H._kicker(s)}'
            f'{_t("headline", "display", s.headline, max_lines=s.max_lines.get("headline", 5), inner=H._headline_html(s.headline, s.highlight), style=f"font-size:{_px(big)}")}</div>')
-    return art + col + foot
+    return art + col + (_on_ground(s, foot) if drawn(s) else foot)
 
 
 def presenter_card(s: PageSpec, z: dict[str, float]) -> str:

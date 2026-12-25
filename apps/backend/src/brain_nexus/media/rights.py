@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 SourceKind = Literal["manual_upload", "provider_generated", "sandbox_rendered", "brand_template", "third_party",
                      "synthetic"]
 LicenseStatus = Literal["CLEARED", "PENDING", "UNKNOWN", "EXPIRED", "RESTRICTED", "SYNTHETIC"]
+# in ``derived_from`` of a finished file that shows a required sentence in a wording nobody has approved yet
+DRAFT_WORDING_MARK = "ref:draft-wording"
 _EVIDENCE = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{2,200}$"
 
 
@@ -79,4 +81,4 @@ def rights_decision(sha256: str, prov: Provenance | None, *, use: str, as_of: st
                           reasons=tuple(reasons))
 
 
-__all__ = ["LicenseStatus", "Provenance", "RightsDecision", "SourceKind", "rights_decision"]
+__all__ = ["DRAFT_WORDING_MARK", "LicenseStatus", "Provenance", "RightsDecision", "SourceKind", "rights_decision"]
