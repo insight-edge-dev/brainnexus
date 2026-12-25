@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import finance as fin
+from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import qc_media as qm
 from brain_nexus.media.creative.brief import _NUM, SCENE_CAP_MS, StructuredCreativeBrief, numbers_outside
 from brain_nexus.media.creative.provider_media import WPS_RANGE
@@ -231,6 +232,8 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     notice = next((d for d in brief.disclaimers if d.kind in ("finance", "category")), None)
     finance = notice is None or notice.kind == "finance"
     required = FINANCE_DISCLAIMER if finance else notice.text if notice.text in CATEGORY_NOTICE.values() else ""
+    tongue = brief.audience.language
+    required = lang.approved(tongue, required) or required
     percents = _allowed_percents(calc)
     expected = None  # the chart recomputed from the verified calculation: its scale marks are not claims
     if calc is not None:
@@ -243,6 +246,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     axis_nums = {n for lab in (expected.axis_labels if expected else []) for n in _NUM.findall(lab)}
     surf = list(surfaces(production))
     disclosure = next((d.text for d in brief.disclaimers if d.kind == "calculation"), "")
+    disclosure = lang.approved(tongue, disclosure) or disclosure
     all_text: list[str] = []
     for tid, kind, m, val, rec in surf:
         texts = {t["id"]: t for t in (m.get("texts") or [])}
@@ -317,7 +321,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         add(f"S-SIZE:{tid}", "readability_storytelling", not tiny, "minor", "typography",
             "text sizes readable at the platform size" if not tiny else f"text too small: {tiny[:5]}", target=tid,
             repairable=True)
-        qm.surface_checks(add, brief, production, tid, m)
+        qm.surface_checks(add, brief, production, tid, m, rec if kind == "scene" else None)
         # financial accuracy (mandatory)
         chart = m.get("chart")
         nums = numbers_outside(rendered_text(m, numbers=True), allowed | (axis_nums if chart else set()),
@@ -547,7 +551,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
 
 
 def _defect(c: Check) -> CreativeQcDefect:
-    needs = "decision" if c.criterion == "rights" else "render" if c.repairable else "copy" \
+    needs = "decision" if c.criterion == "rights" or c.check_id == "C-WORDING" else "render" if c.repairable else "copy" \
         if c.component in ("copy", "plan", "calculation") else "new_asset" \
         if c.component in ("artwork", "narration", "presenter") else "none"
     return CreativeQcDefect(check_id=c.check_id, component=c.component, target=c.target, detail=c.detail,
