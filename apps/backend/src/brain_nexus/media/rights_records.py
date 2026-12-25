@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.media.rights import Provenance, rights_decision
+from brain_nexus.media.rights import DRAFT_WORDING_MARK, Provenance, rights_decision
 
 USES = ("youtube", "whatsapp")
 SOURCES = frozenset({"provider_generated", "manual_upload", "third_party", "brand_template"})
@@ -86,6 +86,9 @@ def effective(conn: Any, tenant: str, brand: str, sha: str, *, as_of: str | None
     # render, e.g. a plain background) may carry the flag without making this render one
     if sha in seen and seen[sha]["synthetic"] or any(r["synthetic"] for r in sources):
         reasons.append("synthetic sandbox media: never publishable")
+    if any(DRAFT_WORDING_MARK in ((r["provenance"] or {}).get("derived_from") or ()) for r in seen.values()):
+        reasons.append("it shows a required sentence in a draft wording: a financial reviewer must approve the wording, "
+                       "then the piece is made again")
     if not sources:
         reasons.append("no real source asset with a rights decision")
     have = latest(conn, tenant, brand, [r["sha256"] for r in sources]) if sources else {}
