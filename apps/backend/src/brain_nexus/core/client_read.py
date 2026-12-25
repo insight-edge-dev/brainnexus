@@ -22,14 +22,14 @@ from __future__ import annotations
 
 import time
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fastapi import Query, Request
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import BRAND_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant
+from brain_nexus.core.clients import BRAND_REQUIRED, CLIENT_ADMIN_ROLE, ClientError, ClientStore, is_platform_admin, operator_tenant
 from brain_nexus.core.contracts import Scope
 
 READER_ROLE = "platform_client_reader"
@@ -100,4 +100,23 @@ def narrow(db: Any, settings: Any, p: Principal) -> Principal:
                      scope=Scope(tenant_id=asked.tenant_id, brand_id=asked.brand_id, property_id=None))
 
 
-__all__ = ["READER_ROLE", "client_scope", "is_reader", "narrow"]
+def is_client_owner(p: Principal) -> bool:
+    """The client's own administrator (human, tenant-wide): every brand of that client is theirs, and nothing else is."""
+    return p.human and p.scope.brand_id is None and CLIENT_ADMIN_ROLE in p.roles
+
+
+def own_brand(db: Any, p: Principal, brand_id: str | None) -> Principal:
+    """``p`` working in one brand of its own organization (Mission 44): the brand-bound rules (exact tenant and brand) then
+    apply unchanged. Only the client's administrator is narrowed, only to an existing brand of that client, and the
+    roles stay the same; everybody else comes back as they were."""
+    if brand_id is None or not is_client_owner(p):
+        return p
+    with db.scoped(p.scope.tenant_id, brand_id) as conn:
+        if conn.execute(text("SELECT 1 FROM brands WHERE tenant_id=:t AND brand_id=:b"),
+                        {"t": p.scope.tenant_id, "b": brand_id}).first() is None:
+            # one answer for another client's brand and for one nobody has
+            raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+    return replace(p, scope=Scope(tenant_id=p.scope.tenant_id, brand_id=brand_id, property_id=None))
+
+
+__all__ = ["READER_ROLE", "client_scope", "is_client_owner", "is_reader", "narrow", "own_brand"]

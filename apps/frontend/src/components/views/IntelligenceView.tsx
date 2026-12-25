@@ -29,7 +29,7 @@ import { BriefsPanel, CreativePanel, OpportunitiesPanel, TrendsPanel } from "./I
 
 /** sandbox/intelligence_service.py WRITE_ROLES (the backend is authoritative; it also requires a person to promote
  * an item or review a brief, and the brand_editor role to revoke a source whose items became knowledge). */
-const INTEL_WRITE: RoleRequirement = { anyOf: ["publisher", "brand_editor", "platform_admin"], what: "Changing Intelligence Hub data" };
+const INTEL_WRITE: RoleRequirement = { anyOf: ["publisher", "brand_editor", "tenant_admin", "platform_admin"], what: "Changing Intelligence Hub data" };
 
 type Tab = "overview" | "sources" | "collections" | "items" | "competitors" | "trends" | "opportunities" | "creative" | "briefs";
 

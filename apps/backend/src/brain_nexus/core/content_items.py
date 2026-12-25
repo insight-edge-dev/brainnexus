@@ -43,7 +43,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0052_owner_decisions"
+SCHEMA_REVISION = "0056_speech_models_and_credits"
 
 
 def run_root(key: str) -> str:

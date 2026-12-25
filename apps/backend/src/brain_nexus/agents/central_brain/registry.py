@@ -99,6 +99,8 @@ class CentralRegistry:
     mappings: frozenset[tuple[str, str, str]] = field(init=False)
     impls: dict[tuple[str, str], Implementation] = field(init=False)  # first declared variant per pair
     variants: dict[tuple[str, str, str], Implementation] = field(init=False)  # (role, capability, workflow)
+    _groups: dict[tuple[str, str], list[Implementation]] = field(init=False, repr=False)
+    _mapped: dict[tuple[str, str], list[str]] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         s = self.snapshot
@@ -159,6 +161,15 @@ class CentralRegistry:
                     problems.append(f"duplicate implementation {key} for workflow {w}")
                 self.variants[(*key, w)] = impl
             self.impls.setdefault(key, impl)
+        # Mission 44: read-only indexes (nothing above changes after start; the lookups below ran over every mapping)
+        self._groups = {}
+        for (r, c, _w), impl in sorted(self.variants.items()):
+            seen = self._groups.setdefault((r, c), [])
+            if all(impl is not x for x in seen):
+                seen.append(impl)
+        self._mapped = {}
+        for r, c, w in sorted(self.mappings):
+            self._mapped.setdefault((r, w), []).append(c)
         for key in self.authorized:
             group = self._group(key)
             if not group:
@@ -199,14 +210,10 @@ class CentralRegistry:
         return (role_id, capability_id, workflow_id) in self.mappings
 
     def mapped_capabilities(self, role_id: str, workflow_id: str) -> list[str]:
-        return sorted(c for r, c, w in self.mappings if r == role_id and w == workflow_id)
+        return list(self._mapped.get((role_id, workflow_id), ()))
 
     def _group(self, key: tuple[str, str]) -> list[Implementation]:
-        seen: list[Implementation] = []
-        for (r, c, _w), impl in sorted(self.variants.items()):
-            if (r, c) == key and all(impl is not x for x in seen):
-                seen.append(impl)
-        return seen
+        return self._groups.get(key, [])
 
     def implementation(self, role_id: str, capability_id: str, workflow_id: str | None = None) -> Implementation | None:
         """The implementation declared for ``workflow_id``; without a workflow, the first declared one."""

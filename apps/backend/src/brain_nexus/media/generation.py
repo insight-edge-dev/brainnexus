@@ -178,6 +178,7 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
     from brain_nexus.connectors.provider_gateway import estimate_request
     from brain_nexus.media import clip_tasks as ct
     from brain_nexus.media import provider_routing as pr
+    from brain_nexus.media import studio_minors as minors
     from brain_nexus.media import provider_tasks as pt
     from brain_nexus.media import video_tasks as vt
     from brain_nexus.media import voice_tasks as vo
@@ -264,6 +265,9 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
             lip = selection.presenter_audio == "external_audio_lipsync"
             avatar, voice = _avatar(choices if choices.avatar_id else replace(choices, avatar_id=selection.avatar),
                                     avatars, brand, use, own_voice=not lip)
+            if avatar and gw is not None and minors.among(gw.db, (avatar,)):  # before its speech is ordered
+                held(n, prov, f"{minors.CODE}: {minors.SAY}")
+                continue
             if lip:  # the narrator speaks, the avatar moves its lips: the speech is made (and paid) first
                 tasks = narration(n, "presenter_audio")
                 if len(tasks) != 1 or tasks[0].request is None:

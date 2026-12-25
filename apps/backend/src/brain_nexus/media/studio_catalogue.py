@@ -105,7 +105,8 @@ def avatar_row(r: Mapping[str, Any], *, restricted: bool | None = None) -> dict[
         return None
     name, tags = _short(r.get("name"), 200) or "", _texts(r.get("tags"))
     facts = {k: v for k, v in (("default_voice_id", _short(r.get("default_voice_id"), 128)),) if v}
-    # "status" (training) is documented for private looks only
+    # "status" (training) is documented for private looks only, but the public list carries it too: where the list says whose
+    # looks they are, the caller passes it
     return {"provider_id": "heygen", "kind": "avatar", "person_id": pid, "name": name, "group_id": _short(r.get("group_id"), 128),
             "person_type": _short(r.get("avatar_type")), "gender": (_short(r.get("gender")) or "").lower() or None,
             "orientation": _short(r.get("preferred_orientation")), "status": _short(r.get("status")),
@@ -362,7 +363,7 @@ class Reader:
             if sec := cache.get("avatars"):
                 at = _when(sec["fetched_at"])
                 own = sec.get("scope") not in ("public", None)
-                rows = [x for r in sec["items"] if (x := avatar_row(r, restricted=own or None))]
+                rows = [x for r in sec["items"] if (x := avatar_row(r, restricted=own))]
                 n = upsert(conn, rows, source="file", seen_at=at)
                 known = conn.execute(text("SELECT count(*) FROM provider_people WHERE provider_id='heygen' AND kind='avatar' AND"
                                           " available")).scalar_one()
@@ -449,11 +450,17 @@ class Reader:
         try:
             while True:
                 try:
-                    # HeyGen's list also holds the account's own looks; those carry a training status and stay with the Super Admin
+                    # HeyGen's list also holds the account's own looks. A look known as public stays public; a new one with a
+                    # status stays with the Super Admin until a list of public looks names it
                     for rows, last, token in client.pages(stop=lambda: not self.switch()["on"], token=token):
                         got = [x for r in rows if (x := avatar_row(r) if provider == "heygen" else voice_row(r))]
                         with self.db.scoped(operator_tenant()) as conn:
                             claim(conn, operator_tenant(), platform=True)
+                            if provider == "heygen":
+                                public = set(conn.execute(text(
+                                    "SELECT person_id FROM provider_people WHERE provider_id='heygen' AND kind='avatar' AND NOT"
+                                    " restricted AND person_id = ANY(:i)"), {"i": [x["person_id"] for x in got]}).scalars())
+                                got = [{**x, "restricted": x["restricted"] and x["person_id"] not in public} for x in got]
                             a, u = upsert(conn, got, source="provider", seen_at=datetime.now(timezone.utc))
                             n, new, old, pages, complete, again = n + len(got), new + a, old + u, pages + 1, last, False
                             conn.execute(text("UPDATE provider_people_syncs SET rows_read=:n, added=:a, updated=:u, pages=:g,"

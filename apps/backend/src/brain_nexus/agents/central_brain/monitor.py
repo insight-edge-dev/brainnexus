@@ -200,12 +200,24 @@ class BrainMonitor:
                 raise ClientError(403, "FORBIDDEN", "agent detail is internal")
             where += " AND execution_id IN (SELECT execution_id FROM brain_execution_events WHERE tenant_id=:t AND role_id=:r)"
             args["r"] = role_id
-        rows: list[dict[str, Any]] = []
+        # Mission 44: first the newest ids of every client (index only), then the stored results of the rows that are
+        # shown; reading the results of every candidate took most of the time
+        found: list[tuple[Any, Any, str, str | None]] = []
         for tid, brand in self._scopes(p, tenant_id, brand_id):
             with self.db.scoped(tid, brand) as conn:
-                rows += [dict(r) for r in conn.execute(text(
-                    _HEAD + " WHERE tenant_id=:t AND (CAST(:b AS text) IS NULL OR brand_id = :b)" + where +
-                    " ORDER BY created_at DESC LIMIT :n"), {**args, "t": tid, "b": brand}).mappings()]
+                found += [(r[1], r[0], tid, brand) for r in conn.execute(text(
+                    "SELECT execution_id, created_at FROM brain_executions WHERE tenant_id=:t"
+                    + (" AND brand_id = :b" if brand else "") + where + " ORDER BY created_at DESC LIMIT :n"),
+                    {**args, "t": tid, "b": brand})]
+        found.sort(key=lambda r: r[0], reverse=True)
+        shown: dict[tuple[str, str | None], list[Any]] = {}
+        for _, eid, tid, brand in found[:limit + 1]:
+            shown.setdefault((tid, brand), []).append(eid)
+        rows: list[dict[str, Any]] = []
+        for (tid, brand), ids in shown.items():
+            with self.db.scoped(tid, brand) as conn:
+                rows += [dict(r) for r in conn.execute(text(_HEAD + " WHERE tenant_id=:t AND execution_id = ANY(:ids)"),
+                                                       {"t": tid, "ids": ids}).mappings()]
         rows.sort(key=lambda r: r["created_at"], reverse=True)
         self._audited(p, "executions", {"client": tenant_id})
         return {"items": [_head(r) for r in rows[:limit]], "more": len(rows) > limit, "synthetic": True}

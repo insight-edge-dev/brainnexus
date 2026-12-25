@@ -123,6 +123,10 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
+const STEP_WORDS: Record<string, string> = {
+  openai_image: "Picture", avatar_6: "Presenter video, Avatar VI", avatar_5: "Presenter video, Avatar V", avatar_4: "Presenter video, Avatar IV", avatar_3: "Presenter video, Avatar III", elevenlabs: "Voice",
+};
+
 function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
   const rows = costRows(plan);
   const uploads = storeUploadsText(plan);
@@ -156,7 +160,7 @@ function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
               {rows.map((r) => (
                 <tr key={`${r.item}-${r.step}`} data-testid="benchmark-cost-row" data-label={r.label}>
                   <th scope="row">{r.item}</th>
-                  <td>{r.step}</td>
+                  <td>{STEP_WORDS[r.step] ?? r.step}</td>
                   <td>
                     <code>{r.providerId}</code>
                   </td>
@@ -452,6 +456,44 @@ function DeliverableDetail({ row, brand, ev }: { row: DeliverableRow; brand: str
   );
 }
 
+/** What the run made, first: each finished piece with its player, its content item and its workflow. */
+function Finished({ rows, brand, onOpen }: { rows: DeliverableRow[]; brand: string; onOpen: (id: string) => void }) {
+  const made = rows.filter((r) => r.inRun && (r.preview || r.files.length));
+  if (!made.length) return <p className="muted small" data-testid="benchmark-no-content">This run has made no content yet.</p>;
+  return (
+    <div data-testid="benchmark-content">
+      <h3>What this run made</h3>
+      <ul className="benchmark-made" aria-label="Finished pieces">
+        {made.map((r) => (
+          <li key={r.deliverableId} className="card" data-testid="benchmark-made" data-deliverable={r.deliverableId}>
+            <PreviewMedia brand={brand} p={r.preview} label={r.title} origin={r.origin} />
+            <strong>{r.title}</strong>
+            <span className="small muted">
+              {r.platform} · {r.aspect} · {r.files.length} file{r.files.length === 1 ? "" : "s"}
+            </span>
+            <Origin o={r.origin} />
+            <span className="btn-row">
+              {r.contentId ? (
+                <Link className="btn btn-sm btn-primary" href={contentHref(r.contentId, null)} aria-label={`Open the content of ${r.title}`}>
+                  Open the content
+                </Link>
+              ) : null}
+              {r.productionRunId ? (
+                <Link className="btn btn-sm" href={executionHref("production", r.productionRunId)} aria-label={`See how ${r.title} was made`}>
+                  How it was made
+                </Link>
+              ) : null}
+              <a className="btn btn-sm" href={`#deliverable-${r.deliverableId}`} onClick={() => onOpen(r.deliverableId)} aria-label={`Files and checks of ${r.title}`}>
+                Files and checks
+              </a>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefinition; ev: BenchmarkEvidenceOut | null }) {
   const [open, setOpen] = useState<string | null>(null);
   const sv = runStatusView(run.status);
@@ -484,6 +526,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
             </Notice>
           </div>
         ) : null}
+        <Finished rows={rows} brand={run.brand_id} onOpen={setOpen} />
         {samples.length ? (
           <div className="table-wrap">
             <table data-testid="benchmark-samples">
@@ -555,7 +598,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
 function DeliverableRows({ r, brand, open, onToggle, ev }: { r: DeliverableRow; brand: string; open: boolean; onToggle: () => void; ev: BenchmarkEvidenceOut | null }) {
   return (
     <>
-      <tr data-testid="benchmark-deliverable-row" data-deliverable={r.deliverableId} data-status={r.status} data-in-run={String(r.inRun)}>
+      <tr id={`deliverable-${r.deliverableId}`} data-testid="benchmark-deliverable-row" data-deliverable={r.deliverableId} data-status={r.status} data-in-run={String(r.inRun)}>
         <th scope="row">
           <strong>{r.deliverableId}</strong>
           <div className="small muted">{r.title}</div>
@@ -644,7 +687,6 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
                 holds. Nothing is published or uploaded to a platform; YouTube thumbnails are produced, never uploaded. Human acceptance is always PENDING here.
               </div>
             </div>
-            <PlanCard plan={plan.state.data as BenchmarkPlanOut} />
             <MockRunForm
               mode={mode}
               onStarted={(r) => {
@@ -662,6 +704,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
             ) : run.state.data?.some ? (
               <RunDetail run={run.state.data.d} def={def.state.data as BenchmarkDefinition} ev={ev.state.data?.some ? ev.state.data.d : null} />
             ) : null}
+            <PlanCard plan={plan.state.data as BenchmarkPlanOut} />
           </div>
         </>
       )}

@@ -28,6 +28,7 @@ import hashlib
 import json
 import math
 import re
+from itertools import groupby
 from typing import Any, Literal
 
 from pydantic import Field
@@ -59,6 +60,7 @@ SHORTS_PROFILE: dict[str, Any] = {
 CAPTION_RULES: dict[str, float] = {"max_chars_per_line": 42, "max_lines": 2, "max_chars_per_second": 17.0,
                                    "min_cue_s": 1.0}
 WORDS_PER_SECOND = 2.5  # narration pace used to time beats (sandbox assumption)
+SPEECH_WPS = {"en": WORDS_PER_SECOND, "hi": 2.3}  # per language, sandbox assumption until a real voice is measured
 BAIT_PATTERNS = (r"\byou won'?t believe\b", r"\bshocking\b", r"\bsecrets?\b", r"\bnobody (tells|knows)\b",
                  r"\bthis one trick\b", r"\bmust watch\b", r"\bgone wrong\b", r"\b\d+x\b", r"[$₹€£]\s?\d")
 NARRATIVE_END = "\n\n---\n"  # separates the reviewable narrative from the asset manifest in the payload
@@ -111,7 +113,9 @@ class ScriptInput(SkillModel):
     financial: bool
     platform: str
     max_duration_s: int = Field(default=55, ge=10, le=60)
-    words_per_second: float = Field(default=WORDS_PER_SECOND, ge=1.5, le=4.0)
+    words_per_second: float = Field(default_factory=lambda: pace(), ge=1.5, le=4.0)
+    max_points: int = Field(default=5, ge=1, le=10)
+    hook_style: Literal["lesson", "question", "key_fact"] = "lesson"  # Mission 44: the brand's approved learning
 
 
 class ScriptOutput(SkillModel):
@@ -120,6 +124,7 @@ class ScriptOutput(SkillModel):
     est_duration_s: float
     word_count: int
     dropped_points: tuple[str, ...]
+    left_out: tuple[dict[str, Any], ...] = ()  # why each dropped point is not in: item, its seconds, the room there was
     checks: dict[str, bool]
     sentences: tuple[DraftSentence, ...]
     generation_refs: tuple[str, ...]
@@ -128,24 +133,152 @@ class ScriptOutput(SkillModel):
 READING_CPS_TARGET = 15.0  # beats stay on screen long enough to read their caption (limit is 17 cps)
 
 
+PAUSE_STRONG, PAUSE_WEAK = tuple(".!?।॥"), tuple(",;:—–)")
+PAUSE_BEFORE = frozenset("and or but so because which that when while before after if than with और या लेकिन पर तो क्योंकि जो कि जब ताकि".split())
+
+
+def pace() -> float:
+    """Speech pace of the run's language."""
+    return SPEECH_WPS["hi" if wording.hindi() else "en"]
+
+
+def _break_cost(words: list[str], j: int) -> float:
+    """How unnatural it is to pause before ``words[j]``: 0 after a full stop or at the end, 1 in the middle of a phrase."""
+    if j == len(words) or words[j - 1].endswith(PAUSE_STRONG):
+        return 0.0
+    from brain_nexus.media.subtitles import joined_to_next  # reads this module's rules, so it cannot be imported above
+
+    if joined_to_next(words[j - 1], words[j]):
+        return 3.0  # a figure stays with its unit
+    return 0.1 if words[j - 1].endswith(PAUSE_WEAK) else 0.4 if words[j].lower() in PAUSE_BEFORE else 1.0
+
+
+def split_cues(text: str, rules: dict[str, float] = CAPTION_RULES) -> list[list[str]]:
+    """The caption cues of a text as lists of lines: few, evenly filled, parted at natural pauses. The words and their
+    order are the text's own; nothing is shortened."""
+    width, most = int(rules["max_chars_per_line"]), int(rules["max_lines"])
+    words = text.split()
+    room = width * most
+    best: list[tuple[float, int]] = [(0.0, 0)] + [(float("inf"), 0)] * len(words)
+    for j in range(1, len(words) + 1):
+        size = -1
+        for i in range(j - 1, -1, -1):
+            size += len(words[i]) + 1
+            if i < j - 1 and (size > room or len(_wrap(" ".join(words[i:j]), width)) > most):
+                break
+            cost = best[i][0] + 1.5 + 2 * _break_cost(words, j) + ((room - min(size, room)) / room) ** 2
+            if cost < best[j][0]:
+                best[j] = (cost, i)
+    out: list[list[str]] = []
+    j = len(words)
+    while j:
+        i = best[j][1]
+        out.append(_wrap(" ".join(words[i:j]), width))
+        j = i
+    return out[::-1]
+
+
+def cue_seconds(cue: list[str], wps: float, rules: dict[str, float] = CAPTION_RULES) -> float:
+    """The time one cue needs to be spoken and to be read, never under the minimum cue time."""
+    text = " ".join(cue)
+    return max(float(rules["min_cue_s"]), len(text.split()) / wps, len(text) / READING_CPS_TARGET)
+
+
 def _secs(text: str, wps: float) -> float:
-    """On-screen time of a beat: the slower of narration pace and caption reading pace."""
-    return round(max(1.5, len(text.split()) / wps, len(text) / READING_CPS_TARGET), 1)
+    """On-screen time of a beat: what its caption cues need one after the other. Until Mission 44 only the whole text
+    was measured, so a short cue took its minimum time from the long one before it, which then was too fast to read."""
+    return round(max(1.5, sum(cue_seconds(c, wps) for c in split_cues(text))), 1)
+
+
+def scenes_of(text: str, seconds: float, limit: float) -> list[tuple[str, float]]:
+    """A beat as consecutive scenes of at most ``limit`` seconds, parted between two cues, at the most natural pause that
+    keeps them even: (exact words, share of the time). One scene when it fits."""
+    if seconds <= limit:
+        return [(text, 1.0)]
+    cues = [" ".join(c) for c in split_cues(text)]
+    need = [cue_seconds([c], pace()) for c in cues]
+    total = sum(need)
+    words = text.split()
+    ends = [sum(len(c.split()) for c in cues[:k]) for k in range(len(cues) + 1)]
+    cap = limit * total / seconds * 0.98
+    even = total / math.ceil(total / cap)
+    best: list[tuple[float, int]] = [(0.0, 0)] + [(float("inf"), 0)] * len(cues)
+    for j in range(1, len(cues) + 1):
+        for i in range(j - 1, -1, -1):
+            took = sum(need[i:j])
+            if took > cap and i < j - 1:
+                break
+            cost = best[i][0] + 1.0 + 2 * _break_cost(words, ends[j]) + ((took - even) / even) ** 2
+            if cost < best[j][0]:
+                best[j] = (cost, i)
+    out: list[tuple[str, float]] = []
+    j = len(cues)
+    while j:
+        i = best[j][1]
+        out.append((" ".join(cues[i:j]), sum(need[i:j]) / total))
+        j = i
+    return out[::-1]
+
+
+def fit_points(points: list[Any], room: float, wps: float, most: int) -> tuple[list[Any], list[dict[str, Any]]]:
+    """The approved points that fit into ``room`` seconds, in their order of relevance, and those left out with the
+    reason. A point is taken whole or not at all."""
+    kept: list[Any] = []
+    left: list[dict[str, Any]] = []
+    used = 0.0
+    for p in points:
+        if len(kept) == most:
+            break
+        need = _secs(p.text, wps)
+        if used + need <= room + 1e-6:
+            kept.append(p)
+            used += need
+        else:
+            left.append({"item_id": p.item_id, "reason": "TOO_LONG", "needs_s": need, "room_s": round(max(0.0, room - used), 1)})
+    return kept, left
+
+
+def left_out_note(left: list[dict[str, Any]]) -> tuple[str, ...]:
+    return (f"left out, because the video would be too long: {', '.join(x['item_id'] for x in left)}",) if left else ()
+
+
+def opening(style: str, topic: str, english: str, points: list[Any]) -> tuple[str, tuple[str, ...], int]:
+    """The first words of a video, what supports them and how many points they use up (Mission 44). ``key_fact``
+    opens with the first approved point itself, so it works in every language and invents nothing; it needs a second
+    point to go on with. ``question`` has an approved wording in English only."""
+    if style == "key_fact" and len(points) > 1:
+        return points[0].text, (points[0].item_id,), 1
+    if style == "question":
+        return wording.line(f"What should you know about this: {topic}?", topic), ("template:hook",), 0
+    return wording.line(english, topic), ("template:hook",), 0
 
 
 def short_script(rt: StepRuntime, inp: ScriptInput) -> HandlerResult:
-    """Hook -> one beat per approved knowledge point -> closing (-> disclosure for finance). Bounded fit:
-    drops the last points until the estimated narration fits ``max_duration_s``; never shortens a point."""
+    """Hook -> one beat per approved knowledge point -> closing (-> disclosure for finance). Bounded fit: takes the
+    points that fit ``max_duration_s`` in their order and records those left out; never shortens a point. HELD, with the
+    sentence named, only when no approved point fits."""
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
-    hook = wording.line(f"Quick lesson: {inp.topic}.", inp.topic)
     closing = wording.line("Save this short and revisit it before your next session.", wording.closing(inp.topic))
-    points = list(inp.key_points)
-    dropped: list[str] = []
+    every, wps = list(inp.key_points), inp.words_per_second
+    rest = _secs(closing, wps) + (_secs(FINANCE_DISCLAIMER, wps) if inp.financial else 0.0)
+    held: tuple[str, ...] = ()
+    for style in dict.fromkeys((inp.hook_style, "lesson")):  # an opening with a long fact may leave no room: plain one then
+        hook, hook_support, used = opening(style, inp.topic, f"Quick lesson: {inp.topic}.", every)
+        room = inp.max_duration_s - rest - _secs(hook, wps)
+        points, left = fit_points(every[used:], room, wps, inp.max_points - used if inp.max_points > used else 1)
+        if points:
+            break
+    if not points:
+        shortest = min(every, key=lambda p: _secs(p.text, wps))
+        points, left = [shortest], [x for x in left if x["item_id"] != shortest.item_id]
+        held = (f"no approved fact fits into {inp.max_duration_s} s; the shortest, {shortest.item_id}, needs"
+                f" {_secs(shortest.text, wps)} s and there are {round(max(0.0, room), 1)} s: \"{shortest.text}\"",)
+    dropped = [x["item_id"] for x in reversed(left)]
 
     def build() -> list[ScriptBeat]:
-        beats = [ScriptBeat(beat_id="b1", kind="hook", text=hook, support=("template:hook",),
+        beats = [ScriptBeat(beat_id="b1", kind="hook", text=hook, support=hook_support,
                             est_seconds=_secs(hook, inp.words_per_second))]
         for p in points:
             beats.append(ScriptBeat(beat_id=f"b{len(beats) + 1}", kind="point", text=p.text, support=(p.item_id,),
@@ -159,9 +292,6 @@ def short_script(rt: StepRuntime, inp: ScriptInput) -> HandlerResult:
         return beats
 
     beats = build()
-    while sum(b.est_seconds for b in beats) > inp.max_duration_s and len(points) > 1:
-        dropped.append(points.pop().item_id)
-        beats = build()
     refs = ["mock:" + hashlib.sha256(rt.generate(f"Short script for: {inp.title}").output.encode()).hexdigest()[:16]]
     duration = round(sum(b.est_seconds for b in beats), 1)
     checks = {"fits_duration": duration <= inp.max_duration_s,
@@ -173,11 +303,11 @@ def short_script(rt: StepRuntime, inp: ScriptInput) -> HandlerResult:
     sentences += [DraftSentence(text=b.text, support=b.support) for b in beats]
     out = ScriptOutput(title=inp.title, beats=tuple(beats), est_duration_s=duration,
                        word_count=sum(len(b.text.split()) for b in beats), dropped_points=tuple(dropped),
-                       checks=checks, sentences=tuple(sentences), generation_refs=tuple(refs))
+                       left_out=tuple(left), checks=checks, sentences=tuple(sentences), generation_refs=tuple(refs))
     if not all(checks.values()):
         failed = tuple(k for k, v in checks.items() if not v)
-        return HandlerResult(ResultStatus.HELD, out, (f"script checks failing: {failed}",), 0.0)
-    return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
+        return HandlerResult(ResultStatus.HELD, out, (f"script checks failing: {failed}", *held), 0.0)
+    return HandlerResult(ResultStatus.DRAFT, out, left_out_note(left), 0.6)
 
 
 # ---- 2. A18 / C022 Storyboard and shot list --------------------------------------------------------
@@ -212,6 +342,7 @@ class StoryboardOutput(SkillModel):
     storyboard_sha256: str
 
 
+MAX_SHOT_S = 15.0  # one scene of a Short; the cut refuses a longer one
 LAYOUT = {"hook": "title_card", "point": "text_card", "closing": "end_card", "disclosure": "disclosure_card"}
 FONT_PX, CHAR_W, LINE_H = 56, 0.55, 1.25  # sandbox typography for on-screen text
 
@@ -222,7 +353,8 @@ def storyboard(rt: StepRuntime, inp: StoryboardInput) -> HandlerResult:
 
 
 def board_for(rt: StepRuntime, inp: StoryboardInput, aspect: str, refusal: str) -> HandlerResult:
-    """Shot list inside the destination's safe area. W09 needs the vertical profile, W08 the 16:9 one."""
+    """Shot list inside the destination's safe area. W09 needs the vertical profile, W08 the 16:9 one. A beat longer
+    than one scene may last (``MAX_SHOT_S``, or the profile's ``max_segment_s``) goes on in the next scene."""
     rt.use_tool("storyboard editor")
     rt.use_tool("brand style registry")
     rt.use_tool("creative review")
@@ -236,21 +368,32 @@ def board_for(rt: StepRuntime, inp: StoryboardInput, aspect: str, refusal: str) 
     line_px = int(FONT_PX * LINE_H)
     shots: list[Shot] = []
     t = 0.0
-    for i, b in enumerate(inp.beats, start=1):
-        lines = _wrap(b.text, per_line)
+    longest = float(pr.get("max_segment_s") or MAX_SHOT_S)
+    parts: list[tuple[ScriptBeat, str, float]] = []  # beat, the words of the scene, when the scene ends
+    for b in inp.beats:
+        cut = scenes_of(b.text, b.est_seconds, longest)
+        at = 0.0
+        for n, (words, share) in enumerate(cut):
+            at = b.est_seconds if n == len(cut) - 1 else at + b.est_seconds * share
+            parts.append((b, words, round(t + at, 1)))
+        t = round(t + b.est_seconds, 1)
+    t = 0.0
+    for i, (b, words, end) in enumerate(parts, start=1):
+        lines = _wrap(words, per_line)
         h = len(lines) * line_px + 48
         w = min(safe["w"], max(len(x) for x in lines) * int(FONT_PX * CHAR_W) + 48)
         box = {"x": safe["x"] + (safe["w"] - w) // 2, "y": safe["y"] + max(0, (safe["h"] - h) // 2), "w": w, "h": h}
         ok = (box["x"] >= safe["x"] and box["y"] >= safe["y"] and box["x"] + box["w"] <= safe["x"] + safe["w"]
               and box["y"] + box["h"] <= safe["y"] + safe["h"] and all(len(x) <= per_line for x in lines))
-        end = round(t + b.est_seconds, 1)
         shots.append(Shot(shot_id=f"sh{i}", beat_id=b.beat_id, start_s=round(t, 1), end_s=end, layout=LAYOUT[b.kind],
                           on_screen_lines=tuple(lines), text_box_px=box,
                           visual="brand template background with icon placeholder; no third-party footage",
                           safe_zone_ok=ok))
         t = end
     checks = {"safe_zone_ok": all(s.safe_zone_ok for s in shots),
-              "covers_all_beats": [s.beat_id for s in shots] == [b.beat_id for b in inp.beats],
+              "covers_all_beats": [k for k, _ in groupby(s.beat_id for s in shots)] == [b.beat_id for b in inp.beats],
+              "every_word_shown": " ".join(x for s in shots for x in s.on_screen_lines).split()
+              == [w for b in inp.beats for w in b.text.split()],
               "timeline_contiguous": all(a.end_s == b.start_s for a, b in zip(shots, shots[1:])),
               "destination_specific": True}
     body = {"profile": pr["profile_id"], "shots": [s.model_dump(mode="json") for s in shots]}
@@ -312,7 +455,7 @@ def shorts_cut(rt: StepRuntime, inp: CutInput) -> HandlerResult:
     checks = {"duration_ok": 0 < duration <= float(pr["max_duration_s"]),
               "aspect_ok": f"{int(pr['width']) // g}:{int(pr['height']) // g}" == pr["aspect"],
               "codec_ok": (pr["container"], pr["video_codec"], pr["audio_codec"]) == ("mp4", "h264", "aac"),
-              "pacing_ok": all(1.0 <= s.end_s - s.start_s <= 15.0 for s in segs)}
+              "pacing_ok": all(1.0 <= round(s.end_s - s.start_s, 3) <= MAX_SHOT_S for s in segs)}
     body = {"profile": pr["profile_id"], "segments": [s.model_dump(mode="json") for s in segs],
             "storyboard": inp.storyboard_sha256}
     sha = _sha(body)
@@ -359,33 +502,47 @@ def _ts(s: float) -> str:
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
+def _cue_times(cues: list[list[str]], window: float, rules: dict[str, float]) -> list[float]:
+    """The time of each cue in a scene: first what it takes at the reading limit, then the rest by what each one needs.
+    A window too short for that is shared by need, and the QA check says so."""
+    need = [cue_seconds(c, pace(), rules) for c in cues]
+    base = [max(float(rules["min_cue_s"]) + 0.01, len(" ".join(c)) / (0.99 * float(rules["max_chars_per_second"])))
+            for c in cues]
+    spare = window - sum(base)
+    if spare < 0:
+        return [window * n / sum(need) for n in need]
+    return [b + spare * n / sum(need) for b, n in zip(base, need)]
+
+
 def caption_qa(rt: StepRuntime, inp: CaptionInput) -> HandlerResult:
-    """One or more cues per beat inside its shot window, split at word boundaries; then readability QA.
-    A beat split into several cues gives each cue the minimum cue time first and shares the rest by length,
-    so a short trailing cue is not flashed (when the window cannot hold the minimums the QA check fails)."""
+    """One or more cues per scene inside its window, parted at natural pauses; then readability QA. A beat may go on over
+    several scenes; the words shown in them must be exactly the beat's."""
     rt.use_tool("subtitle editor")
     rt.use_tool("language glossary")
     r = inp.rules
     per_line, max_lines = int(r["max_chars_per_line"]), int(r["max_lines"])
-    window = {s.beat_id: (s.start_s, s.end_s) for s in inp.shots}
-    if set(window) != {b.beat_id for b in inp.beats}:
-        raise ValueError("caption timing needs exactly one shot per script beat")
+    scenes: dict[str, list[Shot]] = {}
+    for s in inp.shots:
+        scenes.setdefault(s.beat_id, []).append(s)
+    if set(scenes) != {b.beat_id for b in inp.beats}:
+        raise ValueError("caption timing needs the scenes of every script beat and no others")
     cues: list[Cue] = []
     for b in inp.beats:
-        start, end = window[b.beat_id]
-        lines = _wrap(b.text, per_line)
-        chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
-        total = sum(len(" ".join(c)) for c in chunks)
-        floor = float(r["min_cue_s"]) if (end - start) >= len(chunks) * float(r["min_cue_s"]) else 0.0
-        spare = (end - start) - floor * len(chunks)
-        t = start
-        for n, c in enumerate(chunks):
-            length = len(" ".join(c))
-            stop = end if n == len(chunks) - 1 else round(t + floor + spare * length / total, 2)
-            dur = max(0.01, stop - t)
-            cues.append(Cue(index=len(cues) + 1, start_s=round(t, 2), end_s=round(stop, 2), lines=tuple(c),
-                            chars_per_second=round(length / dur, 2)))
-            t = stop
+        own = scenes[b.beat_id]
+        texts = [b.text] if len(own) == 1 else [" ".join(s.on_screen_lines) for s in own]
+        if " ".join(texts).split() != b.text.split():
+            raise ValueError(f"the scenes of {b.beat_id} do not show exactly its words")
+        for shot, words in zip(own, texts):
+            chunks = split_cues(words, r)
+            times = _cue_times(chunks, shot.end_s - shot.start_s, r)
+            t = shot.start_s
+            for n, c in enumerate(chunks):
+                length = len(" ".join(c))
+                stop = shot.end_s if n == len(chunks) - 1 else round(t + times[n], 2)
+                dur = max(0.01, stop - t)
+                cues.append(Cue(index=len(cues) + 1, start_s=round(t, 2), end_s=round(stop, 2), lines=tuple(c),
+                                chars_per_second=round(length / dur, 2)))
+                t = stop
     srt = "\n".join(f"{c.index}\n{_ts(c.start_s)} --> {_ts(c.end_s)}\n" + "\n".join(c.lines) + "\n" for c in cues)
     checks = {"line_length_ok": all(len(x) <= per_line for c in cues for x in c.lines),
               "max_lines_ok": all(len(c.lines) <= max_lines for c in cues),
@@ -399,7 +556,9 @@ def caption_qa(rt: StepRuntime, inp: CaptionInput) -> HandlerResult:
                         captions_sha256=_sha(srt))
     if not all(checks.values()):
         failed = tuple(k for k, v in checks.items() if not v)
-        return HandlerResult(ResultStatus.HELD, out, (f"caption QA failing: {failed}",), 0.0)
+        fast = [" ".join(c.lines) for c in cues if c.chars_per_second > r["max_chars_per_second"]]
+        return HandlerResult(ResultStatus.HELD, out, (f"caption QA failing: {failed}",
+                                                      *(f"too fast to read: \"{x}\"" for x in fast[:3])), 0.0)
     return HandlerResult(ResultStatus.COMPLETED, out, (), 0.85)
 
 

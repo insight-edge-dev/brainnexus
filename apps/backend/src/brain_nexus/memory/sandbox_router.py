@@ -16,10 +16,12 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.core.authz import AuthError, Principal
+from brain_nexus.core.client_read import is_client_owner, own_brand
+from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.memory.embeddings import REAL_EMBEDDINGS_ENABLED
 from brain_nexus.memory.intelligence import DOMAINS, MemoryIntelligence
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 
 class MemoryList(BaseModel):
@@ -50,6 +52,12 @@ def build_memory_router(svc: SandboxService) -> APIRouter:
 
     def scope(authorization: str | None, brand_id: str | None) -> tuple[Principal, str]:
         p = svc.principal(authorization)  # client principals refused
+        try:
+            p = own_brand(svc.db, p, brand_id)  # the client's administrator, in the brand the page names
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
+        if p.scope.brand_id is None and is_client_owner(p):
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         if p.scope.brand_id is None:
             raise SandboxError(403, "FORBIDDEN", "memory views need a brand-scoped principal")
         if brand_id not in (None, p.scope.brand_id):

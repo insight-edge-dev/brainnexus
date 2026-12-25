@@ -213,11 +213,15 @@ const WA_DETAIL_OPAQUE = /^\$\.items\[\d+\]\.detail$/;
  * (e.g. "sig-cricket-trend-001"), wherever a W03 result/report is returned (brain/executions, research runs,
  * readiness). Its keys are data, not wire field names; only that map is exempt. */
 const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
+/** Mission 44: a voice's `characteristics` is a map keyed by the provider's own label names ("use case", "age"); its keys are
+ * data. Only that map is exempt. */
+const STUDIO_OPAQUE = /\.voice\.characteristics$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   const own = pathOpaque(path);
   return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
 }
 function pathOpaque(path: string): ((p: string) => boolean) | undefined {
+  if (path.startsWith("studio/people")) return (p) => STUDIO_OPAQUE.test(p);
   if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);

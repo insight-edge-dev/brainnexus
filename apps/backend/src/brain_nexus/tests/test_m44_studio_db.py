@@ -21,6 +21,7 @@ from brain_nexus.connectors.adapters.heygen_adapter import HttpResponse, Transpo
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.core.clients import claim, operator_tenant
 from brain_nexus.media import studio_catalogue as cat
+from brain_nexus.media import studio_minors as minors
 from brain_nexus.media.studio_choice import Ask, Studio
 from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests.m44_support import drop_m44_rows
@@ -553,6 +554,28 @@ def test_a_reading_updates_the_list_and_marks_what_is_gone(reading, db):
     switch(c, w, False)
 
 
+def test_a_public_look_with_a_status_stays_open_to_clients(reading, db, tmp_path, monkeypatch):
+    """HeyGen's public list carries a status too. It never makes a public look one of the account's own."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    c, w, _net, state, r = reading
+    rows = [look("pub-1", "Tara Desk Front", "female", "portrait", ["heygen-avatar-6"], [], status="completed")]
+    items, _ = pc.keep_valid("avatars", [{"avatar_id": x["id"], **{k: v for k, v in x.items() if k in pc.AVATAR_FIELDS}} for x in rows])
+    monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "public.json"))
+    pc.write_cache("avatars", items, scope="public", complete=False)
+    ok(c.post(f"{URL}/catalogue/import", headers=w.h("padmin1")), 200)
+    who = w.h(f"{w.clients[0]}:viewer")
+    assert ok(c.get(f"{URL}/people/heygen/avatar/pub-1", headers=who), 200)["own"] is False
+    # reading the whole list later does not hide it; a look with a status that nobody called public stays with the Super Admin
+    switch(c, w, True)
+    private = look("mine-1", "Our own Presenter", "female", "portrait", ["heygen-avatar-6"], [], status="completed")
+    state["answer"] = lambda url: (200, {"data": [*rows, private], "has_more": True, "next_token": "t2"}) if "token=" not in url else (401, b"")
+    r.sync(w.p("padmin1"), "heygen", wait=True, from_start=True)
+    switch(c, w, False)
+    assert ok(c.get(f"{URL}/people/heygen/avatar/pub-1", headers=who), 200)["own"] is False
+    assert c.get(f"{URL}/people/heygen/avatar/mine-1", headers=who).status_code == 404
+
+
 def names(db, provider="heygen"):
     with db.scoped(operator_tenant()) as conn:
         claim(conn, operator_tenant(), platform=True)
@@ -772,3 +795,78 @@ def test_the_first_import_stores_editable_platform_preferences_once(env, db, adm
     pref(c, w, "padmin1", {"voice_en": "voice-en-w"})
     ok(c.post(f"{URL}/catalogue/import", headers=w.h("padmin1")), 200)  # does not undo a person's change
     assert setting(get(c, w, "padmin1", "/preferences"), "voice_en")["value"] == "voice-en-w"
+
+
+def test_a_look_the_provider_labels_as_a_minor_is_never_used(env, db, settings, admin_engine):
+    from brain_nexus.tests.test_gateway_db import make_gw, no_reservation, req
+    from brain_nexus.connectors.provider_types import Operation
+
+    c, w = env
+    a = w.clients[0]
+    one, who, viewer = f"{a}-one", f"{a}-one:editor", f"{a}:viewer"
+    young = [("min-girl", "A realistic selfie of a girl in", "Woman", []), ("min-age", "16 year old avatar", "Woman", []),
+             ("min-tag", "Ana Suit", "Woman", ["Business", "Teen"])]
+    fine = [("min-cow", "Cowboy Suit", "Man", ["Business"]), ("min-blue", "Baby Blue Suit", "Woman", ["Business"])]
+    ids = {x[0] for x in young}
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        cat.upsert(conn, [cat.avatar_row(look(i, n, g, "portrait", ["heygen-avatar-6"], t)) for i, n, g, t in young + fine],
+                   source="provider", seen_at=datetime.now(timezone.utc))
+        # Python and PostgreSQL say the same about every word of the table
+        for said in ("girl", "a boy", "Cowboy", "Boyd", "Baby Blue", "Baby", "17 yo", "18 year old", "9-year-old", "Kidman", "Kids"):
+            row = {"n": said, "minor": minors.POSTGRES}
+            sql = conn.execute(text(f"SELECT {minors.SQL} FROM (SELECT 'avatar' AS kind, CAST(:n AS text) AS name, 'x' AS"
+                                    " person_type, ARRAY['Business']::text[] AS tags) t"), row).scalar_one()
+            assert sql is minors.is_minor(said, "x", ["Business"]), said
+    assert minors.among(db, ids | {"min-cow", "min-blue", "look-office", "nobody", None}) == ids
+    # nobody can put one into a collection; one that is in an older collection stays blocked
+    r = c.post(f"{URL}/collections", headers=w.h("padmin1"), json={"name": "Young", "clients": [a], "add": [
+        {"provider_id": "heygen", "kind": "avatar", "person_id": "min-girl"}]})
+    assert (r.status_code, r.json()["error_code"]) == (422, minors.CODE)
+    col = collection(c, w, "Mixed", ["min-cow", "min-blue"], [a])
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        conn.execute(text("INSERT INTO studio_collection_items (collection_id, tenant_id, provider_id, kind, person_id, added_by)"
+                          " SELECT :c, :o, 'heygen', 'avatar', unnest(CAST(:i AS text[])), 'test'"), {"c": col["collection_id"], "i": sorted(ids),
+                                                                                          "o": operator_tenant()})
+    # the client: not in the list, the counts, the detail or the previews
+    assert not ids & {x["person_id"] for x in get(c, w, viewer, "/people", kind="avatar", limit=100)["items"]}
+    assert "teen" not in {x["value"] for x in get(c, w, viewer, "/people/filters", kind="avatar")["filters"]["style"]}
+    for i in ids:
+        assert c.get(f"{URL}/people/heygen/avatar/{i}", headers=w.h(viewer)).status_code == 404
+        assert c.get(f"{URL}/people/heygen/avatar/{i}/preview", headers=w.h(viewer)).status_code == 404
+    # the Super Admin sees it, blocked, with the reason first
+    x = get(c, w, "padmin1", "/people/heygen/avatar/min-girl", tenant_id=a)
+    assert not x["selectable"] and x["blocked_by"][0]["code"] == minors.CODE
+    assert "The provider labels this look as a minor; it cannot be used" in json.dumps(x["blocked_by"][0])
+    assert ids <= {i["person_id"] for i in get(c, w, "padmin1", "/people", kind="avatar", limit=100, tenant_id=a)["items"]}
+    # not proposed, not named in a run, not put in by hand, not a preference and not opened to a client
+    m = ask(c, w, who, one, preferences={"mode": "manual", "avatar": "min-girl", "voice_en": "voice-en-w"})
+    assert m["avatar"] is None and not ids & {x["person_id"] for x in m["candidates"]["avatar"]}
+    s = ask(c, w, who, one, "/selections", 201, category="finance")
+    r = c.post(f"{URL}/selections/{s['selection_id']}/override", headers=w.h(who), json={"avatar_id": "min-girl", "reason": "a try"})
+    assert r.status_code in (404, 409, 422) and "min-girl" not in json.dumps(ask(c, w, who, one)["avatar"])
+    v = get(c, w, "padmin1", "/preferences", tenant_id=a)["version"]
+    for body in ({"changes": {"avatar": "min-age"}}, {"changes": {}, "client_may": {"avatar": ["look-office", "min-tag"]}}):
+        r = c.put(f"{URL}/preferences", headers=w.h("padmin1"), params={"tenant_id": a}, json={
+            **body, "expected_version": v, "reason": "a test"})
+        assert (r.status_code, r.json()["error_code"]) == (422, minors.CODE), r.text
+    # the last gate: an order that names one is refused before anything is reserved, whoever made it
+    gw, _ = make_gw(db, settings)
+    p = w.p(who)
+    order = req(Operation.VIDEO, tenant=a, brand=one, options={"avatar_id": "min-girl", "voice_id": "mock-voice", "max_duration_s": 60})
+    out = gw.execute(p, p.scope, order)
+    assert out.reason == minors.CODE and gw.mock_adapter.calls == 0 and no_reservation(admin_engine, order.idempotency_key)
+    ok(c.patch(f"{URL}/collections/{col['collection_id']}", headers=w.h("padmin1"), json={"expected_version": 1, "retire": True}), 200)
+
+
+def test_every_option_the_page_offers_can_be_opened_to_the_clients_and_then_chosen(env):
+    """D-23: 'How the presenter speaks' was offered in the list and refused on saving."""
+    c, w = env
+    a = w.clients[1]
+    got = get(c, w, "padmin1", "/preferences", tenant_id=a)
+    may = {s["key"]: s["options"] for s in got["settings"] if s.get("options") and s["key"] != "mode"}
+    assert {"presenter_audio", "narration", "speech_model", "quality", "broll", "motion", "presenter_engine"} <= set(may)
+    pref(c, w, "padmin1", {"narration": "elevenlabs", "presenter_audio": "external_audio_lipsync"}, client_may=may, tenant_id=a)
+    out = pref(c, w, f"{a}:admin1", {"presenter_audio": "assembly"})
+    assert setting(out, "presenter_audio")["value"] == "assembly"

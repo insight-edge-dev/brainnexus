@@ -343,10 +343,22 @@ function PayloadLine({ p }: { p: LearningProposalOut }) {
   }
   if (p.kind === "prompt_template" && typeof pl.template === "string") return <div className="cell-sub">template: {pl.template.slice(0, 140)}</div>;
   if (p.kind === "strategy" && pl.topic_mix && typeof pl.topic_mix === "object") {
+    const prefs = (pl.topic_preferences ?? {}) as { reinforce?: string[]; avoid?: string[] };
+    const more = [
+      prefs.reinforce?.length ? `more of: ${prefs.reinforce.join(", ")}` : "",
+      prefs.avoid?.length ? `not again: ${prefs.avoid.join(", ")}` : "",
+      typeof pl.hook_style === "string" ? `opening: ${humanize(pl.hook_style)}` : "",
+      pl.format_mix && typeof pl.format_mix === "object" ? `formats: ${Object.entries(pl.format_mix as Record<string, unknown>).map(([k, v]) => `${humanize(k)} ${String(v)}`).join(", ")}` : "",
+      Array.isArray(pl.brief_guidance) ? `writing: ${(pl.brief_guidance as string[]).join(" / ")}` : "",
+      typeof pl.language === "string" ? `only ${pl.language === "hi" ? "Hindi" : "English"} pieces` : "",
+    ].filter(Boolean);
     return (
       <div className="cell-sub">
         topic mix {Object.entries(pl.topic_mix as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(" · ")}
         {typeof pl.cadence_per_week === "number" ? ` · ${pl.cadence_per_week}/week` : ""}
+        {more.map((x) => (
+          <div key={x}>{x}</div>
+        ))}
       </div>
     );
   }
@@ -363,12 +375,19 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
   const [template, setTemplate] = useState("");
   const [mix, setMix] = useState("");
   const [cadence, setCadence] = useState("");
+  const [more, setMore] = useState("");
+  const [avoid, setAvoid] = useState("");
+  const [hook, setHook] = useState("");
+  const [guidance, setGuidance] = useState("");
+  const [language, setLanguage] = useState("");
   const [rationale, setRationale] = useState("");
   const [corrects, setCorrects] = useState("");
   const a = useAction();
   const w = Object.fromEntries(WEIGHT_KEYS.map((k) => [k, weights[k].trim() === "" ? null : Number(weights[k])])) as Record<WeightKey, number | null>;
   const tc = templateCheck(template);
   const tm = parseTopicMix(mix);
+  const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+  const [moreTopics, avoidTopics, tips] = [lines(more), lines(avoid), lines(guidance)];
   const errors: string[] = [];
   const warnings: string[] = [];
   if (kind === "retrieval_weighting") errors.push(...weightErrors(w));
@@ -382,6 +401,8 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
     warnings.push(...tm.warnings);
     if (cadence.trim() && !/^\d+$/.test(cadence.trim())) errors.push("Cadence: a whole number of posts per week (1–21).");
     else if (cadence.trim() && (Number(cadence) < 1 || Number(cadence) > 21)) errors.push("Cadence: 1–21 per week.");
+    if ([...moreTopics, ...avoidTopics].some((x) => x.length < 2 || x.length > 120) || moreTopics.length > 12 || avoidTopics.length > 12) errors.push("Topics: at most 12 per list, 2–120 characters each.");
+    if (tips.length > 6 || tips.some((x) => x.length < 5 || x.length > 300)) errors.push("Writing guidance: at most 6 lines, 5–300 characters each.");
   }
   if (rationale.trim().length < 3 || rationale.length > 2000) errors.push("Rationale: 3–2000 characters.");
   const targetKey = kind === "retrieval_weighting" ? "composer.weights" : target;
@@ -392,7 +413,14 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
       ? { weights: w }
       : kind === "prompt_template"
         ? { template }
-        : { topic_mix: tm.mix, cadence_per_week: cadence.trim() ? Number(cadence) : null };
+        : {
+            topic_mix: tm.mix,
+            cadence_per_week: cadence.trim() ? Number(cadence) : null,
+            ...(moreTopics.length || avoidTopics.length ? { topic_preferences: { reinforce: moreTopics, avoid: avoidTopics } } : {}),
+            ...(hook ? { hook_style: hook } : {}),
+            ...(tips.length ? { brief_guidance: tips } : {}),
+            ...(language ? { language } : {}),
+          };
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="learning-create">
       <div className="card-head">
@@ -466,6 +494,37 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
               <label htmlFor={`${id}-cad`}>Posts per week (optional)</label>
               <input id={`${id}-cad`} className="input" inputMode="numeric" value={cadence} onChange={(e) => setCadence(e.target.value)} />
             </div>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor={`${id}-more`}>More of these topics (one per line)</label>
+                <textarea id={`${id}-more`} className="textarea" rows={2} value={more} onChange={(e) => setMore(e.target.value)} data-testid="learning-more" />
+              </div>
+              <div className="field">
+                <label htmlFor={`${id}-avoid`}>Not these topics again (one per line)</label>
+                <textarea id={`${id}-avoid`} className="textarea" rows={2} value={avoid} onChange={(e) => setAvoid(e.target.value)} data-testid="learning-avoid" />
+              </div>
+              <div className="field">
+                <label htmlFor={`${id}-hook`}>Opening of a video</label>
+                <select id={`${id}-hook`} className="select" value={hook} onChange={(e) => setHook(e.target.value)} data-testid="learning-hook">
+                  <option value="">As it is now</option>
+                  <option value="lesson">Name the lesson</option>
+                  <option value="question">Ask a question</option>
+                  <option value="key_fact">Start with the key fact</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor={`${id}-lang`}>Applies to</label>
+                <select id={`${id}-lang`} className="select" value={language} onChange={(e) => setLanguage(e.target.value)} data-testid="learning-language">
+                  <option value="">Every piece of the brand</option>
+                  <option value="en">English pieces only</option>
+                  <option value="hi">Hindi pieces only</option>
+                </select>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-tips`}>Writing guidance (one per line, optional)</label>
+              <textarea id={`${id}-tips`} className="textarea" rows={2} value={guidance} onChange={(e) => setGuidance(e.target.value)} data-testid="learning-guidance" />
+            </div>
           </>
         ) : null}
         {fixable.length ? (
@@ -498,7 +557,8 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
         <button type="submit" className="btn btn-primary btn-sm" disabled={!!blocked || a.busy || errors.length > 0} data-testid="learning-create-submit">
           {a.busy ? "Proposing…" : "Propose"}
         </button>
-        {kind !== "retrieval_weighting" ? <p className="small muted">An ACTIVE {kind === "strategy" ? "strategy" : "prompt template"} version is recorded and readable, but no agent consumes it yet.</p> : null}
+        {kind === "prompt_template" ? <p className="small muted">An ACTIVE prompt template version is recorded and readable, but no agent consumes it yet.</p> : null}
+        {kind === "strategy" ? <p className="small muted">Once approved and active, it steers the next pieces of this brand only: topic, opening, writing guidance and, where an automation allows it, the format.</p> : null}
       </form>
     </section>
   );

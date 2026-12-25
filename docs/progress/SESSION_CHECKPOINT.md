@@ -2,6 +2,7 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
+- **Newest checkpoint (2026-12-25):** Mission 44 paused, not completed: `docs/sandbox/M44_PAUSE_AND_RESUME.md`. The lines below are older.
 - **Updated:** 2026-12-23 (AI agent) · Mission 40 in progress (checkpoint pending commit)
 - **Latest local commit:** see `git log`; branch `development/dec21-home` local only, not pushed
 - **Current task:** Mission 40 — professional product completion, creative excellence, output validation. Phases A, B, C, H complete. Lane C (creative) and Lane J (security) done. Code changes in image.py, pipelines.py, production.py, demo_packages.py. 13 deliverable documents created. See `docs/sandbox/M40_PROGRESS_AND_RESUME.md` and `CURRENT_STATUS.md` for details.

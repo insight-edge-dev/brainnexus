@@ -183,6 +183,13 @@ export function SettingsFields({
             <option value="knowledge">The brand&apos;s approved knowledge</option>
           </select>
         </div>
+        <div className="field">
+          <label htmlFor={`${id}-fsrc`}>Format</label>
+          <select id={`${id}-fsrc`} className="select" data-testid={`${p}-format-source`} disabled={readOnly} value={s.format_source ?? "fixed"} onChange={(e) => set({ format_source: e.target.value === "learning" ? "learning" : undefined })}>
+            <option value="fixed">Always the format above</option>
+            <option value="learning">Follow the brand&apos;s approved learning</option>
+          </select>
+        </div>
         {s.topic_source === "knowledge" ? (
           <div className="field">
             <label htmlFor={`${id}-tno`}>If no topic is good enough</label>

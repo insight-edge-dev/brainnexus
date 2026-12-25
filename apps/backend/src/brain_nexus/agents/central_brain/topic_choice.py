@@ -8,8 +8,10 @@ Opt-in per run (``topic_source = "knowledge"``); by default the requested topic 
   unreviewed or quarantined text never becomes a topic; a competitor's title is never used as the brand's topic (it
   still counts as demand).
 * Score = weighted mean of the components that have data: relevance to the theme, freshness, demand (the opportunity
-  score of its topics in the brand's category insights), novelty against the brand's history and fit with the ACTIVE,
-  human-approved Learning Center strategy. A component without data is ``None`` and does not count.
+  score of its topics in the brand's category insights), novelty against the brand's history, fit with the ACTIVE,
+  human-approved Learning Center strategy and (Mission 44) the real, approved numbers of earlier pieces about the same
+  thing. A component without data is ``None`` and does not count; synthetic numbers are never scored.
+* ``effect`` says what the choice would have been without the brand's learning and without its measured results.
 * Excluded, with the reason: a topic the brand already planned (same words, or a near duplicate), a topic an approved
   strategy avoids, and a title the pipeline's cover cannot hold.
 * No model decides here, and no learning changes itself: a strategy counts only after its human approval and activation.
@@ -25,17 +27,21 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.core.clients import ClientError
-from brain_nexus.memory import category_insights, enrichment
+from brain_nexus.memory import active_learning, category_insights, enrichment
 from brain_nexus.memory.category_knowledge import FRESHNESS_SCORE, KnowledgeComposer
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, cosine_distance
 from brain_nexus.publishing.calendar import topic_key
 
-VERSION = "m43-topic-choice-v1"
-WEIGHTS = {"relevance": 0.3, "freshness": 0.1, "demand": 0.25, "novelty": 0.15, "strategy": 0.2}
+VERSION = "m44-topic-choice-v2"
+WEIGHTS = {"relevance": 0.3, "freshness": 0.1, "demand": 0.25, "novelty": 0.15, "strategy": 0.2, "performance": 0.2}
+LEARNED = ("strategy", "performance")
 HISTORY_LIMIT = 300
 SAME_TOPIC_OVERLAP = 0.75  # share of the shorter topic's words found in the other one
+SAME_SUBJECT_OVERLAP = 0.25  # share of words, beyond what every measured piece shares, that makes results comparable
 PURPOSE = "topic_selection"
+AVOIDED = "an approved strategy avoids this topic"
 _PART = re.compile(r"\s*\((?:part \d+|\d{4}-\d{2}-\d{2})\)\s*$", re.I)
 
 
@@ -74,28 +80,17 @@ def history(db: Any, tenant: str, brand: str, exclude_run: str | None = None) ->
     return list(dict.fromkeys(t for t in rows if t))
 
 
-def active_strategy(db: Any, tenant: str, brand: str) -> dict[str, Any] | None:
-    """The brand's ACTIVE strategies (human-approved versions; a payload that fails its hash is ignored)."""
-    from brain_nexus.memory.learning_center import _sha
-
+def _language(db: Any, tenant: str, brand: str, run_id: str | None) -> str | None:
+    if run_id is None:
+        return None
     with db.scoped(tenant, brand) as conn:
-        rows = conn.execute(text(
-            "SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE tenant_id=:t AND"
-            " brand_id=:b AND scope_level='brand' AND kind='strategy' AND status='ACTIVE' ORDER BY target_key"),
-            {"t": tenant, "b": brand}).mappings().all()
-    mix: dict[str, float] = {}
-    reinforce, avoid, used = [], [], []
-    for r in rows:
-        if _sha(r["payload"]) != r["payload_sha256"]:
-            continue
-        used.append(f"learning:brand:{r['proposal_id']}:v{r['version']}")
-        for k, v in (r["payload"].get("topic_mix") or {}).items():
-            if k != "other" and isinstance(v, int | float) and not isinstance(v, bool):
-                mix[k] = max(mix.get(k, 0.0), float(v))
-        prefs = r["payload"].get("topic_preferences") or {}
-        reinforce += [str(x) for x in prefs.get("reinforce") or []]
-        avoid += [str(x) for x in prefs.get("avoid") or []]
-    return {"source": used, "mix": mix, "reinforce": reinforce, "avoid": avoid} if used else None
+        return conn.execute(text("SELECT objective->>'language' FROM brain_executions WHERE execution_id=CAST(:e AS uuid)"
+                                 " AND tenant_id=:t AND brand_id=:b"), {"e": run_id, "t": tenant, "b": brand}).scalar()
+
+
+def active_strategy(db: Any, tenant: str, brand: str, language: str | None = None) -> dict[str, Any] | None:
+    """The brand's ACTIVE strategies (human-approved versions; a payload that fails its hash is ignored)."""
+    return active_learning.active(db, tenant, brand, language)
 
 
 def _words(s: str) -> set[str]:
@@ -112,6 +107,27 @@ def _strategy_fit(strategy: dict[str, Any] | None, topic: str, slugs: list[str])
     share = max((v for k, v in strategy["mix"].items() if (w := _words(k)) and w <= words), default=0.0)
     named = any((w := _words(a)) and w <= words for a in strategy["reinforce"])
     return (1.0 if named else round(share / top, 4) if top else 0.0), False
+
+
+def _performance(pieces: list[dict[str, Any]], topic: str, slugs: list[str], topics_of: dict[str, list[str]]
+                 ) -> tuple[float | None, list[dict[str, Any]]]:
+    """The mean score of the measured pieces about the same thing, weighted by how much they share. What every
+    measured piece has in common (the niche itself) tells nothing about this topic and is left out."""
+    scored = [(p, _words(p["topic"]) | {w for x in topics_of.get(p["item_ref"] or "", []) for w in _words(x)})
+              for p in pieces if p["score"] is not None]
+    if not scored:
+        return None, []
+    common = set.intersection(*(f for _, f in scored)) if len(scored) > 1 else set()
+    mine = (_words(topic) | {w for x in slugs for w in _words(x)}) - common
+    near = []
+    for p, f in scored:
+        f = f - common
+        share = len(mine & f) / min(len(mine), len(f)) if mine and f else 0.0
+        if share >= SAME_SUBJECT_OVERLAP:
+            near.append((share, p))
+    if not near:
+        return None, []
+    return round(sum(w * p["score"] for w, p in near) / sum(w for w, _ in near), 4), [p for _, p in near]
 
 
 def _brand_rows(memory: Any, p: Any, brand: str) -> list[dict[str, Any]]:
@@ -142,14 +158,48 @@ def _competitor_items(db: Any, tenant: str, brand: str, refs: list[str]) -> set[
     return out
 
 
+def _score(comp: dict[str, float | None], without: tuple[str, ...] = ()) -> float:
+    have = {k: v for k, v in comp.items() if v is not None and k not in without}
+    return round(sum(WEIGHTS[k] * v for k, v in have.items()) / sum(WEIGHTS[k] for k in have), 4)
+
+
+def _effect(ranked: list[dict[str, Any]], pick: dict[str, Any] | None, strategy: dict[str, Any] | None,
+            results: dict[str, Any], min_score: float, pipeline: str) -> dict[str, Any]:
+    """What the same knowledge would have given without the brand's learning, its measured results, or both."""
+    def winner(without: tuple[str, ...]) -> str | None:
+        ok = [(-_score(c["components"], without), c["topic"], c["item_ref"]) for c in ranked if
+              _score(c["components"], without) >= min_score and fits(c["topic"], pipeline) and (
+                  c["excluded"] is None or c["excluded"].startswith("score below")
+                  or ("strategy" in without and c["excluded"] == AVOIDED))]
+        return min(ok)[1] if ok else None
+
+    chosen, plain = pick["topic"] if pick else None, winner(LEARNED)
+    no_strategy, no_results = winner(("strategy",)), winner(("performance",))
+    changed = chosen != plain
+    parts = []
+    if strategy:
+        parts.append(f"approved learning {'changed' if chosen != no_strategy else 'confirmed'} the topic"
+                     + (f" (without it: '{no_strategy}')" if chosen != no_strategy else "")
+                     + (" - it rests on synthetic numbers" if all(r["synthetic"] for r in strategy["records"]) else ""))
+    if any(p["score"] is not None for p in results["pieces"]):
+        parts.append(f"measured results {'changed' if chosen != no_results else 'did not change'} the topic"
+                     + (f" (without them: '{no_results}')" if chosen != no_results else ""))
+    return {"changed": changed, "without_learning_and_results": plain, "without_learning": no_strategy,
+            "without_measured_results": no_results,
+            "summary": "; ".join(parts) or "no approved learning and no comparable measured result exists for this brand yet"}
+
+
 def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, pipeline: str, *,
            memory: Any = None, run_id: str | None = None, min_score: float = 0.0,
            now: datetime | None = None) -> dict[str, Any]:
     """The ranked candidates and the selected one (``selected`` is None when nothing qualifies, with the reason)."""
     now = now or datetime.now(timezone.utc)
+    # Mission 44: a Hindi run takes its topic from Hindi knowledge, any other one from knowledge in its theme's language
+    language = _language(db, tenant, brand, run_id) or ("hi" if wording.matches(theme, "hi") and wording.share(theme) else "en")
     found = KnowledgeComposer(db, settings).compose(p, tenant, brand, theme, k=30, levels=("shared", "client"))
     items = [{**it, "freshness": it["provenance"]["freshness"]} for it in found["items"] if it["claim_support"]]
     items += _brand_rows(memory, p, brand) if memory is not None else []
+    items = [it for it in items if wording.matches(clean_topic(it.get("title")), language)]
     rivals = _competitor_items(db, tenant, brand, [it["item_ref"] for it in items])
     try:
         ins = category_insights.insights(db, p, tenant_id=tenant, brand_id=brand, now=now)
@@ -157,7 +207,9 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         rising = {t["topic"] for t in ins["trends"]["topics"] if t["direction"] in ("rising", "new")}
     except ClientError:
         demand, rising = {}, set()
-    past, strategy = history(db, tenant, brand, run_id), active_strategy(db, tenant, brand)
+    past, strategy = history(db, tenant, brand, run_id), active_strategy(db, tenant, brand, language)
+    results = active_learning.measured(db, tenant, brand, exclude_run=run_id)
+    topics_of = {it["item_ref"]: [str(x) for x in it.get("topics") or []] for it in items}
     emb = SyntheticHashingEmbedder()
     q = emb.vector(theme)
     past_vec = [(t, emb.vector(t)) for t in past]
@@ -170,33 +222,43 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         clash = next((t for t in past if same_topic(t, topic)), None)
         nearest = min((cosine_distance(emb.vector(topic), v) for _, v in past_vec), default=None)
         fit, avoided = _strategy_fit(strategy, topic, slugs)
+        reached, pieces = _performance(results["pieces"], topic, slugs, topics_of)
         want = max((demand[s] for s in slugs if s in demand), default=None)
         if want is not None and rising & set(slugs):
             want = min(1.0, want + 0.1)
         rel = it["relevance"] if it["level"] != "brand" else 1.0 - cosine_distance(q, emb.vector(f"{topic}\n{it['content']}"))
         comp = {"relevance": round(max(0.0, min(1.0, float(rel))), 4), "freshness": FRESHNESS_SCORE[it["freshness"]]
                 if it["freshness"] != "unknown" else None, "demand": round(want, 4) if want is not None else None,
-                "novelty": None if nearest is None else round(max(0.0, min(1.0, nearest)), 4), "strategy": fit}
-        have = {k: v for k, v in comp.items() if v is not None}
-        score = round(sum(WEIGHTS[k] * v for k, v in have.items()) / sum(WEIGHTS[k] for k in have), 4)
+                "novelty": None if nearest is None else round(max(0.0, min(1.0, nearest)), 4), "strategy": fit,
+                "performance": reached}
+        score = _score(comp)
         why = ("a competitor's title is never the brand's topic" if it["item_ref"] in rivals else
-               f"already planned: '{clash}'" if clash else "an approved strategy avoids this topic" if avoided else
+               f"already planned: '{clash}'" if clash else AVOIDED if avoided else
                f"too long for the {pipeline} cover" if not fits(topic, pipeline) else
                f"score below {min_score}" if score < min_score else None)
         out[topic_key(topic)] = {"topic": topic, "item_ref": it["item_ref"], "item_id": it["item_id"],
                                  "level": it["level"], "score": score, "components": comp, "excluded": why,
-                                 "topics": slugs[:12], "provenance": it["provenance"],
+                                 "measured_pieces": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
+                                                     for x in pieces[:5]], "topics": slugs[:12], "provenance": it["provenance"],
                                  "synthetic": bool(it.get("synthetic", True)),
                                  "distance": round(1.0 - comp["relevance"], 4), "freshness": it["freshness"]}
     ranked = sorted(out.values(), key=lambda c: (c["excluded"] is not None, -c["score"], c["topic"], c["item_ref"]))
     pick = next((c for c in ranked if c["excluded"] is None), None)
+    effect = _effect(ranked, pick, strategy, results, min_score, pipeline)
     reason = (f"'{pick['topic']}' scored {pick['score']} from {pick['level']} knowledge "
-              f"({', '.join(f'{k} {v}' for k, v in pick['components'].items() if v is not None)})" if pick else
+              f"({', '.join(f'{k} {v}' for k, v in pick['components'].items() if v is not None)})"
+              + (f"; {effect['summary']}" if strategy or results["pieces"] else "") if pick else
               "no approved knowledge item qualifies as a topic" if ranked else
               "the brand may read no approved knowledge for this theme")
-    return {"version": VERSION, "theme": theme, "selected": pick, "reason": reason, "candidates": ranked[:15],
+    return {"version": VERSION, "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
             "candidates_total": len(ranked), "history_considered": len(past), "weights": WEIGHTS,
             "strategy_source": strategy["source"] if strategy else None,
+            "learning_used": [{k: r[k] for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")}
+                              for r in strategy["records"]] if strategy else [],
+            "results_used": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
+                             for x in results["pieces"][:10]],
+            "synthetic_numbers_ignored": results["synthetic_numbers_ignored"],
+            "effect": effect,
             "query_sha256": hashlib.sha256(theme.encode("utf-8")).hexdigest(),
             "method": "deterministic scoring of approved knowledge (no model)"}
 
@@ -215,6 +277,19 @@ def record_choice(db: Any, tenant: str, brand: str, execution_id: str, choice: d
                      "permission_basis": prov.get("permission_basis"), "freshness": c["freshness"],
                      "claim_support": True, "synthetic": c["synthetic"], "score": c["score"],
                      "distance": c["distance"], "query_sha256": choice["query_sha256"]})
+    # Mission 44: the learning records and the measured pieces that took part in the choice, as references of the run
+    for r in choice.get("learning_used") or []:
+        rows.append({"step_id": "topic_selection", "usage": "provided", "purpose": "active_learning", "level": "brand",
+                     "item_ref": r["ref"], "item_id": r["ref"].split(":")[2], "title": f"approved learning {r['target_key']}",
+                     "source_label": r["basis_label"][:200], "source_kind": "learning_proposals",
+                     "permission_basis": "brand_owned", "claim_support": False, "synthetic": r["synthetic"],
+                     "query_sha256": choice["query_sha256"]})
+    for x in choice.get("results_used") or []:
+        rows.append({"step_id": "topic_selection", "usage": "provided", "purpose": "measured_results", "level": "brand",
+                     "item_ref": f"report:{x['report_id']}:{x['run_id']}", "item_id": x["report_id"], "title": x["topic"],
+                     "source_label": "approved metric report (recorded observations)", "source_kind": "metric_report",
+                     "permission_basis": "brand_owned", "claim_support": False, "synthetic": False, "score": x["score"],
+                     "query_sha256": choice["query_sha256"]})
     return ck.record(db, tenant, brand, execution_id, rows)
 
 

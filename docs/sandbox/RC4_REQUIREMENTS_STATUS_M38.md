@@ -36,9 +36,9 @@ Rows: **1002** = 627 requirements + 65 roles + 185 capabilities + 34 workflows +
 | requirement.chapter_trace | 76 | 52 | 14 | 0 | 1 | 0 | 1 | 0 | 8 | 0 |
 | requirement.delivery | 20 | 1 | 10 | 0 | 0 | 0 | 4 | 1 | 4 | 0 |
 | requirement.growth | 24 | 3 | 7 | 0 | 1 | 0 | 5 | 0 | 8 | 0 |
-| requirement.original_test | 88 | 48 | 19 | 0 | 1 | 0 | 4 | 1 | 15 | 0 |
+| requirement.original_test | 88 | 64 | 3 | 0 | 1 | 0 | 4 | 1 | 15 | 0 |
 | requirement.part_trace | 21 | 10 | 2 | 0 | 3 | 0 | 0 | 2 | 4 | 0 |
-| requirement.query_leaf | 53 | 28 | 2 | 0 | 4 | 0 | 0 | 5 | 14 | 0 |
+| requirement.query_leaf | 53 | 28 | 1 | 0 | 5 | 0 | 0 | 5 | 14 | 0 |
 | requirement.role_activation | 65 | 29 | 8 | 0 | 3 | 0 | 4 | 1 | 20 | 0 |
 | requirement.role_passport_test | 65 | 29 | 8 | 0 | 3 | 0 | 4 | 1 | 20 | 0 |
 | requirement.v4_test | 30 | 23 | 0 | 0 | 6 | 0 | 0 | 0 | 1 | 0 |
@@ -48,12 +48,12 @@ Rows: **1002** = 627 requirements + 65 roles + 185 capabilities + 34 workflows +
 | registry.task | 52 | 28 | 3 | 0 | 9 | 0 | 0 | 1 | 11 | 0 |
 | registry.workflow | 34 | 24 | 0 | 0 | 2 | 0 | 1 | 0 | 7 | 0 |
 | proposed | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 15 |
-| **all requirement rows (627)** | 627 | 301 | 84 | 0 | 34 | 0 | 69 | 13 | 126 | 0 |
-| **all rows** | 1002 | 462 | 130 | 0 | 60 | 0 | 121 | 17 | 197 | 15 |
+| **all requirement rows (627)** | 627 | 317 | 67 | 0 | 35 | 0 | 69 | 13 | 126 | 0 |
+| **all rows** | 1002 | 478 | 113 | 0 | 61 | 0 | 121 | 17 | 197 | 15 |
 
 Requirement rows within current client scope (7 WhatsApp + 3 YouTube; website/Client Studio pending): no 65, pending 43, yes 519.
 
-Of the 84 partial requirement rows, 82 inherit 'partial' from the 14 partial capabilities (handler executable, but some mapped workflows have no RC4 placement or runtime entry point; the remaining work is a publication or an owner/L00 routing decision); the rest are curated query-leaf gaps listed in section 1.
+Of the 67 partial requirement rows, 66 inherit 'partial' from the 14 partial capabilities (handler executable, but some mapped workflows have no RC4 placement or runtime entry point; the remaining work is a publication or an owner/L00 routing decision); the rest are curated query-leaf gaps listed in section 1.
 
 `mock-only` is not used as a row status. Where only a mock/synthetic adapter exists for the external side (publishing send, real source connectors, platform analytics, feedback ingestion), the row is classified by the blocker that prevents the real adapter (governance or external), and capability handlers that run on supplied manual/synthetic inputs are counted by their own code path. As in M37, every model-assisted step ran on the mock provider or a deterministic fallback (0 non-mock provider requests); that fact is carried by `not live-validated` rows and by the external-dependency column, not by a separate count.
 

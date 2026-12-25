@@ -10,8 +10,9 @@ definition as it stands in the editor. It is one production run with the trigger
   memory and the content lists do not see it, and the client portal does not show it. The rendered files are ordinary
   synthetic assets of the brand's media library.
 
-At most ``BN_TEST_RUN_MAX_ACTIVE`` tests of a client run at a time (checked without a lock: two that start in the same
-moment may both pass).
+At most ``BN_TEST_RUN_MAX_ACTIVE`` tests of a client run at a time. The limit travels with the test and the database
+checks it again under a lock per client when the run is stored (migration 0054), so two that start together cannot both
+take the last place.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal
@@ -82,6 +84,11 @@ def start(store: Any, coordinator: Any, p: Principal, tenant_id: str | None, bod
         created, view = coordinator.start(p, create, f"{KEY}{idem}", correlation_id, durable=True, test=info)
     except ProductionError as e:
         raise ClientError(e.status, e.code, e.message) from None
+    except DBAPIError as e:
+        if "TEST_LIMIT" not in str(e.orig):
+            raise
+        raise ClientError(429, "TEST_LIMIT", "wait for the client's running tests to end",
+                          {"max_active_tests": info["max_active"]}) from None
     return created, answer(view, warnings)
 
 
@@ -137,7 +144,7 @@ def _prepare(store: Any, conn: Any, p: Principal, tid: str, brand: str, aid: str
     info = {"trigger": "test", "request_sha256": asked, "definition_sha256": plan["definition_sha256"],
             "automation_id": aid, "version": version if body.get("definition") is None else None,
             "saved": body.get("definition") is None, "routing": plan.get("routing"),
-            "ceiling_microcredits": ceiling, "providers_requested": plan["providers"]["requested"]}
+            "ceiling_microcredits": ceiling, "max_active": most, "providers_requested": plan["providers"]["requested"]}
     return create, info, res["warnings"]
 
 
