@@ -102,3 +102,18 @@ def test_a_request_without_content():
     assert (v["stopped"], v["stopped_label"], v["reason"]) == ("rejected", "Declined", "covered")
     assert of_request({**row, "state": "CANCELLED"}, T0, T1)["stopped"] == "cancelled"
     assert all(p["state"] == "not_started" for p in v["phases"][1:])
+
+
+def test_a_topic_the_memory_does_not_know_is_no_hold():
+    miss = "NO_RETRIEVAL_HITS: brand memory search returned nothing for the topic"
+    _, st = life(6, "HELD", miss, extra=dict.fromkeys(range(8, 16), "PASS"), approval="PENDING")
+    assert st["generating"] == "done"
+    _, st = life(6, "HELD", "DERIVED_FROM_REVOKED", extra=dict.fromkeys(range(8, 16), "PASS"), approval="PENDING")
+    assert st["generating"] == "held"  # a real hold stays one
+
+
+def test_an_approved_automated_item_continues_by_itself():
+    v, _ = life(15, "WAITING", approval="GO", automation_status="awaiting_approval")
+    assert (v["current"], v["required_action"]) == ("approved", None)
+    v, _ = life(15, "WAITING", approval="GO")
+    assert "resumes" in v["required_action"]

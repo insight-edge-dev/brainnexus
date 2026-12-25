@@ -495,6 +495,23 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
 
+def brand_theme(db: Any, tenant: str, brand: str) -> str | None:
+    """Mission 43: the subject of a run that names no topic: the brand's own niche, never another client's."""
+    with db.scoped(tenant, brand) as conn:
+        return conn.execute(text("SELECT n.name FROM brand_niche_selections s JOIN taxonomy_nodes n USING (node_id)"
+                                 " WHERE s.tenant_id=:t AND s.brand_id=:b AND s.status='active'"
+                                 " ORDER BY s.is_primary DESC, s.selected_at LIMIT 1"),
+                            {"t": tenant, "b": brand}).scalar()
+
+
+def _own_automation(p: Any, row: dict[str, Any]) -> bool:
+    """Mission 43: the brand's automation runner continues a run its automation started, also one a person triggered."""
+    from brain_nexus.workflows.automation.runner_identity import RUNNER_ROLE, runner_actor_id
+
+    return (not p.human and RUNNER_ROLE in p.roles and p.actor_id == runner_actor_id(row["brand_id"])
+            and str(row.get("idempotency_key") or "").startswith("production-b9c:automation:"))
+
+
 class ProductionCoordinator:
     """One coordinator per request. ``app`` is the ASGI application; ``forward`` the caller's credential headers."""
 
@@ -578,6 +595,10 @@ class ProductionCoordinator:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
         if p.scope.property_id is not None and body.property_id not in (None, p.scope.property_id):
             raise ProductionError(403, "SCOPE_DENIED", "property outside the caller's scope")
+        if "topic" not in body.model_fields_set:
+            theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
+            if theme and len(theme.strip()) >= 3:
+                body = body.model_copy(update={"topic": theme.strip()[:200]})
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
@@ -605,7 +626,7 @@ class ProductionCoordinator:
 
     def advance(self, p: Any, run_id: str, body: ProductionAdvance) -> dict[str, Any]:
         row = self._row(p, run_id)
-        if row["actor_id"] != p.actor_id:
+        if row["actor_id"] != p.actor_id and not _own_automation(p, row):
             raise ProductionError(403, "NOT_RUN_REQUESTER", "only the requester of a production run can advance it")
         if row["status"] != "RUNNING":
             raise ProductionError(409, "RUN_FINISHED", f"the run is {row['status']}; nothing to advance")
@@ -1194,6 +1215,10 @@ class _Ctx:
                                    "score": pick["score"] if pick else None, "reason": choice["reason"], "theme": theme}
         self.req = {**self.req, "topic": topic}
         self.runner.topic = topic
+        if pick:  # stage 1 searched for the theme; stage 7 reports what the memory holds about the topic itself
+            from brain_nexus.scenarios import retrieval_adapter
+
+            self.st["memory_search"] = retrieval_adapter.search(self.api, self.who, brand_id=brand, query=topic)
         rec.evidence["selected_topic"] = topic
         rec.reason = f"selected '{topic}': {choice['reason']}"[:600] + f"; {ideas} advisory idea(s)"
         return prov

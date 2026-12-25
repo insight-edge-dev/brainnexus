@@ -219,3 +219,70 @@ def test_a_routing_rule_holds_a_scheduled_slot_and_says_so(c, store):
     slot = datetime.fromisoformat(s["next_run_at"].replace("Z", "+00:00"))
     out = store.fire(A, s["schedule_id"], slot, now=slot + timedelta(minutes=1))
     assert (out["outcome"], out["reason"], out["run_id"]) == ("skipped", "ROUTED_TO_HOLD", None)
+
+
+def _made(c, store, aid: str, topic: str, ref: str) -> tuple[str, dict]:
+    """A real mock production run of the automation that waits for the independent approver."""
+    from brain_nexus.workflows.automation.execution import runner_executor
+
+    rid = M.request(c, W, f"{BR}:editor", BR, aid, topic, ref)
+    p = runner_principal(A, BR, "m43")
+    with runner_executor(c.app.state.sandbox, c.app, p) as ex:
+        done = store.execute(p, A, rid, ex, durable=True)
+    assert done["status"] == "awaiting_approval", done["detail"]["result"]
+    return rid, done["detail"]["result"]
+
+
+def _decide(c, result: dict, decision: str) -> None:
+    w = result["waiting_for"]
+    ok(c.post(f"/sandbox/v1/approvals/{w['approval_id']}/decision", headers=W.h(f"{BR}:approver", idem=True),
+              json={"decision": decision, "asset_hash": w["asset_hash"], "note": "looked at it"}))
+
+
+def test_a_decision_on_an_automated_piece_is_carried_out_without_a_person(c, store, db):
+    from brain_nexus.workflows.automation import continuation as CO
+    from brain_nexus.workflows.automation.after_run import finish  # noqa: F401 - the module the store follows up with
+
+    svc = c.app.state.sandbox
+    go = lambda rid: CO.continue_run(svc, c.app, store, A, rid)  # noqa: E731
+    item = lambda rid: ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))  # noqa: E731
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Decided", event="content_request")
+    yes, made = _made(c, store, aid, "Proofing in a cold kitchen", "dc-1")
+    assert go(yes)["status"] == "awaiting_approval" and CO.decided(store, A) == []  # nobody decided: nothing happens
+    _decide(c, made, "approve")
+    assert item(yes)["status"] == "approved" and CO.decided(store, A) == [yes]
+
+    M.set_client(c, W, A, "suspended")  # decided, but the client is suspended: it waits
+    try:
+        with pytest.raises(ClientError) as e:
+            go(yes)
+        assert e.value.code == "CLIENT_SUSPENDED"
+        assert [x["status"] for x in CO.sweep(svc, c.app, store, A)] == ["awaiting_approval"]
+    finally:
+        M.set_client(c, W, A, "active")
+    assert CO.sweep(svc, c.app, store, A) == [{"run_id": yes, "status": "succeeded", "reason": None}]
+    assert go(yes)["status"] == "succeeded" and CO.sweep(svc, c.app, store, A) == []  # once
+    v = ok(c.get(f"/sandbox/v1/production/runs/{made['run_id']}", headers=W.h(f"{BR}:editor")))
+    st = {s["key"]: s for s in v["stages"]}
+    assert (st["approval"]["status"], st["scheduling"]["status"]) == ("PASS", "PASS"), st["scheduling"]["reason"]
+    assert "NOT_PUBLISHED" in st["scheduling"]["reason"] and v["requested_by"] == f"automation-runner:{BR}"
+    assert item(yes)["status"] == "scheduled"
+
+    no, made = _made(c, store, aid, "Storing flour at home", "dc-2")
+    _decide(c, made, "reject")
+    assert go(no) == {"run_id": no, "status": "held", "reason": "CONTENT_REJECTED"}
+    assert item(no)["status"] == "revision_required"
+    with db.scoped(A) as conn:
+        n = conn.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id=:t AND"
+                              " event->'envelope'->>'event_type'='automation.run_continued'"), {"t": A}).scalar_one()
+        assert n == 2 and conn.execute(text("SELECT count(*) FROM publish_records WHERE tenant_id=:t"), {"t": A}).scalar_one() == 0
+        with pytest.raises(ClientError):
+            CO.continue_run(svc, c.app, store, B, yes)  # another client's run does not exist
+
+
+def test_a_run_without_a_topic_is_about_the_brands_own_niche(c):
+    v = ok(c.post("/sandbox/v1/production/runs", headers=W.h(f"{BR}:editor", idem=True),
+                  json={"brand_id": BR, "pipeline": "whatsapp", "topic_source": "knowledge"}), 202)
+    assert v["topic"] in {t for t, _ in FACTS} or v["run_status"] == "COMPLETED_WITH_HOLDS"
+    text_of = str(v["stages"][0]).lower()
+    assert "sourdough" in text_of and "forex" not in text_of

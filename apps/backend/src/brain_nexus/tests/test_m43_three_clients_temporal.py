@@ -86,7 +86,8 @@ def core_worker(c):
             async with Worker(client, task_queue=QUEUE, workflows=[
                     TS.AutomationScheduleWorkflow, KS.KnowledgeCollectionScheduleWorkflow, AR.AutomationRunWorkflow]), \
                     Worker(client, task_queue=TS.scheduler_queue_for(QUEUE), activity_executor=ex,
-                           activities=[sched.fire, kn.fire, ev.execute, ev.queue_event], max_concurrent_activities=6):
+                           activities=[sched.fire, kn.fire, ev.execute, ev.queue_event, ev.continue_decided],
+                           max_concurrent_activities=6):
                 ready.set()
                 while not stop.is_set():
                     await asyncio.sleep(0.2)
@@ -189,6 +190,14 @@ def _journey(c, admin_engine, fx, bk, hw, sources) -> None:
     asked = wait_for("the requested run", lambda: finished(c, BK, rq))[0]
     assert asked["run_id"] == rid
     assert run(BK, asked)["topic"] == "Freezing baked bread"
+
+    # an independent approver says yes: the run goes on by itself, up to the prepared (never published) schedule
+    w = asked["detail"]["result"]["waiting_for"]
+    ok(c.post(f"/sandbox/v1/approvals/{w['approval_id']}/decision", headers=W.h(f"{BK}-one:approver", idem=True),
+              json={"decision": "approve", "asset_hash": w["asset_hash"], "note": "fine"}))
+    done = lambda: [r for r in M.runs(c, W, BK, rq) if r["status"] == "succeeded"]  # noqa: E731
+    assert wait_for("the approved run to continue", done, 120)[0]["run_id"] == rid
+    assert {s["key"]: s["status"] for s in run(BK, asked)["stages"]}["scheduling"] == "PASS"
 
 
 def test_a_failed_run_waits_and_recovers_on_temporal(c, monkeypatch):

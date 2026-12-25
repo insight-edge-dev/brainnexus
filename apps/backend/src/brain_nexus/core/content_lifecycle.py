@@ -31,8 +31,14 @@ STOP_LABEL = {"held": "Held", "rejected": "Rejected", "failed": "Failed", "cance
               "revision_requested": "Revision requested"}
 
 
+def _nothing_stored(s: dict[str, Any]) -> bool:
+    """The brand's memory had no match for the topic. The run goes on without it and nobody has to resolve anything;
+    the claims stay unverified, which the evidence stage says by itself."""
+    return s["index"] == 7 and s["status"] == "HELD" and str(s["reason"] or "").startswith("NO_RETRIEVAL_HITS")
+
+
 def _group(ss: list[dict[str, Any]]) -> State:
-    st = [s["status"] for s in ss]
+    st = ["NOT_APPLICABLE" if _nothing_stored(s) else s["status"] for s in ss]
     if not st or all(x == "PENDING" for x in st):
         return "not_started"
     if "FAILED" in st:

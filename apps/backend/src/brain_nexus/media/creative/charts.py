@@ -168,8 +168,10 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
         # series comes down from the upper left): then below it; a label never covers the data it labels
         lw = len(ends[si]) * fs_end * 0.6
         ly = ey - 18 * u
-        for cand in (ey - 18 * u, ey + 18 * u + fs_end * 0.8):
-            if py + fs_end * 0.8 <= cand <= py + ph - 4 * u and not _crosses(
+        lower = [ey + 18 * u + fs_end * (0.8 + 0.4 * k) for k in range(8)] if len(series) > 1 else [ey + 18 * u + fs_end * 0.8]
+        for cand in (ey - 18 * u, *lower):  # of two rising series the lower one's label goes further down
+            if py + fs_end * 0.8 <= cand <= py + ph - 4 * u and all(
+                    abs(cand - prev) >= fs_end * 1.2 for prev in end_y_used) and not _crosses(
                     lines_px, ex - 18 * u - lw, ex - 18 * u, cand - fs_end * 0.8, cand + fs_end * 0.22, 4 * u):
                 ly = cand
                 break

@@ -111,7 +111,7 @@ def stage(s: PageSpec, z: dict[str, float], *, lines: int = 4, role: str = "head
         tx = bx + (pad if right else z["x0"])
         tw = bw - pad - (W - z["x1"] if right else z["x0"])
         need = min(_need(s, tw, role=role, lines=lines, body=body), H_ * 0.56)
-        room = H_ - (z["y0"] + need)
+        room = (z["y1"] if s.video else H_) - (z["y0"] + need)  # a video's captions sit below the safe area
         cx0 = z["x0"] if right else bw + pad * 1.3
         cw = (W - bw - pad * 1.3 - z["x0"]) if right else z["x1"] - cx0
         if drawn(s):
@@ -128,6 +128,8 @@ def stage(s: PageSpec, z: dict[str, float], *, lines: int = 4, role: str = "head
     need = _need(s, tw, role=role, lines=lines, body=body)
     base = {"9:16": 0.27, "4:5": 0.33, "1:1": 0.345}[asp] if min_band is None else min_band
     cap = 0.47
+    if dense and asp == "9:16":  # a tall frame keeps its picture, but a long headline gives way to the chart
+        cap = 0.3
     if dense and asp != "9:16":  # the content carries numbers or many parts: the band steps back
         base, cap = min(base, 0.27), (0.325 if asp == "1:1" else 0.32)
         tw = W * 0.64 - z["x0"]
@@ -280,14 +282,15 @@ def data_hero(s: PageSpec, z: dict[str, float]) -> str:
     u = _u(s)
     st = stage(s, z, lines=4, dense=bool(s.chart_svg))
     asp = _aspect(s)
-    small = asp in ("1:1", "16:9") and bool(s.chart_svg)  # little height: the chart needs it more than the caption
+    # little height (also a tall video, whose lower part belongs to the captions): the chart needs it more than the caption
+    small = bool(s.chart_svg) and (asp in ("1:1", "16:9") or (asp == "9:16" and s.video))
     fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block">'
            f'{_t("figure", "figure", s.figure, max_lines=1)}{_t("figure_label", "subhead", s.figure_label, max_lines=2)}'
            f'{_t("figure_caption", "body", "" if small else s.figure_caption, cls="muted", max_lines=2)}</div>')
     fh = H._line_px(s, "figure") + min(_est_lines(s.figure_label, _size(s, s.scale.level("subhead")), st.w, em=0.5), 2) \
         * H._line_px(s, "subhead") + (min(_est_lines(s.figure_caption, _size(s, s.scale.level("body")), st.w, em=0.5), 2)
                                       * H._line_px(s, "body") if s.figure_caption and not small else 0) + 26 * u
-    if small and asp == "1:1":  # a square has little height: the label stands beside the figure, the chart gets the room
+    if small and asp != "16:9":  # little height: the label stands beside the figure, the chart gets the room
         fig = (f'<div class="figwrap" data-layer="typography" data-el="figure_block" style="display:flex;flex-direction:row;'
                f'align-items:center;gap:{_px(28 * u)}">{_t("figure", "figure", s.figure, max_lines=1, style="flex:0 0 auto")}'
                f'{_t("figure_label", "body", s.figure_label, max_lines=3, cls="grow")}</div>')

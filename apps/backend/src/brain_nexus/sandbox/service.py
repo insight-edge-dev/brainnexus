@@ -475,13 +475,18 @@ class SandboxService:
         if not p.roles & AD.DECIDER_ROLES:  # Mission 39 lane H: sandbox_approver or financial_reviewer
             raise SandboxError(403, "FORBIDDEN", "role 'sandbox_approver' or 'financial_reviewer' required")
         try:
-            return self._decide_approval(p, approval_id, body)
+            out = self._decide_approval(p, approval_id, body)
         except _SelfDecisionRefused as e:
             self._audit_decision_refused(p, e.row, SELF_APPROVAL, body, correlation_id)
             raise SandboxError(409, SELF_APPROVAL, SELF_APPROVAL_MESSAGE) from None
         except _DecisionRefusedAudited as e:  # Mission 39 lane H: every independent-approval refusal is audited
             self._audit_decision_refused(p, e.row, e.refusal.code, body, correlation_id)
             raise SandboxError(e.refusal.status, e.refusal.code, e.refusal.message, details=e.refusal.details) from None
+        if out["decision"] != "PENDING":  # Mission 43: an automated run goes on by itself
+            from brain_nexus.workflows.automation.continuation import after_decision
+
+            after_decision(self.db, p.scope.tenant_id, out["approval_id"])
+        return out
 
     def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:

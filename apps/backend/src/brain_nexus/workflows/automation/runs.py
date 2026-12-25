@@ -1,7 +1,8 @@
 """Mission 43 (OP-12; PROPOSED beyond RC4; sandbox, pre-T00): durable execution of queued automation runs on Temporal.
 
 ``AutomationRunWorkflow`` executes one queued run (an event or an accepted content request) and, when it fails, waits
-and runs the next attempt the automation's failure policy allows. ``retry_failed`` is the same wait-and-retry step for
+and runs the next attempt the automation's failure policy allows. With ``resume`` it continues a run after a person
+decided on its content (``continuation``). ``retry_failed`` is the same wait-and-retry step for
 ``AutomationScheduleWorkflow``. The waits are Temporal timers: they survive a worker restart. The activities run on the
 scheduler queue, so a run never takes the slots its own activities need.
 
@@ -20,6 +21,7 @@ from temporalio.common import RetryPolicy
 WORKFLOW_NAME = "AutomationRunWorkflow"
 RUN_ACTIVITY = "automation_execute_run"
 EVENT_ACTIVITY = "automation_queue_event"
+CONTINUE_ACTIVITY = "automation_continue_run"
 BUSY = "CONCURRENCY_LIMIT"
 
 
@@ -27,6 +29,7 @@ BUSY = "CONCURRENCY_LIMIT"
 class RunInput:
     tenant_id: str
     run_id: str
+    resume: bool = False  # True: a person decided on the run's content; continue it
 
 
 @dataclass
@@ -81,6 +84,10 @@ class AutomationRunWorkflow:
     @workflow.run
     async def run(self, inp: RunInput) -> RunResult:
         queue = f"{workflow.info().task_queue}-scheduler"
+        if inp.resume:
+            return await workflow.execute_activity(
+                CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult, task_queue=queue,
+                start_to_close_timeout=timedelta(minutes=30), retry_policy=_policy())
         out = await execute_run(RunRequest(inp.tenant_id, inp.run_id), queue)
         return out if out.retry_in_s is None else await retry_failed(inp.tenant_id, out.run_id, out.retry_in_s, queue)
 
@@ -102,12 +109,12 @@ async def start_event_runs(inp: EventInput, core_queue: str) -> int:
     return len(out["run_ids"])
 
 
-def workflow_id(tenant_id: str, run_id: str) -> str:
-    return f"bn-autorun-{tenant_id}-{run_id}"
+def workflow_id(tenant_id: str, run_id: str, resume: bool = False) -> str:
+    return f"bn-autorun-{tenant_id}-{run_id}" + ("-decided" if resume else "")
 
 
-def start_run_workflow(tenant_id: str, run_id: str) -> str | None:
-    """From the API: hand a queued run to Temporal. None when the sync is off or Temporal is unreachable: the run
+def start_run_workflow(tenant_id: str, run_id: str, *, resume: bool = False) -> str | None:
+    """From the API: hand a queued run (``resume``: a decided one) to Temporal. None when the sync is off or Temporal is unreachable: the run
     stays queued and the scheduler tick takes it."""
     import asyncio
 
@@ -120,9 +127,9 @@ def start_run_workflow(tenant_id: str, run_id: str) -> str | None:
         from temporalio.exceptions import WorkflowAlreadyStartedError
 
         sync = TS.TemporalScheduleSync()
-        wid = workflow_id(tenant_id, run_id)
+        wid = workflow_id(tenant_id, run_id, resume)
         try:
-            await (await sync.client()).start_workflow(WORKFLOW_NAME, RunInput(tenant_id, run_id), id=wid,
+            await (await sync.client()).start_workflow(WORKFLOW_NAME, RunInput(tenant_id, run_id, resume), id=wid,
                                                        task_queue=sync.core_queue, execution_timeout=timedelta(hours=4))
         except WorkflowAlreadyStartedError:
             pass
@@ -200,7 +207,20 @@ class AutomationRunActivities:
                          EV.retry_delay(out) if out["status"] == "failed" else None)
 
 
-ACTIVITY_NAMES = frozenset({RUN_ACTIVITY, EVENT_ACTIVITY})
+    @activity.defn(name=CONTINUE_ACTIVITY)
+    def continue_decided(self, req: RunRequest) -> RunResult:
+        from brain_nexus.core.clients import ClientError
+        from brain_nexus.workflows.automation.continuation import continue_run
+
+        h, store = self._store()
+        try:
+            out = continue_run(h.svc, h.app, store, req.tenant_id, req.run_id)
+        except ClientError as e:  # suspended or switched off: the run keeps waiting and a later run sweeps it up
+            return RunResult(req.run_id, "refused", e.code)
+        return RunResult(out["run_id"], out["status"], out["reason"])
+
+
+ACTIVITY_NAMES = frozenset({RUN_ACTIVITY, EVENT_ACTIVITY, CONTINUE_ACTIVITY})
 WORKFLOW_NAMES = frozenset({WORKFLOW_NAME})
 
 __all__ = ["ACTIVITY_NAMES", "AutomationRunActivities", "AutomationRunWorkflow", "EventInput", "RunInput", "RunRequest",

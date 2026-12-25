@@ -327,7 +327,7 @@ class ScenarioRunner:
             "sources": [src], "records": recs})
         w02 = self.api.ok(code, w02, 202)
         sig = {"signal_id": f"sig-{tag}", "source_id": src["source_id"], "kind": "search_spike",
-               "topic": self.topic, "claim": "interest in beginner risk management rose (synthetic fixture)",
+               "topic": self.topic, "claim": f"interest in '{self.topic[:160]}' rose (synthetic fixture)",
                "observed_at": _iso(today - timedelta(days=1)), "expires_at": _iso(today + timedelta(days=30)),
                "risk": "low", "urgency": "medium",
                "evidence": [{"evidence_ref": f"synthetic:{tag}:ev", "source_id": src["source_id"],

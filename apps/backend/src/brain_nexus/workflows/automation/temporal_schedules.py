@@ -476,6 +476,9 @@ class AutomationSchedulerActivities:
                                  lateness_ref=info.scheduled_time if attempt > 1 else None,
                                  executor_factory=lambda p: runner_executor(h.svc, h.app, p,
                                                                             f"sched-{req.schedule_id[:8]}"))
+                from brain_nexus.workflows.automation.continuation import sweep
+
+                sweep(h.svc, h.app, store, req.tenant_id)  # Mission 43: decisions nothing continued yet
         return ScheduleFireResult(outcome=out["outcome"], slot=out["slot"], reason=out.get("reason"),
                                   run_id=out.get("run_id"), run_status=out.get("run_status"),
                                   escalated=bool(out.get("escalated")), synced=out.get("synced"),

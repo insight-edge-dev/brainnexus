@@ -1,0 +1,134 @@
+"""Mission 43 (OP-12; PROPOSED beyond RC4; sandbox, pre-T00): what follows a person's decision on an automated piece.
+
+A production run stops at the independent approval, and only its requester may continue it. An automation has no
+person to do that, so the approval service hands the decided run to Temporal (``AutomationRunWorkflow`` with
+``resume=True``) and the brand's own ``automation_runner`` identity continues it: approved content gets its scheduling
+preparation (publishing stays blocked), rejected content ends its run. The guards are read again first: a suspended
+client, a takeover or an owner's OFF stops the continuation. A decision that could not be handed over (Temporal was
+down, the client was suspended) is picked up by the client's next scheduled run (``sweep``).
+
+``continue_run`` is idempotent: a run leaves ``awaiting_approval`` once, and a production run that was already
+continued is only read.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.core import owner_toggles as OT
+from brain_nexus.core import takeover as TK
+from brain_nexus.core.clients import ClientError, ClientStore, _json, row
+
+DECIDED = ("GO", "REJECTED")
+REJECTED = "CONTENT_REJECTED"
+SWEEP_LIMIT = 5
+# production run status -> (automation run status, reason)
+SETTLED = {"AWAITING_EVIDENCE": ("succeeded", None), "AWAITING_REVIEW": ("succeeded", None),
+           "COMPLETED": ("succeeded", None), "REJECTED": ("held", REJECTED),
+           "COMPLETED_WITH_HOLDS": ("held", "SCHEDULING_HELD"), "FAILED": ("failed", "CONTINUATION_FAILED")}
+_DECISION = "detail->'result'->'waiting_for'->>'approval_id'"
+
+
+def after_decision(db: Any, tenant_id: str, approval_id: str) -> str | None:
+    """After the decision was committed: hand the automated run it belongs to over to Temporal. Never raises."""
+    from brain_nexus.workflows.automation.runs import start_run_workflow
+
+    try:
+        with db.scoped(tenant_id) as conn:
+            run = TK.automated_run_for_approval(conn, tenant_id, approval_id)
+        if run is None or run["status"] != "awaiting_approval":
+            return None
+        return start_run_workflow(tenant_id, str(run["run_id"]), resume=True)
+    except Exception:  # noqa: BLE001 - the decision stands; the next scheduled run of the client continues it
+        return None
+
+
+def decided(store: Any, tid: str, limit: int = SWEEP_LIMIT) -> list[str]:
+    """Runs of this client that a person decided on and nothing continued yet, oldest first."""
+    with store.db.scoped(tid) as conn:
+        return [str(x) for x in conn.execute(text(
+            f"SELECT r.run_id FROM automation_runs r JOIN approvals a ON a.tenant_id=r.tenant_id AND"
+            f" a.approval_id::text = r.{_DECISION} WHERE r.tenant_id=:t AND r.status='awaiting_approval' AND"
+            " a.decision IN ('GO','REJECTED') ORDER BY r.created_at LIMIT :n"), {"t": tid, "n": limit}).scalars()]
+
+
+def sweep(svc: Any, app: Any, store: Any, tid: str) -> list[dict[str, Any]]:
+    """Continue what was decided while nothing could. One failure never stops the others or the schedule."""
+    out = []
+    for rid in decided(store, tid):
+        try:
+            out.append(continue_run(svc, app, store, tid, rid))
+        except Exception as e:  # noqa: BLE001 - tried again by the next scheduled run
+            out.append({"run_id": rid, "status": "awaiting_approval", "reason": type(e).__name__})
+    return out
+
+
+def _settle(store: Any, tid: str, run: dict[str, Any], actor: str, status: str, code: str | None,
+            facts: dict[str, Any]) -> dict[str, Any]:
+    rid = str(run["run_id"])
+    with store.db.scoped(tid) as conn:
+        if status == "succeeded" and TK.is_stale(conn, tid, run["brand_id"], run, lock="share"):
+            status, code = "held", TK.FENCED  # a person took over while the run was being continued
+        n = conn.execute(text(
+            "UPDATE automation_runs SET status=:s, error_code=:e, finished_at=now(), detail = detail || CAST(:d AS jsonb)"
+            " WHERE tenant_id=:t AND run_id=:r AND status='awaiting_approval'"),
+            {"s": status, "e": code, "d": _json({"continued": facts}), "t": tid, "r": uuid.UUID(rid)}).rowcount
+        if n:
+            conn.execute(text("UPDATE automation_schedule_fires SET run_status=:s, updated_at=now()"
+                              " WHERE tenant_id=:t AND run_id=:r"), {"s": status, "t": tid, "r": uuid.UUID(rid)})
+            store._audit(conn, tid, run["brand_id"], actor, "automation.run_continued", rid,
+                         {"status": status, "error_code": code, **facts})
+    return {"run_id": rid, "status": status, "reason": code}
+
+
+def continue_run(svc: Any, app: Any, store: Any, tid: str, run_id: str) -> dict[str, Any]:
+    """Returns run_id, status and reason. ``ClientError`` when a guard refuses: the run keeps waiting."""
+    from brain_nexus.agents.central_brain.production_b9c import (ProductionAdvance, ProductionCoordinator,
+                                                                 ProductionError)
+    from brain_nexus.workflows.automation.runner_identity import runner_principal, runner_session
+
+    rid = uuid.UUID(str(run_id))
+    with store.db.scoped(tid) as conn:
+        r = conn.execute(text("SELECT * FROM automation_runs WHERE tenant_id=:t AND run_id=:r"),
+                         {"t": tid, "r": rid}).mappings().first()
+        if r is None:
+            raise ClientError(404, "NOT_FOUND", "run not found")
+        run = row(r)
+        result = run["detail"].get("result") or {}
+        aid, prod = TK.waiting_approval_id(run["detail"]), result.get("run_id")
+        decision = conn.execute(text("SELECT decision FROM approvals WHERE tenant_id=:t AND approval_id=:a"),
+                                {"t": tid, "a": uuid.UUID(aid)}).scalar() if aid else None
+        if run["status"] != "awaiting_approval" or decision not in DECIDED or not prod:
+            return {"run_id": str(rid), "status": run["status"], "reason": run["error_code"]}
+        test = run["trigger"] == "test"
+        ClientStore.require_executable(conn, tid, synthetic_test=test)
+        fenced = TK.is_stale(conn, tid, run["brand_id"], dict(r), lock="share")
+        if not fenced and OT.off_ref(conn, tid, run["brand_id"], "automation", str(run["automation_id"])):
+            raise ClientError(409, OT.OFF_CODE, "an owner switched this client, brand or automation OFF")
+    p = runner_principal(tid, run["brand_id"], f"run:{rid}")
+    facts = {"decision": decision, "production_run_id": prod}
+    if fenced:
+        return _settle(store, tid, run, p.actor_id, "held", TK.FENCED, facts)
+    if test:  # a test ends with the decision: it prepares no schedule
+        ok = decision == "GO"
+        return _settle(store, tid, run, p.actor_id, "succeeded" if ok else "held", None if ok else REJECTED, facts)
+    with runner_session(p) as authorization:
+        coord = ProductionCoordinator(svc, app, {"authorization": authorization})
+        view = coord.get(p, prod)
+        if view["run_status"] in ("AWAITING_APPROVAL", "RUNNING"):  # RUNNING: a worker died while continuing it
+            try:
+                view = coord.advance(p, prod, ProductionAdvance())
+            except ProductionError as e:
+                if e.code != "RUN_FINISHED":
+                    raise
+                view = coord.get(p, prod)
+    status, code = SETTLED.get(view["run_status"], ("awaiting_approval", None))
+    if status == "awaiting_approval":
+        raise RuntimeError(f"the production run is still {view['run_status']}")
+    return _settle(store, tid, run, p.actor_id, status, code, {**facts, "run_status": view["run_status"]})
+
+
+__all__ = ["REJECTED", "after_decision", "continue_run", "decided", "sweep"]

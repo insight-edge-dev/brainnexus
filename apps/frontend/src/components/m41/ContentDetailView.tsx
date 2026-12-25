@@ -133,7 +133,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
           />
           <StatusCard d={d} onVersion={choose} />
           <section className="card card-pad" aria-label="Lifecycle">
-            <LifecycleStrip itemId={contentId} tenant={tenant} version={version} onOutput={openOutput} onChange={detail.refresh} />
+            <LifecycleStrip itemId={contentId} tenant={tenant} version={version} onOutput={openOutput} onChange={detail.refresh} stamp={d.status} />
           </section>
           <div className="grid grid-main">
             <div className="stack" id="content-sections">

@@ -245,6 +245,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "held", s17[2] or "scheduling preparation is held", "a human resolves the hold"
         if f.schedule_state in ("CANCELLED", "SUPERSEDED"):
             return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
+        if f.automation_status == "awaiting_approval":  # Mission 43: the automation goes on by itself
+            return "approved", "approved by an independent approver; the automation prepares the schedule next", None
         return "approved", "approved by an independent approver; scheduling preparation runs when the run resumes", \
             "the run's requester resumes it (scheduling preparation)"
     making = next(((i, k) for i, (k, s, _r) in sorted(by.items()) if i < 16 and s not in FINAL_STAGE), None)

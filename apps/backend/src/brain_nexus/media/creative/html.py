@@ -323,15 +323,24 @@ def _zones(s: PageSpec) -> dict[str, float]:
 
 
 def _foot(s: PageSpec, z: dict[str, float], x: float, w: float) -> str:
-    """Footer anchored to the safe bottom; taller in a narrow column (the fine print wraps more)."""
-    k = 1.0 if w >= s.width * 0.62 else 1.5
-    fh = z["fh"] * k
+    """Footer anchored to the safe bottom; as tall as its fine print needs at this width."""
+    fh = _foot_height(s, z, w)
     return _footer(s, x, z["y1"] - fh, w, fh)
 
 
 def _foot_top(s: PageSpec, z: dict[str, float], w: float) -> float:
-    k = 1.0 if w >= s.width * 0.62 else 1.5
-    return z["y1"] - z["fh"] * k - 28 * _u(s)
+    return z["y1"] - _foot_height(s, z, w) - 28 * _u(s)
+
+
+def _foot_height(s: PageSpec, z: dict[str, float], w: float) -> float:
+    if w >= s.width * 0.62:
+        return z["fh"]
+    u, most = _u(s), z["fh"] * 1.5  # a narrow column wraps the fine print more: estimate it, never above the old rule
+    cap, dis = s.scale.level("caption"), s.scale.level("disclaimer")
+    side = (250 if s.badge else 0) * u + (90 if s.counter else 0) * u + (24 * u if s.badge or s.counter else 0)
+    src = min(_est_lines(s.source_line, _size(s, cap), w, em=0.56), 2) * _line_px(s, "caption") + 14 * u if s.source_line else 0
+    row = min(_est_lines(s.disclaimer, _size(s, dis), max(w - side, w * 0.4), em=0.58), 3) * _line_px(s, "disclaimer")
+    return min(most, max(z["fh"] * 0.8, (src + max(row, 44 * u) + 30 * u) * 1.08))
 
 
 def _est_lines(text: str, font_px: float, width: float, em: float = 0.56) -> int:

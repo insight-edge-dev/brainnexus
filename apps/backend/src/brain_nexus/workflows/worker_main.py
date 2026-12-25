@@ -81,7 +81,8 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
                        "automation_schedule_reconcile",  # Mission 39 lane J
                        "research_collect_fire",  # Mission 40 recovery PA (scheduler queue, own slots)
                        "knowledge_collect_fire",  # Mission 41 Lane D (scheduler queue, own slots)
-                       "automation_execute_run", "automation_queue_event"}),  # Mission 43 (scheduler queue)
+                       "automation_execute_run", "automation_queue_event",  # Mission 43 (scheduler queue)
+                       "automation_continue_run"}),
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
 }
 
@@ -551,7 +552,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     knowledge = KnowledgeSchedulerActivities(lambda: db)  # Mission 41 Lane D: scheduled knowledge collection
     event_runs = AutomationRunActivities(sched)  # Mission 43: event runs and retries, on the same host
     scheduler = _make_worker(role, client, sched_ex, [], [sched.fire, research.fire, knowledge.fire,
-                                                          event_runs.execute, event_runs.queue_event], env,
+                                                          event_runs.execute, event_runs.queue_event,
+                                                          event_runs.continue_decided], env,
                              task_queue=sq, max_concurrent_activities=fires,
                              identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
     core._bn_db = db

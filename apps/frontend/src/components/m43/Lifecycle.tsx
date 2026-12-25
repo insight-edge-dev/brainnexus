@@ -45,6 +45,7 @@ export function LifecycleStrip({
   version = null,
   onOutput,
   onChange,
+  stamp,
 }: {
   itemId: string;
   tenant: string | null;
@@ -52,6 +53,8 @@ export function LifecycleStrip({
   onOutput?: (o: ContentPhaseOutput) => void;
   /** Called when the item moved to another phase since the last look. */
   onChange?: () => void;
+  /** What the page around it knows (the status). A decision made there is read here at once, not at the next poll. */
+  stamp?: string;
 }) {
   const load = useCallback(() => contentApi.lifecycle(itemId, tenant, version), [itemId, tenant, version]);
   const life = useSandbox<ContentLifecycle>("connected-sandbox", load);
@@ -63,6 +66,12 @@ export function LifecycleStrip({
     if (seen.current && seen.current !== now) onChange?.();
     seen.current = now;
   }, [now, onChange]);
+  const known = useRef(stamp);
+  useEffect(() => {
+    if (known.current === stamp) return;
+    known.current = stamp;
+    refresh();
+  }, [stamp, refresh]);
   usePoll(refresh, pollMs(!!tenant), !!life.state.data && isMoving(life.state.data));
   const [open, setOpen] = useState<string | null>(null);
   return (
