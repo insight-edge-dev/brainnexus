@@ -183,6 +183,8 @@ export interface DefSettings {
   /** Mission 43: "knowledge" takes the topic from the brand's approved stored knowledge. */
   topic_source?: "requested" | "knowledge";
   on_no_topic?: "hold" | "use_requested";
+  /** Mission 44: "learning" lets the brand's approved format shares choose among the formats of this automation. */
+  format_source?: "fixed" | "learning";
 }
 /** Mission 43: GET /automations/{id}/compare (workflows/automation/definition.py diff). */
 export interface FieldChange {

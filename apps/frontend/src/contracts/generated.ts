@@ -1884,6 +1884,15 @@ export interface CockpitScopeOut {
   "tenant_wide": boolean;
 }
 
+export interface CockpitSilentTraceOut {
+  "execution_id": string;
+  "label": string;
+  "last_seen_at": string;
+  "last_status": string;
+  "silent_for_s": number;
+  "workflow_id": string | null;
+}
+
 export interface CockpitSnapshotOut {
   "activity_stream": CockpitStreamOut | null;
   "as_of": string;
@@ -1933,6 +1942,7 @@ export interface CockpitStreamOut {
   "live_nodes"?: string[];
   "live_telemetry"?: false;
   "sample"?: false;
+  "silent_traces"?: CockpitSilentTraceOut[];
   "sources": CockpitSourceOut[];
   "stale_after_s": number;
   "stream_sha256": string;
@@ -4989,8 +4999,12 @@ export interface LearningChangeControl {
 
 export interface LearningFromExecutionIn {
   "brand_id": string;
+  "brief_guidance"?: string[] | null;
   "cadence_per_week"?: number | null;
   "execution_id": string;
+  "format_mix"?: Record<string, number> | null;
+  "hook_style"?: "lesson" | "question" | "key_fact" | null;
+  "language"?: "en" | "hi" | null;
   "note"?: string | null;
   "notes"?: string | null;
   "tenant_id"?: string | null;
@@ -11105,10 +11119,29 @@ export interface WhatsAppSwitchBody {
   "reason": string;
 }
 
+export interface WhyInfluenceOut {
+  "changed": string[];
+  "effect"?: Record<string, unknown> | null;
+  "hook_style"?: string | null;
+  "learning": WhyLearningOut[];
+  "measured_results": (Record<string, unknown>)[];
+  "synthetic_numbers_ignored": number;
+  "writing_guidance"?: string[];
+}
+
+export interface WhyLearningOut {
+  "basis_label"?: string | null;
+  "ref": string;
+  "synthetic"?: boolean | null;
+  "target_key"?: string | null;
+  "uses"?: string[] | null;
+}
+
 export interface WhyThisTopic {
   "brand_id": string;
   "counts": Record<string, number>;
   "execution_id": string;
+  "influence"?: WhyInfluenceOut | null;
   "label": string;
   "rationale": string;
   "rationale_method": string;

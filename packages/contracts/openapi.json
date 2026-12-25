@@ -12437,6 +12437,53 @@
         "title": "CockpitScopeOut",
         "type": "object"
       },
+      "CockpitSilentTraceOut": {
+        "additionalProperties": false,
+        "description": "An unfinished run without a recent record: delayed or lost, never shown as progressing (RC4 T064).",
+        "properties": {
+          "execution_id": {
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "last_status": {
+            "title": "Last Status",
+            "type": "string"
+          },
+          "silent_for_s": {
+            "title": "Silent For S",
+            "type": "integer"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "execution_id",
+          "workflow_id",
+          "last_seen_at",
+          "last_status",
+          "silent_for_s",
+          "label"
+        ],
+        "title": "CockpitSilentTraceOut",
+        "type": "object"
+      },
       "CockpitSnapshotOut": {
         "additionalProperties": false,
         "properties": {
@@ -12778,6 +12825,14 @@
             "default": false,
             "title": "Sample",
             "type": "boolean"
+          },
+          "silent_traces": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CockpitSilentTraceOut"
+            },
+            "title": "Silent Traces",
+            "type": "array"
           },
           "sources": {
             "items": {
@@ -32781,6 +32836,22 @@
             "title": "Brand Id",
             "type": "string"
           },
+          "brief_guidance": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief Guidance"
+          },
           "cadence_per_week": {
             "anyOf": [
               {
@@ -32798,6 +32869,53 @@
             "pattern": "^[0-9a-fA-F-]{36}$",
             "title": "Execution Id",
             "type": "string"
+          },
+          "format_mix": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "maxProperties": 12,
+                "minProperties": 1,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Mix"
+          },
+          "hook_style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lesson",
+                  "question",
+                  "key_fact"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hook Style"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "hi"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           },
           "note": {
             "anyOf": [
@@ -72474,6 +72592,138 @@
         "title": "WhatsAppSwitchBody",
         "type": "object"
       },
+      "WhyInfluenceOut": {
+        "additionalProperties": true,
+        "description": "Mission 44: the approved learning and measured results a run used, and what they changed.",
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "effect": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effect"
+          },
+          "hook_style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hook Style"
+          },
+          "learning": {
+            "items": {
+              "$ref": "#/components/schemas/WhyLearningOut"
+            },
+            "title": "Learning",
+            "type": "array"
+          },
+          "measured_results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Measured Results",
+            "type": "array"
+          },
+          "synthetic_numbers_ignored": {
+            "title": "Synthetic Numbers Ignored",
+            "type": "integer"
+          },
+          "writing_guidance": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Writing Guidance",
+            "type": "array"
+          }
+        },
+        "required": [
+          "learning",
+          "measured_results",
+          "synthetic_numbers_ignored",
+          "changed"
+        ],
+        "title": "WhyInfluenceOut",
+        "type": "object"
+      },
+      "WhyLearningOut": {
+        "additionalProperties": true,
+        "properties": {
+          "basis_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Label"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "synthetic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic"
+          },
+          "target_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Key"
+          },
+          "uses": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uses"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "WhyLearningOut",
+        "type": "object"
+      },
       "WhyThisTopic": {
         "additionalProperties": true,
         "properties": {
@@ -72491,6 +72741,16 @@
           "execution_id": {
             "title": "Execution Id",
             "type": "string"
+          },
+          "influence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhyInfluenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "label": {
             "title": "Label",

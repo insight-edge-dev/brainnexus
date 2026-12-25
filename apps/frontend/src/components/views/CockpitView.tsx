@@ -222,6 +222,17 @@ function ActivityStream({ stream }: { stream: CockpitStream }) {
           </Notice>
         )}
         {stream.stream_status === "DISCONNECTED" && <Notice tone="bad">Disconnected: the execution store could not be read. Nothing is shown.</Notice>}
+        {(stream.silent_traces ?? []).length > 0 && (
+          <Notice tone="warn" icon="clock">
+            <span data-testid="cockpit-silent-runs">
+              No news from {stream.silent_traces?.length} unfinished run(s):{" "}
+              {stream.silent_traces
+                ?.map((t) => `${t.workflow_id ?? "run"} ${shortId(t.execution_id)}, last record ${formatUtc(t.last_seen_at)}`)
+                .join("; ")}
+              . Their progress is unknown.
+            </span>
+          </Notice>
+        )}
         {stream.items.length > 0 && (
           <div className="table-wrap">
             <table className="table">
