@@ -47,7 +47,12 @@ def test_refuses_anonymous_and_client_principals(api):
 
 def test_key_absent_reports_not_ready_with_owner_actions(api, monkeypatch):
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    for name in ("ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI"):
+        monkeypatch.delenv(name, raising=False)
     client, ops, _ = api
+    assert client.get(URL, headers=ops).json()["voices"] == {}  # no voice is built in
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID_EN", "testVoiceEn")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID_HI", "testVoiceHi")
     r = client.get(URL, headers=ops)
     assert r.status_code == 200
     body = r.json()

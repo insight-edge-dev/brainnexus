@@ -588,6 +588,7 @@ def test_a_public_look_with_a_status_stays_open_to_clients(reading, db, tmp_path
     rows = [look("pub-1", "Tara Desk Front", "female", "portrait", ["heygen-avatar-6"], [], status="completed")]
     items, _ = pc.keep_valid("avatars", [{"avatar_id": x["id"], **{k: v for k, v in x.items() if k in pc.AVATAR_FIELDS}} for x in rows])
     monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "public.json"))
+    monkeypatch.setitem(r.environ, "BN_HEYGEN_CATALOG", str(tmp_path / "public.json"))  # the reader has its own settings
     pc.write_cache("avatars", items, scope="public", complete=False)
     ok(c.post(f"{URL}/catalogue/import", headers=w.h("padmin1")), 200)
     who = w.h(f"{w.clients[0]}:viewer")
