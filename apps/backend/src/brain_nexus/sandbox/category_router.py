@@ -640,6 +640,25 @@ class KnowledgeReference(_Out):
     created_at: str | None = None
 
 
+class WhyLearningOut(_Out):
+    ref: str
+    target_key: str | None = None
+    uses: list[str] | None = None
+    basis_label: str | None = None
+    synthetic: bool | None = None
+
+
+class WhyInfluenceOut(_Out):
+    """Mission 44: the approved learning and measured results a run used, and what they changed."""
+    learning: list[WhyLearningOut]
+    measured_results: list[dict[str, Any]]
+    synthetic_numbers_ignored: int
+    changed: list[str]  # topic, hook, brief
+    effect: dict[str, Any] | None = None
+    hook_style: str | None = None
+    writing_guidance: list[str] = []
+
+
 class WhyThisTopic(_Out):
     execution_id: str
     tenant_id: str
@@ -652,6 +671,7 @@ class WhyThisTopic(_Out):
     rationale_method: str
     references: list[KnowledgeReference]
     counts: dict[str, int]
+    influence: WhyInfluenceOut | None = None
     synthetic: bool | None = None
     label: str
 
@@ -699,6 +719,11 @@ class LearningFromExecutionIn(_In):
     topic_mix: dict[str, float] = Field(min_length=1, max_length=12)
     cadence_per_week: int | None = Field(default=None, ge=1, le=21)
     notes: str | None = Field(default=None, max_length=1000)
+    # Mission 44: what the next pieces of the brand should do differently besides their topics
+    format_mix: dict[str, float] | None = Field(default=None, min_length=1, max_length=12)
+    hook_style: Literal["lesson", "question", "key_fact"] | None = None
+    brief_guidance: list[str] | None = Field(default=None, min_length=1, max_length=6)
+    language: Literal["en", "hi"] | None = None  # teaches only runs in this language (null: every run of the brand)
     note: str | None = Field(default=None, min_length=3, max_length=500)
 
 

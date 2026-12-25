@@ -33,6 +33,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
@@ -87,16 +88,23 @@ def describe(topic: str, beats, chapters, financial: bool, source_refs: dict[str
                 order.append(s)
     num = {item: i + 1 for i, item in enumerate(order)}
     chapter_lines = tuple(f"{clock(float(c.start_s))} {c.title}" for c in chapters)
-    intro = f"A learning video on {topic}." if long_form else f"A short learning note on {topic}."
+    # Mission 44: nothing is translated. A Hindi description opens with the topic itself, and a heading without an
+    # approved Hindi label is left out; the disclaimer and the synthetic notice always stay
+    intro = wording.line(f"A learning video on {topic}." if long_form else f"A short learning note on {topic}.", topic)
+
+    def heading(english: str, key: str) -> str:
+        words = wording.line(english, wording.label(key))
+        return f"{words}:\n" if words else ""
+
     body = [intro]
     if chapter_lines:
-        body.append("Chapters:\n" + "\n".join(chapter_lines))
+        body.append(heading("Chapters", "chapters") + "\n".join(chapter_lines))
     body.append("\n".join(f"• {b.text} " + "".join(f"[{num[s]}]" for s in b.support if s in num) for b in points))
     refs = tuple(Reference(ref=num[i], item_id=i, source_ref=source_refs.get(i),
                            status="RESOLVED" if source_refs.get(i) else "UNRESOLVED") for i in order)
     if refs:
-        body.append("References:\n" + "\n".join(
-            f"[{r.ref}] {r.source_ref if r.source_ref else f'{r.item_id} (source reference not recorded)'}"
+        body.append(heading("References", "sources") + "\n".join(
+            f"[{r.ref}] {r.source_ref or r.item_id + wording.line(' (source reference not recorded)')}"
             for r in refs))
     if financial:
         body.append(f"_{FINANCE_DISCLAIMER}_")

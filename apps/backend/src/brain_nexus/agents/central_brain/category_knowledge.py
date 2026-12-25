@@ -31,6 +31,7 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.taxonomy import LABEL, brand_principal, uuid_or_422
+from brain_nexus.memory import active_learning
 from brain_nexus.memory.category_knowledge import COMPOSER_VERSION, CategoryKnowledgeAdapter
 from brain_nexus.memory.embeddings import normalize
 
@@ -113,6 +114,29 @@ def candidates(ctx: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _learned(ctx: Any) -> dict[str, Any] | None:
+    it = ctx.get("active_learning")
+    return it.value if it is not None and it.value else None
+
+
+def _with_learning(ctx: Any, step: Any, inputs: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Mission 44: the brand's approved hook style for the two script steps, and the learning records this step was
+    given (its hook style or its writing guidance), as references. Without active learning nothing changes."""
+    learned = _learned(ctx)
+    if not learned:
+        return inputs, {}
+    refs: set[str] = set()
+    hook = learned.get("hook_style")
+    if hook and step.capability_id in ("C021", "C058") and ("key_points" in inputs or "points" in inputs):
+        inputs = {**inputs, "hook_style": hook["style"]}
+        refs.add(hook["ref"])
+    given = [str(t) for k in ("guidelines", "tone", "brand_style") for t in inputs.get(k) or [] if isinstance(t, str)]
+    refs |= {g["ref"] for g in learned.get("guidance") or [] if g["text"] in given}
+    rows = active_learning.used_rows({"records": [r for r in learned["records"] if r["ref"] in refs]},
+                                     step.step_id, "provided", "active_learning")
+    return inputs, {r["item_ref"]: r for r in rows}
+
+
 def _found(blob: str, cands: dict[str, dict[str, Any]]) -> list[str]:
     return [ref for ref in cands if f'"{ref}"' in blob]
 
@@ -170,7 +194,9 @@ def install(cls: Any) -> None:
             cands = candidates(ctx)
             record(self.db, tenant_id, brand_id, execution_id,
                    [{**c, "item_ref": ref, "step_id": "context", "usage": "context", "purpose": "planning_context"}
-                    for ref, c in cands.items()])
+                    for ref, c in cands.items()]
+                   + (active_learning.used_rows(_learned(ctx), "context", "context", "planning_context")
+                      if _learned(ctx) else []))
         return out
 
     def _build_inputs(self: Any, plan: Any, step_id: str, ctx: Any, obj: Any, prior: dict[str, dict[str, Any]],
@@ -183,12 +209,13 @@ def install(cls: Any) -> None:
 
             ctx = with_category_knowledge(b7f_with_memory_knowledge(ctx))
         inputs = build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+        inputs, learned = _with_learning(ctx, next(s for s in plan.steps if s.step_id == step_id), inputs)
         if execution_id:
             cands = candidates(ctx)
             used = _found(json.dumps(inputs, default=str, sort_keys=True), cands)
             pending = getattr(self, "_m41ld_pending", None)
             if pending is not None:
-                pending[(str(execution_id), step_id)] = {ref: cands[ref] for ref in used}
+                pending[(str(execution_id), step_id)] = {**{ref: cands[ref] for ref in used}, **learned}
                 while len(pending) > _PENDING_CAP:
                     pending.popitem(last=False)
         return inputs
@@ -208,7 +235,7 @@ def install(cls: Any) -> None:
             record(self.db, tenant_id, brand_id, execution_id, [
                 {**c, "item_ref": ref, "step_id": step_id, "role_id": step.role_id if step else None,
                  "capability_id": cap, "usage": "cited" if f'"{ref}"' in blob else "provided",
-                 "purpose": PURPOSE.get(cap or "", "step_input")} for ref, c in used.items()])
+                 "purpose": c.get("purpose") or PURPOSE.get(cap or "", "step_input")} for ref, c in used.items()])
         return out
 
     cls.__post_init__ = _post_init
@@ -223,6 +250,32 @@ REF_COLS = ("step_id, role_id, capability_id, usage, purpose, level, item_ref, i
             " composer_version, created_at")
 
 
+def _influence(choice: dict[str, Any] | None, context: Any) -> dict[str, Any] | None:
+    """Mission 44: the approved learning and measured results a run used and what they changed, from the run's own
+    record (never recomputed: the brand's learning may have changed since)."""
+    learned = next((i.get("value") for i in (context or {}).get("items") or [] if i.get("key") == "active_learning"),
+                   None) if isinstance(context, dict) else None
+    choice = choice or {}
+    records = {r["ref"]: r for r in (learned or {}).get("records") or []}
+    records.update({r["ref"]: {**records.get(r["ref"], {}), **r} for r in choice.get("learning_used") or []})
+    results = choice.get("results_used") or []
+    if not (records or results or choice.get("synthetic_numbers_ignored")):
+        return None
+    hook = (learned or {}).get("hook_style")
+    changed = []
+    if (choice.get("effect") or {}).get("changed"):
+        changed.append("topic")
+    if hook and hook["style"] != "lesson":
+        changed.append("hook")
+    if (learned or {}).get("guidance"):
+        changed.append("brief")
+    return {"learning": [{k: r.get(k) for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")}
+                         for r in records.values()],
+            "measured_results": results, "synthetic_numbers_ignored": choice.get("synthetic_numbers_ignored") or 0,
+            "effect": choice.get("effect"), "hook_style": hook["style"] if hook else None,
+            "writing_guidance": [g["text"] for g in (learned or {}).get("guidance") or []], "changed": changed}
+
+
 def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
     """References + a deterministic rationale for one execution. Only principals of this tenant and brand (RLS on
     both tables answers 404 for anything else)."""
@@ -231,11 +284,20 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
     with db.scoped(tenant_id, brand_id) as conn:
         ex = conn.execute(text("SELECT execution_id, status, spec_workflow_id, normalized, steps, created_at,"
                                " result->'state'->>'selected_topic' AS selected_topic,"
-                               " result->'state'->'topic_choice'->>'reason' AS choice_reason"
+                               " result->'state'->'topic_choice'->>'reason' AS choice_reason,"
+                               " (SELECT s->'evidence'->'topic_choice' FROM jsonb_array_elements(CASE WHEN"
+                               " jsonb_typeof(result->'stages') = 'array' THEN result->'stages' ELSE '[]' END) s"
+                               " WHERE s->>'key' = 'topic_selection' LIMIT 1) AS choice, context,"
+                               " result->'state'->'run'->>'execution_id' AS child_id"
                                " FROM brain_executions WHERE execution_id=:e AND tenant_id=:t AND brand_id=:b"),
                           {"e": eid, "t": tenant_id, "b": brand_id}).mappings().first()
         if ex is None:
             raise ClientError(404, "NOT_FOUND", "execution not found in this brand")
+        context = ex["context"]
+        if ex["child_id"]:  # Mission 44: a production run writes its piece in the execution it delegated to
+            context = conn.execute(text("SELECT context FROM brain_executions WHERE execution_id=CAST(:e AS uuid) AND"
+                                        " tenant_id=:t AND brand_id=:b"),
+                                   {"e": ex["child_id"], "t": tenant_id, "b": brand_id}).scalar() or context
         refs = [row(r) for r in conn.execute(text(
             f"SELECT {REF_COLS} FROM knowledge_references WHERE execution_id=:e AND tenant_id=:t AND brand_id=:b"
             " ORDER BY created_at, step_id, level, item_ref"), {"e": eid, "t": tenant_id, "b": brand_id}).mappings()]
@@ -270,13 +332,21 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
             for lv, v in by_level.items() if v) + ".")
     else:
         parts.append("No step used category knowledge or brand memory (not reported means none was recorded).")
+    influence = _influence(ex["choice"], context)
+    if influence and influence["learning"]:
+        n, syn = len(influence["learning"]), sum(1 for r in influence["learning"] if r["synthetic"])
+        parts.append(f"Approved learning used: {n} version(s)" + (f", {syn} resting on synthetic numbers" if syn else "")
+                     + (f"; it shaped the {', '.join(influence['changed'])}" if influence["changed"] else
+                        "; it changed nothing in this piece") + ".")
+    if influence and influence["effect"]:
+        parts.append(f"Effect: {influence['effect']['summary']}.")
     cited = sum(1 for r in refs if r["usage"] == "cited")
     return {"execution_id": eid, "tenant_id": tenant_id, "brand_id": brand_id, "status": ex["status"],
             "workflow_id": ex["spec_workflow_id"], "topic": topic, "selected": selected,
             "rationale": " ".join(parts), "references": refs,
             "counts": {"context": sum(1 for r in refs if r["usage"] == "context"),
                        "provided": sum(1 for r in refs if r["usage"] == "provided"), "cited": cited},
-            "synthetic": any(r["synthetic"] for r in refs) if refs else None,
+            "influence": influence, "synthetic": any(r["synthetic"] for r in refs) if refs else None,
             "rationale_method": "deterministic summary of recorded references (no model)", "label": LABEL}
 
 

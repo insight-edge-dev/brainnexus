@@ -1662,12 +1662,23 @@ class CockpitSourceOut(ResponseModel):
     last_seen_at: str | None
 
 
+class CockpitSilentTraceOut(ResponseModel):
+    """An unfinished run without a recent record: delayed or lost, never shown as progressing (RC4 T064)."""
+    execution_id: str
+    workflow_id: str | None
+    last_seen_at: str
+    last_status: str
+    silent_for_s: int
+    label: str
+
+
 class CockpitStreamOut(ResponseModel):
     stream_status: Literal["VERIFIED", "STALE", "EMPTY", "DISCONNECTED", "NOT_PERMITTED"]
     label: str
     last_seen_at: str | None
     stale_after_s: int
     items: list[CockpitStreamItemOut]
+    silent_traces: list[CockpitSilentTraceOut] = []
     live_nodes: list[str] = []
     live_telemetry: Literal[False] = False
     sample: Literal[False] = False

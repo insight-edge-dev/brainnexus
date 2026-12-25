@@ -376,7 +376,7 @@ class CentralBrain:
         title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + wording.line(": the basics"))
         if key == ("A15", "C021"):
             return {"title": title, "topic": obj.intent.topic, "financial": financial, "platform": obj.platform,
-                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:5]],
+                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:10]],  # at most 5 are used
                     "max_duration_s": int(SHORTS_PROFILE["max_duration_s"]) - 5}
         if key == ("A18", "C022"):
             return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": SHORTS_PROFILE}
@@ -524,7 +524,7 @@ class CentralBrain:
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
         row = self._row(tenant_id, brand_id, execution_id)
-        token = wording.LANGUAGE.set(row["objective"].get("language"))  # Mission 44: the wording of this step
+        token = wording.LANGUAGE.set((row.get("objective") or {}).get("language"))  # Mission 44: the wording of this step
         try:
             return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
                                          inject)

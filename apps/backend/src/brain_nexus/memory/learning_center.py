@@ -7,9 +7,10 @@ a shared (platform) proposal belongs to the operator tenant, is written only by 
 the platform's own synthetic benchmark (never on client data).
 
 Kinds (data, never code): ``retrieval_weighting`` (the composer's weights; consumed by ``KnowledgeComposer``),
-``prompt_template`` (template text) and ``strategy`` (topic mix / cadence). The ACTIVE prompt-template and strategy
-versions are recorded and readable, but no agent consumes them yet (agent prompts stay under prompt-registry
-governance): that is reported, not hidden.
+``prompt_template`` (template text) and ``strategy`` (topics, cadence, formats, opening, writing guidance; Mission 44:
+an ACTIVE brand strategy steers that brand's next pieces, see ``memory.active_learning``). The ACTIVE prompt-template
+version is recorded and readable, but no agent consumes it yet (agent prompts stay under prompt-registry governance):
+that is reported, not hidden.
 
 Status machine (enforced by code AND the ``learning_proposals_guard`` trigger):
 PROPOSED -> EVALUATED (synthetic benchmark; metrics recorded; ``counts_as_evidence`` pinned false) -> APPROVED
@@ -59,6 +60,7 @@ from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
 from brain_nexus.core.taxonomy import LABEL, audit_event, brand_principal, uuid_or_422
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import change_control as cc
+from brain_nexus.memory.active_learning import HOOK_STYLES, MAX_GUIDANCE
 from brain_nexus.memory.category_knowledge import DEFAULT_WEIGHTS, LEVELS, check_weights, score
 
 KINDS = ("retrieval_weighting", "prompt_template", "strategy")
@@ -191,6 +193,44 @@ def _ranking_metrics(weights: dict[str, float], k: int = 3) -> dict[str, float]:
             "mrr": round(sum(mrr) / n, 6)}
 
 
+def _production_learning(payload: dict[str, Any]) -> dict[str, Any]:
+    """Mission 44: what a strategy may teach the next production besides topics. Present only when proposed, so an
+    older payload keeps its content and hash."""
+    from brain_nexus.workflows.automation.definition import FORMAT_PIPELINE
+
+    out: dict[str, Any] = {}
+    prefs = payload.get("topic_preferences")
+    if prefs is not None and (not isinstance(prefs, dict) or set(prefs) - {"reinforce", "avoid"} or not all(
+            isinstance(v, list) and len(v) <= 12 and all(isinstance(x, str) and 2 <= len(x) <= 120 for x in v)
+            for v in prefs.values())):
+        raise ClientError(422, "VALIDATION_FAILED", "topic_preferences holds the lists reinforce and avoid, each with"
+                                                    " at most 12 topics of 2-120 characters")
+    mix = payload.get("format_mix")
+    if mix is not None:
+        if not isinstance(mix, dict) or not 1 <= len(mix) <= len(FORMAT_PIPELINE) or set(mix) - set(FORMAT_PIPELINE):
+            raise ClientError(422, "VALIDATION_FAILED", "format_mix maps content formats to shares: "
+                                                        + ", ".join(sorted(FORMAT_PIPELINE)))
+        out["format_mix"] = mix
+    hook = payload.get("hook_style")
+    if hook is not None:
+        if hook not in HOOK_STYLES:
+            raise ClientError(422, "VALIDATION_FAILED", "hook_style must be one of " + ", ".join(HOOK_STYLES))
+        out["hook_style"] = hook
+    lang = payload.get("language")
+    if lang is not None:  # the cohort the finding comes from: it teaches runs in this language only
+        if lang not in ("en", "hi"):
+            raise ClientError(422, "VALIDATION_FAILED", "language must be en or hi")
+        out["language"] = lang
+    tips = payload.get("brief_guidance")
+    if tips is not None:
+        if not isinstance(tips, list) or not 1 <= len(tips) <= MAX_GUIDANCE or not all(
+                isinstance(t, str) and 5 <= len(t.strip()) <= 300 for t in tips):
+            raise ClientError(422, "VALIDATION_FAILED",
+                              f"brief_guidance is a list of at most {MAX_GUIDANCE} texts of 5-300 characters")
+        out["brief_guidance"] = [" ".join(t.split()) for t in tips]
+    return out
+
+
 def validate_payload(kind: str, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ClientError(422, "VALIDATION_FAILED", "payload must be an object")
@@ -222,7 +262,7 @@ def validate_payload(kind: str, payload: Any) -> dict[str, Any]:
         out = {"topic_mix": mix, "cadence_per_week": cadence, "notes": notes}
         if payload.get("topic_preferences") is not None:
             out["topic_preferences"] = payload["topic_preferences"]
-        return out
+        return {**out, **_production_learning(payload)}
     raise ClientError(422, "VALIDATION_FAILED", "kind must be one of " + ", ".join(KINDS))
 
 
@@ -260,6 +300,10 @@ def evaluate_payload(kind: str, payload: dict[str, Any], baseline: dict[str, flo
         numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in vals)
         checks.append({"check": "shares_between_0_and_1", "passed": numeric})
         checks.append({"check": "shares_sum_to_1", "passed": numeric and abs(sum(vals) - 1.0) <= 1e-3})
+        shares = list((payload.get("format_mix") or {}).values())
+        if shares:
+            ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in shares)
+            checks.append({"check": "format_shares_sum_to_1", "passed": ok and abs(sum(shares) - 1.0) <= 1e-3})
         checks.append({"check": "topic_keys", "passed": all(_TOPIC_KEY.match(k or "") for k in mix)})
         checks.append({"check": "not_instruction_like",
                        "passed": not instruction_like_text(json.dumps(payload, ensure_ascii=False))})
@@ -757,6 +801,10 @@ class LearningCenter:
             if appr is None or appr["decision"] != "GO":
                 raise ClientError(409, "SOURCE_NOT_APPROVED", f"the {SOURCE_RESULTS[wf]} needs its independent GO "
                                   f"before it can seed a proposal (decision {(appr or {}).get('decision') or 'none'})")
+            record = res.get("experiment_record") or {}
+            if record.get("outcome") == "GUARDRAIL_BREACH":  # RC4 T059: such a change is never promoted
+                raise ClientError(409, "GUARDRAIL_BREACH", "a guardrail got worse while the target improved: the change"
+                                  " is held and teaches nothing", {"reasons": list(record.get("reasons") or [])[:6]})
             have = _citing(conn, tenant, brand, eid)
             if have is not None:  # idempotent (the inserting transaction re-checks under a lock)
                 return self._present(have), False
@@ -803,7 +851,9 @@ class LearningCenter:
         if note:
             rationale = f"{rationale} Proposer's note: {note}"[:2000]
         payload = {"topic_mix": body.get("topic_mix"), "cadence_per_week": body.get("cadence_per_week"),
-                   "notes": body.get("notes")}
+                   "notes": body.get("notes"),
+                   **{k: body[k] for k in ("format_mix", "hook_style", "brief_guidance", "language")
+                      if body.get(k) is not None}}
         return self._create(p, {"scope_level": "brand", "tenant_id": tenant, "brand_id": brand, "kind": "strategy",
                                 "target_key": FROM_EXECUTION_TARGET, "payload": payload, "rationale": rationale},
                             source)
