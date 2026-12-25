@@ -3665,7 +3665,7 @@
             "title": "Max Seconds"
           },
           "need_id": {
-            "pattern": "^(art|say|pres):[a-z0-9_]{1,40}$",
+            "pattern": "^(art|say|pres|roll):[a-z0-9_]{1,40}$",
             "title": "Need Id",
             "type": "string"
           },
@@ -3691,7 +3691,8 @@
             "enum": [
               "artwork",
               "narration",
-              "presenter"
+              "presenter",
+              "b_roll"
             ],
             "title": "Role",
             "type": "string"

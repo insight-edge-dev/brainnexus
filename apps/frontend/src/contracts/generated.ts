@@ -539,7 +539,7 @@ export interface AssetNeed {
   "need_id": string;
   "purpose": "hero" | "scene" | "infographic" | "thumbnail" | "b_roll" | "voice_over" | "presenter";
   "required"?: boolean;
-  "role": "artwork" | "narration" | "presenter";
+  "role": "artwork" | "narration" | "presenter" | "b_roll";
   "text": string;
   "unit_id"?: string | null;
   "width"?: number | null;
