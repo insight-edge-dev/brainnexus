@@ -16,7 +16,7 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-09 | S2 | Semantic search compares words, not meaning; real embeddings have no code path | search by words with word forms and English-Hindi word groups (`memory/search.py`), search by meaning behind the owner's authorization (`memory/semantic.py`), used by the pages, the composer, the topic choice and the scripts; `test_m44_search.py` | FIXED (no real embedding ordered yet: needs an authorization that names an embedding model) |
 | D-10 | S2 | No model looks at the finished frames | none in the gateway | OPEN, lane A |
 | D-11 | S2 | A client cannot write or see a content strategy | no route, no page | OPEN |
-| D-12 | S2 | 167 fields of 20 RC4 contracts are missing | `packages/schemas/rc4_contract_field_map.json` | OPEN |
+| D-12 | S2 | 167 fields of 20 RC4 contracts are missing | read model `core/rc4_projection.py`: 148 fields from stored data, 19 without a truthful source stay empty with the reason beside them; `GET /sandbox/v1/contract-records/{contract}`; every stored row is checked (`test_rc4_contract_conformance.py`, `test_zz_rc4_stored_records.py`) | FIXED (the field map stays PROPOSED: the L00 review is open) |
 | D-13 | S2 | Hindi pieces are held: no approved Hindi notice wording | `media/creative/wording.json` | waits for the owner |
 | D-14 | S3 | `media/subtitles.py` shares cue time by length, not by speech | older caption path | OPEN |
 | D-15 | S3 | Hindi search normalisation drops vowel signs | `memory/search.py`, `tokens`; `normalize` stays as it is because stored hashes depend on it | FIXED, with D-09 |
