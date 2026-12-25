@@ -68,7 +68,22 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
         got = D.direct(u, length, say, has, rhythm=rhythm)
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
+    before = None
+    for scene in out:  # two pages of type in a row, also across a scene: on the two fields in turn, or it looks like one page
+        for k, t in enumerate(scene):
+            field = _field_of(t.shot)
+            if field is not None and field == before and t.shot.kind in ("type", "myth"):
+                scene[k] = replace(t, shot=replace(t.shot, tone=t.shot.tone + 1))
+                field = 1 - field
+            before = field
     return out
+
+
+def _field_of(s: D.Shot) -> int | None:
+    """Which of the two colour fields a page of type stands on; None: on a picture."""
+    if s.kind in ("type", "myth"):
+        return s.tone % 2
+    return (s.tone // 2) % 2 if s.kind == "item" and s.tone % 2 == 0 else None
 
 
 def has_picture(brief: StructuredCreativeBrief, media: PM.ProviderMedia, u: ContentUnit) -> bool:
@@ -215,6 +230,10 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
         k += 1
         over("ch")
     for i, (p, x, y, at) in enumerate(steps):
+        if at < 0:  # there from the first frame
+            fg.append(f"[{still(p)}:v]format=rgba[s{i}]")
+            over(f"s{i}", x, y)
+            continue
         fg.append(f"[{still(p)}:v]format=rgba,fade=t=in:st={at:.3f}:d={RISE_S}:alpha=1[s{i}]")
         over(f"s{i}", x, f"'{y}+{26 * u:.1f}*pow(max(0,1-max(0,t-{at:.3f})/{RISE_S * 1.6:.2f}),2)'")
     fg.append(f"[{still(d / 'furniture.png')}:v]format=rgba[fu]")
@@ -271,7 +290,8 @@ def step_times(t: Take, n: int, fps: int) -> list[float]:
     if got is not None and got[1] - got[0] + 1 >= len(words):
         at = [t.say[got[0] + len(words) * k // n].start_s - start for k in range(n)]
         if 0 <= at[0] + 0.3 and at[-1] <= t.shot.seconds * 0.7:
-            return [round(max(0.03, x - 0.06), 3) for x in at]
+            # a page never stands empty while the speaker draws breath
+            return [round(min(0.2, max(0.03, at[0] - 0.06)), 3), *(round(max(0.03, x - 0.06), 3) for x in at[1:])]
     gap = min(0.32, t.shot.seconds * 0.4 / n)
     return [round(0.03 + gap * k, 3) for k in range(n)]
 
@@ -403,7 +423,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             elif spec.placed and spec.image is not None:
                 m = Moving(picture=MO.picture_motion(spec.image, spec.placed[0], None, d, unit.index + k))
             times = step_times(t, n, fps)
-            words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [0.03, *times], d)
+            opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
+            words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
             parts.append(_clip(folder / f"{t.shot.key}.mp4", t.frames, fps, fr, d, moving=m, chart=has_chart, steps=words,
                                mark=mark))
             at = round(t.frames / fps * 1000 * 0.7)
@@ -566,6 +587,10 @@ def _line_said(t: Take, sc: Any, fps: int) -> list[int] | None:
         got = (t.say[k - 1].start_s, got[1])  # nor is "Fact:"
     if got is not None and _line_only(t, fps):
         return [sc.start_ms + round(max(got[0], t.first / fps - 0.7) * 1000), sc.start_ms + round(max(got[1], t.end / fps) * 1000)]
+    first = t.first / fps
+    if got is not None and t.shot.kind in ("type", "myth", "fact") and got[0] < first < got[1] - 0.4 and got[1] <= t.end / fps + 0.1:
+        # the voice was already saying it when the page came: from there on the page shows it, large
+        return [sc.start_ms + round((got[0] if first - got[0] <= 0.7 else first) * 1000), sc.start_ms + round(got[1] * 1000)]
     if got is None or min(got[1], t.end / fps) - max(got[0], t.first / fps) < 0.75 * (got[1] - got[0]):
         return None
     return [sc.start_ms + round(got[0] * 1000), sc.start_ms + round(got[1] * 1000)]
