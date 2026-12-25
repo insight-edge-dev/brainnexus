@@ -1,7 +1,7 @@
 """Subtitles: cue timing from a script, SRT/WebVTT rendering, parsing and validation (Batch 6 lane D).
 
-Deterministic, stdlib only. Timing comes from caller-supplied segment timings or, when absent, from a fixed
-narration pace (``WORDS_PER_SECOND``, the existing W09 sandbox assumption). Readability limits are the existing
+Deterministic, stdlib only. Timing comes from measured words, from caller-supplied segment timings or, when absent, from
+the planning pace of the script stage (``SPEECH_WPS``); inside a segment always by the script stage's own cue times. Readability limits are the existing
 ``skills_video.CAPTION_RULES`` (sandbox configuration). No speech recognition, no machine translation.
 """
 
@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, WORDS_PER_SECOND
+from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, SPEECH_WPS, cue_seconds, split_cues
 
 
 class ScriptSegment(BaseModel):
@@ -35,6 +35,7 @@ class Cue(BaseModel):
     lines: tuple[str, ...] = Field(min_length=1)
 
 
+_DEVANAGARI = re.compile("[\u0900-\u097f]")
 # a figure and its unit are read together: "₹12 lakh", "8% a year", "10 years" never break across lines or cues
 _FIGURE = re.compile(r"^[^\w\s]*\d[\d,.]*%?$")
 UNITS = frozenset(("lakh", "crore", "thousand", "million", "billion", "percent", "per", "a", "year", "years", "month",
@@ -143,29 +144,20 @@ def cues_from_words(words: Sequence[tuple[str, int, int]]) -> list[Cue]:
     return _held(out)
 
 
-def _split_lines(text: str, width: int) -> list[str]:
-    words = text.split()
-    held = "".join(w + ("\u00a0" if i + 1 < len(words) and joined_to_next(w, words[i + 1]) else " ")
-                   for i, w in enumerate(words)).strip()
-    return [x.replace("\u00a0", " ") for x in textwrap.wrap(held, width=width, break_long_words=True)] or [text.strip()]
-
-
 def cues_from_script(segments: list[ScriptSegment], *, offset_ms: int = 0) -> list[Cue]:
-    """One or more cues per segment; a segment longer than ``max_lines`` lines is split proportionally in time."""
-    width, max_lines = int(CAPTION_RULES["max_chars_per_line"]), int(CAPTION_RULES["max_lines"])
+    """One or more cues per segment, parted and timed as the script stage planned them (``skills_video.split_cues`` and
+    ``cue_seconds``): each cue gets the share of its segment that speaking and reading it takes, not its share of letters."""
     cues: list[Cue] = []
     t = offset_ms
     for seg in segments:
-        words = len(seg.text.split())
+        wps = SPEECH_WPS["hi" if _DEVANAGARI.search(seg.text) else "en"]
+        chunks = split_cues(seg.text) or [[seg.text.strip()]]
+        need = [cue_seconds(c, wps) for c in chunks]
         start = seg.start_ms if seg.start_ms is not None else t
-        end = seg.end_ms if seg.end_ms is not None else start + max(int(CAPTION_RULES["min_cue_s"] * 1000),
-                                                                    round(words / WORDS_PER_SECOND * 1000))
-        lines = _split_lines(seg.text, width)
-        chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
-        total = sum(len(" ".join(c)) for c in chunks) or 1
+        end = seg.end_ms if seg.end_ms is not None else start + round(sum(need) * 1000)
         cs = start
         for k, chunk in enumerate(chunks):
-            ce = end if k == len(chunks) - 1 else cs + round((end - start) * len(" ".join(chunk)) / total)
+            ce = end if k == len(chunks) - 1 else start + round((end - start) * sum(need[:k + 1]) / sum(need))
             cues.append(Cue(index=len(cues) + 1, start_ms=cs, end_ms=max(ce, cs), lines=tuple(chunk)))
             cs = ce
         t = end

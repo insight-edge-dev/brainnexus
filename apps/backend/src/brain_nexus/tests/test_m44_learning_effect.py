@@ -25,7 +25,16 @@ from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests import m43_automation_support as A
 from brain_nexus.workflows.automation import definition as D
 
-W = A.world("m44le", 2)
+WORLDS: dict[str, S.World] = {}  # client -> its world: other files of the same run bring their own bakeries
+
+
+def bakeries(prefix: str) -> S.World:
+    w = A.world(prefix, 2)
+    WORLDS.update(dict.fromkeys(w.clients, w))
+    return w
+
+
+W = bakeries("m44le")
 ONE, TWO = W.clients
 THEME, HI_THEME = "sourdough bread baking", "आटे की रोटी"
 FACTS = [
@@ -39,7 +48,8 @@ HINDI = [
 
 
 @pytest.fixture(scope="module")
-def c(db, settings, admin_engine, tmp_path_factory):
+def c(request, db, settings, admin_engine, tmp_path_factory):
+    W = request.module.W
     from brain_nexus.tests.conftest import TOKEN_TABLE
 
     mp = pytest.MonkeyPatch()
@@ -59,23 +69,23 @@ def c(db, settings, admin_engine, tmp_path_factory):
 
 
 def produce(c, cid: str, **body) -> dict:
-    return A.ok(c.post("/sandbox/v1/production/runs", headers=W.h(f"{cid}-one:editor", idem=True), json={
+    return A.ok(c.post("/sandbox/v1/production/runs", headers=WORLDS[cid].h(f"{cid}-one:editor", idem=True), json={
         "brand_id": f"{cid}-one", "property_id": f"{cid}-prop", "pipeline": "shorts", "topic": THEME,
         "topic_source": "knowledge", **body}), 202)
 
 
 def learn(c, cid: str, payload: dict, target: str) -> str:
     scope = {"scope_level": "brand", "tenant_id": cid, "brand_id": f"{cid}-one"}
-    pid = A.ok(c.post("/sandbox/v1/learning/proposals", headers=W.h(f"{cid}:admin1"), json={
+    pid = A.ok(c.post("/sandbox/v1/learning/proposals", headers=WORLDS[cid].h(f"{cid}:admin1"), json={
         **scope, "kind": "strategy", "target_key": target, "payload": payload,
         "rationale": f"what worked {uuid.uuid4().hex[:6]}"}), 201)["proposal_id"]
     for a in ("evaluate", "approve", "activate"):
-        A.ok(c.post(f"/sandbox/v1/learning/proposals/{pid}/{a}", headers=W.h(f"{cid}:approver"), json=scope))
+        A.ok(c.post(f"/sandbox/v1/learning/proposals/{pid}/{a}", headers=WORLDS[cid].h(f"{cid}:approver"), json=scope))
     return pid
 
 
 def choose(db, settings, cid: str, theme: str = THEME) -> dict:
-    return TC.choose(db, settings, W.p(f"{cid}-one:editor"), cid, f"{cid}-one", theme, "shorts")
+    return TC.choose(db, settings, WORLDS[cid].p(f"{cid}-one:editor"), cid, f"{cid}-one", theme, "shorts")
 
 
 def stage(v: dict, key: str) -> dict:

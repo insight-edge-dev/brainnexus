@@ -28,6 +28,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import wording
+from brain_nexus.core import content_strategy
 from brain_nexus.core.clients import ClientError
 from brain_nexus.memory import active_learning, category_insights, enrichment, search, semantic
 from brain_nexus.memory.category_knowledge import FRESHNESS_SCORE, KnowledgeComposer
@@ -100,11 +101,16 @@ def _words(s: str) -> set[str]:
 def _strategy_fit(strategy: dict[str, Any] | None, topic: str, slugs: list[str]) -> tuple[float | None, bool]:
     if strategy is None:
         return None, False
+    plan = strategy.get("content_strategy")
+    if plan and content_strategy.avoided(plan, topic):
+        return 0.0, True
     words = _words(topic) | {w for s in slugs for w in _words(s)}
     if any((w := _words(a)) and w <= words for a in strategy["avoid"]):
         return 0.0, True
     top = max(strategy["mix"].values(), default=0.0)
     share = max((v for k, v in strategy["mix"].items() if (w := _words(k)) and w <= words), default=0.0)
+    if plan and (hit := content_strategy.pillar_of(plan["payload"], topic, slugs)):
+        share = max(share, hit["share"] / 100)
     named = any((w := _words(a)) and w <= words for a in strategy["reinforce"])
     return (1.0 if named else round(share / top, 4) if top else 0.0), False
 
@@ -258,7 +264,8 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     return {"version": VERSION, "search": found["search"], "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
             "candidates_total": len(ranked), "history_considered": len(past), "weights": WEIGHTS,
             "strategy_source": strategy["source"] if strategy else None,
-            "learning_used": [{k: r[k] for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")}
+            "learning_used": [{**{k: r[k] for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")},
+                               "source_kind": r.get("source_kind", "learning_proposals")}
                               for r in strategy["records"]] if strategy else [],
             "results_used": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
                              for x in results["pieces"][:10]],
@@ -285,8 +292,8 @@ def record_choice(db: Any, tenant: str, brand: str, execution_id: str, choice: d
     # Mission 44: the learning records and the measured pieces that took part in the choice, as references of the run
     for r in choice.get("learning_used") or []:
         rows.append({"step_id": "topic_selection", "usage": "provided", "purpose": "active_learning", "level": "brand",
-                     "item_ref": r["ref"], "item_id": r["ref"].split(":")[2], "title": f"approved learning {r['target_key']}",
-                     "source_label": r["basis_label"][:200], "source_kind": "learning_proposals",
+                     "item_ref": r["ref"], "item_id": r["ref"].split(":")[2], "title": f"approved {'' if r['target_key'] == 'content strategy' else 'learning '}{r['target_key']}",
+                     "source_label": r["basis_label"][:200], "source_kind": r.get("source_kind", "learning_proposals"),
                      "permission_basis": "brand_owned", "claim_support": False, "synthetic": r["synthetic"],
                      "query_sha256": choice["query_sha256"]})
     for x in choice.get("results_used") or []:

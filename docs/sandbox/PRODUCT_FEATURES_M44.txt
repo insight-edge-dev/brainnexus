@@ -22,7 +22,7 @@ P02B-07 | Emergency stops and production activation | owner-toggles;test-mode/st
 P02B-08 | Infrastructure health | system/health;watchdog;media/workers | /health;/operations | watchdog;health
 P02B-09 | Owner decisions | platform/decisions | /platform/decisions | decision
 P02C-01 | Client overview with real figures | content/overview;clients/\{tenant_id\}/analytics | / | dashboard;overview
-P02C-02 | Content strategy | learning/proposals | /learning;/workspace/niches | strategy | a strategy exists only as activated learning; the client has no page or route to write and see the brand's content strategy | PARTIALLY_IMPLEMENTED
+P02C-02 | Content strategy | content-strategy;platform/content-strategies | /workspace/strategy;/platform/strategies | content_strategy
 P02C-03 | Content calendar | calendar | /calendar | calendar
 P02C-04 | Notifications | notification | /workspace | notification
 P02C-05 | Brand preferences and settings | provider-options;studio/preferences;clients/\{tenant_id\}/brands/\{brand_id\}:.*H | /settings/content;/workspace | preferences;content_settings
@@ -112,3 +112,6 @@ P12-08 | Worker supervision and restart | media/workers | /operations | worker.*
 P12-09 | Dependency and licence review | . |  | supply_chain;sbom
 P12-10 | Deployment configuration | . |  | deploy | no server exists; configuration is checked only | BLOCKED_EXTERNAL
 P12-11 | Independent human review of each requirement | . |  | . | no independent reviewer is named | BLOCKED_AUTHORIZATION
+P12-12 | Release manifest, SBOM and signature | platform/release | /platform/release | release_manifest | every release is unsigned until the owner creates and registers a key | PARTIALLY_IMPLEMENTED
+P12-13 | Continue or end a run whose program stopped | executions/workflow | /executions | run_recovery
+P12-14 | RC4 contract records with a value or a reason for every field | contract-records |  | rc4_contract_conformance;rc4_stored_records

@@ -25,6 +25,7 @@ import { MediaBadge } from "../m44/MediaBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { Reconnecting } from "../m44/Reconnecting";
 import { StepIO } from "../m44/StepIO";
+import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -63,12 +64,12 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       loadingLabel="Loading the execution…"
       rows={3}
     >
-      {() => <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} />}
+      {() => <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} onChanged={res.refresh} />}
     </ResourceGate>
   );
 }
 
-function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void }) {
+function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, onChanged }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void; onChanged: () => void }) {
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -157,7 +158,8 @@ function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect }: 
           </>
         }
       />
-      {g.stalled ? (
+      <UnfinishedRun g={g} tenant={tenant} onDone={onChanged} />
+      {g.stalled && !g.unfinished ? (
         <Notice tone="warn" icon="clock">
           Nothing has been stored for this run for more than 15 minutes although it is not finished. A worker may be stopped.
         </Notice>
