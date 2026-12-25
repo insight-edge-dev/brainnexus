@@ -58,8 +58,11 @@ HEYGEN = {"avatar_6": ("heygen-avatar-6", "1080p", "presenter_premium", "avatar_
           "video_1": ("heygen-video-1", "768p", "generated_clip", "video_1_per_second", 1),
           "hyperframes": ("hyperframes-render", "1080p", "motion_graphics", "hyperframes_per_minute", 60)}
 NEEDED = {"smoke": ("avatar_6",), "full": ("avatar_6", "video_1", "hyperframes")}
+# the language model that writes the scripts: field of the approval file -> published price in USD
+TEXT_PRICES = {"openai_script_input_per_million_tokens": 2.00, "openai_script_output_per_million_tokens": 10.00}
 MODES = ("development", "staging")
 KEPT_KEYS = "existing keys kept, owner decision 2026-12-25; exposure risk known"
+SCRIPT = "script_writing"
 NO_MONEY = 1  # Cloudinary's free plan costs nothing; a limit has to be positive, so it is one millionth of a dollar
 
 
@@ -96,12 +99,36 @@ def _micro(v: Any, per: int = 1) -> int | None:
 # ---- the answers -----------------------------------------------------------------------------------------------------
 def prices_of(a: dict[str, Any]) -> tuple[dict[str, int], int]:
     p = a.get("prices") or {}
-    out = {"openai_image": _micro(p.get("openai_most_per_picture")),
+    out = {"openai_text": _script_most(p), "openai_image": _micro(p.get("openai_most_per_picture")),
            "elevenlabs": _micro(p.get("elevenlabs_per_1000_characters"), 1000),
            **{e: _micro(p.get(f), per) for e, (_m, _r, _p, f, per) in HEYGEN.items()}}
     step = p.get("heygen_billing_step_seconds")
     ok = isinstance(step, int) and not isinstance(step, bool) and 1 <= step <= 60
     return {k: v for k, v in out.items() if v is not None}, step if ok else 60
+
+
+def script_model() -> str:
+    from brain_nexus.media.benchmark.costs import PRICES
+
+    return str(PRICES["openai_text"]["model_id"])
+
+
+def _script_rate(p: dict[str, Any]) -> dict[str, Any] | None:
+    """The owner's two prices of the script model as a rate for 1,000 tokens; ``None`` while one is missing."""
+    per = [_micro(p.get(f), 1000) for f in TEXT_PRICES]
+    if None in per:
+        return None
+    return {"provider_id": "openai", "model_id": script_model(), "version": f"owner-{p.get('checked_on') or 'undated'}",
+            "unit": "1k_tokens", "source": "OWNER_VERIFIED", "input_microcredits_per_unit": per[0],
+            "output_microcredits_per_unit": per[1]}
+
+
+def _script_most(p: dict[str, Any]) -> int | None:
+    from brain_nexus.connectors.gateway_policy import RateSnapshot
+    from brain_nexus.media.benchmark.real import script_price
+
+    r = _script_rate(p)
+    return script_price(RateSnapshot(**r)) if r else None
 
 
 def plan_of(a: dict[str, Any]) -> dict[str, Any]:
@@ -110,8 +137,8 @@ def plan_of(a: dict[str, Any]) -> dict[str, Any]:
     prices, step = prices_of(a)
     lim = a.get("limits_usd") or {}
     caps = {k: v for k in ("openai", "elevenlabs", "heygen") if (v := _micro(lim.get(k))) is not None}
-    left = () if "avatar_3" in prices else ("H6",)  # without its price the comparison cannot be ordered
-    return costs.benchmark_plan(a.get("stage") or "smoke", prices=prices, increment_s=step, ceilings=caps, left_out=left)
+    return costs.benchmark_plan(a.get("stage") or "smoke", prices=prices, increment_s=step, ceilings=caps,
+                                max_requests=costs.MAX_REQUESTS if a.get("mode") != "staging" else costs.GO_MAX_REQUESTS)
 
 
 def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> list[str]:
@@ -155,6 +182,8 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
     need = {"openai_image": "openai_most_per_picture", "elevenlabs": "elevenlabs_per_1000_characters",
             **{e: HEYGEN[e][3] for e in NEEDED.get(str(stage), ())}}
     out += [f"prices.{f}: the price in your account, in USD" for e, f in need.items() if e not in prices]
+    out += [f"prices.{f}: the price of {script_model()} in your account, in USD (published: {usd})"
+            for f, usd in TEXT_PRICES.items() if _micro(p.get(f)) is None]
     step = p.get("heygen_billing_step_seconds")
     if not isinstance(step, int) or isinstance(step, bool) or not 1 <= step <= 60:
         out.append("prices.heygen_billing_step_seconds: 1 when every second is billed, 60 when whole minutes are billed")
@@ -231,7 +260,9 @@ def _generated() -> dict[str, Any]:
 
 def provider_config(a: dict[str, Any], existing: dict[str, Any] | None) -> dict[str, Any]:
     """The one routing and price file of the three AI providers, with exactly the owner's figures. The same answers give
-    the same bytes, so the hash every owner verification records stays valid. Text models are left as they are."""
+    the same bytes, so the hash every owner verification records stays valid. Text models are left as they are, except the
+    one that writes scripts. ``a["facts"]`` (item id -> hash, set by the command once a person has been shown them) goes in too:
+    a changed fact therefore ends the authorization."""
     import elevenlabs_tool
     import heygen_tool
 
@@ -242,10 +273,15 @@ def provider_config(a: dict[str, Any], existing: dict[str, Any] | None) -> dict[
     out = json.loads(json.dumps(existing)) if existing else _generated()
     image = next(p for p in fresh["purpose_routes"] if p["purpose"] == "image_generation")
     model = image["model_id"]
+    writer = script_model()
     out["purpose_routes"] = [p for p in out.get("purpose_routes") or [] if p["purpose"] not in (
-        "image_generation", *(x[2] for x in HEYGEN.values()))] + [{**image, **ok, "candidates": []}]
+        "image_generation", SCRIPT, *(x[2] for x in HEYGEN.values()))] + [{**image, **ok, "candidates": []}, {
+            "purpose": SCRIPT, "provider_id": "openai", "operation": "structured", "complexity": "complex", "model_id": writer,
+            "candidates": [], **ok}]
     out["image_cost_ceilings"] = [{**c, "source": "OWNER_VERIFIED"} for c in fresh["image_cost_ceilings"]]
-    out.setdefault("providers", {}).setdefault("openai", fresh["providers"]["openai"])["enabled"] = True
+    openai = out.setdefault("providers", {}).setdefault("openai", fresh["providers"]["openai"])
+    openai["enabled"] = True
+    openai["text_reasoning_effort"] = {**(openai.get("text_reasoning_effort") or {}), writer: "low"}
     out, _ = elevenlabs_tool.merge_section(out, force=True)
     out, _ = heygen_tool.merge_heygen_section(out, force=True)
     voice = out["providers"]["elevenlabs"]
@@ -267,13 +303,17 @@ def provider_config(a: dict[str, Any], existing: dict[str, Any] | None) -> dict[
         return {"provider_id": prov, "model_id": mid, "version": version, "unit": unit, "source": "OWNER_VERIFIED",
                 "input_microcredits_per_unit": inp, "output_microcredits_per_unit": outp}
 
-    out["rates"] = [r for r in out["rates"] if r["provider_id"] not in ("elevenlabs", "heygen") and r["model_id"] != model] + [
+    out["rates"] = [r for r in out["rates"] if r["provider_id"] not in ("elevenlabs", "heygen")
+                    and r["model_id"] not in (model, writer)] + [
+        _script_rate(a["prices"]),
         rate("openai", model, "image", 0, prices["openai_image"]),
         rate("elevenlabs", voice["model_id"], "character", prices["elevenlabs"], 0),
         *(rate("heygen", m, "second", 0, prices[e]) for e, (m, *_x) in engines.items())]
     name = " ".join(a["people"]["owner"]["full_name"].split())
     g = out.setdefault("_generated", {})
     g.update(benchmark_prices_verified_by=name, benchmark_prices_verified_at=day, existing_keys=KEPT_KEYS)
+    if a.get("facts"):
+        g["benchmark_facts"] = a["facts"]
     for prov in ("elevenlabs", "heygen"):
         g[prov] = {**g[prov], "added_at": day, "verification": "OWNER_VERIFIED"}
     return out
@@ -413,8 +453,26 @@ def development_limits(conn: Any, a: dict[str, Any], plan: dict[str, Any]) -> di
     return out
 
 
+def with_facts(db: Any, a: dict[str, Any], stage: str) -> tuple[dict[str, Any], list[str]]:
+    """The answers with the brand's facts as they are now, and the lines that show them to the person who decides."""
+    import openai_activation as cli
+
+    from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.media.benchmark import pieces as P
+
+    now = P.facts_of(db, cli._principal(a["people"]["owner"]["actor_id"], "account_owner", a["client_id"]), a["brand_id"])
+    have = {f["title"] for f in now}
+    if absent := sorted({t for p in P.pieces_of(stage) for t in p.knowledge} - have):
+        raise act.ActivationError("FACTS_MISSING", "the brand has no active fact for: " + ", ".join(absent))
+    lines = ["\nThe facts the scripts may use, and nothing else. With your sentence you confirm that they are correct (for this "
+             "test only):"]
+    lines += [f"   {i}. {f['title']}: {' '.join(f['text'].split())}\n      ({f['sha256'][:12]})" for i, f in enumerate(now, 1)]
+    return {**a, "facts": {f["item_id"]: f["sha256"] for f in now}}, lines
+
+
 def table(a: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     from brain_nexus.media.benchmark import costs
+    from brain_nexus.media.benchmark import pieces as P
 
     lim = limits_of(a, plan)
     out = [f"Stage: {plan['stage']}. Nothing is published. The most it can cost:"]
@@ -425,7 +483,9 @@ def table(a: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     out.append(f"  cloudinary  {up.get('planned_uploads')} private files, at most {(up.get('max_bytes') or 0) // 1_000_000} MB"
                "   no charge on the free plan")
     out.append(f"  Together: at most USD {plan['max_usd']}")
-    out += [f"  Left out: {x['title']} ({x['reason']})" for x in plan["left_out"]]
+    out += ["  These are fixed maxima for each piece. The texts are written later, by the language model from the facts below; an",
+            "  order above its maximum is refused, and a piece that lacks anything real is not made."]
+    out += [f"    {p.piece_id}  {p.title}" for p in P.pieces_of(plan["stage"])]
     if a.get("mode") != "staging":
         return out
     out.append("Spending limits for the billing approver (both stages together): " + ", ".join(
@@ -436,7 +496,8 @@ def table(a: dict[str, Any], plan: dict[str, Any]) -> list[str]:
 def allowed_models(a: dict[str, Any]) -> dict[str, list[str]]:
     from brain_nexus.media import cloudinary_store as cs
 
-    return {"openai": [next(p["model_id"] for p in _generated()["purpose_routes"] if p["purpose"] == "image_generation")],
+    return {"openai": [next(p["model_id"] for p in _generated()["purpose_routes"] if p["purpose"] == "image_generation"),
+                       script_model()],
             "elevenlabs": ["eleven_multilingual_v2"], "cloudinary": [cs.CAPABILITY],
             "heygen": [HEYGEN[e][0] for e in HEYGEN if e in prices_of(a)[0]]}
 
@@ -479,6 +540,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
         lim = development_limits(conn, a, plan)
         used = {p: dev.committed(conn, p) for p in ("openai", "elevenlabs", "heygen")}
         stopped = su.shutdown_active(conn, tenant, io["environ"])
+    a, facts = with_facts(db, a, plan["stage"])
     models, days = allowed_models(a), a["approval_valid_days"]
     say("DEVELOPMENT TEST: on this computer only, for the internal test client " + tenant + ".")
     say("\n".join(table(a, plan)))
@@ -487,6 +549,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
         f"{costs.usd(dev.TOTAL_CAP)} in total.")
     say(f"\nPrices you checked on {a['prices']['checked_on']} (nobody else has verified them yet):")
     say("\n".join(price_lines(a, models)))
+    say("\n".join(facts))
     r = a["rights"]
     say(f"\nVoices and avatar: licence reference {r['licence_reference']}, valid until {r['valid_until']}, for the brand "
         f"{a['brand_id']} only. Avatar {r['avatar_id']}.")
@@ -494,7 +557,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
     say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the {plan['stage']} stage is finished, a limit is reached, a "
         "charge is unclear,\na provider fails three times, an order costs more than planned, or the prices, the models or the "
         "account change.\nThe results are test material: they cannot be published and are no evidence for an acceptance.")
-    if (why := cli.confirm(f"CONFIRM THE RIGHTS AND PRICES ABOVE AND AUTHORIZE A DEVELOPMENT TEST UP TO USD {plan['max_usd']}",
+    if (why := cli.confirm(f"CONFIRM THE FACTS, RIGHTS AND PRICES ABOVE AND AUTHORIZE A DEVELOPMENT TEST UP TO USD {plan['max_usd']}",
                            owner, **{k: io[k] for k in ("stdin", "stdout", "environ", "input_fn")})) is not None:
         return cli._refused(why)
     shas = write_files(a, io["environ"])
@@ -541,6 +604,7 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
     owner = cli._principal(ppl["owner"]["actor_id"], "account_owner", tenant)
     h_owner = act.Human(ppl["owner"]["actor_id"], names["owner"], "account_owner", "TTY_TYPED_PHRASE")
     models = allowed_models(a)
+    a, facts = with_facts(db, a, plan["stage"])
     done: list[str] = []
 
     def live() -> dict[str, dict[str, Any]]:
@@ -564,11 +628,12 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
     st = live()
     from brain_nexus.media.cloudinary_store import StoreSettings  # noqa: F401 - the loader refuses a broken file early
 
-    say(f"\n2. {names['owner']}, the owner: the prices you checked on {a['prices']['checked_on']}, and the four providers.")
-    say("\n".join(price_lines(a, models)))
+    say(f"\n2. {names['owner']}, the owner: the prices you checked on {a['prices']['checked_on']}, the four providers, and the "
+        "facts.")
+    say("\n".join([*price_lines(a, models), *facts]))
     stale = _stale(a, io["environ"], st, models)
     if stale:
-        if (why := cli.confirm("CONFIRM THESE PRICES AND APPROVE THESE PROVIDERS FOR THE TEST", names["owner"], **ask)) is not None:
+        if (why := cli.confirm("CONFIRM THESE FACTS AND PRICES AND APPROVE THESE PROVIDERS FOR THE TEST", names["owner"], **ask)) is not None:
             return cli._refused(why)
         shas = write_files(a, io["environ"])
         exp = cli._expires(days=a["approval_valid_days"])
@@ -715,16 +780,15 @@ def configured_voices(a: dict[str, Any] | None, environ: Any) -> dict[str, str]:
 
 
 def planned_clips() -> list[tuple[str, int, str]]:
-    """The planned HeyGen requests that HeyGen can price, each also one second shorter: that shows how it rounds."""
-    from brain_nexus.media.benchmark.costs import units_of
-    from brain_nexus.media.benchmark.orders import ORDERS
+    """HeyGen requests of the planned size that HeyGen can price, each also one second shorter: that shows how it rounds."""
+    from brain_nexus.media.benchmark.pieces import PIECES
 
     out = set()
-    for o in ORDERS:
-        if o.engine == "video_1":
-            out |= {(o.engine, s, o.clip.aspect_ratio) for s in (o.clip.seconds, o.clip.seconds - 1)}  # type: ignore[union-attr]
-        elif o.engine == "avatar_6":
-            out |= {(o.engine, s, "") for s in (units_of(o), units_of(o) - 1)}
+    for m in (p.most for p in PIECES):
+        if m.scenes:
+            out |= {("video_1", s, "9:16") for s in (m.scene_seconds // m.scenes - 1, m.scene_seconds // m.scenes - 2)}
+        if m.clips:
+            out |= {("avatar_6", s, "") for s in (m.clip_seconds // m.clips, m.clip_seconds // m.clips - 1)}
     return sorted(out)
 
 
@@ -903,10 +967,9 @@ def powershell(command: str) -> str:
 
 
 def start_command(a: dict[str, Any], plan: dict[str, Any]) -> str:
-    eco = f" --economy-avatar-id {a['rights']['avatar_3_avatar_id']}" if a["rights"].get("avatar_3_avatar_id") else ""
     return ("BN_PROVIDER_REAL_ENABLED=1 BN_MEDIA_STORE_BACKEND=cloudinary ./dev.sh benchmark run --mode live --stage "
             f"{plan['stage']} --tenant {a['client_id']} --brand {a['brand_id']} --operator-id "
-            f"{a['people']['operator']['actor_id']} --avatar-id {a['rights']['avatar_id']}{eco} --confirm-spend "
+            f"{a['people']['operator']['actor_id']} --avatar-id {a['rights']['avatar_id']} --confirm-spend "
             f"--max-microcredits {plan['max_microcredits']}")
 
 

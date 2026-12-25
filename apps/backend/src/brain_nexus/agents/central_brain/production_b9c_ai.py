@@ -139,9 +139,27 @@ def default_real_gate(ai: "StageAI") -> list[dict[str, str]]:
         model_ids.append(m)
         if why:
             routes_refused.append(f"{spec.task_kind}: {why}")
-    items = se.real_run_refusals(ai.gateway, ai.principal, data, problem, sorted(set(model_ids), key=str),
-                                 routes_refused, ai.max_microcredits, ai.environ)
+    ids = sorted(set(model_ids), key=str)
+    items = se.real_run_refusals(ai.gateway, ai.principal, data, problem, ids, routes_refused, ai.max_microcredits,
+                                 ai.environ, instead=_development(ai, ids))
     return [{"code": g.code, "detail": g.detail} for g in items]
+
+
+def _development(ai: "StageAI", model_ids: list[Any]) -> tuple[int, list[dict[str, str]]] | None:
+    """The limit of the owner's development authorization (PROPOSED ADR-0072) and what it still misses; ``None``: there is
+    none and the staging records decide, as for every media order (``benchmark.live``)."""
+    from brain_nexus.connectors import development_mode as dev
+
+    t, gw = ai.scope.tenant_id, ai.gateway
+    with gw.db.scoped(t) as conn:
+        a = gw.development(conn, t, "openai")
+        if a is None:
+            return None
+        out = dev.problems(conn, a, config_sha256=gw.provider_config_sha256, model_ids=model_ids, actor_id=ai.principal.actor_id,
+                           human=bool(getattr(ai.principal, "human", False)), facts=dev.facts_of(gw))
+    if not gw.real_execution_enabled():
+        out = [{"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"}, *out]
+    return int(dev.limit_of(a)["max_microcredits"]), [{"code": m["code"], "detail": m["detail"]} for m in out]
 
 
 def default_real_handle(gateway: Any, principal: Any, scope: Any, run_id: str, max_microcredits: int | None) -> Any:

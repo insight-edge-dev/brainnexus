@@ -870,11 +870,15 @@ class ProductionCoordinator:
             code, full = api.get(f"/sandbox/v1/brain/executions/{st['run']['execution_id']}", who)
             if code == 200:
                 st["full"] = full
-        asks = {"tasks": frozenset({"script"})} if req.get("ai_scope") == "script" else {}
+        from brain_nexus.media.piece_limits import SCRIPTS
+
+        asks: dict[str, Any] = {}
+        most = req.get("max_microcredits")
+        if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
+            asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
         ai = self.ai_factory(self.svc.brain.gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
                              mode=req.get("ai_mode", "mock"), **asks,
-                             max_microcredits=req.get("max_microcredits"),
-                             registry=getattr(self.svc.brain, "registry", None))
+                             max_microcredits=most, registry=getattr(self.svc.brain, "registry", None))
         ctx = _Ctx(self, p, api, who, runner, spec, st, ai, adv, req)
 
         def checkpoint(pipeline_state: dict[str, Any]) -> None:

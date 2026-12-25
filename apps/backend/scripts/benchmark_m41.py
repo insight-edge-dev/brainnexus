@@ -9,7 +9,7 @@
          BN_ENV database. ``--mode mock`` (default): mock providers only, every output ``synthetic: true``.
          ``--mode live`` is HUMAN ONLY (interactive terminal, no AI/CI marker) and also needs --operator-id (the
          actor named by the GO), --confirm-spend, --max-microcredits N and the owner's consented ids
-         (--avatar-id, --narration-voice-id for English, --hindi-voice-id). ``--retake H1=1`` asks for one paid
+         (--avatar-id, --narration-voice-id for English, --hindi-voice-id). ``--retake D10=1`` asks for one paid
          replacement of a piece a person rejected. The backend then checks EVERY activation record,
          approved cap and remaining budget before anything is submitted and refuses with every code otherwise.
   status --tenant T --brand B [--run-id ID] [--evidence] [--allow-persistent-sandbox]
@@ -143,7 +143,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         if a.mode == "live":
             body.update(confirm_spend=True, max_microcredits=a.max_microcredits, avatar_id=a.avatar_id,
                         presenter_voice_id=a.presenter_voice_id, narration_voice_id=a.narration_voice_id,
-                        hindi_voice_id=a.hindi_voice_id, economy_avatar_id=a.economy_avatar_id,
+                        hindi_voice_id=a.hindi_voice_id,
                         retakes={k: int(v or 1) for k, _, v in (x.partition("=") for x in a.retake or [])})
         with inprocess.build_client(settings, db, table) as c:
             r = c.post(f"{B}/runs", json=body, headers={"Authorization": f"Bearer {tok}",
@@ -169,8 +169,6 @@ def cmd_run(a: argparse.Namespace) -> int:
     for s in view.get("samples") or []:
         emit({"event": "sample", "sample_id": s.get("sample_id"), "provider_id": s.get("provider_id"),
               "status": s.get("status"), "reason": str(s.get("reason") or "")[:160], "synthetic": s.get("synthetic")})
-    for x in (view.get("result") or {}).get("left_out") or []:
-        emit({"event": "left_out", "order_id": x, "reason": "does not fit under the approved limit"})
     for d in view.get("deliverables") or []:
         emit({"event": "deliverable", "deliverable_id": d.get("deliverable_id"), "format_key": d.get("format_key"),
               "status": d.get("status"), "verdict": d.get("verdict"), "score": d.get("score"),
@@ -233,8 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--presenter-voice-id", default=None)
         s.add_argument("--narration-voice-id", default=None, help="English ElevenLabs voice")
         s.add_argument("--hindi-voice-id", default=None, help="Hindi ElevenLabs voice")
-        s.add_argument("--economy-avatar-id", default=None, help="avatar of the Avatar 3 comparison")
-        s.add_argument("--retake", action="append", default=None, metavar="ORDER=N")
+        s.add_argument("--retake", action="append", default=None, metavar="PIECE=N", help="make a piece anew")
     a = ap.parse_args(argv)
     if getattr(a, "stage", None) == "first":  # the old name of the smoke stage
         a.stage = "smoke"

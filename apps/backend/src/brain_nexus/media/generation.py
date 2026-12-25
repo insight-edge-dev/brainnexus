@@ -406,9 +406,12 @@ class Plan:
 def plan(gw: Any, principal: Any, needs: Sequence[Need], *, brief_id: str, max_microcredits: int,
          confirm_spend: bool, choices: Choices = Choices(), automation_id: str | None = None,
          content_type: str | None = None, correlation_id: str = "generation",
-         retakes: Mapping[str, int] | None = None, selection: Any = None, disclosure: str | None = None) -> Plan:
+         retakes: Mapping[str, int] | None = None, selection: Any = None, disclosure: str | None = None,
+         most: Any = None) -> Plan:
     """Prepare and check a piece. Read-only: no reservation, no adapter, no request. ``disclosure``: the notes the piece
-    shows to its audience; a voice or a presenter is made only for a piece that says it was made with AI."""
+    shows to its audience; a voice or a presenter is made only for a piece that says it was made with AI. ``most``: the
+    fixed maximum of this kind of piece (``piece_limits``); a larger order is refused as a whole."""
+    from brain_nexus.media import piece_limits
     from brain_nexus.media.benchmark import live as L
 
     if not needs:
@@ -429,6 +432,8 @@ def plan(gw: Any, principal: Any, needs: Sequence[Need], *, brief_id: str, max_m
     if any(n.role in ("narration", "presenter") for n in kept) and not names_ai(disclosure or ""):
         miss("AI_DISCLOSURE_MISSING", "this piece has an artificial voice or presenter and its notes do not say that it was "
              "made with AI")
+    if most is not None and (why := piece_limits.over(needs, most)):
+        miss("PIECE_ABOVE_MAXIMUM", "; ".join(why))
     return Plan(kept, dropped, prepared, est, sel, L.check(
         gw, principal, prepared, confirm_spend=confirm_spend, max_microcredits=max_microcredits, miss=miss))
 
@@ -709,6 +714,7 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
 
     from brain_nexus.media.creative.brief import StructuredCreativeBrief, brief_digest
     from brain_nexus.media.creative.language import label
+    from brain_nexus.media.piece_limits import MOST
 
     t, b = principal.scope.tenant_id, principal.scope.brand_id
     with db.scoped(t, b) as conn:
@@ -722,7 +728,8 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
     gw = gateway if gateway is not None else _gateway(db, settings, t, b, store)
     needs = needs_of(brief, max_images=max_images)
     choices, sel = _studio(db, settings, t, b, brief, choices, automation_id, any(n.role == "presenter" for n in needs))
-    return gw, plan(gw, principal, needs, brief_id=brief_id, selection=sel,
+    run = str(brief.messaging.copy_ref or "").startswith("script:production-run:")
+    return gw, plan(gw, principal, needs, brief_id=brief_id, selection=sel, most=MOST.get(brief.format_key) if run else None,
                     max_microcredits=max_microcredits, confirm_spend=confirm_spend, choices=choices,
                     automation_id=automation_id, content_type=brief.format_key, correlation_id=correlation_id,
                     retakes=retakes, disclosure=" ".join([  # the engine adds its own line wherever a voice is generated

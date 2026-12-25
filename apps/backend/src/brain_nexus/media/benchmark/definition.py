@@ -15,26 +15,27 @@ prediction, signal or return; the finance disclaimer is added by the brief build
 deterministic compliance rules and the claim ledger on this copy (a failure refuses the brief).
 
 Stages: ``smoke`` = D01 (the artwork graphic) + D10 (the presenter Short); ``full`` = all twelve deliverables. A mock run
-uses the four synthetic samples (L1..L4); a real run buys ``orders`` (``media/benchmark/orders``), and what the smoke
-stage bought is used again in the full stage. ``first`` is the old name of ``smoke`` and is still accepted.
+uses the four synthetic samples (L1..L4) and these prepared words. A real run uses neither: it makes ``pieces``
+(``media/benchmark/pieces``) through the product's own production runs, with scripts written from approved facts. ``first`` is the old name of ``smoke`` and is still accepted.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import asdict
 from functools import lru_cache
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.benchmark import LABEL
-from brain_nexus.media.benchmark.orders import ORDERS, BenchmarkOrder
+from brain_nexus.media.benchmark.pieces import PIECES
 
 SCHEMA_ID = "bn.benchmark.m41.v1"
 # 2026-12-24.2: the D02 myth no longer uses an absolute word ("always"): the deterministic claim ledger types any
 # sentence with one as PREDICTIVE -> PROHIBITED, so the brief was refused whenever the seed put the myth on screen.
-VERSION = "2026-12-25.1"
+VERSION = "2026-12-25.2"
 NICHE = {"industry": "Financial services", "category": "Financial education", "subcategory": "Forex education",
          "niche": "Forex risk management for beginners"}
 Stage = Literal["smoke", "full"]
@@ -133,6 +134,34 @@ class BenchmarkStage(_M):
     note: str
 
 
+class BenchmarkMost(_M):
+    """The fixed maximum per kind of order of one real piece (``media.piece_limits``); a larger order is refused."""
+    pictures: int
+    speeches: int
+    speech_characters: int
+    clips: int
+    clip_seconds: int
+    scenes: int
+    scene_seconds: int
+    motion: int
+    motion_seconds: int
+
+
+class BenchmarkPiece(_M):
+    """A piece of a real run: a topic for the product, never a prepared text (``pieces``)."""
+    piece_id: str
+    title: str
+    category: str
+    format: str
+    platform: str
+    aspect: str
+    topic: str
+    knowledge: tuple[str, ...]
+    stage: Stage
+    language: Literal["en", "hi"] | None = None
+    most: BenchmarkMost
+
+
 class BenchmarkDefinition(_M):
     schema_id: Literal["bn.benchmark.m41.v1"] = SCHEMA_ID
     version: str = VERSION
@@ -141,7 +170,7 @@ class BenchmarkDefinition(_M):
     deliverables: tuple[BenchmarkDeliverable, ...]
     samples: tuple[BenchmarkSample, ...]
     stages: tuple[BenchmarkStage, ...]
-    orders: tuple[BenchmarkOrder, ...]
+    pieces: tuple[BenchmarkPiece, ...]
     composed_script: dict[str, Any]
     rules: tuple[str, ...]
     definition_sha256: str = ""
@@ -447,14 +476,17 @@ def _samples() -> tuple[BenchmarkSample, ...]:
 
 def _build() -> BenchmarkDefinition:
     smoke = BenchmarkStage(stage="smoke", deliverables=("D01", "D10"), samples=("L1", "L2", "L3", "L4"), live="DEFINED",
-                           note="one picture, one English and one Hindi speech, one 30 second presenter clip; the finished "
-                                "graphic and the finished presenter Short")
+                           note="mock run: the graphic and the presenter Short. Real run: a graphic, a thumbnail, a faceless "
+                                "Short, a presenter Short and one Hindi speech")
     full = BenchmarkStage(stage="full", deliverables=tuple(f"D{i:02d}" for i in range(1, 13)),
                           samples=("L1", "L2", "L3", "L4"), live="DEFINED",
-                          note="all twelve deliverables; what the smoke stage bought is used again, never bought twice")
+                          note="mock run: all twelve deliverables. Real run: all ten kinds of content; a piece the "
+                               "smoke stage made is used again")
     d = BenchmarkDefinition(
         niche=NICHE, deliverables=_deliverables(), samples=_samples(), stages=(smoke, full),
-        orders=ORDERS,
+        pieces=tuple(BenchmarkPiece(
+            **{k: getattr(p, k) for k in ("piece_id", "title", "category", "format", "platform", "aspect", "topic", "knowledge",
+                                          "stage", "language")}, most=BenchmarkMost(**asdict(p.most))) for p in PIECES),
         composed_script={"script_id": "bm41-d10-composed", "title": "Your loss limit comes first",
                          "brand_name": "", "cta": "Save this before your next trade",
                          "sections": list(COMPOSED_SECTIONS), "language": "en"},

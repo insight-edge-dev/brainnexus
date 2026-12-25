@@ -6,19 +6,21 @@ never executed twice). It chains EXISTING endpoints in-process with exactly the 
 (``production_b9c_dispatch.AsgiClient``), so every step passes the same authentication, scope, role checks,
 idempotency and gates as a direct call:
 
-0. a real run (``mode: live``) checks the whole stage and buys its orders once (``benchmark.real``); a mock run sends the
-   synthetic samples (``live.prepare_samples`` / ``execute_samples``) and uses the product's SYNTHETIC stand-ins;
-1. the videos of a real run, or the composed sample of a mock run (``POST /sandbox/v1/creative/production/render``) over
-   the stored speech, clips and pictures;
-2. (real run) a piece whose own media are missing is reported MEDIA_MISSING and never filled with a stand-in;
-3. per deliverable: a Central Brain production run (``POST /sandbox/v1/production/runs``, ``ai_mode: mock``: the
-   content identity in the Content Command Center), the creative-lab brief batch, the production (composition + QC)
-   and, when the QC asks for it, ONE call of the creative lab's bounded component repair (its own limits: at most
-   ``media.creative.repair.MAX_ATTEMPTS`` attempts and ``BUDGET_UNITS`` local render units per item)
-   (``/sandbox/v1/creative/lab``), all on the configured media store.
+Real run (``mode: live``; ``benchmark.pieces``, ``benchmark.real``):
 
-Statuses: PLANNED -> RUNNING -> PREPARED (every step recorded; human acceptance PENDING) | HELD (a sample halted: a
-refusal, a failure or an UNCERTAIN charge awaiting reconciliation) | FAILED (an unexpected error); a refused live
+1. the fixed maximum of the whole stage is checked against every authorization, limit, right and confirmed fact; one problem
+   refuses all of it and nothing is sent;
+2. one Hindi speech is bought (cheap: when the voice provider does not answer, nothing dearer is started);
+3. every piece that is not made yet is an ordinary production run in real mode (``POST /sandbox/v1/production/runs``):
+   script by the language model from approved facts, scene plan, media, composition and quality checks by the product. A
+   piece that lacks anything real is BLOCKED with the reason; no stand-in is composed.
+
+Mock run: synthetic samples (``live.prepare_samples`` / ``execute_samples``), the composed sample (``POST
+/sandbox/v1/creative/production/render``), then per deliverable a production run (``ai_mode: mock``), the creative-lab
+brief, the production and at most ONE call of the lab's bounded repair, all labelled SYNTHETIC.
+
+Statuses: PLANNED -> RUNNING -> PREPARED (every step recorded; human acceptance PENDING) | HELD (a real piece
+could not be made, or an UNCERTAIN charge awaits reconciliation; the pieces made so far are kept) | FAILED (an unexpected error); a refused live
 preflight is DENIED with every code and ``network_calls: 0``. Nothing is approved, published or uploaded to a
 platform here.
 """
@@ -36,12 +38,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from brain_nexus.media.benchmark import LABEL, NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark import costs as C
 from brain_nexus.media.benchmark import live as L
+from brain_nexus.media.benchmark import pieces as P
 from brain_nexus.media.benchmark import real as R
 from brain_nexus.media.benchmark.definition import definition
 
 KIND = "benchmark_m41"
 PASSED = ("QC_PASSED_PENDING_HUMAN_REVIEW", "VALIDATED_PENDING_HUMAN_REVIEW")
 _ID = r"^[A-Za-z0-9_-]{1,128}$"
+WAIT_S, PAUSE_S = 3600.0, 5.0  # a run a worker carries out
 
 
 class BenchmarkError(Exception):
@@ -68,14 +72,12 @@ class BenchmarkRunCreate(BaseModel):
     confirm_spend: bool = False
     max_microcredits: int | None = Field(default=None, ge=1, le=45_000_000, description="live: the most this run may "
                                          "cost; above the approved limits it is refused anyway")
-    retakes: dict[str, int] = Field(default_factory=dict, max_length=11, description="live: order id -> number of "
-                                    "the paid replacement a person asks for")
+    retakes: dict[str, int] = Field(default_factory=dict, max_length=11, description="live: piece id -> which paid "
+                                    "remake of it a person asks for (1 = the first)")
     avatar_id: str | None = Field(default=None, pattern=_ID)
     presenter_voice_id: str | None = Field(default=None, pattern=_ID)
     narration_voice_id: str | None = Field(default=None, pattern=_ID)
     hindi_voice_id: str | None = Field(default=None, pattern=_ID)
-    economy_avatar_id: str | None = Field(default=None, pattern=_ID, description="avatar of the Avatar 3 comparison "
-                                          "(default: the same avatar)")
 
     @field_validator("stage", mode="before")
     @classmethod
@@ -200,7 +202,8 @@ class BenchmarkRunner:
         req = body.model_dump(mode="json")
         objective = {"kind": KIND, "label": LABEL, "definition_sha256": d.definition_sha256,
                      "definition_version": d.version, "stage": body.stage, "mode": body.mode,
-                     "deliverables": chosen, "samples": list(sd.samples) if body.samples else [],
+                     "deliverables": chosen if body.mode == "mock" else [x.piece_id for x in P.pieces_of(body.stage)],
+                     "samples": list(sd.samples) if body.samples and body.mode == "mock" else [],
                      "request": {k: v for k, v in req.items() if k not in ("brand_id", "property_id")}}
         sha = hashlib.sha256(_canon({"actor": p.actor_id, "brand": body.brand_id, **objective}).encode()).hexdigest()
         try:
@@ -281,7 +284,7 @@ class BenchmarkRunner:
                 return self._finish(t, b, eid, sample_view, ExecutionStatus.HELD,
                                     f"provider sample halted: {sample_view['halted']['code']}")
             self._compose(api, t, b, eid, body, sample_view, providers)
-        self._deliverables(api, t, b, eid, body, objective["deliverables"], None)
+        self._deliverables(api, t, b, eid, body, objective["deliverables"])
         sample_view["managed_store"] = self._store_finals(p, t, b, eid, st)
         return self._finish(t, b, eid, sample_view, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
@@ -297,8 +300,24 @@ class BenchmarkRunner:
                               detail={"reservation_microcredits": (pre or {}).get("reservation_microcredits")})
 
     # ---- a real run ----------------------------------------------------------------------------------------------
+    def _made(self, t: str, b: str, body: BenchmarkRunCreate) -> dict[str, dict[str, Any]]:
+        """The pieces earlier real runs of this brand finished, newest first; one a person wants again is left out."""
+        out: dict[str, dict[str, Any]] = {}
+        for row in self.store.list(t, b, limit=500):
+            o = row.get("objective") or {}
+            if o.get("kind") != KIND or o.get("mode") != "live":
+                continue
+            for s in row.get("steps") or []:
+                pid = s.get("deliverable_id")
+                if s.get("kind") == "deliverable" and s.get("status") == "PRODUCED" and pid not in out \
+                        and int(s.get("take") or 0) >= body.retakes.get(str(pid), 0):
+                    out[str(pid)] = {**s, "from_run": s.get("from_run") or str(row["execution_id"])}
+        return out
+
     def _run_live(self, p: Any, t: str, b: str, eid: str, body: BenchmarkRunCreate, objective: dict[str, Any],
                   correlation_id: str) -> dict[str, Any]:
+        from datetime import datetime, timezone
+
         from brain_nexus.agents.central_brain.contracts import ExecutionStatus
         from brain_nexus.connectors import development_mode as dev
         from brain_nexus.core.authz import Principal
@@ -307,33 +326,33 @@ class BenchmarkRunner:
 
         op = Principal(actor_id=p.actor_id, roles=p.roles, human=p.human,
                        scope=Scope(tenant_id=t, brand_id=b, property_id=body.property_id))
+        since = datetime.now(timezone.utc)
         st, backend, store_problem = self._media_store()
         gw = self.gateway_factory(t, b)
         prices, step = R.confirmed_prices(gw)
+        kept = {k: v for k, v in self._made(t, b, body).items() if k in objective["deliverables"]}
+        todo = [x for x in P.pieces_of(body.stage) if x.piece_id not in kept]
         plan: dict[str, Any] = {"media_store": backend, "media_store_problem": store_problem,
                                 "costs": C.stage_plan(body.stage, R.WANTED, backend="cloudinary", live_scope=True,
-                                                      prices=prices, increment_s=step),
-                                "gateway_run_id": gen.run_id_for(R.O.BRIEF_ID)}
+                                                      prices=prices, increment_s=step, without=frozenset(kept)),
+                                "made_before": sorted(kept), "gateway_run_id": gen.run_id_for(P.SAMPLE_BRIEF)}
         base = self.inputs_factory() if self.inputs_factory is not None else gen.Choices()
         voices = {**base.voices, **{k: v for k, v in (("en", body.narration_voice_id), ("hi", body.hindi_voice_id)) if v}}
         ch = gen.Choices(**{**base.__dict__, "avatar_id": body.avatar_id or base.avatar_id, "voices": voices,
                             "presenter_voice_id": body.presenter_voice_id or base.presenter_voice_id})
         extra: list[dict[str, Any]] = []
-        prepared: dict[str, L.PreparedSample] = {}
-        stage: R.Stage | None = None
         pre: dict[str, Any] = {"ok": False, "problems": [], "codes": [], "network_calls": 0, "reserved": 0}
-        if (why := R.retake_problem(body.retakes)) is not None:
+        uploads = sum(C.finals_of(x) for x in todo)
+        if (why := R.retake_problem(body.retakes, body.stage)) is not None:
             extra.append({"code": "RETAKE_NOT_ALLOWED", "detail": why, "provider_id": None, "sample_id": None})
         else:
             try:
-                stage = R.open_stage(self.svc.db, t, b, body.stage, choices=ch, retakes=body.retakes,
-                                     economy_avatar_id=body.economy_avatar_id)
-                pre, prepared = R.check(gw, op, stage, stage=body.stage, correlation_id=correlation_id,
-                                        confirm_spend=body.confirm_spend, max_microcredits=body.max_microcredits,
-                                        media_backend=backend if store_problem is None else "unavailable",
-                                        store_uploads=(C.store_uploads(body.stage, "cloudinary") or {})["planned_uploads"])
-                plan["providers"] = {k: getattr(stage.selection, k) for k in R.WANTED}
-                plan["selection_source"] = list(stage.selection.source)
+                sel = gen.select(self.svc.db, t, b)
+                pre = R.check(gw, op, sel, ch, todo, stage=body.stage, correlation_id=correlation_id,
+                              confirm_spend=body.confirm_spend, max_microcredits=body.max_microcredits,
+                              media_backend=backend if store_problem is None else "unavailable", store_uploads=uploads)
+                plan["providers"] = {k: getattr(sel, k) for k in R.WANTED}
+                plan["selection_source"] = list(sel.source)
             except gen.GenerationRefused as e:
                 extra.append({"code": e.code, "detail": e.message, "provider_id": None, "sample_id": None})
         if store_problem is not None:
@@ -342,38 +361,46 @@ class BenchmarkRunner:
         extra += [{"code": c, "detail": "the Cloudinary media store refuses uploads for this tenant now (its own "
                    "decision, cloudinary_ops.DbGovernor): an output could not be stored after the spend",
                    "provider_id": "cloudinary", "sample_id": None} for c in store_write_codes(st, t)]
+        extra += [{"code": "RECONCILIATION_REQUIRED", "detail": f"the charge of {x['request_key']} is not confirmed yet",
+                   "provider_id": x["provider_id"], "sample_id": None} for x in R.uncertain(self.svc.db, t, b)]
         seen = {(x["code"], x["provider_id"]) for x in pre["problems"]}
         pre["problems"] += [x for x in extra if (x["code"], x["provider_id"]) not in seen]
         pre["codes"] = sorted({x["code"] for x in pre["problems"]})
         if pre["problems"]:
             pre |= {"ok": False, "reserved": 0, "reservation_microcredits": {}, "handle_ceilings_microcredits": {}}
         plan["preflight"] = pre
-        if not pre["ok"] or stage is None:
+        if not pre["ok"]:
             self.store.transition(t, b, eid, ExecutionStatus.DENIED, reason="live preflight refused",
                                   fields={"plan": plan, "failure": {
                                       "code": "LIVE_PREFLIGHT_REFUSED", "codes": pre["codes"],
                                       "problems": pre["problems"][:60], "network_calls": 0, "reserved": 0}})
             return self.view(self.store.get(t, b, eid) or {})
         self._begin(t, b, eid, body, objective, plan, pre)
-
-        def record(o: Any, v: dict[str, Any]) -> None:
-            sid = f"s{100 + R.O.ORDERS.index(o)}"  # after the deliverables' own steps (s5..s16)
-            self.store.record(t, b, eid, "step", {"sample_id": o.order_id, "status": v["status"]}, step_id=sid,
-                              step_view={"step_id": sid, "kind": "sample", "sample_id": o.order_id,
-                                         "deliverable_id": o.deliverable_id, "op": o.engine, "title": o.title,
-                                         "mode": "live", "synthetic": False, "provider_id": o.provider_id,
-                                         **{k: x for k, x in v.items() if x is not None}})
-
-        res = R.buy(gw, op, st, stage, execution_id=eid, correlation_id=correlation_id,
-                    max_microcredits=int(body.max_microcredits or 0), record=record)
-        res["left_out"] = stage.left_out
-        res["spent_microcredits"] = {x["provider_id"]: x["cost_microcredits"] for x in gen.usage(
-            self.svc.db, t, b, [R.O.BRIEF_ID])["by_provider"]}
-        if res["halted"]:
-            return self._finish(t, b, eid, res, ExecutionStatus.HELD, f"stopped: {res['halted']['code']}")
+        res: dict[str, Any] = {"halted": self._hindi_speech(gw, op, st, eid, ch, correlation_id)}
         api = _Caller(self.app, self.forward, correlation_id)
-        self._deliverables(api, t, b, eid, body, objective["deliverables"], {"got": res["orders"], "prepared": prepared})
+        for x in P.pieces_of(body.stage):
+            if x.piece_id in kept:
+                self._record_deliverable(t, b, eid, {**kept[x.piece_id], "step_id": _step(x.piece_id)})
+            elif res["halted"] is None:
+                body_ = R.request(x, brand=b, property_id=body.property_id, choices=ch, prices=prices, increment_s=step,
+                                  planned_date=self._free_day(t, b, body, x))
+                view = self._piece(api, eid, x, body_, take=body.retakes.get(x.piece_id, 0))
+                self._record_deliverable(t, b, eid, view)
+                if open_ := R.uncertain(self.svc.db, t, b):
+                    res["halted"] = {"code": "RECONCILIATION_REQUIRED", "sample_id": x.piece_id, "requests": open_[:5]}
+        used = R.spent(self.svc.db, t, since)
+        res |= {"calls_by_provider": {k: v["requests"] for k, v in used.items()},
+                "network_calls": sum(v["requests"] for v in used.values()),
+                "spent_microcredits": {k: v["microcredits"] for k, v in used.items()}}
+        steps = {s["deliverable_id"]: s for s in (self.store.get(t, b, eid) or {}).get("steps") or []
+                 if s.get("kind") == "deliverable"}
+        gone = [x.piece_id for x in P.pieces_of(body.stage) if (steps.get(x.piece_id) or {}).get("status") != "PRODUCED"]
         res["managed_store"] = self._store_finals(p, t, b, eid, st)
+        if res["halted"] is None and gone:
+            res["halted"] = {"code": "PIECES_BLOCKED", "sample_id": gone[0], "pieces": gone}
+        if res["halted"]:  # the authorization stays open: the same command makes only what is missing
+            return self._finish(t, b, eid, res, ExecutionStatus.HELD, f"stopped: {res['halted']['code']}; missing: "
+                                + ", ".join(gone))
         # a development test ends with the last stage the owner authorized (ADR-0072). After the small stage of an
         # authorization for both, it stays open; the full stage starts only when the named operator starts it.
         if body.stage == "smoke" and dev.covers(self.svc.db, self.svc.settings, op, C.whole_test(), environ=gw.environ):
@@ -383,17 +410,55 @@ class BenchmarkRunner:
         return self._finish(t, b, eid, res, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
 
-    def _live_video(self, api: _Caller, t: str, b: str, eid: str, body: BenchmarkRunCreate, did: str,
-                    live: dict[str, Any]) -> dict[str, Any]:
-        req = R.video_request(did, live["got"], script_id=f"bm44-{did.lower()}", scale=body.scale,
-                              brand_name=self._brand_name(t, b), prepared=live["prepared"])
-        status, data = api.call("POST", "/sandbox/v1/creative/production/render", body={"brand_id": b, "request": req},
-                                idem=f"bm44-{eid}-{did}-render")
-        if status != 200 or not isinstance(data, dict):
-            return {"status": "FAILED", "stage": "composition", **_err(status, data)}
-        return _composed(data, {"verdict": "VALIDATED_PENDING_HUMAN_REVIEW" if str(data.get("status")).startswith(
-            "PRODUCED") else "VALIDATION_FAILED", "human_acceptance": "PENDING", "inputs": {
-                k: [x["asset_sha256"] for x in req[k]] for k in ("narration", "presenter_clips", "scene_media")}})
+    def _hindi_speech(self, gw: Any, op: Any, st: Any, eid: str, ch: Any, correlation_id: str) -> dict[str, Any] | None:
+        """One Hindi scene for the ear. Asked again it is answered from the record. Returns why the stage stops, if it does."""
+        from brain_nexus.media import generation as gen
+        from brain_nexus.media.creative.language import label
+
+        t, b = op.scope.tenant_id, op.scope.brand_id
+        view: dict[str, Any] = {"step_id": "s100", "kind": "sample", "sample_id": P.SAMPLE_ID, "deliverable_id": None,
+                                "op": "elevenlabs", "title": "Hindi speech, one full scene (to hear the voice; not a finished "
+                                "piece)", "mode": "live", "synthetic": False, "provider_id": "elevenlabs", "assets": []}
+        try:
+            pl = gen.plan(gw, op, (P.SAMPLE,), brief_id=P.SAMPLE_BRIEF, max_microcredits=100_000, confirm_spend=True,
+                          choices=ch, correlation_id=correlation_id, disclosure=label("hi", "tell_ai_voice"))
+            it = gen.generate(gw, op, st, pl, brief_id=P.SAMPLE_BRIEF, correlation_id=correlation_id, choices=ch,
+                              execution_id=eid).items[0]
+            view |= {k: v for k, v in it.view().items() if v is not None}
+            if it.asset_sha256:
+                view["assets"] = [{"role": gen.ASSET_ROLE[it.role], "sha256": it.asset_sha256, "synthetic": False,
+                                   "duration_ms": it.duration_ms}]
+        except gen.GenerationRefused as e:
+            view |= {"status": "FAILED", "reason": ", ".join(sorted({str(x.get("code")) for x in e.problems}) or [e.code])[:300]}
+        self.store.record(t, b, eid, "step", {"sample_id": P.SAMPLE_ID, "status": view["status"]}, step_id="s100", step_view=view)
+        if view["status"] == "READY":
+            return None
+        return {"code": "RECONCILIATION_REQUIRED" if view["status"] == "UNCERTAIN" else "VOICE_SAMPLE_FAILED",
+                "sample_id": P.SAMPLE_ID, "reason": view.get("reason")}
+
+    def _free_day(self, t: str, b: str, body: BenchmarkRunCreate, x: P.Piece) -> str:
+        """A planned day of its own for every try, so an earlier, blocked try holds no place."""
+        n = sum(1 for row in self.store.list(t, b, limit=500) if (row.get("objective") or {}).get("kind") == KIND)
+        return (date.today() + timedelta(days=body.planned_offset_days + int(x.piece_id[1:]) + 20 * (n % 100))).isoformat()
+
+    def _piece(self, api: _Caller, eid: str, x: P.Piece, body: dict[str, Any], *, take: int) -> dict[str, Any]:
+        """Make one piece with the product's own production run and read what became of it."""
+        import time
+
+        view: dict[str, Any] = {"step_id": _step(x.piece_id), "kind": "deliverable", "deliverable_id": x.piece_id,
+                                "format_key": x.format, "category": x.category, "platform": x.platform, "aspect": x.aspect,
+                                "mode": "live", "take": take, "content": {}}
+        status, run = api.call("POST", "/sandbox/v1/production/runs", body=body, idem=f"bm44-{eid}-{x.piece_id}")
+        until = time.monotonic() + WAIT_S
+        while status in (200, 202) and isinstance(run, dict) and run.get("run_status") in ("QUEUED", "RUNNING") \
+                and time.monotonic() < until:  # a generation worker carries it out
+            time.sleep(PAUSE_S)
+            status, run = api.call("GET", f"/sandbox/v1/production/runs/{run['run_id']}")
+        if status not in (200, 202) or not isinstance(run, dict):
+            return {**view, "status": "BLOCKED", "stage": "start", **_err(status, run)}
+        return {**view, **R.outcome(run), "content": {
+            "production_run_id": run.get("run_id"), "content_id": f"pr-{run.get('run_id')}", "status": run.get("status"),
+            "run_status": run.get("run_status"), "workflow_id": run.get("workflow_id")}}
 
     def _store_finals(self, p: Any, t: str, b: str, eid: str, st: Any) -> dict[str, Any] | None:
         """Mission 43 (D5): when the stage is done, the finished files of the outputs that passed go to the managed
@@ -426,8 +491,8 @@ class BenchmarkRunner:
                   "calls_by_provider": sample_view.get("calls_by_provider", {}),
                   "spent_microcredits": sample_view.get("spent_microcredits", {}),
                   "halted": sample_view.get("halted"), "managed_store": sample_view.get("managed_store"),
-                  "left_out": sample_view.get("left_out", []),
-                  "test_mode": sample_view.get("test_mode"), "next_stage": sample_view.get("next_stage"), "real_outputs": len(real), "human_acceptance": "PENDING",
+                  "test_mode": sample_view.get("test_mode"), "next_stage": sample_view.get("next_stage"),
+                  "real_outputs": len(real), "human_acceptance": "PENDING",
                   "publish": "BLOCKED"}
         fields: dict[str, Any] = {"result": result}
         if sample_view.get("halted"):
@@ -520,7 +585,7 @@ class BenchmarkRunner:
 
     # ---- deliverables --------------------------------------------------------------------------------------------
     def _deliverables(self, api: _Caller, t: str, b: str, eid: str, body: BenchmarkRunCreate,
-                      chosen: list[str], live: dict[str, Any] | None) -> None:
+                      chosen: list[str]) -> None:
         d = definition()
         items = [d.deliverable(x) for x in chosen]
         runs: dict[str, dict[str, Any]] = {}
@@ -574,26 +639,11 @@ class BenchmarkRunner:
                              "copy_status": (br.get("messaging") or {}).get("copy_status"),
                              "copy_ref": (br.get("messaging") or {}).get("copy_ref"),
                              "research": br.get("research"), "dna": br.get("dna")}
-            if live is not None:
-                video = dl.kind == "video"
-                if (gone := R.missing(dl.deliverable_id, live["got"], video=video)):
-                    view.update(status="MEDIA_MISSING", stage="media", error_code="MEDIA_MISSING",
-                                message=("not made: " + ", ".join(gone) + "; there is no stand-in in a real run")[:300])
-                    self._record_deliverable(t, b, eid, view)
-                    continue
-                if video:
-                    view.update(self._live_video(api, t, b, eid, body, dl.deliverable_id, live))
-                    self._record_deliverable(t, b, eid, view)
-                    continue
             # the artwork request follows the deliverable's steps (D10, the presenter Short, has no artwork step)
             wants_art = any(s.step == "artwork" for s in dl.steps)
             pbody = {"brand_id": b, "brief_id": br.get("brief_id"), "aspects": [dl.aspect], "scale": body.scale,
                      "burn_in": True, "request_artwork": wants_art,
-                     "ai_advisory": live is None}  # a real run buys nothing outside its plan, also no second opinion
-            picture = R.picture(dl.deliverable_id, live["got"]) if live is not None else None
-            if picture:  # the stored provider picture of this deliverable: no second image request
-                pbody["provider_media"] = {"artwork_sha256": picture}
-                view["provider_artwork_sha256"] = picture
+                     "ai_advisory": True}
             status, prod = api.call("POST", "/sandbox/v1/creative/lab/productions",
                                     body=pbody, idem=f"bm41-{eid}-{dl.deliverable_id}-prod")
             if status != 200 or not isinstance(prod, dict):
@@ -605,7 +655,7 @@ class BenchmarkRunner:
             if body.repair and view.get("verdict") == "REPAIR_REQUIRED":
                 rid = (prod.get("summary") or {}).get("report_id")
                 status, rep = api.call("POST", f"/sandbox/v1/creative/lab/qc/{rid}/repair",
-                                       body={"brand_id": b, "ai_advisory": live is None})
+                                       body={"brand_id": b, "ai_advisory": True})
                 if status == 200 and isinstance(rep, dict):
                     final = rep.get("final") or {}
                     view.update(self._qc_view(final), repair={
@@ -649,6 +699,10 @@ class BenchmarkRunner:
         self.store.record(t, b, eid, "step", {"deliverable_id": view["deliverable_id"], "status": view.get("status"),
                                               "verdict": view.get("verdict")}, step_view=view,
                           step_id=view["step_id"])
+
+
+def _step(piece_id: str) -> str:
+    return f"s{4 + int(piece_id[1:])}"
 
 
 def _composed(data: dict[str, Any], more: dict[str, Any]) -> dict[str, Any]:

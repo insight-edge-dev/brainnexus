@@ -40,13 +40,12 @@ _KEEP = {"video": "video", "preview": "preview", "srt": "srt", "vtt": "vtt", "po
 _EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt", "text/vtt": "vtt",
         "audio/wav": "wav", "application/json": "json"}
 MAX_POINTS = 8
-# What one real piece may order: a picture for every scene, and the most its media may cost (PROPOSED upper bounds; the
-# owner's authorization, the client's budget and the run's own ceiling are checked again and may all be lower).
-REAL_PIECE: dict[str, tuple[int, int]] = {
-    "educational_graphic": (1, 100_000), "social_static": (1, 100_000), "financial_infographic": (1, 100_000),
-    "youtube_thumbnail": (1, 100_000), "carousel": (6, 500_000), "faceless_short": (6, 700_000),
-    "motion_graphic": (6, 700_000), "presenter_short": (5, 5_500_000), "hybrid_short": (7, 6_000_000),
-    "longform_education": (12, 1_600_000)}
+# The most the media of one real piece may cost (PROPOSED; the owner's authorization, the client's budget, the run's own
+# ceiling and the fixed maximum per kind of order, ``media.piece_limits``, are checked as well and may all be lower).
+REAL_PIECE: dict[str, int] = {
+    "educational_graphic": 100_000, "social_static": 100_000, "financial_infographic": 100_000, "youtube_thumbnail": 100_000,
+    "carousel": 500_000, "faceless_short": 700_000, "motion_graphic": 1_000_000, "presenter_short": 5_500_000,
+    "hybrid_short": 7_500_000, "longform_education": 1_600_000}
 BUSY_WAIT_S, BUSY_PAUSE_S = 900.0, 5.0
 ALSO = {"youtube_thumbnail": ("youtube", "16:9"), "social_static": ("whatsapp", "1:1"), "educational_graphic": ("whatsapp", "1:1"),
         "financial_infographic": ("whatsapp", "4:5"), "motion_graphic": ("youtube", "9:16"), "presenter_short": ("youtube", "9:16"),
@@ -363,7 +362,7 @@ def _real_media(ctx: Any, brief: dict[str, Any], run_id: str) -> dict[str, Any] 
         return None
     from brain_nexus.core.approval_decision import is_workload
 
-    images, limit = REAL_PIECE[format_of(ctx)[0]]
+    images, limit = max(1, len(brief.get("units") or [])), REAL_PIECE[format_of(ctx)[0]]  # a picture for every scene
     limit = min(limit, int(ctx.req.get("max_microcredits") or limit))
     if is_workload(ctx.p):  # a worker carries the run out: the order is placed in the name of the person who started it
         return _order_for_starter(ctx, brief["brief_id"], run_id, images, limit)

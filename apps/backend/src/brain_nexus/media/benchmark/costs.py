@@ -10,8 +10,8 @@ Until the owner confirms the figure, the plan counts the stated upper bound:
 * Video 1: the documented three-fold step between 768p and 1080p is counted, though 768p is ordered.
 * Avatar 3 and HyperFrames: no price factor is published, so four times the starting price is reserved.
 
-``benchmark_plan`` puts the orders in their priority, counts every second a clip may run over, leaves out what does not
-fit (only what ``orders.MAY_BE_LEFT_OUT`` names) and says how many paid repairs the rest of the money allows.
+``benchmark_plan`` adds up the fixed maximum per kind of order of every piece (``media.piece_limits``); the texts are written
+later, and an order above its maximum is refused. It says how many paid replacements the rest of the money allows.
 """
 
 from __future__ import annotations
@@ -22,14 +22,17 @@ from typing import Any
 
 from brain_nexus.connectors.activation_b91 import GO_MAX_REQUESTS, proposed_budget
 from brain_nexus.media.benchmark.definition import BenchmarkDefinition, definition
-from brain_nexus.media.benchmark.orders import (BY_ID, MAX_REPAIRS, MAY_BE_LEFT_OUT, BenchmarkOrder,
-                                                orders_of)
+from brain_nexus.media.benchmark import pieces as P
+from brain_nexus.media.piece_limits import ONE_SPEECH, SCRIPTS
 
 USD_PER_MICROCREDIT = Decimal("0.000001")   # PROPOSED (activation_b91.PROPOSED_BUDGET.usd_per_microcredit)
 PROVIDERS = ("openai", "elevenlabs", "heygen")
 READ = "read 2026-12-25"
 # engine -> unit, starting price and planned upper bound in microcredits per unit, what it rests on
 PRICES: dict[str, dict[str, Any]] = {
+    "openai_text": {"unit": "script request", "starting": 40_000, "upper": 100_000, "model_id": "gpt-6.2-sol",
+                    "source": "developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-12-20): USD 2 a million tokens in, "
+                              "USD 10 a million out; at most 4,000 tokens out and 27,000 in for each request"},
     "openai_image": {"unit": "image", "starting": 72_680, "upper": 75_000, "model_id": "gpt-image-2.6-sunburst",
                      "source": f"developers.openai.com/api/docs/pricing ({READ}): high quality, up to USD 0.0527 a picture "
                                "plus at most 4,000 characters of prompt"},
@@ -44,12 +47,10 @@ PRICES: dict[str, dict[str, Any]] = {
     "hyperframes": {"unit": "second", "starting": 2_500, "upper": 10_000, "model_id": "hyperframes-render",
                     "source": f"owner's signed-in account ({READ}): from USD 0.15 a minute; upper bound four times that"},
 }
+MAX_REQUESTS = 100  # one development authorization (migration 0050); a staging GO allows GO_MAX_REQUESTS
 STARTING_ONLY = frozenset({"avatar_6", "avatar_3", "video_1", "hyperframes"})  # HeyGen states "from" prices, no upper one
 PADDING_S = 3  # a lip-synced clip may run this much longer than its speech (``video_tasks.PADDING_S``)
-# Finished files per deliverable (Mission 43 decision D5): only these go to Cloudinary, once, after the stage; samples,
-# layers, captions, manifests and replaced attempts stay on local storage. Checked against real compositions in the tests.
-FINALS = {"D01": 1, "D02": 1, "D03": 1, "D04": 1, "D05": 4, "D06": 1, "D07": 1, "D08": 2, "D09": 2, "D10": 2, "D11": 2,
-          "D12": 2}
+MAX_REPAIRS = {"openai": 6, "elevenlabs": 3, "heygen": 1}  # paid replacements, each asked for by a person
 UPLOAD_BYTES = {"static": 3_000_000, "video": 90_000_000}  # planning size of one finished file
 
 
@@ -58,81 +59,71 @@ def usd(v: Decimal | int) -> str:
     return f"{d.quantize(Decimal('0.0001'), rounding=ROUND_CEILING)}"
 
 
-def units_of(o: BenchmarkOrder, increment_s: int = 1) -> int:
-    """The most units one request of this order can be billed for."""
-    if o.engine == "openai_image":
-        return 1
-    if o.engine == "elevenlabs":
-        return len(o.need.text)
-    s = (o.art.max_seconds or 0) + PADDING_S if o.art is not None else o.clip.seconds + 1  # type: ignore[union-attr]
-    return -(-s // increment_s) * increment_s
+def finals_of(p: P.Piece) -> int:
+    """Finished files of a piece that go to Cloudinary, once, after the stage: a video and its cover, or its pages."""
+    return {"video": 2, "carousel": 6}.get(p.kind, 1)
 
 
-def order_max(o: BenchmarkOrder, prices: Mapping[str, int] | None = None, increment_s: int = 1) -> int:
-    """Microcredits. ``prices``: owner-confirmed price per unit by engine; without one the upper bound counts."""
-    per = (prices or {}).get(o.engine, PRICES[o.engine]["upper"])
-    return units_of(o, increment_s) * int(per)
+def orders_of(p: P.Piece, prices: Mapping[str, int] | None = None, increment_s: int = 1) -> list[dict[str, Any]]:
+    """The most this piece may order: engine, number of requests, units, the dearest request and all of them."""
+    m, price = p.most, lambda e: int((prices or {}).get(e, PRICES[e]["upper"]))
+    up = lambda s: -(-s // increment_s) * increment_s  # noqa: E731
+    rows = [("openai_text", SCRIPTS, SCRIPTS, 1), ("openai_image", m.pictures, m.pictures, 1),
+            ("elevenlabs", m.speeches, m.speech_characters, min(ONE_SPEECH, m.speech_characters))]
+    if m.clips:  # each clip is rounded up to the billing step on its own; one clip may be as long as all of them
+        rows.append(("avatar_6", m.clips, m.clip_seconds + m.clips * (increment_s - 1), up(m.clip_seconds)))
+    if m.scenes:
+        one = up(m.scene_seconds // m.scenes)
+        rows.append(("video_1", m.scenes, one * m.scenes, one))
+    if m.motion:
+        rows.append(("hyperframes", m.motion, up(m.motion_seconds), up(m.motion_seconds)))
+    return [{"engine": e, "requests": n, "units": u, "each": one * price(e), "total": u * price(e)}
+            for e, n, u, one in rows if n]
 
 
-def speech_of(orders: tuple[BenchmarkOrder, ...]) -> dict[str, int]:
-    """The speech a presenter clip is lip-synced to: one request per different text (words already bought are reused)."""
-    out: dict[str, int] = {}
-    seen = {o.need.text for o in orders if o.engine == "elevenlabs"}
-    for o in orders:
-        if o.engine in ("avatar_6", "avatar_3") and o.need.text not in seen:
-            seen.add(o.need.text)
-            out[o.order_id] = len(o.need.text)
-    return out
+_WHAT = {"openai_text": "script (with one repair)", "openai_image": "pictures", "elevenlabs": "speech",
+         "avatar_6": "presenter clips", "video_1": "generated background scenes", "hyperframes": "motion graphic"}
 
 
 def benchmark_plan(stage: str = "full", *, prices: Mapping[str, int] | None = None, increment_s: int = 1,
-                   ceilings: Mapping[str, int] | None = None, left_out: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Every request of a stage with its maximum. The full stage includes what the smoke stage already bought."""
+                   ceilings: Mapping[str, int] | None = None, max_requests: int = MAX_REQUESTS,
+                   without: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The fixed maximum of a stage by piece and kind of order. The full stage includes what the small one already made.
+    ``max_requests``: the most requests one decision can allow a provider. ``without``: pieces that are already made."""
     prices = dict(prices or {})
     cap = {p: int((ceilings or {}).get(p, proposed_budget(p).max_microcredits)) for p in PROVIDERS}
-    orders, dropped = list(orders_of(stage)), []
-    asked = [x for x in left_out if any(o.order_id == x for o in orders)]
-    orders = [o for o in orders if o.order_id not in left_out]
-    price = lambda o: order_max(o, prices, increment_s)  # noqa: E731
-    for oid in MAY_BE_LEFT_OUT:
-        o = BY_ID[oid]
-        if o in orders and sum(price(x) for x in orders if x.provider_id == o.provider_id) > cap[o.provider_id]:
-            orders.remove(o)
-            dropped.append(oid)
-    per_char = prices.get("elevenlabs", PRICES["elevenlabs"]["upper"])
-    speech = speech_of(tuple(orders))
-    lines = [{"item": o.order_id, "step": o.engine, "title": o.title, "deliverable_id": o.deliverable_id,
-              "stage": o.stage, "provider_id": o.provider_id, "model_id": PRICES[o.engine]["model_id"],
-              "label": "OWNER_CONFIRMED" if o.engine in prices else "ESTIMATED", "requests": 1,
-              "units": {"kind": PRICES[o.engine]["unit"], "maximum": units_of(o, increment_s)},
-              "max_microcredits": price(o), "max_usd": usd(price(o)), "derivation": PRICES[o.engine]["source"]}
-             for o in orders]
-    lines += [{"item": f"{oid}+voice", "step": "elevenlabs", "title": f"Speech for {oid}", "stage": BY_ID[oid].stage,
-               "deliverable_id": BY_ID[oid].deliverable_id, "provider_id": "elevenlabs",
-               "model_id": PRICES["elevenlabs"]["model_id"], "requests": 1,
-               "label": "OWNER_CONFIRMED" if "elevenlabs" in prices else "ESTIMATED",
-               "units": {"kind": "character", "maximum": n}, "max_microcredits": n * per_char,
-               "max_usd": usd(n * per_char), "derivation": PRICES["elevenlabs"]["source"]} for oid, n in speech.items()]
+
+    def line(item: str, title: str, st: str, did: str | None, o: dict[str, Any]) -> dict[str, Any]:
+        e = o["engine"]
+        return {"item": item, "step": e, "title": title, "deliverable_id": did, "stage": st, "provider_id": P.PROVIDER[e],
+                "model_id": PRICES[e]["model_id"], "label": "OWNER_CONFIRMED" if e in prices else "ESTIMATED",
+                "requests": o["requests"], "units": {"kind": PRICES[e]["unit"], "maximum": o["units"]},
+                "max_per_request_microcredits": o["each"], "max_microcredits": o["total"], "max_usd": usd(o["total"]),
+                "derivation": PRICES[e]["source"]}
+
+    lines = [line(p.piece_id, f"{p.title}: {_WHAT[o['engine']]}", p.stage, p.piece_id, o) for p in P.pieces_of(stage)
+             if p.piece_id not in without for o in orders_of(p, prices, increment_s)]
+    n = len(P.SAMPLE.text) * int(prices.get("elevenlabs", PRICES["elevenlabs"]["upper"]))
+    lines.append(line(P.SAMPLE_ID, "Hindi speech, one full scene", "smoke", None, {
+        "engine": "elevenlabs", "requests": 1, "units": len(P.SAMPLE.text), "each": n, "total": n}))
     providers, problems = [], []
     for p in PROVIDERS:
         mine = [x for x in lines if x["provider_id"] == p]
-        total = sum(x["max_microcredits"] for x in mine)
-        # one repair is the dearest request a person would order again: a picture, a speech, a 30 second presenter clip
-        short = [x["max_microcredits"] for x in mine if x["item"] not in ("H3", "H6")] or [0]
-        one = max(short)
-        n = 0 if stage == "smoke" or not one else max(0, min(MAX_REPAIRS[p], (cap[p] - total) // one))
-        biggest = max((x["max_microcredits"] for x in mine), default=0)
+        total, count = sum(x["max_microcredits"] for x in mine), sum(x["requests"] for x in mine)
+        biggest = max((x["max_per_request_microcredits"] for x in mine), default=0)
+        k = 0 if stage == "smoke" or not biggest else max(0, min(MAX_REPAIRS[p], (cap[p] - total) // biggest,
+                                                                 max_requests - count))
         lim = proposed_budget(p)
-        providers.append({"provider_id": p, "requests": len(mine), "max_per_request_microcredits": biggest,
-                          "planned_microcredits": total, "repairs": n, "repair_max_microcredits": one,
-                          "max_microcredits": total + n * one, "max_usd": usd(total + n * one),
-                          "max_requests": len(mine) + n, "ceiling_microcredits": cap[p], "ceiling_usd": usd(cap[p])})
+        providers.append({"provider_id": p, "requests": count, "max_per_request_microcredits": biggest,
+                          "planned_microcredits": total, "repairs": k, "repair_max_microcredits": biggest,
+                          "max_microcredits": total + k * biggest, "max_usd": usd(total + k * biggest),
+                          "max_requests": count + k, "ceiling_microcredits": cap[p], "ceiling_usd": usd(cap[p])})
         for code, bad, text in (
                 ("PLAN_ABOVE_CEILING", total > cap[p], f"up to USD {usd(total)} is needed, USD {usd(cap[p])} is the ceiling"),
                 ("PLAN_ABOVE_PER_REQUEST_LIMIT", biggest > lim.per_request_max_microcredits,
                  f"one request can cost USD {usd(biggest)}, the limit is USD {usd(lim.per_request_max_microcredits)}"),
-                ("PLAN_ABOVE_GO_REQUESTS", len(mine) + n > GO_MAX_REQUESTS, f"{len(mine) + n} requests, one GO allows "
-                 f"{GO_MAX_REQUESTS}")):
+                ("PLAN_ABOVE_GO_REQUESTS", count + k > max_requests, f"{count + k} requests, one decision allows "
+                 f"{max_requests}")):
             if bad:
                 problems.append({"code": code, "item": "stage", "step": "sum", "provider_id": p, "detail": f"{p}: {text}"})
     up = store_uploads(stage, "cloudinary")
@@ -141,20 +132,16 @@ def benchmark_plan(stage: str = "full", *, prices: Mapping[str, int] | None = No
                          "provider_id": "cloudinary", "detail": f"{up['planned_uploads']} uploads, one GO allows "
                                                                 f"{GO_MAX_REQUESTS}"})
     whole = sum(x["max_microcredits"] for x in providers)
-    return {"stage": stage, "lines": lines, "by_provider": providers, "left_out": [
-                {"order_id": x, "title": BY_ID[x].title, "max_microcredits": price(BY_ID[x]), "max_usd": usd(
-                    price(BY_ID[x])), "reason": why} for ids, why in (
-                        (asked, "its price is not confirmed"), (dropped, "does not fit under the ceiling at these prices"))
-                for x in ids],
-            "max_microcredits": whole, "max_usd": usd(whole), "fits": not problems, "conflicts": problems,
-            "unconfirmed_prices": sorted(e for e in {o.engine for o in orders} if e not in prices),
+    return {"stage": stage, "lines": lines, "by_provider": providers, "left_out": [], "max_microcredits": whole,
+            "max_usd": usd(whole), "fits": not problems, "conflicts": problems,
+            "unconfirmed_prices": sorted(e for e in {x["step"] for x in lines} if e not in prices),
             "billing_increment_s": increment_s, "store_uploads": up}
 
 
 def whole_test() -> dict[str, int]:
     """Orders and stored files by provider that one authorization for both stages needs at least. The first stage's files
     are counted on top: the full stage checks room for all of its own files before it buys anything."""
-    out = {x["provider_id"]: x["requests"] for x in benchmark_plan("full", left_out=MAY_BE_LEFT_OUT)["by_provider"]}
+    out = {x["provider_id"]: x["requests"] for x in benchmark_plan("full")["by_provider"]}
     return {**out, "cloudinary": sum((store_uploads(s, "cloudinary") or {})["planned_uploads"] for s in ("smoke", "full"))}
 
 
@@ -163,25 +150,25 @@ def store_uploads(stage: str, backend: str) -> dict[str, Any] | None:
     uploads again nothing the smoke stage stored: a file the brand already holds is not sent twice."""
     if backend != "cloudinary":
         return None
-    d = definition()
-    ids = d.stage(stage).deliverables
-    n = sum(FINALS[x] for x in ids)
-    size = sum(UPLOAD_BYTES["video"] + UPLOAD_BYTES["static"] if d.deliverable(x).kind == "video"
-               else FINALS[x] * UPLOAD_BYTES["static"] for x in ids)
+    mine = P.pieces_of(stage)
+    n = sum(map(finals_of, mine))
+    size = sum(UPLOAD_BYTES["video"] + UPLOAD_BYTES["static"] if p.kind == "video" else finals_of(p) * UPLOAD_BYTES["static"]
+               for p in mine)
     return {"planned_uploads": n, "go_max_requests": GO_MAX_REQUESTS, "fits_one_go": n <= GO_MAX_REQUESTS,
             "max_bytes": size, "basis": "ESTIMATED upper bound: finished files only ("
-            + ", ".join(f"{k} {FINALS[k]}" for k in ids) + "); one upload is one Cloudinary GO request"}
+            + ", ".join(f"{p.piece_id} {finals_of(p)}" for p in mine) + "); one upload is one Cloudinary GO request"}
 
 
 def stage_plan(stage: str, providers: dict[str, str], *, backend: str = "local", d: BenchmarkDefinition | None = None,
-               live_scope: bool = False, prices: Mapping[str, int] | None = None, increment_s: int = 1) -> dict[str, Any]:
+               live_scope: bool = False, prices: Mapping[str, int] | None = None, increment_s: int = 1,
+               without: frozenset[str] = frozenset()) -> dict[str, Any]:
     """The cost table of a stage. A mock run costs nothing: every step is the mock provider or local work."""
     d = d or definition()
     head = {"stage": stage, "providers": dict(providers), "media_store": backend,
             "usd_per_microcredit": str(USD_PER_MICROCREDIT) + " (PROPOSED)",
             "label": "ESTIMATED: a plan, never an authorization"}
     if live_scope:
-        p = benchmark_plan(stage, prices=prices, increment_s=increment_s)
+        p = benchmark_plan(stage, prices=prices, increment_s=increment_s, without=without)
         waiting = [e for e in p["unconfirmed_prices"]]
         return {**head, **p, "scope": "live requests", "pending_owner": [f"price:{e}" for e in waiting],
                 "stage_maximum": f"at most USD {p['max_usd']}" + (
@@ -202,5 +189,5 @@ def stage_plan(stage: str, providers: dict[str, str], *, backend: str = "local",
             "store_uploads": store_uploads(stage, backend)}
 
 
-__all__ = ["FINALS", "PRICES", "PROVIDERS", "USD_PER_MICROCREDIT", "benchmark_plan", "order_max", "speech_of",
-           "stage_plan", "store_uploads", "units_of", "usd"]
+__all__ = ["MAX_REPAIRS", "PRICES", "PROVIDERS", "USD_PER_MICROCREDIT", "benchmark_plan", "finals_of", "orders_of", "stage_plan",
+           "store_uploads", "usd", "whole_test"]
