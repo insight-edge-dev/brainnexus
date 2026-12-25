@@ -27,6 +27,7 @@ from brain_nexus.publishing.youtube.config import YouTubeConfig, load_youtube_co
 from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore
 from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport
 from brain_nexus.publishing.youtube.transport import GoogleTransport, RealGoogleTransport, real_transport_allowed
+from brain_nexus.publishing.manual_release import ManualRelease
 from brain_nexus.publishing.whatsapp import config as wa_config
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
@@ -67,6 +68,7 @@ class PublishingServices:
     config: YouTubeConfig
     whatsapp: WhatsAppGatewayStore | None = None
     whatsapp_adapter: WhatsAppAdapter | None = None
+    release: ManualRelease | None = None
 
 
 def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | None = None,
@@ -86,7 +88,8 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
     reg.register("youtube", lambda: yt)
     reg.register("whatsapp", lambda: wa)  # Mission 39 lane WA: manual work order default + experimental gateway
     engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook])
-    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa)
+    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa,
+                              ManualRelease(engine, wa))
 
 
 __all__ = ["build_services", "PublishingServices", "default_transport", "default_whatsapp_transport"]
