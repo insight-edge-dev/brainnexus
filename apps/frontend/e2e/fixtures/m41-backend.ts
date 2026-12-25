@@ -27,6 +27,13 @@ export function statusCounts(c: Record<string, number>) {
   return STATUSES.map(([status, label]) => ({ status, label, count: c[status] ?? 0 }));
 }
 
+/** The backend's answer about a file or a piece (media/media_status.py). */
+export function mediaStatus(over: Record<string, unknown> = {}) {
+  return { origin: "TEST_FIXTURE", release: "NOT_APPROVED", reason: "This is a test fixture: it contains a stand-in. It can never be approved for publication.", code: "TEST_FIXTURE_NOT_PUBLISHABLE", rehearsed: false, development_test: false, approved_by: null, approved_at: null, ...over };
+}
+export const REAL = mediaStatus({ origin: "REAL_AI_GENERATED", reason: "Nobody has approved this version for publication.", code: null });
+export const CLEARED = mediaStatus({ origin: "REAL_AI_GENERATED", release: "APPROVED_FOR_PUBLICATION", reason: null, code: null, approved_by: "fx-approver", approved_at: T2 });
+
 type Portal = "editor" | "approver" | "viewer" | "admin";
 
 export function portalMe(kind: Portal) {
@@ -50,7 +57,7 @@ export function summary(over: Record<string, unknown> = {}) {
     format: "instagram_carousel", format_label: "Instagram carousel", holds: 0, origin: "manual", platform: "instagram", production_run_id: RUN, property_id: "fx-property-a1",
     published_at: null, real_asset_count: 0, required_action: "An independent approver reviews version 1.", scheduled_at: null, stalled: false,
     status: "awaiting_approval", status_label: "Awaiting approval", status_reason: "Waiting for an independent human approval of version 1.", synthetic: true,
-    tenant_id: "fx-client-a", thumbnail_sha256: SLIDE1, title: "Budgeting basics (fixture)", topic: "Budgeting basics", updated_at: T2, version: 1, versions_count: 1, ...over,
+    tenant_id: "fx-client-a", thumbnail_sha256: SLIDE1, media_status: mediaStatus(), title: "Budgeting basics (fixture)", topic: "Budgeting basics", updated_at: T2, version: 1, versions_count: 1, ...over,
   };
 }
 
@@ -68,7 +75,7 @@ const action = (allowed: boolean, reason: string | null = null) => ({ allowed, r
 const runAction = (allowed: boolean, reason: string | null, run_id: string | null) => ({ allowed, reason, run_id });
 
 function asset(sha: string, over: Record<string, unknown> = {}) {
-  return { duration_ms: null, height: 1080, kind: "image", mime_type: "image/png", previewable: true, role: null, sha256: sha, slide_index: null, stage_key: "render", synthetic: true, version: 1, width: 1080, ...over };
+  return { duration_ms: null, height: 1080, kind: "image", mime_type: "image/png", previewable: true, role: null, sha256: sha, slide_index: null, stage_key: "render", synthetic: true, media_status: mediaStatus(), version: 1, width: 1080, ...over };
 }
 
 function phase(key: string, name: string, status: string, over: Record<string, unknown> = {}) {
@@ -152,7 +159,7 @@ export function lifecycle(current = "awaiting_approval", over: Record<string, un
 
 export function overview(over: Record<string, unknown> = {}) {
   return {
-    clients: [], generated_at: T, in_production: 2, items: 5, live_publishing: "OFF", pending_approvals: 1,
+    by_origin: { no_media: 1, own_render: 0, real_ai_generated: 1, test_fixture: 3, unknown: 0, uploaded: 0 }, clients: [], generated_at: T, in_production: 2, items: 5, live_publishing: "OFF", pending_approvals: 1,
     performance: { engagement_rate: null, reason: "no verified platform analytics exist: live publishing and analytics are OFF", reported: false, views: null },
     published_verified: 0, scheduled_next_7_days: 1, status_counts: statusCounts({ researching: 1, generating: 1, awaiting_approval: 1, scheduled: 1, failed: 1 }), synthetic: true, truncated: false, ...over,
   };

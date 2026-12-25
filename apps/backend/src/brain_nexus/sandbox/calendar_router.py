@@ -24,6 +24,7 @@ from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PAT
 from brain_nexus.agents.central_brain.store import IdempotencyConflict
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.authz import Principal
+from brain_nexus.media import media_status
 from brain_nexus.publishing.calendar import CalendarError, check_timezone, local_to_utc, parse_date, topic_key
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, channels_for_brand
@@ -100,9 +101,18 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
             utc = format_utc(local_to_utc(parse_date(e["planned_date"]), e["slot_local"], e["timezone"])[0])
         except CalendarError:
             utc = None
-        keep = set(m.CalendarEntryOut.model_fields) - {"scheduled_at_utc", "workflow_id", "synthetic"}
+        keep = set(m.CalendarEntryOut.model_fields) - {"scheduled_at_utc", "workflow_id", "media_status", "synthetic"}
         wf = FORMAT_WORKFLOW.get(e.get("format") or "", WORKFLOW_FOR[e["platform"]])
         return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": wf, "synthetic": True}
+
+    def with_media(p: Principal, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """What the files made for each entry are, and whether they may be published."""
+        found: dict[str, dict[str, Any]] = {}
+        for b in sorted({e["brand_id"] for e in rows}):
+            with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                found.update(media_status.of_entries(conn, p.scope.tenant_id, b,
+                                                     [e["entry_id"] for e in rows if e["brand_id"] == b]))
+        return [{**entry_out(e), "media_status": found.get(str(e["entry_id"]))} for e in rows]
 
     def intent_out(i: dict[str, Any]) -> dict[str, Any]:
         keep = set(m.ScheduleIntentOut.model_fields) - {"scheduled_at_utc", "synthetic"}
@@ -133,7 +143,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         rows = call(brain.calendar.list_entries, p.scope.tenant_id, b,
                     start=parse_date(start) if start else None, end=parse_date(end) if end else None,
                     channel_id=channel_id, include_inactive=include_inactive)
-        return {"items": [entry_out(e) for e in rows], "next_cursor": None,
+        return {"items": with_media(p, rows), "next_cursor": None,
                 "counts": dict(Counter(e["status"].lower() for e in rows)), "synthetic": True}
 
     @r.get("/entries/{entry_id}", response_model=m.CalendarEntryDetail)
@@ -142,7 +152,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         e = brain.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
         if e is None:
             raise SandboxError(404, "NOT_FOUND", "calendar entry not found")
-        return {"entry": entry_out(e), "synthetic": True,
+        return {"entry": with_media(p, [e])[0], "synthetic": True,
                 "events": brain.calendar.events(p.scope.tenant_id, e["brand_id"], entry_id),
                 "schedules": [intent_out(i) for i in brain.calendar.intents(p.scope.tenant_id, e["brand_id"],
                                                                             entry_id=entry_id)]}

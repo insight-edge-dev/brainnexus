@@ -14,8 +14,10 @@ import type { Optional } from "../../lib/optional";
 import { runsApi } from "../../lib/runs-client";
 import { formatInt, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
+import { downloadName } from "../../lib/media-status";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, newKey } from "../forms/shared";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
@@ -37,7 +39,7 @@ export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) 
         <span className="badge badge-bad" data-testid="render-asset-publish">
           publish: {a.publish_status}
         </span>
-        {a.synthetic && <SyntheticLabel />}
+        <MediaBadge of={a} />
       </div>
       {preview && kind === "image" && (
         // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes of the locally rendered artifact
@@ -53,7 +55,7 @@ export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) 
       </p>
       {url && (
         <p className="small" style={{ margin: 0 }}>
-          <a href={url} download={a.asset_sha256.slice(0, 12)} data-testid="render-download">
+          <a href={url} download={downloadName(a.asset_sha256.slice(0, 12), a)} data-testid="render-download">
             Download {a.role}
           </a>
         </p>

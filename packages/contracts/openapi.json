@@ -2241,22 +2241,15 @@
             ],
             "title": "Format Label"
           },
-          "output": {
+          "media_status": {
             "anyOf": [
               {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/MediaStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Output"
+            ]
           },
           "status_label": {
             "anyOf": [
@@ -2310,7 +2303,7 @@
           "format_label",
           "status_label",
           "thumbnail_sha256",
-          "output",
+          "media_status",
           "words"
         ],
         "title": "ApprovalAbout",
@@ -2402,6 +2395,11 @@
             "title": "Decision",
             "type": "string"
           },
+          "for_publication": {
+            "default": false,
+            "title": "For Publication",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -2434,8 +2432,11 @@
             "type": "string"
           },
           "approver_kind": {
-            "const": "SANDBOX_SYNTHETIC",
             "default": "SANDBOX_SYNTHETIC",
+            "enum": [
+              "SANDBOX_SYNTHETIC",
+              "HUMAN_PUBLICATION"
+            ],
             "title": "Approver Kind",
             "type": "string"
           },
@@ -4855,6 +4856,24 @@
         "title": "BenchmarkActivationPresence",
         "type": "object"
       },
+      "BenchmarkAssetStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "media_status": {
+            "$ref": "#/components/schemas/MediaStatus"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "media_status"
+        ],
+        "title": "BenchmarkAssetStatus",
+        "type": "object"
+      },
       "BenchmarkBriefInput": {
         "additionalProperties": false,
         "description": "Exactly the creative-lab brief item (``/sandbox/v1/creative/lab/briefs``) for this deliverable.",
@@ -5888,6 +5907,20 @@
             "default": "NONE",
             "title": "Approval Effect",
             "type": "string"
+          },
+          "asset_statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BenchmarkAssetStatus"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Statuses"
           },
           "brand_id": {
             "title": "Brand Id",
@@ -8039,6 +8072,16 @@
               }
             ],
             "title": "Last Error"
+          },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plan_approval_id": {
             "anyOf": [
@@ -14770,6 +14813,16 @@
             "title": "Kind",
             "type": "string"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mime_type": {
             "anyOf": [
               {
@@ -14780,23 +14833,6 @@
               }
             ],
             "title": "Mime Type"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "previewable": {
             "title": "Previewable",
@@ -14908,6 +14944,46 @@
           "attempt"
         ],
         "title": "ContentAutomationRef",
+        "type": "object"
+      },
+      "ContentByOrigin": {
+        "additionalProperties": false,
+        "description": "Pieces per origin of their media; a test fixture is never counted as produced content without saying so.",
+        "properties": {
+          "no_media": {
+            "title": "No Media",
+            "type": "integer"
+          },
+          "own_render": {
+            "title": "Own Render",
+            "type": "integer"
+          },
+          "real_ai_generated": {
+            "title": "Real Ai Generated",
+            "type": "integer"
+          },
+          "test_fixture": {
+            "title": "Test Fixture",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          },
+          "uploaded": {
+            "title": "Uploaded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "test_fixture",
+          "real_ai_generated",
+          "own_render",
+          "uploaded",
+          "unknown",
+          "no_media"
+        ],
+        "title": "ContentByOrigin",
         "type": "object"
       },
       "ContentCategory": {
@@ -15107,6 +15183,11 @@
             "minimum": 1.0,
             "title": "Expected Version",
             "type": "integer"
+          },
+          "for_publication": {
+            "default": false,
+            "title": "For Publication",
+            "type": "boolean"
           },
           "note": {
             "anyOf": [
@@ -15575,6 +15656,16 @@
             "title": "Live Publishing",
             "type": "string"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "origin": {
             "enum": [
               "automation",
@@ -15584,23 +15675,6 @@
             ],
             "title": "Origin",
             "type": "string"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "performance": {
             "$ref": "#/components/schemas/ContentPerformance"
@@ -16104,6 +16178,16 @@
             "title": "Holds",
             "type": "integer"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "origin": {
             "enum": [
               "automation",
@@ -16113,23 +16197,6 @@
             ],
             "title": "Origin",
             "type": "string"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "platform": {
             "anyOf": [
@@ -16673,6 +16740,9 @@
       "ContentOverview": {
         "additionalProperties": false,
         "properties": {
+          "by_origin": {
+            "$ref": "#/components/schemas/ContentByOrigin"
+          },
           "clients": {
             "items": {
               "$ref": "#/components/schemas/OverviewClient"
@@ -16731,6 +16801,7 @@
         },
         "required": [
           "items",
+          "by_origin",
           "in_production",
           "status_counts",
           "scheduled_next_7_days",
@@ -26004,6 +26075,16 @@
             "title": "Kind",
             "type": "string"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "moving": {
             "title": "Moving",
             "type": "boolean"
@@ -26029,23 +26110,6 @@
             ],
             "title": "Origin",
             "type": "string"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "parent": {
             "anyOf": [
@@ -26181,7 +26245,7 @@
           "files",
           "totals",
           "costs_visible",
-          "output"
+          "media_status"
         ],
         "title": "ExecutionGraphOut",
         "type": "object"
@@ -34297,6 +34361,16 @@
             "title": "License Status",
             "type": "string"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mime_type": {
             "anyOf": [
               {
@@ -34311,23 +34385,6 @@
           "on_hold": {
             "title": "On Hold",
             "type": "boolean"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "registered_by": {
             "title": "Registered By",
@@ -34593,6 +34650,16 @@
             "title": "Made Into",
             "type": "array"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mime_type": {
             "anyOf": [
               {
@@ -34607,23 +34674,6 @@
           "on_hold": {
             "title": "On Hold",
             "type": "boolean"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "provenance": {
             "additionalProperties": true,
@@ -38419,6 +38469,94 @@
           "history"
         ],
         "title": "MediaRightsResponse",
+        "type": "object"
+      },
+      "MediaStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "development_test": {
+            "title": "Development Test",
+            "type": "boolean"
+          },
+          "origin": {
+            "enum": [
+              "TEST_FIXTURE",
+              "REAL_AI_GENERATED",
+              "OWN_RENDER",
+              "UPLOADED",
+              "UNKNOWN"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rehearsed": {
+            "title": "Rehearsed",
+            "type": "boolean"
+          },
+          "release": {
+            "enum": [
+              "NOT_APPROVED",
+              "APPROVED_FOR_PUBLICATION"
+            ],
+            "title": "Release",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "release",
+          "reason",
+          "code",
+          "rehearsed",
+          "development_test",
+          "approved_by",
+          "approved_at"
+        ],
+        "title": "MediaStatus",
         "type": "object"
       },
       "MediaStorageObject": {
@@ -55500,6 +55638,9 @@
             "title": "Job Id",
             "type": "string"
           },
+          "media_status": {
+            "$ref": "#/components/schemas/MediaStatus"
+          },
           "platform": {
             "title": "Platform",
             "type": "string"
@@ -55534,7 +55675,8 @@
           "format",
           "approval_id",
           "asset_sha256",
-          "published_at"
+          "published_at",
+          "media_status"
         ],
         "title": "PublishedItem",
         "type": "object"
@@ -60659,6 +60801,16 @@
             "title": "In Content",
             "type": "boolean"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mime_type": {
             "anyOf": [
               {
@@ -60673,23 +60825,6 @@
           "node": {
             "title": "Node",
             "type": "string"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "role": {
             "anyOf": [
@@ -65114,6 +65249,16 @@
             "title": "In Content",
             "type": "boolean"
           },
+          "media_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mime_type": {
             "anyOf": [
               {
@@ -65124,23 +65269,6 @@
               }
             ],
             "title": "Mime Type"
-          },
-          "output": {
-            "anyOf": [
-              {
-                "enum": [
-                  "real_ai",
-                  "development_test",
-                  "own_file",
-                  "sandbox"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
           },
           "role": {
             "anyOf": [
@@ -96892,6 +97020,49 @@
           },
           {
             "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "TEST_FIXTURE",
+                    "REAL_AI_GENERATED",
+                    "OWN_RENDER",
+                    "UPLOADED",
+                    "UNKNOWN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "release",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NOT_APPROVED",
+                    "APPROVED_FOR_PUBLICATION"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Release"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -115059,6 +115230,49 @@
                 }
               ],
               "title": "Final"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "TEST_FIXTURE",
+                    "REAL_AI_GENERATED",
+                    "OWN_RENDER",
+                    "UPLOADED",
+                    "UNKNOWN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "release",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "NOT_APPROVED",
+                    "APPROVED_FOR_PUBLICATION"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Release"
             }
           },
           {

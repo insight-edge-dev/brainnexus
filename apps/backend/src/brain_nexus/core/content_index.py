@@ -88,12 +88,13 @@ def _affected(center: ContentCenter, conn: Connection, tid: str, refs: dict[str,
 
 _UPSERT = text(
     "INSERT INTO content_index (tenant_id, content_id, brand_id, property_id, status, platform, format, destination_id,"
-    " automation_id, title, topic, created_at, updated_at, scheduled_at, indexed_at) VALUES (:tenant_id, :content_id,"
-    " :brand_id, :property_id, :status, :platform, :format, :destination_id, :automation_id, :title, :topic,"
+    " automation_id, title, topic, origin, release, created_at, updated_at, scheduled_at, indexed_at) VALUES (:tenant_id, :content_id,"
+    " :brand_id, :property_id, :status, :platform, :format, :destination_id, :automation_id, :title, :topic, :origin, :release,"
     " :created_at, :updated_at, :scheduled_at, clock_timestamp()) ON CONFLICT (tenant_id, content_id) DO UPDATE SET"
     " brand_id = excluded.brand_id, property_id = excluded.property_id, status = excluded.status,"
     " platform = excluded.platform, format = excluded.format, destination_id = excluded.destination_id,"
     " automation_id = excluded.automation_id, title = excluded.title, topic = excluded.topic,"
+    " origin = excluded.origin, release = excluded.release,"
     " created_at = excluded.created_at, updated_at = excluded.updated_at, scheduled_at = excluded.scheduled_at,"
     " indexed_at = excluded.indexed_at")
 
@@ -105,6 +106,7 @@ def _row(it: dict[str, Any]) -> dict[str, Any]:
                                   "title", "topic")},
             "destination_id": (it["destination"] or {}).get("id"),
             "automation_id": (it["automation"] or {}).get("automation_id"),
+            **{k: (it["media_status"] or {}).get(k) for k in ("origin", "release")},
             **{k: _dt(it[k]) for k in ("created_at", "updated_at", "scheduled_at")}}
 
 
@@ -152,6 +154,8 @@ _FILTER = (
     " AND (CAST(:destination AS text) IS NULL OR destination_id = :destination)"
     " AND (CAST(:fmt AS text) IS NULL OR format = :fmt)"
     " AND (CAST(:automation AS text) IS NULL OR automation_id = :automation)"
+    " AND (CAST(:origin AS text) IS NULL OR origin = :origin)"
+    " AND (CAST(:release AS text) IS NULL OR coalesce(release, 'NOT_APPROVED') = :release)"
     " AND (CAST(:since AS timestamptz) IS NULL OR created_at >= :since)"
     " AND (CAST(:until AS timestamptz) IS NULL OR created_at < :until)"
     " AND (CAST(:q AS text) IS NULL OR strpos(lower(title), lower(:q)) > 0"
@@ -161,6 +165,12 @@ _FILTER = (
 def counts(conn: Connection, tid: str, *, brand: str | None, prop: str | None) -> dict[str, int]:
     return dict(conn.execute(text(f"SELECT status, count(*) FROM content_index WHERE {_SCOPE} GROUP BY status"),
                              {"t": tid, "b": brand, "prop": prop}).all())
+
+
+def origins(conn: Connection, tid: str, *, brand: str | None, prop: str | None) -> dict[str | None, int]:
+    """Pieces per origin of their media; ``None``: a piece without any media yet."""
+    return {r[0]: r[1] for r in conn.execute(text(f"SELECT origin, count(*) FROM content_index WHERE {_SCOPE} GROUP BY origin"),
+                                             {"t": tid, "b": brand, "prop": prop})}
 
 
 def scheduled_between(conn: Connection, tid: str, start: datetime, end: datetime, *, brand: str | None,
@@ -187,4 +197,4 @@ def search(conn: Connection, tid: str, *, brand: str | None, prop: str | None, f
     return [(u, c) for u, c in page], per_status, list(combos)
 
 
-__all__ = ["BATCH", "MAX_BATCHES", "counts", "refresh", "scheduled_between", "search"]
+__all__ = ["BATCH", "MAX_BATCHES", "counts", "origins", "refresh", "scheduled_between", "search"]

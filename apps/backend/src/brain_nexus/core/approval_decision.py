@@ -51,6 +51,7 @@ POLICY_SIGNERS = {"single_independent": 1, "dual_independent": 2}
 DEFAULT_POLICY = "single_independent"
 CONTENT_ROLE = "sandbox_approver"
 FINANCIAL_ROLE = "financial_reviewer"
+PUBLICATION_KIND = "HUMAN_PUBLICATION"  # media.media_status reads it
 DECIDER_ROLES = frozenset({CONTENT_ROLE, FINANCIAL_ROLE})
 WORKLOAD_ROLES = frozenset({"automation_runner", "agent"})
 WORKLOAD_PREFIXES = ("automation-runner:", "agent:", "runner:", "workload:", "system:")
@@ -67,6 +68,9 @@ EXPIRED = (409, "APPROVAL_EXPIRED")
 CONTENT_CHANGED = (409, "CONTENT_CHANGED")
 NOT_FINISHED = (409, "CONTENT_NOT_FINISHED")
 FINANCIAL_PENDING = (409, "FINANCIAL_REVIEW_REQUIRED")
+
+
+NOT_PERSONAL = (403, "PERSONAL_ACCOUNT_REQUIRED")
 
 
 class DecisionRefused(Exception):
@@ -318,9 +322,28 @@ def unfinished_stage(conn: Connection, tenant_id: str, approval_id: str) -> str 
                  and s.get("status") not in ("PASS", "HELD", "BLOCKED", "FAILED", "NOT_APPLICABLE")), None)
 
 
+def _publication_allowed(conn: Connection, p: Principal, row: dict[str, Any]) -> None:
+    """Mission 44: an approval for publication is a person's own act on real, finished, approved material. A test fixture, a
+    development test, draft wording and media of unknown origin are refused here and again by the publish gate; without
+    ``for_publication`` a decision is a rehearsal."""
+    from brain_nexus.media import media_status
+
+    if not p.human or is_workload(p) or not getattr(p, "user_id", None):
+        raise DecisionRefused(NOT_PERSONAL, "an approval for publication needs a person signed in with an account of their own")
+    # the files belong to the approval's brand; the caller has checked that this person may decide there, and a person of the
+    # whole client works without a brand in the transaction, where row security shows no file at all
+    before = conn.execute(text("SELECT coalesce(current_setting('app.brand_id', true), '')")).scalar()
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": row.get("brand_id") or ""})
+    why = media_status.problem(conn, row["tenant_id"], row.get("brand_id"), row["approval_id"])
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    if why is not None:
+        raise DecisionRefused((409, why[0]), why[1])
+
+
 def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *, asset_hash: str,
            content_version: int | None = None, note: str | None = None,
-           regulated_slugs: frozenset[str] = frozenset(), now: datetime | None = None) -> Outcome:
+           regulated_slugs: frozenset[str] = frozenset(), now: datetime | None = None,
+           for_publication: bool = False) -> Outcome:
     """Record one sign-off and (if satisfied) the approval's final decision. The caller holds ``FOR UPDATE`` on the
     approval row and has already applied the scope, revocation, takeover and legacy self-decision checks."""
     now = now or _now()
@@ -349,6 +372,8 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
     if live_mine:
         raise DecisionRefused(DUPLICATE, "this human already signed this content version (one human counts once,"
                                          " whatever the session, role or actor id)")
+    if for_publication and decision != "reject":
+        _publication_allowed(conn, p, row)
     fin_have = any(s["capacity"] == "financial" for s in st.signers)
     if FINANCIAL_ROLE in p.roles and (req.financial_required and not fin_have or CONTENT_ROLE not in p.roles):
         capacity = "financial"
@@ -378,8 +403,9 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
     if final != "PENDING":
         conn.execute(text(
             "UPDATE approvals SET decision=:d, approver_id=:ap, approver_role=:role, approver_human=:h,"
-            " approver_kind='SANDBOX_SYNTHETIC', decision_note=:n WHERE approval_id=:a AND decision='PENDING'"),
-            {"d": final, "ap": p.actor_id, "role": CONTENT_ROLE if CONTENT_ROLE in p.roles else FINANCIAL_ROLE,
+            " approver_kind=:k, decision_note=:n WHERE approval_id=:a AND decision='PENDING'"),
+            {"d": final, "k": PUBLICATION_KIND if for_publication and final == "GO" else "SANDBOX_SYNTHETIC",
+             "ap": p.actor_id, "role": CONTENT_ROLE if CONTENT_ROLE in p.roles else FINANCIAL_ROLE,
              "h": p.human, "n": note, "a": uuid.UUID(aid)})
     return Outcome(decision=final, capacity=capacity, signoff_id=str(sid), state=st)
 

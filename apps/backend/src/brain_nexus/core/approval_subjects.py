@@ -64,7 +64,7 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
             "execution": {"kind": "production", "id": str(run["execution_id"])} if run else
             {"kind": "workflow", "id": str(ex["execution_id"])} if ex else None,
             "workflow": ex["name"] if ex else None, "format_label": None, "status_label": None,
-            "thumbnail_sha256": None, "output": None,
+            "thumbnail_sha256": None, "media_status": None,
             "words": redact(ex["words"]) if ex and ex["words"] and ex["wf"] in CONTENT_WORKFLOWS else None}
 
 
@@ -77,9 +77,9 @@ def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[di
     for i in items:
         c = found.get((i.get("about") or {}).get("content_id") or "")
         if c:
-            i["about"].update({k: c[k] for k in ("format_label", "status_label", "thumbnail_sha256", "output")})
+            i["about"].update({k: c[k] for k in ("format_label", "status_label", "thumbnail_sha256", "media_status")})
             if c["approval_id"] != i["approval_id"]:  # an earlier version: its own files are not the ones shown now
-                i["about"].update(thumbnail_sha256=None, output=None, status_label="Earlier version")
+                i["about"].update(thumbnail_sha256=None, media_status=None, status_label="Earlier version")
 
 
 __all__ = ["CONTENT_WORKFLOWS", "groups", "previews"]

@@ -20,7 +20,7 @@ import { deskOf } from "../avatar-studio/desk";
 import type { Desk } from "../avatar-studio/parts";
 import { RunCast } from "../avatar-studio/RunCast";
 import { FlowCanvas, FlowLegend } from "../flow/FlowCanvas";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { Notice, PageHeader } from "../ui/primitives";
@@ -133,7 +133,7 @@ function Body({ mode, tenant, desk, g, view, onView, live }: { mode: ApiMode; te
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> {g.output ? <OutputLabel of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {g.brand_id}
+            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {g.brand_id}
             {g.started_by ? ` · by ${g.started_by}` : ""}
           </>
         }

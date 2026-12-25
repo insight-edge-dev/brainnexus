@@ -20,7 +20,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
-from brain_nexus.media import output_class
+from brain_nexus.media import media_status
 from brain_nexus.workflows import execution_graph as eg
 from brain_nexus.workflows import execution_media as em
 
@@ -266,7 +266,7 @@ class Executions:
                 "moving": moving, "stalled": stalled, "origin": eg.origin(g), "revision": eg.revision(head["state"], g),
                 "duration_ms": None if moving else eg.duration_ms(head["created_at"], head["updated_at"]),
                 "totals": g.totals,
-                "output": output_class.overall(a.get("output") for n in g.nodes for a in n.detail.get("assets") or [])}
+                "media_status": media_status.overall(a.get("media_status") for n in g.nodes for a in n.detail.get("assets") or [])}
         return out if out["costs_visible"] else _without_money(out)
 
     def node(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, node_id: str, view: str = "steps"

@@ -8,11 +8,11 @@
  * the reader's scope on each request; this module never sees a storage address.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type TouchEvent } from "react";
-import type { ContentTextPreview } from "../../contracts/generated";
+import type { ContentTextPreview, MediaStatus } from "../../contracts/generated";
 import { toVtt } from "../../lib/captions";
 import { useSandbox } from "../../lib/use-sandbox";
 import { SectionGate } from "../m41/common";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { Icon } from "../ui/Icon";
 
 export interface ViewerItem {
@@ -29,9 +29,9 @@ export interface ViewerItem {
   loadText?: () => Promise<ContentTextPreview>;
   /** Captions of a video or a narration (SRT or WebVTT), read when it is shown. */
   captions?: { label: string; load: () => Promise<ContentTextPreview> } | null;
-  /** Real AI, development test, own file or sandbox. */
-  output?: string | null;
-  synthetic?: boolean;
+  /** What the file is and whether it may be published, as the backend says it. */
+  media_status?: MediaStatus | null;
+  synthetic?: boolean | null;
 }
 
 /** One finger to the left or right: the next or previous file. Two fingers (zoom) and vertical scrolling stay as they are. */
@@ -120,6 +120,15 @@ function Words({ load }: { load: () => Promise<ContentTextPreview> }) {
 
 /** One file, shown or played in place. `onOpen` opens the lightbox (images). */
 export function FileView({ item, onOpen }: { item: ViewerItem; onOpen?: () => void }) {
+  return (
+    <div className="with-badge" data-testid="file-view">
+      <MediaBadge of={item} corner />
+      <OneFile item={item} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function OneFile({ item, onOpen }: { item: ViewerItem; onOpen?: () => void }) {
   const [broken, setBroken] = useState<string | null>(null);
   const captions = useCaptions(item.kind === "video" || item.kind === "audio" ? item.captions : null);
   if (item.url && broken === item.url) {
@@ -180,6 +189,7 @@ export function ContactSheet({ items, current, onPick }: { items: readonly Viewe
             {s.kind === "image" && s.url ? <img src={s.url} alt="" loading="lazy" /> : s.poster ? <img src={s.poster} alt="" loading="lazy" /> : <span className="sheet-icon"><Icon name={s.kind === "audio" || s.kind === "video" ? "play" : "file"} size={18} /></span>}
             {/* eslint-enable @next/next/no-img-element */}
             <span className="small">{s.label}</span>
+            <span className="compact-badge"><MediaBadge of={s} /></span>
           </button>
         </li>
       ))}
@@ -220,7 +230,7 @@ export function MediaDeck({ items, index, onIndex, title, note, sheet = true, ch
         ) : null}
         <span className="small media-deck-name" aria-live="polite" data-testid="deck-position">
           {item.label}
-          {many ? ` · ${at + 1} of ${items.length}` : ""} <OutputLabel of={item} />
+          {many ? ` · ${at + 1} of ${items.length}` : ""} <MediaBadge of={item} />
         </span>
         {many ? (
           <button type="button" className="btn btn-sm" disabled={at === items.length - 1} onClick={() => go(1)} aria-label="Next file" data-testid="deck-next">
@@ -297,7 +307,7 @@ export function Lightbox({ items, index, onIndex, onClose, full: startFull = fal
       <div className="lightbox-bar">
         <span className="small" data-testid="lightbox-position" aria-live="polite">
           {item.label}
-          {many ? ` · ${index + 1} of ${items.length}` : ""} <OutputLabel of={item} />
+          {many ? ` · ${index + 1} of ${items.length}` : ""} <MediaBadge of={item} />
         </span>
         <span className="btn-row">
           {many ? (

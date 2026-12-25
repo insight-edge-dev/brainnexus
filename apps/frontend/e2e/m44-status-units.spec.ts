@@ -1,0 +1,45 @@
+/** Mission 44: the words of the media status (src/lib/media-status.ts) and what the pages do without the backend's answer. */
+import { expect, test } from "@playwright/test";
+import { madeOf } from "../src/components/m41/ContentOverviewPanel";
+import { deliverableRows, sampleRows } from "../src/lib/benchmark-client";
+import { downloadName, isFixture, ORIGIN, ORIGIN_OPTIONS, releaseText, statusOf } from "../src/lib/media-status";
+import { CLEARED, mediaStatus, REAL } from "./fixtures/m41-backend";
+
+const st = (x: unknown) => x as NonNullable<Parameters<typeof statusOf>[0]["media_status"]>;
+
+test("nothing without a record of its origin reads as real", () => {
+  expect(statusOf({}).origin).toBe("UNKNOWN");
+  expect(statusOf({ synthetic: false }).origin).toBe("UNKNOWN");
+  expect(statusOf({ synthetic: true }).origin).toBe("TEST_FIXTURE");
+  expect(statusOf({ synthetic: true, media_status: st(REAL) }).origin).toBe("REAL_AI_GENERATED"); // the backend decides
+  expect(statusOf({}).release).toBe("NOT_APPROVED");
+  expect(ORIGIN_OPTIONS.map(([k]) => k).filter(Boolean).sort()).toEqual(Object.keys(ORIGIN).sort());
+});
+
+test("the three statuses and the rehearsal have their own words", () => {
+  expect(ORIGIN.TEST_FIXTURE.label).toBe("TEST FIXTURE");
+  expect(ORIGIN.REAL_AI_GENERATED.label).toBe("REAL AI GENERATED");
+  expect(releaseText(st(CLEARED))).toMatch(/^APPROVED FOR PUBLICATION by fx-approver, /);
+  expect(releaseText(st(mediaStatus({ rehearsed: true })))).toBe("Approved in the rehearsal");
+  expect(releaseText(st(mediaStatus({ development_test: true })))).toContain("not approved for publication");
+});
+
+test("a fixture leaves the application under a name that says so, once", () => {
+  expect(downloadName("a.mp4", { synthetic: true })).toBe("TEST-FIXTURE_a.mp4");
+  expect(downloadName("TEST-FIXTURE_a.mp4", { synthetic: true })).toBe("TEST-FIXTURE_a.mp4");
+  expect(downloadName("a.mp4", { media_status: st(REAL) })).toBe("a.mp4");
+  expect(isFixture({ media_status: st(REAL), synthetic: true })).toBe(false);
+});
+
+test("the home page says how many pieces are test fixtures", () => {
+  expect(madeOf({ no_media: 1, own_render: 0, real_ai_generated: 0, test_fixture: 4, unknown: 0, uploaded: 0 })).toBe("4 TEST FIXTURE · 1 without media");
+});
+
+test("benchmark rows take the status of their own file", () => {
+  const A = "a".repeat(64);
+  const run = { mode: "live", stage: "smoke", samples: [{ sample_id: "L1", status: "SUCCEEDED", synthetic: false, primary_sha256: A }], deliverables: [{ deliverable_id: "D01", status: "PRODUCED", synthetic: false, primary_sha256: A, assets: [{ sha256: A, synthetic: false }] }], asset_statuses: [{ sha256: A, media_status: st(REAL) }] };
+  expect(sampleRows(run)[0].origin.media_status?.origin).toBe("REAL_AI_GENERATED");
+  const def = { deliverables: [{ deliverable_id: "D01", stages: ["smoke"] }] } as unknown as Parameters<typeof deliverableRows>[0];
+  expect(deliverableRows(def, run)[0].files[0].media_status?.origin).toBe("REAL_AI_GENERATED");
+  expect(statusOf(sampleRows({ ...run, asset_statuses: null })[0].origin).origin).toBe("UNKNOWN");
+});

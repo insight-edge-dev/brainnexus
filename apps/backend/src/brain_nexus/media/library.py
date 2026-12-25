@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra.db import Database
-from brain_nexus.media import asset_content, asset_roles, asset_usage, deliverables, output_class
+from brain_nexus.media import asset_content, asset_roles, asset_usage, deliverables, media_status
 from brain_nexus.media.lifecycle import LifecycleError, MediaAssetRegistry, _iso
 from brain_nexus.media.store import AssetNotFound
 
@@ -48,7 +48,8 @@ class MediaLibrary:
 
     # ---- the list ------------------------------------------------------------------------------------------------
     def list(self, tenant: str, brand: str, *, kind: str | None = None, state: str | None = None, tier: str | None = None,
-             final: bool | None = None, held: bool | None = None, q: str | None = None, sort: str = "newest",
+             final: bool | None = None, held: bool | None = None, origin: str | None = None, release: str | None = None,
+             q: str | None = None, sort: str = "newest",
              limit: int = 25, offset: int = 0) -> dict[str, Any]:
         where, args = ["true"], {"t": tenant, "b": brand}
         if kind:
@@ -71,6 +72,11 @@ class MediaLibrary:
         with self.db.scoped(tenant, brand) as conn:
             if q:
                 args["titled"] = asset_content.files_of_title(conn, tenant, brand, args["q"])
+            if origin or release:  # both are derived from the records of all sources, so the matching files are judged first
+                shas = conn.execute(text(f"SELECT x.sha256 {_BASE} WHERE {cond}"), args).scalars().all()
+                args["kept"] = [s for s, m in media_status.of(conn, tenant, brand, shas).items()
+                                if origin in (None, m["origin"]) and release in (None, m["release"])]
+                cond += " AND x.sha256 = ANY(:kept)"
             total = conn.execute(text(f"SELECT count(*) {_BASE} WHERE {cond}"), args).scalar_one()
             rows = conn.execute(text(f"SELECT x.* {_BASE} WHERE {cond} ORDER BY {SORTS[sort]} LIMIT :l OFFSET :o"),
                                 {**args, "l": limit, "o": offset}).mappings().all()
@@ -78,7 +84,7 @@ class MediaLibrary:
             shas = [a["sha256"] for a in items]
             used = asset_usage.in_use(conn, tenant, shas)
             content = asset_content.content_of(conn, tenant, brand, shas)
-            kinds = output_class.classes(conn, tenant, brand, shas)
+            kinds = media_status.of(conn, tenant, brand, shas)
             tasks = {r["sha256"]: deliverables._view(r) for r in conn.execute(text(
                 "SELECT * FROM media_upload_tasks WHERE tenant_id=:t AND brand_id=:b AND sha256 = ANY(:s)"),
                 {"t": tenant, "b": brand, "s": shas}).mappings()}
@@ -88,13 +94,13 @@ class MediaLibrary:
 
     @staticmethod
     def _item(a: dict[str, Any], used: list[dict[str, Any]] | None, task: dict[str, Any] | None,
-              content: dict[str, Any] | None = None, output: str | None = None) -> dict[str, Any]:
+              content: dict[str, Any] | None = None, status: dict[str, Any] | None = None) -> dict[str, Any]:
         keep = ("asset_id", "sha256", "brand_id", "mime_type", "byte_size", "width", "height", "duration_ms", "label",
                 "source", "license_status", "synthetic", "rights_status", "retention_days", "expires_at",
                 "expired_by_date", "state", "registered_by", "created_at", "asset_role", "on_hold")
         return {**{k: a[k] for k in keep}, "kind": a["kind"] if a["kind"] in KINDS else "document", "tier": _tier(a),
                 "final_deliverable": asset_roles.is_final(a["asset_role"]), "in_use": bool(used),
-                "in_use_reason": used[0]["reason"] if used else None, "upload": task, "content": content, "output": output}
+                "in_use_reason": used[0]["reason"] if used else None, "upload": task, "content": content, "media_status": status}
 
     # ---- usage ---------------------------------------------------------------------------------------------------
     def usage(self, tenant: str, brands: list[tuple[str, str]]) -> dict[str, Any]:
@@ -178,7 +184,7 @@ class MediaLibrary:
             eff = rights_records.effective(conn, tenant, brand, sha)
             versions = self._versions(conn, tenant, brand, sha)
             content = asset_content.content_of(conn, tenant, brand, [sha]).get(sha)
-            kind = output_class.classes(conn, tenant, brand, [sha]).get(sha)
+            kind = media_status.of(conn, tenant, brand, [sha]).get(sha)
             made_by = asset_content.execution_of(conn, tenant, brand, sha, content)
         known = {x["sha256"] for x in made_from}
         return {**self._item(a, used, deliverables._view(task) if task else None, content, kind), "made_by": made_by,

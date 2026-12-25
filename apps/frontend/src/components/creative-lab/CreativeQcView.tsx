@@ -43,6 +43,7 @@ import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
@@ -383,7 +384,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
     <Card
       title={
         <>
-          Rendered output {assets.every((a) => a.synthetic) ? <SyntheticLabel /> : null}
+          Rendered output {assets.some((a) => a.synthetic) ? <MediaBadge of={{ synthetic: true }} /> : null}
         </>
       }
       sub="Stored outputs of this production, loaded through the authorized preview route. Each is labelled with its origin; none is publishable yet."

@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { ContentItemSummary } from "../../contracts/generated";
 import { contentHref, contentMediaUrl, statusBadgeClass } from "../../lib/content-client";
 import { formatUtc, relativeTime, shortId } from "../../lib/format";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { Icon } from "../ui/Icon";
 
 export type ItemsView = "list" | "grid";
@@ -54,8 +54,9 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
           const t = admin ? it.tenant_id : null;
           return (
             <li key={it.content_id} className="media-tile" data-testid="content-row" data-content-id={it.content_id} data-status={it.status}>
-              <button type="button" className="media-thumb" onClick={() => onQuick(it)} aria-label={`Quick view of ${it.title}`} data-testid="content-quick">
+              <button type="button" className="media-thumb with-badge" onClick={() => onQuick(it)} aria-label={`Quick view of ${it.title}`} data-testid="content-quick">
                 <Thumb it={it} tenant={t} />
+                <MediaBadge of={it} corner />
               </button>
               <div className="media-meta">
                 <Link href={contentHref(it.content_id, t)} className="cell-title" data-testid="content-row-link">
@@ -72,7 +73,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                   {it.format_label ?? "format not reported"} · v{it.version} · {relativeTime(it.updated_at)}
                 </span>
                 <span>
-                  <OutputLabel of={it} />
+                  <MediaBadge of={it} />
                 </span>
               </div>
             </li>
@@ -112,7 +113,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                         {it.format_label ?? "format not reported"}
                         {it.automation ? ` · automation ${it.automation.name ?? shortId(it.automation.automation_id)}` : " · started manually"}
                         {" "}
-                        <OutputLabel of={it} />
+                        <MediaBadge of={it} />
                       </div>
                     </div>
                   </div>
