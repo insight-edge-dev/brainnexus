@@ -369,9 +369,9 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         pages.append((R.Page(id=f"{t.unit.unit_id}_{t.shot.key}", html=html, width=fr[0], height=fr[1], shots=shots), n))
     res = R.render_pages([p for p, _n in pages], work / "pages")
     mark = None
-    if media.fixture:
+    if media.mark:
         mark = work / "mark.png"
-        mark.write_bytes(stamp.strip(*fr))
+        mark.write_bytes(stamp.strip(*fr, media.mark))
     clips, units_out = [], []
     todo = iter(zip(specs, pages, views, strict=True))
     for sc, scene in zip(sb.scenes, plan, strict=True):
