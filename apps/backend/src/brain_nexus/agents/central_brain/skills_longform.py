@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -57,6 +57,7 @@ from brain_nexus.agents.central_brain.skills_video import (
     cover_variants,
     creative_final_inspection,
     youtube_metadata,
+    opening,
 )
 
 LONGFORM_PROFILE: dict[str, Any] = {
@@ -98,6 +99,7 @@ class LongScriptInput(SkillModel):
     profile: dict[str, Any]
     chapter_rules: dict[str, int]
     words_per_second: float = Field(default=WORDS_PER_SECOND, ge=1.5, le=4.0)
+    hook_style: Literal["lesson", "question", "key_fact"] = "lesson"  # Mission 44: the brand's approved learning
 
 
 class LongScriptOutput(SkillModel):
@@ -121,7 +123,9 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
     pr, rules = inp.profile, inp.chapter_rules
-    hook = wording.line(f"In this video: {inp.topic}, explained step by step.", inp.topic)
+    # the first point stays a chapter: a long video may open with what it explains later
+    hook, hook_support, _ = opening(inp.hook_style, inp.topic, f"In this video: {inp.topic}, explained step by step.",
+                                    list(inp.points))
     closing = wording.line("That is the recap. Revisit each chapter before your next session.", wording.closing(inp.topic))
     # Mission 44: a Hindi video names its first and last chapter with the engine's own labels, else with the topic
     first, last = wording.line("Introduction", wording.label("intro") or inp.topic), wording.line("Recap", wording.label("summary") or inp.topic)
@@ -140,7 +144,7 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
             return bid
 
         ov = f"We cover {len(points)} part{'s' if len(points) != 1 else ''}, with chapters to jump between them."
-        groups.append((first, [add("hook", hook, ("template:hook",)),
+        groups.append((first, [add("hook", hook, hook_support),
                                *([] if wording.hindi() else [add("hook", ov, ("template:overview",))])]))
         for p in points:
             groups.append((p.title, [add("point", p.text, (p.item_id,))]))

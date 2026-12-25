@@ -112,6 +112,7 @@ class ScriptInput(SkillModel):
     platform: str
     max_duration_s: int = Field(default=55, ge=10, le=60)
     words_per_second: float = Field(default=WORDS_PER_SECOND, ge=1.5, le=4.0)
+    hook_style: Literal["lesson", "question", "key_fact"] = "lesson"  # Mission 44: the brand's approved learning
 
 
 class ScriptOutput(SkillModel):
@@ -133,19 +134,30 @@ def _secs(text: str, wps: float) -> float:
     return round(max(1.5, len(text.split()) / wps, len(text) / READING_CPS_TARGET), 1)
 
 
+def opening(style: str, topic: str, english: str, points: list[Any]) -> tuple[str, tuple[str, ...], int]:
+    """The first words of a video, what supports them and how many points they use up (Mission 44). ``key_fact``
+    opens with the first approved point itself, so it works in every language and invents nothing; it needs a second
+    point to go on with. ``question`` has an approved wording in English only."""
+    if style == "key_fact" and len(points) > 1:
+        return points[0].text, (points[0].item_id,), 1
+    if style == "question":
+        return wording.line(f"What should you know about this: {topic}?", topic), ("template:hook",), 0
+    return wording.line(english, topic), ("template:hook",), 0
+
+
 def short_script(rt: StepRuntime, inp: ScriptInput) -> HandlerResult:
     """Hook -> one beat per approved knowledge point -> closing (-> disclosure for finance). Bounded fit:
     drops the last points until the estimated narration fits ``max_duration_s``; never shortens a point."""
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
-    hook = wording.line(f"Quick lesson: {inp.topic}.", inp.topic)
+    hook, hook_support, used = opening(inp.hook_style, inp.topic, f"Quick lesson: {inp.topic}.", list(inp.key_points))
     closing = wording.line("Save this short and revisit it before your next session.", wording.closing(inp.topic))
-    points = list(inp.key_points)
+    points = list(inp.key_points)[used:]
     dropped: list[str] = []
 
     def build() -> list[ScriptBeat]:
-        beats = [ScriptBeat(beat_id="b1", kind="hook", text=hook, support=("template:hook",),
+        beats = [ScriptBeat(beat_id="b1", kind="hook", text=hook, support=hook_support,
                             est_seconds=_secs(hook, inp.words_per_second))]
         for p in points:
             beats.append(ScriptBeat(beat_id=f"b{len(beats) + 1}", kind="point", text=p.text, support=(p.item_id,),
@@ -359,6 +371,21 @@ def _ts(s: float) -> str:
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
+def _cue_times(body: str, width: int, max_lines: int, window: float, min_cue: float
+               ) -> tuple[list[list[str]], list[float]]:
+    """The cues of one beat and their times: the minimum first, the rest of the window by length."""
+    lines = _wrap(body, width)
+    chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
+    total = sum(len(" ".join(c)) for c in chunks)
+    floor = min_cue if window >= len(chunks) * min_cue else 0.0
+    spare = window - floor * len(chunks)
+    return chunks, [floor + spare * len(" ".join(c)) / total for c in chunks]
+
+
+def _fastest(chunks: list[list[str]], times: list[float]) -> float:
+    return max((len(" ".join(c)) / max(0.01, t) for c, t in zip(chunks, times)), default=0.0)
+
+
 def caption_qa(rt: StepRuntime, inp: CaptionInput) -> HandlerResult:
     """One or more cues per beat inside its shot window, split at word boundaries; then readability QA.
     A beat split into several cues gives each cue the minimum cue time first and shares the rest by length,
@@ -373,15 +400,19 @@ def caption_qa(rt: StepRuntime, inp: CaptionInput) -> HandlerResult:
     cues: list[Cue] = []
     for b in inp.beats:
         start, end = window[b.beat_id]
-        lines = _wrap(b.text, per_line)
-        chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
-        total = sum(len(" ".join(c)) for c in chunks)
-        floor = float(r["min_cue_s"]) if (end - start) >= len(chunks) * float(r["min_cue_s"]) else 0.0
-        spare = (end - start) - floor * len(chunks)
+        # Mission 44: a last cue of one short word would leave the long one before it too fast to read; narrower lines
+        # then share the words between the same cues. A text that already reads well keeps its lines.
+        chunks, times = _cue_times(b.text, per_line, max_lines, end - start, float(r["min_cue_s"]))
+        for width in range(per_line - 2, per_line // 2, -2):
+            if _fastest(chunks, times) <= 0.99 * float(r["max_chars_per_second"]):
+                break
+            got = _cue_times(b.text, width, max_lines, end - start, float(r["min_cue_s"]))
+            if len(got[0]) == len(chunks) and _fastest(*got) < _fastest(chunks, times):
+                chunks, times = got
         t = start
         for n, c in enumerate(chunks):
             length = len(" ".join(c))
-            stop = end if n == len(chunks) - 1 else round(t + floor + spare * length / total, 2)
+            stop = end if n == len(chunks) - 1 else round(t + times[n], 2)
             dur = max(0.01, stop - t)
             cues.append(Cue(index=len(cues) + 1, start_s=round(t, 2), end_s=round(stop, 2), lines=tuple(c),
                             chars_per_second=round(length / dur, 2)))

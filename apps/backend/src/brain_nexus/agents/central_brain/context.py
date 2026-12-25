@@ -34,6 +34,7 @@ from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
 from brain_nexus.core.authz import AuthError, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import active_learning
 from brain_nexus.memory.brand_memory import BrandMemory, about, rank_by_topic
 
 LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
@@ -187,6 +188,26 @@ class ContextEngine:
                                      ref_ids=tuple(k["item_id"] for k in kept)))
 
         mem_item("brand_guidelines", ("guideline", "tone"))
+        # Mission 44: what a person approved for this brand's next pieces (ACTIVE Learning Center strategies). Its
+        # writing guidance joins the brand's own guidelines; nothing changes for a brand without active learning.
+        learned = active_learning.active(self.db, scope.tenant_id, scope.brand_id or "", req.language) \
+            if obj.platform in PLANNING_PLATFORMS else None
+        if learned is not None:
+            tips = [g for g in learned["guidance"] if not _instruction_like(g["text"])
+                    and wording.matches(g["text"], req.language)]
+            dropped.extend(g["ref"] for g in learned["guidance"] if _instruction_like(g["text"]))
+            g0 = items[-1]
+            if tips:
+                vals = list(g0.value or []) + [
+                    {"item_id": f"{g['ref']}#{n}", "kind": "tone", "title": "approved learning", "tags": [],
+                     "content": g["text"], "source_ref": g["ref"], "version": 1} for n, g in enumerate(tips, 1)]
+                items[-1] = g0.model_copy(update={"status": ContextStatus.AVAILABLE, "value": vals,
+                                                  "source": g0.source + "+db:learning_proposals",
+                                                  "ref_ids": tuple(v["item_id"] for v in vals)})
+            items.append(ContextItem(key="active_learning", status=ContextStatus.AVAILABLE,
+                                     value={"records": learned["records"], "hook_style": learned["hook_style"],
+                                            "guidance": tips}, source="db:learning_proposals", trust=Trust.TRUSTED,
+                                     ref_ids=tuple(learned["source"])))
         mem_item("audience", ("audience",))
         if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
             from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS

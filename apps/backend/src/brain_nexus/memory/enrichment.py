@@ -42,8 +42,11 @@ _STOP = frozenset("""a about after all also an and any are as at be because been
 could did do does doing down during each few for from further had has have having he her here hers him his how i if in
 into is it its itself just me more most my no nor not now of off on once only or other our out over own per same she
 should so some such than that the their them then there these they this those through to too under until up use used
-very was we were what when where which while who whom why will with would you your""".split())
-_WORD = re.compile(r"[a-z][a-z0-9'-]{2,}")
+very was we were what when where which while who whom why will with would you your
+का की के को में से है हैं और या यह वह ये वे इस उस एक पर भी ही तो तक ने नहीं कि जो जब तब कर करें करना करने करता करती करते किया
+गया होता होती होते होने हो था थी थे अपने अपना अपनी लिए साथ कैसे क्या क्यों कौन कब कहाँ हर बहुत कुछ सब फिर बाद पहले""".split())
+_HI = "\u0900-\u0963\u0966-\u097f"  # Mission 44: Devanagari letters and signs (its danda is punctuation)
+_WORD = re.compile(rf"[a-z][a-z0-9'-]{{2,}}|[{_HI}]{{2,}}")
 _NAME = re.compile(r"\b[A-Z][a-z]{2,}(?:\s+(?:of|and|for|the)\s+[A-Z][a-z]{2,}|\s+[A-Z][a-z]{2,}){1,3}\b")
 _ACRONYM = re.compile(r"\b[A-Z][A-Z0-9]{1,6}\b")
 _PERCENT = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d+)?\s?%")
@@ -59,7 +62,7 @@ _TYPES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 def slug(phrase: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_")[:60]
+    return re.sub(rf"[^a-z0-9{_HI}]+", "_", phrase.lower()).strip("_")[:60]
 
 
 # ---- topics ---------------------------------------------------------------------------------------------------------
@@ -86,7 +89,7 @@ def vocabulary(index: Mapping[str, Mapping[str, Any]], node_id: str | None) -> d
 
 
 def _found(phrase: str, hay: str) -> bool:
-    return bool(phrase) and re.search(rf"(?<!\w){re.escape(phrase)}(?:s|es)?(?!\w)", hay) is not None
+    return bool(phrase) and re.search(rf"(?<![\w{_HI}]){re.escape(phrase)}(?:s|es)?(?![\w{_HI}])", hay) is not None
 
 
 def key_phrases(title: str, content: str, limit: int = 5) -> list[str]:
@@ -104,7 +107,7 @@ def key_phrases(title: str, content: str, limit: int = 5) -> list[str]:
 
 def topics_of(title: str, content: str, vocab: Mapping[str, Mapping[str, Any]], *, phrases: bool = True) -> list[str]:
     hay = normalize(f"{title}\n{content}")
-    hits = [(s, len(re.findall(rf"(?<!\w){re.escape(str(v['phrase']))}(?:s|es)?(?!\w)", hay)))
+    hits = [(s, len(re.findall(rf"(?<![\w{_HI}]){re.escape(str(v['phrase']))}(?:s|es)?(?![\w{_HI}])", hay)))
             for s, v in vocab.items() if _found(str(v["phrase"]), hay)]
     out = [s for s, _ in sorted(hits, key=lambda kv: (-kv[1], kv[0]))]
     for p in key_phrases(title, content) if phrases else []:

@@ -255,6 +255,8 @@ class AutomationSettings(BaseModel):
     # Mission 43 (PROPOSED): the topic from approved stored knowledge, conditional routing and bounded retries
     topic_source: Literal["requested", "knowledge"] = "requested"
     on_no_topic: Literal["hold", "use_requested"] = "hold"
+    # Mission 44 (PROPOSED): the format from the brand's approved learning, among the formats this automation can make
+    format_source: Literal["fixed", "learning"] = "fixed"
     routing_rules: list[RoutingRule] = Field(default_factory=list, max_length=10)
     failure_policy: FailurePolicy = Field(default_factory=FailurePolicy)
 
@@ -577,6 +579,15 @@ def mandatory_controls() -> list[str]:
     return list(MANDATORY)
 
 
+def possible_formats(own: str, present: set[str]) -> list[str]:
+    """The formats an automation with these nodes can produce: its own, and every other one a routing rule could take."""
+    from brain_nexus.workflows.automation.routing import RouteThen, RouteWhen
+
+    return [f for f in FORMAT_PIPELINE if f == own or not rule_issues(
+        [RoutingRule(name="learned", when=RouteWhen(trigger="manual"), then=RouteThen(content_format=f))], own,
+        FORMAT_PIPELINE, present)]
+
+
 def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, Any]:
     """Compile a **valid** definition onto the production-run pipeline. Refuses an invalid one."""
     if not validation.get("valid"):
@@ -594,6 +605,10 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
         floor = next((n.config["min_score"] for n in d.nodes if n.type == "opportunity_scoring"
                       and "min_score" in n.config), 0.0)
         m43["topic_selection"] = {"source": "knowledge", "on_no_topic": st.on_no_topic, "min_score": floor}
+    if st.format_source == "learning":
+        have = {n.type for n in d.nodes}
+        m43["format_selection"] = {"source": "learning", "own": st.content_format,
+                                   "possible": possible_formats(st.content_format, have)}
     if st.routing_rules:
         m43["routing_rules"] = [r.model_dump(mode="json") for r in st.routing_rules]
     if st.failure_policy != FailurePolicy():
