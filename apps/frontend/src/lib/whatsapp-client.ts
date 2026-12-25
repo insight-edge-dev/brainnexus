@@ -13,7 +13,13 @@
 import { absentReason, type Optional } from "./optional";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
-import type { WhatsAppKillBody, WhatsAppManualReceiptBody, WhatsAppSettingsBody, WhatsAppSwitchBody } from "../contracts/generated";
+import type {
+  WhatsAppKillBody,
+  WhatsAppManualReceiptBody,
+  WhatsAppPackage,
+  WhatsAppSettingsBody,
+  WhatsAppSwitchBody,
+} from "../contracts/generated";
 
 export type { WhatsAppKillBody, WhatsAppManualReceiptBody, WhatsAppSettingsBody, WhatsAppSwitchBody };
 
@@ -293,7 +299,13 @@ export const whatsappApi = {
   clearEnforcement: (id: string, reason: string) => sandboxPost<WaAccount>(`${A(id)}/enforcement/clear`, { reason }, intentKey("wa-clear")),
   killSwitch: (body: WhatsAppKillBody) => sandboxPost<WaKillResult>("whatsapp/kill-switch", body, intentKey("wa-kill")),
   manualReceipt: (jobId: string, body: WhatsAppManualReceiptBody) => sandboxPost<WaManualReceiptResult>(`whatsapp/jobs/${seg(jobId)}/manual-receipt`, body, intentKey("wa-receipt")),
+  contentPackage: (jobId: string) => sandboxGet<WhatsAppPackage>(`whatsapp/jobs/${seg(jobId)}/package`),
 };
+
+/** Same-origin address of the package (ZIP: instructions, exact text, file). */
+export function whatsappPackageUrl(jobId: string): string | null {
+  return /^[0-9a-f-]{36}$/.test(jobId) ? `/api/sandbox/whatsapp/jobs/${jobId}/package/download` : null;
+}
 
 /** Plain-language meaning of ledger states and codes the console shows (HOLD / fence / manual path). */
 export const WA_LEDGER_TEXT: Record<string, string> = {
