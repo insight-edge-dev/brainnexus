@@ -203,10 +203,20 @@ def automations(who: dict[str, Api], cid: str, first_in: int | None, paused: boo
     from brain_nexus.workflows.automation import definition as D
 
     b, ed, out = f"{cid}-brand", who["editor"], []
-    have = {x["name"] for x in ed.get(AU, brand_id=b, limit=200)["items"]}
+    have = {x["name"]: x["automation_id"] for x in ed.get(AU, brand_id=b, limit=200)["items"]}
     for spec in CLIENTS[cid]["automations"]:
         if spec["name"] in have:
-            out.append(f"kept    {spec['name']}")
+            line = f"kept    {spec['name']}"
+            if first_in is not None and not spec.get("event"):  # move the planned time, then plan it again as before
+                when = datetime.now(timezone.utc) + timedelta(minutes=first_in + at)
+                at += 4
+                for s in ed.get(f"{AU}/{have[spec['name']]}")["schedules"]:
+                    ed.call("PATCH", f"{AU}/schedules/{s['schedule_id']}", {
+                        "spec": {**s["spec"], "times": [f"{when:%H:%M}"], **(
+                            {"weekdays": [when.weekday()]} if spec.get("weekly") else {})},
+                        "expected_version": s["version"]})
+                line += f" (next run {when:%H:%M} UTC)"
+            out.append(line)
             continue
         event = spec.get("event")
         d = D.template_definition(spec["template"], trigger="event_trigger" if event else "schedule_trigger",

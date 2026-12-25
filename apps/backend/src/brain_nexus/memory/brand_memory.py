@@ -34,6 +34,29 @@ KNOWLEDGE_KINDS = frozenset({"knowledge", "guideline", "tone", "audience"})
 AGENT_KINDS = frozenset({"content_history", "feedback"})
 
 
+_COMMON = frozenset("about after basics before beginners between content every from guide into lesson simple that their this "
+                    "what when with your".split())
+
+
+def _stems(t: str) -> set[str]:
+    return {w[:5] for w in re.sub(r"[^\w ]", " ", t.lower()).split() if len(w) > 3 and w not in _COMMON}
+
+
+def rank_by_topic(rows: list[dict[str, Any]], topic: str, *, enough: int = 3) -> list[dict[str, Any]]:
+    """Mission 43: the items that speak about ``topic`` first (title words count three times), oldest first among
+    equals. With at least ``enough`` related items the unrelated ones are left out, so a growing knowledge base gives
+    focused and different pieces instead of the same oldest items. No related item: the order stays as it was."""
+    want = _stems(topic)
+    if not want:
+        return rows
+    def score(r: dict[str, Any]) -> int:
+        return 3 * len(want & _stems(str(r.get("title") or ""))) + len(want & _stems(str(r.get("content") or "")))
+    scored = [(score(r), r) for r in rows]
+    ranked = [r for _s, r in sorted(scored, key=lambda x: -x[0])]
+    related = sum(1 for s, _r in scored if s)
+    return ranked[:related] if related >= enough else ranked
+
+
 def embed(content: str) -> str:
     """Deterministic 8-dim placeholder embedding (prototype dimension; not semantic)."""
     d = hashlib.sha256(content.encode("utf-8")).digest()

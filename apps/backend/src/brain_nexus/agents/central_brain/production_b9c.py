@@ -1016,10 +1016,12 @@ def _scope(p: Any, row: dict[str, Any]) -> Any:
     return Scope(tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=row["property_id"])
 
 
-def _knowledge(svc: Any, p: Any, brand: str) -> list[dict[str, str]]:
+def _knowledge(svc: Any, p: Any, brand: str, topic: str = "") -> list[dict[str, str]]:
     """Approved brand knowledge (trusted, code-supplied) for the intelligence tasks."""
     try:
-        rows = svc.brain.memory.knowledge(p, brand, ("knowledge",))
+        from brain_nexus.memory.brand_memory import rank_by_topic
+
+        rows = rank_by_topic(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=200), topic)
     except Exception:  # noqa: BLE001 - no knowledge => tasks report insufficient evidence
         return []
     out = []
@@ -1096,7 +1098,10 @@ class _Ctx:
 
     def _kn_full(self) -> list[dict[str, str]]:
         if "knowledge" not in self.st:
-            self.st["knowledge"] = _knowledge(self.co.svc, self.p, self.runner.brand_id)
+            self.st["knowledge"] = _knowledge(
+                self.co.svc, self.p, self.runner.brand_id,
+                "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
+                else str(self.req["topic"]))
         return self.st["knowledge"]
 
     def _kn(self) -> list[dict[str, str]]:
@@ -1184,6 +1189,7 @@ class _Ctx:
             raise _Held(f"NO_KNOWLEDGE_TOPIC: {choice['reason']}; nothing was planned", rec.evidence)
         topic = pick["topic"] if pick else theme
         self.st["selected_topic"] = topic
+        self.st.pop("knowledge", None)  # the later stages read what is known about the chosen topic
         self.st["topic_choice"] = {"item_ref": pick["item_ref"] if pick else None, "level": pick["level"] if pick else None,
                                    "score": pick["score"] if pick else None, "reason": choice["reason"], "theme": theme}
         self.req = {**self.req, "topic": topic}

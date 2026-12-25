@@ -10,7 +10,7 @@ requests, 0 external uploads, 0 publications, nothing pushed.
 | `development/dec21-home` (canonical checkout) | baseline `8fef508`, live database `0046_media_rights_decisions` | not changed yet |
 | `m43/integration` (`m42-provider-creative`) | all lanes merged, plus execution history and graphs | tests and browser checks running |
 | `m43/dashboards` (`m42-dashboards`) | media library, content workspace, requests, operations, client dashboard | done, merged |
-| `m43/intelligence` (`m42-youtube-safety`) | automation events, category intelligence, workflow editor, Central Brain monitor | editor merged; monitor and RC4 map in progress |
+| `m43/intelligence` (`m42-youtube-safety`) | automation events, category intelligence, workflow editor, Central Brain monitor, RC4 interface map, focused tasks | done, merged |
 
 Migrations in one chain: `0046` → `0047_intelligence_operations` → `0048_media_library_content` → `0049_provider_selection`.
 The next free number is `0050`.
@@ -26,6 +26,13 @@ The next free number is `0050`.
   client dashboard; private delivery, range requests, downloads as single files and as a package.
 - **E, F, G Intelligence and automation:** research and learning events that start automations, budgets, suspension, three
   isolated synthetic clients on Temporal.
+- **Automated content uses the creative engine:** stage 14 of every production run orders its media from the Creative Lab
+  with the run's own words (`agents/central_brain/production_design.py`; `BN_PRODUCTION_DESIGN=layout` gives the plain
+  cards). The files are in the media library, the quality report is stored, one repair is tried, and a piece that fails or
+  does not cover its topic is held with the reason. Nobody can approve a piece while its media is still being made.
+- **Demo clients:** `./dev.sh demo clients [--first-run-in MIN] [--paused] [--list]` makes three synthetic clients with
+  people, approved knowledge and scheduled automations.
+- **RC4 interface map:** `docs/sandbox/RC4_INTERFACE_MAP.csv` (`tools/sandbox/rc4_interface_map.py`, `--check`, `--gaps`).
 - **Workflow editor and execution graphs:** drafts, validation, publishing, comparison and restore of workflow versions;
   `/executions` with filters, the graph of every stored run, step details and replay from the stored records.
 
@@ -42,6 +49,12 @@ The automatic score was 98 for items with visible mistakes. Each one is fixed an
 | "₹12 / lakh" split over two captions | a figure stays with its unit |
 | the same picture on every slide of a client's script | other fitting pictures between the first and last slide |
 
+| automated runs still made plain text cards | they use the creative engine |
+| sandbox playbook sentences inside a client's approved finance script | an exact script uses only its own words |
+| abstract waves on baking and training pieces | nine new pictures (loaf, oven, bowl, starter, weights, mat, plate, shop, laptop) |
+| a lesson about a topic the client has no knowledge on | held: `TOPIC_NOT_COVERED` |
+| every run used the same six oldest knowledge items | knowledge is ranked by the topic of the run |
+
 A video with speech stays `HELD` (`P-NARRATION`) until real narration exists: the sandbox has only timing tones.
 
 ## Known limits
@@ -54,6 +67,5 @@ A video with speech stays `HELD` (`P-NARRATION`) until real narration exists: th
 
 ## Next
 
-1. Merge the Central Brain monitor and the RC4 feature map.
-2. Browser checks on a copy of the live database, then back up and migrate the live database.
-3. Merge into `development/dec21-home`, 18 journeys with three clients, one full regression, final report.
+1. Browser checks on a copy of the live database, then back up and migrate the live database.
+2. Merge into `development/dec21-home`, 18 journeys with three clients, one full regression, final report.

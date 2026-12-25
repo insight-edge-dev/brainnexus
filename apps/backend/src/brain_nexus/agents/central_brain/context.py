@@ -33,7 +33,7 @@ from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
 from brain_nexus.core.authz import AuthError, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
-from brain_nexus.memory.brand_memory import BrandMemory
+from brain_nexus.memory.brand_memory import BrandMemory, rank_by_topic
 
 LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
 
@@ -161,8 +161,11 @@ class ContextEngine:
 
         dropped: list[str] = []
 
-        def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6) -> None:
-            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, tags, limit)
+        def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6,
+                     topic: str | None = None) -> None:
+            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, tags, limit if topic is None else 200)
+            if topic is not None:  # Mission 43: what is known about this topic first, not what was stored first
+                rows_ = rank_by_topic(rows_, topic)[:limit]
             kept = []
             for r in rows_:
                 if _instruction_like(r["content"]):
@@ -181,7 +184,7 @@ class ContextEngine:
             from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
 
             mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords),
-                     LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6)
+                     LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6, topic=obj.intent.topic)
         else:
             mem_item("topic_knowledge", ("knowledge",), tuple(knowledge.get("tags", ())), 40)
             prefer = list(knowledge.get("prefer_ids", ()))

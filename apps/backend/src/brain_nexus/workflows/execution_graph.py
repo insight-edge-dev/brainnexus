@@ -213,7 +213,7 @@ def _provider(prov: dict[str, Any]) -> dict[str, Any]:
     uses: list[dict[str, Any]] = []
     for r in rows:
         pid = r.get("provider_id")
-        if pid and not any(u["provider"] == pid and u["model"] == r.get("model_id") for u in uses):
+        if pid and pid != "none" and not any(u["provider"] == pid and u["model"] == r.get("model_id") for u in uses):
             uses.append({"provider": pid, "model": r.get("model_id"), "real": r.get("origin") == "real_provider"
                          or r.get("kind") == "real"})
     mode = "real" if any(u["real"] for u in uses) else "simulated" if uses else "none"
