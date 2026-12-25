@@ -60,9 +60,14 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
         MR.seed_facts(settings, db, tn, b, prop)
         assert Preferences(db, settings).first_start(cmd_admin())  # as on a real installation: automatic, voices named there
         fake = MR.install(monkeypatch, tmp_path / "clips")
-        a = dev_answers(tn, b, stage=stage, **over)
-        rc, out, asked = desk(a, db=db, settings=settings, environ={**desk.env, "BN_ENV": "dev"})
-        assert rc == 0 and len(asked) == 1, out
+        x = SimpleNamespace(tn=tn, b=b, fake=fake)
+
+        def decide(name: str) -> None:
+            x.a = dev_answers(tn, b, stage=name, **over)
+            rc, x.out, asked = desk(x.a, db=db, settings=settings, environ={**desk.env, "BN_ENV": "dev"})
+            assert rc == 0 and len(asked) == 1, x.out
+
+        decide(stage)
         for k, v in {**desk.env, "BN_ENV": "dev", "BN_PROVIDER_REAL_ENABLED": "1", "BN_PRODUCTION_DESIGN": "engine",
                      "BN_MEDIA_STORE_DIR": tmp_path / "store", "BN_MEDIA_SCRATCH_DIR": tmp_path / "s",
                      "BN_PRODUCTION_RUNS_DIR": tmp_path / "runs"}.items():
@@ -84,18 +89,18 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
 
         def bench(name="smoke", status=202, **kw):
             return post(f"{B}/runs", {"brand_id": b, "property_id": prop, "stage": name, "mode": "live", "confirm_spend": True,
-                                      "max_microcredits": cmd.plan_of(a)["max_microcredits"], "avatar_id": "look_1", **kw}, status)
+                                      "max_microcredits": cmd.plan_of(x.a)["max_microcredits"], "avatar_id": "look_1", **kw}, status)
 
         def run(piece: str, **kw):
-            prices, step = cmd.prices_of(a)
+            prices, step = cmd.prices_of(x.a)
             body = real.request(P.BY_ID[piece], brand=b, property_id=prop, planned_date="2027-03-01", prices=prices, increment_s=step)
             return post(RUNS, {**body, **kw}, 202)
 
-        def command():
+        def command(name="smoke"):
             """The start command that ``activate-benchmark`` printed, in this process, as the person who types it."""
             import benchmark_m41 as cli
 
-            line = next(s for s in out.splitlines() if "./dev.sh benchmark run" in s)
+            line = next(s for s in x.out.splitlines() if "./dev.sh benchmark run" in s and f"--stage {name} " in s)
             told = shlex.split(line)
             assert told[:2] == ["BN_PROVIDER_REAL_ENABLED=1", "BN_MEDIA_STORE_BACKEND=cloudinary"], line
             monkeypatch.setattr(cli, "human_guard", lambda *_a: None)
@@ -111,7 +116,8 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
             assert r.status_code == 200, r.text[:1500]
             return r.json()
 
-        return SimpleNamespace(tn=tn, client=client, command=command, b=b, fake=fake, out=out, a=a, bench=bench, run=run, get=get)
+        x.client, x.command, x.decide, x.bench, x.run, x.get = client, command, decide, bench, run, get
+        return x
 
     yield make
     drop_m44_rows(admin_engine)
@@ -250,3 +256,36 @@ def test_an_unclear_charge_stops_the_stage_and_is_never_repeated(owner):
     n = len(x.fake.seen)
     v = x.bench(status=409)
     assert "RECONCILIATION_REQUIRED" in v["failure"]["codes"] and len(x.fake.seen) == n
+
+
+@needs_renderer
+def test_the_full_stage_follows_a_good_small_stage(owner, db, settings, admin_engine):
+    """As the owner does it: one sentence and the small stage, a second sentence and all 18 pieces. The four that exist are
+    not paid again; a hybrid gets generated scenes, a motion graphic gets rendered ones, the Hindi presenter is Avatar 3."""
+    x = owner("both")
+    first = x.command()
+    assert first["status"] == "PREPARED", (first["failure"], why(first))
+    before = dict(x.fake.calls)
+    x.decide("full")
+    v = x.command("full")
+    assert v["status"] == "PREPARED", (v["failure"], {k: w for k, w in why(v).items() if w[0] != "PRODUCED"})
+    d = by(v)
+    assert sorted(d) == sorted(p.piece_id for p in P.PIECES) and {i["status"] for i in d.values()} == {"PRODUCED"}, why(v)
+    assert {pid: d[pid]["primary_sha256"] for pid in SMALL} == {pid: by(first)[pid]["primary_sha256"] for pid in SMALL}
+    for pid, role, model in (("D11", "b_roll", "heygen-video-1"), ("D08", "motion", "hyperframes-render"), ("D18", "presenter", "avatar_iii")):
+        mine = [i for i in d[pid]["orders"] if i["role"] == role]
+        assert len(mine) == 2 and {(i["status"], i["model_id"]) for i in mine} == {("READY", model)}, d[pid]["orders"]
+    for pid in ("D13", "D18"):  # Hindi: written from the English facts, with our draft notice
+        assert d[pid]["script"]["language"] == "hi" and d[pid]["script"]["sources"]
+    for pid, i in d.items():
+        need = P.BY_ID[pid].most
+        assert not any(a["synthetic"] for a in i["assets"]), pid
+        assert {o["status"] for o in i["orders"]} == {"READY"} and len([o for o in i["orders"] if o["role"] == "artwork"]) <= need.pictures
+        assert [h for h in i["mandatory_holds"] if not h.startswith(("R-", "C-WORDING"))] == [], (pid, i["mandatory_holds"])
+    plan = {i["provider_id"]: i for i in costs.benchmark_plan("full", prices=cmd.prices_of(x.a)[0])["by_provider"]}
+    for prov, n in x.fake.calls.items():
+        assert before.get(prov, 0) < n <= plan[prov]["requests"], prov
+    with admin_engine.connect() as c:
+        paid = dict(c.execute(text("SELECT provider_id, sum(amount_microcredits) FROM development_ledger WHERE kind='settle' AND"
+                                   " tenant_id=:t GROUP BY 1"), {"t": x.tn}).all())
+    assert all(int(paid[k]) <= plan[k]["max_microcredits"] for k in plan), paid

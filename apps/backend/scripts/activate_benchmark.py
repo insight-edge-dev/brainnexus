@@ -57,7 +57,8 @@ HEYGEN = {"avatar_6": ("heygen-avatar-6", "1080p", "presenter_premium", "avatar_
           "avatar_3": ("avatar_iii", "1080p", "presenter_economy", "avatar_3_per_second", 1),
           "video_1": ("heygen-video-1", "768p", "generated_clip", "video_1_per_second", 1),
           "hyperframes": ("hyperframes-render", "1080p", "motion_graphics", "hyperframes_per_minute", 60)}
-NEEDED = {"smoke": ("avatar_6",), "full": ("avatar_6", "video_1", "hyperframes")}
+PIECE_STEPS = {"presenter_engine": ("avatar_3", "avatar_6"), "broll": ("picture", "video_1"), "motion": ("hyperframes", "own")}
+NEEDED = {"smoke": ("avatar_6",), "full": ("avatar_6", "avatar_3", "video_1", "hyperframes")}
 # the language model that writes the scripts: field of the approval file -> published price in USD
 TEXT_PRICES = {"openai_script_input_per_million_tokens": 2.00, "openai_script_output_per_million_tokens": 10.00}
 MODES = ("development", "staging")
@@ -317,8 +318,11 @@ def keep_choice(a: dict[str, Any], db: Any, settings: Any) -> None:
     want = {"mode": "manual", "narration": "elevenlabs", "presenter": "heygen", "presenter_audio": "external_audio_lipsync",
             "presenter_engine": "avatar_6", "avatar": r["avatar_id"], "voice_en": r["english_voice_id"],
             "voice_hi": r["hindi_voice_id"]}
-    if {s["key"]: s["set_here"] for s in now["settings"] if s["key"] in want} != want:
-        prefs.put(who, changes=want, expected_version=now["version"], reason=f"chosen for the test: {a['decision_reference']}"[:200],
+    # which engine makes which part differs by piece (Avatar 3, moving scenes, motion graphics): the brand may choose these
+    old = ((prefs._rule(a["client_id"], a["brand_id"], None, None) or {}).get("selection") or {}).get("client_may") or {}
+    may = {**old, **{k: sorted({*old.get(k, ()), *PIECE_STEPS[k]}) for k in PIECE_STEPS}}
+    if {s["key"]: s["set_here"] for s in now["settings"] if s["key"] in want} != want or may != old:
+        prefs.put(who, changes=want, client_may=may, expected_version=now["version"], reason=f"chosen for the test: {a['decision_reference']}"[:200],
                   **at)
 
 

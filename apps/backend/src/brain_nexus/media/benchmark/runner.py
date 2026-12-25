@@ -479,14 +479,15 @@ class BenchmarkRunner:
 
     def _store_finals(self, p: Any, t: str, b: str, eid: str, st: Any) -> dict[str, Any] | None:
         """Mission 43 (D5): when the stage is done, the finished files of the outputs that passed go to the managed
-        store. Samples, layers, keyframes, manifests, replaced repair attempts and held outputs stay on local storage.
+        store, and those of a real piece that only waits for a person's word: it is kept there privately. Samples,
+        layers, keyframes, manifests, replaced repair attempts and other held outputs stay on local storage.
         A failed upload is reported with the run and stays queued in the media library; it fails no output."""
         from brain_nexus.media import asset_roles, deliverables
 
         if not deliverables.managed(st):
             return None
         done = [s for s in (self.store.get(t, b, eid) or {}).get("steps") or []
-                if (s.get("kind") == "deliverable" and s.get("verdict") in PASSED)
+                if (s.get("kind") == "deliverable" and (s.get("verdict") in PASSED or R.waits_for_a_person_only(s)))
                 or (s.get("sample_id") == "L4" and str(s.get("status") or "").startswith("PRODUCED"))]
         finals = asset_roles.finals_of(a for s in done for a in s.get("assets") or [])
         try:

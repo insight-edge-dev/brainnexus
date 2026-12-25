@@ -100,17 +100,17 @@ def maximum_needs(p: P.Piece) -> list[Any]:
     out += [ClipNeed(need_id=f"roll:max{i}", role="b_roll", text=f"{_LATER['en']}{i}", seconds=m.scene_seconds // m.scenes - 1,
                      aspect_ratio=p.aspect) for i in range(m.scenes)]  # type: ignore[arg-type]
     if m.motion:
-        out.append(ClipNeed(need_id="motion:max", role="motion", text=p.title, seconds=m.motion_seconds - 1, language=lang,
-                            story=MotionStory(title=p.title[:80], scenes=(MotionScene(heading="Later", text="Written later."),
-                                                                         MotionScene(heading="Then", text="Written later.")))))
+        out += [ClipNeed(need_id=f"motion:max{i}", role="motion", text=p.title, seconds=m.motion_seconds // m.motion - 1,
+                         language=lang, story=MotionStory(title=f"{p.title[:70]} {i}", scenes=(
+                             MotionScene(heading="Later", text="Written later."), MotionScene(heading="Then", text="Written later."))))
+                for i in range(m.motion)]
     return out
 
 
 def maximum(gw: Any, selection: Any, choices: gen.Choices, made: Iterable[P.Piece], *, tenant: str, brand: str,
             correlation_id: str) -> tuple[dict[str, L.PreparedSample], dict[str, str]]:
     """``(requests, provider each belongs to)`` of the fixed maximum of these pieces and of the Hindi speech."""
-    sel = selection.model_copy(update={"presenter_audio": "external_audio_lipsync", "presenter_engine": "avatar_6",
-                                       "broll": "video_1", "motion": "hyperframes"})
+    sel = selection.model_copy(update={"presenter_audio": "external_audio_lipsync", "broll": "video_1", "motion": "hyperframes"})
     out: dict[str, L.PreparedSample] = {}
     want: dict[str, str] = {}
     for p in made:
@@ -119,8 +119,8 @@ def maximum(gw: Any, selection: Any, choices: gen.Choices, made: Iterable[P.Piec
             out[key] = L.PreparedSample(key, sel.text, script_request(tenant, brand, p.piece_id, n), "PREPARED", "maximum")
             want[key] = "openai"
         got = gen.prepare(maximum_needs(p), tenant=tenant, brand=brand, brief_id=f"bf-max-{p.piece_id.lower()}",
-                          correlation_id=correlation_id, selection=sel, choices=choices, gw=gw,
-                          long_form=p.format.startswith("longform"), content_type=p.format)
+                          correlation_id=correlation_id, choices=choices, gw=gw,
+                          selection=sel.model_copy(update={"presenter_engine": p.presenter_engine}), long_form=p.format.startswith("longform"), content_type=p.format)
         for k, x in got.items():
             out[f"{p.piece_id} {k}"] = x
             want[f"{p.piece_id} {k}"] = {"art": "openai", "say": "elevenlabs"}.get(k.split(":")[0], "heygen") \
@@ -190,13 +190,14 @@ def people_problems(db: Any, settings: Any, op: Any, made: Iterable[P.Piece], ch
     """Pieces whose presenter or voice the run could not choose from the brand's settings, rights and the stored catalogue, or
     would choose otherwise than the order names."""
     from brain_nexus.core.clients import ClientError
+    from brain_nexus.media.provider_pipeline import PipelineOverride
     from brain_nexus.media.studio_choice import Ask, Studio
 
     out: list[tuple[str, str]] = []
-    for key, p in {(p.pipeline, p.language or "en", bool(p.most.clips)): p for p in made if p.most.speeches}.items():
+    for key, p in {(p.pipeline, p.language or "en", bool(p.most.clips), p.presenter_engine): p for p in made if p.most.speeches}.items():
         try:
             got = Studio(db, settings).propose(op, tenant_id=None, brand_id=op.scope.brand_id, ask=Ask(
-                content_format=key[0], language=key[1], simulated=False))
+                content_format=key[0], language=key[1], simulated=False), steps=PipelineOverride(**p.steps) if p.steps else None)
         except ClientError as e:
             out.append(("NOBODY_CAN_BE_CHOSEN", f"{p.piece_id}: {e.message}"))
             continue
@@ -227,8 +228,16 @@ def request(p: P.Piece, *, brand: str, property_id: str | None, planned_date: st
     settings, as for every run; ``check`` has compared them with what the order names."""
     return {"brand_id": brand, **({"property_id": property_id} if property_id else {}), "pipeline": p.pipeline, "topic": p.topic,
             "planned_date": planned_date, "ai_mode": "real", "ai_scope": "script", "design": {"format": p.format, **p.calc},
-            **({"language": p.language} if p.language else {}),
+            **({"language": p.language} if p.language else {}), **({"studio": {"preferences": p.steps}} if p.steps else {}),
             "max_microcredits": sum(o["total"] for o in orders_of(p, prices, increment_s))}
+
+
+def waits_for_a_person_only(piece: Mapping[str, Any]) -> bool:
+    """A real piece that was made and passed every measured check. Open is what no check can answer: whether its pictures
+    are cleared, and a wording that is still a draft."""
+    open_checks = {str(h).split(":")[0] for h in piece.get("mandatory_holds") or []}
+    return piece.get("status") == "PRODUCED" and piece.get("synthetic") is False and open_checks <= {
+        "R-MANIFEST", "R-ARTWORK", "C-WORDING"}
 
 
 def outcome(run: Mapping[str, Any]) -> dict[str, Any]:
@@ -284,4 +293,4 @@ def spent(db: Any, tenant: str, since: Any) -> dict[str, dict[str, int]]:
 
 
 __all__ = ["FACTS", "WANTED", "check", "confirmed_facts", "confirmed_prices", "maximum", "maximum_needs", "outcome", "request",
-           "retake_problem", "script_price", "script_request", "spent", "uncertain"]
+           "retake_problem", "script_price", "script_request", "spent", "uncertain", "waits_for_a_person_only"]

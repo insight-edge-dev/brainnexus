@@ -261,7 +261,7 @@ def _ba(**over):
 
 
 @pytest.mark.parametrize("over,code", [
-    ({"max_microcredits": 15_000_001}, "LIMIT_ABOVE_PROPOSAL"),
+    ({"max_microcredits": 10_000_001}, "LIMIT_ABOVE_PROPOSAL"),
     ({"daily_max_microcredits": 5_000_001}, "LIMIT_ABOVE_PROPOSAL"),
     ({"per_request_max_microcredits": 0}, "LIMIT_INVALID"),
     ({"per_request_max_microcredits": 50_000, "per_run_max_microcredits": 40_000}, "LIMIT_INVALID"),

@@ -37,8 +37,9 @@ import re
 import tempfile
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1599,7 +1600,8 @@ class _Ctx:
         else:
             self._free_calendar_slot(rec)
             self.remember("planned_on", self.runner.planned_date.isoformat())
-        self.runner._s3_plan(self.spec, self.st, rec)
+        with self._plan_words(rec):
+            self.runner._s3_plan(self.spec, self.st, rec)
         rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
         full = self.st["full"]
         self.st["entry"] = {"entry_id": self.st["entry"]["entry_id"]}
@@ -1611,6 +1613,26 @@ class _Ctx:
         return {**DETERMINISTIC, "planner": "deterministic registry plan (pinned registry)",
                 "execution_id": full["execution_id"], "generation_provider": spend.get("provider"),
                 "advisory_tasks": advisory}
+
+    @contextmanager
+    def _plan_words(self, rec: StageRecord) -> Iterator[None]:
+        """A real Hindi piece may rest on English facts: the language model writes its words later. The plan's own sample
+        words come from templates and need knowledge in their language, so they are made in English and thrown away."""
+        run = self.runner
+        if not (self._is_real() and self.req.get("language") == "hi" and not self._kn_full()):
+            yield
+            return
+        rows = wording.keep(self.co.svc.brain.memory.knowledge(self.p, run.brand_id, ("knowledge",), limit=200), "en")
+        titles = sorted({" ".join(str(r["title"] or "").split()) for r in rows} - {""})
+        n = int(hashlib.sha256(str(self.req["topic"]).encode("utf-8")).hexdigest(), 16)
+        asked = run.topic, run.language
+        if titles:
+            run.topic, run.language = titles[n % len(titles)], None
+            rec.evidence["planned_from_fact"] = run.topic
+        try:
+            yield
+        finally:
+            run.topic, run.language = asked
 
     def _delegation_advice(self, rec: StageRecord, full: dict[str, Any]) -> list[dict[str, Any]]:
         """Final mission fm-3-brain: goal decomposition + agent selection (advisory) and the deterministic admission

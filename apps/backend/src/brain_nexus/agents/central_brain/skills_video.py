@@ -596,6 +596,19 @@ COVER_TEMPLATES = (("{T}", "headline = topic"), ("{T}: the basics", "headline = 
 COVER_FONT_PX, COVER_MAX_LINES = 96, 3
 
 
+def _shorter(topic: str, per_line: int) -> str | None:
+    """The first words of a long topic that fit on the cover; it never ends on a word like "for" or "the"."""
+    words = topic.split()
+    for n in range(len(words) - 1, 1, -1):
+        head = " ".join(words[:n]).rstrip(" ,;:-")
+        if head.split()[-1].lower() in STOPWORDS:
+            continue
+        lines = _wrap(_cap(head), per_line)
+        if len(lines) <= COVER_MAX_LINES and all(len(x) <= per_line for x in lines):
+            return head
+    return None
+
+
 def cover_variants(rt: StepRuntime, inp: CoverInput) -> HandlerResult:
     """Controlled variants: only the headline wording changes; layout, palette and background are fixed.
     Rejects clipped or misleading headlines; the reviewer sees every variant and the reason for the pick."""
@@ -606,8 +619,11 @@ def cover_variants(rt: StepRuntime, inp: CoverInput) -> HandlerResult:
     per_line = int((int(pr["width"]) - sz["left_px"] - sz["right_px"]) // (COVER_FONT_PX * CHAR_W))
     kw = {k for k in inp.keywords if k not in STOPWORDS}
     variants: list[CoverVariant] = []
-    for i, (tmpl, factor) in enumerate(COVER_TEMPLATES, start=1):
-        head = _cap(tmpl.format(T=inp.topic))
+    forms = [(tmpl.format(T=inp.topic), factor) for tmpl, factor in COVER_TEMPLATES]
+    if len(_wrap(_cap(inp.topic), per_line)) > COVER_MAX_LINES and (short := _shorter(inp.topic, per_line)):
+        forms.append((short, "headline = first words of the topic"))  # Mission 44: a long topic is no reason to hold a piece
+    for i, (said, factor) in enumerate(forms, start=1):
+        head = _cap(said)
         lines = _wrap(head, per_line)
         clipped = len(lines) > COVER_MAX_LINES or any(len(x) > per_line for x in lines)
         bait = tuple(_bait(head))

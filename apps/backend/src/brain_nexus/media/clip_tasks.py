@@ -50,7 +50,7 @@ class MotionStory(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     title: str = Field(min_length=3, max_length=80)
-    scenes: tuple[MotionScene, ...] = Field(min_length=2, max_length=8)
+    scenes: tuple[MotionScene, ...] = Field(min_length=1, max_length=8)
     source: str = Field(default="", max_length=140)  # shown on every scene that has a figure
     disclaimer: str = Field(default="", max_length=160)
     evidence: tuple[str, ...] = ()  # approved texts and dataset values the figures come from
@@ -76,6 +76,7 @@ class ClipNeed(BaseModel):
     language: Literal["en", "hi"] | None = None
     story: MotionStory | None = None
     accent: str = Field(default="#27C2A0", pattern=r"^#[0-9A-Fa-f]{6}$")
+    look: tuple[str, str, str] | None = None  # the piece's own background, text and quiet text; None: our dark page
     required: bool = True
 
     @model_validator(mode="after")
@@ -123,23 +124,32 @@ def _fonts() -> tuple[tuple[str, bytes, str], ...]:
                                        enumerate(fs.faces))
 
 
-def _css(w: int, h: int, accent: str, n: int, cut: list[float], seconds: int) -> str:
-    m, big = round(w * 0.08), round(min(w, h) * 0.085)
+def _css(w: int, h: int, accent: str, n: int, cut: list[float], seconds: int, look: tuple[str, str, str] | None = None) -> str:
+    ground, ink, quiet = look or ("#0B1220", "#F4F7FB", "#B9C6D8")
+    wall = ground if look else "linear-gradient(160deg,#0B1220 0%,#111D33 60%,#0E2A33 100%)"
+    m, big = round(w * 0.08), round(min(w, h) * (0.115 if h > w else 0.1))
     face = "".join(f"@font-face{{font-family:'BN Text';src:url('{p}') format('woff2');font-weight:100 900;"
                    + (f"unicode-range:{r};" if r else "") + "}" for p, _d, r in _fonts())
-    out = [face, "html,body{margin:0;background:#0B1220}",
-           f"#root{{position:relative;width:{w}px;height:{h}px;overflow:hidden;color:#F4F7FB;font-family:'BN Text',"
-           f"sans-serif;background:linear-gradient(160deg,#0B1220 0%,#111D33 60%,#0E2A33 100%)}}",
+    out = [face, f"html,body{{margin:0;background:{ground}}}",
+           f"#root{{position:relative;width:{w}px;height:{h}px;overflow:hidden;color:{ink};font-family:'BN Text',"
+           f"sans-serif;background:{wall}}}",
            ".clip{position:absolute;inset:0}", f".head{{position:absolute;left:{m}px;right:{m}px;top:{round(h * .07)}px;"
-           f"font-size:{round(big * .42)}px;font-weight:600;color:#B9C6D8}}",
-           f".box{{position:absolute;left:{m}px;right:{m}px;top:{round(h * .24)}px}}",
+           f"font-size:{round(big * .36)}px;font-weight:600;color:{quiet}}}",
+           f".box{{position:absolute;left:{m}px;right:{m}px;top:{round(h * .15)}px;bottom:{round(h * .24)}px;display:flex;"
+           "flex-direction:column;justify-content:center}",
+           f".ring{{position:absolute;right:{-round(w * .3)}px;bottom:{-round(w * .38)}px;width:{w}px;height:{w}px;fill:none;"
+           f"stroke:{accent};stroke-linecap:round;opacity:.2;transform-origin:50% 50%;animation:turn {seconds}s linear both}}",
+           ".ring circle{stroke-dasharray:1 1;animation:draw 1.8s cubic-bezier(.2,.8,.2,1) both}",
+           ".ring circle+circle{animation-delay:.35s}.ring circle+circle+circle{animation-delay:.7s}",
+           "@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:.28}}",
+           "@keyframes turn{from{transform:rotate(-70deg)}to{transform:rotate(20deg)}}",
            f".bar{{width:{round(w * .16)}px;height:{max(6, round(h * .006))}px;border-radius:9px;background:{accent};"
            "transform-origin:left}",
-           f".h{{margin:{round(big * .5)}px 0 0;font-size:{big}px;line-height:1.12;font-weight:750;letter-spacing:-.01em}}",
+           f".h{{margin:{round(big * .5)}px 0 0;font-size:{big}px;line-height:1.12;font-weight:750;text-wrap:balance;letter-spacing:-.01em}}",
            f".f{{margin:{round(big * .4)}px 0 0;font-size:{round(big * 1.9)}px;line-height:1;font-weight:800;color:{accent}}}",
-           f".t{{margin:{round(big * .45)}px 0 0;font-size:{round(big * .56)}px;line-height:1.38;color:#D5DEEA}}",
+           f".t{{margin:{round(big * .45)}px 0 0;font-size:{round(big * .56)}px;line-height:1.38;text-wrap:balance;color:{ink}}}",
            f".foot{{position:absolute;left:{m}px;right:{m}px;bottom:{round(h * (.17 if h > w else .07))}px;"
-           f"font-size:{round(big * .34)}px;line-height:1.4;color:#93A4BA}}",
+           f"font-size:{round(big * .26)}px;line-height:1.4;color:{quiet}}}",
            f".line{{position:absolute;left:0;bottom:0;height:{max(6, round(h * .006))}px;width:100%;background:{accent};"
            f"transform-origin:left;animation:grow {seconds}s linear both}}",
            "@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}",
@@ -148,14 +158,15 @@ def _css(w: int, h: int, accent: str, n: int, cut: list[float], seconds: int) ->
            "@keyframes away{from{opacity:1}to{opacity:0}}"]
     for i in range(n):
         a, b = cut[i], cut[i + 1]
-        for cls, kind, off in (("bar", "grow", .05), ("h", "up", .15), ("f", "pop", .35), ("t", "up", .5)):
+        for cls, kind, off in (("bar", "grow", .05), ("h", "up", .15), ("f", "pop", .35), ("t", "up", .9)):
             out.append(f"#s{i} .{cls}{{animation:{kind} .6s cubic-bezier(.2,.8,.2,1) {a + off:.2f}s both}}")
         if i < n - 1:
             out.append(f"#s{i} .box{{animation:away .25s ease-in {b - .25:.2f}s both}}")
     return "".join(out)
 
 
-def composition(story: MotionStory, *, aspect_ratio: str, seconds: int, accent: str) -> Composition:
+def composition(story: MotionStory, *, aspect_ratio: str, seconds: int, accent: str,
+                look: tuple[str, str, str] | None = None) -> Composition:
     """The project HyperFrames renders. The same story gives the same bytes."""
     w, h = SIZES[aspect_ratio]
     weight = [2 + len(s.heading + s.text + s.figure) / 14 for s in story.scenes]  # reading time decides the length
@@ -187,9 +198,12 @@ def composition(story: MotionStory, *, aspect_ratio: str, seconds: int, accent: 
                        for k, v in sorted(var.items())], ensure_ascii=True)
     page = (f'<!doctype html><html lang="en" data-composition-variables="{html.escape(decl, quote=True)}"><head>'
             f'<meta charset="UTF-8"><meta name="viewport" content="width={w}, height={h}"><title>Motion graphic</title>'
-            f'<style>{_css(w, h, accent, len(story.scenes), cut, seconds)}</style></head><body>'
+            f'<style>{_css(w, h, accent, len(story.scenes), cut, seconds, look)}</style></head><body>'
             f'<div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="{seconds}"'
-            f' data-width="{w}" data-height="{h}">{"".join(body)}'
+            f' data-width="{w}" data-height="{h}"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true">'
+            '<circle cx="50" cy="50" r="48" pathLength="1" stroke-width="1.6"/><circle cx="50" cy="50" r="38" pathLength="1" '
+            'stroke-width="3.2"/><circle cx="50" cy="50" r="26" pathLength="1" stroke-width="1.6"/></svg>'
+            f'{"".join(body)}'
             f'<div id="title" class="clip" data-start="0" data-duration="{seconds}" data-track-index="2">'
             '<div class="head" data-var-text="title"></div><div class="line"></div></div></div></body></html>')
     for k, v in var.items():  # the text also stands in the page: a renderer without bindings draws the same words
@@ -240,7 +254,7 @@ def prepare_clip(n: ClipNeed, *, increment: int, variant: int = 0, **about: Any
         return held("FIGURE_WITHOUT_EVIDENCE: " + ", ".join(bad[:6]) + " is not in the approved evidence")
     if n.language == "hi" and not _covers(n.story):
         return held("FONT_MISSING: the project's font has no Devanagari letters; use our own motion engine")
-    comp = composition(n.story, aspect_ratio=n.aspect_ratio, seconds=n.seconds, accent=n.accent)
+    comp = composition(n.story, aspect_ratio=n.aspect_ratio, seconds=n.seconds, accent=n.accent, look=n.look)
     return _request(n, kind="composition", purpose="motion_graphics", text=n.text, increment=increment, variant=variant,
                     extra={"project_sha256": comp.sha256, "variables": comp.variables}, **about), comp
 

@@ -8,8 +8,8 @@ There is no second composer and no prepared script.
 What a script will need is not known before it is written, so a person approves the fixed maximum per kind of order
 (``media.piece_limits``) that ``costs`` adds up here. Topics are covered by the facts named in ``KNOWLEDGE``.
 
-``smoke`` is the small stage: four pieces and one Hindi speech. ``full`` is all ten kinds of content. A piece the small stage
-made is used again.
+``smoke`` is the small stage: four pieces and one Hindi speech. ``full`` is every piece. A piece the small stage made is used
+again. The Hindi presenter is made with Avatar 3: the owner's USD 10 for HeyGen do not reach for a third Avatar 6 video.
 """
 
 from __future__ import annotations
@@ -40,6 +40,11 @@ class Piece:
     stage: Stage = "full"
     language: Literal["en", "hi"] | None = None
     calc: dict[str, Any] = field(default_factory=dict)
+    steps: dict[str, str] = field(default_factory=dict)  # settings of this run only: which engine makes which part
+
+    @property
+    def presenter_engine(self) -> str:
+        return self.steps.get("presenter_engine", "avatar_6")
 
     @property
     def most(self) -> Most:
@@ -69,12 +74,29 @@ PIECES: tuple[Piece, ...] = (
     Piece("D13", "Hindi faceless Short: what leverage does", "faceless_short", "shorts", "faceless_short", _YT, "9:16",
           "लीवरेज क्या करता है", ("Leverage in practice",), language="hi"),
     Piece("D11", "Hybrid Short: reading a currency pair", "hybrid_short", "shorts", "hybrid_short", _YT, "9:16",
-          "Reading a currency pair for forex beginners", ("Reading a currency pair",)),
+          "Reading a currency pair for forex beginners", ("Reading a currency pair",), steps={"broll": "video_1"}),
+    Piece("D18", "Hindi presenter Short: placing a stop-loss", "presenter_short", "shorts", "presenter_short", _YT, "9:16",
+          "स्टॉप-लॉस कहाँ लगाएँ", ("Placing a stop-loss", "Stop-loss discipline"), language="hi",
+          steps={"presenter_engine": "avatar_3"}),
     Piece("D08", "Motion graphic: stop-loss discipline", "motion_graphic", "shorts", "motion_graphic", _YT, "9:16",
-          "Stop-loss discipline for forex beginners", ("Stop-loss discipline",)),
+          "Stop-loss discipline for forex beginners", ("Stop-loss discipline",), steps={"motion": "hyperframes"}),
     Piece("D12", "Long educational video: from risk to position size", "longform", "longform", "longform_education", _YT,
           "16:9", "Risk per trade and position sizing step by step for forex beginners",
           ("Risk per trade", "Position sizing", "Placing a stop-loss")),
+    Piece("D02", "Social graphic: size before entry", "static_graphic", "static", "social_static", _WA, "1:1",
+          "Position size before the trade for forex beginners", ("Position sizing",)),
+    Piece("D03", "Social graphic: leave the stop where it is", "static_graphic", "static", "social_static", _WA, "1:1",
+          "Leaving a stop-loss in place for forex beginners", ("Stop-loss discipline",)),
+    Piece("D14", "Social graphic: leverage works both ways", "static_graphic", "static", "social_static", _WA, "1:1",
+          "Leverage works both ways for forex beginners", ("Leverage in practice",)),
+    Piece("D15", "Market education graphic: base and quote currency", "static_graphic", "static", "educational_graphic", _WA,
+          "1:1", "Base and quote currency of a forex pair for beginners", ("Reading a currency pair",)),
+    Piece("D16", "WhatsApp post: write your trades down", "static_graphic", "static", "social_static", _WA, "1:1",
+          "Writing a forex trading journal every day for beginners", ("Keeping a trading journal",)),
+    Piece("D17", "Branded announcement: our stop-loss lesson", "static_graphic", "static", "social_static", _WA, "1:1",
+          "New lesson: where a forex stop-loss belongs", ("Placing a stop-loss",)),
+    Piece("D07", "YouTube thumbnail: reading a currency pair", "youtube_thumbnail", "static", "youtube_thumbnail", _YT, "16:9",
+          "How to read a forex currency pair", ("Reading a currency pair",)),
 )
 BY_ID = {p.piece_id: p for p in PIECES}
 

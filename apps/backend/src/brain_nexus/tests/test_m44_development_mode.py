@@ -164,7 +164,7 @@ def test_each_smaller_limit_holds(admin_engine, ready, lim, code):
 def test_the_database_itself_refuses_more(db, settings, admin_engine, ready):
     x = ready("check")
     good = {"p": "openai", "mx": 1_000_000, "x": "7 days", "r": "account_owner", "h": True, "a": "TTY_TYPED_PHRASE", "b": None}
-    for bad in ({"mx": 15_000_001}, {"x": "8 days"}, {"r": "billing_approver"}, {"h": False}, {"a": "API"},
+    for bad in ({"mx": 10_000_001}, {"x": "8 days"}, {"r": "billing_approver"}, {"h": False}, {"a": "API"},
                 {"p": "cloudinary", "mx": 1, "b": 10}, {"p": "cloudinary", "mx": 0, "b": 2_000_000_001}):
         v = {**good, **bad}
         with pytest.raises(DBAPIError), db.scoped(x.tn) as conn:

@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
-from brain_nexus.media.clip_tasks import ClipNeed
+from brain_nexus.media.clip_tasks import ClipNeed, MotionScene, MotionStory
 from brain_nexus.media.creative.asset_need import AssetNeed
 from brain_nexus.media.provider_accounts import names_ai
 
@@ -110,6 +110,36 @@ def needs_of(brief: Any, *, max_images: int) -> tuple[AssetNeed, ...]:
     except ImportError:
         raise GenerationRefused("ASSET_PLAN_MISSING", "this build cannot say which media a brief needs") from None
     return tuple(plan_assets(brief, max_images=max(0, min(max_images, MAX_IMAGES))))
+
+
+def moving_needs(brief: Any, sel: Any) -> tuple[ClipNeed, ...]:
+    """Moving scenes and motion graphics, only where the settings of the run name their engine: generated scenes between the
+    presenter's parts of a hybrid piece, and two points of a motion graphic. The piece shows exactly the script's words."""
+    if sel is None:
+        return ()
+    out: list[ClipNeed] = []
+    aspect = brief.visual.primary_aspect
+    if brief.format_key == "hybrid_short" and sel.broll == "video_1":
+        from brain_nexus.media.creative.asset_plan import plan_assets
+
+        for n in plan_assets(brief, max_images=0, max_clips=2):
+            if n.role == "b_roll":
+                out.append(ClipNeed(need_id=n.need_id, role="b_roll", unit_id=n.unit_id, text=n.text[:2000], seconds=n.max_seconds,
+                                    aspect_ratio=aspect))
+    if brief.format_key == "motion_graphic" and sel.motion == "hyperframes":
+        p = brief.visual.palette
+        for u in brief.units[1:-1][:2]:
+            whole = " ".join(x for x in (u.body, *u.points) if x)
+            said = whole if len(whole) <= 160 else whole[:160].rsplit(" ", 1)[0]
+            t = brief.timing.scenes_ms[u.index] if brief.timing is not None else 6000
+            words = [u.headline, said, brief.units[0].headline]  # the script passed the claim check: nothing else is shown
+            out.append(ClipNeed(
+                need_id=f"motion:{u.unit_id}", role="motion", unit_id=u.unit_id, text=f"Motion graphic of {u.unit_id}",
+                seconds=min(9, max(4, -(-t // 1000))), aspect_ratio=aspect, language=brief.audience.language, accent=p.accent,
+                look=(p.background, p.ink, p.ink_muted),
+                story=MotionStory(title=brief.units[0].headline[:80], evidence=tuple(words), scenes=(
+                    MotionScene(heading=u.headline[:60], text=said),))))
+    return tuple(out)
 
 
 # ---- who makes what -----------------------------------------------------------------------------------------------
@@ -732,6 +762,7 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
     gw = gateway if gateway is not None else _gateway(db, settings, t, b, store)
     needs = needs_of(brief, max_images=max_images)
     choices, sel = _studio(db, settings, t, b, brief, choices, automation_id, any(n.role == "presenter" for n in needs))
+    needs = (*needs, *moving_needs(brief, sel))
     run = str(brief.messaging.copy_ref or "").startswith("script:production-run:")
     return gw, plan(gw, principal, needs, brief_id=brief_id, selection=sel, most=MOST.get(brief.format_key) if run else None,
                     max_microcredits=max_microcredits, confirm_spend=confirm_spend, choices=choices,
