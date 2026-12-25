@@ -22,7 +22,7 @@ import json
 import re
 import uuid
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -123,6 +123,9 @@ class CopyOverride(_M):
     takeaway: str = Field(default="", max_length=160)
     exact: bool = Field(default=False, description="a finished script: only these words, no sandbox playbook text")
     sources: tuple[str, ...] = Field(default=(), max_length=3)  # names of the sources the script rests on (shown)
+    pictures: tuple[Annotated[str, Field(min_length=3, max_length=300)], ...] = Field(
+        default=(), max_length=10, description="what each scene's picture shows, in English: the opening, one per "
+        "point, the closing; only with ``exact``")
 
 
 Category = Literal["finance", "education", "technology", "healthcare", "real_estate", "general"]
@@ -150,8 +153,9 @@ class BriefRequest(_M):
         for key, unset in (("artwork_led", False), ("category", "finance"), ("dataset", None), ("language", "en")):
             if doc[key] == unset:
                 del doc[key]
-        if doc.get("copy_override") and not doc["copy_override"]["sources"]:
-            del doc["copy_override"]["sources"]
+        for key in ("sources", "pictures"):
+            if doc.get("copy_override") and not doc["copy_override"][key]:
+                del doc["copy_override"][key]
         return json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -363,6 +367,7 @@ class ContentUnit(_M):
     chart: bool = False
     narration: str = ""
     presenter: bool = False
+    picture_idea: str = Field(default="", max_length=300)  # the script's own idea for the picture of this unit
 
 
 class TimingPlan(_M):
@@ -461,7 +466,11 @@ def _canon(obj: Any) -> str:
 
 
 def brief_digest(b: StructuredCreativeBrief) -> str:
-    return hashlib.sha256(_canon(b.model_dump(mode="json", exclude={"brief_sha256"})).encode("utf-8")).hexdigest()
+    doc = b.model_dump(mode="json", exclude={"brief_sha256"})
+    for u in doc["units"]:  # a later field counts only when set: the digests of older briefs stay the same
+        if not u["picture_idea"]:
+            del u["picture_idea"]
+    return hashlib.sha256(_canon(doc).encode("utf-8")).hexdigest()
 
 
 _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -570,6 +579,22 @@ def _topic_from_copy(req: BriefRequest) -> Topic:
                  # one request to save is enough
                  cta="" if re.search(r"\b(save|keep|bookmark)\b" if not hi else "सेव|सहेज", c.takeaway, re.I)
                  else lang.label(req.language, "save"))
+
+
+def _pictures(req: BriefRequest) -> tuple[str, ...]:
+    """The script's own picture ideas; each one belongs to one passage, so a wrong count is refused, never cut."""
+    from brain_nexus.media.creative import artwork as art
+
+    c = req.copy_override
+    if c is None or not c.pictures:
+        return ()
+    if not c.exact or len(c.pictures) != len(c.points) + 2:
+        raise BriefRefused("COPY_PICTURES_MISMATCH", "picture ideas need a finished script (exact) and one idea for the "
+                           "opening, each point and the closing", {"given": len(c.pictures), "wanted": len(c.points) + 2})
+    if hits := [p[:80] for p in c.pictures if art.screen_prompt(p) or lang.devanagari_share(p) > 0]:
+        raise BriefRefused("ARTWORK_PROMPT_REFUSED", "a picture idea fails the imagery rules (English words, no money "
+                           "signs, logos or known people)", {"ideas": hits})
+    return c.pictures
 
 
 def _topic_from_data(req: BriefRequest) -> Topic:
@@ -822,15 +847,18 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
         middle[at:at] = ["point"] * min(gap, points)  # type: ignore[list-item]
     roles: list[Role] = [first, *middle[:body_n], "takeaway"]
     roles = roles[:n] if n >= 2 else roles[:1]
-    if presenter == "full":
-        flags = [True] * len(roles)
-    elif presenter == "alternate":
-        flags = [r in ("cover", "point", "takeaway", "myth_fact") or i == 0 for i, r in enumerate(roles)]
-        if all(flags):  # a hybrid needs B-roll: hand every other talking unit to motion graphics
-            flags = [i % 2 == 0 for i in range(len(roles))]
-    else:
-        flags = [False] * len(roles)
-    return roles, flags
+    return roles, _presenter_units(roles) if presenter in ("full", "alternate") else [False] * len(roles)
+
+
+def _presenter_units(roles: list[Role]) -> list[bool]:
+    """The units the presenter speaks on camera: the opening and the closing, from five units on also the talking one
+    nearest to the middle. The others are told by the same voice over their own pictures and figures: a face that stays
+    for a whole Short tires the eye, and every second of it is paid for."""
+    n = len(roles)
+    on = {0, n - 1}
+    if n >= 5:
+        on.add(min(range(2, n - 2), key=lambda i: (roles[i] not in ("point", "myth_fact"), abs(i - (n - 1) / 2), i)))
+    return [i in on for i in range(n)]
 
 
 def _groups(points: int, slots: int) -> list[int]:
@@ -881,7 +909,7 @@ def _supplied(topic: Topic) -> bool:
 
 def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignChoice, roles: list[Role],
            presenter: list[bool], fmt_layouts: tuple[str, ...], hook: str, hook_pattern: HookPattern, angle: str,
-           slot: int, language: str = "en") -> tuple[ContentUnit, ...]:
+           slot: int, language: str = "en", pictures: tuple[str, ...] = ()) -> tuple[ContentUnit, ...]:
     calc = calc if language == "en" else None
 
     def lab(key: str) -> str:
@@ -918,6 +946,9 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
         base: dict[str, Any] = {"unit_id": f"u{i + 1:02d}", "index": i, "role": role, "layout_family": fam,
                                 "composition": comp, "kicker": topic.kicker, "presenter": presenter[i]}
         head = lead_head if i == 0 else ""
+        if pictures:  # a unit that tells several points shows the first one
+            base["picture_idea"] = pictures[0] if i == 0 else pictures[-1] if role == "takeaway" else \
+                pictures[told + 1] if role in ("point", "checklist") else ""
         if role == "cover":
             u = ContentUnit(**base, headline=head or topic.headline,
                             highlight=topic.highlight if (head or topic.headline) == topic.headline else "",
@@ -1273,7 +1304,8 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
             raise BriefRefused("NOT_ENOUGH_CONTENT", f"this topic has content for {len(roles)} different units; "
                                "ask for fewer units or supply more copy", {"units_available": len(roles)})
         n = len(roles)
-        units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot, req.language)
+        units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot, req.language,
+                       _pictures(req))
         try:
             units, timing = _fit_timing(units, fmt, spec, own_words=_supplied(topic))
             break

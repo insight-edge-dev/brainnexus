@@ -289,16 +289,16 @@ def test_a_landscape_presenter_fits_a_vertical_video(tmp_path, look):
     b = _brief("presenter_short", "How an emergency fund protects a family", "youtube", units=3)
     given = _pictures(ctx, b)
     for i, u in enumerate(b.units):
-        wav, _ = M.speech(B.timed_text(u, True), seed=i + 1)
+        wav, words = M.speech(B.timed_text(u, True), seed=i + 1)
         given.append(_put(ctx, "presenter", M.head(wav, tmp_path / "fx", name=u.unit_id, size=(1280, 720), close=False,
-                                                   at=0.36), u.unit_id))
+                                                   at=0.36), u.unit_id) if u.presenter else
+                     _put(ctx, "narration", wav, u.unit_id, words=words))
     ov = {u.unit_id: {"presenter_look": look} for u in b.units} if look == "full" else None
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=2, overrides=ov)
     scenes = res["video"]["scenes"]
-    assert {s["presenter_shown"] for s in scenes} == {"framed" if look == "framed" else "full_frame"}
-    rep = _report(b, res)  # the presenter in every scene, always framed alike: what the owner rejected
+    assert {s["presenter_shown"] for s in scenes if s["presenter"]} == {"framed" if look == "framed" else "full_frame"}
+    rep = _report(b, res)  # one picture held for a whole scene: what the owner rejected
     assert _own_faults(rep) == {"T-SCALE", "V-REPETITION"} and rep.score <= qc.BLOCKED_SCORE, rep.blocking_defects
-    assert {"V-REPETITION:still", "V-REPETITION:framing", "V-REPETITION:layout"} <= {d.check_id for d in rep.blocking_defects}
     assert "V-PLACEHOLDER" in _ids(rep.blocking_defects) and any(d.check_id == "V-FLAT-DRAWING" for d in rep.advice)
     for s in scenes:
         assert _marked(ctx.store.get(T, BR, s["keyframe_sha256"]))
