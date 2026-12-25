@@ -70,8 +70,8 @@
     "READY": 6
   },
   "definition": {
-    "definition_sha256": "f4e8536e2df85cb25b5903c8e449c01c1af3be8e792d409dd2d5e4ee7b554bfa",
-    "version": "2026-12-25.1"
+    "definition_sha256": "60afa507b8c8a7572cf600c9557166126ca90f838b200b0820bc98fbe3b4135d",
+    "version": "2026-12-25.2"
   },
   "first_stage_blocking": [
     "openai:endpoints",
@@ -105,15 +105,16 @@
   ],
   "first_stage_plan": {
     "conflicts": [],
-    "max_usd": "3.4134",
+    "max_usd": "5.0337",
     "pending_owner": [
       "price:avatar_6",
       "price:elevenlabs",
-      "price:openai_image"
+      "price:openai_image",
+      "price:openai_text"
     ],
-    "stage_maximum": "at most USD 3.4134 (the owner still confirms the price of: avatar_6, elevenlabs, openai_image)"
+    "stage_maximum": "at most USD 5.0337 (the owner still confirms the price of: avatar_6, elevenlabs, openai_image, openai_text)"
   },
-  "generated_on": "2026-12-24",
+  "generated_on": "2026-12-26",
   "generator": "apps/backend/scripts/m41_provider_readiness.py (offline: tools without --db)",
   "held": [
     "youtube:permissions",
@@ -147,74 +148,230 @@
   "plan_lines": [
     {
       "deliverable_id": "D01",
+      "derivation": "developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-12-20): USD 2 a million tokens in, USD 10 a million out; at most 4,000 tokens out and 27,000 in for each request",
+      "item": "D01",
+      "label": "ESTIMATED",
+      "max_microcredits": 200000,
+      "max_per_request_microcredits": 100000,
+      "max_usd": "0.2000",
+      "model_id": "gpt-6.2-sol",
+      "provider_id": "openai",
+      "requests": 2,
+      "stage": "smoke",
+      "step": "openai_text",
+      "title": "Financial graphic: decide the risk first: script (with one repair)",
+      "units": {
+        "kind": "script request",
+        "maximum": 2
+      }
+    },
+    {
+      "deliverable_id": "D01",
       "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
-      "item": "A1",
+      "item": "D01",
       "label": "ESTIMATED",
       "max_microcredits": 75000,
+      "max_per_request_microcredits": 75000,
       "max_usd": "0.0750",
       "model_id": "gpt-image-2.6-sunburst",
       "provider_id": "openai",
       "requests": 1,
       "stage": "smoke",
       "step": "openai_image",
-      "title": "Picture for D01",
+      "title": "Financial graphic: decide the risk first: pictures",
       "units": {
         "kind": "image",
         "maximum": 1
       }
     },
     {
-      "deliverable_id": "D10",
-      "derivation": "owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
-      "item": "H1",
+      "deliverable_id": "D06",
+      "derivation": "developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-12-20): USD 2 a million tokens in, USD 10 a million out; at most 4,000 tokens out and 27,000 in for each request",
+      "item": "D06",
       "label": "ESTIMATED",
-      "max_microcredits": 3300000,
-      "max_usd": "3.3000",
-      "model_id": "heygen-avatar-6",
-      "provider_id": "heygen",
+      "max_microcredits": 200000,
+      "max_per_request_microcredits": 100000,
+      "max_usd": "0.2000",
+      "model_id": "gpt-6.2-sol",
+      "provider_id": "openai",
+      "requests": 2,
+      "stage": "smoke",
+      "step": "openai_text",
+      "title": "YouTube thumbnail: position sizing: script (with one repair)",
+      "units": {
+        "kind": "script request",
+        "maximum": 2
+      }
+    },
+    {
+      "deliverable_id": "D06",
+      "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
+      "item": "D06",
+      "label": "ESTIMATED",
+      "max_microcredits": 75000,
+      "max_per_request_microcredits": 75000,
+      "max_usd": "0.0750",
+      "model_id": "gpt-image-2.6-sunburst",
+      "provider_id": "openai",
       "requests": 1,
       "stage": "smoke",
-      "step": "avatar_6",
-      "title": "30 second English presenter, Avatar 6",
+      "step": "openai_image",
+      "title": "YouTube thumbnail: position sizing: pictures",
       "units": {
-        "kind": "second",
-        "maximum": 33
+        "kind": "image",
+        "maximum": 1
+      }
+    },
+    {
+      "deliverable_id": "D09",
+      "derivation": "developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-12-20): USD 2 a million tokens in, USD 10 a million out; at most 4,000 tokens out and 27,000 in for each request",
+      "item": "D09",
+      "label": "ESTIMATED",
+      "max_microcredits": 200000,
+      "max_per_request_microcredits": 100000,
+      "max_usd": "0.2000",
+      "model_id": "gpt-6.2-sol",
+      "provider_id": "openai",
+      "requests": 2,
+      "stage": "smoke",
+      "step": "openai_text",
+      "title": "Faceless Short: leverage works both ways: script (with one repair)",
+      "units": {
+        "kind": "script request",
+        "maximum": 2
+      }
+    },
+    {
+      "deliverable_id": "D09",
+      "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
+      "item": "D09",
+      "label": "ESTIMATED",
+      "max_microcredits": 450000,
+      "max_per_request_microcredits": 75000,
+      "max_usd": "0.4500",
+      "model_id": "gpt-image-2.6-sunburst",
+      "provider_id": "openai",
+      "requests": 6,
+      "stage": "smoke",
+      "step": "openai_image",
+      "title": "Faceless Short: leverage works both ways: pictures",
+      "units": {
+        "kind": "image",
+        "maximum": 6
       }
     },
     {
       "deliverable_id": "D09",
       "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
-      "item": "N1",
+      "item": "D09",
       "label": "ESTIMATED",
-      "max_microcredits": 6880,
-      "max_usd": "0.0069",
+      "max_microcredits": 128000,
+      "max_per_request_microcredits": 80000,
+      "max_usd": "0.1280",
       "model_id": "eleven_multilingual_v2",
       "provider_id": "elevenlabs",
-      "requests": 1,
+      "requests": 6,
       "stage": "smoke",
       "step": "elevenlabs",
-      "title": "Narration for D09, part 1",
+      "title": "Faceless Short: leverage works both ways: speech",
       "units": {
         "kind": "character",
-        "maximum": 86
+        "maximum": 1600
+      }
+    },
+    {
+      "deliverable_id": "D10",
+      "derivation": "developers.openai.com/api/docs/models/gpt-6.2-sol (read 2026-12-20): USD 2 a million tokens in, USD 10 a million out; at most 4,000 tokens out and 27,000 in for each request",
+      "item": "D10",
+      "label": "ESTIMATED",
+      "max_microcredits": 200000,
+      "max_per_request_microcredits": 100000,
+      "max_usd": "0.2000",
+      "model_id": "gpt-6.2-sol",
+      "provider_id": "openai",
+      "requests": 2,
+      "stage": "smoke",
+      "step": "openai_text",
+      "title": "Presenter Short: placing a stop-loss: script (with one repair)",
+      "units": {
+        "kind": "script request",
+        "maximum": 2
+      }
+    },
+    {
+      "deliverable_id": "D10",
+      "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
+      "item": "D10",
+      "label": "ESTIMATED",
+      "max_microcredits": 375000,
+      "max_per_request_microcredits": 75000,
+      "max_usd": "0.3750",
+      "model_id": "gpt-image-2.6-sunburst",
+      "provider_id": "openai",
+      "requests": 5,
+      "stage": "smoke",
+      "step": "openai_image",
+      "title": "Presenter Short: placing a stop-loss: pictures",
+      "units": {
+        "kind": "image",
+        "maximum": 5
       }
     },
     {
       "deliverable_id": "D10",
       "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
-      "item": "H1+voice",
+      "item": "D10",
       "label": "ESTIMATED",
-      "max_microcredits": 31520,
-      "max_usd": "0.0316",
+      "max_microcredits": 120000,
+      "max_per_request_microcredits": 80000,
+      "max_usd": "0.1200",
+      "model_id": "eleven_multilingual_v2",
+      "provider_id": "elevenlabs",
+      "requests": 5,
+      "stage": "smoke",
+      "step": "elevenlabs",
+      "title": "Presenter Short: placing a stop-loss: speech",
+      "units": {
+        "kind": "character",
+        "maximum": 1500
+      }
+    },
+    {
+      "deliverable_id": "D10",
+      "derivation": "owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
+      "item": "D10",
+      "label": "ESTIMATED",
+      "max_microcredits": 3000000,
+      "max_per_request_microcredits": 1600000,
+      "max_usd": "3.0000",
+      "model_id": "heygen-avatar-6",
+      "provider_id": "heygen",
+      "requests": 2,
+      "stage": "smoke",
+      "step": "avatar_6",
+      "title": "Presenter Short: placing a stop-loss: presenter clips",
+      "units": {
+        "kind": "second",
+        "maximum": 30
+      }
+    },
+    {
+      "deliverable_id": null,
+      "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
+      "item": "V1",
+      "label": "ESTIMATED",
+      "max_microcredits": 10640,
+      "max_per_request_microcredits": 10640,
+      "max_usd": "0.0107",
       "model_id": "eleven_multilingual_v2",
       "provider_id": "elevenlabs",
       "requests": 1,
       "stage": "smoke",
       "step": "elevenlabs",
-      "title": "Speech for H1",
+      "title": "Hindi speech, one full scene",
       "units": {
         "kind": "character",
-        "maximum": 394
+        "maximum": 133
       }
     }
   ],
@@ -315,22 +472,22 @@
           "codes": [
             "BILLING_APPROVAL_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record; proposed limits: USD 15.0000 in total, USD 0.1000 per request (a proposal, not an approval)",
+          "detail": "no BILLING_APPROVE record; proposed limits: USD 10.0000 in total, USD 0.1000 per request (a proposal, not an approval)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
           "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
-          "detail": "one picture; the owner still verifies the per-image ceiling",
+          "detail": "all pictures of the first stage; the owner still verifies the per-image ceiling",
           "label": "Maximum possible charge",
           "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
+            "derivation": "13 request(s) for D01, D06, D09, D10; developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
             "label": "ESTIMATED",
-            "max_microcredits": 75000,
-            "max_usd": "0.0750"
+            "max_microcredits": 975000,
+            "max_usd": "0.9750"
           }
         },
         {
@@ -470,22 +627,22 @@
           "codes": [
             "BILLING_APPROVAL_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record; proposed limits: USD 15.0000 in total, USD 0.1000 per request (a proposal, not an approval)",
+          "detail": "no BILLING_APPROVE record; proposed limits: USD 10.0000 in total, USD 0.1000 per request (a proposal, not an approval)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
           "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
-          "detail": "one narration; the owner still verifies the rate",
+          "detail": "all speech of the first stage; the owner still verifies the rate",
           "label": "Maximum possible charge",
           "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
+            "derivation": "12 request(s) for D09, D10, V1; elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
             "label": "ESTIMATED",
-            "max_microcredits": 6880,
-            "max_usd": "0.0069"
+            "max_microcredits": 258640,
+            "max_usd": "0.2587"
           }
         },
         {
@@ -619,22 +776,22 @@
           "codes": [
             "BILLING_APPROVAL_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record; proposed limits: USD 15.0000 in total, USD 6.5000 per request (a proposal, not an approval)",
+          "detail": "no BILLING_APPROVE record; proposed limits: USD 10.0000 in total, USD 6.5000 per request (a proposal, not an approval)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
           "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
-          "detail": "one 30 second Avatar 6 clip at the planned upper bound (twice the starting price)",
+          "detail": "every Avatar 6 clip of the first stage at the planned upper bound",
           "label": "Maximum possible charge",
           "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
+            "derivation": "2 request(s) for D10; owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
             "label": "ESTIMATED",
-            "max_microcredits": 3300000,
-            "max_usd": "3.3000"
+            "max_microcredits": 3000000,
+            "max_usd": "3.0000"
           }
         },
         {
@@ -761,7 +918,7 @@
             "BILLING_APPROVAL_MISSING",
             "HUMAN_GO_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record and no GO. Each upload reserves one GO request and one GO allows at most 60 (24 h); the smoke stage uploads up to 3 finished files (ESTIMATED upper bound; working files stay on local storage)",
+          "detail": "no BILLING_APPROVE record and no GO. Each upload reserves one GO request and one GO allows at most 60 (24 h); the smoke stage uploads up to 6 finished files (ESTIMATED upper bound; working files stay on local storage)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py GO_MAX_REQUESTS; apps/backend/src/brain_nexus/media/cloudinary_ops.py; apps/backend/src/brain_nexus/media/benchmark/costs.py store_uploads",
           "status": "MISSING"

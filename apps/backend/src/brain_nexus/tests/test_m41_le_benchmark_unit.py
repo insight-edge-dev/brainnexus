@@ -18,6 +18,7 @@ import pytest
 from brain_nexus.connectors import activation_b91 as act
 from brain_nexus.media import video_tasks as vt
 from brain_nexus.media.benchmark import LABEL, NOT_REPORTED_MOCK, costs
+from brain_nexus.media.benchmark import pieces as pieces_mod
 from brain_nexus.media.benchmark import readiness as rd
 from brain_nexus.media.benchmark.definition import (
     NARRATION_SAMPLE_MAX_CHARS,
@@ -139,15 +140,21 @@ def test_stages_samples_and_bounds():
 # ---- maximum cost per operation -------------------------------------------------------------------------------------
 def test_a_live_plan_states_every_maximum_and_a_mock_plan_spends_nothing():
     p = costs.stage_plan("smoke", LIVE, backend="cloudinary", live_scope=True)
-    lines = {x["item"]: x for x in p["lines"]}
-    assert set(lines) == {"A1", "N1", "H1", "H1+voice"} and all(x["label"] == "ESTIMATED" for x in lines.values())
-    assert all(x["max_microcredits"] > 0 and x["derivation"] for x in lines.values())
-    assert p["pending_owner"] == ["price:avatar_6", "price:elevenlabs", "price:openai_image"] and p["conflicts"] == []
-    assert p["store_uploads"]["planned_uploads"] == costs.FINALS["D01"] + costs.FINALS["D10"] <= act.GO_MAX_REQUESTS
+    pieces = ("D01", "D06", "D09", "D10")
+    lines = {(x["item"], x["step"]): x for x in p["lines"]}
+    assert len(lines) == len(p["lines"]) and all(x["label"] == "ESTIMATED" for x in lines.values())
+    # every piece states its script and its pictures; speech and presenter where the piece has them; V1 is the Hindi voice
+    assert set(lines) == {(i, s) for i in pieces for s in ("openai_text", "openai_image")} | {
+        ("D09", "elevenlabs"), ("D10", "elevenlabs"), ("D10", "avatar_6"), ("V1", "elevenlabs")}
+    assert all(x["max_microcredits"] > 0 and x["requests"] > 0 and x["derivation"] for x in lines.values())
+    assert p["max_microcredits"] == sum(x["max_microcredits"] for x in lines.values())
+    assert p["pending_owner"] == [f"price:{e}" for e in ("avatar_6", "elevenlabs", "openai_image", "openai_text")]
+    assert p["conflicts"] == []
+    assert p["store_uploads"]["planned_uploads"] == sum(costs.finals_of(pieces_mod.BY_ID[i]) for i in pieces) <= act.GO_MAX_REQUESTS
     assert costs.stage_plan("smoke", LIVE, backend="local", live_scope=True)["store_uploads"] is None
     # a stage that would not fit is still stated, never hidden
     with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(costs.FINALS, "D01", act.GO_MAX_REQUESTS + 1)
+        mp.setattr(costs, "finals_of", lambda _p: act.GO_MAX_REQUESTS)
         got = costs.stage_plan("smoke", LIVE, backend="cloudinary", live_scope=True)
         assert [c["code"] for c in got["conflicts"]] == ["STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"] and not got["fits"]
     m = costs.stage_plan("smoke", {"text": "mock", "narration": "mock", "presenter": "mock"}, backend="local",
@@ -325,14 +332,11 @@ def test_not_reported_wording():
     assert NOT_REPORTED_MOCK == "not reported (mock provider)" and "operator-approved beyond RC4" in LABEL
 
 
-def test_the_paid_picture_goes_into_its_own_graphic_only():
-    from brain_nexus.media.benchmark import real
+def test_every_graphic_orders_its_own_picture_and_one_shows_it_large():
     from brain_nexus.media.creative.brief import ARTWORK_LED, BriefRequest, build_batch
 
     d = definition()
-    got = {"A1": {"status": "READY", "asset_sha256": "a" * 64}, "A2": {"status": "FAILED", "asset_sha256": None}}
-    assert real.picture("D01", got) == "a" * 64 and real.picture("D02", got) is None and real.picture("D10", got) is None
-    assert real.missing("D01", got, video=False) == [] and real.missing("D02", got, video=False) == ["A2 FAILED"]
+    assert all(p.most.pictures >= 1 for p in pieces_mod.PIECES)
     # the graphic that receives it shows the picture large; every other item keeps its own layout rule
     assert [x.deliverable_id for x in d.deliverables if x.brief.item().get("artwork_led")] == ["D01"]
     brief = build_batch(tenant_id="t", brand_id="b", requests=[BriefRequest(**d.deliverable("D01").brief.item())],

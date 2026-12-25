@@ -71,18 +71,19 @@ def orders_of(p: P.Piece, prices: Mapping[str, int] | None = None, increment_s: 
     rows = [("openai_text", SCRIPTS, SCRIPTS, 1), ("openai_image", m.pictures, m.pictures, 1),
             ("elevenlabs", m.speeches, m.speech_characters, min(ONE_SPEECH, m.speech_characters))]
     if m.clips:  # each clip is rounded up to the billing step on its own
-        rows.append(("avatar_6", m.clips, m.clip_seconds + m.clips * (increment_s - 1), up(m.longest_clip)))
+        rows.append((p.presenter_engine, m.clips, m.clip_seconds + m.clips * (increment_s - 1), up(m.longest_clip)))
     if m.scenes:
         one = up(m.scene_seconds // m.scenes)
         rows.append(("video_1", m.scenes, one * m.scenes, one))
     if m.motion:
-        rows.append(("hyperframes", m.motion, up(m.motion_seconds), up(m.motion_seconds)))
+        one = up(m.motion_seconds // m.motion)
+        rows.append(("hyperframes", m.motion, one * m.motion, one))
     return [{"engine": e, "requests": n, "units": u, "each": one * price(e), "total": u * price(e)}
             for e, n, u, one in rows if n]
 
 
 _WHAT = {"openai_text": "script (with one repair)", "openai_image": "pictures", "elevenlabs": "speech",
-         "avatar_6": "presenter clips", "video_1": "generated background scenes", "hyperframes": "motion graphic"}
+         "avatar_6": "presenter clips", "avatar_3": "presenter clips with Avatar 3", "video_1": "generated background scenes", "hyperframes": "motion graphics"}
 
 
 def benchmark_plan(stage: str = "full", *, prices: Mapping[str, int] | None = None, increment_s: int = 1,

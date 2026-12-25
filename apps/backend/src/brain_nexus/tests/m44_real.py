@@ -66,6 +66,18 @@ def script(request: Any) -> dict[str, Any]:
             "closing": "Read it again tomorrow, slowly and without any hurry at all." if spoken else "Read it again tomorrow."}
 
 
+def moving(folder: Any, name: str, n: int, seconds: int) -> bytes:
+    """A silent film of one place: the picture drifts."""
+    from brain_nexus.media.render import engine
+
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.png").write_bytes(M.photo(40 + n, (1024, 1536), subject=("umbrella", "blocks", "plant", "jar")[n % 4]))
+    engine.run_ffmpeg(["-y", "-loop", "1", "-framerate", "25", "-t", str(seconds), "-i", f"{name}.png", "-vf",
+                       f"crop=iw*0.8:ih*0.8:iw*0.2*t/{seconds}:ih*0.1,scale=1080:1920,format=yuv420p", "-c:v",
+                       engine.h264_encoder(), f"{name}.mp4"], cwd=folder)
+    return (folder / f"{name}.mp4").read_bytes()
+
+
 class Fakes:
     """The three providers. ``rule(provider, request, n)`` may raise a ProviderError or return another answer."""
 
@@ -125,8 +137,11 @@ class Fakes:
             sha = r.options.get("audio_sha256") or r.options.get("audio_asset_sha256")
             wav = a.audio_source(sha)[0] if sha and a.audio_source else None
             wide = str(r.options.get("aspect_ratio") or "9:16") == "16:9"
-            data = M.head(wav, self.folder, size=(960, 540) if wide else (540, 960), name=f"clip{n}",
-                          seconds=None if wav else 4.0)
+            if r.options.get("clip_kind"):  # a generated scene or a rendered motion graphic: nobody speaks in it
+                data = moving(self.folder, f"scene{n}", n, int(r.options["seconds"]))
+            else:
+                data = M.head(wav, self.folder, size=(960, 540) if wide else (540, 960), name=f"clip{n}",
+                              seconds=None if wav else 4.0)
             kind, mime, units = MediaKind.VIDEO, "video/mp4", (0, min(6, int(r.options.get("max_duration_s") or 6)))
         sha = hashlib.sha256(data).hexdigest()
         a.blobs[sha] = data

@@ -27,6 +27,7 @@ def checks(engine) -> str:
 def test_round_trip_guards_and_the_only_changed_rule(settings, admin_engine):
     drop_selections(admin_engine)
     drop_m44_rows(admin_engine)
+    _alembic("downgrade", "0050_benchmark_limits")  # 0061 lowers the limit again
     up = checks(admin_engine)
     assert "max_microcredits <= 15000000" in up and "5000000)" not in up.replace("15000000)", "")
     try:

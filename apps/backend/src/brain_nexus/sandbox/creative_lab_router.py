@@ -145,8 +145,10 @@ class CreativeLabProviderMedia(BaseModel):
     artwork: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> its own picture")
     narration: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> speech asset")
     presenter: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> avatar clip")
+    b_roll: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> generated scene")
+    motion: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> motion graphic")
 
-    @field_validator("artwork", "narration", "presenter")
+    @field_validator("artwork", "narration", "presenter", "b_roll", "motion")
     @classmethod
     def _refs(cls, v: dict[str, str]) -> dict[str, str]:
         if any(not re.fullmatch(r"u[0-9]{2}", k) or not re.fullmatch(r"[0-9a-f]{64}", x) for k, x in v.items()):
@@ -157,7 +159,7 @@ class CreativeLabProviderMedia(BaseModel):
         art: list[tuple[str, str | None, str]] = [("artwork", None, self.artwork_sha256)] if self.artwork_sha256 else []
         return [*art, *(("artwork", u, s) for u, s in sorted(self.artwork.items())),
                 *(("narration", u, s) for u, s in sorted(self.narration.items())),
-                *(("presenter", u, s) for u, s in sorted(self.presenter.items()))]
+                *((role, u, s) for role in ("presenter", "b_roll", "motion") for u, s in sorted(getattr(self, role).items()))]
 
 
 class CreativeLabProviderAsset(BaseModel):
