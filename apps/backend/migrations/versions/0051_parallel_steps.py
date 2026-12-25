@@ -17,7 +17,7 @@ Downgrade: the earlier list of kinds is enforced again for new rows; stored rows
 cancelled first, so they cannot collide with a planned slot or topic.
 
 Revision ID: 0051_parallel_steps
-Revises: 0049_provider_selection
+Revises: 0050_benchmark_limits
 """
 
 from alembic import op
@@ -25,7 +25,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0051_parallel_steps"
-down_revision = "0049_provider_selection"
+down_revision = "0050_benchmark_limits"
 branch_labels = None
 depends_on = None
 
