@@ -1229,6 +1229,8 @@ cmd_benchmark() {
     readiness) ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/m41_provider_readiness.py "$@" ) ;;
     run|status)
       sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+      # the store the API reads, so that the finished files are seen in the dashboards
+      export BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"; mkdir -p "$BN_MEDIA_STORE_DIR" "$PRODUCTION_RUNS_DIR"
       if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
         with_backend_env winpty "$p" scripts/benchmark_m41.py "$sub" --allow-persistent-sandbox "$@"
       else
@@ -1258,7 +1260,9 @@ cmd_activate_benchmark() {
     # no database needed
     *" --check "*|*" --new "*|*" --presenters "*|*" --previews "*|*" --help "*|*" -h "*)
       ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/activate_benchmark.py "$@" ); return ;;
-    *" --read-accounts "*)  # no database either, but a real terminal: a person runs it
+    *" --read-accounts "*)  # a real terminal: a person runs it; with the database the lists go into the studio at once
+      case " $* " in *" --root "*) ;; *) if sandbox_db require >/dev/null 2>&1; then
+        with_backend_env person_python "$p" scripts/activate_benchmark.py "$@"; return; fi ;; esac
       ( export PYTHONPATH="$BACKEND/src"; cd "$BACKEND" && person_python "$p" scripts/activate_benchmark.py "$@" ); return ;;
     *) sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)" ;;
   esac

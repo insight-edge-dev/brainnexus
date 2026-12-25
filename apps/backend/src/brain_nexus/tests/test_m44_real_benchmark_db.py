@@ -5,7 +5,9 @@ production runs, script and media orders, the creative engine and its measured c
 
 from __future__ import annotations
 
+import json
 import secrets
+import shlex
 import uuid
 from types import SimpleNamespace
 
@@ -15,6 +17,7 @@ from sqlalchemy import text
 from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, Operation, ProviderError
 from brain_nexus.media.benchmark import costs
 from brain_nexus.media.benchmark import pieces as P
+from brain_nexus.media.benchmark import real
 from brain_nexus.media.creative import render as R
 from brain_nexus.media.render import engine
 from brain_nexus.media.studio_preferences import Preferences
@@ -84,18 +87,31 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
                                       "max_microcredits": cmd.plan_of(a)["max_microcredits"], "avatar_id": "look_1", **kw}, status)
 
         def run(piece: str, **kw):
-            from brain_nexus.media.benchmark import real
-
             prices, step = cmd.prices_of(a)
             body = real.request(P.BY_ID[piece], brand=b, property_id=prop, planned_date="2027-03-01", prices=prices, increment_s=step)
             return post(RUNS, {**body, **kw}, 202)
+
+        def command():
+            """The start command that ``activate-benchmark`` printed, in this process, as the person who types it."""
+            import benchmark_m41 as cli
+
+            line = next(s for s in out.splitlines() if "./dev.sh benchmark run" in s)
+            told = shlex.split(line)
+            assert told[:2] == ["BN_PROVIDER_REAL_ENABLED=1", "BN_MEDIA_STORE_BACKEND=cloudinary"], line
+            monkeypatch.setattr(cli, "human_guard", lambda *_a: None)
+            monkeypatch.setattr("brain_nexus.config.settings.load_settings", lambda *_a, **_k: settings)
+            path = tmp_path / "result.json"
+            rc = cli.main([*told[told.index("run"):], "--allow-persistent-sandbox", "--out", str(path)])
+            v = json.loads(path.read_text(encoding="utf-8"))["run"]
+            assert (rc == 0) is (v["status"] == "PREPARED"), (rc, v["failure"])
+            return v
 
         def get(path):
             r = client.get(path, headers=head)
             assert r.status_code == 200, r.text[:1500]
             return r.json()
 
-        return SimpleNamespace(tn=tn, client=client, b=b, fake=fake, out=out, a=a, bench=bench, run=run, get=get)
+        return SimpleNamespace(tn=tn, client=client, command=command, b=b, fake=fake, out=out, a=a, bench=bench, run=run, get=get)
 
     yield make
     drop_m44_rows(admin_engine)
@@ -119,7 +135,7 @@ def test_the_small_stage_is_made_of_real_production_runs(owner, db, settings, ad
         assert title in x.out and words in x.out  # the owner has read every fact before the sentence
     # the voice whose end is announced is pointed out before the sentence
     assert "Bella: This voice is announced to end on " in x.out
-    v = x.bench()
+    v = x.command()  # exactly the line the owner is shown
     assert v["status"] == "PREPARED", (v["failure"], why(v))
     d = by(v)
     assert sorted(d) == sorted(SMALL) and {i["status"] for i in d.values()} == {"PRODUCED"}, why(v)
@@ -209,7 +225,9 @@ def test_what_refuses_the_stage_before_anything_is_sent(owner, admin_engine, mon
                   {"b": x.b})
     v = x.bench(status=409)
     assert v["failure"]["codes"] == ["FACTS_NOT_CONFIRMED"] and "Position sizing" in str(v["failure"]["problems"])
-    assert x.bench("full", status=409)["failure"]["codes"].count("HINDI_WORDING_NOT_APPROVED") == 1
+    assert "HINDI_WORDING_NOT_APPROVED" not in x.bench("full", status=409)["failure"]["codes"]  # the draft is for tests only
+    monkeypatch.setattr(real, "deployed", lambda: True)
+    assert "HINDI_WORDING_NOT_APPROVED" in x.bench("full", status=409)["failure"]["codes"]
     for wrong in ({"D01": 99}, {"X9": 1}):
         assert "RETAKE_NOT_ALLOWED" in x.bench(status=409, retakes=wrong)["failure"]["codes"], wrong
     assert x.fake.seen == []

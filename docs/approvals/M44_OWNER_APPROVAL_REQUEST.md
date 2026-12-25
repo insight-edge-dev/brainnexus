@@ -132,8 +132,10 @@ You type these commands in Windows PowerShell, in the project folder. An AI sess
    .\dev.ps1 activate-benchmark --read-accounts
    ```
 
-3. Fill in the form. Leave `mode` at `development`. Client and brand are `demo-forex`. Type your name, the prices you accept and
-   the answers about rights. Never write a key or password into it.
+3. Fill in the form. Leave `mode` at `development`. `client_id` is `demo-forex` and `brand_id` is
+   `demo-forex-brand`. Under `owner` and
+   `operator` type your first and last name, and `demo-forex-owner` as `actor_id` in both, if you start the test yourself. Add the
+   prices you accept, the day you checked them and the answers about rights. Never write a key or password into it.
 4. See what is still missing, and the highest cost:
 
    ```powershell
