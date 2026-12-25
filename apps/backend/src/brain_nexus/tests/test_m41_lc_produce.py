@@ -212,12 +212,12 @@ def test_voiced_short_audio_and_caption_repair_remixes_the_stored_scenes(tmp_pat
     gain = float(v["audio"]["music_gain_db"])
     remix = P.produce_brief(ctx, br, artwork_results=ART, video_repair={
         "components": ["audio", "subtitle"], "prior_manifest_sha256": res["manifest_sha256"],
-        "music_gain_db": gain - 6.0, "min_cue_ms": 1400})
+        "music_gain_db": gain - 6.0, "min_cue_ms": 2200})  # the shortest cue lasts 1.9 s as planned
     rv = remix["video"]
     assert rv["repaired_components"] == ["audio", "subtitle"]
     assert rv["joined_sha256"] == v["joined_sha256"] and _same(rv["scenes"], v["scenes"])  # no scene re-rendered
     assert rv["storyboard_asset_sha256"] == v["storyboard_asset_sha256"]
-    assert float(rv["audio"]["music_gain_db"]) == gain - 6.0 and rv["min_cue_ms"] >= 1400
+    assert float(rv["audio"]["music_gain_db"]) == gain - 6.0 and rv["min_cue_ms"] >= 2200
     assert rv["primary_sha256"] != v["primary_sha256"] and rv["srt_sha256"] != v["srt_sha256"]
     assert rv["validation"]["verdict"] in ("PASS", "PASS_WITH_FLAGS")
     if res.get("thumbnail"):  # the thumbnail is reused, not re-rendered
