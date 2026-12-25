@@ -606,12 +606,13 @@ def test_t006_a_crash_before_page_two_resumes_without_duplicates_or_gaps(client,
     class Crash(BaseException):  # not an Exception: like a killed process, no handler of the runner sees it
         pass
 
-    sid = _source(client, competitor_ids=[_competitor(client)])["source_id"]
+    sid = _source(client, source_type="social_account", permission_basis="own_property",
+                  competitor_ids=[_competitor(client)])["source_id"]
     start = datetime.now(UTC).replace(microsecond=0)
     svc, _ = _service(db, settings, start)
     p = _principal("pub")
     raws, exp = _expected(admin_engine, sid, start - timedelta(days=14), start)
-    page = 4
+    page = 3
     assert len(raws) > 2 * page, "the fixture needs more than two pages"
 
     def stored() -> tuple[list[str], int]:

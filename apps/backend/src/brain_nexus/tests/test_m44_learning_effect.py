@@ -285,8 +285,8 @@ def test_t059_a_change_that_breached_a_guardrail_teaches_nothing(c):
     ids = [report(15, 8, 4.0, 55.0), report(8, 1, 6.0, 41.0)]
     out = A.ok(c.post("/sandbox/v1/analytics/optimizations", headers=ed(), json={
         "brand_id": b, "source_execution_ids": ids}), 202)
-    assert out["recommendation"]["action"] == "hold_and_revert", out
-    assert out["experiment_record"]["outcome"] == "GUARDRAIL_BREACH" and out["variants"] == []
+    assert out["report"]["recommendation"]["action"] == "hold_and_revert", out
+    assert out["report"]["experiment_record"]["outcome"] == "GUARDRAIL_BREACH" and out["report"]["variants"] == []
     approve(out)  # the person who approves the record approves the hold, not the change
     r = c.post("/sandbox/v1/learning/proposals/from-execution", headers=W.h(f"{b}:editor"), json={
         "brand_id": b, "execution_id": out["execution_id"], "topic_mix": {"bread": 1.0}})

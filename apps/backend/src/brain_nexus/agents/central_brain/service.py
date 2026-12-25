@@ -524,7 +524,7 @@ class CentralBrain:
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
         row = self._row(tenant_id, brand_id, execution_id)
-        token = wording.LANGUAGE.set(row["objective"].get("language"))  # Mission 44: the wording of this step
+        token = wording.LANGUAGE.set((row.get("objective") or {}).get("language"))  # Mission 44: the wording of this step
         try:
             return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
                                          inject)

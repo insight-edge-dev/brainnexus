@@ -571,4 +571,4 @@ def test_t082_an_old_worker_that_lost_its_lease_can_neither_send_nor_write(env, 
     now = jobs.get(T1, B, jid)
     assert (now["state"], now["attempt"], now["worker_identity"], now["stage"], now["progress_pct"], now["output"]) == \
         ("RUNNING", 2, "worker-2", "render", 40, None)
-    jobs.finalize(T1, B, jid, 2, state="CANCELLED")  # leave no running job behind
+    jobs.finalize(T1, B, jid, 2, state="FAILED", error_code="TEST_DONE")  # leave no running job behind
