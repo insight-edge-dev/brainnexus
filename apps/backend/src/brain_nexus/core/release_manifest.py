@@ -88,7 +88,7 @@ def build(root: Path, *, tests: list[dict[str, str]] | None = None, now: datetim
     images = sorted({m for f in IMAGES if (root / f).is_file() for m in _IMAGE.findall((root / f).read_text(encoding="utf-8"))
                      if "/" in m or ":" in m})
     body: dict[str, Any] = {
-        "format": FORMAT, "created_at": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "format": FORMAT, "created_at": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "source": {"commit": _git(root, "rev-parse", "HEAD"), "tree": _git(root, "rev-parse", "HEAD^{tree}"),
                    "uncommitted_files": len([x for x in _git(root, "status", "--porcelain").splitlines() if x])},
         "digests": {k: _file(root / v) for k, v in FILES.items()},

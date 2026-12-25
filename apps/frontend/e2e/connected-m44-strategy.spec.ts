@@ -43,7 +43,9 @@ test("strategy: a suggestion names its sources and leaves open what nobody told;
   await expect(page.getByTestId("strategy-form")).toContainText("the approved notes of this brand");
   await expect(page.getByTestId("strategy-form")).toContainText("nobody has written a goal for this brand");
   await expect(page.getByTestId("strategy-pillar")).toHaveCount(2);
-  await expect(page.getByTestId("strategy-save")).toBeDisabled();
+  await page.getByTestId("strategy-save").click();
+  await expect(page.getByTestId("strategy-errors")).toBeVisible();
+  expect(posts(log.calls, "content-strategy/draft", "PUT")).toHaveLength(0);
   await page.getByTestId("strategy-goals").fill("More people bake at home");
   await page.getByTestId("strategy-audience").fill(PLAN.audience);
   await page.getByTestId("strategy-tone").fill("Plain words.");
@@ -77,7 +79,7 @@ test("Super Admin: where every brand stands, and an unsigned release is called u
     "platform/release": { state: "UNSIGNED", text: "nobody has signed this release", signed_at: null, key_id: null, manifest: {
       source: { commit: "c".repeat(40), tree: "d".repeat(40), uncommitted_files: 0 }, migration_head: "0057_final_directive", sbom: { packages: 498, sha256: "e".repeat(64) },
       digests: { api_contract: "f".repeat(64), backend_lockfile: "1".repeat(64), frontend_lockfile: "2".repeat(64) }, images: [{ image: "postgres:16", digest: null }], tests: [],
-      manifest_sha256: "3".repeat(64), created_at: "2026-12-26T08:00:00Z" } },
+      manifest_sha256: "3".repeat(64), created_at: "2026-12-26T08:00:00.000Z" } },
   });
   await page.goto("/platform/strategies");
   await expect(page.getByTestId("strategies-row")).toHaveCount(2);
