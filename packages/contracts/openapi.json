@@ -3664,7 +3664,7 @@
             "title": "Max Seconds"
           },
           "need_id": {
-            "pattern": "^(art|say|pres):[a-z0-9_]{1,40}$",
+            "pattern": "^(art|say|pres|roll):[a-z0-9_]{1,40}$",
             "title": "Need Id",
             "type": "string"
           },
@@ -3690,7 +3690,8 @@
             "enum": [
               "artwork",
               "narration",
-              "presenter"
+              "presenter",
+              "b_roll"
             ],
             "title": "Role",
             "type": "string"
@@ -4999,11 +5000,11 @@
             "title": "Niche",
             "type": "object"
           },
-          "orders": {
+          "pieces": {
             "items": {
-              "$ref": "#/components/schemas/BenchmarkOrder"
+              "$ref": "#/components/schemas/BenchmarkPiece"
             },
-            "title": "Orders",
+            "title": "Pieces",
             "type": "array"
           },
           "rules": {
@@ -5034,7 +5035,7 @@
             "type": "array"
           },
           "version": {
-            "default": "2026-12-25.1",
+            "default": "2026-12-25.2",
             "title": "Version",
             "type": "string"
           }
@@ -5044,7 +5045,7 @@
           "deliverables",
           "samples",
           "stages",
-          "orders",
+          "pieces",
           "composed_script",
           "rules"
         ],
@@ -5316,51 +5317,88 @@
         "title": "BenchmarkEvidenceOut",
         "type": "object"
       },
-      "BenchmarkOrder": {
+      "BenchmarkMost": {
         "additionalProperties": false,
+        "description": "The fixed maximum per kind of order of one real piece (``media.piece_limits``); a larger order is refused.",
         "properties": {
-          "art": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AssetNeed"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "clip_seconds": {
+            "title": "Clip Seconds",
+            "type": "integer"
           },
-          "clip": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ClipNeed"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "clips": {
+            "title": "Clips",
+            "type": "integer"
           },
-          "deliverable_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deliverable Id"
+          "longest_clip": {
+            "title": "Longest Clip",
+            "type": "integer"
           },
-          "engine": {
-            "enum": [
-              "openai_image",
-              "elevenlabs",
-              "avatar_6",
-              "avatar_3",
-              "video_1",
-              "hyperframes"
-            ],
-            "title": "Engine",
+          "motion": {
+            "title": "Motion",
+            "type": "integer"
+          },
+          "motion_seconds": {
+            "title": "Motion Seconds",
+            "type": "integer"
+          },
+          "pictures": {
+            "title": "Pictures",
+            "type": "integer"
+          },
+          "scene_seconds": {
+            "title": "Scene Seconds",
+            "type": "integer"
+          },
+          "scenes": {
+            "title": "Scenes",
+            "type": "integer"
+          },
+          "speech_characters": {
+            "title": "Speech Characters",
+            "type": "integer"
+          },
+          "speeches": {
+            "title": "Speeches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pictures",
+          "speeches",
+          "speech_characters",
+          "clips",
+          "clip_seconds",
+          "longest_clip",
+          "scenes",
+          "scene_seconds",
+          "motion",
+          "motion_seconds"
+        ],
+        "title": "BenchmarkMost",
+        "type": "object"
+      },
+      "BenchmarkPiece": {
+        "additionalProperties": false,
+        "description": "A piece of a real run: a topic for the product, never a prepared text (``pieces``).",
+        "properties": {
+          "aspect": {
+            "title": "Aspect",
             "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "knowledge": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge",
+            "type": "array"
           },
           "language": {
             "anyOf": [
@@ -5377,21 +5415,16 @@
             ],
             "title": "Language"
           },
-          "order_id": {
-            "pattern": "^[A-Z][A-Z0-9_]{1,11}$",
-            "title": "Order Id",
+          "most": {
+            "$ref": "#/components/schemas/BenchmarkMost"
+          },
+          "piece_id": {
+            "title": "Piece Id",
             "type": "string"
           },
-          "section_index": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Section Index"
+          "platform": {
+            "title": "Platform",
+            "type": "string"
           },
           "stage": {
             "enum": [
@@ -5404,16 +5437,25 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
           }
         },
         "required": [
-          "order_id",
+          "piece_id",
           "title",
-          "deliverable_id",
-          "engine",
-          "stage"
+          "category",
+          "format",
+          "platform",
+          "aspect",
+          "topic",
+          "knowledge",
+          "stage",
+          "most"
         ],
-        "title": "BenchmarkOrder",
+        "title": "BenchmarkPiece",
         "type": "object"
       },
       "BenchmarkPlanOut": {
@@ -5718,19 +5760,6 @@
             "description": "optional subset of the stage's deliverables (D01..D12)",
             "title": "Deliverables"
           },
-          "economy_avatar_id": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z0-9_-]{1,128}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "avatar of the Avatar 3 comparison (default: the same avatar)",
-            "title": "Economy Avatar Id"
-          },
           "hindi_voice_id": {
             "anyOf": [
               {
@@ -5746,7 +5775,7 @@
           "max_microcredits": {
             "anyOf": [
               {
-                "maximum": 45000000.0,
+                "maximum": 40000000.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -5819,7 +5848,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "live: order id -> number of the paid replacement a person asks for",
+            "description": "live: piece id -> which paid remake of it a person asks for (1 = the first)",
             "maxProperties": 11,
             "title": "Retakes",
             "type": "object"
@@ -11416,103 +11445,6 @@
           "expected_version"
         ],
         "title": "ClientUpdate",
-        "type": "object"
-      },
-      "ClipNeed": {
-        "additionalProperties": false,
-        "description": "What a piece needs besides pictures, speech and a presenter (the counterpart of ``AssetNeed``).",
-        "properties": {
-          "accent": {
-            "default": "#27C2A0",
-            "pattern": "^#[0-9A-Fa-f]{6}$",
-            "title": "Accent",
-            "type": "string"
-          },
-          "aspect_ratio": {
-            "default": "9:16",
-            "enum": [
-              "16:9",
-              "9:16",
-              "1:1"
-            ],
-            "title": "Aspect Ratio",
-            "type": "string"
-          },
-          "language": {
-            "anyOf": [
-              {
-                "enum": [
-                  "en",
-                  "hi"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Language"
-          },
-          "need_id": {
-            "pattern": "^(roll|motion):[a-z0-9_]{1,40}$",
-            "title": "Need Id",
-            "type": "string"
-          },
-          "required": {
-            "default": true,
-            "title": "Required",
-            "type": "boolean"
-          },
-          "role": {
-            "enum": [
-              "b_roll",
-              "motion"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
-          "seconds": {
-            "maximum": 120.0,
-            "minimum": 3.0,
-            "title": "Seconds",
-            "type": "integer"
-          },
-          "story": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MotionStory"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "text": {
-            "maxLength": 2000,
-            "minLength": 3,
-            "title": "Text",
-            "type": "string"
-          },
-          "unit_id": {
-            "anyOf": [
-              {
-                "pattern": "^u[0-9]{2}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit Id"
-          }
-        },
-        "required": [
-          "need_id",
-          "role",
-          "text",
-          "seconds"
-        ],
-        "title": "ClipNeed",
         "type": "object"
       },
       "CloneIn": {
@@ -19910,6 +19842,17 @@
             "title": "Myth",
             "type": "string"
           },
+          "pictures": {
+            "description": "what each scene's picture shows: opening, one per point, closing",
+            "items": {
+              "maxLength": 300,
+              "minLength": 8,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Pictures",
+            "type": "array"
+          },
           "points": {
             "items": {
               "type": "string"
@@ -20386,6 +20329,12 @@
           "request_artwork": {
             "default": true,
             "title": "Request Artwork",
+            "type": "boolean"
+          },
+          "require_real": {
+            "default": false,
+            "description": "no stand-in: a missing picture, speech or clip refuses the piece with REAL_ASSET_MISSING and nothing is rendered",
+            "title": "Require Real",
             "type": "boolean"
           },
           "scale": {
@@ -23867,6 +23816,64 @@
           "asset_sha256"
         ],
         "title": "DeliveryBody",
+        "type": "object"
+      },
+      "DesignAsk": {
+        "additionalProperties": false,
+        "description": "Mission 44: which kind of piece of the pipeline is made, and the calculation its figures come from.",
+        "properties": {
+          "calc_inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "maxProperties": 8,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Inputs"
+          },
+          "calc_kind": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Kind"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "faceless_short",
+                  "presenter_short",
+                  "hybrid_short",
+                  "motion_graphic",
+                  "longform_education",
+                  "carousel",
+                  "educational_graphic",
+                  "social_static",
+                  "financial_infographic",
+                  "youtube_thumbnail"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          }
+        },
+        "title": "DesignAsk",
         "type": "object"
       },
       "DesignOutput": {
@@ -27581,7 +27588,7 @@
           },
           "max_microcredits": {
             "description": "the most this piece may cost",
-            "maximum": 15000000.0,
+            "maximum": 10000000.0,
             "minimum": 1.0,
             "title": "Max Microcredits",
             "type": "integer"
@@ -40804,80 +40811,6 @@
         "title": "MonitoringRunCreate",
         "type": "object"
       },
-      "MotionScene": {
-        "additionalProperties": false,
-        "properties": {
-          "figure": {
-            "default": "",
-            "maxLength": 20,
-            "title": "Figure",
-            "type": "string"
-          },
-          "heading": {
-            "maxLength": 60,
-            "minLength": 1,
-            "title": "Heading",
-            "type": "string"
-          },
-          "text": {
-            "default": "",
-            "maxLength": 160,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "heading"
-        ],
-        "title": "MotionScene",
-        "type": "object"
-      },
-      "MotionStory": {
-        "additionalProperties": false,
-        "properties": {
-          "disclaimer": {
-            "default": "",
-            "maxLength": 160,
-            "title": "Disclaimer",
-            "type": "string"
-          },
-          "evidence": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Evidence",
-            "type": "array"
-          },
-          "scenes": {
-            "items": {
-              "$ref": "#/components/schemas/MotionScene"
-            },
-            "maxItems": 8,
-            "minItems": 2,
-            "title": "Scenes",
-            "type": "array"
-          },
-          "source": {
-            "default": "",
-            "maxLength": 140,
-            "title": "Source",
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 80,
-            "minLength": 3,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "scenes"
-        ],
-        "title": "MotionStory",
-        "type": "object"
-      },
       "NewAssetRequest": {
         "additionalProperties": false,
         "description": "A new provider asset a defect needs. It authorizes nothing and has not been sent to anyone.",
@@ -51110,6 +51043,15 @@
             "title": "Ai Mode",
             "type": "string"
           },
+          "ai_scope": {
+            "default": "all",
+            "enum": [
+              "all",
+              "script"
+            ],
+            "title": "Ai Scope",
+            "type": "string"
+          },
           "automation_id": {
             "anyOf": [
               {
@@ -51127,6 +51069,16 @@
             "minLength": 1,
             "title": "Brand Id",
             "type": "string"
+          },
+          "design": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesignAsk"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "language": {
             "anyOf": [
@@ -66017,6 +65969,18 @@
           "rights": {
             "title": "Rights",
             "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a voice that its provider is going to end, with the day",
+            "title": "Warning"
           }
         },
         "required": [

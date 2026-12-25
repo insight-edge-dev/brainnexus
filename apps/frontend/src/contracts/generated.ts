@@ -538,7 +538,7 @@ export interface AssetNeed {
   "need_id": string;
   "purpose": "hero" | "scene" | "infographic" | "thumbnail" | "b_roll" | "voice_over" | "presenter";
   "required"?: boolean;
-  "role": "artwork" | "narration" | "presenter";
+  "role": "artwork" | "narration" | "presenter" | "b_roll";
   "text": string;
   "unit_id"?: string | null;
   "width"?: number | null;
@@ -747,7 +747,7 @@ export interface BenchmarkDefinition {
   "deliverables": BenchmarkDeliverable[];
   "label"?: string;
   "niche": Record<string, string>;
-  "orders": BenchmarkOrder[];
+  "pieces": BenchmarkPiece[];
   "rules": string[];
   "samples": BenchmarkSample[];
   "schema_id"?: "bn.benchmark.m41.v1";
@@ -792,16 +792,31 @@ export interface BenchmarkEvidenceOut {
   "synthetic": boolean;
 }
 
-export interface BenchmarkOrder {
-  "art"?: AssetNeed | null;
-  "clip"?: ClipNeed | null;
-  "deliverable_id": string | null;
-  "engine": "openai_image" | "elevenlabs" | "avatar_6" | "avatar_3" | "video_1" | "hyperframes";
+export interface BenchmarkMost {
+  "clip_seconds": number;
+  "clips": number;
+  "longest_clip": number;
+  "motion": number;
+  "motion_seconds": number;
+  "pictures": number;
+  "scene_seconds": number;
+  "scenes": number;
+  "speech_characters": number;
+  "speeches": number;
+}
+
+export interface BenchmarkPiece {
+  "aspect": string;
+  "category": string;
+  "format": string;
+  "knowledge": string[];
   "language"?: "en" | "hi" | null;
-  "order_id": string;
-  "section_index"?: number | null;
+  "most": BenchmarkMost;
+  "piece_id": string;
+  "platform": string;
   "stage": "smoke" | "full";
   "title": string;
+  "topic": string;
 }
 
 export interface BenchmarkPlanOut {
@@ -850,8 +865,6 @@ export interface BenchmarkRunCreate {
   "confirm_spend"?: boolean;
   /** optional subset of the stage's deliverables (D01..D12) */
   "deliverables"?: string[] | null;
-  /** avatar of the Avatar 3 comparison (default: the same avatar) */
-  "economy_avatar_id"?: string | null;
   "hindi_voice_id"?: string | null;
   /** live: the most this run may cost; above the approved limits it is refused anyway */
   "max_microcredits"?: number | null;
@@ -862,7 +875,7 @@ export interface BenchmarkRunCreate {
   "property_id"?: string | null;
   /** one call of the creative lab's bounded component repair when the QC asks for it (at most 3 attempts per item) */
   "repair"?: boolean;
-  /** live: order id -> number of the paid replacement a person asks for */
+  /** live: piece id -> which paid remake of it a person asks for (1 = the first) */
   "retakes"?: Record<string, number>;
   /** run the stage's provider samples and the composed video */
   "samples"?: boolean;
@@ -1730,19 +1743,6 @@ export interface ClientUpdate {
   "expected_version": number;
   "plan_id"?: string | null;
   "settings"?: Record<string, unknown> | null;
-}
-
-export interface ClipNeed {
-  "accent"?: string;
-  "aspect_ratio"?: "16:9" | "9:16" | "1:1";
-  "language"?: "en" | "hi" | null;
-  "need_id": string;
-  "required"?: boolean;
-  "role": "b_roll" | "motion";
-  "seconds": number;
-  "story"?: MotionStory | null;
-  "text": string;
-  "unit_id"?: string | null;
 }
 
 export interface CloneIn {
@@ -2977,6 +2977,8 @@ export interface CreativeLabCopy {
   "hook"?: string;
   "key_message"?: string;
   "myth"?: string;
+  /** what each scene's picture shows: opening, one per point, closing */
+  "pictures"?: string[];
   "points"?: string[];
   "script_ref": string;
   /** names of the sources the script rests on (shown on the page) */
@@ -3052,6 +3054,8 @@ export interface CreativeLabProductionBody {
   "burn_in"?: boolean;
   "provider_media"?: CreativeLabProviderMedia | null;
   "request_artwork"?: boolean;
+  /** no stand-in: a missing picture, speech or clip refuses the piece with REAL_ASSET_MISSING and nothing is rendered */
+  "require_real"?: boolean;
   /** 1 = platform size; 2..4 = preview at 1/scale (QC holds a preview as not deliverable) */
   "scale"?: number;
 }
@@ -3590,6 +3594,12 @@ export interface DeliveryBody {
   "asset_sha256": string;
   "brand_id"?: string | null;
   "profile_id"?: "vp9_opus_webm" | "av1_opus_webm" | null;
+}
+
+export interface DesignAsk {
+  "calc_inputs"?: Record<string, number> | null;
+  "calc_kind"?: string | null;
+  "format"?: "faceless_short" | "presenter_short" | "hybrid_short" | "motion_graphic" | "longform_education" | "carousel" | "educational_graphic" | "social_static" | "financial_infographic" | "youtube_thumbnail" | null;
 }
 
 export interface DesignOutput {
@@ -6191,20 +6201,6 @@ export interface MonitoringRunCreate {
   "viewer"?: "client" | "team";
 }
 
-export interface MotionScene {
-  "figure"?: string;
-  "heading": string;
-  "text"?: string;
-}
-
-export interface MotionStory {
-  "disclaimer"?: string;
-  "evidence"?: string[];
-  "scenes": MotionScene[];
-  "source"?: string;
-  "title": string;
-}
-
 export interface NewAssetRequest {
   "checks": string[];
   "need": AssetNeed;
@@ -7773,8 +7769,10 @@ export interface ProductionRunActivity {
 
 export interface ProductionRunCreate {
   "ai_mode"?: "deterministic" | "mock" | "real";
+  "ai_scope"?: "all" | "script";
   "automation_id"?: string | null;
   "brand_id": string;
+  "design"?: DesignAsk | null;
   "language"?: "en" | "hi" | null;
   "max_microcredits"?: number | null;
   "min_topic_score"?: number;
@@ -10080,6 +10078,8 @@ export interface StudioCandidate {
   "provider_id": string;
   "reasons": string[];
   "rights": string;
+  /** a voice that its provider is going to end, with the day */
+  "warning"?: string | null;
 }
 
 export interface StudioCatalogueState {
