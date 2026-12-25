@@ -218,44 +218,33 @@ def _store_capacity(conn: Any, tenant_id: str, uploads: int, miss: Any) -> dict[
     return {"planned_uploads": uploads, "go_max_requests": int(go["max_requests"]), "go_requests_left": left}
 
 
-def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, stage: str, confirm_spend: bool,
-              max_microcredits: int | None, media_backend: str, presenter_audio: str,
-              store_uploads: int | None = None, d: BenchmarkDefinition | None = None) -> dict[str, Any]:
-    """Every live pre-condition (all problems, not only the first). Read-only: no adapter, no reservation.
-    ``store_uploads``: the finished files the stage uploads (``costs.STAGE_STORE_UPLOADS``), checked against the Cloudinary
-    GO when Cloudinary is the media store."""
+class _Problems:
+    """Every missing pre-condition once: one already reported for all providers or samples is not repeated."""
+
+    def __init__(self) -> None:
+        self.rows: list[dict[str, Any]] = []
+
+    def __call__(self, code: str, detail: str, provider: str | None = None, sample: str | None = None) -> None:
+        if any(x["code"] == code and x["provider_id"] in (None, provider) and x["sample_id"] in (None, sample)
+               for x in self.rows):
+            return
+        self.rows.append({"code": code, "detail": detail[:300], "provider_id": provider, "sample_id": sample})
+
+
+def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample], expected: dict[str, str | None],
+                    miss: _Problems) -> tuple[dict[str, Any], dict[str, int], dict[str, int], dict[str, Any]]:
+    """The request part of a live check: route, admissible rate, earlier outcome, every activation record and what is
+    left of every approved limit. Returns (per provider items, new spend, handle ceilings, limits seen)."""
     from brain_nexus.connectors import activation_b91 as act
     from brain_nexus.connectors.provider_gateway import APPROVED_DECISIONS, estimate_request
 
-    d = d or definition()
     t, b = principal.scope.tenant_id, principal.scope.brand_id
-    probs: list[dict[str, Any]] = []
-
-    def miss(code: str, detail: str, provider: str | None = None, sample: str | None = None) -> None:
-        if any(x["code"] == code and x["provider_id"] in (None, provider) and x["sample_id"] in (None, sample)
-               for x in probs):
-            return  # already reported (globally or for this provider / sample)
-        probs.append({"code": code, "detail": detail[:300], "provider_id": provider, "sample_id": sample})
-
-    if d.stage(stage).live != "DEFINED":
-        miss("LIVE_STAGE_NOT_DEFINED", f"live mode is defined for the first stage only ({d.stage(stage).note})")
-    if not getattr(principal, "human", False):
-        miss("HUMAN_OPERATOR_REQUIRED", "a live benchmark is started by a named human operator")
-    if not confirm_spend:
-        miss("CONFIRM_SPEND_REQUIRED", "confirm_spend must be true for a live run")
-    if not gw.real_execution_enabled():
-        miss("REAL_EXECUTION_DISABLED", "BN_PROVIDER_REAL_ENABLED is not 1")
-    if media_backend != "cloudinary":
-        miss("CLOUDINARY_NOT_SELECTED", f"the first stage stores on Cloudinary; the media store is {media_backend!r}")
-    if presenter_audio == "external_audio_lipsync":
-        miss("EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED", "the external-audio lip-sync route is mock-only until the owner "
-                                                  "verifies it", "heygen", "L3")
     # (sample, estimate, routed request, replay): a replay = an earlier SUCCEEDED request with the same billable key
     # (the gateway answers it from its record: no provider call, no new spend, no GO request)
     per_provider: dict[str, list[tuple[str, int | None, Any, bool]]] = {}
     priors = _priors(gw, t, b, prepared)
     for sid, ps in prepared.items():
-        want = d.sample(sid).live_provider
+        want = expected.get(sid)
         if ps.provider_id == "mock":
             miss("MOCK_PROVIDER_IN_LIVE_MODE", "the provider pipeline resolves this step to the mock provider",
                  "mock", sid)
@@ -353,15 +342,33 @@ def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, s
             # the run handle counts a replayed answer at its recorded cost: its ceiling covers every request of the
             # provider in this stage (new spend stays bounded by the reservation above: a replay spends nothing)
             ceilings[prov] = sum(int(e) for _s, e, _r, _rp in items if e is not None)
+    return per_provider, reservation, ceilings, limits_seen
+
+
+def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confirm_spend: bool,
+          max_microcredits: int | None, expected: dict[str, str | None] | None = None,
+          store_uploads: int | None = None, miss: _Problems | None = None) -> dict[str, Any]:
+    """Every live pre-condition of a set of prepared requests, all problems and not only the first. Read-only: no
+    adapter, no reservation. ``store_uploads``: finished files that will go to Cloudinary, checked against its GO."""
+    miss = miss or _Problems()
+    t = principal.scope.tenant_id
+    if not getattr(principal, "human", False):
+        miss("HUMAN_OPERATOR_REQUIRED", "real generation is started by a named human operator")
+    if not confirm_spend:
+        miss("CONFIRM_SPEND_REQUIRED", "confirm_spend must be true for a live run")
+    if not gw.real_execution_enabled():
+        miss("REAL_EXECUTION_DISABLED", "BN_PROVIDER_REAL_ENABLED is not 1")
+    per_provider, reservation, ceilings, limits_seen = _check_requests(gw, principal, prepared, expected or {}, miss)
     store_seen = None
-    if media_backend == "cloudinary" and store_uploads:
+    if store_uploads:
         with gw.db.scoped(t) as conn:
             store_seen = _store_capacity(conn, t, int(store_uploads), miss)
     total = sum(reservation.values())
     if max_microcredits is None:
-        miss("MAX_MICROCREDITS_REQUIRED", "give the stage ceiling (max_microcredits) the operator accepts")
+        miss("MAX_MICROCREDITS_REQUIRED", "give the ceiling (max_microcredits) the operator accepts")
     elif reservation and total > max_microcredits:
-        miss("STAGE_CEILING_BELOW_ESTIMATE", f"stage estimate {total} > the operator's ceiling {max_microcredits}")
+        miss("STAGE_CEILING_BELOW_ESTIMATE", f"estimate {total} > the operator's ceiling {max_microcredits}")
+    probs = miss.rows
     return {"ok": not probs, "problems": probs, "codes": sorted({p["code"] for p in probs}),
             "reservation_microcredits": reservation if not probs else {},
             "handle_ceilings_microcredits": ceilings if not probs else {},
@@ -372,6 +379,26 @@ def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, s
                                                 "per_run_max_microcredits", "daily_max_microcredits")}),
                 "go": v["go"]} for k, v in limits_seen.items()},
             "store": store_seen, "network_calls": 0, "reserved": 0 if probs else total}
+
+
+def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, stage: str, confirm_spend: bool,
+              max_microcredits: int | None, media_backend: str, presenter_audio: str,
+              store_uploads: int | None = None, d: BenchmarkDefinition | None = None) -> dict[str, Any]:
+    """``check`` for a benchmark stage: the stage must be defined for live mode, its finished files go to Cloudinary,
+    and each sample is made by the provider it is defined for."""
+    d = d or definition()
+    miss = _Problems()
+    if d.stage(stage).live != "DEFINED":
+        miss("LIVE_STAGE_NOT_DEFINED", f"live mode is not defined for this stage ({d.stage(stage).note})")
+    if media_backend != "cloudinary":
+        miss("CLOUDINARY_NOT_SELECTED", f"a live stage stores on Cloudinary; the media store is {media_backend!r}")
+    if "L3" in prepared and presenter_audio == "external_audio_lipsync":
+        miss("EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED", "the smoke stage's presenter sample speaks with the avatar's own "
+             "voice; choose the avatar's voice for the presenter in Providers", "heygen", "L3")
+    known = {s.sample_id: s.live_provider for s in d.samples}
+    return check(gw, principal, prepared, confirm_spend=confirm_spend, max_microcredits=max_microcredits,
+                 expected={k: known.get(k) for k in prepared},
+                 store_uploads=store_uploads if media_backend == "cloudinary" else None, miss=miss)
 
 
 # ---- execution -------------------------------------------------------------------------------------------------------
@@ -515,5 +542,5 @@ def _store_output(gw: Any, sid: str, ps: PreparedSample, resp: Any, *, store: An
     return out
 
 
-__all__ = ["LIVE_SAMPLES", "PreparedSample", "ROLE_OF", "SampleInputs", "execute_samples", "preflight",
+__all__ = ["LIVE_SAMPLES", "PreparedSample", "ROLE_OF", "SampleInputs", "check", "execute_samples", "preflight",
            "prepare_samples", "providers_for", "run_key"]

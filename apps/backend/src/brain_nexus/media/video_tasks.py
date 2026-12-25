@@ -133,6 +133,25 @@ def consent_problem(task: AvatarVideoTask, brand_id: str, consents: Mapping[str,
     return None
 
 
+def clip_consent_problem(task: AvatarVideoTask, brand_id: str, consents: Mapping[str, AvatarConsent] | None, *,
+                         voice_consents: Mapping[str, Any] | None = None, as_of: date | None = None) -> str | None:
+    """The whole consent rule for one clip, before it is sent and again before the finished render is used. With
+    supplied speech the avatar's HeyGen voice list does not apply; the narrator's own voice consent does."""
+    external = task.audio_sha256 is not None
+    prob = consent_problem(task, brand_id, consents, as_of=as_of)
+    if prob is not None and not (external and prob[0].startswith("VOICE_NOT_APPROVED")):
+        return prob[0]
+    if not external:
+        return None
+    c = (consents or {})[task.avatar_id]
+    if task.use not in c.allowed_uses:  # checked after the voice in ``consent_problem``, so it is asked again here
+        return "AVATAR_USE_NOT_COVERED: the consent does not cover this use"
+    from brain_nexus.media.voice_tasks import consent_problem as voice_consent_problem
+
+    return voice_consent_problem(task.voice_id, brand_id=brand_id, language=task.language, use="presenter_audio",
+                                 consents=voice_consents, as_of=as_of) or None
+
+
 def audio_duration_bound_s(duration_ms: int, *, billing_increment_s: int = 60) -> int:
     """Mission 39 lane E: with supplied audio the video "follows your audio" (audio-to-video guide), so the bound is
     the measured narration length + padding, rounded up to the billing increment."""
@@ -191,15 +210,8 @@ def prepare_avatar_video(task: AvatarVideoTask, *, tenant_id: str, brand_id: str
     if external and task.audio_duration_ms is None:
         return _held(task, "AUDIO_DURATION_UNKNOWN: measure the narration before requesting a lip-synced render")
     if provider_id != "mock":
-        if (prob := consent_problem(task, brand_id, consents, as_of=as_of)) is not None and not (
-                external and prob[0].startswith("VOICE_NOT_APPROVED")):
-            return _held(task, prob[0])
-        if external:
-            from brain_nexus.media.voice_tasks import consent_problem as voice_consent_problem
-
-            if (why := voice_consent_problem(task.voice_id, brand_id=brand_id, language=task.language,
-                                             use="presenter_audio", consents=voice_consents, as_of=as_of)):
-                return _held(task, why)
+        if (why := clip_consent_problem(task, brand_id, consents, voice_consents=voice_consents, as_of=as_of)):
+            return _held(task, why)
     bound = (audio_duration_bound_s(task.audio_duration_ms or 1, billing_increment_s=billing_increment_s) if external
              else duration_bound_s(task.script, speed=task.speed, billing_increment_s=billing_increment_s))
     if bound > max_clip_s:
@@ -228,7 +240,7 @@ def prepare_avatar_video(task: AvatarVideoTask, *, tenant_id: str, brand_id: str
                         request=req, spec_sha256=hashlib.sha256(body.encode()).hexdigest())
 
 
-__all__ = ["AvatarConsent", "AvatarVideoTask", "prepare_avatar_video", "billable_key", "consent_problem",
+__all__ = ["AvatarConsent", "AvatarVideoTask", "prepare_avatar_video", "billable_key", "consent_problem", "clip_consent_problem",
            "render_settings", "script_sha256", "recorder_is_ai", "duration_bound_s", "cost_bound_microcredits",
            "audio_duration_bound_s",
            "load_consents", "MAX_SCRIPT_CHARS", "MIN_CHARS_PER_S", "DEFAULT_MAX_CLIP_S", "MOCK_AVATAR", "MOCK_VOICE"]

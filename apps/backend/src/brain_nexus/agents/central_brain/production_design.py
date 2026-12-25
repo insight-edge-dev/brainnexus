@@ -8,11 +8,18 @@ a new render can fix gets one bounded repair. The words are the run's own: nothi
 
 ``BN_PRODUCTION_DESIGN``: ``engine`` (default) or ``layout`` (the plain cards; used by test suites that test other
 stages). When the engine cannot make a piece (no renderer, a script it refuses) the run says so and uses the plain
-cards. Everything stays synthetic, publish BLOCKED, without any effect on the approval.
+cards.
+
+A run started in ``real`` mode by a person orders its pictures, speech and presenter clips here, once, for exactly what
+the brief needs (Mission 44, ``POST /media/generations``; every provider gate applies there). When they cannot be made
+the sandbox's own artwork is used, labelled as such, and the run is held with the full list of what is missing. Every
+other run stays synthetic. Publish stays BLOCKED, without any effect on the approval.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import time
@@ -28,6 +35,9 @@ _KEEP = {"video": "video", "preview": "preview", "srt": "srt", "vtt": "vtt", "po
 _EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt", "text/vtt": "vtt",
         "audio/wav": "wav", "application/json": "json"}
 MAX_POINTS = 8
+# Mission 44, PROPOSED: the most pictures and microcredits one real piece may order
+REAL_LIMITS = {"static": (1, 100_000), "whatsapp": (1, 100_000), "carousel": (4, 400_000), "shorts": (5, 4_500_000),
+               "longform": (10, 5_000_000)}
 BUSY_WAIT_S, BUSY_PAUSE_S = 900.0, 5.0
 
 
@@ -212,8 +222,6 @@ def _holds(report: dict[str, Any]) -> list[str]:
 
 def _files(ctx: Any, assets: list[dict[str, Any]], out_dir: Path, aspect: str) -> list[dict[str, Any]]:
     """The deliverable assets, read back from the brand's store, their sha256 checked, with a copy in the run folder."""
-    import hashlib
-
     from brain_nexus.media.media_jobs import job_store
 
     store = job_store(db=ctx.co.svc.db)
@@ -263,6 +271,37 @@ def with_chapters(description: str, marks: list[tuple[int, str]]) -> str:
     return "\n".join([*rows[:idx[0]], *new, *(r for i, r in enumerate(rows[idx[0]:], idx[0]) if i not in idx)])
 
 
+def _media_key(media: dict[str, Any]) -> str:
+    """A run whose real media arrived later is rendered again with it, not answered with the earlier render."""
+    return hashlib.sha256(json.dumps(media, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def orders_real_media(ctx: Any) -> bool:
+    """This run buys its media in ``render``: no other stage may order a picture, a voice or a clip for it as well."""
+    return enabled() and ctx.spec.key in FORMAT and getattr(ctx.ai, "requested_mode", "mock") == "real"
+
+
+def _real_media(ctx: Any, brief: dict[str, Any], run_id: str) -> dict[str, Any] | None:
+    """Order the brief's real media. ``None`` for a run that is not in real mode. A refusal sends nothing."""
+    if not orders_real_media(ctx):
+        return None
+    images, limit = REAL_LIMITS[ctx.spec.key]
+    code, r = ctx.api.post("/sandbox/v1/media/generations", ctx.who, {
+        "brand_id": ctx.runner.brand_id, "brief_id": brief["brief_id"], "max_images": images, "max_microcredits": limit,
+        "confirm_spend": True, "automation_id": ctx.req.get("automation_id")},
+        headers={"Idempotency-Key": f"prod-{run_id}-media"})
+    r = r if isinstance(r, dict) else {}
+    if code != 200:
+        found = sorted({str(p.get("code")) for p in (r.get("details") or {}).get("problems") or []})
+        return {"status": "REFUSED", "codes": found or [str(r.get("error_code") or f"HTTP_{code}")],
+                "reason": str(r.get("message") or "")[:300], "provider_media": {}}
+    return {"status": r["status"], "codes": [], "reason": r.get("stopped_by") or "", "generation_run_id": r["run_id"],
+            "max_microcredits": r["max_microcredits"], "selection": r["selection"],
+            "items": [{k: i.get(k) for k in ("need_id", "role", "unit_id", "status", "reason", "provider_id", "model_id",
+                                             "asset_sha256", "required", "replayed")} for i in r["items"]],
+            "provider_media": r["provider_media"]}
+
+
 def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     """Make this run's media with the creative engine. ``None`` when it is off for this process; ``Declined`` when it
     cannot make the piece. Fills ``rec`` in the shape the package and the content pages read."""
@@ -276,9 +315,11 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     brief = _brief(ctx, item, run_id)
     aspect = item["aspect"]
     lab = "/sandbox/v1/creative/lab"
+    real = _real_media(ctx, brief, run_id)
+    media = {"provider_media": real["provider_media"]} if real and real["provider_media"] else {}
     rep = _call(ctx, f"{lab}/productions", {"brand_id": ctx.runner.brand_id, "brief_id": brief["brief_id"],
-                                            "aspects": [aspect], "request_artwork": False, "ai_advisory": False},
-                key=f"prod-{run_id}-design")
+                                            "aspects": [aspect], "request_artwork": False, "ai_advisory": False, **media},
+                key=f"prod-{run_id}-design" + (f"-{_media_key(media)}" if media else ""))
     repaired = None
     if _holds(rep):  # one bounded repair; a report that still fails stays held for a person
         try:
@@ -292,6 +333,10 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     if not _covers(item["topic"], item["copy_override"]["points"]):
         holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
                         "approve knowledge on it, or choose another topic")
+    if real and real["status"] != "COMPLETE":  # asked for real media and did not get all of it: a person must know
+        why = ", ".join(real["codes"][:8]) or real["reason"] or ", ".join(
+            f"{i['need_id']} {i['status']}" for i in real["items"] if i["required"] and i["status"] != "READY")
+        holds.insert(0, f"REAL_MEDIA_{real['status']}: {why}; the sandbox's own artwork stands in for what is missing"[:300])
     files = _files(ctx, production.get("assets") or [], ctx.st["dir"] / "artifacts" / "media", aspect)
     main = [f for f in files if f["role"] in ("video", "static_creative") or f["role"].startswith("slide_")]
     if not main:
@@ -304,18 +349,20 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
               "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
+              "real_media": {k: v for k, v in real.items() if k != "provider_media"} if real else None,
               "media_job_id": (production.get("media_job") or {}).get("job_id"),
               "alt_texts": [". ".join(x.rstrip(".") for x in (u.get("headline"), u.get("body")) if x)[:300]
                             for u in units]}
     if ctx.spec.key == "longform":
         design["chapters"] = [list(x) for x in chapters(brief, production.get("video") or {})]
     ok = all(f["sha256_verified"] for f in files)
+    kind = "with real provider media" if media else "synthetic"
     rec.artifacts += [f"artifacts/media/{f['file']}" for f in files]
     rec.evidence = {"renderer": "creative_engine", "full_render": True, "design": design, "pending": [],
                     "checks": {"sha256_verified": ok}, "issues": holds,
                     "bundles": [{"kind": item["format_key"], "workflow_id": ctx.spec.workflow_id,
                                  "status": "RENDERED" if not holds else "RENDERED_WITH_ISSUES",
-                                 "reason": "designed and rendered by the creative engine (synthetic; publish BLOCKED)",
+                                 "reason": f"designed and rendered by the creative engine ({kind}; publish BLOCKED)",
                                  "publish": "BLOCKED", "approval_effect": "NONE", "files": files,
                                  "real_media_verified": ok}],
                     "note": "words from the run's own script; layout, motion and captions by the creative engine"}
@@ -323,8 +370,9 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     rec.reason = (f"designed and rendered: {', '.join(f['file'] for f in main)}; quality {design['score']}/100"
                   + ("" if not design["placeholders"] else
                      "; the sandbox's placeholder voice or presenter must be replaced before release")
-                  + " (synthetic, publish BLOCKED)")
+                  + f" ({kind}, publish BLOCKED)")
     return design
 
 
-__all__ = ["Declined", "FORMAT", "chapters", "enabled", "order", "points", "render", "sentences", "with_chapters"]
+__all__ = ["Declined", "FORMAT", "chapters", "enabled", "order", "orders_real_media", "points",
+           "render", "sentences", "with_chapters"]
