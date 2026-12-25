@@ -1,7 +1,7 @@
 """Quality checks of the finished media (Mission 44, operator OP-11/OP-16, beyond RC4; sandbox, pre-T00).
 
 These checks look at what a viewer would call broken: words that cannot be read on their picture, an empty picture, the
-same picture twice, a stand-in or timing tones inside a piece that claims to be finished, a scene nobody speaks,
+same picture twice or for too long, a stand-in or timing tones instead of the ordered picture or voice, a scene nobody speaks,
 captions that run away from the voice, a spoken figure without evidence, the wrong language. Each one is a blocking
 defect: ``qc.decide`` never averages it away, and the shown score stays below ``qc.BLOCKED_SCORE``.
 
@@ -19,11 +19,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import stamp
+from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import VOICED_FORMATS, StructuredCreativeBrief, numbers_outside, timed_text
 
 LARGE_PX = 48.0  # at the 1080 reference: display type is readable at a lower contrast
 CONTRAST_LARGE, CONTRAST_SMALL, CONTRAST_AIM = 3.0, 4.0, 4.5  # below the first two: blocking; below the aim: advice
 BLANK_DETAIL = 0.035  # spread of a picture's lightness: an empty or single-colour field stays below it
+FLAT_DRAWING = 0.5  # share of flat colour in an ordered photograph from which on it looks drawn (a hint: ``flat_share``)
+FLAT_CLIP = 0.7  # the same for a presenter clip: video compression smooths a filmed wall as well
 SAME_PICTURE_BITS = 3  # of 64: two "different" pictures this close are the same one
 SUBJECT_CUT, SUBJECT_TIGHT = 0.5, 0.75  # share of the picture's subject that is visible
 MAX_DRIFT_MS = 250  # a caption further from its first spoken word is out of sync
@@ -100,8 +103,10 @@ def is_fixture_piece(production: dict[str, Any]) -> bool:
 
 
 def stand_ins(brief: StructuredCreativeBrief, production: dict[str, Any]) -> list[str]:
-    """The sandbox placeholders the piece still contains."""
+    """What the piece contains instead of real pictures, speech and presenters, by its recorded origin."""
     out = []
+    if is_fixture_piece(production):
+        out.append("test fixtures (drawn stand-ins, not AI output)")
     art = production.get("artwork") or {}
     video = production.get("video") or {}
     if (brief.format_kind in _ART or video) and not art.get("used_in_render"):
@@ -280,8 +285,22 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
         add("P-STANDIN", "professional_presentation", not left, "blocker", "artwork" if left and "artwork" in left[0] else
             "narration", "no sandbox placeholder in a piece that claims real media" if not left else
             f"presented as finished but contains {', '.join(left)}")
-    elif left:
-        add("P-DRAFT", "professional_presentation", False, "info", "none", f"sandbox draft: contains {', '.join(left)}")
+    if brief.format_kind in _ART or production.get("video"):
+        add("V-PLACEHOLDER", "professional_presentation", not left, "blocker", "artwork", "no stand-in in the piece"
+            if not left else f"a draft, not a finished piece: it contains {', '.join(left)}")
+    drawn = [u["unit_id"] for u in units if float(u.get("flat") or 0) > FLAT_DRAWING]
+    drawn += [f"{s['unit_id']} (presenter)" for s in (production.get("video") or {}).get("scenes") or []
+              if float(s.get("clip_flat") or 0) > FLAT_CLIP]
+    if units or drawn:
+        add("V-FLAT-DRAWING", "visual_design", not drawn, "minor", "artwork", "pictures and clips have the texture of photographs"
+            if not drawn else f"looks like a flat drawing where a photograph was ordered (please look): {drawn[:6]}")
+    seen = (production.get("video") or {}).get("watched") or {}
+    if production.get("video"):
+        if not seen.get("samples"):
+            add("V-REPETITION", "originality", False, "major", "render", "the finished video was not watched: render it "
+                "again", repairable=True)
+        for part, ok, told_ in W.verdict(seen, long=brief.format_key == "longform_education") if seen.get("samples") else ():
+            add(f"V-REPETITION:{part}", "originality", ok, "blocker", "layout", told_)
     said = {u.unit_id: timed_text(u, True) for u in brief.units}
     want = brief.audience.language
     if brief.audience.language != "en":

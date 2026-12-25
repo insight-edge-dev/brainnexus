@@ -37,7 +37,7 @@ from brain_nexus.media.creative.brief import _NUM, SCENE_CAP_MS, StructuredCreat
 from brain_nexus.media.creative.provider_media import WPS_RANGE
 
 SCHEMA_ID = "bn.creative_qc.v1"
-RUBRIC_VERSION = "op16.v2"  # v2 (Mission 44): blocking defects cap the shown score
+RUBRIC_VERSION = "op16.v3"  # v2 (Mission 44): blocking defects cap the shown score; v3: stand-ins and repetition block
 RUBRIC: tuple[tuple[str, str, int], ...] = (
     ("visual_design", "Visual design", 20), ("financial_accuracy", "Factual and financial accuracy", 20),
     ("professional_presentation", "Professional presentation", 15), ("originality", "Originality", 15),
@@ -126,7 +126,7 @@ class CreativeQcReport(_M):
     rubric_version: str = "op16.v1"
     criteria: tuple[CreativeQcCriterion, ...]
     checks: tuple[CreativeQcCheck, ...]
-    score: float  # at most BLOCKED_SCORE while a blocking defect exists (mock media of a labelled draft aside)
+    score: float  # at most BLOCKED_SCORE while a blocking defect exists
     pass_score: float = PASS_SCORE
     rubric_score: float | None = None  # the weighted rubric before the cap (None: a report made before v2)
     blocking_defects: tuple[CreativeQcDefect, ...] = ()  # each one alone keeps the piece from passing
@@ -591,7 +591,9 @@ def decide(checks: list[Check], score: float) -> tuple[Verdict, list[str], list[
         cats = sorted({h["category"] for h in holds})
         return "HELD", [f"MANDATORY_OVERRIDE: {', '.join(cats)} (held regardless of the score {score})"], holds, []
     hard = [c for c in failing if c.severity in ("blocker", "major") and not c.repairable]
-    if hard:
+    # a draft can never pass, but what a render can fix in it is still fixed first
+    draft = bool(hard) and all(c.check_id == "V-PLACEHOLDER" for c in hard)
+    if hard and not (draft and any(c.repairable and c.severity in ("blocker", "major") for c in failing)):
         return "HELD", [f"NOT_REPAIRABLE_BY_RENDER: {c.check_id}: {c.detail}" for c in hard[:6]], [], []
     fix = [c.check_id for c in failing if c.repairable]
     serious = [c for c in failing if c.severity in ("blocker", "major")]
@@ -618,16 +620,6 @@ def advisory_evaluation(ai: Any, text: str) -> Advisory:
                     reservation=prov.get("reservation"), note=str(prov.get("fallback_reason") or ""))
 
 
-def _draft_stand_ins(production: dict[str, Any]) -> set[str]:
-    """In a piece openly labelled a sandbox draft, the mock voice and presenter are listed as blocking defects and
-    hold it, but the score still tells how good the design is. A piece that claims real media gets no such grace."""
-    if production.get("synthetic") is False:
-        return set()
-    video = production.get("video") or {}
-    return ({"P-PRESENTER"} if video.get("presenter") else set()) | (
-        {"P-NARRATION"} if (video.get("audio") or {}).get("voice") else set())
-
-
 def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenant_id: str, brand_id: str,
              attempt: int = 0, peer_hashes: dict[str, str] | None = None, dna_profiles: list[Any] | None = None,
              batch_duplicates: set[str] | None = None, ai: Any = None,
@@ -640,8 +632,7 @@ def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tena
                      method="external_review") for i, f in enumerate(findings, 1)]
     crit, rubric = _criteria(checks)
     blocking, waiting, advice = sort_out(checks)
-    drafts = _draft_stand_ins(production)
-    score = min(rubric, BLOCKED_SCORE) if any(d.check_id not in drafts for d in blocking) else rubric
+    score = min(rubric, BLOCKED_SCORE) if blocking else rubric  # ``rubric_score`` still tells how good the design is
     verdict, reasons, holds, fix = decide(checks, score)
     text = "\n".join(rendered_text(m) for _t, _k, m, _v, _r in surfaces(production))
     adv = advisory_evaluation(ai, text)

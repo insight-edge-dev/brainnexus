@@ -47,6 +47,7 @@ from brain_nexus.media.creative import render as R
 from brain_nexus.media.creative import sound as SND
 from brain_nexus.media.creative import speech as SP
 from brain_nexus.media.creative import stamp
+from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import (
     NARRATION_WPS,
     VOICED_FORMATS,
@@ -1068,6 +1069,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
         p = work / "clips" / f"{uid}.mp4"
         p.write_bytes(data)
         looks[uid] = rvideo.poster_frame(p, at_ms=400, out_name=f"{uid}.png").read_bytes()
+    looks_drawn = {uid: PM.flat_share_of(png) for uid, png in looks.items()}
 
     def cut_of(u: ContentUnit) -> tuple[float, float] | None:
         if not (u.presenter and u.unit_id in real_clips and aspect != "16:9"):
@@ -1205,6 +1207,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                           "build_frames": BUILD_FRAMES if builds else 0, "steps": n_steps,
                           "picture_motion": pic.kind if pic is not None else None,
                           "cutaway_ms": [round(x * 1000) for x in cut] if cut else None,
+                          "clip_flat": looks_drawn.get(unit.unit_id),
                           "presenter_shown": None if talker is None or not talker.real else
                           "keyed" if talker.key else "framed" if spec_p.presenter_framed else "full_frame"
                           if talker.under_text else "window",
@@ -1222,7 +1225,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     joined_asset = out.put("video_joined", joined.read_bytes(), label=f"{brief.brief_id} joined scenes (no audio)",
                            kind="mp4", derived=(sb_asset["asset_sha256"],))
     res = _finish_video(ctx, out, brief, sb, joined, joined_asset["asset_sha256"], aspect=aspect, fr=fr, fps=fps,
-                        work=work, band=band, voice=voice_record(out, sb, voice, work), told=ai_disclosure(brief, media), fixture=media.fixture)
+                        work=work, band=band, voice=voice_record(out, sb, voice, work), told=ai_disclosure(brief, media), fixture=media.fixture, scenes=units_out)
     return {**res, "storyboard_asset_sha256": sb_asset["asset_sha256"], "scenes": units_out,
             "transitions": transitions,
             "presenter": _presenter_record(route, media, None if presenter_clip is None else p_asset["asset_sha256"])}
@@ -1291,8 +1294,8 @@ def chapters_for(brief: StructuredCreativeBrief, sb: Any) -> list[dict[str, Any]
 def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, joined: Path, joined_sha: str, *,
                   aspect: str, fr: tuple[int, int], fps: int, work: Path, band: Any,
                   music_gain_db: float | None = None, min_cue_ms: int | None = None,
-                  voice: dict[str, Any] | None = None, told: dict[str, Any] | None = None, fixture: bool = False
-                  ) -> dict[str, Any]:
+                  voice: dict[str, Any] | None = None, told: dict[str, Any] | None = None, fixture: bool = False,
+                  scenes: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Audio (SYNTHETIC narration guide + SYNTHETIC music bed, ducked, loudness normalised), captions, final encode,
     technical validation, poster and preview over the joined scenes (also the component repair path: ``remix``).
     ``voice`` (``voice_record``): real provider speech; then the timing guide is not used, the captions follow the
@@ -1383,6 +1386,7 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
                       "ducked": mix.ducked,
                       "normalized": mix.normalized, "music_gain_db": gain,
                       "target": "loudnorm I=-16 LUFS, TP=-1.5 dBTP"},
+            "watched": W.watch(final, fr, scenes or [], work),
             "min_cue_ms": min_cue_ms, "file_comment": comment, **extra}
 
 
@@ -1411,7 +1415,7 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
     res = _finish_video(ctx, out, brief, sb, joined, prior["joined_sha256"], aspect=prior["aspect"], fr=fr,
                         fps=int(prior["fps"]), work=work, band=band, music_gain_db=music_gain_db,
                         min_cue_ms=min_cue_ms, voice=(prior.get("audio") or {}).get("provider_voice"), told=told,
-                        fixture=fixture)
+                        fixture=fixture, scenes=list(prior.get("scenes") or []))
     keep = {k: prior[k] for k in ("storyboard_asset_sha256", "scenes", "transitions", "presenter") if k in prior}
     return {**res, **keep, "repaired_components": list(components)}
 
@@ -1479,7 +1483,7 @@ def artwork_record(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> l
         got = media.artwork_for(brief, u.index)
         if got is not None:
             out.append({"unit_id": u.unit_id, "asset_sha256": got.sha256, "source": got.source, "view": got.variant,
-                        "dhash": got.art.dhash, "detail": got.art.detail, "width": got.art.width,
+                        "dhash": got.art.dhash, "detail": got.art.detail, "flat": got.art.flat, "width": got.art.width,
                         "height": got.art.height})
     return out
 
