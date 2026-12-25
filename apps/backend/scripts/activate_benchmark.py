@@ -3,6 +3,8 @@
   ./dev.sh activate-benchmark --new      copy the empty approval file to .local/benchmark_approval.json
   ./dev.sh activate-benchmark --read-accounts   HUMAN ONLY, free: read plan, voices, avatar list and HeyGen's own prices
   ./dev.sh activate-benchmark --presenters      offline: the three recommended presenters again
+  ./dev.sh activate-benchmark --previews        offline: a local page with the pictures (.local/presenter-previews.html)
+      --root PATH   with one of these three, from a worktree: use the .env and the .local folder of the main project
   ./dev.sh activate-benchmark --check    read only, offline: what is still missing, and what the stage can cost
   ./dev.sh activate-benchmark --stop     anyone: stop all paid orders of this client now
   ./dev.sh activate-benchmark            HUMAN ONLY: record every decision, in order, each with a typed sentence
@@ -631,11 +633,74 @@ def _clients(cfg: dict[str, Any], environ: Any) -> tuple[Any, Any]:  # pragma: n
             HeyGenClient(heygen_config_from(cfg), environ=environ))
 
 
+LOCAL_FILES = {"BN_PROVIDER_CONFIG": "providers.json", "BN_PROVIDER_ACCOUNTS": "provider_accounts.json",
+               "BN_HEYGEN_CATALOG": "heygen_catalog.json", "BN_BENCHMARK_APPROVAL": "benchmark_approval.json"}
+
+
+def load_settings(environ: Any, root: Path | None = None) -> dict[str, Any]:
+    """Read the settings file into ``environ`` and remember where every value came from (names only, never a value).
+    ``root``: the main project, when the command runs from a worktree; its .env and .local are used, nothing is copied."""
+    from brain_nexus.config.environment import REPO_ROOT, ROOT_ENV_FILE, bootstrap_environment
+
+    inherited = {k for k in environ if environ.get(k)}
+    if root is not None:
+        for k, name in LOCAL_FILES.items():
+            raw = Path(environ.get(k) or Path(".local") / name)
+            environ[k] = str(raw if raw.is_absolute() else root / raw)
+    src = bootstrap_environment(environ, root, refresh=True)
+    origin: dict[str, str] = {}
+    for layer in reversed(src.layers[1:]):
+        if layer.exported:
+            origin |= {k: layer.name for k, v in layer.values.items() if v and k not in inherited}
+    return {"file": (root or REPO_ROOT) / ROOT_ENV_FILE, "read": ROOT_ENV_FILE in src.files_read, "origin": origin,
+            "inherited": inherited}
+
+
+def effective_speech(a: dict[str, Any] | None, environ: Any, seen: dict[str, Any] | None = None) -> dict[str, tuple[str, str]]:
+    """{"en" | "hi" | "model": (value, where it comes from)}. Voice and model ids only."""
+    from brain_nexus.connectors.adapters.elevenlabs_adapter import MODEL_ENV, VOICE_ENV, elevenlabs_config_from
+
+    seen = seen or {"origin": {}, "inherited": set()}
+    data = _read(_providers(environ)) or {}
+    cfg, sec = elevenlabs_config_from(data, environ=environ), (data.get("providers") or {}).get("elevenlabs") or {}
+
+    def where(var: str, filed: Any) -> str:
+        if environ.get(var):
+            name = seen["origin"].get(var)
+            return ("settings file" if name == "root .env" else f"{name}, NOT the settings file" if name else
+                    "inherited from this terminal window, NOT from the settings file")
+        return ("provider configuration file (providers.json)" if filed else "built-in default") + f"; {var} is not set"
+
+    out = {k: (cfg.voice_ids[k], where(VOICE_ENV[k], (sec.get("voice_ids") or {}).get(k))) for k in ("en", "hi")}
+    out["model"] = (cfg.model_id, where(MODEL_ENV, sec.get("model_id")))
+    for k, f in (("en", "english_voice_id"), ("hi", "hindi_voice_id")):
+        if v := ((a or {}).get("rights") or {}).get(f):
+            other = f"; {out[k][1]}: {out[k][0]}" if out[k][0] != v else ""
+            out[k] = (str(v), f"approval file (rights.{f}) overrides the settings{other}")
+    return out
+
+
+def settings_lines(seen: dict[str, Any] | None, used: dict[str, tuple[str, str]]) -> list[str]:
+    """What this command really uses, before anything is asked. No key, only whether one is inherited."""
+    out = []
+    if seen is not None:
+        f = seen["file"]
+        if seen["read"]:
+            out += [f"Settings file: {f}", f"  Last saved: {datetime.fromtimestamp(f.stat().st_mtime):%d %b %Y %H:%M:%S}. An "
+                    "unsaved editor tab is not read: save the file first (Ctrl+S)."]
+        else:
+            out.append(f"Settings file: none was read at {f}. From a worktree, add --root with the folder of the main project.")
+    for k, label in (("en", "English voice"), ("hi", "Hindi voice"), ("model", "Speech model")):
+        v, src = used[k]
+        out.append(f"  {label}: {v}   <- {src}")
+    out += [f"  {k}: the key is inherited from this terminal window, NOT from the settings file"
+            for k in ("ELEVENLABS_API_KEY", "HEYGEN_API_KEY") if seen is not None and k in seen["inherited"]]
+    return out
+
+
 def configured_voices(a: dict[str, Any] | None, environ: Any) -> dict[str, str]:
     """English and Hindi: the approval file's voice, else the one already configured."""
-    r = (a or {}).get("rights") or {}
-    v = voices_of(a or {}, _read(_providers(environ)) or {}, environ)
-    return {k: str(r.get(f) or v[k]) for k, f in (("en", "english_voice_id"), ("hi", "hindi_voice_id"))}
+    return {k: v for k, (v, _src) in effective_speech(a, environ).items() if k != "model"}
 
 
 def planned_clips() -> list[tuple[str, int, str]]:
@@ -660,33 +725,39 @@ def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
     from brain_nexus.media import provider_accounts as pa
     from brain_nexus.media.presenter_recommend import recommend
 
+    say = lambda *x: print(*x, file=io["stdout"], flush=True)  # noqa: E731
     if (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
         return cli._refused(why)
+    used = effective_speech(a, io["environ"], io.get("settings"))
+    say("\n".join(settings_lines(io.get("settings"), used)) + "\n")
     cfg = _read(_providers(io["environ"])) or {}
     cfg.setdefault("providers", {}).setdefault("heygen", {"enabled": False})
     speech, video = io["clients"](cfg, io["environ"])
     if absent := [n for n, c in (("ELEVENLABS_API_KEY", speech), ("HEYGEN_API_KEY", video)) if not c.configured]:
         cli.emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "missing": absent, "network_calls": 0})
         return EXIT_REFUSED
-    say = lambda *x: print(*x, file=io["stdout"], flush=True)  # noqa: E731
-    avatars, note = [], ""
+    avatars, note, more = [], "", None
     try:
-        looks, bad, more = video.read_avatar_looks(ownership="public")
+        looks, bad, more = video.read_avatar_looks(ownership="public", progress=lambda page, n: say(
+            f"  HeyGen stock avatars: {n:,} looks read ...") if page % 20 == 0 else None)
         avatars, odd = pc.keep_valid("avatars", [vars(x) for x in looks])
         if avatars:
-            pc.write_cache("avatars", avatars, scope="public")
-        note = (f"{len(avatars)} stock looks read" + (f", {bad + odd} rows could not be used" if bad + odd else "")
-                + (", HeyGen has more than were read" if more else ""))
+            pc.write_cache("avatars", avatars, scope="public", complete=not more)
+        note = (f"{len(avatars):,} stock looks read" + (f", {bad + odd} rows could not be used" if bad + odd else "")
+                + (", THE LIST IS NOT COMPLETE: HeyGen has more" if more else ", the whole list"))
     except ProviderError as e:
         note = f"the avatar list could not be read ({e.kind.value})"
-    best = recommend(avatars)
+    best = recommend(avatars, complete=not more)
     image = next((x["preview_image_url"] for x in best["items"] if x["preview_image_url"]), None)
-    facts = pa.read(speech, video, voices=configured_voices(a, io["environ"]), clips=planned_clips(), reference_image=image)
-    pa.save(facts)
+    facts = pa.read(speech, video, voices={k: used[k][0] for k in ("en", "hi")}, clips=planned_clips(), reference_image=image,
+                    sources={k: src for k, (_v, src) in used.items()}, model_id=used["model"][0])
+    pa.save(facts, pa.path_of(io["environ"]))
     if (h := facts.heygen) is not None:
         pc.write_cache("wallet", [{"billing_type": h.billing, "remaining_balance": h.balance, "currency": h.currency,
                                    "plan": h.plan}], scope=None)
     say("\n".join([*account_lines(facts), f"\nHeyGen avatars: {note}.", *presenter_lines(best)]))
+    if avatars:
+        say(f"\nPictures to choose from (open in a browser): {write_previews(avatars, not more, preview_page(io['environ']))}")
     cli.emit({"event": "accounts-read", "avatars": len(avatars), "not_read": sorted(facts.not_read), "cost": 0})
     return EXIT_OK if avatars and not facts.not_read else EXIT_REFUSED
 
@@ -704,7 +775,10 @@ def account_lines(f: Any) -> list[str]:
             shared = (f"from the Voice Library, can be withdrawn with {v.notice_days} days' notice"
                       if v.shared and v.notice_days is not None else
                       "from the Voice Library, notice period not named" if v.shared else "no Voice Library sharing named")
-            out.append(f"  {lang}: {v.name or v.voice_id} ({v.category or 'category not named'}), {shared}{until}")
+            out.append(f"  {lang}: {v.voice_id}, {v.name or v.voice_id} ({v.category or 'category not named'}), {shared}{until}")
+    if (m := f.model) is not None:
+        out.append(f"Speech model {m.model_id}: " + ("; ".join(m.problems) if m.problems else
+                                                     "listed, makes speech, lists English and Hindi") + ".")
     if (h := f.heygen) is not None:
         money = f"{h.balance:g} {(h.currency or '').upper()}".strip() if h.balance is not None else "not named"
         out.append(f"\nHeyGen billing: {h.billing or 'not named'}" + (f", plan {h.plan}" if h.plan else "") + f", balance {money}.")
@@ -717,8 +791,12 @@ def account_lines(f: Any) -> list[str]:
                    + " (" + ", ".join(f"{x.seconds} s = USD {x.usd:.4g}" for x in rows) + ")"
                    + ("" if rows[0].same_call else ". This is the price of the model API for the same model; HeyGen does not "
                       "calculate our own avatar call, so compare it with your price list") + ".")
+    for engine in f.not_estimable:
+        out.append(f"{'Avatar 6' if engine == 'avatar_6' else 'HeyGen Video 1'}: NOT ESTIMABLE. HeyGen accepted the request but "
+                   "cannot price it in advance for this account (documented for several kinds of billing). The upper bounds of "
+                   "the plan stay in force; take the price from your price list.")
     out.append("HeyGen does not calculate Avatar 3 or HyperFrames: take both from your price list.")
-    out += [f"Not read: {k} ({v})" for k, v in f.not_read.items()]
+    out += [f"NOT READ {k}: {v}" for k, v in f.not_read.items()]
     for code, prov, text in pa.problems(f, ["elevenlabs", "heygen"], voice_ids=[
             v.voice_id for v in (f.elevenlabs.voices.values() if f.elevenlabs else ())]):
         out.append(f"PROBLEM {code} ({prov}): {text}")
@@ -738,7 +816,48 @@ def presenter_lines(best: dict[str, Any]) -> list[str]:
     return out
 
 
-def show_presenters(io: dict[str, Any]) -> int:
+def preview_page(environ: Any) -> Path:
+    from brain_nexus.media import provider_accounts as pa
+
+    return pa.path_of(environ).with_name("presenter-previews.html")
+
+
+def write_previews(avatars: list[dict[str, Any]], complete: bool | None, path: Path) -> Path:
+    """A local page with the providers' own pictures, to choose a presenter. It loads nothing but HeyGen's previews."""
+    from html import escape as e
+
+    from brain_nexus.media.presenter_recommend import GIVEN_NAME_NOTE, by_given_name, recommend
+
+    best = recommend(avatars, complete=complete)
+
+    def card(x: Any) -> str:
+        pic, vid = (e(str(x.get(k) or ""), quote=True) for k in ("preview_image_url", "preview_video_url"))
+        two = "avatar_iii" in (x.get("supported_api_engines") or ()) or x.get("avatar_3")
+        look = (f'<video controls preload="none" poster="{pic}" src="{vid}"></video>' if vid else
+                f'<img alt="" loading="lazy" src="{pic}">')
+        return (f"<figure>{look}<figcaption><b>{e(str(x.get('name') or ''))}</b><br>Avatar 6{' and Avatar 3' if two else ''}"
+                f"<br><code>{e(x['avatar_id'])}</code></figcaption></figure>")
+
+    named = "".join(map(card, by_given_name(avatars)))
+    seen = f"{len(avatars):,} looks read" + (", the whole list" if complete else
+                                             "; HeyGen has more" if complete is False else "; whether HeyGen has more is not known")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>Presenter previews</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https:; media-src https:; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer"><style>
+body{{font:16px/1.5 system-ui;margin:32px;color:#1c2430;background:#f6f7f9}}h2{{margin-top:36px}}
+div{{display:flex;flex-wrap:wrap;gap:18px}}figure{{margin:0;width:270px;background:#fff;border-radius:10px;overflow:hidden;
+box-shadow:0 1px 4px #0002}}video,img{{width:100%;height:270px;object-fit:cover;background:#dde}}figcaption{{padding:12px}}
+code{{font-size:11px;word-break:break-all}}</style><h1>Choose a presenter</h1>
+<p>Stock presenters of your HeyGen account ({seen}). Note the ID of the one you want.</p>
+<h2>Recommended for business and finance</h2><div>{"".join(map(card, best["items"])) or "None."}</div>
+<ul>{"".join(f"<li>{e(n)}</li>" for n in best["notes"])}</ul>
+<h2>Given name common in India</h2><p>{e(GIVEN_NAME_NOTE)}</p><div>{named or "None in the list."}</div></html>
+""", encoding="utf-8", newline="\n")
+    return path
+
+
+def show_presenters(io: dict[str, Any], *, page: bool = False) -> int:
     import openai_activation as cli
 
     from brain_nexus.media import presenter_catalog as pc
@@ -752,7 +871,12 @@ def show_presenters(io: dict[str, Any]) -> int:
         cli.emit({"event": "refused", "codes": ["AVATARS_NOT_READ"], "next": "./dev.sh activate-benchmark --read-accounts",
                   "network_calls": 0})
         return EXIT_REFUSED
-    print("\n".join(presenter_lines(recommend(cache["avatars"]["items"]))), file=io["stdout"])
+    rows, complete = cache["avatars"]["items"], cache["avatars"]["complete"]
+    if page:
+        print(f"Pictures to choose from (open in a browser): {write_previews(rows, complete, preview_page(io['environ']))}",
+              file=io["stdout"])
+        return EXIT_OK
+    print("\n".join(presenter_lines(recommend(rows, complete=complete))), file=io["stdout"])
     return EXIT_OK
 
 
@@ -811,15 +935,23 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     ap.add_argument("--read-accounts", action="store_true", help="human only, free reads: plans, voices, avatars, prices")
     ap.add_argument("--stop", action="store_true", help="anyone, at any time: stop all paid orders of this client now")
     ap.add_argument("--presenters", action="store_true", help="offline: the recommended presenters from the last reading")
+    ap.add_argument("--previews", action="store_true", help="offline: a local page with the pictures from the last reading")
+    ap.add_argument("--root", type=Path, help="with a reading command, from a worktree: the folder of the main project")
     args = ap.parse_args(argv)
-    if io is None:
-        from brain_nexus.config.environment import bootstrap_environment
-
-        bootstrap_environment()
+    if args.root is not None and not (args.read_accounts or args.presenters or args.previews):
+        ap.error("--root only goes with --read-accounts, --presenters or --previews")
+    if args.root is not None and not (args.root / ".env").is_file():
+        cli.emit({"event": "refused", "codes": ["SETTINGS_FILE_NOT_FOUND"], "looked_for": str(args.root / ".env"),
+                  "network_calls": 0})
+        return EXIT_REFUSED
+    if io is None or args.root is not None:
+        environ = (io or {}).get("environ", os.environ)
+        io = {**(io or {}), "environ": environ,
+              "settings": load_settings(environ, args.root.resolve() if args.root is not None else None)}
     io = {"stdin": sys.stdin, "stdout": sys.stdout, "environ": os.environ, "input_fn": input,
           "db_factory": cli._db_and_settings, "clients": _clients, **(io or {})}
-    if args.presenters:
-        return show_presenters(io)
+    if args.presenters or args.previews:
+        return show_presenters(io, page=args.previews)
     path = approval_path(io["environ"])
     if args.new:
         if path.exists():

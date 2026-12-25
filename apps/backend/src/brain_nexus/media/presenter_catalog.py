@@ -27,7 +27,8 @@ from typing import Any
 from brain_nexus.media.video_tasks import MOCK_AVATAR, MOCK_VOICE, AvatarConsent, recorder_is_ai
 
 SCHEMA = "bn.heygen_catalog.v1"
-MAX_ITEMS = 10_000
+MAX_ITEMS = 20_000  # 400 pages of 50 looks (heygen_adapter.MAX_LOOK_PAGES)
+MAX_VIEW = 500      # what one answer of the selection view carries
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _LINK = re.compile(r"^https://([a-z0-9-]+\.)*heygen\.(ai|com)/[^\s\"'<>]*$")
 _TOKEN = re.compile(r"^[A-Za-z0-9 _.:/()+-]{0,64}$")
@@ -138,7 +139,7 @@ def validate_rows(kind: str, rows: list[Mapping[str, Any]]) -> list[dict[str, An
     if kind not in ("avatars", "voices", "wallet"):
         raise CatalogError("unknown catalog kind")
     if not isinstance(rows, list) or len(rows) > MAX_ITEMS:
-        raise CatalogError("catalog must be a list of at most 2000 rows")
+        raise CatalogError(f"catalog must be a list of at most {MAX_ITEMS} rows")
     fn = {"avatars": validate_avatar, "voices": validate_voice, "wallet": validate_wallet}[kind]
     out = [fn(r) for r in rows]
     key = {"avatars": "avatar_id", "voices": "voice_id"}.get(kind)
@@ -168,12 +169,13 @@ def load_cache(path: Path | None = None) -> dict[str, Any] | None:
         if not isinstance(sec, dict) or not isinstance(sec.get("fetched_at"), str):
             raise CatalogError(f"{kind} section shape")
         out[kind] = {"fetched_at": sec["fetched_at"][:40], "scope": _opt(sec.get("scope"), "scope"),
+                     "complete": sec["complete"] if isinstance(sec.get("complete"), bool) else None,
                      "items": validate_rows(kind, sec.get("items"))}
     return out
 
 
 def write_cache(kind: str, rows: list[Mapping[str, Any]], *, scope: str | None, path: Path | None = None,
-                now: datetime | None = None) -> dict[str, Any]:
+                now: datetime | None = None, complete: bool | None = None) -> dict[str, Any]:
     """Validate ``rows`` and merge them into the git-ignored cache (atomic replace). Called only by the human-run
     ``heygen catalog`` command after a real read; returns a summary without the items."""
     items = validate_rows(kind, rows)
@@ -189,6 +191,8 @@ def write_cache(kind: str, rows: list[Mapping[str, Any]], *, scope: str | None, 
             body[k] = cur[k]
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body[kind] = {"fetched_at": stamp, "scope": scope, "items": items}
+    if complete is not None:  # whether HeyGen has more than this list
+        body[kind]["complete"] = complete
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".catalog-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -233,13 +237,18 @@ def catalog_view(cache: dict[str, Any] | None, consents: Mapping[str, AvatarCons
     for a in (cache.get("avatars") or {}).get("items") or []:
         cs = consent_state(a["avatar_id"], [], consents, brand_id, use, today)
         approved = cs["voice_ids"] if cs["status"] == "IN_FORCE" else []
+        if cs["status"] == "MISSING" and len(avatars) >= MAX_VIEW:
+            continue
         avatars.append({**a, "consent": cs, "selectable": cs["status"] == "IN_FORCE", "approved_voice_ids": approved,
                         "blocked_reason": cs["reason"]})
+    total = len((cache.get("avatars") or {}).get("items") or [])
     wallet = ((cache.get("wallet") or {}).get("items") or [None])[0]
     fetched = {k: (cache.get(k) or {}).get("fetched_at") for k in ("avatars", "voices", "wallet")}
     return {"source": "heygen", "state": "CACHED", "synthetic": False, "use": use, "avatars": avatars,
             "voices": voices, "wallet": wallet, "fetched_at": fetched,
-            "note": "cached by a human-run read; selection still requires an in-force consent naming this use"}
+            "note": "cached by a human-run read; selection still requires an in-force consent naming this use"
+                    + (f"; {len(avatars)} of {total} avatars are shown, every one with a consent among them"
+                       if len(avatars) < total else "")}
 
 
 def mock_catalog(*, use: str) -> dict[str, Any]:

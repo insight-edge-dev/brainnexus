@@ -91,6 +91,7 @@ from brain_nexus.connectors.provider_types import (
 PROVIDER_ID = "heygen"
 API_VERSION = "v3"
 SUPPORTED = frozenset({Operation.VIDEO, Operation.SPEECH})
+MAX_LOOK_PAGES = 400  # of 50 looks: a safety limit of ours, not of HeyGen
 ENGINES = frozenset({"avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo"})
 RESOLUTIONS = frozenset({"720p", "1080p", "2k", "4k"})
 _AVATAR6 = frozenset({"heygen-avatar-6", "heygen-avatar-6-turbo"})
@@ -301,7 +302,7 @@ def classify_http(resp: HttpResponse, *, submitted: bool, video_id: str | None =
     ref = video_id or req_ref
     tag = f"http {status}" + (f" code={code}" if code else "")
     after = ChargeStatus.POSSIBLE if submitted else ChargeStatus.NONE
-    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref}
+    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref, "provider_code": code}
     if status == 429 or status == 402:
         if code in _QUOTA_CODES or status == 402:
             return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"heygen balance/quota exhausted ({tag})",
@@ -404,6 +405,7 @@ class HeyGenClient:
                  environ: Mapping[str, str] | None = None):
         self.config = config
         self._transport = transport or StdlibTransport()
+        self._sleep: Sleeper = time.sleep
         env = os.environ if environ is None else environ
         key = env.get(config.api_key_ref.env_var or "") if config.api_key_ref.env_var else None
         self.configured = bool(key)
@@ -528,16 +530,29 @@ class HeyGenClient:
     def _paged(self, path: str, query: dict[str, Any], max_pages: int) -> list[dict[str, Any]]:
         return [x for x in self._pages(path, query, max_pages)[0] if isinstance(x, dict)]
 
-    def _pages(self, path: str, query: dict[str, Any], max_pages: int) -> tuple[list[Any], bool]:
-        """Every row as sent, and whether the list goes on after ``max_pages``."""
+    def _pages(self, path: str, query: dict[str, Any], max_pages: int, progress: Callable[[int, int], None] | None = None
+               ) -> tuple[list[Any], bool]:
+        """Every row as sent, and whether the list goes on after ``max_pages``. With ``progress`` (page, rows so far) a
+        long list that a page refuses is kept as far as it was read, and counts as incomplete."""
         items: list[Any] = []
         token: str | None = None
-        for _ in range(max_pages):
-            obj = self._call("GET", path, query={**query, "token": token}, submitted=False)
+        for page in range(1, max_pages + 1):
+            for turn in range(4):
+                try:
+                    obj = self._call("GET", path, query={**query, "token": token}, submitted=False)
+                    break
+                except ProviderError as e:
+                    if progress is None or page == 1:
+                        raise
+                    if e.kind is not ErrorKind.RATE_LIMITED or turn == 3:
+                        return items, True
+                    self._sleep(min(e.retry_after_s or 5.0, 60.0))
             data = obj.get("data")
             if isinstance(data, dict) and isinstance(data.get("data"), list):  # tolerate an enveloped page
                 obj, data = data, data["data"]
             items.extend(data if isinstance(data, list) else [])
+            if progress is not None:
+                progress(page, len(items))
             nxt = obj.get("next_token")
             if not obj.get("has_more") or not isinstance(nxt, str) or not nxt:
                 return items, False
@@ -548,15 +563,17 @@ class HeyGenClient:
                           max_pages: int = 10) -> list[AvatarLook]:
         return self.read_avatar_looks(avatar_type=avatar_type, ownership=ownership, max_pages=max_pages)[0]
 
-    def read_avatar_looks(self, *, avatar_type: str | None = None, ownership: str | None = None, max_pages: int = 100
+    def read_avatar_looks(self, *, avatar_type: str | None = None, ownership: str | None = None,
+                          max_pages: int = MAX_LOOK_PAGES, progress: Callable[[int, int], None] | None = None
                           ) -> tuple[list[AvatarLook], int, bool]:
-        """(looks, rows skipped because they have no usable id, whether HeyGen has more than was read)."""
+        """(looks, rows skipped because they have no usable id, whether HeyGen has more than was read). At most 400 pages
+        of 50 looks, a safety limit of ours."""
         if avatar_type not in (None, "studio_avatar", "digital_twin", "photo_avatar"):
             raise ValueError("unknown avatar_type")
         if ownership not in (None, "public", "private"):
             raise ValueError("unknown ownership")
         rows, more = self._pages("/v3/avatars/looks", {"avatar_type": avatar_type, "ownership": ownership, "limit": 50},
-                                 max_pages)
+                                 max_pages, progress)
         out: list[AvatarLook] = []
 
         def link(v: Any) -> str | None:

@@ -30,7 +30,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from brain_nexus.connectors.provider_types import ProviderError
+from brain_nexus.connectors.adapters.elevenlabs_adapter import model_check
+from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
 
 ENV = "BN_PROVIDER_ACCOUNTS"
 MAX_AGE = timedelta(days=7)
@@ -74,6 +75,29 @@ class Estimate(_M):
     same_call: bool                   # False: HeyGen prices another call for the same model
 
 
+class Failure(_M):
+    """Why one free read gave nothing: never the provider's own text, only its code."""
+
+    part: str = Field(max_length=80)
+    code: str = Field(pattern=r"^[A-Z_]{3,60}$")
+    meaning: str = Field(max_length=600)
+    http_status: int | None = None
+    provider_code: str | None = Field(default=None, max_length=80)
+    voice_id: str | None = Field(default=None, pattern=_ID)
+
+
+class AskedVoice(_M):
+    voice_id: str = Field(pattern=_ID)
+    source: str = Field(default="", max_length=300)   # where this id was configured
+    result: str = Field(max_length=60)                # FOUND, or the code of the failure
+
+
+class ModelFacts(_M):
+    model_id: str = Field(pattern=_ID)
+    source: str = Field(default="", max_length=300)
+    problems: tuple[str, ...] = ()                    # empty: listed, does text to speech, lists English and Hindi
+
+
 class AccountFacts(_M):
     schema_: str = Field(default="bn.provider_accounts.v1", alias="schema", pattern=r"^bn\.provider_accounts\.v1$")
     read_at: datetime
@@ -81,6 +105,11 @@ class AccountFacts(_M):
     heygen: VideoAccount | None = None
     estimates: tuple[Estimate, ...] = ()
     not_read: dict[str, str] = Field(default_factory=dict)  # part -> why
+    failures: tuple[Failure, ...] = ()                      # the same with its codes
+    asked: dict[str, AskedVoice] = Field(default_factory=dict)  # language -> the voice id that was asked for
+    model: ModelFacts | None = None
+    account_voices: int | None = None                       # voices compared, only counted after voice_not_found
+    not_estimable: tuple[str, ...] = ()                     # engines HeyGen cannot price in advance for this account
 
 
 def path_of(environ: Mapping[str, str] | None = None) -> Path:
@@ -109,44 +138,116 @@ def save(facts: AccountFacts, path: Path | None = None) -> None:
 
 
 # ---- reading (a person runs it) --------------------------------------------------------------------------------------
-def read(speech: Any, video: Any, *, voices: Mapping[str, str], clips: Sequence[tuple[str, int, str]] = (),
-         reference_image: str | None = None, now: datetime | None = None) -> AccountFacts:
-    """Free reads with the two clients. A part that fails is named in ``not_read``; the others are kept.
-    ``clips``: (engine, seconds, frame) of the planned HeyGen requests, priced as far as HeyGen prices them."""
-    out: dict[str, Any] = {"read_at": now or datetime.now(timezone.utc)}
-    failed: dict[str, str] = {}
+_MEANING = {
+    "VOICE_NOT_FOUND": "the provider knows no voice with this ID for the account this key belongs to",
+    "VOICE_ACCESS_DENIED": "this voice exists, but this account may not use it",
+    "KEY_LACKS_PERMISSION": "the key is valid but has no permission for this read; allow it in the settings of the key",
+    "KEY_REJECTED": "the provider does not accept the key: it is wrong, disabled or deleted",
+    "PLAN_DOES_NOT_ALLOW": "the plan of this account does not include this",
+    "RATE_LIMITED": "too many requests at this moment; nothing is wrong with the settings, try again later",
+}
+_CODES = {"voice_not_found": "VOICE_NOT_FOUND", "voice_access_denied": "VOICE_ACCESS_DENIED",
+          "insufficient_permissions": "KEY_LACKS_PERMISSION", "missing_permissions": "KEY_LACKS_PERMISSION",
+          "invalid_api_key": "KEY_REJECTED", "missing_api_key": "KEY_REJECTED", "unauthorized": "KEY_REJECTED",
+          "subscription_required": "PLAN_DOES_NOT_ALLOW"}
 
-    def part(name: str, fn: Any) -> Any:
+
+def explain(part: str, e: ProviderError, *, voice_id: str | None = None) -> Failure:
+    """The provider's own code first; the HTTP status only decides when it sent none that is known here."""
+    code = _CODES.get(e.provider_code or "") or ("RATE_LIMITED" if e.kind is ErrorKind.RATE_LIMITED else
+                                                 "KEY_REJECTED" if e.http_status == 401 else e.kind.value.upper())
+    return Failure(part=part, code=code, meaning=_MEANING.get(code) or e.message[:300], http_status=e.http_status,
+                   provider_code=e.provider_code, voice_id=voice_id)
+
+
+def line(f: Failure) -> str:
+    """One line that names everything a person needs."""
+    said = [x for x in (f"voice ID {f.voice_id}" if f.voice_id else "", f"HTTP {f.http_status}" if f.http_status else "",
+                        f"provider code {f.provider_code}" if f.provider_code else "") if x]
+    return f"{f.code}" + (f" ({', '.join(said)})" if said else "") + f": {f.meaning}"
+
+
+def _search(speech: Any, failure: Failure, listed: dict[str, Any]) -> Failure:
+    """After ``voice_not_found``: is the id among the account's own voices? The list is read once."""
+    if not listed:
+        try:
+            listed["ids"], listed["all"] = speech.account_voices()
+        except ProviderError as e:
+            listed["ids"], listed["error"] = None, explain("elevenlabs voice list", e)
+    ids = listed["ids"]
+    if ids is None:
+        more = f". The list of the account's voices could not be read ({line(listed['error'])})"
+    elif failure.voice_id in ids:
+        more = (". The account's voice list does contain this ID, so the settings are not the cause: read again, and ask "
+                "ElevenLabs if it stays")
+    else:
+        more = ((f". This ID is not among the {len(ids)} voices of the account this key belongs to" if listed["all"] else
+                 f". This ID is not among the first {len(ids)} voices of the account; the list goes on")
+                + ". Check that the ID was saved in the settings file and that the key is from the same account. A voice from "
+                  "the Voice Library may still have to be added to My Voices; ElevenLabs offers no search by ID, so this "
+                  "was not checked")
+    return failure.model_copy(update={"meaning": (failure.meaning + more)[:600]})
+
+
+def read(speech: Any, video: Any, *, voices: Mapping[str, str], clips: Sequence[tuple[str, int, str]] = (),
+         reference_image: str | None = None, now: datetime | None = None, sources: Mapping[str, str] | None = None,
+         model_id: str | None = None) -> AccountFacts:
+    """Free reads with the two clients. A part that fails is named in ``not_read``; the others are kept.
+    ``clips``: (engine, seconds, frame) of the planned HeyGen requests, priced as far as HeyGen prices them.
+    ``sources``: where each voice ("en", "hi") and the "model" was configured, kept with the result."""
+    out: dict[str, Any] = {"read_at": now or datetime.now(timezone.utc)}
+    failures: dict[str, Failure] = {}
+    src = dict(sources or {})
+
+    def part(name: str, fn: Any, voice_id: str | None = None) -> Any:
         try:
             return fn()
         except ProviderError as e:
-            failed[name] = f"{e.kind.value}: {e.message}"[:200]
+            failures[name] = explain(name, e, voice_id=voice_id)
             return None
 
     plan = part("elevenlabs plan", speech.subscription)
-    got = {}
+    got, asked, listed = {}, {}, {}
     for lang, vid in voices.items():
-        if (v := part(f"elevenlabs voice {lang}", lambda vid=vid: speech.get_voice(vid))) is not None:
+        v = part(name := f"elevenlabs voice {lang}", lambda vid=vid: speech.get_voice(vid), vid)
+        if name in failures and failures[name].code == "VOICE_NOT_FOUND":
+            failures[name] = _search(speech, failures[name], listed)
+        asked[lang] = AskedVoice(voice_id=vid, source=src.get(lang, ""),
+                                 result=failures[name].code if name in failures else "FOUND")
+        if v is not None:
             got[lang] = VoiceFacts(voice_id=v.voice_id, name=v.name, category=v.category, shared=v.shared,
                                    notice_days=v.notice_days, ends_at_unix=v.ends_at_unix, tiers=v.tiers,
                                    preview_url=v.preview_url)
+    out["asked"] = asked
+    if listed.get("ids") is not None:
+        out["account_voices"] = len(listed["ids"])
+    if model_id and (models := part("elevenlabs models", speech.list_models)) is not None:
+        out["model"] = ModelFacts(model_id=model_id, source=src.get("model", ""), problems=tuple(
+            model_check(models, model_id=model_id, languages=["en", "hi"])))
     if plan is not None or got:
         out["elevenlabs"] = SpeechAccount(plan=(plan or (None, None))[0], status=(plan or (None, None))[1], voices=got)
     if (w := part("heygen balance", video.wallet)) is not None:
         out["heygen"] = VideoAccount(billing=w.billing_type, plan=w.plan, balance=w.remaining_balance, currency=w.currency)
-    estimates = []
+    estimates, unpriced = [], []
     for engine, seconds, frame in sorted(set(clips)):
         call = _estimate_call(engine, seconds, frame, reference_image)
         if call is None:
             continue
-        r = part(f"heygen price {engine}", lambda call=call: video.price_estimate(*call))
+        if engine in unpriced:
+            continue
+        r = part(name := f"heygen price {engine}", lambda call=call: video.price_estimate(*call))
         if r is None:
+            # documented: the request is valid, but this account's charge cannot be priced in advance. No failure of ours.
+            if failures[name].provider_code == "not_estimable":
+                del failures[name]
+                unpriced.append(engine)
             continue
         if r[1] == "plan_credit":
-            failed[f"heygen price {engine}"] = "answered in web plan credits, not in dollars"
+            failures[name] = Failure(part=name, code="NOT_IN_DOLLARS", meaning="answered in web plan credits, not in dollars")
             continue
         estimates.append(Estimate(engine=engine, seconds=seconds, usd=r[0], same_call=engine == "video_1"))
-    return AccountFacts(**out, estimates=tuple(estimates), not_read=failed)
+    return AccountFacts(**out, estimates=tuple(estimates), not_estimable=tuple(unpriced), failures=tuple(failures.values()),
+                        not_read={k: line(f)[:700] for k, f in failures.items()})
 
 
 def _estimate_call(engine: str, seconds: int, frame: str, image: str | None) -> tuple[Any, ...] | None:
@@ -197,10 +298,16 @@ def problems(facts: AccountFacts | None, providers: Sequence[str], *, voice_ids:
         known = {v.voice_id: v for v in (a.voices.values() if a else ())}
         for vid in dict.fromkeys(voice_ids):
             v = known.get(vid)
-            if v is None:
-                out.append(("VOICE_NOT_READ", "elevenlabs", "this voice was not found in the account when it was read"))
+            why = next((x for x in facts.failures if x.voice_id == vid), None)
+            if why is not None:
+                out.append((why.code, "elevenlabs", f"voice ID {vid}: {why.meaning}"))
+            elif v is None:
+                out.append(("VOICE_NOT_READ", "elevenlabs", f"the voice ID {vid} was not asked for when the account was last "
+                            "read, so nothing is known about it; read the account again"))
             elif v.ends_at_unix is not None and v.ends_at_unix <= now.timestamp():
                 out.append(("VOICE_WITHDRAWN", "elevenlabs", f"the voice {v.name or vid!r} was withdrawn by its owner"))
+        if voice_ids and facts.model is not None and facts.model.problems:
+            out.append(("SPEECH_MODEL_NOT_READY", "elevenlabs", "; ".join(facts.model.problems)))
     if "heygen" in want:
         h = facts.heygen
         if h is None or not (h.billing or h.plan):
@@ -220,5 +327,6 @@ def names_ai(text: str) -> bool:
     return bool(_AI.search(text or ""))
 
 
-__all__ = ["AccountFacts", "Estimate", "SpeechAccount", "VideoAccount", "VoiceFacts", "load", "names_ai", "path_of",
+__all__ = ["AccountFacts", "AskedVoice", "Estimate", "Failure", "ModelFacts", "SpeechAccount", "VideoAccount",
+           "VoiceFacts", "explain", "line", "load", "names_ai", "path_of",
            "per_second", "problems", "read", "save"]

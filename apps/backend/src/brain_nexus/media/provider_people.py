@@ -22,8 +22,9 @@ from brain_nexus.media.presenter_recommend import ECONOMY, PREMIUM, recommend
 USES = ("short_presenter", "presenter_segment")
 
 
-def _sources() -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any], pa.AccountFacts | None]:
-    """(avatar list, avatar consents, voice consents, account facts); a missing or damaged file is an empty one."""
+def _sources() -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any], pa.AccountFacts | None, bool | None]:
+    """(avatar list, avatar consents, voice consents, account facts, whether the avatar list is HeyGen's whole list); a
+    missing or damaged file is an empty one."""
     from brain_nexus.media.render import presenter_video as pv
 
     try:
@@ -34,7 +35,8 @@ def _sources() -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any], pa
         avatars: Mapping[str, Any] = pv._consents()
     except (ValueError, OSError):
         avatars = {}
-    return (cache.get("avatars") or {}).get("items") or [], dict(avatars), dict(vo.load_consents_safe()), pa.load()
+    sec = cache.get("avatars") or {}
+    return sec.get("items") or [], dict(avatars), dict(vo.load_consents_safe()), pa.load(), sec.get("complete")
 
 
 def unknown(o: pp.PipelineOverride) -> list[str]:
@@ -44,7 +46,7 @@ def unknown(o: pp.PipelineOverride) -> list[str]:
     sounds = {*may.get("voice_en", ()), *may.get("voice_hi", ())}
     if not faces and not sounds:
         return []
-    looks, avatars, voices, facts = _sources()
+    looks, avatars, voices, facts, _complete = _sources()
     known = {x["avatar_id"] for x in looks} | set(avatars)
     heard = {v.voice_id for v in _read_voices(facts)} | set(voices) | {v for c in avatars.values() for v in c.voice_ids}
     return sorted(faces - known) + sorted(sounds - heard)
@@ -96,9 +98,9 @@ def _voices(consents: Mapping[str, Any], facts: pa.AccountFacts | None, brand: s
 
 def for_admin(db: Any, *, tenant_id: str, brand_id: str | None, q: str | None, avatar_3: bool, limit: int, offset: int
               ) -> dict[str, Any]:
-    looks, avatars, voices, facts = _sources()
+    looks, avatars, voices, facts, complete = _sources()
     sel, _problem = pp.resolve_safe(brand_id or "", tenant_id=tenant_id, db=db)
-    best = recommend(looks)
+    best = recommend(looks, complete=complete)
     known = {x["avatar_id"] for x in looks}
     # an avatar with a consent that the list does not hold (a private one, or no list yet) stays visible
     looks = [*({"avatar_id": x} for x in sorted(set(avatars) - known)), *looks]
@@ -116,7 +118,7 @@ def for_admin(db: Any, *, tenant_id: str, brand_id: str | None, q: str | None, a
 
 def for_client(store: Any, p: Any, *, tenant_id: str | None, brand_id: str | None) -> dict[str, Any]:
     t, b = store._scope(p, tenant_id, brand_id)
-    looks, avatars, voices, facts = _sources()
+    looks, avatars, voices, facts, _complete = _sources()
     sel, _problem = pp.resolve_safe(b or "", tenant_id=t, db=store.db)
     may = set(sel.client_may.get("avatar", ()))
     rows = {a["avatar_id"]: a for a in looks if a["avatar_id"] in may}

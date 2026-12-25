@@ -76,7 +76,8 @@ USD 0.10, the full stage may not fit into USD 15, and the command then refuses i
 | HeyGen HyperFrames, minute | from USD 0.15 | USD 0.60 | Yes, for the full stage |
 
 Reading the accounts (step 2) also asks HeyGen to calculate Video 1 and Avatar 6 for our lengths. HeyGen does not charge for
-this. It cannot calculate Avatar 3, HyperFrames or our exact presenter order, so the price list still decides.
+this. For some kinds of billing HeyGen cannot calculate in advance; the command then says "not estimable", and the limits
+above stay as they are. HeyGen never calculates Avatar 3, HyperFrames or our exact presenter order. The price list decides.
 
 **Storage:** the finished files go to your private Cloudinary space: 3 files (at most 96 MB) in the first stage, 20 files
 (at most 495 MB) in the full stage. The test runs only if you confirm that this account is on the free plan.
@@ -130,6 +131,10 @@ You type these commands in Windows PowerShell, in the project folder. An AI sess
    ```powershell
    .\dev.ps1 activate-benchmark --read-accounts
    ```
+
+   The command first shows the settings file, when it was last saved, and the voice IDs it really uses. **Save `.env` in the
+   editor first (Ctrl+S):** an unsaved change is not read. At the end it names a local page with the presenter pictures. To
+   open that page again later: `.\dev.ps1 activate-benchmark --previews`.
 
 3. Fill in the form. Leave `mode` at `development`. Name yourself as owner, and yourself or another person as operator. Do not
    put a key or password into it.

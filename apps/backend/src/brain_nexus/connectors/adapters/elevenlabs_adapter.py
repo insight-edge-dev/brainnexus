@@ -288,8 +288,11 @@ def _detail_status(resp: HttpResponse) -> str | None:
     except (UnicodeDecodeError, ValueError):
         return None
     d = obj.get("detail") if isinstance(obj, dict) else None
-    s = d.get("status") if isinstance(d, dict) else None
-    return s if isinstance(s, str) and _SAFE.match(s) else None
+    # ``code`` is the documented field, ``status`` its legacy name (docs/eleven-api/resources/errors, read 2026-12-25)
+    for s in (d.get("code"), d.get("status")) if isinstance(d, dict) else ():
+        if isinstance(s, str) and _SAFE.match(s):
+            return s
+    return None
 
 
 def classify_http(resp: HttpResponse) -> ProviderError:
@@ -299,12 +302,14 @@ def classify_http(resp: HttpResponse) -> ProviderError:
     code = _detail_status(resp)
     ref = _safe_header(resp.headers, "request-id")
     tag = f"http {status}" + (f" status={code}" if code else "")
-    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref}
+    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref, "provider_code": code}
     if status in (402,) or code in _QUOTA_CODES:
         return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"elevenlabs quota/credits exhausted ({tag})", **common)
     if status == 429 or code in _BUSY_CODES:
         return ProviderError(ErrorKind.RATE_LIMITED, f"elevenlabs rate/concurrency limited ({tag})",
                              retry_after_s=parse_retry_after(resp.headers), **common)
+    if code == "voice_access_denied":  # documented as 403: the key works, this voice is not open to it
+        return ProviderError(ErrorKind.INVALID_REQUEST, f"elevenlabs voice/model not available ({tag})", **common)
     if status in (401, 403):
         return ProviderError(ErrorKind.AUTHENTICATION, f"elevenlabs authentication/IP allow-list refused ({tag})",
                              **common)
@@ -474,8 +479,8 @@ class ElevenLabsClient:
         if not 200 <= resp.status < 300:
             err = classify_http(resp)
             if not charge_bearing and err.charge is not ChargeStatus.NONE:
-                err = ProviderError(err.kind, err.message, http_status=err.http_status,
-                                    provider_request_ref=err.provider_request_ref)
+                err = ProviderError(err.kind, err.message, http_status=err.http_status, retry_after_s=err.retry_after_s,
+                                    provider_request_ref=err.provider_request_ref, provider_code=err.provider_code)
             raise err
         return resp
 
@@ -509,6 +514,25 @@ class ElevenLabsClient:
                          tiers=tuple(t for t in obj.get("available_for_tiers") or [] if _safe(t))
                          if isinstance(obj.get("available_for_tiers"), list) else (),
                          preview_url=url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000 else None)
+
+    def account_voices(self, *, max_pages: int = 50) -> tuple[set[str], bool]:
+        """(the ids of the account's voices, whether that is all of them): ``GET /v2/voices``, 100 a page. The answer is
+        matched here: how the documented ``voice_ids`` filter encodes a list is not documented."""
+        found: set[str] = set()
+        token: str | None = None
+        for _ in range(max_pages):
+            obj = _obj(self._send("GET", "/v2/voices?page_size=100&include_total_count=false"
+                                  + (f"&next_page_token={quote(token, safe='')}" if token else ""), body=None,
+                                  accept="application/json", max_bytes=8 * 1024 * 1024, charge_bearing=False).body)
+            rows = obj.get("voices")
+            if not isinstance(rows, list):
+                raise ProviderError(ErrorKind.RESPONSE_INVALID, "the voice list has an unexpected shape")
+            found |= {r["voice_id"] for r in rows if isinstance(r, dict) and isinstance(r.get("voice_id"), str)
+                      and _TOKEN.match(r["voice_id"])}
+            token = obj.get("next_page_token")
+            if not obj.get("has_more") or not isinstance(token, str) or not token:
+                return found, obj.get("has_more") is not True
+        return found, False
 
     def subscription(self) -> tuple[str | None, str | None]:
         """(plan, status) of the account: ``GET /v1/user/subscription``. Nothing else of the answer is kept."""

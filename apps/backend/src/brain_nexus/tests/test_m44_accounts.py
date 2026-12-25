@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ from brain_nexus.connectors.adapters.elevenlabs_adapter import ElevenLabsClient,
 from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
 from brain_nexus.media import presenter_catalog as pc
 from brain_nexus.media import provider_accounts as pa
-from brain_nexus.media.presenter_recommend import recommend
+from brain_nexus.media.presenter_recommend import GIVEN_NAME_NOTE, by_given_name, recommend
 from brain_nexus.tests.test_heygen_adapter import FakeTransport, err, ok
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
@@ -67,9 +68,18 @@ def routes(over=()):
     return Heygen({**r, **dict(over)})
 
 
+MODELS = [{"model_id": "eleven_multilingual_v2", "can_do_text_to_speech": True, "maximum_text_length_per_request": 10000,
+           "languages": [{"language_id": "en"}, {"language_id": "hi"}]}]
+
+
+def refused(status, code, field="code"):
+    return ok({"detail": {field: code, "message": "text with a secret: el-SECRET"}}, status)
+
+
 def speech_routes(tier="creator", status="active", **voice):
     return FakeTransport({("GET", "/v1/user/subscription"): [ok({"tier": tier, "status": status, "character_count": 5,
                                                                  "character_limit": 100000})],
+                          ("GET", "/v1/models"): [ok(MODELS)],
                           ("GET", "/v1/voices/v_en"): [ok({**VOICE, **voice})],
                           ("GET", "/v1/voices/v_hi"): [ok({**VOICE, "voice_id": "v_hi", "sharing": None})]})
 
@@ -151,7 +161,12 @@ def test_a_part_that_fails_is_named_and_the_rest_is_kept(tmp_path):
     s, v, *_ = clients(tmp_path, video=routes({("POST", "/v3/pricing/estimate"): [err(422, "not_estimable")]}),
                        speech=speech_routes())
     f = pa.read(s, v, voices={"en": "v_en"}, now=NOW, clips=[("video_1", 15, "9:16")])
-    assert list(f.not_read) == ["heygen price video_1"] and f.estimates == () and f.elevenlabs and f.heygen
+    # documented: the request was valid, HeyGen only cannot price this account in advance. Named, but no failure.
+    assert (f.not_read, f.not_estimable, f.estimates) == ({}, ("video_1",), ()) and f.elevenlabs and f.heygen
+    assert any("NOT ESTIMABLE" in x and "upper bounds" in x for x in cmd.account_lines(f))
+    s, v, *_ = clients(tmp_path, video=routes({("POST", "/v3/pricing/estimate"): [err(400, "invalid_parameter")]}))
+    f = pa.read(s, v, voices={"en": "v_en"}, now=NOW, clips=[("video_1", 15, "9:16")])
+    assert list(f.not_read) == ["heygen price video_1"] and f.not_estimable == () and f.elevenlabs and f.heygen
 
 
 def codes(f, voices=("v_en",), now=NOW):
@@ -186,10 +201,10 @@ class _Tty(io.StringIO):
 
 def test_the_command_is_closed_for_an_ai_session_and_reads_everything_for_a_person(tmp_path, monkeypatch, capsys):
     s, v, sent, said = clients(tmp_path)
-    for k, name in (("BN_HEYGEN_CATALOG", "cat.json"), ("BN_PROVIDER_ACCOUNTS", "acc.json"),
-                    ("BN_PROVIDER_CONFIG", "none.json"), ("BN_BENCHMARK_APPROVAL", "approval.json")):
-        monkeypatch.setenv(k, str(tmp_path / name))
-    env = {k: str(tmp_path / n) for k, n in (("BN_BENCHMARK_APPROVAL", "approval.json"), ("BN_PROVIDER_CONFIG", "none.json"))}
+    env = {k: str(tmp_path / n) for k, n in (("BN_HEYGEN_CATALOG", "cat.json"), ("BN_PROVIDER_ACCOUNTS", "acc.json"),
+                                             ("BN_PROVIDER_CONFIG", "none.json"), ("BN_BENCHMARK_APPROVAL", "approval.json"))}
+    for k, v_ in env.items():
+        monkeypatch.setenv(k, v_)
     env |= {"ELEVENLABS_VOICE_ID_EN": "v_en", "ELEVENLABS_VOICE_ID_HI": "v_hi", **ENV}
     out = _Tty()
     io_ = {"stdin": _Tty(), "stdout": out, "environ": {**env, "CLAUDECODE": "1"}, "clients": lambda *_a: (s, v)}
@@ -205,3 +220,182 @@ def test_the_command_is_closed_for_an_ai_session_and_reads_everything_for_a_pers
     n = len(sent.calls)
     out2 = _Tty()  # the recommendation can be shown again without asking anybody
     assert cmd.main(["--presenters"], io={**io_, "stdout": out2}) == 0 and "look_3" in out2.getvalue() and len(sent.calls) == n
+    page = (tmp_path / "presenter-previews.html").read_text(encoding="utf-8")
+    assert "look_3" in page and "judge from the picture" in page and "Ravi Business Front" in page
+    (tmp_path / "presenter-previews.html").unlink()
+    assert cmd.main(["--previews"], io={**io_, "stdout": _Tty()}) == 0 and (tmp_path / "presenter-previews.html").is_file()
+
+
+# ---- which settings are really used ----------------------------------------------------------------------------------
+def project(tmp_path, en="old_en", hi="old_hi", name="main"):
+    root = tmp_path / name
+    (root / ".local").mkdir(parents=True, exist_ok=True)
+    (root / ".env").write_text(f"ELEVENLABS_VOICE_ID_EN={en}\nELEVENLABS_VOICE_ID_HI={hi}\nELEVENLABS_API_KEY="
+                               f"{ENV['ELEVENLABS_API_KEY']}\nHEYGEN_API_KEY={ENV['HEYGEN_API_KEY']}\n", encoding="utf-8")
+    return root
+
+
+def run_reading(root, voices, **environ):
+    """The whole command as a person would run it in a worktree, with the main project's folder as ``--root``."""
+    speech = FakeTransport({("GET", "/v1/user/subscription"): [ok({"tier": "creator", "status": "active"})],
+                            ("GET", "/v1/models"): [ok(MODELS)],
+                            ("GET", "/v2/voices"): [ok({"voices": [{"voice_id": v} for v in voices], "has_more": False})],
+                            **{("GET", f"/v1/voices/{v}"): [ok({**VOICE, "voice_id": v})] for v in voices},
+                            ("GET", "/v1/voices/"): [refused(400, "voice_not_found")]})
+    video, out, env = routes(), _Tty(), {"BN_ENV": "dev", **environ}
+
+    def make(cfg, got):
+        return (ElevenLabsClient(elevenlabs_config_from(cfg, environ=got), transport=speech, environ=got),
+                HeyGenClient(heygen_config_from(cfg), transport=video, environ=got))
+
+    rc = cmd.main(["--read-accounts", "--root", str(root)], io={"stdin": _Tty(), "stdout": out, "environ": env, "clients": make})
+    text = out.getvalue()
+    assert not [k for k in ENV.values() if k in text] and "SECRET" not in text
+    return rc, text, pa.load(root / ".local" / "provider_accounts.json"), speech
+
+
+def test_a_file_that_was_not_saved_is_seen_at_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "cat.json"))
+    root = project(tmp_path)  # the editor shows new_en, but the file on disk still has old_en
+    os.utime(root / ".env", (1_766_534_760, 1_766_534_760))
+    rc, text, facts, sent = run_reading(root, ["new_en", "new_hi"])
+    saved = datetime.fromtimestamp(1_766_534_760).strftime("%d %b %Y %H:%M:%S")
+    assert rc == 2 and str(root / ".env") in text and f"Last saved: {saved}" in text and "Ctrl+S" in text
+    assert text.index("English voice: old_en   <- settings file") < text.index("VOICE_NOT_FOUND")
+    assert "voice ID old_en, HTTP 400, provider code voice_not_found" in text
+    assert "not among the 2 voices of the account this key belongs to" in text and "My Voices" in text
+    assert facts.asked["en"].model_dump() == {"voice_id": "old_en", "source": "settings file", "result": "VOICE_NOT_FOUND"}
+    assert facts.account_voices == 2 and [f.voice_id for f in facts.failures] == ["old_en", "old_hi"]
+    assert sum("/v2/voices" in c["url"] for c in sent.calls) == 1  # one list for both
+    assert {c for c, p in codes(facts, voices=("old_en",), now=facts.read_at) if p == "elevenlabs"} == {"VOICE_NOT_FOUND"}
+    project(tmp_path, "new_en", "new_hi")  # saved
+    rc, text, facts, sent = run_reading(root, ["new_en", "new_hi"])
+    assert rc == 0 and "English voice: new_en   <- settings file" in text and "old_en" not in text
+    assert facts.asked["hi"].result == "FOUND" and facts.model.problems == () and facts.account_voices is None
+    assert "listed, makes speech, lists English and Hindi" in text
+
+
+def test_an_inherited_value_and_the_approval_file_are_marked(tmp_path, monkeypatch):
+    monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "cat.json"))
+    root = project(tmp_path, "file_en", "file_hi")
+    (root / ".local" / "benchmark_approval.json").write_text(json.dumps({"rights": {"hindi_voice_id": "form_hi"}}),
+                                                             encoding="utf-8")
+    rc, text, facts, _ = run_reading(root, ["shell_en", "form_hi"], ELEVENLABS_VOICE_ID_EN="shell_en",
+                                     ELEVENLABS_API_KEY=ENV["ELEVENLABS_API_KEY"])
+    assert rc == 0 and "English voice: shell_en   <- inherited from this terminal window, NOT from the settings file" in text
+    assert "Hindi voice: form_hi   <- approval file (rights.hindi_voice_id) overrides the settings; settings file: file_hi" in text
+    assert "ELEVENLABS_API_KEY: the key is inherited" in text and "HEYGEN_API_KEY: the key" not in text
+    assert "Speech model: eleven_multilingual_v2   <- built-in default; ELEVENLABS_MODEL_ID is not set" in text
+    assert facts.asked["hi"].voice_id == "form_hi" and "approval file" in facts.asked["hi"].source
+
+
+def test_a_worktree_uses_the_main_projects_files_and_copies_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "cat.json"))
+    root = project(tmp_path, "file_en", "file_hi")
+    env = {"BN_ENV": "dev"}
+    seen = cmd.load_settings(env, root)
+    assert seen["file"] == root / ".env" and seen["origin"]["ELEVENLABS_VOICE_ID_EN"] == "root .env"
+    assert {k: Path(env[k]).parent for k in cmd.LOCAL_FILES} == dict.fromkeys(cmd.LOCAL_FILES, root / ".local")
+    assert cmd.main(["--read-accounts", "--root", str(tmp_path / "nowhere")], io={"environ": {}}) == 2
+    assert "SETTINGS_FILE_NOT_FOUND" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cmd.main(["--check", "--root", str(root)], io={"environ": {}})
+
+
+@pytest.mark.parametrize("status,sent,field,code", [
+    (400, "voice_not_found", "code", "VOICE_NOT_FOUND"), (404, "voice_not_found", "status", "VOICE_NOT_FOUND"),
+    (403, "voice_access_denied", "code", "VOICE_ACCESS_DENIED"),
+    (403, "insufficient_permissions", "code", "KEY_LACKS_PERMISSION"),
+    (401, "missing_permissions", "status", "KEY_LACKS_PERMISSION"), (401, "invalid_api_key", "code", "KEY_REJECTED"),
+    (401, None, "code", "KEY_REJECTED"), (403, "subscription_required", "code", "PLAN_DOES_NOT_ALLOW"),
+    (429, "rate_limit_exceeded", "code", "RATE_LIMITED"), (429, "system_busy", "code", "RATE_LIMITED")])
+def test_every_refusal_has_its_own_code_and_names_the_voice(tmp_path, status, sent, field, code):
+    speech = FakeTransport({("GET", "/v1/user/subscription"): [ok({"tier": "creator", "status": "active"})],
+                            ("GET", "/v2/voices"): [ok({"voices": [], "has_more": False})],
+                            ("GET", "/v1/voices/v_x"): [refused(status, sent, field)]})
+    s, v, *_ = clients(tmp_path, speech=speech)
+    f = pa.read(s, v, voices={"en": "v_x"}, now=NOW)
+    said = f.not_read["elevenlabs voice en"]
+    assert f.failures[0].code == f.asked["en"].result == code and f"voice ID v_x, HTTP {status}" in said
+    assert (sent or "HTTP") in said and "SECRET" not in f.model_dump_json()
+    assert any("/v2/voices" in c["url"] for c in speech.calls) == (code == "VOICE_NOT_FOUND")
+
+
+def test_the_voice_requests_are_exactly_the_documented_ones(tmp_path):
+    pages = [ok({"voices": [{"voice_id": f"v{i}"} for i in range(100)], "has_more": True, "next_page_token": "a b&c"}),
+             ok({"voices": [{"voice_id": "last"}, {"voice_id": "bad id"}, "x"], "has_more": False, "next_page_token": None})]
+    speech = FakeTransport({("GET", "/v2/voices"): pages, ("GET", "/v1/voices/v_en"): [ok(VOICE)]})
+    s, *_ = clients(tmp_path, speech=speech)
+    ids, whole = s.account_voices()
+    s.get_voice("v_en")
+    base = "https://api.elevenlabs.io"
+    assert whole and len(ids) == 101 and [c["url"] for c in speech.calls] == [
+        f"{base}/v2/voices?page_size=100&include_total_count=false",
+        f"{base}/v2/voices?page_size=100&include_total_count=false&next_page_token=a%20b%26c", f"{base}/v1/voices/v_en"]
+    assert all(c["method"] == "GET" and c["body"] is None and c["headers"]["xi-api-key"] == ENV["ELEVENLABS_API_KEY"]
+               for c in speech.calls)
+    speech.routes[("GET", "/v2/voices")] = [ok({"voices": [], "has_more": True, "next_page_token": "again"})]
+    assert s.account_voices(max_pages=3) == (set(), False)
+
+
+def test_a_model_that_cannot_do_the_work_is_named(tmp_path):
+    speech = speech_routes()
+    speech.routes[("GET", "/v1/models")] = [ok([{**MODELS[0], "languages": [{"language_id": "en"}]}])]
+    s, v, *_ = clients(tmp_path, speech=speech)
+    f = pa.read(s, v, voices={"en": "v_en"}, now=NOW, model_id="eleven_multilingual_v2")
+    assert f.model.problems == ("MODEL_LANGUAGE_MISSING: eleven_multilingual_v2 does not list 'hi'",)
+    assert codes(f) == {("SPEECH_MODEL_NOT_READY", "elevenlabs")}
+    f = pa.read(s, v, voices={"en": "v_en"}, now=NOW, model_id="eleven_other")
+    assert f.model.problems == ("MODEL_NOT_LISTED: eleven_other",)
+
+
+# ---- a long avatar list ----------------------------------------------------------------------------------------------
+class Long(FakeTransport):
+    """``pages`` pages of 50 looks without tags, as HeyGen's account answered; page ``slow`` is refused once with 429."""
+
+    def __init__(self, pages, slow=0, broken=0):
+        super().__init__({})
+        self.pages, self.slow, self.broken = pages, slow, broken
+
+    def request(self, method, url, **kw):
+        n = int(url.split("token=p")[1].split("&")[0]) if "token=p" in url else 1
+        self.calls.append(n)
+        if n == self.broken or (n == self.slow and self.calls.count(n) == 1):
+            return err(429, "rate_limited", {"retry-after": "2"})
+        rows = [look(n * 100 + i, "Nikhil L6 Front" if (n, i) == (150, 0) else f"Person {i}") for i in range(50)]
+        return ok({"data": rows, "has_more": n < self.pages, "next_token": f"p{n + 1}" if n < self.pages else None})
+
+
+def test_more_than_a_hundred_pages_are_read_and_a_cut_list_says_so(tmp_path):
+    _s, video, *_ = clients(tmp_path, video=(sent := Long(160, slow=120)))
+    waits, seen = [], []
+    video._sleep = waits.append
+    looks, bad, more = video.read_avatar_looks(ownership="public", progress=lambda p, n: seen.append((p, n)))
+    assert (len(looks), bad, more) == (8000, 0, False) and waits == [2.0] and seen[-1] == (160, 8000)
+    rows, odd = pc.keep_valid("avatars", [vars(x) for x in looks])
+    assert odd == 0
+    cache = pc.write_cache("avatars", rows, scope="public", path=tmp_path / "c.json", complete=True) and \
+        pc.load_cache(tmp_path / "c.json")
+    assert cache["avatars"]["complete"] is True and len(cache["avatars"]["items"]) == 8000
+    assert len(pc.catalog_view(cache, {}, brand_id="b", use="short_presenter")["avatars"]) <= pc.MAX_VIEW
+    r = recommend(rows, complete=True)
+    assert r["items"] == [] and any("no tags" in n for n in r["notes"])  # a word like Front is no business evidence
+    named = by_given_name(rows)
+    assert [x["name"] for x in named] == ["Nikhil L6 Front"] and "does not state" in GIVEN_NAME_NOTE
+    # our own limit
+    _s, video, *_ = clients(tmp_path, video=(sent := Long(500)))
+    looks, _bad, more = video.read_avatar_looks(ownership="public")
+    assert (len(looks), more, len(sent.calls)) == (20_000, True, 400) and len(looks) <= pc.MAX_ITEMS
+    # a page that stays refused: what was read is kept, and the answer says that it is not the whole list
+    _s, video, *_ = clients(tmp_path, video=Long(160, broken=130))
+    video._sleep = waits.append
+    looks, _bad, more = video.read_avatar_looks(ownership="public", progress=lambda *_a: None)
+    assert (len(looks), more) == (129 * 50, True)
+    assert "Chosen from the 6,450 looks" in recommend([vars(x) for x in looks], complete=False)["notes"][0]
+
+
+def test_the_preview_page_escapes_what_a_provider_wrote(tmp_path):
+    rows = [{**vars_, "name": "Priya <script>alert(1)</script>"} for vars_ in pc.keep_valid("avatars", [
+        {"avatar_id": "x1", **{k: v for k, v in look(1, "Priya").items() if k in pc.AVATAR_FIELDS}}])[0]]
+    text = cmd.write_previews(rows, False, tmp_path / "p.html").read_text(encoding="utf-8")
+    assert "<script" not in text and "&lt;script&gt;" in text and "HeyGen has more" in text and "default-src 'none'" in text

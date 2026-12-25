@@ -1221,24 +1221,26 @@ cmd_benchmark() {
 # ./dev.sh activate-benchmark --new             the empty approval file -> .local/benchmark_approval.json
 # ./dev.sh activate-benchmark --read-accounts   HUMAN ONLY, free reads: plans, voices, stock avatars, HeyGen's prices
 # ./dev.sh activate-benchmark --presenters      offline: the three recommended presenters from the last reading
+# ./dev.sh activate-benchmark --previews        offline: a local page with the pictures, to choose a presenter
+#   --root PATH  with one of these three, from a worktree: the .env and .local of the main project are used, not copied
 # ./dev.sh activate-benchmark --check           offline, read-only: everything that is missing, and the highest cost
 # ./dev.sh activate-benchmark --stop            anyone, at any time: stop all paid orders of the client now
 # ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: one typed sentence of the owner (mode development), or
 #                                               every decision of the three people (mode staging)
+person_python() {  # Git Bash hides the terminal from Windows Python: winpty gives it back
+  if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then winpty "$@"; else "$@"; fi
+}
 cmd_activate_benchmark() {
   local p; p="$(py)"
   case " $* " in
     # no database needed
-    *" --check "*|*" --new "*|*" --presenters "*|*" --help "*|*" -h "*)
+    *" --check "*|*" --new "*|*" --presenters "*|*" --previews "*|*" --help "*|*" -h "*)
       ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/activate_benchmark.py "$@" ); return ;;
-    *" --read-accounts "*) ;;
+    *" --read-accounts "*)  # no database either, but a real terminal: a person runs it
+      ( export PYTHONPATH="$BACKEND/src"; cd "$BACKEND" && person_python "$p" scripts/activate_benchmark.py "$@" ); return ;;
     *) sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)" ;;
   esac
-  if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
-    with_backend_env winpty "$p" scripts/activate_benchmark.py "$@"
-  else
-    with_backend_env "$p" scripts/activate_benchmark.py "$@"
-  fi
+  with_backend_env person_python "$p" scripts/activate_benchmark.py "$@"
 }
 [ "${1:-}" = activate-benchmark ] && { shift; cmd_activate_benchmark "$@"; exit $?; }
 # ---- end Mission 44 ----
