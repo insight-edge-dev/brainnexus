@@ -85,7 +85,7 @@ def segments_from_shots(shots: Any) -> list[subtitles.ScriptSegment]:
 # ---- voiceover preparation -------------------------------------------------------------------------------------
 def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegment], workflow_id: str | None,
                       task_id: str, voice_id: str | None = None, provider_id: str = "mock",
-                      language: str = "en") -> RenderBundle:
+                      language: str = "en", speech_model: str | None = None) -> RenderBundle:
     """Prepare (and, with a bound gateway, submit) the speech task; render the timed synthetic placeholder + cues.
 
     Home lane C (gap G2): a script longer than ``MAX_REALTIME_SCRIPT_CHARS`` is split by segment into speech tasks of
@@ -97,7 +97,7 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
     if provider_id == "elevenlabs":  # Mission 39 lane E: consented ElevenLabs narration (cache + segmentation); stays in
         # the API process (the sole gateway + the adapter's reader live here), like any non-synthetic provider voice
         return _elevenlabs_voiceover(ctx, segments=segments, workflow_id=workflow_id, task_id=task_id,
-                                     voice_id=voice_id, language=language)
+                                     voice_id=voice_id, language=language, speech_model=speech_model)
     from brain_nexus.media.render import remote
 
     if remote.should_dispatch(ctx):  # Mission 38 lane B: queue mode -> media worker
@@ -145,7 +145,8 @@ def prepare_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegm
 
 
 def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.ScriptSegment], workflow_id: str | None,
-                          task_id: str, voice_id: str | None, language: str) -> RenderBundle:
+                          task_id: str, voice_id: str | None, language: str, speech_model: str | None = None
+                          ) -> RenderBundle:
     """Mission 39 lane E. Voice = explicit > automation/brand override (``provider_pipeline``) > language default;
     consent checked per segment; segments <= the documented/configured character limit; an identical narration is
     reused from the cache (no request); every new segment goes through the gateway (budget reserved before the call).
@@ -160,7 +161,10 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
                                                 tenant_id=ctx.tenant_id, db=ctx.db)
     consents = voice_tasks.load_consents_safe()
     as_of = _date.fromisoformat(ctx.as_of[:10]) if ctx.as_of else None
-    limit = (cfg.char_limit() if cfg is not None else None) or provider_tasks.MAX_REALTIME_SCRIPT_CHARS
+    # the run's stored choice (``speech_model``) or the settings; the limit per request belongs to that model
+    model = voice_tasks.settled_model(speech_model or sel.speech_model, language=language, config=cfg,
+                                      characters=sum(len(s.text) for s in segments))
+    limit = (cfg.char_limit(model) if cfg is not None else None) or provider_tasks.MAX_REALTIME_SCRIPT_CHARS
     chunks = provider_tasks.chunk_script([s.text for s in segments], max_chars=limit,
                                          ceiling=provider_tasks.MAX_SEGMENT_CHARS)
     cache = voice_tasks.VoiceCache()
@@ -173,7 +177,7 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
             consents=consents, brand_voices=sel.voices, as_of=as_of,
             # per-run budget key: the real path refuses a request without one (RUN_ID_REQUIRED); the render's
             # correlation id identifies the production run that asked for this narration
-            run_id=getattr(ctx, "run_id", None) or ctx.correlation_id, model_id=sel.speech_model)
+            run_id=getattr(ctx, "run_id", None) or ctx.correlation_id, model_id=model)
         prep = preps[0]  # chunk text <= the segment limit: exactly one request (or one HELD task)
         if ctx.gateway is None or ctx.principal is None:
             reqs.append({"operation": "speech", "task_id": prep.task_id, "prepared": prep.status,

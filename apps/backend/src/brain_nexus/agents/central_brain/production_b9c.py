@@ -1775,6 +1775,8 @@ class _Ctx:
             body["voice_id"] = self.req["narration_voice_id"]
         elif who is not None and who["voice_provider"] == narrator:
             body["voice_id"] = who["voice_id"]
+        if who is not None and narrator == "elevenlabs" and (model := who["result"].get("speech_model")):
+            body["speech_model"] = model
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
         _hold_on_unavailable(code, r)
         r = self.api.ok(code, r, 200)

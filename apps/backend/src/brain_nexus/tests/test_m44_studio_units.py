@@ -53,7 +53,7 @@ def test_the_reading_client_only_ever_uses_get_and_never_shows_its_key():
     assert len(calls) == 2 and all(n.args[0].value == "GET" for n in calls)
     assert all(next(k.value.value for k in n.keywords if k.arg == "body") is None for n in calls)
     c, net, slept = client("elevenlabs", (429, {}, {"retry-after": "2"}), (200, {"voices": [], "has_more": False}), key="very-secret")
-    assert "very-secret" not in repr(c) + str(vars(c)) and list(c.pages()) == [([], True)]
+    assert "very-secret" not in repr(c) + str(vars(c)) and list(c.pages()) == [([], True, None)]
     assert 2.0 in slept and [m for m, _u, _b in net.sent] == ["GET", "GET"]
     with pytest.raises(cc.CatalogueError, match="ADDRESS_NOT_ALLOWED"):
         c.one("../user")

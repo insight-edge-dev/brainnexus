@@ -363,10 +363,14 @@ def test_the_estimate_names_the_source_of_every_price(env):
     assert line["presenter"]["expected_microcredits"] < line["presenter"]["highest_microcredits"]
     assert all(x["price"]["source"] for x in e["lines"]) and e["complete"] and e["within_budget"] is False
     assert e["highest_microcredits"] == sum(x["highest_microcredits"] for x in e["lines"]) and e["simulated_microcredits"] == 0
-    x = ask(c, w, who, f"{a}-one", "/estimate", seconds=30, preferences={"speech_model": "eleven_v3"})
+    assert "Presenter video" in e["not_confirmed"] and line["presenter"]["price"]["status"] == "STARTING_PRICE"
+    x = ask(c, w, who, f"{a}-one", "/estimate", seconds=30, characters=400, preferences={"speech_model": "eleven_flash_v2_5"})
+    assert {i["part"]: i for i in x["lines"]}["narration"]["highest_microcredits"] == 400 * 40 and x["credits"]["highest"] == 200
+    assert x["credits"]["enough"] is None and x["credits"]["left"] is None  # nobody read the balance; a client sees no balance
+    x = ask(c, w, who, f"{a}-one", "/estimate", seconds=30, preferences={"narration": "heygen"})
     assert not x["complete"] and x["not_known"] == ["Narration"] and x["within_budget"] is None
     engines = {(i["part"], i["key"]): i for i in get(c, w, who, "/engines")["items"]}
-    assert engines[("presenter", "avatar_6")]["price"]["status"] == "PUBLISHED"
+    assert engines[("presenter", "avatar_6")]["price"]["status"] == "STARTING_PRICE"
     assert engines[("narration", "heygen")]["price"]["status"] == "NOT_KNOWN"
     assert engines[("motion", "own")]["price"]["status"] == "NO_REQUEST" and engines[("motion", "own")]["needed_for_real"] == []
     pref(c, w, "padmin1", {"narration": None}, tenant_id=a)
@@ -430,6 +434,8 @@ def reading(env, db, settings, tmp_path, monkeypatch):
     from brain_nexus.sandbox.studio_router import build_studio_router
 
     c, w = env
+    monkeypatch.setattr(cat.cc, "PAUSE_S", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(cat.cc, "MIN_GAP_S", 0.0)
     state = {"answer": lambda url: (500, b"")}
     net = Net(lambda url: state["answer"](url))
     root = tmp_path / "root"
@@ -488,6 +494,8 @@ def test_previews_come_through_our_own_route_and_abuse_is_refused(reading, db):
     assert (method, body) == ("GET", None) and "hk-test-value" not in json.dumps(headers)  # the file host gets no key
     part = c.get(img, headers={**who, "Range": "bytes=0-3"})
     assert part.status_code == 206 and part.content == PNG[:4] and len(net.sent) == n + 1  # from our own cache
+    assert got.headers["x-preview-source"] == "provider" and "x-preview-stored-at" not in got.headers
+    assert part.headers["x-preview-source"] == "stored" and part.headers["x-preview-stored-at"]
     assert c.get(f"{URL}/people/heygen/avatar/look-office/preview/audio", headers=who).status_code == 404
     # an address on another host is never opened, whatever the record says
     with db.scoped(operator_tenant()) as conn:
@@ -528,6 +536,210 @@ def test_a_reading_updates_the_list_and_marks_what_is_gone(reading, db):
     done = r.sync(w.p("padmin1"), "heygen", wait=True)["readings"][0]
     assert (done["status"], done["error_code"], done["gone"]) == ("PARTIAL", "KEY_REJECTED", 0)
     switch(c, w, False)
+
+
+def names(db, provider="heygen"):
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        return {r[0]: r[1] for r in conn.execute(text(
+            "SELECT person_id, available FROM provider_people WHERE provider_id=:p"), {"p": provider})}
+
+
+def test_an_outage_never_hides_anybody_and_the_reading_goes_on_from_its_page(reading, db):
+    c, w, net, state, r = reading
+    put_people(db)
+    switch(c, w, True)
+    before, rows = names(db), [look(*f) for f in FACE]
+    page = lambda url: "t3" if "token=t3" in url else "t2" if "token=t2" in url else "t1"  # noqa: E731
+    read = lambda **kw: r.sync(w.p("padmin1"), "heygen", wait=True, **kw)["readings"][0]  # noqa: E731
+    # no answer on page 1: tried four times, nothing changed
+    state["answer"] = lambda url: TransportError("connect", "connection timed out")
+    n = len(net.sent)
+    done = read(from_start=True)
+    assert (done["status"], done["error_code"], done["rows_read"], done["gone"]) == ("FAILED", "PROVIDER_NOT_REACHED", 0, 0)
+    assert len(net.sent) == n + 4 and names(db) == before
+    # an empty answer with status 200 is no proof of anything
+    state["answer"] = lambda url: (200, {"data": [], "has_more": False, "next_token": None})
+    done = read()
+    assert (done["status"], done["error_code"], done["complete"], done["gone"]) == ("FAILED", "EMPTY_LIST", False, 0)
+    assert names(db) == before
+    # "more", but no next page named: not the whole list
+    state["answer"] = lambda url: (200, {"data": rows[:1], "has_more": True, "next_token": None})
+    assert read()["error_code"] == "ANSWER_NOT_READABLE" and names(db) == before
+    # no answer in the middle: what was read is stored, the next reading starts at that page and completes the list
+    pages = {"t1": {"data": rows[:1], "has_more": True, "next_token": "t2"},
+             "t2": {"data": rows[1:2], "has_more": True, "next_token": "t3"},
+             "t3": {"data": rows[2:], "has_more": False, "next_token": None}}
+    state["answer"] = lambda url: (200, pages["t1"]) if page(url) == "t1" else TransportError("connect", "timed out")
+    done = read()
+    assert (done["status"], done["error_code"], done["rows_read"], done["pages"], done["gone"]) == (
+        "PARTIAL", "PROVIDER_NOT_REACHED", 1, 1, 0) and names(db) == before
+    lists = next(x for x in r.status()["lists"] if x["provider_id"] == "heygen")
+    assert lists["last_try"]["status"] == "PARTIAL" and lists["last_try"]["can_go_on"]
+    # selections stay valid meanwhile, and a client's page says how old the list is
+    people = get(*env_of(reading), f"{w.clients[0]}:viewer", "/people", kind="avatar", only="selectable")
+    assert "look-office" in {x["person_id"] for x in people["items"]} and people["lists"][0]["provider_id"] == "heygen"
+    state["answer"] = lambda url: (200, pages[page(url)])
+    n = len(net.sent)
+    done = read()
+    assert (done["status"], done["complete"], done["rows_read"]) == ("DONE", True, 2) and "token=t2" in net.sent[n][1]
+    after = names(db)
+    assert all(after[f[0]] for f in FACE) and not after["look-own"]  # seen in either half: kept; in neither: marked
+    # a page the provider no longer knows: from the first page again
+    state["answer"] = lambda url: (200, pages["t1"]) if page(url) == "t1" else TransportError("read", "timed out")
+    assert read(from_start=True)["status"] == "PARTIAL"
+    asked = []
+
+    def expired(url):
+        asked.append(page(url))
+        return (400, {"error": "x"}) if asked == ["t2"] else (200, pages[page(url)])
+
+    state["answer"] = expired
+    assert read()["status"] == "DONE" and asked == ["t2", "t1", "t2", "t3"]
+    put_people(db)
+    switch(c, w, False)
+
+
+def env_of(reading):
+    return reading[0], reading[1]
+
+
+def test_a_list_that_suddenly_lacks_most_people_marks_nobody_as_gone(reading, db):
+    c, w, _net, state, r = reading
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        cat.upsert(conn, [cat.avatar_row(look(f"many-{i}", f"Many {i}", "Man", "portrait", [], [])) for i in range(30)],
+                   source="provider", seen_at=datetime.now(timezone.utc))
+    before = names(db)
+    switch(c, w, True)
+    state["answer"] = lambda url: (200, {"data": [look(*f) for f in FACE], "has_more": False, "next_token": None})
+    done = r.sync(w.p("padmin1"), "heygen", wait=True, from_start=True)["readings"][0]
+    assert (done["status"], done["error_code"], done["complete"], done["gone"]) == ("PARTIAL", "LIST_MUCH_SHORTER", False, 0)
+    assert names(db) == before
+    switch(c, w, False)
+
+
+MODELS = [{"model_id": "eleven_multilingual_v2", "name": "Multilingual v2", "can_do_text_to_speech": True,
+           "languages": [{"language_id": "en"}, {"language_id": "hi"}], "maximum_text_length_per_request": 10_000,
+           "model_rates": {"character_cost_multiplier": 1.0}},
+          {"model_id": "eleven_flash_v2_5", "name": "Flash", "can_do_text_to_speech": True,
+           "languages": [{"language_id": "en"}, {"language_id": "hi"}], "model_rates": {"character_cost_multiplier": 0.5}},
+          {"model_id": "eleven_v3", "name": "v3", "can_do_text_to_speech": True, "requires_alpha_access": True,
+           "languages": [{"language_id": "en"}], "model_rates": {}}]
+
+
+def account(url, *, used=0, models=MODELS):
+    if url.endswith("/v1/models"):
+        return 200, models
+    if url.endswith("/v1/user/subscription"):
+        return 200, {"tier": "creator", "status": "active", "character_count": used, "character_limit": 131_000,
+                     "next_character_count_reset_unix": 1_800_000_000, "xi_api_key": "never-stored"}
+    return 200, {"voices": VOICES, "has_more": False}
+
+
+def test_the_elevenlabs_reading_also_brings_models_and_credits(reading, db):
+    c, w, net, state, r = reading
+    who = f"{w.clients[0]}:viewer"
+    doc = {m["model_id"]: m for m in get(c, w, who, "/speech-models")["items"]}
+    assert doc["eleven_v4"]["usable"] and doc["eleven_v4"]["account"] == "NOT_READ" and not doc["eleven_v4_turbo"]["usable"]
+    assert doc["eleven_v4_turbo"]["credits_per_character"] is None  # not known, not zero
+    switch(c, w, True)
+    state["answer"] = lambda url: account(url, used=1000)
+    out = r.sync(w.p("padmin1"), "elevenlabs", wait=True)
+    assert out["readings"][0]["status"] == "DONE" and out["readings"][0]["error_code"] is None
+    assert (out["credits"]["allowed"], out["credits"]["used"], out["credits"]["left"]) == (131_000, 1000, 130_000)
+    assert all(m == "GET" and b is None for m, _u, _h, b in net.sent)
+    got = {m["model_id"]: m for m in get(c, w, who, "/speech-models")["items"]}
+    assert got["eleven_multilingual_v2"]["account"] == "LISTED" and got["eleven_flash_v2_5"]["credits_from"] == "account"
+    assert got["eleven_v4"]["account"] == "NOT_LISTED" and "does not contain" in got["eleven_v4"]["why_not"]
+    assert got["eleven_v3"]["account"] == "NEEDS_ACCESS" and not got["eleven_v3"]["usable"]
+    # without an answer for these two the voices still count, and the earlier models and credits stay
+    state["answer"] = lambda url: account(url) if "/v2/voices" in url else (500, b"")
+    done = r.sync(w.p("padmin1"), "elevenlabs", wait=True)
+    assert (done["readings"][0]["status"], done["readings"][0]["error_code"]) == ("DONE", "CREDITS_NOT_READ")
+    assert done["credits"]["allowed"] == 131_000
+    state["answer"] = lambda url: account(url, models=[])
+    r.sync(w.p("padmin1"), "elevenlabs", wait=True)
+    assert get(c, w, who, "/speech-models")["items"][0]["usable"]
+    switch(c, w, False)
+
+
+def test_the_voice_library_is_for_looking_and_adding_is_a_persons_own_step(reading, db):
+    c, w, net, state, _r = reading
+    head = w.h("padmin1")
+    shared = {"voice_id": "lib-1", "public_owner_id": "owner-1", "name": "Library Voice", "gender": "female", "language": "hi",
+              "accent": "standard", "category": "professional", "description": "warm", "rate": 2.0, "notice_period": 90,
+              "free_users_allowed": False, "is_added_by_user": False,
+              "preview_url": "https://storage.googleapis.com/eleven-public-prod/lib-1.mp3"}
+    for who in (f"{w.clients[0]}:admin1", f"{w.clients[0]}:viewer"):
+        assert c.get(f"{URL}/library-voices", headers=w.h(who)).status_code == 403
+    off = ok(c.get(f"{URL}/library-voices", headers=head), 200)
+    assert (off["source"], off["items"], off["problem"]["code"]) == ("stored", [], "READING_IS_OFF") and net.sent == []
+    switch(c, w, True)
+    state["answer"] = lambda url: (200, {"voices": [shared], "has_more": True, "total_count": 9000})
+    got = ok(c.get(f"{URL}/library-voices", headers=head, params={"q": "warm", "language": "hi", "category": "professional"}), 200)
+    v = got["items"][0]
+    assert (got["source"], got["total"], got["more"]) == ("provider", 9000, True) and "search=warm" in net.sent[-1][1]
+    assert not v["selectable"] and v["can_be_added"] and [b["code"] for b in v["blocked_by"]] == ["NOT_IN_ACCOUNT", "OWN_RATE"]
+    assert "owner-1" not in json.dumps(got) and "googleapis" not in json.dumps(got)
+    sound = b"ID3" + b"0" * 64
+    state["answer"] = lambda url: (200, sound)
+    assert c.get(f"{URL}/library-voices/lib-1/preview", headers=head).content == sound
+    # the provider does not answer: what was seen earlier, said so
+    state["answer"] = lambda url: TransportError("connect", "timed out")
+    old = ok(c.get(f"{URL}/library-voices", headers=head, params={"q": "library"}), 200)
+    assert (old["source"], old["problem"]["code"], len(old["items"])) == ("stored", "PROVIDER_NOT_REACHED", 1)
+    # adding: a person, the words, once
+    path = f"{URL}/library-voices/lib-1/add"
+    n = len(net.sent)
+    assert c.post(path, headers=head, json={"name": "New", "confirm": "yes"}).json()["error_code"] == "CONFIRMATION_REQUIRED"
+    words = {"name": "New", "confirm": "ADD THIS VOICE TO THE ACCOUNT"}
+    assert c.post(path, headers=w.h(f"{w.clients[0]}:admin1"), json=words).status_code == 403 and len(net.sent) == n
+    state["answer"] = lambda url: TransportError("read", "timed out")
+    assert c.post(path, headers=head, json=words).json()["error_code"] == "RESULT_NOT_KNOWN" and len(net.sent) == n + 1  # not repeated
+    state["answer"] = lambda url: (200, {"voice_id": "mine-1"}) if "/voices/add/" in url else (
+        200, voice("mine-1", "New", "hi", "female", "narration"))
+    out = ok(c.post(path, headers=head, json=words))
+    assert out == {"voice_id": "mine-1", "in_voice_list": True} and net.sent[n + 1][:2] == (
+        "POST", "https://api.elevenlabs.io/v1/voices/add/owner-1/lib-1")
+    assert get(c, w, "padmin1", "/people/elevenlabs/voice/mine-1", tenant_id=w.clients[0])["name"] == "New"
+    switch(c, w, False)
+    assert c.post(path, headers=head, json=words).json()["error_code"] == "READING_IS_OFF"
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        events = conn.execute(text("SELECT event->'envelope'->>'event_type' FROM audit_log WHERE event->'envelope'->>'event_type'"
+                                   " LIKE 'studio.voice_add%' ORDER BY seq")).scalars().all()
+    assert events[-4:] == ["studio.voice_add_started", "studio.voice_add_failed", "studio.voice_add_started", "studio.voice_added"]
+
+
+def test_the_speech_model_is_a_preference_automatic_or_named_with_reasons(env, db):
+    c, w = env
+    a = w.clients[0]
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        cat.store_models(conn, [M(k) for k in ("eleven_multilingual_v2", "eleven_v4", "eleven_flash_v2_5")], datetime.now(timezone.utc))
+    ask = {"brand_id": f"{a}-one", "language": "en", "content_format": "youtube_short", "seconds": 30,
+           "preferences": {"narration": "elevenlabs", "speech_model": "automatic", "quality": "premium"}}
+    say = lambda **kw: ok(c.post(f"{URL}/recommend", headers=w.h(f"{a}:viewer"), json={  # noqa: E731
+        **ask, **kw, "preferences": {**ask["preferences"], **kw.get("preferences", {})}}), 200)
+    m = say()["model"]
+    assert (m["model_id"], m["automatic"]) == ("eleven_v4", True) and "expressive" in " ".join(m["reasons"])
+    assert say(seconds=600)["speech_model"] == "eleven_multilingual_v2"
+    assert say(preferences={"quality": "economy"})["speech_model"] == "eleven_flash_v2_5"
+    named = say(preferences={"speech_model": "eleven_v3"})["model"]  # not in the account's list: held, never replaced
+    assert named["model_id"] == "eleven_v3" and "does not contain" in named["passed_over"][0]["reason"]
+    got = ok(c.post(f"{URL}/estimate", headers=w.h("padmin1"), params={"tenant_id": a}, json={
+        **ask, "characters": 1000, "preferences": {**ask["preferences"], "speech_model": "eleven_flash_v2_5"}}), 200)
+    line = next(x for x in got["lines"] if x["part"] == "narration")
+    assert line["highest_microcredits"] == 40_000 and got["credits"]["highest"] == 500
+    assert "Presenter video" in got["not_confirmed"]
+
+
+def M(model_id, **kw):
+    from brain_nexus.connectors.adapters.elevenlabs_adapter import ModelInfo
+
+    return ModelInfo(**{"model_id": model_id, "can_do_text_to_speech": True, "languages": ("en", "hi"), "name": model_id,
+                        "maximum_text_length_per_request": None, "character_cost_multiplier": None, **kw})
 
 
 def test_the_first_import_stores_editable_platform_preferences_once(env, db, admin_engine):

@@ -26,6 +26,8 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.connectors import speech_credits as sc
+from brain_nexus.connectors import speech_models as sm
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, claim, is_platform_admin, row
 from brain_nexus.core.taxonomy import audit_both, uuid_or_422
@@ -240,7 +242,12 @@ class Studio:
                 "The selection is manual: a person picks one of the proposals." if sel.mode == "manual"
                 else "Nothing open to this client can be used for real generation now."))
         out["engine"] = self._engine(ask, sel, avatar, usual) if wants_face else None
-        out |= {"narration": narrator, "presenter": sel.presenter, "speech_model": sel.speech_model,
+        model = self._model(t, b, ask, sel, usual) if speaks and narrator == "elevenlabs" else None
+        if model and model.model_id is None:
+            notes.append("No speech model fits this piece now: " + "; ".join(
+                f"{x['model_id']}: {x['reason']}" for x in model.passed_over) + ".")
+        out |= {"narration": narrator, "presenter": sel.presenter, "model": model.record() if model else None,
+                "speech_model": model.model_id if model else sel.speech_model,
                 "quality": sel.quality, "notes": notes, "ask": ask.view(), "tenant_id": t, "brand_id": b,
                 "needed_for_real": list({(n["code"]): n for x in ready.values() if x for n in x["needed_for_real"]}.values()),
                 "uses_simulated": ask.simulated}
@@ -256,6 +263,22 @@ class Studio:
 
         return pr.choose(pr.Ask("presenter", ask.content_format, ask.language, None, left_microcredits=ask.max_microcredits),
                          sel, ready=ready, cost=lambda e: secs * PRICES[e.key]["upper"]).record()
+
+    def _model(self, t: str, b: str, ask: Ask, sel: pp.ProviderPipeline, usual: int) -> sm.ModelChoice:
+        """Which speech model speaks: the named one, or by language, length, quality, price and credits."""
+        from brain_nexus.media import provider_accounts as pa
+        from brain_nexus.media.studio_estimate import CHARACTERS_PER_SECOND, verified_rates
+        from brain_nexus.media.voice_tasks import _config
+
+        cfg = _config()
+        with self.db.scoped(t, b) as conn:
+            models = sm.catalogue(sm.stored(conn))
+            have = None if ask.simulated else sc.balance(conn, pa.load())
+        return sm.choose(sel.speech_model, language=ask.language, quality=sel.quality, models=models, simulated=ask.simulated,
+                         characters=(ask.seconds or usual) * CHARACTERS_PER_SECOND, left_microcredits=ask.max_microcredits,
+                         left_credits=have.left if have else None, default=cfg.model_id if cfg else sm.DEFAULT,
+                         priced=None if ask.simulated else {m for p, m in verified_rates(self.db, self.settings, t, b)
+                                                            if p == "elevenlabs"})
 
     # -- kept with the run --
     def store(self, p: Principal, plan: Mapping[str, Any], *, execution_id: str | None = None, status: str | None = None,
@@ -323,22 +346,22 @@ class Studio:
             if old["brand_id"] != brand_id:
                 raise ClientError(404, "NOT_FOUND", "selection not found")
             keep = ("mode", "status", "avatar", "voice", "engine", "candidates", "passed_over", "notes", "needed_for_real",
-                    "speech_model", "narration")
+                    "speech_model", "narration", "model")
             plan |= {k: old["result"].get(k, plan.get(k)) for k in keep}
             plan["status"] = "CHOSEN" if old["status"] == "OVERRIDDEN" else old["status"]
         return self.store(p, plan, execution_id=execution_id, based_on=selection_id)
 
     def override(self, p: Principal, selection_id: str, *, tenant_id: str | None, brand_id: str | None, reason: str,
-                 avatar_id: str | None = None, voice_id: str | None = None, presenter_engine: str | None = None
-                 ) -> dict[str, Any]:
+                 avatar_id: str | None = None, voice_id: str | None = None, presenter_engine: str | None = None,
+                 speech_model: str | None = None) -> dict[str, Any]:
         """A person replaces the choice. Not after something was ordered for the run, and not once the run has ended."""
         t, b = self.library.scope(p, tenant_id, brand_id)
         if not p.human or not p.roles & WRITERS:
             raise ClientError(403, "FORBIDDEN", "a person who may edit this brand's content changes the choice")
         old = self.get(t, b, selection_id)
         b = old["brand_id"]
-        if not (avatar_id or voice_id or presenter_engine):
-            raise ClientError(422, "VALIDATION_FAILED", "name another presenter, voice or engine")
+        if not (avatar_id or voice_id or presenter_engine or speech_model):
+            raise ClientError(422, "VALIDATION_FAILED", "name another presenter, voice, speech model or engine")
         if old["execution_id"]:
             self._open(t, b, old["execution_id"])
         res, lang = dict(old["result"]), old["ask"].get("language", "en")
@@ -354,17 +377,21 @@ class Studio:
             res[kind] = _entry(x, j, 0, [f"chosen by a person: {reason}"])
             if prov == "elevenlabs":
                 res["narration"] = "elevenlabs"
+        if speech_model:
+            self._may(p, t, b, "speech_model", speech_model, old["result"].get("speech_model"))
+            with self.db.scoped(t, b) as conn:
+                m = sm.choose(speech_model, language=lang, models=sm.catalogue(sm.stored(conn)))
+            if speech_model == sm.AUTOMATIC or m.passed_over:
+                raise ClientError(422, "VALIDATION_FAILED", m.passed_over[0]["reason"] if m.passed_over else
+                                  "name one speech model")
+            res |= {"speech_model": speech_model, "model": {"model_id": speech_model, "automatic": False, "passed_over": [],
+                                                           "reasons": [f"chosen by a person: {reason}"]}}
         engine = presenter_engine or (res.get("engine") or {}).get("engine")
         face = res.get("avatar") or {}
         if presenter_engine:
             if presenter_engine not in pp.OPTIONS["presenter_engine"][1:]:
                 raise ClientError(422, "VALIDATION_FAILED", "this engine does not exist")
-            if not is_platform_admin(p):
-                with self.db.scoped(t, b) as conn:
-                    may = sl_open(conn, t, pp.resolve_safe(b, tenant_id=t, db=self.db)[0].client_may)
-                if presenter_engine not in may.get("presenter_engine", ()) and presenter_engine != old["presenter_engine"]:
-                    raise ClientError(403, "OPTION_NOT_ALLOWED", "this option is not open to your organisation",
-                                      {"settings": ["presenter_engine"]})
+            self._may(p, t, b, "presenter_engine", presenter_engine, old["presenter_engine"])
             res["engine"] = {"engine": engine, "provider_id": "heygen", "reasons": [f"chosen by a person: {reason}"],
                              "passed_over": []}
         if engine and face.get("engines") and engine not in face["engines"]:
@@ -378,6 +405,15 @@ class Studio:
         return self.store(p, {**res, "mode": "manual", "simulated": old["simulated"], "status": "OVERRIDDEN",
                               "ask": {**old["ask"], "override_reason": reason}, "tenant_id": t, "brand_id": b},
                           execution_id=old["execution_id"], status="OVERRIDDEN", supersedes=selection_id)
+
+    def _may(self, p: Principal, t: str, b: str, setting: str, value: str, now: str | None) -> None:
+        """A client chooses only what the Super Admin opened."""
+        if is_platform_admin(p) or value == now:
+            return
+        with self.db.scoped(t, b) as conn:
+            may = sl_open(conn, t, pp.resolve_safe(b, tenant_id=t, db=self.db)[0].client_may)
+        if value not in may.get(setting, ()):
+            raise ClientError(403, "OPTION_NOT_ALLOWED", "this option is not open to your organisation", {"settings": [setting]})
 
     def _open(self, t: str, b: str, execution_id: str) -> None:
         with self.db.scoped(t, b) as conn:
@@ -519,7 +555,8 @@ def choices_for(db: Any, settings: Any, tenant: str, brand: str, execution_id: s
     lang = str(s["ask"].get("language") or "en")
     return {"status": s["status"], "avatar_id": s["avatar_id"] if s["avatar_provider"] == "heygen" else None,
             "voices": {lang: s["voice_id"]} if s["voice_provider"] == "elevenlabs" else {},
-            "engine": s["presenter_engine"], "selection_id": s["selection_id"], "narration": s["result"].get("narration")}
+            "engine": s["presenter_engine"], "selection_id": s["selection_id"], "narration": s["result"].get("narration"),
+            "speech_model": s["result"].get("speech_model") if s["result"].get("narration") == "elevenlabs" else None}
 
 
 def narrated(sel: pp.ProviderPipeline, narration: str | None) -> pp.ProviderPipeline:

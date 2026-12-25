@@ -136,7 +136,8 @@ class SelectAvatarCfg(_Cfg):
 class SelectVoiceCfg(_Cfg):
     mode: Literal["inherit", "automatic", "manual"] = Field(default="inherit", description="manual: exactly the named voice")
     voice_id: str | None = Field(default=None, pattern=_PERSON, description="for the language of this automation")
-    speech_model: Literal["inherit", "eleven_multilingual_v2", "eleven_v3", "eleven_flash_v2_5"] = "inherit"
+    speech_model: Literal["inherit", "automatic", "eleven_multilingual_v2", "eleven_v4", "eleven_v3", "eleven_flash_v2_5",
+                          "eleven_flash_v2"] = "inherit"
 
     @model_validator(mode="after")
     def _named(self) -> "SelectVoiceCfg":

@@ -1,8 +1,10 @@
 """What one planned piece would cost before anything is ordered (Avatar & Voice Studio, beyond RC4). Read-only.
 
 Two figures per part: what it costs at the starting price (expected) and the most it can cost (highest). Every line names
-where its price comes from: a rate the owner verified, a price published by the provider, or "not known". A part whose price
-is not known is never counted as free: the total then says that it is incomplete. An estimate authorizes nothing.
+where its price comes from: a rate the owner verified (VERIFIED), a price published by the provider (PUBLISHED), a price the
+provider only gives as "from" (STARTING_PRICE: the highest figure is then our own planning limit), or "not known". A part
+whose price is not known is never counted as free: the total then says that it is incomplete. An order without a verified
+price is refused by the gateway; the owner's typed maximum per unit is what makes it possible. An estimate authorizes nothing.
 """
 
 from __future__ import annotations
@@ -10,9 +12,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from brain_nexus.connectors import speech_models as sm
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import provider_routing as pr
-from brain_nexus.media.benchmark.costs import PADDING_S, PRICES, usd
+from brain_nexus.media.benchmark.costs import PADDING_S, PRICES, STARTING_ONLY, usd
 from brain_nexus.media.studio_choice import FORMS, Ask
 
 CHARACTERS_PER_SECOND = 16  # an upper planning value for calm speech in English and Hindi
@@ -41,11 +44,26 @@ def price(engine: str, provider: str, model: str | None, rates: Mapping[tuple[st
         if per:
             return {"status": "VERIFIED", "unit": unit, "expected_per_unit": per, "highest_per_unit": per,
                     "source": f"verified by the owner ({r.version})"}
+    if engine == "elevenlabs" and model and model != known["model_id"]:  # type: ignore[index]
+        m = sm.DOCUMENTED.get(model)
+        if m and m.microcredits_per_character:
+            return {"status": "PUBLISHED", "unit": unit, "expected_per_unit": m.microcredits_per_character,
+                    "highest_per_unit": m.microcredits_per_character, "source": sm.PRICE_SOURCE}
     if known and model in (None, known["model_id"]):
-        return {"status": "PUBLISHED", "unit": unit, "expected_per_unit": known["starting"], "highest_per_unit": known["upper"],
+        return {"status": "STARTING_PRICE" if engine in STARTING_ONLY else "PUBLISHED", "unit": unit, "expected_per_unit": known["starting"], "highest_per_unit": known["upper"],
                 "source": known["source"]}
     return {"status": "NOT_KNOWN", "unit": unit, "expected_per_unit": None, "highest_per_unit": None,
             "source": "no verified or published price is on record for this engine or model"}
+
+
+def credits_of(model: sm.SpeechModel | None, characters: int, *, voice_rate: float | None, left: int | None,
+               show_left: bool) -> dict[str, Any]:
+    """The speech credits besides the dollars. ``left``: of the whole account; only the Super Admin sees the number."""
+    n = sm.credits(model, characters, voice_rate=voice_rate)
+    known = model is not None and model.credits_per_character is not None
+    return {"highest": n, "left": left if show_left else None, "enough": None if left is None else n <= left,
+            "source": f"{model.credits_per_character:g} credit(s) a character, from the {model.factor_from}" if known  # type: ignore[union-attr]
+            else "the factor of this model is not known; at least one credit a character is counted"}
 
 
 def estimate(sel: pp.ProviderPipeline, ask: Ask, *, rates: Mapping[tuple[str, str], Any], characters: int | None = None,
@@ -108,13 +126,15 @@ def estimate(sel: pp.ProviderPipeline, ask: Ask, *, rates: Mapping[tuple[str, st
             e = c.engine
             add(role, label, e.key if e else None, e.provider_id if e else "none", CLIP_S[role], n, c.reasons)
     unknown = [x["label"] for x in lines if x["highest_microcredits"] is None]
+    unsure = [x["label"] for x in lines if x["price"]["status"] == "STARTING_PRICE"]
     lo, hi = (sum(x[k] or 0 for x in lines) for k in ("expected_microcredits", "highest_microcredits"))
     return {"lines": lines, "expected_microcredits": lo, "highest_microcredits": hi, "expected_usd": usd(lo),
-            "highest_usd": usd(hi), "complete": not unknown, "not_known": unknown, "assumed": assumed, "shape": shape,
+            "highest_usd": usd(hi), "complete": not unknown, "not_known": unknown, "not_confirmed": unsure,
+            "assumed": assumed, "shape": shape,
             "within_budget": None if ask.max_microcredits is None or unknown else hi <= ask.max_microcredits,
             "simulated_microcredits": 0,
             "note": "An estimate, not an approval. The text steps of a run are not in it; they have their own limit. A simulated "
                     "run costs nothing."}
 
 
-__all__ = ["CHARACTERS_PER_SECOND", "FORMS", "estimate", "price", "verified_rates"]
+__all__ = ["CHARACTERS_PER_SECOND", "FORMS", "credits_of", "estimate", "price", "verified_rates"]

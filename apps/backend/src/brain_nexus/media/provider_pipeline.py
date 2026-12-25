@@ -35,6 +35,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 
+from brain_nexus.connectors import speech_models
+
 Narration = Literal["elevenlabs", "heygen", "openai", "mock", "none"]
 Presenter = Literal["heygen", "mock", "none"]
 PresenterAudio = Literal["provider_tts", "external_audio_lipsync", "assembly"]
@@ -48,7 +50,7 @@ OPTIONS: dict[str, tuple[str, ...]] = {
     "narration": ("elevenlabs", "heygen", "openai", "none"), "presenter": ("heygen", "none"),
     "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
     "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
-    "mode": ("automatic", "manual"), "speech_model": ("eleven_multilingual_v2", "eleven_v3", "eleven_flash_v2_5"),
+    "mode": ("automatic", "manual"), "speech_model": speech_models.OPTIONS,  # "automatic": ``speech_models.choose`` decides
 }  # what a Super Admin may let a client choose from
 PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
 FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar",
@@ -69,7 +71,7 @@ class PipelineOverride(BaseModel):
     motion: Motion | None = None
     quality: Quality | None = None
     mode: Mode | None = None
-    speech_model: str | None = Field(default=None, pattern=_PERSON.pattern)  # ElevenLabs model id
+    speech_model: str | None = Field(default=None, pattern=_PERSON.pattern)  # ElevenLabs model id or "automatic"
     avatar: str | None = Field(default=None, pattern=_PERSON.pattern)  # who presents
     voices: dict[str, str] = Field(default_factory=dict)   # two-letter language -> voice id
     client_may: dict[str, tuple[str, ...]] | None = None  # field -> values this client may choose itself

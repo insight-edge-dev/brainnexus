@@ -761,6 +761,8 @@ def _studio(db: Any, settings: Any, tenant: str, brand: str, brief: Any, choices
     if presenter and sel.presenter != "none" and not (choices.avatar_id or who["avatar_id"]):
         raise GenerationRefused("PRESENTER_NOT_CHOSEN", "nobody is chosen to present this piece yet; choose one of the "
                                 "proposals stored with the run (nothing was sent)")
+    if who["speech_model"]:
+        sel = sel.model_copy(update={"speech_model": who["speech_model"]})
     if who["engine"] in ("avatar_6", "avatar_3"):
         sel = sel.model_copy(update={"presenter_engine": who["engine"]})
     return replace(choices, avatar_id=choices.avatar_id or who["avatar_id"], voices={**who["voices"], **choices.voices}), sel
