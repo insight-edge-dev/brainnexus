@@ -435,7 +435,8 @@ ul.plain { margin: 0.35rem 0 0; padding-left: 1rem; overflow-wrap: anywhere; }
 .compare-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 1rem; align-items: start; }
 dialog.lightbox { width: calc(100vw - 2rem); max-width: none; height: calc(100vh - 2rem); max-height: none; overflow: hidden; }
 dialog.lightbox[open] { display: flex; flex-direction: column; }
-dialog.lightbox:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
+.lightbox-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.lightbox-frame:fullscreen { width: 100vw; height: 100vh; }
 .lightbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--border); }
 .lightbox-body { flex: 1; min-height: 0; display: grid; align-items: center; padding: 0.75rem; overflow: auto; }
 .lightbox-body .viewer-image img, .lightbox-body .viewer-video { max-height: calc(100vh - 8rem); }

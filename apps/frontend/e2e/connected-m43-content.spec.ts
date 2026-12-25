@@ -35,6 +35,31 @@ test.describe("content page", () => {
     expect(log.external).toEqual([]);
   });
 
+  test("full screen is one press away, in the viewer that also closes with Escape", async ({ page }) => {
+    await installM37(page, m41Gets("editor"));
+    await serveMedia(page);
+    await page.goto(`/content/${CID}`);
+    await page.getByTestId("content-full-screen").click();
+    await expect(page.getByTestId("lightbox")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute("data-testid"))).toBe("lightbox-frame");
+    await page.getByTestId("lightbox-full").click();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+    await page.getByTestId("lightbox-close").click();
+    await expect(page.getByTestId("lightbox")).toHaveCount(0);
+  });
+
+  test("publication history: every delivery with its state; a simulated one is never a publication", async ({ page }) => {
+    const job = (job_id: string, state: string, over: Record<string, unknown>) => ({ job_id, platform: "youtube", state, synthetic: true, attempts: 1, last_code: null, updated_at: T, ...over });
+    const publication = { ...detail().publication, synthetic_deliveries: 1, jobs: [job("j1", "PUBLISHED", {}), job("j2", "RECONCILE_REQUIRED", { synthetic: false, attempts: 2, last_code: "TIMEOUT", updated_at: null })] };
+    await installM37(page, { ...m41Gets("editor"), [`content/items/${CID}`]: detail({ publication }) });
+    await page.goto(`/content/${CID}`);
+    const rows = page.getByTestId("content-publication-job");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Delivered (simulated, not a publication)");
+    await expect(rows.nth(1)).toContainText(/Result not known.*time not reported · 2 attempts/);
+    await expect(page.getByTestId("content-publication")).toContainText("Not published.");
+  });
+
   test("a file that cannot be loaded says so and can be tried again; captions open as text", async ({ page }) => {
     await installM37(page, { ...m41Gets("editor"), [`content/items/${CID}`]: detail({ assets: [...detail().assets, captions] }), [`content/items/${CID}/media/${TEXT}/text`]: { mime_type: "text/vtt", sha256: TEXT, synthetic: true, text: "WEBVTT fixture line", truncated: false } });
     await page.goto(`/content/${CID}`); // no media route: every file answers 404

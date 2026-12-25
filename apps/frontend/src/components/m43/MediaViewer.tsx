@@ -256,6 +256,7 @@ export function MediaDeck({ items, index, onIndex, title, note, sheet = true, ch
 /** Files over the whole window: arrow keys move, Esc closes. `full` opens it in the browser's full screen at once. */
 export function Lightbox({ items, index, onIndex, onClose, full: startFull = false }: { items: readonly ViewerItem[]; index: number; onIndex: (i: number) => void; onClose: () => void; full?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLDivElement>(null); // a browser refuses full screen for a <dialog> itself
   const item = items[Math.max(0, Math.min(items.length - 1, index))];
   const go = useCallback((by: number) => onIndex((index + by + items.length) % items.length), [index, items.length, onIndex]);
   const swipe = useSwipe(go);
@@ -263,7 +264,7 @@ export function Lightbox({ items, index, onIndex, onClose, full: startFull = fal
     const d = ref.current;
     if (d && !d.open) d.showModal();
     // The press that opened this viewer still counts for the browser. Refused or not supported: the window view stays.
-    if (d && startFull && !document.fullscreenElement) void d.requestFullscreen?.().catch(() => undefined);
+    if (startFull && !document.fullscreenElement) void frame.current?.requestFullscreen?.().catch(() => undefined);
     return () => {
       if (d?.open) d.close();
     };
@@ -272,7 +273,7 @@ export function Lightbox({ items, index, onIndex, onClose, full: startFull = fal
   const many = items.length > 1;
   const full = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void ref.current?.requestFullscreen?.().catch(() => undefined);
+    else void frame.current?.requestFullscreen?.().catch(() => undefined);
   };
   return (
     <dialog
@@ -292,6 +293,7 @@ export function Lightbox({ items, index, onIndex, onClose, full: startFull = fal
         if (e.key === "ArrowLeft") go(-1);
       }}
     >
+      <div ref={frame} className="lightbox-frame" data-testid="lightbox-frame">
       <div className="lightbox-bar">
         <span className="small" data-testid="lightbox-position" aria-live="polite">
           {item.label}
@@ -323,6 +325,7 @@ export function Lightbox({ items, index, onIndex, onClose, full: startFull = fal
       </div>
       <div className="lightbox-body" {...swipe}>
         <FileView key={item.id} item={item} />
+      </div>
       </div>
     </dialog>
   );
