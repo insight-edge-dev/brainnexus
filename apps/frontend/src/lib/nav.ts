@@ -13,6 +13,8 @@ export interface NavEntry {
 
 export interface NavGroup {
   label: string;
+  /** Shown closed under its name until opened, or until one of its pages is the open one. */
+  folded?: boolean;
   items: NavEntry[];
 }
 

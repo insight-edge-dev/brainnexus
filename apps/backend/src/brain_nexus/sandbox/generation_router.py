@@ -17,12 +17,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.connectors.activation_b91 import PROPOSED_BUDGET
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import Scope, format_utc
 from brain_nexus.media import generation as gen
 from brain_nexus.sandbox.provider_selection_router import TestModeOut, TestModeStop, test_mode_stop
@@ -178,7 +179,8 @@ class GenerationOrigins(BaseModel):
 def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str], Any] | None = None,
                             choices: Callable[[GenerationBody], gen.Choices] | None = None) -> APIRouter:
     """``gateway`` (tenant, brand) and ``choices``: injectable in tests; the default is the configured gateway."""
-    r = APIRouter(prefix="/sandbox/v1/media/generations")
+    # the media page of a Super Admin asks here too: same audited, read-only client view as the rest of /media
+    r = APIRouter(prefix="/sandbox/v1/media/generations", dependencies=[Depends(client_scope)])
 
     def scope(authorization: str | None, brand_id: str | None, *, write: bool = False) -> tuple[Principal, str]:
         p = svc.principal(authorization)
@@ -256,9 +258,9 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
               production_run_id: str | None = Query(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$"),
               brand_id: str | None = Query(default=None, max_length=128),
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p, b = scope(authorization, brand_id)
         if (brief_id is None) == (production_run_id is None):
             raise SandboxError(422, "VALIDATION_FAILED", "give brief_id or production_run_id")
+        p, b = scope(authorization, brand_id)
         t = p.scope.tenant_id
         ids = [brief_id] if brief_id else gen.briefs_of_run(svc.db, t, b, str(production_run_id))
         out = gen.usage(svc.db, t, b, ids)
@@ -269,9 +271,9 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
                 asset_sha256: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
                 brand_id: str | None = Query(default=None, max_length=128),
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p, b = scope(authorization, brand_id)
         if (execution_id is None) == (asset_sha256 is None):
             raise SandboxError(422, "VALIDATION_FAILED", "give execution_id or asset_sha256")
+        p, b = scope(authorization, brand_id)
         rows = gen.links(svc.db, p.scope.tenant_id, b, execution_id=execution_id, asset_sha256=asset_sha256)
         return {"label": label(p.scope.tenant_id), "items": [{**x, "ordered_at": format_utc(x["ordered_at"]),
                                                                "execution_id": x["execution_id"] or None}

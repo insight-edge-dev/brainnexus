@@ -2,10 +2,31 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 import { PROTOTYPE_VERSION, RELEASE_REF } from "../../lib/nav";
 import { PORTAL_LABEL, findPortalNav, portalKind, portalNav } from "../../lib/portal";
+import type { NavGroup } from "../../lib/nav";
 import { Icon } from "../ui/Icon";
 import { summarizeHealth, useShellStatus } from "./ShellStatus";
+
+function Group({ g, open, children }: { g: NavGroup; open: boolean; children: ReactNode }) {
+  if (!g.folded) {
+    return (
+      <div>
+        <div className="nav-section" aria-hidden="true">{g.label}</div>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <details className="nav-fold" open={open || undefined}>
+      <summary className="nav-section">
+        {g.label} <span className="nav-count">{g.items.length}</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 export function Sidebar() {
   const pathname = usePathname() ?? "/";
@@ -36,8 +57,7 @@ export function Sidebar() {
       ) : null}
       <nav aria-label="Primary" data-portal={kind ?? "console"}>
         {groups.map((g) => (
-          <div key={g.label}>
-            <div className="nav-section" aria-hidden="true">{g.label}</div>
+          <Group key={g.label} g={g} open={g.items.some((i) => i.href === active)}>
             <ul className="nav-list">
               {g.items.map((item) =>
                 item.href ? (
@@ -66,7 +86,7 @@ export function Sidebar() {
                 ),
               )}
             </ul>
-          </div>
+          </Group>
         ))}
       </nav>
       <div className="sidebar-foot">
