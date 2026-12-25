@@ -41,6 +41,7 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-34 | S3 | A held run did not say why at the top of its page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-35 | S3 | A daily schedule with one fixed topic gave no warning | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-36 | S3 | A running automation showed no stages on its own page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-37 | S2 | The Super Admin was refused (403) on a client's content strategy after `own_brand()` was widened to the whole client team | found by `test_m44_content_strategy.py` on the merged code; `core/content_strategy.py`, `_scope` | FIXED (m44/rc4) |
 | D-38 | S2 | A run started by hand did not carry the automation's account: its page named a planning slot instead, and the account's budget was not checked (publishing itself always names its account) | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-39 | S3 | The cockpit refused a Super Admin instead of asking which client to open | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-40 | S3 | Knowledge page: the search panel failed for a Super Admin; the review panel showed editors a refusal | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
