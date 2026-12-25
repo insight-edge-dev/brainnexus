@@ -40,6 +40,10 @@ export interface FlowNodeData {
   tags?: string[];
   /** Validation problems (editor). */
   issues?: number;
+  /** What the problems are, one per line; the first is shown on the step itself (editor). */
+  problem?: string;
+  /** How many other steps this one does not wait for, and their names (editor). */
+  beside?: { count: number; names: string };
   /** A mandatory control: cannot be removed. */
   locked?: boolean;
   /** Nodes with the same group are drawn inside one labelled frame. */

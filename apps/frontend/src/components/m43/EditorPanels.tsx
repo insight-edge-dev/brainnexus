@@ -5,6 +5,7 @@
  * text about what a node does comes from the backend's catalogue (``executes``, ``execution``, ``when``).
  */
 import { useId, useState } from "react";
+import { fieldIssue, issueText, sideBySide } from "../../lib/editor-issues";
 import { cleanConfig, configFields, connectError, fieldError, groupByCategory, removeError, spec, type ConfigField } from "../../lib/automation-graph";
 import { CONTENT_FORMATS, type AutomationRow, type Catalog, type Definition, type Issue } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
@@ -195,6 +196,7 @@ export function NodePanel({
   const mandatoryBlock = removeError(catalog, d, n.id);
   const id = useId();
   const setField = (f: ConfigField, v: unknown) => onConfig(cleanConfig(all, { ...n.config, [f.key]: v }));
+  const beside = sideBySide(catalog, d).get(n.id) ?? [];
   const edgesIn = d.edges.filter((e) => e.to === n.id);
   const edgesOut = d.edges.filter((e) => e.from === n.id);
   return (
@@ -212,11 +214,16 @@ export function NodePanel({
       {issues.length ? (
         <ul className="small" data-testid="node-issues" style={{ margin: 0, paddingLeft: "1.1rem" }}>
           {issues.map((i, k) => (
-            <li key={k} data-code={i.code}>
-              <code>{i.code}</code>: {i.message}
+            <li key={k} data-code={i.code} title={`${i.code ?? ""}: ${i.message ?? ""}`}>
+              {issueText(catalog, i)}
             </li>
           ))}
         </ul>
+      ) : null}
+      {beside.length ? (
+        <p className="small" data-testid="node-beside">
+          Side by side with {beside.map((x) => spec(catalog, d.nodes.find((y) => y.id === x)?.type ?? "")?.label ?? x).join(", ")}: neither waits for the other. The live view of a run shows what really worked at the same time.
+        </p>
       ) : null}
       {all.length === 0 ? <p className="small muted">This node has no configuration.</p> : null}
       {n.type === "conditional_branch" ? <RulesEditor rules={asRules(n.config.rules)} readOnly={readOnly} onChange={(rules) => onConfig({ rules })} /> : null}
@@ -235,7 +242,7 @@ export function NodePanel({
       ) : null}
       {fields.map((f) => {
         const v = n.config[f.key];
-        const err = fieldError(f, v);
+        const err = fieldError(f, v) ?? fieldIssue(issues, f.key);
         const fid = `${id}-${f.key}`;
         return (
           <div className="field" key={f.key}>
