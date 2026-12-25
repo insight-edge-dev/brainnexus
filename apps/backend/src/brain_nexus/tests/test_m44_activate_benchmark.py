@@ -125,6 +125,19 @@ def missing(a, env=None):
     return "\n".join(cmd.problems(a, env))
 
 
+def test_the_check_shows_the_most_the_chosen_stage_can_cost(desk):
+    """An unanswered question about HeyGen's seconds must not look like the price; the stage of the command counts."""
+    import activation_questions as ask
+
+    form = ask.prefill(json.loads(cmd.TEMPLATE.read_text(encoding="utf-8")))
+    assert form["stage"] == "full" and form["prices"]["heygen_billing_step_seconds"] is None
+    for stage in ("smoke", "full"):
+        rc, out, _asked = desk(form, "--stage", stage, "--check")
+        assert rc == cmd.EXIT_REFUSED and "Still missing" in out
+        plan = cmd.plan_of({**form, "stage": stage, "prices": {**form["prices"], "heygen_billing_step_seconds": 1}})  # the answer
+        assert f"Stage {stage}: at most USD {plan['max_usd']}. This holds if HeyGen counts every second" in out
+
+
 def test_wrong_answers_are_named(desk):
     e = desk.env
     assert cmd.problems(answers(), e) == []
