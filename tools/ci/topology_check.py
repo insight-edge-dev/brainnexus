@@ -220,7 +220,7 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
                 v.append(f"P11 worker-publisher does not pin {k}=0")
     # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
     if kind == "app" and env_name == "production":
-        for name in ("backend", "worker-core", "worker-media"):
+        for name in ("backend", "worker-core", "worker-media", "worker-publisher"):
             if name in services:
                 env = services[name].get("environment") or {}
                 missing = [k for k in worker_main.TLS_FILES if not env.get(k)]
@@ -333,6 +333,15 @@ def run_all() -> dict[str, Any]:
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                                "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # the publishing worker (Mission 44): rendered with its profile, which no default command names
+            label = "app: compose + workers + publisher (profile)"
+            cfg = compose_config([base, workers, *mtls, TOPO / "compose.publisher.yml"], env, [*profiles, "publisher"])
+            found = check_project(cfg, kind="app", env_name=env_name)
+            if "worker-publisher" not in cfg["services"]:
+                found.append("P11 worker-publisher is not in the rendered project")
+            report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                           "violations": found})
+            report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             if env_name == "staging":
                 # compose.yml alone (single host, no overlays): every service running the backend image other than
                 # the backend must declare its own healthcheck on its own port (watchdog: :8090, Mission 37 lane A1).
