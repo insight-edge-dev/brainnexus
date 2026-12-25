@@ -21,12 +21,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
 from brain_nexus.media.clip_tasks import ClipNeed
 from brain_nexus.media.creative.asset_need import AssetNeed
+from brain_nexus.media.provider_accounts import names_ai
 
 QUALITY = "high"
 MAX_IMAGES = 12            # per piece
@@ -48,7 +49,8 @@ class GenerationRefused(Exception):
 
 @dataclass(frozen=True)
 class Choices:
-    """Who speaks and appears. Empty: the brand's selected voice and the first avatar whose recorded consent covers it."""
+    """Who speaks and appears. Empty: the brand's selected voice and avatar, else the first avatar whose
+    recorded consent covers the brand."""
 
     avatar_id: str | None = None
     presenter_voice_id: str | None = None
@@ -259,11 +261,19 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
         else:
             use = "presenter_segment" if long_form else "short_presenter"
             lip = selection.presenter_audio == "external_audio_lipsync"
-            avatar, voice = _avatar(choices, avatars, brand, use, own_voice=not lip)
+            avatar, voice = _avatar(choices if choices.avatar_id else replace(choices, avatar_id=selection.avatar),
+                                    avatars, brand, use, own_voice=not lip)
             if lip:  # the narrator speaks, the avatar moves its lips: the speech is made (and paid) first
                 tasks = narration(n, "presenter_audio")
                 if len(tasks) != 1 or tasks[0].request is None:
-                    held(n, prov, tasks[0].reason if len(tasks) == 1 else "SEGMENTED: the text is too long")
+                    why_not = tasks[0].reason if len(tasks) == 1 else "SEGMENTED: the text is too long"
+                    probe = vt.AvatarVideoTask(task_id=_task(brief_id, n), script=n.text, avatar_id=avatar or "none",
+                                               voice_id="pending", language=n.language or "en", use=use)
+                    no = vt.consent_problem(probe, brand, avatars, as_of=choices.as_of)
+                    if no is not None and not no[0].startswith("VOICE_NOT_APPROVED"):  # both are missing: name both
+                        out[n.need_id + "+voice"] = PreparedSample(n.need_id + "+voice", "elevenlabs", None, "HELD", why_not)
+                        why_not = no[0]
+                    held(n, prov, why_not)
                     continue
                 voice = tasks[0].request.options["voice_id"]
                 out[n.need_id + "+voice"] = PreparedSample(n.need_id + "+voice", "elevenlabs", tasks[0].request,
@@ -293,8 +303,34 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                 held(n, prov, "NO_PRESENTER_FITS: " + "; ".join(x["engine"] + " " + x["reason"] for x in c.passed_over))
                 p = out[n.need_id]
             p.detail["route"] = c.record()
-            out[n.need_id] = p
+            out[n.need_id] = _with_speech(gw, tenant, brand, p, out.get(n.need_id + "+voice"), again=lambda t: (
+                vt.prepare_avatar_video(t, provider_id=prov, consents=avatars, voice_consents=voices,
+                                        billing_increment_s=pv._increment(), as_of=choices.as_of, run_id=run, **about)))
     return out
+
+
+def _with_speech(gw: Any, tenant: str, brand: str, clip: Any, said: Any, *, again: Any) -> Any:
+    """A clip whose speech was bought before: its real request, so a clip that is already paid counts as paid and a new
+    one is counted at its real length instead of the longest allowed."""
+    from sqlalchemy import text
+
+    from brain_nexus.media.benchmark.live import PreparedSample
+
+    if gw is None or said is None or said.request is None or clip.request is None:
+        return clip
+    with gw.db.scoped(tenant, brand) as conn:
+        r = conn.execute(text(
+            "SELECT a.sha256, a.duration_ms FROM provider_request_links l JOIN media_assets a ON a.tenant_id=l.tenant_id"
+            " AND a.brand_id=l.brand_id AND a.sha256=l.asset_sha256 WHERE l.tenant_id=:t AND l.brand_id=:b"
+            " AND l.request_key=:k AND a.duration_ms IS NOT NULL LIMIT 1"),
+            {"t": tenant, "b": brand, "k": said.request.idempotency_key}).first()
+    if r is None:
+        return clip
+    p = again(clip.detail["task"].model_copy(update={"audio_sha256": r[0], "audio_duration_ms": int(r[1]),
+                                                     "audio_provider": "elevenlabs"}))
+    if p.request is None or p.request.max_output_units > clip.request.max_output_units:
+        return clip  # longer than planned: ``_clip`` refuses it before anything is paid
+    return PreparedSample(clip.sample_id, clip.provider_id, p.request, p.status, p.reason, p.spec_sha256, clip.detail)
 
 
 def _task(brief_id: str, n: Need) -> str:
@@ -369,8 +405,9 @@ class Plan:
 def plan(gw: Any, principal: Any, needs: Sequence[Need], *, brief_id: str, max_microcredits: int,
          confirm_spend: bool, choices: Choices = Choices(), automation_id: str | None = None,
          content_type: str | None = None, correlation_id: str = "generation",
-         retakes: Mapping[str, int] | None = None, selection: Any = None) -> Plan:
-    """Prepare and check a piece. Read-only: no reservation, no adapter, no request."""
+         retakes: Mapping[str, int] | None = None, selection: Any = None, disclosure: str | None = None) -> Plan:
+    """Prepare and check a piece. Read-only: no reservation, no adapter, no request. ``disclosure``: the notes the piece
+    shows to its audience; a voice or a presenter is made only for a piece that says it was made with AI."""
     from brain_nexus.media.benchmark import live as L
 
     if not needs:
@@ -387,8 +424,12 @@ def plan(gw: Any, principal: Any, needs: Sequence[Need], *, brief_id: str, max_m
     kept, dropped = _fit(needs, prepared, est, max_microcredits, prior)
     ids = {x for n in kept for x in (n.need_id, n.need_id + "+voice")}
     prepared = {k: p for k, p in prepared.items() if k in ids}
+    miss = L._Problems()
+    if any(n.role in ("narration", "presenter") for n in kept) and not names_ai(disclosure or ""):
+        miss("AI_DISCLOSURE_MISSING", "this piece has an artificial voice or presenter and its notes do not say that it was "
+             "made with AI")
     return Plan(kept, dropped, prepared, est, sel, L.check(
-        gw, principal, prepared, confirm_spend=confirm_spend, max_microcredits=max_microcredits))
+        gw, principal, prepared, confirm_spend=confirm_spend, max_microcredits=max_microcredits, miss=miss))
 
 
 def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, correlation_id: str = "generation",
@@ -518,6 +559,7 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
           correlation_id: str, origin: Mapping[str, str]) -> None:
     """One avatar clip through the durable ``video_jobs`` record: claimed once, then read by the provider's id."""
     from brain_nexus.core.contracts import format_utc, utc_now_ms
+    from brain_nexus.media import media_jobs as mj
     from brain_nexus.media import video_tasks as vt
     from brain_nexus.media import voice_tasks as vo
     from brain_nexus.media.render import presenter_video as pv
@@ -534,6 +576,8 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
         _one(gw, principal, store, said, speech, "narration")
         if speech.asset_sha256:
             link(gw.db, t, b, speech, **origin)
+            mj.register_outputs(gw.db, store, t, b, [speech.asset_sha256], actor_id=principal.actor_id, actor_human=True,
+                                roles={speech.asset_sha256: ASSET_ROLE["narration"]})
         if speech.status != "READY" or not speech.duration_ms:
             it.status = "UNCERTAIN" if speech.status == "UNCERTAIN" else "FAILED"
             it.reason = f"SPEECH_{speech.status}: {speech.reason or 'its length could not be measured'}"

@@ -237,7 +237,7 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
             return g, op, gen.plan(g, op, gen.needs_of(brief, max_images=body.max_images), brief_id=body.brief_id,
                                    max_microcredits=body.max_microcredits, confirm_spend=confirmed, choices=ch,
                                    automation_id=body.automation_id, content_type=brief.format_key, correlation_id=cid,
-                                   retakes=body.retakes), ch
+                                   retakes=body.retakes, disclosure=" ".join(x.text for x in brief.disclaimers)), ch
         except gen.GenerationRefused as e:
             raise _refused(e) from e
 

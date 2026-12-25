@@ -119,9 +119,9 @@ def test_every_copy_sentence_passes_the_claim_ledger_whatever_the_seed_puts_on_s
 
 def test_stages_samples_and_bounds():
     d = definition()
-    first, full = d.stage("first"), d.stage("full")
+    first, full = d.stage("smoke"), d.stage("full")
     assert first.deliverables == ("D01", "D10") and first.samples == ("L1", "L2", "L3", "L4")
-    assert first.live == "DEFINED" and full.live == "NOT_DEFINED" and len(full.deliverables) == 12
+    assert first.live == "DEFINED" and full.live == "DEFINED" and len(full.deliverables) == 12
     assert [s.live_provider for s in d.samples] == ["openai", "elevenlabs", "heygen", None]
     l2, l3 = d.sample("L2"), d.sample("L3")
     assert len(l2.text) <= NARRATION_SAMPLE_MAX_CHARS == 600 and len(l3.text) <= PRESENTER_SCRIPT_MAX_CHARS
@@ -137,52 +137,23 @@ def test_stages_samples_and_bounds():
 
 
 # ---- maximum cost per operation -------------------------------------------------------------------------------------
-def test_first_stage_live_plan_states_every_maximum_and_the_conflicts():
-    p = costs.stage_plan("first", LIVE, backend="cloudinary", live_scope=True)
-    lines = {(x["item"], x["step"]): x for x in p["lines"]}
-    assert lines[("L1", "artwork")]["label"] == "PENDING_OWNER"  # no OWNER_VERIFIED per-image ceiling
-    n = lines[("L2", "narration")]
-    assert n["label"] == "ESTIMATED" and n["max_microcredits"] == 48_000  # 600 chars x USD 0.08 / 1K (AI-read)
-    h = lines[("L3", "presenter")]
-    assert h["label"] == "ESTIMATED" and h["max_usd_low"] == "3.0000" and h["max_usd_high"] == "6.0000"
-    assert h["max_microcredits"] == 6_000_000  # ONE 60 s increment at the USD 6 / min planning ceiling
-    assert lines[("L4", "composition")]["label"] == "NONE"
-    assert all(lines[(i, "store")]["label"] == "PENDING_OWNER" for i in ("L1", "L2", "L3", "L4"))
-    assert p["stage_maximum"].startswith("PENDING_OWNER")
-    codes = {c["code"] for c in p["conflicts"]}
-    assert {"ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT", "ESTIMATE_ABOVE_PROPOSED_TOTAL_LIMIT",
-            "ESTIMATE_ABOVE_M40_PLAN_CAP"} <= codes  # the HeyGen worst case vs the proposal: never hidden
-    # at the planning ceiling even ONE second of HeyGen output exceeds the proposed per-request limit
-    assert act.PROPOSED_BUDGET.per_request_max_microcredits < h["max_microcredits"] // 60
-    # Mission 43 (D5): only finished files are uploaded, one GO request each, and the stage fits one GO
-    assert p["store_uploads"] == {"planned_uploads": costs.STAGE_STORE_UPLOADS["first"],
-                                  "go_max_requests": act.GO_MAX_REQUESTS, "fits_one_go": True,
-                                  "basis": p["store_uploads"]["basis"]}
-    stage = definition().stage("first")
-    assert sorted(costs.FIRST_STAGE_FINALS) == sorted([*stage.deliverables, "L4"])  # L1-L3 are inputs: never uploaded
-    assert costs.STAGE_STORE_UPLOADS["first"] == sum(costs.FIRST_STAGE_FINALS.values()) <= act.GO_MAX_REQUESTS == 10
-    assert "ESTIMATED" in p["store_uploads"]["basis"]
-    assert {i: lines[(i, "store")]["units"]["uploads"] for i in ("L1", "L2", "L3", "L4")} == {
-        "L1": 0, "L2": 0, "L3": 0, "L4": costs.FIRST_STAGE_FINALS["L4"]}
-    assert not [c for c in p["conflicts"] if c["code"] == "STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"]
+def test_a_live_plan_states_every_maximum_and_a_mock_plan_spends_nothing():
+    p = costs.stage_plan("smoke", LIVE, backend="cloudinary", live_scope=True)
+    lines = {x["item"]: x for x in p["lines"]}
+    assert set(lines) == {"A1", "N1", "H1", "H1+voice"} and all(x["label"] == "ESTIMATED" for x in lines.values())
+    assert all(x["max_microcredits"] > 0 and x["derivation"] for x in lines.values())
+    assert p["pending_owner"] == ["price:avatar_6", "price:elevenlabs", "price:openai_image"] and p["conflicts"] == []
+    assert p["store_uploads"]["planned_uploads"] == costs.FINALS["D01"] + costs.FINALS["D10"] <= act.GO_MAX_REQUESTS
+    assert costs.stage_plan("smoke", LIVE, backend="local", live_scope=True)["store_uploads"] is None
     # a stage that would not fit is still stated, never hidden
     with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(costs.STAGE_STORE_UPLOADS, "first", act.GO_MAX_REQUESTS + 1)
-        store = costs.store_conflicts("first", "cloudinary")
-        assert [c["code"] for c in store] == ["STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"]
-        assert store[0]["provider_id"] == "cloudinary" and "CLOUDINARY_GO_UPLOADS_INSUFFICIENT" in store[0]["detail"]
-    # a local store has no upload ceiling; the full stage has no live definition
-    assert costs.stage_plan("first", LIVE, backend="local", live_scope=True)["store_uploads"] is None
-    assert costs.store_uploads("full", "cloudinary")["planned_uploads"] is None
-    assert costs.store_conflicts("full", "cloudinary") == []
-
-
-def test_mock_plan_spends_nothing_and_says_so():
-    p = costs.stage_plan("first", {"text": "mock", "narration": "mock", "presenter": "mock"}, backend="local",
+        mp.setitem(costs.FINALS, "D01", act.GO_MAX_REQUESTS + 1)
+        got = costs.stage_plan("smoke", LIVE, backend="cloudinary", live_scope=True)
+        assert [c["code"] for c in got["conflicts"]] == ["STAGE_UPLOADS_ABOVE_GO_MAX_REQUESTS"] and not got["fits"]
+    m = costs.stage_plan("smoke", {"text": "mock", "narration": "mock", "presenter": "mock"}, backend="local",
                          live_scope=False)
-    assert p["stage_maximum"].startswith("NONE / SYNTHETIC")
-    assert p["estimated_known_usd_low"] is None and p["estimated_known_usd_high"] is None  # not reported, not 0
-    assert not p["pending_owner"]
+    assert m["stage_maximum"].startswith("NONE / SYNTHETIC") and m["max_usd"] is None  # not reported, not 0
+    assert not m["pending_owner"]
 
 
 # ---- the media store's write decision ------------------------------------------------------------------------------
@@ -249,7 +220,7 @@ def _paths(cell: dict) -> tuple[list[str], list[str]]:
 
 def test_matrix_is_five_by_fifteen_and_every_cell_is_backed():
     m = rd.matrix({p: rd.reduce_tool(p, {}) for p in rd.PROVIDERS},
-                  plan=costs.stage_plan("first", LIVE, backend="cloudinary", live_scope=True))
+                  plan=costs.stage_plan("smoke", LIVE, backend="cloudinary", live_scope=True))
     assert m["providers"] == ["openai", "elevenlabs", "heygen", "cloudinary", "youtube"] and len(m["checks"]) == 15
     assert m["label"] == LABEL and m["network_calls"] == 0 and m["ready_for_live_first_stage"] is False
     for row in m["rows"]:
@@ -264,11 +235,12 @@ def test_matrix_is_five_by_fifteen_and_every_cell_is_backed():
         cred = row["cells"][0]
         assert cred["check"] == "credential_presence" and cred["recorded_presence"]["source"] == rd.NAMES_ONLY_RECORD
     cells = {(r["provider_id"], c["check"]): c for r in m["rows"] for c in r["cells"]}
-    assert cells[("heygen", "budget_configuration")]["status"] == "HELD"  # the conflict, stated
-    assert "CONFLICT" in cells[("heygen", "budget_configuration")]["detail"]
+    assert cells[("heygen", "budget_configuration")]["status"] == "MISSING"  # a proposal is not an approval
+    assert cells[("heygen", "budget_configuration")]["codes"] == ["BILLING_APPROVAL_MISSING"]
     assert cells[("youtube", "permissions")]["status"] == "HELD"  # never uploads, no OAuth by the AI
-    assert cells[("heygen", "external_audio_compatibility")]["status"] == "HELD"
-    assert cells[("openai", "maximum_possible_charge")]["value"]["label"] == "PENDING_OWNER"
+    for prov in ("openai", "elevenlabs", "heygen"):  # the owner still confirms the price; the bound is stated
+        cell = cells[(prov, "maximum_possible_charge")]
+        assert cell["status"] == "PENDING_OWNER" and cell["value"]["label"] == "ESTIMATED" and cell["value"]["max_usd"]
     # with every activation record present (the API overlay) the permissions cell reads READY, nothing else moves
     live = rd.matrix({}, live_records={p: {k: True for k in act.KINDS} for p in rd.FIRST_STAGE_PROVIDERS})
     assert {r["provider_id"]: r["cells"][5]["status"] for r in live["rows"]}["heygen"] == "READY"
@@ -321,10 +293,10 @@ def test_generator_reduces_tool_outputs_offline(monkeypatch, tmp_path):
 # ---- CLI guards ------------------------------------------------------------------------------------------------
 def test_cli_plan_is_offline(monkeypatch):
     cli = _load("benchmark_m41")
-    code, lines = _emitted(cli.main, ["plan", "--stage", "first", "--mode", "live"])
+    code, lines = _emitted(cli.main, ["plan", "--stage", "first", "--mode", "live"])  # the old name
     assert code == 0 and lines[0]["event"] == "plan" and lines[0]["network_calls"] == 0
     assert lines[0]["definition_sha256"] == digest(definition())
-    assert lines[0]["stage_maximum"].startswith("PENDING_OWNER")
+    assert lines[0]["stage"] == "smoke" and "owner still confirms the price" in lines[0]["stage_maximum"]
 
 
 def test_cli_live_run_is_refused_for_an_ai_session_before_any_database_access(monkeypatch):
@@ -339,7 +311,7 @@ def test_cli_live_run_is_refused_for_an_ai_session_before_any_database_access(mo
                                       "--stage", "full"])
     assert code == 2 and lines[-1]["event"] == "refused" and lines[-1]["network_calls"] == 0
     assert set(lines[-1]["codes"]) == {"AGENT_OR_CI_SESSION", "OPERATOR_ID_REQUIRED", "CONFIRM_SPEND_REQUIRED",
-                                       "MAX_MICROCREDITS_REQUIRED", "LIVE_STAGE_NOT_DEFINED"}
+                                       "MAX_MICROCREDITS_REQUIRED"}
 
 
 @pytest.mark.parametrize("env,code", [({"GITHUB_ACTIONS": "true"}, "AGENT_OR_CI_SESSION"),
@@ -353,20 +325,14 @@ def test_not_reported_wording():
     assert NOT_REPORTED_MOCK == "not reported (mock provider)" and "operator-approved beyond RC4" in LABEL
 
 
-def test_the_paid_picture_goes_into_its_own_graphic_only_and_a_mock_never_does():
-    from brain_nexus.media.benchmark.runner import _sample_picture
+def test_the_paid_picture_goes_into_its_own_graphic_only():
+    from brain_nexus.media.benchmark import real
     from brain_nexus.media.creative.brief import ARTWORK_LED, BriefRequest, build_batch
 
     d = definition()
-
-    def l1(**kw):
-        a = {"role": "provider_artwork_image", "sha256": "a" * 64, "synthetic": False, **kw}
-        return {"L1": {"status": "SUCCEEDED", "assets": [a]}}
-
-    assert _sample_picture(d, "D01", l1()) == "a" * 64
-    assert _sample_picture(d, "D10", l1()) is None and _sample_picture(d, "D01", {}) is None
-    assert _sample_picture(d, "D01", l1(synthetic=True)) is None
-    assert _sample_picture(d, "D01", {"L1": {**l1()["L1"], "status": "FAILED"}}) is None
+    got = {"A1": {"status": "READY", "asset_sha256": "a" * 64}, "A2": {"status": "FAILED", "asset_sha256": None}}
+    assert real.picture("D01", got) == "a" * 64 and real.picture("D02", got) is None and real.picture("D10", got) is None
+    assert real.missing("D01", got, video=False) == [] and real.missing("D02", got, video=False) == ["A2 FAILED"]
     # the graphic that receives it shows the picture large; every other item keeps its own layout rule
     assert [x.deliverable_id for x in d.deliverables if x.brief.item().get("artwork_led")] == ["D01"]
     brief = build_batch(tenant_id="t", brand_id="b", requests=[BriefRequest(**d.deliverable("D01").brief.item())],

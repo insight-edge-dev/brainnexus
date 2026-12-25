@@ -359,6 +359,13 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
     if not gw.real_execution_enabled():
         miss("REAL_EXECUTION_DISABLED", "BN_PROVIDER_REAL_ENABLED is not 1")
     per_provider, reservation, ceilings, limits_seen = _check_requests(gw, principal, prepared, expected or {}, miss)
+    from brain_nexus.media import provider_accounts as pa
+
+    # our pieces are commercial: the plan of the account has to allow it (Mission 44)
+    voices = [str(r.options["voice_id"]) for _s, _e, r, _rp in per_provider.get("elevenlabs", ()) if r.options.get("voice_id")]
+    facts = (getattr(gw, "account_facts", None) or pa.load)()
+    for code, prov, why in pa.problems(facts, list(per_provider), voice_ids=voices):
+        miss(code, why, prov)
     store_seen = None
     if store_uploads:
         with gw.db.scoped(t) as conn:
@@ -382,22 +389,19 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
 
 
 def preflight(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, stage: str, confirm_spend: bool,
-              max_microcredits: int | None, media_backend: str, presenter_audio: str,
-              store_uploads: int | None = None, d: BenchmarkDefinition | None = None) -> dict[str, Any]:
+              max_microcredits: int | None, media_backend: str, store_uploads: int | None = None,
+              expected: dict[str, str | None] | None = None, d: BenchmarkDefinition | None = None) -> dict[str, Any]:
     """``check`` for a benchmark stage: the stage must be defined for live mode, its finished files go to Cloudinary,
-    and each sample is made by the provider it is defined for."""
+    and each request goes to the provider it is defined for."""
     d = d or definition()
     miss = _Problems()
     if d.stage(stage).live != "DEFINED":
         miss("LIVE_STAGE_NOT_DEFINED", f"live mode is not defined for this stage ({d.stage(stage).note})")
     if media_backend != "cloudinary":
         miss("CLOUDINARY_NOT_SELECTED", f"a live stage stores on Cloudinary; the media store is {media_backend!r}")
-    if "L3" in prepared and presenter_audio == "external_audio_lipsync":
-        miss("EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED", "the smoke stage's presenter sample speaks with the avatar's own "
-             "voice; choose the avatar's voice for the presenter in Providers", "heygen", "L3")
     known = {s.sample_id: s.live_provider for s in d.samples}
     return check(gw, principal, prepared, confirm_spend=confirm_spend, max_microcredits=max_microcredits,
-                 expected={k: known.get(k) for k in prepared},
+                 expected=expected if expected is not None else {k: known.get(k) for k in prepared},
                  store_uploads=store_uploads if media_backend == "cloudinary" else None, miss=miss)
 
 

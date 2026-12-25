@@ -73,9 +73,18 @@ def client_layers(conn: Connection, tenant_id: str, brand_id: str, may: dict[str
                           {"t": tenant_id, "b": brand_id}).mappings():
         use = {k: v for k, v in dict(r["choice"]).items() if v in may.get(k, ())}
         if use:
-            out.append((f"client-choice:{'brand' if r['brand_id'] else 'client'}",
-                        pp.PipelineOverride.model_validate(use)))
+            out.append((f"client-choice:{'brand' if r['brand_id'] else 'client'}", _override(use)))
     return out
+
+
+def _override(choice: dict[str, str]) -> pp.PipelineOverride:
+    voices = {k[6:]: v for k, v in choice.items() if k.startswith("voice_")}
+    return pp.PipelineOverride.model_validate({**{k: v for k, v in choice.items() if not k.startswith("voice_")},
+                                               "voices": voices})
+
+
+def in_use(sel: pp.ProviderPipeline, key: str) -> str | None:
+    return sel.voices.get(key[6:]) if key.startswith("voice_") else getattr(sel, key)
 
 
 @dataclass
@@ -94,7 +103,7 @@ class ClientChoices:
         may = sel.client_may
         return {"tenant_id": t, "brand_id": b, "problem": "SETTINGS_UNREADABLE" if problem else None,
                 "settings": [{"key": k, "options": list(may[k]), "chosen": (r["choice"].get(k) if r else None),
-                              "in_use": getattr(sel, k)} for k in pp.OPTIONS if k in may],
+                              "in_use": in_use(sel, k)} for k in (*pp.OPTIONS, *pp.PEOPLE) if k in may],
                 "version": r["version"] if r else 0, "updated_by": r["updated_by"] if r else None,
                 "updated_at": r["updated_at"] if r else None}
 
@@ -122,7 +131,7 @@ class ClientChoices:
                 {"i": cid, "c": json.dumps(new, sort_keys=True), "w": p.actor_id, "t": t, "b": b})
             same = SimpleNamespace(scoped=lambda *_a: nullcontext(conn))  # reads what this transaction wrote
             now = pp.resolve_safe(b or "", tenant_id=t, db=same)[0]
-            if any(getattr(now, k) != v for k, v in new.items()):
+            if any(in_use(now, k) != v for k, v in new.items()):
                 raise ClientError(422, "SELECTION_INCOHERENT", "these options do not work together")
             audit_event(conn, self.settings, tenant=t, actor=p.actor_id, event_type="provider_choice.updated", ref=cid,
                         detail={"brand_id": b, "choice": new, "from_version": expected_version})
@@ -197,6 +206,11 @@ class ProviderSelections:
         except (ValidationError, ValueError) as e:
             msg = e.errors()[0]["msg"] if isinstance(e, ValidationError) else str(e)
             raise ClientError(422, "SELECTION_INVALID", str(msg)[:300]) from None
+        from brain_nexus.media import provider_people as who
+
+        if unknown := who.unknown(o):  # a typing mistake would otherwise show up as a refused order much later
+            raise ClientError(422, "PERSON_UNKNOWN", "an avatar or voice is neither in the last reading of the provider "
+                              "accounts nor on record with a consent", {"unknown": unknown[:20]})
         return out
 
     def _coherent(self, conn: Connection, r: dict[str, Any]) -> None:
@@ -266,4 +280,4 @@ class ProviderSelections:
         return {**r, "level": level(r)}
 
 
-__all__ = ["ClientChoices", "ProviderSelections", "client_layers", "layers", "level", "LEVELS"]
+__all__ = ["ClientChoices", "ProviderSelections", "client_layers", "in_use", "layers", "level", "LEVELS"]

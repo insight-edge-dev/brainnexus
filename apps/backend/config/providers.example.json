@@ -459,7 +459,7 @@
           "status": "DOCS_READ_UNVERIFIED",
           "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
           "read_at": "2026-12-20",
-          "notes": "API reference: 'Use gpt-image-2.6-flare for quick iterations'; token-priced (image output 30.00/1M); no per-image price published",
+          "notes": "API reference: 'Use gpt-image-2.6-flare for quick iterations'; token-priced (image output 30.00/1M); prices per image published (read 2026-12-25)",
           "docs_read_usd_per_1m": {
             "text_input": "5.00",
             "image_input": "8.00",
@@ -490,7 +490,7 @@
       ],
       "warnings": [
         "naming resolved (2026-12-20 re-read): both gpt-image-2.5-* and gpt-image-2.6-* exist (models page, pricing page, SDK 3.63.0 ImageModel literal); the guide's examples use 2.5, the API reference recommends 2.6",
-        "per-image price not published for 2.6: worst case cannot be bounded until an owner-verified per-image rate (unit 'image') exists"
+        "prices per image are published for 2.6 (read 2026-12-25): a request still needs the owner-verified per-image rate (unit 'image')"
       ]
     },
     {

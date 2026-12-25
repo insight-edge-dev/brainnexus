@@ -86,7 +86,11 @@ def different_files(adapters) -> None:
         a.execute = execute
 
 
+NOTE = "Voice and pictures made with AI. Educational content only."
+
+
 def piece(gw, op, b, needs=NEEDS, brief=None, *, ceiling=400_000, confirm=True, sel=SEL, **kw):
+    kw.setdefault("disclosure", NOTE)
     return gen.plan(gw, op, needs, brief_id=brief, max_microcredits=ceiling, confirm_spend=confirm, choices=choices(b),
                     content_type="faceless_short", selection=sel, **kw)
 
@@ -115,6 +119,13 @@ def test_without_records_everything_is_named_and_nothing_is_sent(db, settings, a
     assert none.check["codes"] == ["MOCK_PROVIDER_IN_LIVE_MODE"] and not none.check["ok"]
     off = piece(gw, op, b, brief=brief, sel=SEL.model_copy(update={"presenter": "none"}))
     assert "PROVIDER_NOT_SELECTED" in off.check["codes"]
+    # an artificial voice or presenter only in a piece that says so; a picture alone needs no such note
+    for note in (None, "Educational content only.", "Paid with care."):
+        assert "AI_DISCLOSURE_MISSING" in piece(gw, op, b, brief=brief, disclosure=note).check["codes"], note
+    assert "AI_DISCLOSURE_MISSING" not in piece(gw, op, b, NEEDS[:1], brief=brief, disclosure=None).check["codes"]
+    # nobody read the accounts, or the plan is a free one: commercial use is not allowed
+    gw.account_facts = lambda: None
+    assert "ACCOUNT_NOT_READ" in piece(gw, op, b, brief=brief).check["codes"]
 
 
 def test_the_media_of_a_piece_become_verified_inputs_and_are_bought_once(db, settings, admin_engine, scope, tmp_path):
@@ -183,10 +194,10 @@ def test_a_short_budget_drops_optional_needs_first(db, settings, admin_engine, s
     # an optional need nobody consented to is left out, a required one refuses the piece
     ch = replace(choices(b), avatar_consents={})
     opt = gen.plan(gw, op, (NEEDS[0], NEEDS[4].model_copy(update={"required": False})), brief_id=bf(),
-                   max_microcredits=400_000, confirm_spend=True, choices=ch, selection=SEL)
+                   max_microcredits=400_000, confirm_spend=True, choices=ch, selection=SEL, disclosure=NOTE)
     assert opt.check["ok"] and opt.dropped[0].need_id == "pres:u03"
     must = gen.plan(gw, op, (NEEDS[0], NEEDS[4]), brief_id=bf(), max_microcredits=400_000, confirm_spend=True,
-                    choices=ch, selection=SEL)
+                    choices=ch, selection=SEL, disclosure=NOTE)
     assert "AVATAR_OR_VOICE_PENDING_OWNER" in must.check["codes"]
 
 

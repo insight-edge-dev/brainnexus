@@ -46,7 +46,9 @@ OPTIONS: dict[str, tuple[str, ...]] = {
     "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
     "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
 }  # what a Super Admin may let a client choose from
-FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality")
+PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
+FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar")
+_PERSON = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 
@@ -61,13 +63,17 @@ class PipelineOverride(BaseModel):
     broll: Broll | None = None
     motion: Motion | None = None
     quality: Quality | None = None
+    avatar: str | None = Field(default=None, pattern=_PERSON.pattern)  # who presents
     voices: dict[str, str] = Field(default_factory=dict)   # two-letter language -> voice id
     client_may: dict[str, tuple[str, ...]] | None = None  # field -> values this client may choose itself
 
     @model_validator(mode="after")
     def _known(self) -> "PipelineOverride":
         for k, v in (self.client_may or {}).items():
-            if k not in OPTIONS or set(v) - set(OPTIONS[k]):
+            if k in PEOPLE:
+                if len(v) > 50 or not all(_PERSON.match(x) for x in v):
+                    raise ValueError("client_may names more than 50 avatars or voices, or one with an impossible id")
+            elif k not in OPTIONS or set(v) - set(OPTIONS[k]):
                 raise ValueError("client_may names a setting or an option that does not exist")
         return self
 
@@ -85,6 +91,7 @@ class ProviderPipeline(BaseModel):
     broll: Broll = "picture"
     motion: Motion = "own"
     quality: Quality = "premium"
+    avatar: str | None = None
     client_may: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     voices: dict[str, str] = Field(default_factory=dict)
     source: tuple[str, ...] = ("default",)

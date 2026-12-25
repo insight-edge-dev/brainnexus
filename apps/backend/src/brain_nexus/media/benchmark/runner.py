@@ -6,10 +6,11 @@ never executed twice). It chains EXISTING endpoints in-process with exactly the 
 (``production_b9c_dispatch.AsgiClient``), so every step passes the same authentication, scope, role checks,
 idempotency and gates as a direct call:
 
-1. the provider samples of the stage (``live.prepare_samples`` -> live ``preflight`` -> ``execute_samples`` through
-   the provider gateway; mock mode uses the mock provider and the product's SYNTHETIC stand-ins);
-2. the composed video (``POST /sandbox/v1/creative/production/render``, format ``presenter_short`` over the stored
-   narration and presenter clip);
+0. a real run (``mode: live``) checks the whole stage and buys its orders once (``benchmark.real``); a mock run sends the
+   synthetic samples (``live.prepare_samples`` / ``execute_samples``) and uses the product's SYNTHETIC stand-ins;
+1. the videos of a real run, or the composed sample of a mock run (``POST /sandbox/v1/creative/production/render``) over
+   the stored speech, clips and pictures;
+2. (real run) a piece whose own media are missing is reported MEDIA_MISSING and never filled with a stand-in;
 3. per deliverable: a Central Brain production run (``POST /sandbox/v1/production/runs``, ``ai_mode: mock``: the
    content identity in the Content Command Center), the creative-lab brief batch, the production (composition + QC)
    and, when the QC asks for it, ONE call of the creative lab's bounded component repair (its own limits: at most
@@ -30,14 +31,16 @@ import uuid
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from brain_nexus.media.benchmark import LABEL, NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark import costs as C
 from brain_nexus.media.benchmark import live as L
+from brain_nexus.media.benchmark import real as R
 from brain_nexus.media.benchmark.definition import definition
 
 KIND = "benchmark_m41"
+PASSED = ("QC_PASSED_PENDING_HUMAN_REVIEW", "VALIDATED_PENDING_HUMAN_REVIEW")
 _ID = r"^[A-Za-z0-9_-]{1,128}$"
 
 
@@ -52,7 +55,7 @@ class BenchmarkRunCreate(BaseModel):
 
     brand_id: str = Field(min_length=1, max_length=128)
     property_id: str | None = Field(default=None, max_length=128)
-    stage: Literal["first", "full"] = "first"
+    stage: Literal["smoke", "full"] = "smoke"
     mode: Literal["mock", "live"] = "mock"
     deliverables: list[str] | None = Field(default=None, max_length=12,
                                            description="optional subset of the stage's deliverables (D01..D12)")
@@ -63,10 +66,21 @@ class BenchmarkRunCreate(BaseModel):
                                                        "when the QC asks for it (at most 3 attempts per item)")
     planned_offset_days: int = Field(default=400, ge=30, le=3000)
     confirm_spend: bool = False
-    max_microcredits: int | None = Field(default=None, ge=1, le=5_000_000)
+    max_microcredits: int | None = Field(default=None, ge=1, le=45_000_000, description="live: the most this run may "
+                                         "cost; above the approved limits it is refused anyway")
+    retakes: dict[str, int] = Field(default_factory=dict, max_length=11, description="live: order id -> number of "
+                                    "the paid replacement a person asks for")
     avatar_id: str | None = Field(default=None, pattern=_ID)
     presenter_voice_id: str | None = Field(default=None, pattern=_ID)
     narration_voice_id: str | None = Field(default=None, pattern=_ID)
+    hindi_voice_id: str | None = Field(default=None, pattern=_ID)
+    economy_avatar_id: str | None = Field(default=None, pattern=_ID, description="avatar of the Avatar 3 comparison "
+                                          "(default: the same avatar)")
+
+    @field_validator("stage", mode="before")
+    @classmethod
+    def _old_name(cls, v: Any) -> Any:
+        return "smoke" if v == "first" else v
 
 
 def _canon(o: Any) -> str:
@@ -237,76 +251,139 @@ class BenchmarkRunner:
         from brain_nexus.agents.central_brain.contracts import ExecutionStatus
         from brain_nexus.media import provider_pipeline as pp
 
-        d = definition()
+        if body.mode == "live":
+            return self._run_live(p, t, b, eid, body, objective, correlation_id)
         pipeline, pipe_problem = pp.resolve_safe(b, tenant_id=t, db=self.svc.db)
         providers = L.providers_for(pipeline, body.mode)
         st, backend, store_problem = self._media_store()
         plan = {"providers": providers, "pipeline_source": list(pipeline.source), "pipeline_problem": pipe_problem,
                 "media_store": backend, "media_store_problem": store_problem,
                 "costs": C.stage_plan(body.stage, {k: v for k, v in providers.items() if k != "presenter_audio"},
-                                      backend=backend if backend != "unavailable" else "local",
-                                      live_scope=body.mode == "live"),
-                "presenter_bound": C.bound_summary(), "gateway_run_id": L.run_key(eid)}
-        gw = self.gateway_factory()
+                                      backend=backend if backend != "unavailable" else "local"),
+                "gateway_run_id": L.run_key(eid)}
         inputs = self.inputs_factory() if self.inputs_factory is not None else L.SampleInputs()
-        inputs.avatar_id = body.avatar_id or inputs.avatar_id
-        inputs.presenter_voice_id = body.presenter_voice_id or inputs.presenter_voice_id
-        inputs.narration_voice_id = body.narration_voice_id or inputs.narration_voice_id
         prepared = L.prepare_samples(tenant_id=t, brand_id=b, correlation_id=correlation_id,
                                      gateway_run_id=L.run_key(eid), providers=providers, inputs=inputs,
                                      sample_ids=tuple(x for x in objective["samples"] if x in L.LIVE_SAMPLES))
-        pre = None
-        if body.mode == "live":
-            from brain_nexus.core.authz import Principal
-            from brain_nexus.core.contracts import Scope
-
-            op = Principal(actor_id=p.actor_id, roles=p.roles, human=p.human,
-                           scope=Scope(tenant_id=t, brand_id=b, property_id=body.property_id))
-            pre = L.preflight(gw, op, prepared, stage=body.stage, confirm_spend=body.confirm_spend,
-                              max_microcredits=body.max_microcredits,
-                              media_backend=backend if store_problem is None else "unavailable",
-                              presenter_audio=providers.get("presenter_audio", "provider_tts"),
-                              store_uploads=C.STAGE_STORE_UPLOADS.get(body.stage))
-            extra = [{"code": store_problem, "detail": "the media store is not available",
-                      "provider_id": "cloudinary" if "CLOUDINARY" in store_problem else None, "sample_id": None}
-                     ] if store_problem is not None else []
-            extra += [{"code": c, "detail": "the Cloudinary media store refuses uploads for this tenant now (its own "
-                       "decision, cloudinary_ops.DbGovernor): an output could not be stored after the spend",
-                       "provider_id": "cloudinary", "sample_id": None} for c in store_write_codes(st, t)]
-            if extra:
-                seen = {(x["code"], x["provider_id"]) for x in pre["problems"]}
-                pre["problems"] += [x for x in extra if (x["code"], x["provider_id"]) not in seen]
-                pre["codes"] = sorted({x["code"] for x in pre["problems"]})
-                pre["ok"], pre["reserved"] = False, 0
-                pre["reservation_microcredits"], pre["handle_ceilings_microcredits"] = {}, {}
-            plan["preflight"] = pre
-            if not pre["ok"]:
-                self.store.transition(t, b, eid, ExecutionStatus.DENIED, reason="live preflight refused",
-                                      fields={"plan": plan, "failure": {
-                                          "code": "LIVE_PREFLIGHT_REFUSED", "codes": pre["codes"],
-                                          "problems": pre["problems"][:60], "network_calls": 0, "reserved": 0}})
-                return self.view(self.store.get(t, b, eid) or {})
-        elif st is None:
+        if st is None:
             self.store.transition(t, b, eid, ExecutionStatus.FAILED, reason="media store unavailable",
                                   fields={"plan": plan, "failure": {"code": store_problem, "network_calls": 0}})
             return self.view(self.store.get(t, b, eid) or {})
-        self.store.transition(t, b, eid, ExecutionStatus.PLANNED, fields={"plan": plan},
-                              reason=f"benchmark {body.stage} planned ({body.mode}): {len(objective['deliverables'])}"
-                                     f" deliverables, samples {objective['samples']}")
-        self.store.transition(t, b, eid, ExecutionStatus.RUNNING, reason="benchmark run started",
-                              detail={"reservation_microcredits": (pre or {}).get("reservation_microcredits")})
+        self._begin(t, b, eid, body, objective, plan, None)
         api = _Caller(self.app, self.forward, correlation_id)
         sample_view: dict[str, Any] = {}
         if objective["samples"]:
-            sample_view = self._samples(p, t, b, eid, body, gw, st, prepared, pre)
+            sample_view = self._samples(p, t, b, eid, body, self.gateway_factory(t, b), st, prepared)
             if sample_view.get("halted"):
                 return self._finish(t, b, eid, sample_view, ExecutionStatus.HELD,
                                     f"provider sample halted: {sample_view['halted']['code']}")
-            self._compose(api, t, b, eid, body, sample_view, providers, prepared)
-        self._deliverables(api, t, b, eid, body, objective["deliverables"], sample_view.get("samples") or {})
+            self._compose(api, t, b, eid, body, sample_view, providers)
+        self._deliverables(api, t, b, eid, body, objective["deliverables"], None)
         sample_view["managed_store"] = self._store_finals(p, t, b, eid, st)
         return self._finish(t, b, eid, sample_view, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
+
+    def _begin(self, t: str, b: str, eid: str, body: BenchmarkRunCreate, objective: dict[str, Any],
+               plan: dict[str, Any], pre: dict[str, Any] | None) -> None:
+        from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+
+        self.store.transition(t, b, eid, ExecutionStatus.PLANNED, fields={"plan": plan},
+                              reason=f"benchmark {body.stage} planned ({body.mode}): {len(objective['deliverables'])}"
+                                     " deliverables")
+        self.store.transition(t, b, eid, ExecutionStatus.RUNNING, reason="benchmark run started",
+                              detail={"reservation_microcredits": (pre or {}).get("reservation_microcredits")})
+
+    # ---- a real run ----------------------------------------------------------------------------------------------
+    def _run_live(self, p: Any, t: str, b: str, eid: str, body: BenchmarkRunCreate, objective: dict[str, Any],
+                  correlation_id: str) -> dict[str, Any]:
+        from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+        from brain_nexus.core.authz import Principal
+        from brain_nexus.core.contracts import Scope
+        from brain_nexus.media import generation as gen
+
+        op = Principal(actor_id=p.actor_id, roles=p.roles, human=p.human,
+                       scope=Scope(tenant_id=t, brand_id=b, property_id=body.property_id))
+        st, backend, store_problem = self._media_store()
+        gw = self.gateway_factory(t, b)
+        prices, step = R.confirmed_prices(gw)
+        plan: dict[str, Any] = {"media_store": backend, "media_store_problem": store_problem,
+                                "costs": C.stage_plan(body.stage, R.WANTED, backend="cloudinary", live_scope=True,
+                                                      prices=prices, increment_s=step),
+                                "gateway_run_id": gen.run_id_for(R.O.BRIEF_ID)}
+        base = self.inputs_factory() if self.inputs_factory is not None else gen.Choices()
+        voices = {**base.voices, **{k: v for k, v in (("en", body.narration_voice_id), ("hi", body.hindi_voice_id)) if v}}
+        ch = gen.Choices(**{**base.__dict__, "avatar_id": body.avatar_id or base.avatar_id, "voices": voices,
+                            "presenter_voice_id": body.presenter_voice_id or base.presenter_voice_id})
+        extra: list[dict[str, Any]] = []
+        prepared: dict[str, L.PreparedSample] = {}
+        stage: R.Stage | None = None
+        pre: dict[str, Any] = {"ok": False, "problems": [], "codes": [], "network_calls": 0, "reserved": 0}
+        if (why := R.retake_problem(body.retakes)) is not None:
+            extra.append({"code": "RETAKE_NOT_ALLOWED", "detail": why, "provider_id": None, "sample_id": None})
+        else:
+            try:
+                stage = R.open_stage(self.svc.db, t, b, body.stage, choices=ch, retakes=body.retakes,
+                                     economy_avatar_id=body.economy_avatar_id)
+                pre, prepared = R.check(gw, op, stage, stage=body.stage, correlation_id=correlation_id,
+                                        confirm_spend=body.confirm_spend, max_microcredits=body.max_microcredits,
+                                        media_backend=backend if store_problem is None else "unavailable",
+                                        store_uploads=(C.store_uploads(body.stage, "cloudinary") or {})["planned_uploads"])
+                plan["providers"] = {k: getattr(stage.selection, k) for k in R.WANTED}
+                plan["selection_source"] = list(stage.selection.source)
+            except gen.GenerationRefused as e:
+                extra.append({"code": e.code, "detail": e.message, "provider_id": None, "sample_id": None})
+        if store_problem is not None:
+            extra.append({"code": store_problem, "detail": "the media store is not available",
+                          "provider_id": "cloudinary" if "CLOUDINARY" in store_problem else None, "sample_id": None})
+        extra += [{"code": c, "detail": "the Cloudinary media store refuses uploads for this tenant now (its own "
+                   "decision, cloudinary_ops.DbGovernor): an output could not be stored after the spend",
+                   "provider_id": "cloudinary", "sample_id": None} for c in store_write_codes(st, t)]
+        seen = {(x["code"], x["provider_id"]) for x in pre["problems"]}
+        pre["problems"] += [x for x in extra if (x["code"], x["provider_id"]) not in seen]
+        pre["codes"] = sorted({x["code"] for x in pre["problems"]})
+        if pre["problems"]:
+            pre |= {"ok": False, "reserved": 0, "reservation_microcredits": {}, "handle_ceilings_microcredits": {}}
+        plan["preflight"] = pre
+        if not pre["ok"] or stage is None:
+            self.store.transition(t, b, eid, ExecutionStatus.DENIED, reason="live preflight refused",
+                                  fields={"plan": plan, "failure": {
+                                      "code": "LIVE_PREFLIGHT_REFUSED", "codes": pre["codes"],
+                                      "problems": pre["problems"][:60], "network_calls": 0, "reserved": 0}})
+            return self.view(self.store.get(t, b, eid) or {})
+        self._begin(t, b, eid, body, objective, plan, pre)
+
+        def record(o: Any, v: dict[str, Any]) -> None:
+            sid = f"s{100 + R.O.ORDERS.index(o)}"  # after the deliverables' own steps (s5..s16)
+            self.store.record(t, b, eid, "step", {"sample_id": o.order_id, "status": v["status"]}, step_id=sid,
+                              step_view={"step_id": sid, "kind": "sample", "sample_id": o.order_id,
+                                         "deliverable_id": o.deliverable_id, "op": o.engine, "title": o.title,
+                                         "mode": "live", "synthetic": False, "provider_id": o.provider_id,
+                                         **{k: x for k, x in v.items() if x is not None}})
+
+        res = R.buy(gw, op, st, stage, execution_id=eid, correlation_id=correlation_id,
+                    max_microcredits=int(body.max_microcredits or 0), record=record)
+        res["left_out"] = stage.left_out
+        res["spent_microcredits"] = {x["provider_id"]: x["cost_microcredits"] for x in gen.usage(
+            self.svc.db, t, b, [R.O.BRIEF_ID])["by_provider"]}
+        if res["halted"]:
+            return self._finish(t, b, eid, res, ExecutionStatus.HELD, f"stopped: {res['halted']['code']}")
+        api = _Caller(self.app, self.forward, correlation_id)
+        self._deliverables(api, t, b, eid, body, objective["deliverables"], {"got": res["orders"], "prepared": prepared})
+        res["managed_store"] = self._store_finals(p, t, b, eid, st)
+        return self._finish(t, b, eid, res, ExecutionStatus.PREPARED,
+                            "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
+
+    def _live_video(self, api: _Caller, t: str, b: str, eid: str, body: BenchmarkRunCreate, did: str,
+                    live: dict[str, Any]) -> dict[str, Any]:
+        req = R.video_request(did, live["got"], script_id=f"bm44-{did.lower()}", scale=body.scale,
+                              brand_name=self._brand_name(t, b), prepared=live["prepared"])
+        status, data = api.call("POST", "/sandbox/v1/creative/production/render", body={"brand_id": b, "request": req},
+                                idem=f"bm44-{eid}-{did}-render")
+        if status != 200 or not isinstance(data, dict):
+            return {"status": "FAILED", "stage": "composition", **_err(status, data)}
+        return _composed(data, {"verdict": "VALIDATED_PENDING_HUMAN_REVIEW" if str(data.get("status")).startswith(
+            "PRODUCED") else "VALIDATION_FAILED", "human_acceptance": "PENDING", "inputs": {
+                k: [x["asset_sha256"] for x in req[k]] for k in ("narration", "presenter_clips", "scene_media")}})
 
     def _store_finals(self, p: Any, t: str, b: str, eid: str, st: Any) -> dict[str, Any] | None:
         """Mission 43 (D5): when the stage is done, the finished files of the outputs that passed go to the managed
@@ -317,7 +394,7 @@ class BenchmarkRunner:
         if not deliverables.managed(st):
             return None
         done = [s for s in (self.store.get(t, b, eid) or {}).get("steps") or []
-                if (s.get("kind") == "deliverable" and s.get("verdict") == "QC_PASSED_PENDING_HUMAN_REVIEW")
+                if (s.get("kind") == "deliverable" and s.get("verdict") in PASSED)
                 or (s.get("sample_id") == "L4" and str(s.get("status") or "").startswith("PRODUCED"))]
         finals = asset_roles.finals_of(a for s in done for a in s.get("assets") or [])
         try:
@@ -339,7 +416,7 @@ class BenchmarkRunner:
                   "calls_by_provider": sample_view.get("calls_by_provider", {}),
                   "spent_microcredits": sample_view.get("spent_microcredits", {}),
                   "halted": sample_view.get("halted"), "managed_store": sample_view.get("managed_store"),
-                  "real_outputs": len(real), "human_acceptance": "PENDING",
+                  "left_out": sample_view.get("left_out", []), "real_outputs": len(real), "human_acceptance": "PENDING",
                   "publish": "BLOCKED"}
         fields: dict[str, Any] = {"result": result}
         if sample_view.get("halted"):
@@ -363,14 +440,13 @@ class BenchmarkRunner:
                                                 actor_human=p.human) if shas else 0
 
     def _samples(self, p: Any, t: str, b: str, eid: str, body: BenchmarkRunCreate, gw: Any, st: Any,
-                 prepared: dict[str, L.PreparedSample], pre: dict[str, Any] | None) -> dict[str, Any]:
+                 prepared: dict[str, L.PreparedSample]) -> dict[str, Any]:
         from brain_nexus.core.authz import Principal
         from brain_nexus.core.contracts import Scope
 
         op = Principal(actor_id=p.actor_id, roles=p.roles, human=p.human,
                        scope=Scope(tenant_id=t, brand_id=b, property_id=body.property_id))
-        ceilings = dict((pre or {}).get("handle_ceilings_microcredits") or {}) if body.mode == "live" else {}
-        res = L.execute_samples(gw, op, prepared, gateway_run_id=L.run_key(eid), ceilings=ceilings, store=st,
+        res = L.execute_samples(gw, op, prepared, gateway_run_id=L.run_key(eid), ceilings={}, store=st,
                                 ctx_factory=self._ctx_factory(p, t, b, st, f"bm41-{eid[:8]}"),
                                 register=self._register(p, t, b, st))
         d = definition()
@@ -382,21 +458,16 @@ class BenchmarkRunner:
             view = {"step_id": f"s{i}", "kind": "sample", "sample_id": sid, "deliverable_id": s.deliverable_id,
                     "op": s.op, "mode": body.mode, **rec,
                     "synthetic": rec.get("synthetic", True) if rec.get("status") == "SUCCEEDED" else True}
-            if body.mode != "live" and rec.get("status") == "SUCCEEDED":
+            if rec.get("status") == "SUCCEEDED":
                 view["provider_request_ref"] = NOT_REPORTED_MOCK
             self.store.record(t, b, eid, "step", {"sample_id": sid, "status": rec.get("status")}, step_view=view,
                               step_id=view["step_id"])
         return res
 
     def _compose(self, api: _Caller, t: str, b: str, eid: str, body: BenchmarkRunCreate, sv: dict[str, Any],
-                 providers: dict[str, str], prepared: dict[str, L.PreparedSample]) -> None:
+                 providers: dict[str, str]) -> None:
         d = definition()
         recs = sv.get("samples") or {}
-
-        def opt(sid: str, key: str) -> str | None:
-            ps = prepared.get(sid)
-            v = (ps.request.options or {}).get(key) if ps is not None and ps.request is not None else None
-            return str(v) if v else None
 
         def first(sid: str, roles: tuple[str, ...]) -> dict[str, Any] | None:
             return next((a for a in (recs.get(sid) or {}).get("assets") or [] if a.get("role") in roles), None)
@@ -413,40 +484,17 @@ class BenchmarkRunner:
         script = dict(d.composed_script)
         script["script_id"] = f"bm41-{eid[:8]}-d10"
         script["brand_name"] = self._brand_name(t, b)
-        route = providers.get("presenter_audio") or "provider_tts"
-        if route == "external_audio_lipsync" and body.mode == "live":
-            route = "assembly"
-        real_p = not pres.get("synthetic", True)
-        clip: dict[str, Any] = {"section_index": 1, "asset_sha256": pres["sha256"],
-                                "provider_id": (recs.get("L3") or {}).get("provider_id", "mock") if real_p else "mock"}
-        if real_p and opt("L3", "avatar_id"):
-            clip["avatar_id"] = opt("L3", "avatar_id")
-        req: dict[str, Any] = {"format": "presenter_short", "script": script, "presenter_route": route,
-                               "scale": body.scale, "burn_in": True, "presenter_clips": [clip]}
+        req: dict[str, Any] = {"format": "presenter_short", "script": script, "scale": body.scale, "burn_in": True,
+                               "presenter_route": providers.get("presenter_audio") or "provider_tts",
+                               "presenter_clips": [{"section_index": 1, "asset_sha256": pres["sha256"]}]}
         if narr is not None:
-            real_n = not narr.get("synthetic", True)
-            nref: dict[str, Any] = {"section_index": 0, "asset_sha256": narr["sha256"],
-                                    "provider_id": (recs.get("L2") or {}).get("provider_id", "mock") if real_n
-                                    else "mock"}
-            if real_n and opt("L2", "voice_id"):
-                nref["voice_id"] = opt("L2", "voice_id")
-            req["narration"] = [nref]
+            req["narration"] = [{"section_index": 0, "asset_sha256": narr["sha256"]}]
         status, data = api.call("POST", "/sandbox/v1/creative/production/render",
                                 body={"brand_id": b, "request": req}, idem=f"bm41-{eid}-l4")
         if status != 200 or not isinstance(data, dict):
             view.update(status="FAILED", **_err(status, data))
         else:
-            assets = [{"role": a.get("role"), "sha256": a.get("asset_sha256"), "mime_type": a.get("mime_type"),
-                       "synthetic": a.get("synthetic"), "byte_size": a.get("bytes"),
-                       "duration_ms": a.get("duration_ms")} for a in data.get("assets") or []]
-            val = data.get("validation") or {}
-            view.update(status=str(data.get("status")), primary_sha256=data.get("primary_sha256"),
-                        duration_ms=data.get("duration_ms"), registered_assets=data.get("registered_assets"),
-                        assets=assets, synthetic=bool(data.get("synthetic", True)),
-                        presenter=data.get("presenter"),
-                        validation={"verdict": (val.get("video") or {}).get("verdict") or val.get("verdict"),
-                                    "decoded": (val.get("video") or {}).get("decoded")},
-                        inputs={"narration": narr and narr["sha256"], "presenter_clip": pres["sha256"]})
+            view |= _composed(data, {"inputs": {"narration": narr and narr["sha256"], "presenter_clip": pres["sha256"]}})
         self.store.record(t, b, eid, "step", {"sample_id": "L4", "status": view.get("status")}, step_view=view,
                           step_id="s4")
 
@@ -461,7 +509,7 @@ class BenchmarkRunner:
 
     # ---- deliverables --------------------------------------------------------------------------------------------
     def _deliverables(self, api: _Caller, t: str, b: str, eid: str, body: BenchmarkRunCreate,
-                      chosen: list[str], samples: dict[str, Any]) -> None:
+                      chosen: list[str], live: dict[str, Any] | None) -> None:
         d = definition()
         items = [d.deliverable(x) for x in chosen]
         runs: dict[str, dict[str, Any]] = {}
@@ -515,12 +563,24 @@ class BenchmarkRunner:
                              "copy_status": (br.get("messaging") or {}).get("copy_status"),
                              "copy_ref": (br.get("messaging") or {}).get("copy_ref"),
                              "research": br.get("research"), "dna": br.get("dna")}
+            if live is not None:
+                video = dl.kind == "video"
+                if (gone := R.missing(dl.deliverable_id, live["got"], video=video)):
+                    view.update(status="MEDIA_MISSING", stage="media", error_code="MEDIA_MISSING",
+                                message=("not made: " + ", ".join(gone) + "; there is no stand-in in a real run")[:300])
+                    self._record_deliverable(t, b, eid, view)
+                    continue
+                if video:
+                    view.update(self._live_video(api, t, b, eid, body, dl.deliverable_id, live))
+                    self._record_deliverable(t, b, eid, view)
+                    continue
             # the artwork request follows the deliverable's steps (D10, the presenter Short, has no artwork step)
             wants_art = any(s.step == "artwork" for s in dl.steps)
             pbody = {"brand_id": b, "brief_id": br.get("brief_id"), "aspects": [dl.aspect], "scale": body.scale,
-                     "burn_in": True, "request_artwork": wants_art, "ai_advisory": True}
-            picture = _sample_picture(d, dl.deliverable_id, samples) if wants_art else None
-            if picture:  # the stored provider picture of this deliverable's own sample: no second image request
+                     "burn_in": True, "request_artwork": wants_art,
+                     "ai_advisory": live is None}  # a real run buys nothing outside its plan, also no second opinion
+            picture = R.picture(dl.deliverable_id, live["got"]) if live is not None else None
+            if picture:  # the stored provider picture of this deliverable: no second image request
                 pbody["provider_media"] = {"artwork_sha256": picture}
                 view["provider_artwork_sha256"] = picture
             status, prod = api.call("POST", "/sandbox/v1/creative/lab/productions",
@@ -534,7 +594,7 @@ class BenchmarkRunner:
             if body.repair and view.get("verdict") == "REPAIR_REQUIRED":
                 rid = (prod.get("summary") or {}).get("report_id")
                 status, rep = api.call("POST", f"/sandbox/v1/creative/lab/qc/{rid}/repair",
-                                       body={"brand_id": b, "ai_advisory": True})
+                                       body={"brand_id": b, "ai_advisory": live is None})
                 if status == 200 and isinstance(rep, dict):
                     final = rep.get("final") or {}
                     view.update(self._qc_view(final), repair={
@@ -580,16 +640,17 @@ class BenchmarkRunner:
                           step_id=view["step_id"])
 
 
-def _sample_picture(d: Any, deliverable_id: str, samples: dict[str, Any]) -> str | None:
-    """The non-synthetic provider picture made for this deliverable in this run (never a mock stand-in)."""
-    for sid, rec in samples.items():
-        s = d.sample(sid)
-        if s.op != "artwork_image" or s.deliverable_id != deliverable_id or rec.get("status") != "SUCCEEDED":
-            continue
-        for a in rec.get("assets") or []:
-            if a.get("role") == "provider_artwork_image" and a.get("synthetic") is False:
-                return str(a["sha256"])
-    return None
+def _composed(data: dict[str, Any], more: dict[str, Any]) -> dict[str, Any]:
+    """The composer's answer in the shape of a run step."""
+    val = data.get("validation") or {}
+    return {"status": str(data.get("status")), "primary_sha256": data.get("primary_sha256"),
+            "duration_ms": data.get("duration_ms"), "registered_assets": data.get("registered_assets"),
+            "assets": [{"role": a.get("role"), "sha256": a.get("asset_sha256"), "mime_type": a.get("mime_type"),
+                        "synthetic": a.get("synthetic"), "byte_size": a.get("bytes"),
+                        "duration_ms": a.get("duration_ms")} for a in data.get("assets") or []],
+            "synthetic": bool(data.get("synthetic", True)), "presenter": data.get("presenter"),
+            "validation": {"verdict": (val.get("video") or {}).get("verdict") or val.get("verdict"),
+                           "decoded": (val.get("video") or {}).get("decoded")}, **more}
 
 
 __all__ = ["BenchmarkError", "BenchmarkRunCreate", "BenchmarkRunner", "KIND"]
