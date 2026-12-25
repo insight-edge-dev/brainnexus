@@ -24,7 +24,6 @@ from brain_nexus.media.creative import shots as SH
 from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines, _px, _t, _u
 from brain_nexus.media.creative.palette import luminance, mix
 
-FINE = 24.0  # px at the 1080 reference: 8 px on a phone that shows the post 360 px wide
 ARROW = 84.0
 EM = 0.52  # width of a letter of the headline weight, in its size
 
@@ -43,14 +42,14 @@ class Grid:
         return self.x + self.w
 
 
-def _fine_px(s: PageSpec) -> float:
-    return H.FINE_COVER_PX if s.thumb and _aspect(s) == "16:9" else H.FINE_VIDEO_PX if s.thumb else FINE
+def _fine_px(s: PageSpec, el: str = "") -> float:
+    """The required notice in its full size; a source, a calculation's note and the AI line a little smaller in a wide frame."""
+    return H.notice_px(s) if el == "disclaimer" else H.FINE_COVER_PX if _aspect(s) == "16:9" else H.FINE_VIDEO_PX
 
 
 def _lines(s: PageSpec, w: float) -> list[tuple[str, str, int]]:
-    px = _fine_px(s) * _u(s)
     out = [("badge", s.badge), ("source", s.source_line), ("disclaimer", s.disclaimer)]
-    return [(el, t, max(1, min(4, _est_lines(t, px, w, em=0.52)))) for el, t in out if t]
+    return [(el, t, max(1, min(4, _est_lines(t, _fine_px(s, el) * _u(s), w, em=0.52)))) for el, t in out if t]
 
 
 def grid(s: PageSpec, w: float | None = None) -> Grid:
@@ -59,7 +58,7 @@ def grid(s: PageSpec, w: float | None = None) -> Grid:
     full = float(s.width - s.safe["right_px"]) - x
     w = min(full, w or full)
     side = (ARROW + 110) * u if s.counter else 0.0
-    h = sum(n for _e, _t2, n in _lines(s, w - side)) * _fine_px(s) * u * _lead(s) + 4 * u
+    h = sum(n * _fine_px(s, e) for e, _t2, n in _lines(s, w - side)) * u * _lead(s) + 4 * u
     end = float(s.height - s.safe["bottom_px"])
     return Grid(x, y, w, end - max(h, ARROW * u if s.counter else 0.0), end, side)
 
@@ -77,9 +76,9 @@ def fine(s: PageSpec, g: Grid, ink: str, *, x: float | None = None) -> str:
     """The fine print, and on a carousel the slide's number and an arrow whose line runs over the edge to the next one."""
     u = _u(s)
     x = g.x if x is None else x
-    st = f"font-size:{_px(_fine_px(s) * u)};line-height:{_lead(s)};color:{ink};text-wrap:pretty"
+    st = f"line-height:{_lead(s)};color:{ink};text-wrap:balance"
     rows = "".join(f'<div data-layer="furniture" data-el="{el}" data-text="1" data-max-lines="{n + 1}" '
-                   f'style="{"font-weight:680" if el == "badge" else ""}">{H.E(t)}</div>' for el, t, n in _lines(s, g.w - g.side))
+                   f'style="font-size:{_px(_fine_px(s, el) * u)}{";font-weight:680" if el == "badge" else ""}">{H.E(t)}</div>' for el, t, n in _lines(s, g.w - g.side))
     out = (f'<div class="shquiet" data-layer="furniture" style="{_box(x, g.foot, g.w - g.side, g.end - g.foot)}{st}">{rows}</div>')
     if not s.counter:
         return out
@@ -105,7 +104,7 @@ def _bar(x: float, y: float, w: float, h: float, el: str = "bar") -> str:
 def _vars(s: PageSpec, colour: str, ink: str) -> str:
     from brain_nexus.media.creative.palette import ensure_contrast
 
-    hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 3.7)[0]
+    hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 4.6)[0]
     on = "#0B0F14" if luminance(hot) > 0.2 else "#FFFFFF"
     soft = mix(ink, colour, 0.16)
     return (f"--ink:{ink};--display:{ink};--ink-muted:{soft};--accent:{hot};--on-accent:{on};--rule:{mix(colour, ink, 0.24)}")
@@ -176,12 +175,16 @@ def statement(s: PageSpec) -> str:
 
 def full(s: PageSpec) -> str | None:
     """The picture fills the page and the words stand on its free part; None: it has none."""
-    u, W, H_ = _u(s), float(s.width), float(s.height)
+    u, W = _u(s), float(s.width)
     wide = _aspect(s) == "16:9"
     most, small = _type_size(s)
     full_w = W - s.safe["right_px"] - s.safe["left_px"]
     tw = min(full_w, W * (0.54 if s.thumb else 0.46)) if wide else full_w
     g = grid(s, tw)  # beside the picture's subject the fine print keeps to the words' column
+    # the fine print has a calm zone of its own, whatever the photograph shows: below the picture, or in the words' column
+    # of a wide page, which the subject must leave free altogether
+    H_ = float(s.height) if wide else float(round(g.foot - 26 * u))
+    part = s if wide else replace(s, height=int(H_))
     room = (g.foot - g.y) * ((0.96 if s.thumb else 0.86) if wide else 0.5)
     k_h = 60 * u if s.kicker and not s.thumb else 0.0
     said, body_h = _body(s, s.body, tw, small, lines=3) if small else ("", 0.0)
@@ -195,42 +198,44 @@ def full(s: PageSpec) -> str | None:
                       ((0.25, 0.52), (1 - (g.x + tw) / W, 0.0, (g.x + tw) / W, 1.0), ((W - g.x - tw) / W, y / H_, tw / W, need / H_)))
             tops = (y, y)
         else:
-            low = g.foot - 34 * u - need
+            low = H_ - 40 * u - need
             tops = (low, g.y)
-            places = (((0.5, max(0.3, low / H_ * 0.58)), (0.0, low / H_, 1.0, 1 - low / H_), (g.x / W, low / H_, tw / W, need / H_)),
-                      ((0.5, (g.y + need + g.foot) / 2 / H_), (0.0, 0.0, 1.0, (g.y + need) / H_), (g.x / W, g.y / H_, tw / W, need / H_)))
-        got = SH._clear(s, 0, *places)
+            air = 30 * u  # between the words and what the picture shows
+            top, end = low - air, g.y + need + air
+            places = (((0.5, max(0.3, top / H_ * 0.58)), (0.0, top / H_, 1.0, 1 - top / H_), (g.x / W, top / H_, tw / W, (need + air) / H_)),
+                      ((0.5, (end + H_) / 2 / H_), (0.0, 0.0, 1.0, end / H_), (g.x / W, g.y / H_, tw / W, (need + air) / H_)))
+        got = SH._clear(part, 0, *places, on_words=0.0, **({"crowded": 0.02} if wide else {}))
         if got is not None:
             break
     else:
         return None
     x = W - g.x - tw if wide and got else g.x
     y = tops[got]
-    art, crop = SH._photo(s, 0, at=places[got][0], text=places[got][1])
+    art, crop = SH._photo(part, 0, at=places[got][0], text=places[got][1])
     if wide:
         tones = SH._under(s, crop, g.y, H_, x + tw + 16 * u if not got else W, 0.0 if not got else x - 16 * u)
     else:
-        tones = SH._under(s, crop, y - 10 * u, H_) if not got else SH._under(s, crop, 0, y + need)
-    below = tones if wide else SH._under(s, crop, g.foot - 10 * u, H_)
+        tones = SH._under(part, crop, y - 10 * u, H_) if not got else SH._under(part, crop, 0, y + need)
     c = SH._ground_for(s, tones)
     ink = SH._ink_on(s, c)
-    k, kf = SH._strength(tones, c, ink), SH._strength(below, c, ink)
+    k = SH._strength(tones, c, ink)
     if wide:
-        k = kf = max(k, kf)
         shade = SH._side_shade(s, g.x + tw, k, fade=W * 0.2, right=bool(got), ground=c)
     elif got:
-        shade = SH._shade_top(s, y + need, k, fade=H_ * 0.2, ground=c) + SH._shade(s, g.foot - 10 * u, kf, fade=110 * u,
-                                                                                  el="shade_foot", ground=c)
+        shade = SH._shade_top(part, y + need, k, fade=H_ * 0.2, ground=c)
     else:
-        shade = SH._shade(s, y - 16 * u, k, fade=H_ * 0.24, ground=c)
+        shade = SH._shade(part, y - 16 * u, k, fade=H_ * 0.24, ground=c)
     if s.saves and said:
         said = f'<div class="cta" data-layer="surface" data-el="cta">{SAVE}{said}</div>'
     words = SH._col(x, max(g.y, y - 8 * u), tw, need + 16 * u, _kick(s) + head + said, just="center" if wide else "flex-end" if not got else "flex-start",
                     gap=22 * u)
     wrap = SH._on_light(s, words, c, ink) if ink != SH.WHITE else SH._on_dark(s, words, tones, k)
-    foot = fine(s, g, ink, x=x)
-    foot = SH._on_light(s, foot, c, ink) if ink != SH.WHITE else SH._on_dark(s, foot, below, kf)
-    return art + shade + wrap + foot
+    if wide:
+        foot = fine(s, g, ink, x=x)
+        return art + shade + wrap + (SH._on_light(s, foot, c, ink) if ink != SH.WHITE else SH._on_dark(s, foot, tones, k))
+    colour, on = deep(s)
+    foot = f'<div style="{_vars(s, colour, on)}">{fine(s, g, "var(--ink)")}</div>'
+    return _ground(s, 0, H_, W, s.height - H_, colour, "field") + art + shade + wrap + foot
 
 
 def half(s: PageSpec, pts: list[str]) -> str:

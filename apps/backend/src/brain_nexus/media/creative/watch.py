@@ -28,13 +28,17 @@ LIMITS = {"short": {"still_ms": 6000, "framing": 0.45, "repeats": 0, "layout_run
 AIM = {"short": (2000, 4000), "long": (4000, 8000)}  # a new picture every so many ms
 
 
+def cells(size: tuple[int, int]) -> tuple[int, int]:
+    """Columns and rows of the small frame that is compared."""
+    u = GRID / min(size)
+    return max(GRID, round(size[0] * u)), max(GRID, round(size[1] * u))
+
+
 def frames(video: Path, size: tuple[int, int], work: Path) -> tuple[list[bytes], int]:
     """(small RGB frames at ``FPS``, cells per row)."""
     from brain_nexus.media.render import engine
 
-    w, h = size
-    u = GRID / min(w, h)
-    cols, rows = max(GRID, round(w * u)), max(GRID, round(h * u))
+    cols, rows = cells(size)
     out = work / "watch.rgb"
     engine.run_ffmpeg(["-y", "-i", str(video), "-an", "-vf", f"fps={FPS},scale={cols}:{rows}:flags=area", "-pix_fmt",
                        "rgb24", "-f", "rawvideo", out.name], cwd=work)
