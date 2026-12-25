@@ -117,6 +117,7 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
             return r.json()
 
         x.client, x.command, x.decide, x.bench, x.run, x.get = client, command, decide, bench, run, get
+        x.head = lambda: {**head, "Idempotency-Key": uuid.uuid4().hex}
         return x
 
     yield make
@@ -289,3 +290,47 @@ def test_the_full_stage_follows_a_good_small_stage(owner, db, settings, admin_en
         paid = dict(c.execute(text("SELECT provider_id, sum(amount_microcredits) FROM development_ledger WHERE kind='settle' AND"
                                    " tenant_id=:t GROUP BY 1"), {"t": x.tn}).all())
     assert all(int(paid[k]) <= plan[k]["max_microcredits"] for k in plan), paid
+
+
+@needs_renderer
+def test_a_person_decides_on_exactly_these_words_and_files(owner, db, settings, admin_engine):
+    """D-08: the approval of a real piece is about its script and its finished file, not about the sample words of the plan.
+    The person who started the run cannot decide; an approved development test is still never publishable."""
+    x = owner("review", only=("D01",))
+    v = x.command()
+    rid, main = by(v)["D01"]["content"]["production_run_id"], by(v)["D01"]["primary_sha256"]
+    run = x.get(f"{RUNS}/{rid}")
+    stage = next(s for s in run["stages"] if s["key"] == "approval")
+    assert run["run_status"] == "AWAITING_APPROVAL" and stage["reason"].startswith("READY_FOR_REVIEW") and stage["evidence"]["files"] == [main]
+    aid, sha = stage["evidence"]["approval_id"], stage["evidence"]["asset_hash"]
+    with admin_engine.connect() as c:
+        mine = c.execute(text("SELECT approval_id::text, asset_sha256, decision, revoked_reason, subject_ref FROM approvals WHERE"
+                              " tenant_id=:t AND subject_ref LIKE :r ORDER BY created_at"), {"t": x.tn, "r": f"%{rid}%"}).all()
+    assert [(d, bool(w)) for _a, _s, d, w, _r in mine] == [("REVOKED", True), ("PENDING", False)] and mine[1][:2] == (aid, sha), mine
+
+    def reviewer(actor: str):
+        tok = secrets.token_urlsafe(32)
+        client = inprocess.build_client(settings, db, {tok: {"actor_id": actor, "roles": ["sandbox_approver", "financial_reviewer"],
+                                                              "tenant_id": x.tn, "brand_id": x.b, "property_id": None, "human": True}})
+        head = {"Authorization": f"Bearer {tok}"}
+        return (lambda path: client.get(path, headers=head).json(), lambda digest, what="approve": client.post(
+            f"/sandbox/v1/approvals/{aid}/decision", headers=head, json={"decision": what, "asset_hash": digest, "note": "looked at the file"}))
+
+    _see, self_decide = reviewer(f"owner-{x.tn}")
+    assert self_decide(sha).json()["error"]["code"] == "SELF_APPROVAL"
+    see, decide = reviewer("rita-reviewer")
+    item = next(i for i in see("/sandbox/v1/approvals")["items"] if i["approval_id"] == aid)
+    assert item["group"] == "content" and item["display_title"] == by(v)["D01"]["script"]["title"]
+    assert decide("0" * 64).json()["error"]["code"] == "ASSET_HASH_MISMATCH"
+    got = decide(sha)
+    assert got.status_code == 200 and got.json()["decision"] == "GO", got.text
+    done = x.client.post(f"{RUNS}/{rid}/advance", headers=x.head(), json={})
+    assert done.status_code == 200, done.text[:600]
+    after = {s["key"]: s for s in done.json()["stages"]}
+    assert after["approval"]["status"] == "PASS" and after["scheduling"]["status"] == "NOT_APPLICABLE"
+    assert after["scheduling"]["reason"].startswith("PUBLISHING_OFF")
+    from brain_nexus.media import media_status
+
+    with db.scoped(x.tn, x.b) as conn:
+        st = media_status.of_approval(conn, x.tn, x.b, aid)
+    assert (st["origin"], st["release"], st["code"]) == ("REAL_AI_GENERATED", "NOT_APPROVED", "DEVELOPMENT_TEST_OUTPUT") and st["rehearsed"]

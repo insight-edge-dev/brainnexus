@@ -101,7 +101,7 @@ def maximum_needs(p: P.Piece) -> list[Any]:
                      aspect_ratio=p.aspect) for i in range(m.scenes)]  # type: ignore[arg-type]
     if m.motion:
         out += [ClipNeed(need_id=f"motion:max{i}", role="motion", text=p.title, seconds=m.motion_seconds // m.motion - 1,
-                         language=lang, story=MotionStory(title=f"{p.title[:70]} {i}", scenes=(
+                         language=lang, story=MotionStory(title=f"{p.title[:70]} {'ABCDEF'[i]}", scenes=(
                              MotionScene(heading="Later", text="Written later."), MotionScene(heading="Then", text="Written later."))))
                 for i in range(m.motion)]
     return out

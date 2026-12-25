@@ -19,7 +19,7 @@ from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.cloudinary_fake import ENV, FakeCloudinary
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401
 from brain_nexus.tests.test_m44_real_benchmark_db import by, needs_renderer, owner, why  # noqa: F401
-from brain_nexus.tests.test_m43_provider_selection import scope  # noqa: F401
+from brain_nexus.tests.test_m41_le_benchmark_live_db import _no_network, scope  # noqa: F401 - fixtures
 
 REAL_STORE = BenchmarkRunner._media_store  # before a fixture replaces it
 
@@ -59,8 +59,8 @@ def test_a_local_app_opens_what_a_cloudinary_run_made(owner, db, settings, admin
             cid = i["content"]["content_id"]
             r = who(f"/sandbox/v1/content/items/{cid}{more}")
             assert r.status_code == 200, r.text[:600]
-            shown = {a["sha256"] for a in r.json()["media"]} & kept
-            assert shown, r.json()["media"]
+            shown = {a["sha256"] for a in r.json()["assets"]} & kept
+            assert shown, r.json()["assets"]
             for sha in shown:
                 got = who(f"/sandbox/v1/content/items/{cid}/media/{sha}/preview{more}")
                 assert got.status_code == 200 and hashlib.sha256(got.content).hexdigest() == sha, got.text[:600]

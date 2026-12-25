@@ -585,6 +585,10 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
     if ctx.req.get("test") and s.key in AFTER_TEST:  # Mission 44
         s.status, s.reason = "NOT_APPLICABLE", "TEST_RUN: a draft test is never approved, scheduled or measured"
         s.provenance = dict(DETERMINISTIC)
+    elif st.get("script") and s.key in AFTER_TEST and s.key != "approval":  # Mission 44: made by real providers
+        s.status, s.reason = "NOT_APPLICABLE", ("PUBLISHING_OFF: a piece made by real providers is reviewed only; it is not "
+                                                "scheduled or measured while publishing is off")
+        s.provenance = dict(DETERMINISTIC)
     elif st.get("real_hold") and {"full", "approval_id"} & set(getattr(fn, "needs", ())):  # no stand-in: it ends here
         s.status, s.reason = "BLOCKED", st["real_hold"]
         s.provenance = dict(DETERMINISTIC)
@@ -910,7 +914,7 @@ class ProductionCoordinator:
             return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
         sts = {s.status for s in stages}
         target = ExecutionStatus.FAILED if "FAILED" in sts else (
-            ExecutionStatus.PREPARED if stages[16].status == "PASS" or (req.get("test") and res["run_status"] == "COMPLETED")
+            ExecutionStatus.PREPARED if stages[16].status == "PASS" or ((req.get("test") or st.get("script")) and res["run_status"] == "COMPLETED")
             else ExecutionStatus.HELD)
         self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]), target,
                               reason=f"production run {res['run_status']}", fields={"result": res})
@@ -2128,18 +2132,22 @@ class _Ctx:
     # 16 -----------------------------------------------------------------------------------------------------------
     @_needs("approval_id")
     def s_approval(self, rec: StageRecord) -> dict[str, Any]:
-        if self.st.get("script"):
-            return self._real_approval(rec)
+        if real := bool(self.st.get("script")):
+            self._ask_for_the_piece(rec)
         aid = self.st["approval_id"]
         item = next((i for i in self._all_items("/sandbox/v1/approvals") if i["approval_id"] == aid), None)
         if item is None:
             raise ApiError("expectation failed: the run's approval is visible in scope")
-        rec.evidence = {"approval_id": aid, "decision": item.get("decision"), "asset_hash": item.get("asset_hash"),
+        rec.evidence = {**(rec.evidence or {}), "approval_id": aid, "decision": item.get("decision"), "asset_hash": item.get("asset_hash"),
                         "approver_id": item.get("approver_id"), "approver_kind": item.get("approver_kind"),
                         "separation_of_duties": item.get("separation_of_duties"),
                         "decided_by_this_run": False}
         if item["asset_hash"] != self.st.get("payload_sha256"):
             raise ApiError("expectation failed: the approval is bound to the generated asset hash")
+        if item["decision"] == "PENDING" and real:
+            raise _Waiting("READY_FOR_REVIEW: another person of the team looks at the finished piece and approves or rejects "
+                           "exactly these words and files. Publishing stays off",
+                           {"approval_id": aid, "asset_hash": item["asset_hash"]})
         if item["decision"] == "PENDING":
             raise _Waiting("AWAITING_INDEPENDENT_APPROVAL: an independent approver decides via "
                            f"POST /sandbox/v1/approvals/{aid}/decision (the requester is refused SELF_APPROVAL)",
@@ -2154,16 +2162,34 @@ class _Ctx:
         return {**DETERMINISTIC, "decided_by": "independent approver (existing approval service)",
                 "origin": "human_decision"}
 
-    def _real_approval(self, rec: StageRecord) -> dict[str, Any]:
-        """The approval of the generation run is bound to its sample words, so it says nothing about this piece."""
-        design = self.st.get("design") or {}
-        rec.evidence = {"script_sha256": self.st["script"]["sha256"], "files": design.get("main_sha256") or [],
-                        "report_id": design.get("report_id"), "decided_by_this_run": False}
-        if not design.get("main_sha256"):
+    def _ask_for_the_piece(self, rec: StageRecord) -> None:
+        """Mission 44: the generation run's approval is about its sample words, so it says nothing about a real piece and is
+        withdrawn. A person decides on this piece: exactly the words of the script and exactly the finished files. The
+        rules of a decision are the usual ones (never the person who started the run; a financial review where due)."""
+        from brain_nexus.core import takeover
+
+        files = sorted((self.st.get("design") or {}).get("main_sha256") or [])
+        if not files:
             raise _Held("NOTHING_TO_REVIEW: no finished file was made", rec.evidence)
-        raise _Waiting("READY_FOR_REVIEW: a person looks at the finished file; an approval of the sample words of this run "
-                       "does not count for it. Publishing stays off", {"script_sha256": self.st["script"]["sha256"],
-                                                                        "files": design["main_sha256"]})
+        words = self.st["script"]["sha256"]
+        sha = hashlib.sha256(json.dumps({"files": files, "script_sha256": words}, sort_keys=True,
+                                        separators=(",", ":")).encode("utf-8")).hexdigest()
+        rec.evidence = {"script_sha256": words, "files": files}
+        if self.st.get("payload_sha256") == sha:
+            return
+        rid, sample = self.runner.out_dir.name, self.st["approval_id"]
+        aid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"bn-production:piece:{self.p.scope.tenant_id}:{rid}:{sha}"))
+        with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+            made = conn.execute(text(
+                "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
+                " risk_class, level, decision, source, synthetic) SELECT CAST(:a AS uuid), tenant_id, brand_id, property_id, :s,"
+                " :h, author_id, risk_class, level, 'PENDING', source, synthetic FROM approvals"
+                " WHERE approval_id = CAST(:old AS uuid) ON CONFLICT (approval_id) DO NOTHING"),
+                {"a": aid, "s": f"brain:{rid}:{self.st.get('title') or self.req['topic']}"[:500], "h": sha, "old": sample})
+            if made.rowcount:
+                takeover.revoke_pending(conn, sample, "system:real-run", "SAMPLE_WORDS: the real piece is decided on its own")
+        self.remember("approval_id", aid)
+        self.remember("payload_sha256", sha)
 
     def co_actor(self) -> str:
         return self.runner._actors["author"]

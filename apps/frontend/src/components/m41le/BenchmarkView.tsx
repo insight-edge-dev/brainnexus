@@ -570,7 +570,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
         )}
         <div className="table-wrap">
           <table data-testid="benchmark-deliverables">
-            <caption>The twelve deliverables (stage membership from the definition; status from this run)</caption>
+            <caption>The pieces of the benchmark and their status in this run</caption>
             <thead>
               <tr>
                 {["Deliverable", "Format", "Platform", "Stages", "Status", "QC verdict", "Score", "Origin", "Preview", "Human acceptance", ""].map((h, i) => (

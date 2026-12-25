@@ -20884,6 +20884,24 @@
             "description": "one picture for the whole piece",
             "title": "Artwork Sha256"
           },
+          "b_roll": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "unit id -> generated scene",
+            "maxProperties": 24,
+            "title": "B Roll",
+            "type": "object"
+          },
+          "motion": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "unit id -> motion graphic",
+            "maxProperties": 24,
+            "title": "Motion",
+            "type": "object"
+          },
           "narration": {
             "additionalProperties": {
               "type": "string"

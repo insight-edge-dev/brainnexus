@@ -3146,6 +3146,10 @@ export interface CreativeLabProviderMedia {
   "artwork"?: Record<string, string>;
   /** one picture for the whole piece */
   "artwork_sha256"?: string | null;
+  /** unit id -> generated scene */
+  "b_roll"?: Record<string, string>;
+  /** unit id -> motion graphic */
+  "motion"?: Record<string, string>;
   /** unit id -> speech asset */
   "narration"?: Record<string, string>;
   /** unit id -> avatar clip */
