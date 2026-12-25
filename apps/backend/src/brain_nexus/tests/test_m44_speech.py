@@ -122,3 +122,36 @@ def test_a_low_head_is_moved_up_whatever_the_face_and_the_room(face, room):
     wide = io.BytesIO()
     Image.new("RGB", (960, 540), room).save(wide, "PNG")
     assert MO.head_lift(wide.getvalue()) == 0.0
+
+
+@pytest.mark.parametrize("language,line", [("en", "Start with an amount you can keep"),
+                                           ("hi", "पहले लक्ष्य और समय तय करें")])
+def test_captions_are_drawn_at_the_size_that_was_measured(tmp_path, language, line):
+    """The renderer sizes a font by its own line metrics: Hindi captions once came out at two thirds of their size."""
+    import io
+    import subprocess
+
+    from PIL import Image, ImageFont
+
+    from brain_nexus.media.composer import captions as cap
+    from brain_nexus.media.render import engine
+
+    exe = engine.ffmpeg_path()
+    if exe is None:
+        pytest.skip("FFmpeg is needed")
+    font = cap.font_for(None, language)
+    b = cap.Band(x=40, y=400, w=1000, h=152, font_px=46, lines=2, reserve_px=0)
+    want = ImageFont.truetype(io.BytesIO(font.data), 46).getlength(line)
+    (tmp_path / "fonts").mkdir()
+    (tmp_path / "fonts" / font.file).write_bytes(font.data)
+    doc = cap.ass([cap.Part(0, 2000, (line, line), round(want))], b, (1080, 960), font)
+    (tmp_path / "s.ass").write_text(doc, encoding="utf-8")
+    subprocess.run([exe, "-v", "error", "-f", "lavfi", "-i", "color=black:s=1080x960:d=1", "-vf",
+                    "subtitles=s.ass:fontsdir=fonts", "-frames:v", "1", "f.png"], cwd=tmp_path, check=True, timeout=60)
+    im = Image.open(tmp_path / "f.png").convert("L").point(lambda v: 255 if v > 170 else 0)
+    x0, y0, x1, y1 = im.getbbox()
+    # joined Devanagari letters are narrower than the single ones Pillow adds up without a shaping engine: the panel
+    # may be a little too wide, never too narrow
+    assert -want * (0.1 if language == "hi" else 0.04) <= (x1 - x0) - want <= want * 0.02
+    assert b.y <= y0 and y1 <= b.y + b.h  # both lines stay inside the strip ...
+    assert abs((y0 + y1) / 2 - (b.y + b.h / 2)) <= 8  # ... and stand in its middle

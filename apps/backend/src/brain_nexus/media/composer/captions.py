@@ -13,6 +13,7 @@ Captions used to be drawn at the platform-safe bottom, on top of the page's last
 from __future__ import annotations
 
 import io
+import struct
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -20,6 +21,7 @@ from typing import Any
 from brain_nexus.media.subtitles import CLAUSE_END, PASSAGE_GAP_MS, SENTENCE_END, joined_to_next
 
 MIN_PART_MS = 1000
+LINE_EM = 1.3  # from one caption line to the next
 PANEL, INK = "0B1B2B", "FFFFFF"  # contrast 17:1, independent of the picture or the brand palette behind it
 
 
@@ -55,7 +57,7 @@ def band(frame: tuple[int, int], safe: dict[str, Any]) -> Band:
     u = min(w, h) / 1080.0
     wide = w > h
     px, lines = max(8, round((40 if wide else 46) * u)), (1 if wide else 2)
-    inner = round(px * 1.3) * lines + 2 * round(16 * u)
+    inner = round(px * LINE_EM) * lines + 2 * round(16 * u)
     left, right, margin = int(safe["left_px"]), int(safe["right_px"]), int(safe["bottom_px"])
     bottom = min(margin, round(h * 0.05)) if wide else margin
     return Band(x=left, y=h - bottom - inner, w=w - left - right, h=inner, font_px=px, lines=lines,
@@ -209,12 +211,27 @@ def _panel(w: int, h: int, r: int) -> str:
             f"l {r} {h} b {k} {h} 0 {h - k} 0 {h - r} l 0 {r} b 0 {k} {k} 0 {r} 0")
 
 
-def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -> str:
-    """An ASS document at frame resolution (libass sizes a font by ascent + descent, Pillow by the em)."""
+def _line_box(data: bytes) -> tuple[float, float]:
+    """Ascent and descent (in em) by which libass sizes a font: the OS/2 "win" values, else the ones Pillow reads. For
+    the Devanagari font they are half as large again as the others: its captions came out at two thirds of their size."""
+    n = struct.unpack(">H", data[4:6])[0]
+    at = {data[12 + 16 * i:16 + 16 * i]: struct.unpack(">I", data[20 + 16 * i:24 + 16 * i])[0] for i in range(n)}
+    if b"OS/2" in at and b"head" in at:
+        upm = struct.unpack(">H", data[at[b"head"] + 18:at[b"head"] + 20])[0]
+        asc, desc = struct.unpack(">HH", data[at[b"OS/2"] + 74:at[b"OS/2"] + 78])
+        if asc + desc and upm:
+            return asc / upm, desc / upm
     from PIL import ImageFont
 
-    asc, desc = ImageFont.truetype(io.BytesIO(font.data), 1000).getmetrics()
-    size = round(b.font_px * (asc + desc) / 1000, 1)
+    a, d = ImageFont.truetype(io.BytesIO(data), 1000).getmetrics()
+    return a / 1000, d / 1000
+
+
+def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -> str:
+    """An ASS document at frame resolution. Every line is placed by itself, ``LINE_EM`` apart, whatever the font says."""
+    asc, desc = _line_box(font.data)
+    size, pitch = round(b.font_px * (asc + desc), 1), b.font_px * LINE_EM
+    drop = round(b.font_px * (0.35 - (asc - desc) / 2))  # the letters, not the font's own box, stand in the middle
     pad_x, pad_y = round(b.font_px * 0.6), round(b.font_px * 0.28)
     cx, cy = b.x + b.w // 2, b.y + b.h // 2
     head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
@@ -229,10 +246,12 @@ def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -
     for p in parts:
         t = f"{_ts(p.start_ms)},{_ts(p.end_ms)},T,,0,0,0,,"
         w = min(b.w, p.width_px + 2 * pad_x)
-        h = min(b.h, round(size * len(p.lines)) + 2 * pad_y)
+        h = min(b.h, round(pitch * len(p.lines)) + 2 * pad_y)
         rows.append(f"Dialogue: 0,{t}{{\\an7\\pos({cx - w // 2},{cy - h // 2})\\1c{_colour(PANEL)}\\1a&H14&\\p1}}"
                     + _panel(w, h, round(b.font_px * 0.3)))
-        rows.append(f"Dialogue: 1,{t}{{\\an5\\pos({cx},{cy})}}" + "\\N".join(_text(x) for x in p.lines))
+        for i, line in enumerate(p.lines):
+            y = round(cy + (i - (len(p.lines) - 1) / 2) * pitch) + drop
+            rows.append(f"Dialogue: 1,{t}{{\\an5\\pos({cx},{y})}}{_text(line)}")
     return head + "\n".join(rows) + "\n"
 
 

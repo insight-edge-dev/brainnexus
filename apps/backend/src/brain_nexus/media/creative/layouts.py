@@ -675,7 +675,7 @@ def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
     col = (f'<div class="col" data-fit-box="text" style="{_box(x, y, tw, h)}justify-content:{just};'
            f'align-items:flex-start;gap:{_px(22 * u)}">{H._kicker(s)}'
            f'{_t("headline", "display", s.headline, max_lines=s.max_lines.get("headline", 5), inner=H._headline_html(s.headline, s.highlight), style=f"font-size:{_px(big)}")}</div>')
-    return art + col + foot
+    return art + col + (_on_ground(s, foot) if drawn(s) else foot)
 
 
 def presenter_card(s: PageSpec, z: dict[str, float]) -> str:
