@@ -181,6 +181,29 @@ def _tones(im: Any) -> tuple[str, ...]:
 Box = tuple[float, float, float, float]  # x, y, w, h
 
 
+def flat_share(im: Any) -> float:
+    """Share of the picture where neighbouring pixels are the same colour. A drawing or a placeholder is mostly flat;
+    a photograph has grain and texture nearly everywhere. A hint for a person, not a proof: soft studio pictures of an
+    image model can be smooth as well."""
+    from PIL import Image, ImageChops
+
+    w, h = im.size
+    k = min(1.0, 1024 / max(w, h))
+    im = im if k == 1.0 else im.crop((round(w * (1 - k) / 2), round(h * (1 - k) / 2), round(w * (1 + k) / 2), round(h * (1 + k) / 2)))
+    w, h = im.size
+    d = ImageChops.lighter(ImageChops.difference(im.crop((0, 0, w - 1, h - 1)), im.crop((1, 0, w, h - 1))),
+                           ImageChops.difference(im.crop((0, 0, w - 1, h - 1)), im.crop((0, 1, w - 1, h))))
+    r, g, b = d.split()
+    top: Image.Image = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    return round(top.histogram()[0] / (top.width * top.height), 3)
+
+
+def flat_share_of(data: bytes) -> float:
+    from PIL import Image
+
+    return flat_share(Image.open(io.BytesIO(data)).convert("RGB"))
+
+
 def _grid(im: Any, side: int = 48) -> list[list[float]]:
     """How much there is to see in each cell of the picture (0..1): edges and colour that stands out."""
     from PIL import Image, ImageChops, ImageFilter
@@ -262,6 +285,7 @@ class Artwork:
     grid: list[list[float]] = field(default_factory=list, repr=False)
     focus: Box = (0.25, 0.25, 0.5, 0.5)
     dhash: str = ""
+    flat: float = 0.0  # ``flat_share``
     detail: float = 1.0  # spread of the picture's lightness (0..1): near 0 it is an empty field
 
     @classmethod
@@ -269,7 +293,7 @@ class Artwork:
         from PIL import Image, ImageStat
 
         im = Image.open(io.BytesIO(data)).convert("RGB")
-        tones = image_tones(data)
+        tones, flat = image_tones(data), flat_share(im)
         if max(im.size) > MAX_ART_SIDE:
             im.thumbnail((MAX_ART_SIDE, MAX_ART_SIDE))
         buf = io.BytesIO()
@@ -280,7 +304,7 @@ class Artwork:
         bits = "".join("1" if px[r * 9 + c] > px[r * 9 + c + 1] else "0" for r in range(8) for c in range(8))
         spread = max(ImageStat.Stat(im.resize((64, 64), Image.Resampling.BOX)).stddev) / 128
         return cls("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), *im.size, tones, im,
-                   grid, _focus(grid), f"{int(bits, 2):016x}", round(min(1.0, spread), 4))
+                   grid, _focus(grid), f"{int(bits, 2):016x}", flat, round(min(1.0, spread), 4))
 
     def energy(self, region: Box) -> float:
         """How busy a part of the picture is (fractions of the picture), 0..1."""

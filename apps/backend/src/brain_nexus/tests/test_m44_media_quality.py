@@ -208,7 +208,9 @@ def test_a_video_follows_its_speech_and_its_captions_follow_the_words(film):
     b, res, with_times, ctx = film
     v = res["video"]
     rep = _report(b, res)
-    assert _ids(rep.blocking_defects) == {"T-SCALE"}, rep.blocking_defects  # half size: a preview, nothing else
+    # half size: a preview. And one picture per scene is not enough for scenes of this length (``watch``)
+    assert _ids(rep.blocking_defects) == {"T-SCALE", "V-REPETITION"}, rep.blocking_defects
+    assert v["watched"]["pictures"] >= len(v["scenes"]) and v["watched"]["repeats"] == []
     src = v["audio"]["provider_voice"]["sources"]
     assert {s["unit_id"]: s["timing"] for s in src}[with_times] == "provider_word_timings"
     assert {s["timing"] for s in src} == {"provider_word_timings", "measured_pauses"}
@@ -268,7 +270,7 @@ def test_a_long_video_has_named_chapters_that_follow_the_speech(tmp_path):
                                  for i, u in enumerate(b.units)]
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=4)
     v = res["video"]
-    assert _own_faults(_report(b, res)) <= {"T-SCALE"}
+    assert _own_faults(_report(b, res)) <= {"T-SCALE", "V-REPETITION"}
     ch = v["chapters"]
     assert len(ch) >= 3 and ch[0]["start_ms"] == 0 and ch[-1]["end_ms"] == v["duration_ms"]
     assert all(c["end_ms"] - c["start_ms"] >= 10_000 for c in ch)
@@ -294,7 +296,10 @@ def test_a_landscape_presenter_fits_a_vertical_video(tmp_path, look):
     res = P.produce_brief(ctx, b, provider_inputs=given, scale=2, overrides=ov)
     scenes = res["video"]["scenes"]
     assert {s["presenter_shown"] for s in scenes} == {"framed" if look == "framed" else "full_frame"}
-    assert _own_faults(_report(b, res)) == {"T-SCALE"}, _report(b, res).blocking_defects
+    rep = _report(b, res)  # the presenter in every scene, always framed alike: what the owner rejected
+    assert _own_faults(rep) == {"T-SCALE", "V-REPETITION"} and rep.score <= qc.BLOCKED_SCORE, rep.blocking_defects
+    assert {"V-REPETITION:still", "V-REPETITION:framing", "V-REPETITION:layout"} <= {d.check_id for d in rep.blocking_defects}
+    assert "V-PLACEHOLDER" in _ids(rep.blocking_defects) and any(d.check_id == "V-FLAT-DRAWING" for d in rep.advice)
     for s in scenes:
         assert _marked(ctx.store.get(T, BR, s["keyframe_sha256"]))
         assert s["metrics"]["fills_frame"] and not s["metrics"]["presenter_overlap"]
@@ -367,6 +372,56 @@ def test_the_calculation_note_stays_while_a_presenter_speaks():
         assert page.count(note) == 1 and page.index(note) > page.index('data-fit-box="footer"') > page.rfind("data-step=")
 
 
+def _edit(folder, name, shots):
+    """A small silent video of still pictures: (picture, seconds)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for i, (im, s) in enumerate(shots):
+        im.save(folder / f"{name}{i}.png")
+        lines += [f"file '{name}{i}.png'", f"duration {s}"]
+    (folder / f"{name}.txt").write_text("\n".join([*lines, f"file '{name}{len(shots) - 1}.png'"]))
+    engine.run_ffmpeg(["-y", "-f", "concat", "-safe", "0", "-i", f"{name}.txt", "-vf", "fps=25,format=yuv420p", "-t",
+                       str(sum(s for _i, s in shots)), "-c:v", "libx264", f"{name}.mp4"], cwd=folder)
+    return folder / f"{name}.mp4"
+
+
+def test_the_finished_video_is_watched_for_repetition(tmp_path):
+    from PIL import Image, ImageDraw
+
+    from brain_nexus.media.creative import watch as W
+
+    size = (360, 640)
+
+    def pic(i, words=0):
+        im = Image.open(io.BytesIO(M.photo(i, (720, 1280), subject=SUBJECTS[i % 4], bright=i % 2 == 0))).convert(
+            "RGB").resize(size)
+        for k in range(words):
+            ImageDraw.Draw(im).rectangle((40, 420 + 30 * k, 320 - 25 * k, 440 + 30 * k), fill="white")
+        return im
+
+    def scenes(lengths, layouts, presenter=()):
+        t, out = 0, []
+        for i, (s, lay) in enumerate(zip(lengths, layouts, strict=True)):
+            out.append({"scene_id": f"s{i}", "start_ms": t, "duration_ms": s * 1000, "rendered_layout": lay,
+                        "presenter": i in presenter})
+            t += s * 1000
+        return out
+
+    def broken(video, sc, long=False):
+        return {p for p, ok, _t in W.verdict(W.watch(video, size, sc, tmp_path), long=long) if not ok}
+    good = _edit(tmp_path, "good", [(pic(i), 3) for i in (1, 3, 8, 2, 5, 4)])  # six that really differ
+    assert broken(good, scenes([3] * 6, "abcabc")) == set()
+    # one and the same picture for twenty seconds, only its words change
+    same = _edit(tmp_path, "same", [(pic(1, w), 5) for w in (1, 2, 3, 4)])
+    assert broken(same, scenes([5] * 4, "aaaa", presenter=(0, 1, 2, 3))) == {"still", "framing", "layout"}
+    # a scene that shows an earlier picture again
+    again = _edit(tmp_path, "again", [(pic(i), 4) for i in (1, 2, 3, 1)])
+    assert broken(again, scenes([4] * 4, "abcd")) == {"framing", "scenes"} - (
+        {"framing"} if 8 / 16 <= W.LIMITS["short"]["framing"] else set())
+    seen = W.watch(good, size, scenes([3] * 6, "abcabc"), tmp_path)
+    assert seen["pictures"] == 6 and all(abs(c - 3000 * (i + 1)) <= 500 for i, c in enumerate(seen["changes_ms"]))
+
+
 # ---- broken on purpose -----------------------------------------------------------------------------------------------
 def _pg(res):
     return res["pages"][1]["metrics"]
@@ -413,15 +468,15 @@ DESIGN_DAMAGE = {
     "no AI line for the caption": ("C-AI-CAPTION", lambda r: r.update(ai_disclosure=None))}
 
 
-def test_the_fine_print_is_readable_on_a_drawn_ground_and_mock_voice_hides_no_design_score(tmp_path):
+def test_the_fine_print_is_readable_on_a_drawn_ground_and_a_drawn_draft_never_passes(tmp_path):
     """Drawn scenes, no provider media: the closing page puts the disclaimer on the picture's own ground."""
     b = _brief("carousel", "Diversification basics", "whatsapp", units=4)
     res = P.produce_brief(_ctx(tmp_path), b)
     rep = _report(b, res)
     assert not [c.detail for c in rep.checks if c.check_id.startswith("V-CONTRAST") and not c.passed]
-    draft = {**res, "video": {"audio": {"voice": {"kind": "timing_guide"}}}}
-    assert qc._draft_stand_ins(res) == set() and qc._draft_stand_ins(draft) == {"P-NARRATION"}
-    assert qc._draft_stand_ins({**draft, "synthetic": False}) == set()  # a piece that claims real media: no grace
+    hold = next(d for d in rep.blocking_defects if d.check_id == "V-PLACEHOLDER")
+    assert "stand-in artwork" in hold.detail and hold.needs == "new_asset"
+    assert rep.verdict == "HELD" and rep.score <= qc.BLOCKED_SCORE < rep.rubric_score
 
 
 @pytest.mark.parametrize("damage", DESIGN_DAMAGE)
@@ -488,6 +543,8 @@ FILM_DAMAGE = {
     "a ghost face over the picture": ({"V-GHOST"}, lambda r: _scene(r).update(cut_fade_ms=500)),
     "words over the subject": ({"V-ON-SUBJECT"}, lambda r: _scene(r)["metrics"].update(
         on_subject=[{"id": "headline", "share": 0.4}])),
+    "one picture for eleven seconds": ({"V-REPETITION"}, lambda r: r["video"]["watched"].update(longest_still_ms=11500)),
+    "a video nobody watched": ({"V-REPETITION"}, lambda r: r["video"].pop("watched")),
     "too loud": ({"T-LOUDNESS"}, lambda r: r["video"]["validation"]["loudness"].update(within_target=False))}
 
 
