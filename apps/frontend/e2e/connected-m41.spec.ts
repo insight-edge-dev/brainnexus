@@ -27,7 +27,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(nav.locator('a[href="/platform"], a[href^="/platform/"]')).toHaveCount(0);
     // the console dashboard stays, with the content overview after its KPIs
     await expect(page.getByTestId("kpi-grid")).toBeVisible();
-    await expect(page.getByTestId("content-kpi-approval")).toContainText("1 pending approval request(s)");
+    await expect(page.getByTestId("content-kpi-approval")).toContainText("1 open approval request(s)");
     await expect(page.getByTestId("content-kpi-scheduled")).toContainText("not published");
     await expect(page.getByTestId("content-kpi-published")).toContainText("live publishing is OFF");
     await expect(page.getByTestId("content-kpi-performance")).toContainText("not reported");
