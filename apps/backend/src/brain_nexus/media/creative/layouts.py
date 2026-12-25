@@ -342,7 +342,7 @@ def editorial(s: PageSpec, z: dict[str, float]) -> str:
         need = _need(s, w, role="display", lines=4, body=s.body) + (len(pts) * (H._line_px(s, "body") + 20 * u)
                                                                     + 30 * u if pts else 0)
         room = (fy - z["y0"]) if not top else fy
-        ah = max(H_ * 0.32, min(H_ * 0.56, room - need - 40 * u))
+        ah = max(H_ * (0.24 if s.video and pts else 0.32), min(H_ * 0.56, room - need - 40 * u))
         size = min(W * 0.9, ah * 1.02)
         if s.presenter:
             art, y = "", z["y0"]
@@ -388,6 +388,8 @@ def data_hero(s: PageSpec, z: dict[str, float]) -> str:
                f'{_t("figure_label", "body", s.figure_label, max_lines=3, cls="grow")}</div>')
         beside = st.w - H._vis(s.figure) * _size(s, s.scale.level("figure")) * 0.62 - 28 * u
         rows = min(3, _est_lines(s.figure_label, _size(s, s.scale.level("body")), max(beside, 1), em=0.55))
+        if rows > 2:  # a long figure leaves its label a narrow column: the figure gives way, not the small words
+            fig = fig.replace('style="flex:0 0 auto"', f'style="flex:0 0 auto;font-size:{_px(_size(s, s.scale.level("figure")) * 0.8)}"')
         fh = max(H._line_px(s, "figure"), rows * H._line_px(s, "body")) + 8 * u
     fh = min(fh, st.h * 0.5) if s.chart_svg else st.h
     first = s.composition != "chart_first" or asp == "16:9" or not s.chart_svg
@@ -496,6 +498,8 @@ def comparison(s: PageSpec, z: dict[str, float]) -> str:
     vrole = "caption" if any(sd.figure for sd in sides) else "body"
     vlines = min(3, max(1, _est_lines(s.body, _size(s, s.scale.level(vrole)), st.w, em=0.52))) if s.body else 0
     vh = vlines * H._line_px(s, vrole) + (24 * u if s.body else 0)
+    if asp == "9:16" and s.video and s.body and st.h - vh < 380 * u:  # the voice says it: the two sides need the room
+        s, vh = replace(s, body=""), 0.0
     h = st.h - vh
     g = 24 * u
     rows = asp == "9:16"
@@ -632,6 +636,12 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
     vl = min(3, _est_lines(s.body, _size(s, s.scale.level("body")), st.w, em=0.5)) if s.body else 0
     vh = vl * H._line_px(s, "body") + (22 * u if vl else 0)
     g = 12 * u
+    ratio = s.milestone_ratio
+    if _aspect(s) == "9:16" and s.video and (st.h - vh - g * (n - 1)) / n < 90 * u:
+        s, vh = replace(s, body=""), 0.0  # the voice says it; the rows have to be read on a phone
+        if n > 4 and (st.h - g * (n - 1)) / n < 76 * u:
+            keep = sorted({0, round((n - 1) / 3), round(2 * (n - 1) / 3), n - 1})
+            ms, ratio, n = [ms[k] for k in keep], [ratio[k] for k in keep] if len(ratio) >= n else [], 4
     rh = min((st.h - vh - g * (n - 1)) / n, 170 * u)
     top = st.y + max(0.0, (st.h - vh - n * rh - (n - 1) * g) / 2)
     lw = st.w * (0.2 if _aspect(s) != "9:16" else 0.24)
@@ -641,7 +651,7 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
     out = []
     for i, (lab, val) in enumerate(ms):
         y = top + i * (rh + g)
-        r = s.milestone_ratio[i] if i < len(s.milestone_ratio) else None
+        r = ratio[i] if i < len(ratio) else None
         last = i == n - 1
         out.append(f'<div class="ms row" data-fit-box="ms_{i + 1}" data-fit-group="ms" style="{_box(st.x, y, st.w, rh)}">'
                    f'<div style="flex:0 0 {_px(lw)};min-width:0">{_t(f"ms{i + 1}_lab", "subhead", H.when(lab), max_lines=1, style=f"font-size:{_px(vsize * 0.8)}")}</div>'
@@ -680,7 +690,11 @@ def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
     else:
         x, tw, y = z["x0"], z["w"], z["y0"]
         fy = H._foot_top(s, z, tw)
-        need = min(H._poster_need(s, tw, big), (fy - y) * 0.6)
+        # a headline too long for the words' part of the frame gets smaller, not cut
+        while H._est_lines(s.headline, big, tw, em=0.6) * big * H._lh(s, lv) + 90 * u > (fy - y) * 0.6 and big > _size(s, lv) * 0.6:
+            big *= 0.95
+        need = min(max(H._poster_need(s, tw, big), H._est_lines(s.headline, big, tw, em=0.6) * big * H._lh(s, lv) + 90 * u),
+                   (fy - y) * 0.6)
         size = min(W * 0.98, (fy - y - need) * 1.05)
         art = (picture(s, 0, 0, W, H_, size=size, ground=(fy - 24 * u) / H_) if drawn(s)
                else picture(s, 0, y + need + 20 * u, W, fy - y - need - 36 * u))

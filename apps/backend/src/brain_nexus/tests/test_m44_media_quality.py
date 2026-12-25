@@ -201,6 +201,32 @@ def test_a_landscape_presenter_fits_a_vertical_video(tmp_path, look):
         assert s["metrics"]["fills_frame"] and not s["metrics"]["presenter_overlap"]
 
 
+def test_a_drawn_cover_fits_whatever_its_line_and_is_readable_on_a_phone(tmp_path):
+    from dataclasses import replace
+
+    from brain_nexus.media.creative import html as H
+
+    pages, meta = [], {}
+    for topic in ("sip compounding", "inflation", "expense ratio", "goal planning"):
+        b = _brief("faceless_short", topic, "youtube")
+        for aspect in ("9:16", "16:9"):
+            fr = P.frame_for(b, aspect, thumbnail=True)
+            spec, _c, _w = P.page_spec(b, b.units[0], aspect, fr, thumbnail=True)
+            for line in ("Small start", "Understanding systematic investment plans",
+                         "How first-time investors can think about risk before choosing where to put long-term savings",
+                         "\u20b95,000 a month for 20 years grows to \u20b938.28 lakh"):
+                s = replace(spec, headline=line, highlight="", placed=[])
+                pid = f"p{len(pages):02d}"
+                pages.append(R.Page(id=pid, html=H.page_html(s), width=fr[0], height=fr[1], shots=[R.Shot(id="full")]))
+                meta[pid] = (line, aspect, s, fr)
+    res = R.render_pages(pages, tmp_path)
+    for pid, (line, aspect, s, fr) in meta.items():
+        m = P._metrics_summary(res[pid].metrics, None, s.safe, fr)
+        assert all(x["fit_ok"] for x in m["fit_boxes"]) and not m["clipped"] and not m["outside_safe"], (line, aspect, m["clipped"])
+        if aspect == "9:16":
+            assert all(t["font_px"] / 3 >= qm.PHONE_FINE_PX for t in m["texts"] if t["text"].strip()), (line, m["texts"])
+
+
 # ---- broken on purpose -----------------------------------------------------------------------------------------------
 def _pg(res):
     return res["pages"][1]["metrics"]

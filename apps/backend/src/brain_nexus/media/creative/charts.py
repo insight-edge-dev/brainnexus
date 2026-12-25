@@ -109,8 +109,8 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
     px, py, pw, ph = _frame(w, h, u)
     row, inside = 32 * u, False
     told = ["" if e == hero and h < 340 * u else e for e in ends]
-    long = [36 + 12.2 * (len(s.label) + (len(e) + 1 if e else 0)) for s, e in zip(series, told, strict=True)]
-    one = in_legend and "" in told and (sum(long) + 34 * (len(long) - 1)) * u <= w - 12 * u
+    long = [36 + 11.8 * (len(s.label) + (len(e) + 1 if e else 0)) for s, e in zip(series, told, strict=True)]
+    one = in_legend and h < 340 * u and (sum(long) + 34 * (len(long) - 1)) * u <= w - 12 * u
     if one:
         py, ph = 48 * u, h - 94 * u
     elif in_legend:  # in the corner the lines leave free, otherwise above the chart
@@ -160,10 +160,11 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
         out.append(f'<text x="{px - 14 * u:.1f}" y="{y + fs_axis * 0.35:.1f}" text-anchor="end" '
                    f'style="{E_FONT};font-size:{fs_axis:.1f}px;font-variant-numeric:tabular-nums" '
                    f'fill="{pal.ink_muted}">{_esc(t)}</text>')
-    stride = max(1, math.ceil(m / 6))
-    for i, x in enumerate(xs):
-        if i % stride == 0 or i == m - 1:
-            lab = x.replace("Y", "Year ") if x.startswith("Y") else x.replace("M", "Month ")
+    names = [x.replace("Y", "Year ") if x.startswith("Y") else x.replace("M", "Month ") for x in xs]
+    room = max(len(t) for t in names) * fs_axis * 0.62  # labels never touch, however large they are drawn
+    stride = max(1, math.ceil(m / 6), math.ceil(room * (m - 1) / pw))
+    for i, lab in enumerate(names):
+        if i == m - 1 or (i % stride == 0 and pw * (m - 1 - i) / (m - 1) >= room):
             labels.append(lab)
             out.append(f'<text x="{X(i):.1f}" y="{py + ph + 38 * u:.1f}" text-anchor="middle" '
                        f'style="{E_FONT};font-size:{fs_axis:.1f}px" fill="{pal.ink_muted}">{_esc(lab)}</text>')
@@ -259,6 +260,8 @@ def _bars(calc: VerifiedCalculation, s, end: str, pal: Palette, w: int, h: int, 
                    f'stroke-width="{1.4 * u:.2f}"/><text x="{px - 14 * u:.1f}" y="{y + 8 * u:.1f}" text-anchor="end" '
                    f'style="{E_FONT};font-size:{22 * u:.1f}px" fill="{pal.ink_muted}">{_esc(t)}</text>')
     base = py + ph
+    room = max(len(x.replace("M", "Month ")) for x, _ in s.points) * 20 * u * 0.6
+    stride = max(1, math.ceil(room * m / pw))  # labels that would touch are left out, the last one never
     for i, (x, v) in enumerate(s.points):
         bx = px + pw * (i + 0.5) / m - bw / 2
         full = ph * (v / top)
@@ -266,6 +269,8 @@ def _bars(calc: VerifiedCalculation, s, end: str, pal: Palette, w: int, h: int, 
         out.append(f'<rect data-anim="bar" data-full="{full:.1f}" data-base="{base:.1f}" data-delay="{i / (m + 2):.3f}" '
                    f'x="{bx:.1f}" y="{base - full:.1f}" width="{bw:.1f}" height="{full:.1f}" rx="{6 * u:.1f}" '
                    f'fill="{col}"/>')
+        if (m - 1 - i) % stride:
+            continue
         lab = x.replace("M", "Month ")
         labels.append(lab)
         out.append(f'<text x="{bx + bw / 2:.1f}" y="{base + 36 * u:.1f}" text-anchor="middle" style="{E_FONT};'
