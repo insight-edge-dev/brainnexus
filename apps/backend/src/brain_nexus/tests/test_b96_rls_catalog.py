@@ -67,6 +67,12 @@ POLICY_EXCEPTIONS = {
                                                                        "app.provider_credits"),
     # 0056: ElevenLabs' public list of speech models (names, limits, factors); no client data.
     ("provider_speech_models", "provider_speech_models_read"): ("SELECT", "{public}", "true"),
+    # Mission 44 (0057): the word groups of the search (words of a language, no client data). Everyone reads them; insert and
+    # update stay with the operator tenant's platform administrator.
+    ("search_terms", "search_terms_read"): ("SELECT", "{public}", "true"),
+    # 0057: the registry of embedding models has no client. Owner-role only INSERT used solely inside the SECURITY DEFINER
+    # function register_embedding_space, which needs a live authorization of a named owner; the application role has no grant.
+    ("memory_embedding_spaces", "memory_embedding_spaces_register"): ("INSERT", "{" + OWNER_ROLE + "}", "true"),
     # Mission 44 (0059; PROPOSED ADR-0075): one manual release is open in the whole installation, so an expired one of
     # another client must be found. Owner-role only SELECT used solely inside the SECURITY DEFINER function
     # manual_releases_expire, which returns nothing and changes each row in the scope of its own client.
