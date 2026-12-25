@@ -162,8 +162,9 @@ def _openai(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | None
                                       source="apps/backend/src/brain_nexus/media/provider_tasks.py"),
         "external_audio_compatibility": _cell("NOT_APPLICABLE", "OpenAI audio is not used for presenter lip-sync"),
         "budget_configuration": _budget("openai"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "one picture; the owner still verifies the per-image ceiling",
-                                         value=_line(plan, "A1", "openai_image"), source=COSTS),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "all pictures of the first stage; the owner still verifies "
+                                         "the per-image ceiling",
+                                         value=_line(plan, "openai_image"), source=COSTS),
         "output_validation": _cell("IMPLEMENTED", "image bytes ingested with hash + size + type re-verified, "
                                    "provider provenance, rights UNKNOWN, publish BLOCKED",
                                    source=f"{PA} ingest_gateway_asset"),
@@ -198,8 +199,9 @@ def _elevenlabs(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | 
                                               "smoke stage)",
                                               source="apps/backend/src/brain_nexus/media/provider_pipeline.py"),
         "budget_configuration": _budget("elevenlabs"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "one narration; the owner still verifies the rate",
-                                         value=_line(plan, "N1", "elevenlabs"), source=COSTS),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "all speech of the first stage; the owner still "
+                                         "verifies the rate",
+                                         value=_line(plan, "elevenlabs"), source=COSTS),
         "output_validation": _cell("IMPLEMENTED", "audio type and size checked by the adapter; ingest re-verifies "
                                    "hash + size",
                                    source=f"{PA} ingest_gateway_asset; test_m39_elevenlabs_gateway_db.py"),
@@ -236,8 +238,8 @@ def _heygen(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | None
                                               "(audio_asset_id, documented; first real proof is the smoke stage)",
                                               source="docs/sandbox/HEYGEN_INTEGRATION.md"),
         "budget_configuration": _budget("heygen"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "one 30 second Avatar 6 clip at the planned upper bound "
-                                         "(twice the starting price)", value=_line(plan, "H1", "avatar_6"),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "every Avatar 6 clip of the first stage at the "
+                                         "planned upper bound", value=_line(plan, "avatar_6"),
                                          source=COSTS),
         "output_validation": _cell("IMPLEMENTED", "the clip is ingested with hash + size re-verified and probed "
                                    "(MP4, duration)", source="apps/backend/src/brain_nexus/media/render/"
@@ -337,11 +339,15 @@ def _youtube(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | Non
     }
 
 
-def _line(plan: dict[str, Any] | None, item: str, step: str) -> dict[str, Any] | None:
-    for x in (plan or {}).get("lines") or []:
-        if x.get("item") == item and x.get("step") == step:
-            return {k: x.get(k) for k in ("label", "max_usd", "max_microcredits", "derivation")}
-    return None
+def _line(plan: dict[str, Any] | None, step: str) -> dict[str, Any] | None:
+    """The most this step can cost over all pieces of the stage."""
+    mine = [x for x in (plan or {}).get("lines") or [] if x.get("step") == step and x.get("max_microcredits")]
+    if not mine:
+        return None
+    total = sum(int(x["max_microcredits"]) for x in mine)
+    return {"label": mine[0].get("label"), "max_usd": usd(total), "max_microcredits": total,
+            "derivation": f"{sum(int(x.get('requests') or 0) for x in mine)} request(s) for "
+                          + ", ".join(sorted({str(x.get("item")) for x in mine})) + f"; {mine[0].get('derivation')}"}
 
 
 def reduce_tool(prov: str, raw: dict[str, Any] | None) -> dict[str, Any]:
