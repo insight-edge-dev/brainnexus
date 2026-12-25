@@ -215,7 +215,7 @@ test.describe("client workspace", () => {
     await expect(page.getByTestId("acc-edit").first()).toBeDisabled();
     await page.goto("/automations");
     await expect(page.getByTestId("auto-create-open")).toBeDisabled();
-    await expect(page.getByTestId("auto-role-note")).toContainText("needs the tenant_admin or brand_editor or publisher role");
+    await expect(page.getByTestId("auto-role-note")).toContainText("needs the tenant_admin or brand_editor or publisher or platform_admin role");
   });
 
   test("knowledge: own chunk needs an independent reviewer; review note required; ingest posts the document", async ({ page }) => {
