@@ -29,6 +29,7 @@ from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import studio_minors as minors
 from brain_nexus.media import video_tasks as vt
+from brain_nexus.media import voice_ends as ve
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.studio_catalogue import WORDS, list_states
 
@@ -50,6 +51,7 @@ SAY = {
     "PAID_PLAN_REQUIRED": "Commercial use needs a paid plan at the provider.",
     "NOT_IN_THIS_PLAN": "The provider offers this voice only on other plans.",
     "NO_SUPPORTED_ENGINE": "It works with no presenter engine that this product uses.",
+    "VOICE_ENDED": "The provider announced the end of this voice, and that day has passed.",
     "SIMULATED_ONLY": "A placeholder for tests. It never appears in a real piece.",
 }
 
@@ -203,10 +205,19 @@ def judge(st: Standing, x: Mapping[str, Any], *, language: str | None = None, us
         if x["provider_id"] == "elevenlabs" and plan and f.get("tiers") and plan not in f["tiers"] and \
                 x.get("person_type") != "premade":
             real.append(needs("NOT_IN_THIS_PLAN"))
+        if ve.over(voice_end(x)):
+            real.append(needs("VOICE_ENDED"))
         if x["kind"] == "avatar" and not engines(x):
             real.append(needs("NO_SUPPORTED_ENGINE"))
     return {"selectable": not blocked, "blocked_by": blocked, "needed_for_real": list({n["code"]: n for n in real}.values()),
             "rights": right, "collections": st.collections.get(key, []), "favourite": key in st.favourites}
+
+
+def voice_end(x: Mapping[str, Any]) -> ve.End | None:
+    if x["kind"] != "voice":
+        return None
+    return ve.end_of(x["provider_id"], x.get("person_type"), (x.get("facts") or {}).get("ends_at_unix"),
+                     seen_at=x.get("last_seen_at"))
 
 
 def engines(x: Mapping[str, Any]) -> list[str]:
@@ -222,19 +233,16 @@ def person_view(st: Standing, x: Mapping[str, Any], *, language: str | None = No
             "available": bool(x.get("available", True)), "own": bool(x.get("restricted")), "last_seen_at": x.get("last_seen_at"),
             "previews": [n for n in ("image", "video", "audio") if x.get(f"preview_{n}_url")]}
     if x["kind"] == "voice":
-        ends = f.get("ends_at_unix")
+        end = voice_end(x)
         out["voice"] = {"characteristics": f.get("labels") or {}, "description": f.get("description"),
                         "verified_languages": f.get("verified_languages") or [], "tiers": f.get("tiers") or [],
                         "models": f.get("models") or [], "from_voice_library": bool(f.get("shared")),
                         "notice_days": f.get("notice_days"), "free_plan_allowed": f.get("free_plan_allowed"),
-                        "ends_on": datetime.fromtimestamp(ends, timezone.utc).date() if ends is not None else None,
-                        "note": _voice_note(f)}
+                        "ends_on": end.on if end else None, "note": end.note if end else _voice_note(f)}
     return {**out, **judge(st, x, language=language)}
 
 
 def _voice_note(f: Mapping[str, Any]) -> str | None:
-    if f.get("ends_at_unix") is not None:
-        return f"Its owner ends the voice on {datetime.fromtimestamp(f['ends_at_unix'], timezone.utc):%Y-%m-%d}."
     if f.get("shared"):
         return "From the Voice Library: its owner can withdraw it" + (
             f" with {f['notice_days']} days' notice." if f.get("notice_days") is not None else ".")

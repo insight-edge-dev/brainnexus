@@ -1,6 +1,7 @@
 """Per-deliverable benchmark evidence records (Mission 41 Lane E, operator-approved beyond RC4).
 
-One record per provider sample (L1..L4) and per deliverable (D01..D12) of a benchmark run, with every field the
+One record per provider sample and per deliverable of a benchmark run (of a real run: per piece, ``pieces``, with every
+order it placed), with every field the
 benchmark evidence requires, assembled READ-ONLY from the authoritative tables (no migration, no copy):
 
 * the run's Central Brain execution (``brain_executions``: plan, step views) and the definition;
@@ -25,7 +26,7 @@ from sqlalchemy import text
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.media.benchmark import LABEL, NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark.definition import definition
-from brain_nexus.media.benchmark.orders import BY_ID
+from brain_nexus.media.benchmark.pieces import BY_ID, SAMPLE_ID
 
 NOT_REPORTED = "not reported"
 NOT_APPLICABLE = "not applicable"
@@ -180,10 +181,10 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     for s in run.get("samples") or []:
         sid = s.get("sample_id")
-        o = BY_ID.get(str(sid))  # an order of a real run; otherwise a synthetic sample of a mock run
-        sd = None if o is not None else d.sample(str(sid))
-        did = o.deliverable_id if o is not None else sd.deliverable_id
-        clip = s.get("op") == "presenter" or (o is not None and o.provider_id == "heygen")
+        speech = sid == SAMPLE_ID  # the Hindi speech of a real run; otherwise a synthetic sample of a mock run
+        sd = None if speech else d.sample(str(sid))
+        did = None if sd is None else sd.deliverable_id
+        clip = s.get("op") == "presenter"
         primary = s.get("primary_sha256") or s.get("asset_sha256") or next((a.get("sha256") for a in s.get("assets") or []), None)
         prev = _preview(svc, t, b, primary, mock)
         pr, usage = _provider_rows(svc, t, b, s.get("request_key"))
@@ -191,15 +192,15 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
         a = prev.get("_asset")
         items.append({
             "item_id": sid, "kind": "sample", "deliverable_id": s.get("deliverable_id"), "op": s.get("op"),
-            "title": o.title if o is not None else sd.note[:160], "client": client,
-            "content_identity": f"{NOT_APPLICABLE}: a provider sample of {did} (its content "
-                                "identity is the deliverable's production run)",
+            "title": s.get("title") if sd is None else sd.note[:160], "client": client,
+            "content_identity": f"{NOT_APPLICABLE}: a provider sample" + (f" of {did} (its content identity is the "
+                                "deliverable's production run)" if did else ", not a finished piece"),
             "research_evidence": {"approved_knowledge": list(d.deliverable(did).knowledge_refs) if did else [], "source": "the approved brand knowledge the sample text is "
                                                              "derived from (no market data, no invented number)"},
             "creative_brief": f"{NOT_APPLICABLE}: the sample text is fixed by the versioned definition "
                               f"({d.version})",
             "provider": {"provider_id": s.get("provider_id"), "model_id": s.get("model_id") or (
-                pr or {}).get("model_id") or _nr(mock), "role": o.engine if o is not None else sd.role},
+                pr or {}).get("model_id") or _nr(mock), "role": "narration" if sd is None else sd.role},
             "generation_status": s.get("status"), "generation_reason": str(s.get("reason") or "")[:240],
             "provider_request_id": ref,
             "provider_job_id": ref if clip else NOT_APPLICABLE,
@@ -221,7 +222,7 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
             _nr(False, "no file was made") if not primary else "REAL provider output: pending reconciliation review and independent human acceptance"})
     for v in run.get("deliverables") or []:
         did = v.get("deliverable_id")
-        dl = d.deliverable(did)
+        dl = d.deliverable(did) if mock else BY_ID[str(did)]
         br = v.get("brief") or {}
         row = _brief_row(svc, t, b, br.get("brief_id"))
         hist = _qc_rows(svc, t, b, br.get("brief_id"))
@@ -240,7 +241,8 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
             "production_run": {k: content.get(k) for k in ("production_run_id", "status", "run_status",
                                                            "workflow_id", "held_stages", "shared_with")},
             "research_evidence": {
-                "approved_knowledge": list(dl.knowledge_refs),
+                "approved_knowledge": list(dl.knowledge_refs if mock else dl.knowledge),
+                "script_sources": (v.get("script") or {}).get("sources") or [],
                 "brief_research": (row or {}).get("research") or _nr(mock, "the brief stored no research block"),
                 "brief_evidence_refs": [{k: e.get(k) for k in ("kind", "ref_id", "title", "synthetic", "used_for")}
                                         for e in ((row or {}).get("evidence") or []) if isinstance(e, dict)][:12],
@@ -249,9 +251,10 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
             "creative_brief": {k: (row or {}).get(k) for k in ("brief_id", "batch_id", "brief_sha256", "layout_family",
                                                                "status", "topic_key")} if row else
             _nr(mock, v.get("error_code") or "no brief"),
-            "provider": {"steps": [{"step": st.step, "provider_id": providers.get(st.role) if st.role in providers
+            "provider": {"orders": v.get("orders") or [], "script": v.get("script")} if not mock else {"steps": [{"step": st.step, "provider_id": providers.get(st.role) if st.role in providers
                                     else ("local" if st.role in ("local", "copy", "qc") else st.role)}
                                    for st in dl.steps], "advisory": v.get("advisory")},
+            "missing_assets": v.get("missing_assets") or [],
             "generation_status": v.get("status"),
             "provider_request_id": NOT_REPORTED_MOCK if mock else _nr(False, "see the deliverable's provider steps"),
             "provider_job_id": NOT_REPORTED_MOCK if mock else NOT_REPORTED,

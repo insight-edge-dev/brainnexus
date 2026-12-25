@@ -42,10 +42,10 @@ class CatalogError(ValueError):
     pass
 
 
-def catalog_path() -> Path:
+def catalog_path(environ: Mapping[str, str] | None = None) -> Path:
     from brain_nexus.config.environment import REPO_ROOT
 
-    return Path(os.environ.get("BN_HEYGEN_CATALOG") or (REPO_ROOT / ".local" / "heygen_catalog.json"))
+    return Path((os.environ if environ is None else environ).get("BN_HEYGEN_CATALOG") or (REPO_ROOT / ".local" / "heygen_catalog.json"))
 
 
 def _opt(v: Any, field: str) -> str | None:

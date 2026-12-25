@@ -9,6 +9,7 @@ text colour fails against its background gets a deterministic black/white text f
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
@@ -27,14 +28,22 @@ class BrandStyle:
     font_licence: str
     label: str
     findings: tuple[str, ...] = field(default_factory=tuple)
+    language: str = "en"  # of the words on the picture: Hindi is drawn with the bundled Hindi font (``composer.shaped``)
 
     def rgb(self, role: str) -> tuple[int, int, int]:
         return hex_rgb(self.palette.get(role) or self.palette["primary"])
 
     def font(self, size: int) -> Any:
+        if self.language == "hi":
+            from brain_nexus.media.composer.shaped import HindiFont
+
+            return HindiFont(max(6, int(size)))
         return _font(self.font_path, max(6, int(size)))
 
     def record(self) -> dict[str, Any]:
+        if self.language == "hi":
+            return {**dataclasses.replace(self, language="en").record(), "font_family": "Noto Sans Devanagari",
+                    "font_licence": "OFL-1.1", "font_source": "bundled Hindi font (sha256-verified)"}
         return {"template_id": self.template_id, "status": self.status, "brand_approved": self.brand_approved,
                 "palette": dict(self.palette), "font_family": self.font_family, "font_licence": self.font_licence,
                 "font_source": "brand font (sha256-verified)" if self.font_path else "bundled Pillow font (Aileron)",

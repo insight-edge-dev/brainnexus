@@ -24,6 +24,7 @@ sole gateway or mock), nothing is published, every sandbox output is synthetic a
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from typing import Any
@@ -239,6 +240,12 @@ def produce(ctx: Any, req: ProductionRequest | dict[str, Any]) -> dict[str, Any]
         style = resolve_style(ctx.brand_id, r.template_id)
     except LookupError as e:
         raise ProductionError("TEMPLATE_NOT_FOUND", str(e)) from e
+    if r.script.language[:2] == "hi":
+        from brain_nexus.media.composer import shaped
+
+        if not shaped.available():
+            raise ProductionError("HINDI_TEXT_UNAVAILABLE", "the bundled Hindi font or FFmpeg's text filter is missing")
+        style = dataclasses.replace(style, language="hi")
     from brain_nexus.media.templates import resolve_template
 
     safe_areas = resolve_template(ctx.brand_id, r.template_id).safe_areas
@@ -513,7 +520,8 @@ def _produce_video(ctx: Any, r: ProductionRequest, spec: FormatSpec, style: Bran
 
     srt = subtitles.render_srt(cues) if cues else ""
     vtt = subtitles.render_vtt(cues, language=r.script.language) if cues else ""
-    final, burned = compose.final_encode(sb, joined, mix, work, cues=cues, band=band, brand_id=ctx.brand_id)
+    final, burned = compose.final_encode(sb, joined, mix, work, cues=cues, band=band, brand_id=ctx.brand_id,
+                                         language=r.script.language[:2])
     val = checks.validate_video(final, frame=frame, fps=fps, expected_ms=sb.duration_ms,
                                 min_ms=spec.min_duration_ms, max_ms=spec.max_duration_ms, srt=srt or None,
                                 windows=windows)

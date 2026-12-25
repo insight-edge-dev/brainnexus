@@ -304,10 +304,7 @@ def test_limits_come_from_the_environment_within_fixed_bounds():
     assert max_parallel({"BN_BRAIN_MAX_PARALLEL_STEPS": "x"}.get) == 3
 
 
-@pytest.mark.parametrize("twice", [False, pytest.param(True, marks=pytest.mark.xfail(
-    strict=False, reason="connectors/provider_gateway.reserve looks for the key before it locks the account: two callers "
-                         "with the same key at the same moment can end in a UniqueViolation for one of them. Nothing is "
-                         "reserved twice."))])
+@pytest.mark.parametrize("twice", [False, True])
 def test_steps_reserving_at_the_same_moment_never_pass_the_cap(db, settings, admin_engine, twice):
     p = principal(tenant=T2, brand="brand-b1", prop=None, actor="actor-b1")
     gates = [ProviderGateway(db, settings, worker_id=f"w{i}") for i in range(2)]

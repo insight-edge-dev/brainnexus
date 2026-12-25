@@ -56,7 +56,7 @@ The pages below were accessed on 2026-12-22. Every fact is an AI reading of publ
 
 ### Request flow (deterministic, first failure wins)
 
-1. **Voice selection.** The order is: explicit voice, then the automation or brand override, then the language default. The defaults are EN `cBTYF7NiJbR8Bvmdeuse` and HI `CN3wrf4wja2qO5yPhs0E`, overridable with `ELEVENLABS_VOICE_ID_EN` and `ELEVENLABS_VOICE_ID_HI`. The model is `ELEVENLABS_MODEL_ID` (default `eleven_multilingual_v2`). If no voice is found, the task is HELD (`VOICE_PENDING_OWNER`).
+1. **Voice selection.** The order is: explicit voice, then the automation or brand override, then the language default. The language default is `ELEVENLABS_VOICE_ID_EN` or `ELEVENLABS_VOICE_ID_HI`; no voice is built in. The model is `ELEVENLABS_MODEL_ID` (default `eleven_multilingual_v2`). If no voice is found, the task is HELD (`VOICE_PENDING_OWNER`).
 2. **Language check.** The language must be verified for the model. Otherwise the task is HELD (`LANGUAGE_UNVERIFIED`).
 3. **Voice consent.** The voice, brand, language and use must be covered by a consent that is unexpired, not revoked, and recorded by a named human. This is checked on every submission and again before a cached reuse. Otherwise the task is HELD (`VOICE_CONSENT_*`).
 4. **Segmentation.** The script is split at or below `min(documented model limit, max_chars_per_request)`. The default limit is 5,000 characters.

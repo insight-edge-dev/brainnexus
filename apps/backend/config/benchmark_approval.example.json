@@ -13,9 +13,12 @@
   "decision_reference": "",
   "existing_keys": "existing keys kept, owner decision 2026-12-25; exposure risk known",
   "prices": {
-    "_comment": "Copy each price from your signed-in account. Prices in USD. Leave a price empty when you have not confirmed it: then nothing is ordered with it. HeyGen shows only starting prices (\"from\") and cannot calculate Video 1 in advance for every account: type the most you accept per second or minute, and that figure is the stated maximum of each order. avatar_6 is the 1080p standard model. avatar_3 is only needed for the comparison video, video_1 (768p) and hyperframes (1080p) only for the full stage. heygen_billing_step_seconds: 1 when HeyGen bills every second, 60 when it bills whole minutes.",
+    "_comment": "Copy each price from your signed-in account. Prices in USD, each the most you accept. accepted_by_owner: true, once you accept the figures; until then they are only proposals. Leave a price empty when you have not confirmed it: then nothing is ordered with it. HeyGen shows only starting prices (\"from\") and cannot calculate Video 1 in advance for every account: type the most you accept per second or minute, and that figure is the stated maximum of each order. avatar_6 is the 1080p standard model. openai_script_...: the language model gpt-6.2-sol that writes the scripts, filled in with the published prices. avatar_3 is optional (no piece uses it), video_1 (768p) and hyperframes (1080p) only for the full stage. heygen_billing_step_seconds: 1 when HeyGen bills every second, 60 when it bills whole minutes.",
     "checked_on": "",
+    "accepted_by_owner": null,
     "openai_most_per_picture": 0.075,
+    "openai_script_input_per_million_tokens": 2.00,
+    "openai_script_output_per_million_tokens": 10.00,
     "elevenlabs_per_1000_characters": null,
     "avatar_6_per_second": null,
     "avatar_3_per_second": null,
@@ -23,7 +26,7 @@
     "hyperframes_per_minute": null,
     "heygen_billing_step_seconds": null
   },
-  "limits_usd": {"openai": 15, "elevenlabs": 15, "heygen": 15},
+  "limits_usd": {"openai": 10, "elevenlabs": 10, "heygen": 10},
   "cloudinary": {
     "_comment": "The finished files are stored privately. free_plan: true only when the account is on the free plan.",
     "free_plan": null
