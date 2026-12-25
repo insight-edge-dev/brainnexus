@@ -41,5 +41,10 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-34 | S3 | A held run did not say why at the top of its page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-35 | S3 | A daily schedule with one fixed topic gave no warning | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-36 | S3 | A running automation showed no stages on its own page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-38 | S2 | A run started by hand did not carry the automation's account: its page named a planning slot instead, and the account's budget was not checked (publishing itself always names its account) | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-39 | S3 | The cockpit refused a Super Admin instead of asking which client to open | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-40 | S3 | Knowledge page: the search panel failed for a Super Admin; the review panel showed editors a refusal | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-41 | S4 | Workspace, Team: editors saw a refusal in place of the invitations they do not manage | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-42 | S2 | A finished test run kept its topic in the calendar, so the automation's real run of that topic was held; its page asked a person to resume it | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.

@@ -222,6 +222,25 @@ def test_brand_budget_refuses_before_execution_and_the_preflight_explains_it(c, 
     assert c.get(f"{A}/{aid}/budget", headers=H("m40pbb:admin")).status_code == 404  # other client: not found
 
 
+def test_a_run_started_by_hand_is_for_the_automations_own_account(c, world, admin_engine):
+    """Mission 44, D-38: such a run named no account, so its page showed a planning slot and the account's budget was skipped."""
+    cid = "m40pba"
+    acct = world["acct"][cid]
+    aid = _automation(c, cid, acct, name="M44 own account")["automation_id"]
+
+    def budget(v):
+        with admin_engine.begin() as conn:
+            conn.execute(text("UPDATE social_accounts SET budget_microcredits=:v WHERE account_id=:a"), {"v": v, "a": acct})
+
+    budget(0)
+    try:
+        r = c.post(f"{A}/{aid}/runs", headers={**H(f"{cid}:author"), "Idempotency-Key": f"m44-{uuid.uuid4()}"},
+                   json={"trigger": "manual"})
+    finally:
+        budget(None)
+    assert (r.status_code, r.json()["error_code"]) == (402, "ACCOUNT_BUDGET_EXCEEDED"), r.text
+
+
 # ---- 3. cascade resume on client reactivation ----------------------------------------------------------------------
 def test_client_reactivation_resumes_cascade_paused_schedules_never_a_human_pause(c, world, admin_engine):
     cid = "m40pbc"

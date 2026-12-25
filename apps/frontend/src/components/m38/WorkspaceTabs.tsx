@@ -140,7 +140,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
           <AccountScopeNote />
         </div>
       </section>
-      <InvitationsPanel mode={mode} scope={scope} />
+      {block ? null : <InvitationsPanel mode={mode} scope={scope} />}
       {editing ? (
         <MemberForm
           key={editing.actor_id}

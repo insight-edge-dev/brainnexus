@@ -280,6 +280,22 @@ def test_a_decision_on_an_automated_piece_is_carried_out_without_a_person(c, sto
             CO.continue_run(svc, c.app, store, B, yes)  # another client's run does not exist
 
 
+def test_a_finished_test_run_schedules_nothing_and_frees_its_topic(c, store, db):
+    """Mission 44, D-42: the calendar entry of a test held back the automation's own run of the same topic."""
+    from brain_nexus.workflows.automation import continuation as CO
+
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Tried first", event="content_request")
+    rid, made = _made(c, store, aid, "Freezing sliced bread", "tf-1")
+    with db.scoped(A) as conn:
+        conn.execute(text("UPDATE automation_runs SET trigger='test' WHERE run_id::text=:r"), {"r": rid})
+    _decide(c, made, "approve")
+    assert CO.continue_run(c.app.state.sandbox, c.app, store, A, rid)["status"] == "succeeded"
+    it = ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))
+    assert it["status"] == "approved" and "a test ends here" in str(it), it
+    again, _ = _made(c, store, aid, "Freezing sliced bread", "tf-2")  # not held: TOPIC_ALREADY_PLANNED
+    assert again != rid
+
+
 def test_a_run_without_a_topic_is_about_the_brands_own_niche(c):
     v = ok(c.post("/sandbox/v1/production/runs", headers=W.h(f"{BR}:editor", idem=True),
                   json={"brand_id": BR, "pipeline": "whatsapp", "topic_source": "knowledge"}), 202)
@@ -305,7 +321,7 @@ def test_a_late_approval_moves_the_planned_day_and_the_real_topic_is_shown(c, st
     assert CO.continue_run(c.app.state.sandbox, c.app, store, A, rid)["status"] == "succeeded"
     v = ok(c.get(f"/sandbox/v1/production/runs/{made['run_id']}", headers=W.h(f"{BR}:editor")))
     moved = next(s for s in v["stages"] if s["key"] == "scheduling")["evidence"]["moved"]
-    assert moved["reason"] == "approved after the planned day" and moved["to"] > date.today().isoformat()
+    assert moved["reason"] == "approved after the planned day" and moved["to"] > datetime.now(timezone.utc).date().isoformat()
     it = ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))
     assert it["status"] == "scheduled" and it["scheduled_at"][:10] == moved["to"]
     assert "by itself" in it["actions"]["resume"]["reason"] or not it["actions"]["resume"]["allowed"]

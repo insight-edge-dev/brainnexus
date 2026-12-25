@@ -48,6 +48,11 @@ def test_a_platform_admin_without_a_client(c, path):
     assert (r.status_code, r.json()["error_code"]) == (422, "CLIENT_REQUIRED"), r.text
 
 
+def test_a_platform_admin_is_asked_for_a_client_before_the_cockpit_opens(c):
+    r = c.get("/sandbox/v1/cockpit/snapshot", headers=_h(ADMIN))
+    assert (r.status_code, r.json()["error_code"]) == (422, "BRAND_REQUIRED"), r.text
+
+
 def test_another_invalid_request_keeps_the_shared_code(c):
     r = c.get("/sandbox/v1/content/items?limit=0", headers=_h(FOUNDER))
     assert (r.status_code, r.json()["error_code"]) == (422, "VALIDATION_FAILED"), r.text

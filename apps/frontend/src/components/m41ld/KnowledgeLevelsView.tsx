@@ -109,7 +109,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       ))}
                     </nav>
                     <div className="section">
-                      {tab === "overview" ? <Overview key={`${tenant}|${brand}`} mode={mode} adminBlock={block} tenant={tenant} brand={brand} grants={n.active_knowledge_grants} clientViewer={clientViewer} /> : null}
+                      {tab === "overview" ? <Overview key={`${tenant}|${brand}`} mode={mode} adminBlock={block} tenant={tenant} brand={brand} grants={n.active_knowledge_grants} clientViewer={clientViewer} platform={!!scope.roles?.includes("platform_admin")} /> : null}
                       {tab === "private" ? <ClientIntelPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} nodes={nodes} blocked={block} /> : null}
                       {tab === "grants" ? <BrandGrantsPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} nodes={nodes} blocked={block} /> : null}
                       {tab === "shared" ? <ClientSharedPanel key={tenant} mode={mode} tenant={tenant} /> : null}
@@ -117,7 +117,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       {tab === "insights" ? <InsightsPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} /> : null}
                       {tab === "review" ? (
                         <div className="stack">
-                          {clientViewer ? (
+                          {clientViewer || block ? (
                             <p className="small muted" data-testid="quarantine-internal">The quarantine is internal: it is reviewed by the client&apos;s administrators.</p>
                           ) : (
                             <QuarantinePanel key={`q|${tenant}`} mode={mode} level="client" tenantKey={tenant} blocked={block} />
@@ -138,7 +138,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
-function Overview({ mode, adminBlock, tenant, brand, grants, clientViewer }: { mode: ApiMode; adminBlock: string | null; tenant: string; brand: string; grants: number; clientViewer: boolean }) {
+function Overview({ mode, adminBlock, tenant, brand, grants, clientViewer, platform }: { mode: ApiMode; adminBlock: string | null; tenant: string; brand: string; grants: number; clientViewer: boolean; platform: boolean }) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [k, setK] = useState(8);
@@ -220,7 +220,9 @@ function Overview({ mode, adminBlock, tenant, brand, grants, clientViewer }: { m
         </form>
         {out ? <ComposeResult out={out} /> : null}
       </section>
-      {clientViewer ? null : <MeaningPanel key={`m|${brand}|${adminBlock ? "b" : "cb"}`} mode={mode} brand={brand} levels={adminBlock ? ["brand"] : ["client", "brand"]} blocked={null} />}
+      {platform ? (
+        <p className="small muted" data-testid="meaning-client-team">Preparing this client&apos;s knowledge for the search by meaning is done by the client&apos;s own team.</p>
+      ) : clientViewer ? null : <MeaningPanel key={`m|${brand}|${adminBlock ? "b" : "cb"}`} mode={mode} brand={brand} levels={adminBlock ? ["brand"] : ["client", "brand"]} blocked={null} />}
     </div>
   );
 }

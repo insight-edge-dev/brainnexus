@@ -1137,6 +1137,9 @@ class AutomationStore:
             if not version:
                 raise ClientError(409, "APPROVAL_REQUIRED", "the automation has no approved version")
         v = self._version(conn, a["automation_id"], version)
+        targets = self._defn_accounts(v["definition"])
+        if account_id is None and len(targets) == 1:  # the one account this automation is for (Mission 44, D-38)
+            account_id = next(iter(targets))
         self._account_scope(p, self._defn_accounts(v["definition"]) | {account_id} if account_id else
                             self._defn_accounts(v["definition"]))  # Mission 39 lane H
         res = self._validate(conn, tid, a["brand_id"], v["definition"], a["automation_id"])
