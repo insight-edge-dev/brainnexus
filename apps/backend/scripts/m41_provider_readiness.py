@@ -72,11 +72,10 @@ def build(generated_on: str) -> dict[str, Any]:
     tools["youtube"] = readiness.reduce_tool("youtube", youtube_readiness())
     d = definition()
     live = {s.role: s.live_provider for s in d.samples if s.live_provider}
-    plan = costs.stage_plan("first", live, backend="cloudinary", live_scope=True)
+    plan = costs.stage_plan("smoke", live, backend="cloudinary", live_scope=True)
     out = readiness.matrix(tools, plan=plan, generated_on=generated_on)
     out["definition"] = {"version": d.version, "definition_sha256": d.definition_sha256}
-    out["first_stage_plan"] = {k: plan[k] for k in ("stage_maximum", "estimated_known_usd_low",
-                                                    "estimated_known_usd_high", "pending_owner", "conflicts")}
+    out["first_stage_plan"] = {k: plan[k] for k in ("stage_maximum", "max_usd", "pending_owner", "conflicts")}
     out["tools_reduced"] = tools
     out["plan_lines"] = plan["lines"]
     out["generator"] = "apps/backend/scripts/m41_provider_readiness.py (offline: tools without --db)"

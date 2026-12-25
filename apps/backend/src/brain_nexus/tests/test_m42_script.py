@@ -89,7 +89,7 @@ def test_quality_review_fails_a_script_that_says_the_same_thing_twice():
     assert not bad.passed and bad.severity == "major" and not bad.repairable
 
 
-@pytest.mark.parametrize("stage", ["first", "full"])
+@pytest.mark.parametrize("stage", ["smoke", "full"])
 def test_every_benchmark_brief_fits_its_format_whatever_layout_is_chosen(stage):
     """A refused brief stops the whole batch, so one script that comes out too short would stop a paid stage."""
     from brain_nexus.media.benchmark.definition import definition

@@ -418,6 +418,12 @@ class VoiceInfo:
     name: str
     category: str | None
     verified_languages: tuple[tuple[str, str | None], ...]   # (language, model_id)
+    # what the answer says about the right to use the voice (None: it says nothing)
+    shared: bool = False                      # from the Voice Library: its owner can withdraw it
+    notice_days: int | None = None
+    ends_at_unix: int | None = None           # when it stops being usable
+    tiers: tuple[str, ...] = ()               # plans it is available on
+    preview_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -491,8 +497,24 @@ class ElevenLabsClient:
             raise ProviderError(ErrorKind.RESPONSE_INVALID, "voice response does not name the requested voice")
         langs = tuple((str(x.get("language") or "")[:16], _safe(x.get("model_id")))
                       for x in obj.get("verified_languages") or [] if isinstance(x, dict))
+        sh = obj.get("sharing") if isinstance(obj.get("sharing"), dict) else {}
+
+        def whole(v: Any) -> int | None:
+            return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+        url = obj.get("preview_url")
         return VoiceInfo(voice_id=vid, name=str(obj.get("name") or "")[:200], category=_safe(obj.get("category")),
-                         verified_languages=langs)
+                         verified_languages=langs, shared=bool(sh), notice_days=whole(sh.get("notice_period")),
+                         ends_at_unix=whole(sh.get("disable_at_unix")),
+                         tiers=tuple(t for t in obj.get("available_for_tiers") or [] if _safe(t))
+                         if isinstance(obj.get("available_for_tiers"), list) else (),
+                         preview_url=url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000 else None)
+
+    def subscription(self) -> tuple[str | None, str | None]:
+        """(plan, status) of the account: ``GET /v1/user/subscription``. Nothing else of the answer is kept."""
+        obj = _obj(self._send("GET", "/v1/user/subscription", body=None, accept="application/json",
+                              max_bytes=1024 * 1024, charge_bearing=False).body)
+        return _safe(obj.get("tier")), _safe(obj.get("status"))
 
     def list_models(self) -> list[ModelInfo]:
         resp = self._send("GET", "/v1/models", body=None, accept="application/json", max_bytes=2 * 1024 * 1024,

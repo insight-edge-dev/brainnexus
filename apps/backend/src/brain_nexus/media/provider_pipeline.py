@@ -7,7 +7,7 @@ matching rules the one with more conditions wins, then the later one. It never a
 provider gateway with its own gates, and a production run in ``mock`` mode always uses the mock provider.
 
 * ``text`` (research / script / creative direction / images): ``openai`` | ``mock`` (existing stages).
-* ``narration``: ``elevenlabs`` | ``openai`` | ``mock`` | ``none``; ``voices`` = per-language voice overrides.
+* ``narration``: ``elevenlabs`` | ``heygen`` (its own voices) | ``openai`` | ``mock`` | ``none``; ``voices`` = per-language voice overrides.
 * ``presenter``: ``heygen`` | ``mock`` | ``none``.
 * ``presenter_audio`` (how the presenter gets its voice):
   - ``provider_tts``: HeyGen speaks the script with a HeyGen voice (existing route);
@@ -33,9 +33,22 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 
-Narration = Literal["elevenlabs", "openai", "mock", "none"]
+Narration = Literal["elevenlabs", "heygen", "openai", "mock", "none"]
 Presenter = Literal["heygen", "mock", "none"]
 PresenterAudio = Literal["provider_tts", "external_audio_lipsync", "assembly"]
+# Mission 44: which engine makes a clip. ``auto``: ``provider_routing`` decides per piece and records why.
+PresenterEngine = Literal["auto", "avatar_6", "avatar_3"]
+Broll = Literal["picture", "auto", "video_1"]      # moving background scenes: our animated picture, or HeyGen Video 1
+Motion = Literal["own", "auto", "hyperframes"]     # motion graphics: our own engine, or HyperFrames
+Quality = Literal["economy", "standard", "premium"]
+OPTIONS: dict[str, tuple[str, ...]] = {
+    "narration": ("elevenlabs", "heygen", "openai", "none"), "presenter": ("heygen", "none"),
+    "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
+    "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
+}  # what a Super Admin may let a client choose from
+PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
+FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar")
+_PERSON = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 
@@ -46,7 +59,23 @@ class PipelineOverride(BaseModel):
     narration: Narration | None = None
     presenter: Presenter | None = None
     presenter_audio: PresenterAudio | None = None
+    presenter_engine: PresenterEngine | None = None
+    broll: Broll | None = None
+    motion: Motion | None = None
+    quality: Quality | None = None
+    avatar: str | None = Field(default=None, pattern=_PERSON.pattern)  # who presents
     voices: dict[str, str] = Field(default_factory=dict)   # two-letter language -> voice id
+    client_may: dict[str, tuple[str, ...]] | None = None  # field -> values this client may choose itself
+
+    @model_validator(mode="after")
+    def _known(self) -> "PipelineOverride":
+        for k, v in (self.client_may or {}).items():
+            if k in PEOPLE:
+                if len(v) > 50 or not all(_PERSON.match(x) for x in v):
+                    raise ValueError("client_may names more than 50 avatars or voices, or one with an impossible id")
+            elif k not in OPTIONS or set(v) - set(OPTIONS[k]):
+                raise ValueError("client_may names a setting or an option that does not exist")
+        return self
 
 
 class ProviderPipeline(BaseModel):
@@ -58,6 +87,12 @@ class ProviderPipeline(BaseModel):
     narration: Narration = "openai"
     presenter: Presenter = "heygen"
     presenter_audio: PresenterAudio = "provider_tts"
+    presenter_engine: PresenterEngine = "auto"
+    broll: Broll = "picture"
+    motion: Motion = "own"
+    quality: Quality = "premium"
+    avatar: str | None = None
+    client_may: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     voices: dict[str, str] = Field(default_factory=dict)
     source: tuple[str, ...] = ("default",)
 
@@ -175,19 +210,33 @@ def resolve(brand_id: str, automation_id: str | None = None, *, registry: Pipeli
         with db.scoped(tenant_id, brand_id or None) as conn:
             layers += provider_selection.layers(conn, tenant_id=tenant_id, brand_id=brand_id, language=language,
                                                 automation_id=automation_id, content_type=content_type, seconds=seconds)
+            own = provider_selection.client_layers(conn, tenant_id, brand_id, allowed(layers))
+        if own:
+            try:
+                return merge(layers + own)
+            except ValueError:  # the client's choice no longer fits the administrator's selection: it does not count
+                pass
     return merge(layers)
+
+
+def allowed(layers: list[tuple[str, PipelineOverride]]) -> dict[str, tuple[str, ...]]:
+    """What the client may choose: per setting, the most specific selection that says so decides."""
+    out: dict[str, tuple[str, ...]] = {}
+    for _name, o in layers:
+        out.update(o.client_may or {})
+    return {k: v for k, v in out.items() if v}
 
 
 def merge(layers: list[tuple[str, PipelineOverride]]) -> ProviderPipeline:
     merged: dict[str, Any] = {}
     voices: dict[str, str] = {}
     for _name, o in layers:
-        for k in ("text", "narration", "presenter", "presenter_audio"):
+        for k in FIELDS:
             v = getattr(o, k)
             if v is not None:
                 merged[k] = v
         voices.update(o.voices)
-    return ProviderPipeline(**merged, voices=voices, source=tuple(n for n, _ in layers))
+    return ProviderPipeline(**merged, voices=voices, client_may=allowed(layers), source=tuple(n for n, _ in layers))
 
 
 def resolve_safe(brand_id: str, automation_id: str | None = None, **about: Any) -> tuple[ProviderPipeline, str | None]:
@@ -198,5 +247,5 @@ def resolve_safe(brand_id: str, automation_id: str | None = None, **about: Any) 
         return ProviderPipeline(), f"PIPELINE_REGISTRY_INVALID: {type(e).__name__ if isinstance(e, SQLAlchemyError) else str(e)[:160]}"
 
 
-__all__ = ["PipelineOverride", "PipelineRegistry", "PipelineRule", "PipelineWhen", "ProviderPipeline",
-           "load_registry", "merge", "registry_path", "resolve", "resolve_safe"]
+__all__ = ["FIELDS", "OPTIONS", "PipelineOverride", "PipelineRegistry", "PipelineRule", "PipelineWhen", "ProviderPipeline",
+           "allowed", "load_registry", "merge", "registry_path", "resolve", "resolve_safe"]

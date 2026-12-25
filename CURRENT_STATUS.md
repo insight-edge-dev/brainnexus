@@ -19,7 +19,7 @@
 >   recorded.
 > - RC4: 627 requirements: 301 implemented and tested in the sandbox, 84 partial, 126 waiting for governance, 69 disabled by
 >   scope, 34 not live-validated, 13 externally blocked, 0 missing (`docs/sandbox/RC4_REQUIREMENTS_STATUS_M38.csv`).
-> - **Owner:** `docs/approvals/M43_OWNER_APPROVAL_REQUEST.md`; rotate the exposed credentials
+> - **Owner:** `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`; rotate the exposed credentials
 >   (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`); name the reviewers and approvers; copy the backups to another disk.
 >
 > Everything below is history.

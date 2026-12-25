@@ -1191,9 +1191,9 @@ cmd_cloudinary() {
 [ "${1:-}" = cloudinary ] && { shift; cmd_cloudinary "$@"; exit $?; }
 # ---- end Cloudinary lane ----
 # ---- Mission 41 Lane E (operator-approved beyond RC4): real-provider benchmark (OP-11, OP-13, OP-16) ----
-# ./dev.sh benchmark plan [--stage first|full] [--mode live|mock]   max cost per operation (offline: no DB, no network)
+# ./dev.sh benchmark plan [--stage smoke|full] [--mode live|mock]   max cost per operation (offline: no DB, no network)
 # ./dev.sh benchmark readiness [--check]   provider readiness matrix -> docs/sandbox/M41_PROVIDER_READINESS.json
-# ./dev.sh benchmark run --tenant T --brand B [--stage first|full] [--seed-synthetic-brand] [--out FILE]
+# ./dev.sh benchmark run --tenant T --brand B [--stage smoke|full] [--seed-synthetic-brand] [--out FILE]
 #                                          mock providers by default (every output synthetic: true)
 # ./dev.sh benchmark run --mode live ...   HUMAN ONLY: interactive terminal; every activation record, approved cap
 #                                          and remaining budget is checked before anything is submitted
@@ -1217,6 +1217,29 @@ cmd_benchmark() {
 }
 [ "${1:-}" = benchmark ] && { shift; cmd_benchmark "$@"; exit $?; }
 # ---- end Mission 41 Lane E ----
+# ---- Mission 44 (operator-approved beyond RC4): one guided command for the real benchmark (OP-11) ----
+# ./dev.sh activate-benchmark --new             the empty approval file -> .local/benchmark_approval.json
+# ./dev.sh activate-benchmark --read-accounts   HUMAN ONLY, free reads: plans, voices, stock avatars, HeyGen's prices
+# ./dev.sh activate-benchmark --presenters      offline: the three recommended presenters from the last reading
+# ./dev.sh activate-benchmark --check           offline, read-only: everything that is missing, and the highest cost
+# ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: records every decision, each with a typed sentence
+cmd_activate_benchmark() {
+  local p; p="$(py)"
+  case " $* " in
+    # no database needed
+    *" --check "*|*" --new "*|*" --presenters "*|*" --help "*|*" -h "*)
+      ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/activate_benchmark.py "$@" ); return ;;
+    *" --read-accounts "*) ;;
+    *) sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)" ;;
+  esac
+  if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then
+    with_backend_env winpty "$p" scripts/activate_benchmark.py "$@"
+  else
+    with_backend_env "$p" scripts/activate_benchmark.py "$@"
+  fi
+}
+[ "${1:-}" = activate-benchmark ] && { shift; cmd_activate_benchmark "$@"; exit $?; }
+# ---- end Mission 44 ----
 
 # Mission 39 lane I: supply-chain inventory. Offline lockfile SBOMs + licence policy (exit 1 on a flagged runtime
 # licence), then optional image SBOMs through the digest-pinned Trivy (tools/ci/image_sbom.sh). Never deploys/pushes.

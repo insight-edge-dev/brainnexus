@@ -334,7 +334,7 @@ def cmd_catalog(args: argparse.Namespace) -> int:  # pragma: no cover - real net
         return EXIT_MISSING
     try:
         if args.what == "avatars":
-            rows = [vars(a) for a in client.list_avatar_looks(ownership=None if args.public else "private")]
+            rows = [vars(a) for a in client.read_avatar_looks(ownership="public" if args.public else "private")[0]]
         elif args.what == "voices":
             rows = [vars(v) for v in client.list_voices(voice_type="public" if args.public else "private")]
         else:
@@ -352,12 +352,14 @@ def finish_catalog(what: str, rows: list[dict[str, Any]], *, scope: str, cache: 
     from brain_nexus.media import presenter_catalog as pc
 
     try:
-        items = pc.validate_rows(what, rows)
+        items, skipped = pc.keep_valid(what, rows) if what != "wallet" else (pc.validate_rows(what, rows), 0)
+        if rows and not items:
+            raise pc.CatalogError("no usable row")
     except pc.CatalogError as e:
         emit({"event": "refused", "codes": ["CATALOG_SHAPE_INVALID"], "reasons": [str(e)[:200]],
               "note": "the response did not match the expected shape; nothing was cached"})
         return EXIT_MISSING
-    out: dict[str, Any] = {"event": f"heygen-catalog-{what}", "count": len(items), "items": items,
+    out: dict[str, Any] = {"event": f"heygen-catalog-{what}", "count": len(items), "skipped": skipped, "items": items,
                            "note": "free read-only API call; choosing an avatar still requires recorded consent"}
     if cache:
         out["cache"] = pc.write_cache(what, items, scope=scope, path=path)

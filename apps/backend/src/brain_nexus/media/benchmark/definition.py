@@ -14,10 +14,9 @@ knowledge in production); no number appears unless a verified calculation produc
 prediction, signal or return; the finance disclaimer is added by the brief builder. The brief builder still runs the
 deterministic compliance rules and the claim ledger on this copy (a failure refuses the brief).
 
-Stages: ``first`` = D01 (the artwork graphic) + D10 (the presenter Short) and the provider samples (one artwork image,
-one short narration, one short presenter clip, one composed video combining the narration and the presenter clip),
-stored in the configured media store (Cloudinary when selected and authorized) with dashboard playback; ``full`` = all
-twelve deliverables plus the same samples.
+Stages: ``smoke`` = D01 (the artwork graphic) + D10 (the presenter Short); ``full`` = all twelve deliverables. A mock run
+uses the four synthetic samples (L1..L4); a real run buys ``orders`` (``media/benchmark/orders``), and what the smoke
+stage bought is used again in the full stage. ``first`` is the old name of ``smoke`` and is still accepted.
 """
 
 from __future__ import annotations
@@ -30,15 +29,16 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.benchmark import LABEL
+from brain_nexus.media.benchmark.orders import ORDERS, BenchmarkOrder
 
 SCHEMA_ID = "bn.benchmark.m41.v1"
 # 2026-12-24.2: the D02 myth no longer uses an absolute word ("always"): the deterministic claim ledger types any
 # sentence with one as PREDICTIVE -> PROHIBITED, so the brief was refused whenever the seed put the myth on screen.
-VERSION = "2026-12-24.3"
+VERSION = "2026-12-25.1"
 NICHE = {"industry": "Financial services", "category": "Financial education", "subcategory": "Forex education",
          "niche": "Forex risk management for beginners"}
-Stage = Literal["first", "full"]
-STAGES: tuple[Stage, ...] = ("first", "full")
+Stage = Literal["smoke", "full"]
+STAGES: tuple[Stage, ...] = ("smoke", "full")
 Role = Literal["copy", "text", "narration", "presenter", "local", "store", "qc"]
 StepName = Literal["copy", "artwork", "narration", "presenter", "composition", "qc", "store"]
 Pipeline = Literal["whatsapp", "shorts", "longform", "static", "carousel"]
@@ -109,7 +109,7 @@ class BenchmarkDeliverable(_M):
 
 
 class BenchmarkSample(_M):
-    """A provider sample of the ``first`` stage (one gateway request each, except the local composition)."""
+    """A sample of a mock run of the ``smoke`` stage (one mock request each, except the local composition)."""
     sample_id: Literal["L1", "L2", "L3", "L4"]
     deliverable_id: str
     op: Literal["artwork_image", "narration", "presenter", "composed_video"]
@@ -120,8 +120,7 @@ class BenchmarkSample(_M):
     height: int | None = None
     aspect: str | None = None
     section_index: int | None = None
-    # the provider the LIVE first stage is defined for; the brand's provider pipeline must resolve to it (the live
-    # preflight refuses PIPELINE_PROVIDER_MISMATCH otherwise: the pipeline is never overridden by the benchmark)
+    # the provider this step is defined for in a real run; the brand's provider selection must resolve to it
     live_provider: Literal["openai", "elevenlabs", "heygen"] | None = None
     note: str = ""
 
@@ -142,6 +141,7 @@ class BenchmarkDefinition(_M):
     deliverables: tuple[BenchmarkDeliverable, ...]
     samples: tuple[BenchmarkSample, ...]
     stages: tuple[BenchmarkStage, ...]
+    orders: tuple[BenchmarkOrder, ...]
     composed_script: dict[str, Any]
     rules: tuple[str, ...]
     definition_sha256: str = ""
@@ -216,7 +216,7 @@ def _deliverables() -> tuple[BenchmarkDeliverable, ...]:
         dict(deliverable_id="D01", title="Static graphic: loss limit per trade", category="static_graphic",
              format_key="social_static", production_pipeline="static", platform="whatsapp", aspect="1:1",
              kind="static", production_topic=rm, knowledge_refs=("risk_per_trade", "risk_practice", "position_size"),
-             stages=("first", "full"), brief=BenchmarkBriefInput(
+             stages=("smoke", "full"), brief=BenchmarkBriefInput(
                  topic="Forex loss limits per trade", format_key="social_static", platform="whatsapp", aspect="1:1",
                  artwork_led=True, copy_override=_copy("d01", "Decide your loss limit before you trade",
                                      "Risk management means deciding in advance how much of your trading capital you "
@@ -334,7 +334,7 @@ def _deliverables() -> tuple[BenchmarkDeliverable, ...]:
              format_key="presenter_short", production_pipeline="shorts", platform="youtube", aspect="9:16",
              kind="video", production_topic=rm, narration_max_chars=NARRATION_SAMPLE_MAX_CHARS,
              presenter_max_chars=PRESENTER_SCRIPT_MAX_CHARS,
-             knowledge_refs=("risk_per_trade", "stop_loss", "position_size", "leverage"), stages=("first", "full"),
+             knowledge_refs=("risk_per_trade", "stop_loss", "position_size", "leverage"), stages=("smoke", "full"),
              brief=BenchmarkBriefInput(
                  topic="Forex beginner loss limits", format_key="presenter_short", platform="youtube",
                  aspect="9:16",
@@ -388,7 +388,7 @@ def _deliverables() -> tuple[BenchmarkDeliverable, ...]:
                "carousel": "creative-lab carousel; 4 slides", "youtube_thumbnail": "creative-lab thumbnail",
                "motion_graphic": "creative-lab motion graphic (unvoiced, synthetic music bed)",
                "faceless_short": "creative-lab faceless Short (narrated scenes)",
-               "presenter_short": "creative-lab presenter Short + composer presenter_short sample (first stage)",
+               "presenter_short": "creative-lab presenter Short + composer presenter_short sample",
                "hybrid_short": "creative-lab hybrid presenter + B-roll Short",
                "longform": "creative-lab long-form educational video"}
     out = []
@@ -408,7 +408,7 @@ def _deliverables() -> tuple[BenchmarkDeliverable, ...]:
     return tuple(out)
 
 
-# The composed presenter Short of the first stage (``/sandbox/v1/creative/production/render``, format
+# The composed presenter Short of a mock run (``/sandbox/v1/creative/production/render``, format
 # ``presenter_short``): section 0 is narrated by the narration sample (L2), section 1 is the presenter sample (L3),
 # section 2 is the on-screen disclosure. Every sentence comes from the approved knowledge items of D10.
 COMPOSED_SECTIONS = (
@@ -446,15 +446,15 @@ def _samples() -> tuple[BenchmarkSample, ...]:
 
 
 def _build() -> BenchmarkDefinition:
-    first = BenchmarkStage(stage="first", deliverables=("D01", "D10"), samples=("L1", "L2", "L3", "L4"), live="DEFINED",
-                     note="one artwork graphic, one short narration, one short presenter sample, one composed video "
-                          "combining them; secure storage + dashboard playback")
+    smoke = BenchmarkStage(stage="smoke", deliverables=("D01", "D10"), samples=("L1", "L2", "L3", "L4"), live="DEFINED",
+                           note="one picture, one English and one Hindi speech, one 30 second presenter clip; the finished "
+                                "graphic and the finished presenter Short")
     full = BenchmarkStage(stage="full", deliverables=tuple(f"D{i:02d}" for i in range(1, 13)),
-                    samples=("L1", "L2", "L3", "L4"), live="NOT_DEFINED",
-                    note="all twelve deliverables; live mode is NOT defined for this stage (it needs the reviewed "
-                         "first-stage evidence, creative-lab real-input composition and a new approved budget)")
+                          samples=("L1", "L2", "L3", "L4"), live="DEFINED",
+                          note="all twelve deliverables; what the smoke stage bought is used again, never bought twice")
     d = BenchmarkDefinition(
-        niche=NICHE, deliverables=_deliverables(), samples=_samples(), stages=(first, full),
+        niche=NICHE, deliverables=_deliverables(), samples=_samples(), stages=(smoke, full),
+        orders=ORDERS,
         composed_script={"script_id": "bm41-d10-composed", "title": "Your loss limit comes first",
                          "brand_name": "", "cta": "Save this before your next trade",
                          "sections": list(COMPOSED_SECTIONS), "language": "en"},
@@ -465,7 +465,7 @@ def _build() -> BenchmarkDefinition:
                "Every provider request goes through the single provider gateway; mock mode uses the mock provider "
                "and every output is synthetic: true.",
                "Live mode checks every activation record, approved cap and remaining budget BEFORE anything is "
-               "submitted, reserves the stage maximum, never raises a limit and never retries an uncertain charge.",
+               "submitted, never raises a limit, never buys the same thing twice and never retries an uncertain charge.",
                "No publication and no platform upload: YouTube stays read-only; thumbnails are produced, never "
                "uploaded.",
                "Human acceptance is always PENDING: code never records it."))

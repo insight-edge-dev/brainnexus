@@ -19,7 +19,7 @@ The next free number is `0050`.
 ## What each lane delivers
 
 - **A Providers:** selection of a provider per role and brand (`/platform/provider-selection`), stored in the database and checked by
-  the gateway; one approval request for the owner: `docs/approvals/M43_OWNER_APPROVAL_REQUEST.md`. No call was made.
+  the gateway; one approval request for the owner: `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`. No call was made.
 - **B Creative engine:** 16 content types, supplied data with source and date, trading concept diagrams, promotions from the
   client's own words, finance and five other categories, each with its notice. Gallery: `apps/backend/scripts/creative_gallery.py --out <dir>`
   (outside the repository).
@@ -75,7 +75,7 @@ A video with speech stays `HELD` (`P-NARRATION`) until real narration exists: th
 
 ## Next
 
-1. Owner: `docs/approvals/M43_OWNER_APPROVAL_REQUEST.md` (credentials to rotate, decisions A to F, spending limits).
+1. Owner: `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md` (presenter, voices, prices, spending limits).
 2. After the owner's authorization: the first single real provider run through the guarded activation records.
 3. The 29 RC4 placement decisions (L00); most partial requirements depend on them.
 4. A publisher worker with vault access and an upload outside the gate's transaction, before any real YouTube upload.
