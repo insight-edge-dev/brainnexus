@@ -304,3 +304,33 @@ Workers refuse `*_KEY`, `*_SECRET` and `*_TOKEN` variables in their environment.
 End-to-end Scenarios A–E (Shorts, long-form, WhatsApp, multi-client, failure/security) are in `apps/backend/src/brain_nexus/tests/test_m39_e2e_scenarios.py`. Run them with `./dev.sh test backend src/brain_nexus/tests/test_m39_e2e_scenarios.py`. They are mock-only and their receipts are synthetic.
 
 The latest recorded results are in `docs/sandbox/M39_CLOSURE.md`.
+
+## 14. Mission 43 walkthrough (operator-approved, beyond RC4; all providers simulated)
+
+Sign in at http://127.0.0.1:3100/session and pick a person on the DEVELOPMENT ONLY page.
+
+| Person | Tenant | Brand field |
+|---|---|---|
+| `dev-platform-admin` (Super Admin) | `platform-operator` | leave empty |
+| `demo-forex-owner`, `demo-forex-manager` | `demo-forex` | leave empty |
+| `demo-forex-editor`, `-reviewer`, `-approver`, `-viewer` | `demo-forex` | `demo-forex-brand` |
+
+`demo-bakery` and `demo-fitness` have the same six people. `./dev.sh demo clients --list` shows the clients;
+`./dev.sh demo clients` creates them on a machine that has none.
+
+| Page | What to try |
+|---|---|
+| `/platform/clients` | Super Admin: open a client, see its state, suspend and reactivate it |
+| `/platform/provider-selection` | Super Admin: choose who writes, narrates and presents for a client, brand, language or content type; a choice does not activate a provider |
+| `/operations` | Super Admin: content and media of every client, failures, waiting decisions |
+| `/content`, `/content/{id}` | the pieces of one client: preview, download, sources, quality report, versions, approve or reject |
+| `/content/requests` | editor: ask for a piece; manager: accept it. Production takes about two minutes |
+| `/media/library` | every file with preview, single download and package download |
+| `/creative/briefs` | Creative Lab: make a still, carousel or video from the brand's own words and figures |
+| `/automations`, `/automations/{id}/editor` | schedules, manual run, suspend, manual takeover; visual workflow editor with drafts and versions |
+| `/executions` | live state of every run, its graph, step details and replay |
+| `/intelligence/brain` | Central Brain monitor: roles, capabilities and what they did in the last days |
+| `/intelligence`, `/platform/taxonomy` | category intelligence and the category tree |
+
+Pictures and videos are really rendered on this machine. Voices are timing tones, so every narrated video stays `HELD`
+until a real voice is authorized. Publishing is simulated.

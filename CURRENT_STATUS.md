@@ -1,13 +1,26 @@
-# Current Status — updated 2026-12-25 (new workstation: migration complete; Mission 41 technically verified; Mission 42 merged)
+# Current Status — updated 2026-12-25 (Mission 43 integrated; Production HOLD)
 
-> **START HERE.** Restore, services and test results: `docs/operations/WORKSTATION_MIGRATION_2026-12-24.md`. Mission 41:
-> `docs/sandbox/M41_CLOSURE.md`. Current work: `docs/sandbox/M42_PROGRESS.md`.
+> **START HERE.** Current work: `docs/sandbox/M43_PROGRESS.md`. How to try it: `docs/sandbox/PRODUCT_TESTING_GUIDE.md`,
+> section 14. Machine and restore: `docs/operations/WORKSTATION_MIGRATION_2026-12-24.md`.
 >
-> - Branch `development/dec21-home`, not pushed. Database at `0046_media_rights_decisions`.
-> - Tests: backend 4,426 passed at `0111629`; later changes have targeted tests (`docs/sandbox/M42_PROGRESS.md`); frontend 692, live integration 122, WhatsApp gateway 41; 0 failures.
-> - Production HOLD. 0 real provider requests, 0 publications, 0 activation records. No human review is recorded.
-> - **Owner:** rotate the exposed credentials (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`), name the reviewers and
->   approvers, decide D1-D7 (`docs/sandbox/M41_REAL_BENCHMARK_APPROVAL_CHECKLIST.md`), copy the backups to another disk.
+> - Branch `development/dec21-home`, not pushed. Database at `0049_provider_selection`; backup before the migration:
+>   `.local/backups/20261225T011948Z`. Migrations round trip: passed. Next free number: `0050`.
+> - Final regression of Mission 43 (all backend test files once, in two groups):
+>   - backend 4,911 passed on the first run; 6 failed and 8 could not start. Two product faults (a false contradiction in the
+>     claim check; a failed look-up could stop a scheduled run) and five outdated or order-dependent tests were fixed, and
+>     every affected file passed again on the fixed code. The complete suite was not repeated after those fixes;
+>   - frontend 762 passed, 1 outdated menu list corrected and passed (type check, lint and build included);
+>   - live integration 122 passed, 3 specs still described replaced screens; corrected and passed. Media walkthrough on a demo
+>     client: 8 of 8;
+>   - WhatsApp gateway 41, contracts, migrations, secret scan, config check, deploy check, selftest: passed.
+> - Running for manual testing: frontend 3100, backend 8000, three workers, the development sign-in, simulated WhatsApp gateway.
+>   Three synthetic demo clients (`demo-forex`, `demo-bakery`, `demo-fitness`) produce on their own Temporal schedules.
+> - Production HOLD. 0 real provider requests, 0 external uploads, 0 publications, 0 activation records. No human review is
+>   recorded.
+> - RC4: 627 requirements: 301 implemented and tested in the sandbox, 84 partial, 126 waiting for governance, 69 disabled by
+>   scope, 34 not live-validated, 13 externally blocked, 0 missing (`docs/sandbox/RC4_REQUIREMENTS_STATUS_M38.csv`).
+> - **Owner:** `docs/approvals/M43_OWNER_APPROVAL_REQUEST.md`; rotate the exposed credentials
+>   (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`); name the reviewers and approvers; copy the backups to another disk.
 >
 > Everything below is history.
 
