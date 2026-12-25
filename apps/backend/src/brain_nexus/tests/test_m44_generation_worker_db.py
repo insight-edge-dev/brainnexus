@@ -19,7 +19,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import production_b9c_handover as HO
 from brain_nexus.connectors import development_mode as dev
-from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, ProviderError
+from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, Operation, ProviderError
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.media import video_tasks as vt
