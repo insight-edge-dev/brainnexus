@@ -291,10 +291,15 @@ def test_a_right_needs_a_decision_and_ends_on_its_day(env, db, admin_engine):
         conn.execute(text("SET LOCAL app.tenant_id = '" + a + "'"))
         conn.execute(text("UPDATE studio_rights SET expires_on = expires_on + 1 WHERE right_id = CAST(:i AS uuid)"),
                      {"i": r["right_id"]})
+    pref(c, w, admin, {"avatar": "look-own"}, brand_id=one)
+    pref(c, w, admin, {"avatar": None}, brand_id=one)
     with admin_engine.begin() as conn:
         conn.execute(text("SET LOCAL session_replication_role = replica"))
-        conn.execute(text("UPDATE studio_rights SET expires_on = CURRENT_DATE - 1 WHERE right_id = CAST(:i AS uuid)"),
-                     {"i": r["right_id"]})
+        conn.execute(text("UPDATE studio_rights SET expires_on = CURRENT_DATE - 1 WHERE right_id = ANY(CAST(:i AS uuid[]))"),
+                     {"i": [r["right_id"], own["right_id"]]})
+    # a right that ran out opens nobody any more: the list and the preferences agree (D-24)
+    assert not get(c, w, admin, "/people/heygen/avatar/look-own", brand_id=one)["selectable"]
+    pref(c, w, admin, {"avatar": "look-own"}, 403, brand_id=one)
     assert state() == "EXPIRED"
     assert "RIGHTS_EXPIRED" in {n["code"] for n in get(c, w, admin, "/people/heygen/avatar/look-office", brand_id=one)["needed_for_real"]}
     # the client withdraws it at once
