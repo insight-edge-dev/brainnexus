@@ -244,8 +244,15 @@ def test_the_template_asks_for_the_development_mode_and_needs_no_approver(desk):
     assert "limits_usd.heygen: more than 0 and at most 15" in missing(a, desk.env)
 
 
-def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(desk, internal, db, settings, admin_engine):
+def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(desk, internal, db, settings, admin_engine,
+                                                                             monkeypatch):
     from brain_nexus.connectors import development_mode as dev
+    from brain_nexus.connectors.provider_gateway import ProviderGateway
+    from brain_nexus.connectors.provider_setup import configure_gateway
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
+    from brain_nexus.media import generation as gen
+    from brain_nexus.media.benchmark import real
 
     tenant, brand = internal
     env = {**desk.env, "BN_ENV": "dev"}
@@ -268,6 +275,23 @@ def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(des
                and r.rate_verification == "OWNER_VERIFIED_INDEPENDENT_PENDING" for r in got)
     assert records(admin_engine, tenant) == []  # no staging record, so nothing of staging is open
     assert dev.status(db, settings, tenant, environ=env)["ready"] is True
+    on = {**env, "BN_PROVIDER_REAL_ENABLED": "1"}
+    for k, v in on.items():
+        if k != "BN_ENV":
+            monkeypatch.setenv(k, v)
+    gw = configure_gateway(ProviderGateway(db, settings, environ=on), on)
+    who = Principal(actor_id=f"owner-{tenant}", roles=frozenset({"publisher", "brand_editor"}), human=True,
+                    scope=Scope(tenant_id=tenant, brand_id=brand, property_id=None))
+    st = real.open_stage(db, tenant, brand, "smoke", retakes={}, choices=gen.Choices(
+        avatar_id="look_1", voices={"en": "v_en", "hi": "v_hi"}))
+    plan = cmd.plan_of(a)
+    pre, prepared = real.check(gw, who, st, stage="smoke", correlation_id="c", confirm_spend=True,
+                               max_microcredits=plan["max_microcredits"], media_backend="cloudinary", store_uploads=3)
+    assert pre["ok"], pre["problems"]  # what the owner typed is exactly enough for the stage
+    assert len(prepared) == 4 and sum(gw.real_calls.values()) == 0
+    more = real.check(gw, who, st, stage="smoke", correlation_id="c", confirm_spend=True, store_uploads=99,
+                      max_microcredits=plan["max_microcredits"], media_backend="cloudinary")[0]
+    assert not more["ok"]
     rc, out, _ = desk(a, "--stop", db=db, settings=settings, environ={**env, "CI": "1"})
     v = dev.status(db, settings, tenant, environ=env)
     assert rc == 0 and v["ready"] is False and v["stopped"]["code"] == "STOPPED_BY_PERSON"

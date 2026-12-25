@@ -15,9 +15,10 @@ import json
 import secrets
 import subprocess
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import text
 
 from brain_nexus.connectors.provider_types import ChargeStatus, ErrorKind, ProviderError
 from brain_nexus.media import video_tasks as vt
@@ -33,7 +34,7 @@ from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.media_b6_fixtures import wav_bytes
 from brain_nexus.tests.test_m41_lc_0044_migration import drop_creative_rows
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
-    AVATAR, NVOICE, PROVIDERS, PVOICE, _no_network, activate, calls, fakes, live_gw, rows, scope)
+    AVATAR, ENV_ON, MODELS, NVOICE, PROVIDERS, PVOICE, SHA, _no_network, activate, calls, fakes, live_gw, people, rows, scope)
 
 B = "/sandbox/v1/benchmark"
 LIMITS = dict(per_request=90_000, per_run=3_000_000, total=3_000_000, daily=3_000_000, go_requests=40, go_max=3_000_000)
@@ -82,6 +83,23 @@ def playable(adapters, folder) -> list:
     return seen
 
 
+def owner_allows(db, settings, admin_engine, tn: str) -> None:
+    """The owner's development authorization (PROPOSED ADR-0072) instead of the staging records."""
+    from brain_nexus.connectors import development_mode as dev
+    from brain_nexus.media import cloudinary_store as cs
+
+    drop_m44_rows(admin_engine)
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'test')"), {"t": tn})
+    w, lim = people(tn), {"total": 3_000_000, "per_request": 90_000, "per_run": 3_000_000, "daily": 3_000_000, "requests": 40}
+    provs = (*PROVIDERS, "cloudinary")
+    dev.authorize(db, settings, w["owner"], w["h_owner"], environ=ENV_ON, operator_actor_id=w["op_id"],
+                  operator_name="Opal Operator", models={p: [cs.CAPABILITY if p == "cloudinary" else MODELS[p]] for p in provs},
+                  limits={p: lim if p != "cloudinary" else {**dict.fromkeys(lim, 0), "requests": 20, "bytes": 10 ** 9}
+                          for p in provs}, config_sha256=dict.fromkeys(provs, SHA), evidence_ref="decision:m44-test",
+                  expires_at=datetime.now(timezone.utc) + timedelta(days=1), facts=None)
+
+
 @pytest.fixture
 def stage(db, settings, admin_engine, scope, monkeypatch, tmp_path):
     """A brand with its provider settings and consents, an API and a fake gateway."""
@@ -91,10 +109,13 @@ def stage(db, settings, admin_engine, scope, monkeypatch, tmp_path):
 
     made = []
 
-    def make(tag: str, *, limits=LIMITS, heygen=None, **scripts):
+    def make(tag: str, *, limits=LIMITS, heygen=None, development=False, **scripts):
         tn, b = scope(tag)
         made.append(tn)
-        for prov in (*PROVIDERS, "cloudinary"):
+        if development:
+            monkeypatch.setenv("BN_ENV", "dev")
+            owner_allows(db, settings, admin_engine, tn)
+        for prov in () if development else (*PROVIDERS, "cloudinary"):
             activate(db, settings, tn, prov, **({**limits, **(heygen or {})} if prov == "heygen" else limits))
         adapters = fakes(**scripts)
         seen = playable(adapters, tmp_path)
@@ -177,6 +198,21 @@ def test_smoke_then_full_buys_every_order_once_and_makes_the_pieces(stage, admin
     # a third run costs nothing
     again = run("full")
     assert again["status"] == "PREPARED" and again["result"]["network_calls"] == 0 and len(seen) == len(keys)
+
+
+@needs_renderer
+def test_a_development_stage_ends_its_own_authorization(stage, db, settings):
+    from brain_nexus.connectors import development_mode as dev
+
+    tn, b, adapters, seen, run, _read = stage("devrun", development=True)
+    v = run("smoke")
+    assert v["status"] == "PREPARED", (v["failure"], v["result"])
+    assert calls(adapters) == {"openai": 1, "elevenlabs": 2, "heygen": 1} and v["result"]["test_mode"] == dev.LABEL
+    st = dev.status(db, settings, tn)
+    assert st["stopped"]["code"] == "BENCHMARK_FINISHED" and st["total_spent_microcredits"] > 0 and not st["ready"]
+    n = len(seen)
+    again = run("full", status=409)
+    assert "DEVELOPMENT_STOPPED" in again["failure"]["codes"] and len(seen) == n
 
 
 def test_the_comparison_is_left_out_when_the_money_is_short_and_nothing_else(stage):
