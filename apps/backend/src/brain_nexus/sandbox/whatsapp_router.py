@@ -18,6 +18,11 @@ RC4; sandbox, pre-T00). The RC4 manual admin work order stays the default publis
 | POST | ``/whatsapp/kill-switch`` | human ``tenant_admin`` (tenant or account scope) |
 | POST | ``/whatsapp/jobs/{job_id}/manual-receipt`` | human ``publisher`` (synthetic receipts only; live OFF) |
 | GET | ``/whatsapp/jobs/{job_id}/package`` · ``/package/download`` | internal: exact text, file and instructions (Mission 44) |
+| GET | ``/whatsapp/jobs/{job_id}/release`` | internal: is a manual release possible here, and the last one |
+| POST | ``/whatsapp/jobs/{job_id}/release`` | signed-in ``publisher``; closed by default (PROPOSED ADR-0075) |
+| POST | ``/whatsapp/releases/{release_id}/review`` · ``/go`` | signed-in ``release_reviewer`` · ``release_human`` |
+| POST | ``/whatsapp/releases/{release_id}/place`` · ``/receipt`` · ``/not-placed`` | signed-in ``publisher`` |
+| POST | ``/whatsapp/releases/{release_id}/revoke`` | signed-in person with one of these roles |
 
 Client principals are refused everywhere. A QR payload is returned only by ``/qr`` and is never stored or logged.
 """
@@ -33,6 +38,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.manual_release import ReleaseError
 from brain_nexus.publishing.whatsapp import package as PK
 from brain_nexus.publishing.whatsapp.store import WhatsAppError
 from brain_nexus.sandbox.service import SandboxError, SandboxService
@@ -75,6 +81,9 @@ class WhatsAppManualReceiptBody(_M):
     note: str | None = Field(default=None, max_length=500)
 
 
+_SHA = r"^[0-9a-f]{64}$"
+
+
 class PackageFile(_M):
     name: str
     sha256: str
@@ -102,6 +111,73 @@ class WhatsAppPackage(_M):
     steps: list[str]
 
 
+class ReleaseReason(_M):
+    code: str
+    message: str
+
+
+class ReleaseDecision(_M):
+    kind: str
+    actor_id: str
+    reason: str
+    evidence_ref: str | None
+    evidence_sha256: str | None
+    created_at: str
+
+
+class ReleaseView(_M):
+    release_id: str
+    brand_id: str
+    account_id: str
+    job_id: str
+    approval_id: str
+    asset_sha256: str
+    content_sha256: str
+    channel_url: str
+    environment: str
+    state: Literal["REQUESTED", "REVIEWED", "GO", "PLACED", "CLOSED", "REVOKED", "EXPIRED"]
+    outcome: Literal["PUBLISHED", "NOT_PLACED"] | None
+    requested_by: str
+    reviewed_by: str | None
+    go_by: str | None
+    placed_by: str | None
+    placement_url: str | None
+    expires_at: str
+    created_at: str
+    updated_at: str
+    decisions: list[ReleaseDecision]
+
+
+class ReleaseStatus(_M):
+    open: bool
+    reasons: list[ReleaseReason]
+    release: ReleaseView | None
+    roles: dict[str, str]
+
+
+class ReleaseRequestBody(_M):
+    channel_url: str = Field(min_length=10, max_length=200)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ReleasePlaceBody(_M):
+    asset_sha256: str = Field(pattern=_SHA)
+    content_sha256: str = Field(pattern=_SHA)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ReleaseSignBody(ReleasePlaceBody):
+    evidence_ref: str = Field(min_length=3, max_length=300)
+    evidence_sha256: str = Field(pattern=_SHA)
+
+
+class ReleaseReceiptBody(_M):
+    placement_url: str = Field(min_length=10, max_length=300)
+    observed_at: datetime
+    asset_sha256: str = Field(pattern=_SHA)
+    note: str = Field(min_length=3, max_length=500)
+
+
 def build_whatsapp_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/whatsapp")
 
@@ -117,7 +193,7 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
     def call(fn, *a, **kw):
         try:
             return fn(*a, **kw)
-        except (WhatsAppError, EngineError) as e:
+        except (WhatsAppError, EngineError, ReleaseError) as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details) from None
 
     @r.get("/readiness")
@@ -220,16 +296,15 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
                     observed_at=body.observed_at, asset_sha256=body.asset_sha256, synthetic=body.synthetic,
                     note=body.note)
 
-    # ---- content package (Mission 44) -------------------------------------------------
+    # ---- content package and manual release (Mission 44) -------------------------------------------------
     @r.get("/jobs/{job_id}/package", response_model=WhatsAppPackage)
     def package(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        s = S(request)
-        return call(PK.load, s.engine, s.whatsapp_adapter, svc.principal(authorization), job_id)[0]
+        return call(S(request).release.package, svc.principal(authorization), job_id)[0]
 
     @r.get("/jobs/{job_id}/package/download", response_class=Response)
     def package_zip(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> Response:
         s = S(request)
-        pack, job = call(PK.load, s.engine, s.whatsapp_adapter, svc.principal(authorization), job_id)
+        pack, job = call(s.release.package, svc.principal(authorization), job_id)
         data = None
         if pack["file"]:
             try:
@@ -240,6 +315,45 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
                 raise SandboxError(409, "FILE_UNAVAILABLE", "the approved file cannot be read from the media library")
         return Response(PK.archive(pack, data), media_type="application/zip", headers={
             "Content-Disposition": f'attachment; filename="whatsapp-package-{job_id[:8]}.zip"', "Cache-Control": "no-store"})
+
+    @r.get("/jobs/{job_id}/release", response_model=ReleaseStatus)
+    def release_status(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.status, svc.principal(authorization), job_id)
+
+    @r.post("/jobs/{job_id}/release", status_code=201, response_model=ReleaseView)
+    def release_request(job_id: str, body: ReleaseRequestBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.request, svc.principal(authorization), job_id, **body.model_dump())
+
+    @r.post("/releases/{release_id}/review", response_model=ReleaseView)
+    def release_review(release_id: str, body: ReleaseSignBody, request: Request,
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.review, svc.principal(authorization), release_id, **body.model_dump())
+
+    @r.post("/releases/{release_id}/go", response_model=ReleaseView)
+    def release_go(release_id: str, body: ReleaseSignBody, request: Request,
+                   authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.go, svc.principal(authorization), release_id, **body.model_dump())
+
+    @r.post("/releases/{release_id}/place", response_model=ReleaseView)
+    def release_place(release_id: str, body: ReleasePlaceBody, request: Request,
+                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.place, svc.principal(authorization), release_id, **body.model_dump())
+
+    @r.post("/releases/{release_id}/receipt", response_model=ReleaseView)
+    def release_receipt(release_id: str, body: ReleaseReceiptBody, request: Request,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.receipt, svc.principal(authorization), release_id, **body.model_dump())
+
+    @r.post("/releases/{release_id}/not-placed", response_model=ReleaseView)
+    def release_not_placed(release_id: str, body: WhatsAppReasonBody, request: Request,
+                           authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.not_placed, svc.principal(authorization), release_id, reason=body.reason)
+
+    @r.post("/releases/{release_id}/revoke", response_model=ReleaseView)
+    def release_revoke(release_id: str, body: WhatsAppReasonBody, request: Request,
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(S(request).release.revoke, svc.principal(authorization), release_id, reason=body.reason)
 
     return r
 

@@ -400,12 +400,22 @@ class PublishingEngine:
 
         return exclusive(self.db.engine.url, f"publication:{job_id}")
 
+    @staticmethod
+    def _released(conn: Connection, job: dict[str, Any]) -> bool:
+        if job["platform"] != "whatsapp":
+            return False
+        from brain_nexus.publishing.manual_release import open_release
+
+        return open_release(conn, job["tenant_id"], job["job_id"]) is not None
+
     def _hold_reason(self, conn: Connection, job: dict[str, Any], p: Principal) -> str | None:
         """What holds a due job, read from the database: takeover, account status, approval of the exact asset."""
         if job["automated"] or not p.human:
             tk = takeover.state(conn, job["tenant_id"], job["brand_id"], lock="share")
             if tk["active"] or int(tk["fence"]) != int(job["takeover_fence"]):
                 return takeover.ACTIVE if tk["active"] else takeover.FENCED
+        if self._released(conn, job):
+            return "MANUAL_RELEASE_OPEN"  # Mission 44: a person is about to post this by hand; the engine keeps off
         acct = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                             {"t": job["tenant_id"], "a": job["account_id"]}).scalar()
         if acct in ("suspended", "disabled", "archived"):
@@ -638,6 +648,10 @@ class PublishingEngine:
         self._visible(p, job)
         if job["state"] != "RECONCILE_REQUIRED":
             raise EngineError(409, "NOT_RECONCILABLE", f"publication job is {job['state']}")
+        with self.db.scoped(tenant, job["brand_id"]) as conn:
+            if self._released(conn, job):
+                raise EngineError(409, "MANUAL_RELEASE_OPEN", "a person holds the work order of this update: record its "
+                                  "receipt, or that it was not posted")
         ad = self.adapter(job["platform"])
         ctx = self._ctx(job, p.actor_id, max(1, job["attempts"]))
         extra: dict[str, Any] = {}
