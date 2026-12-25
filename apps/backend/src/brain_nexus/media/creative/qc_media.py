@@ -37,6 +37,7 @@ PHONE_FINE_PX, PHONE_TEXT_PX = 8.9, 9.9  # smallest fine print and smallest othe
 AI_VOICE_PX = PHONE_FINE_PX * 1080 / PHONE_W  # smallest size of the AI voice or presenter line at the 1080 reference
 FACE_WORDS_MS, FACE_WORDS_CHARS = 4000, 130  # words on a presenter who fills the frame: for how long, how many
 GHOST_MS = 120  # a longer dissolve between presenter and picture shows a ghost of the face
+FROZEN_MS = 400  # a clip that is too short for its shot may hold its last frame for so long
 ON_SUBJECT = 0.1  # share of the picture's subject that one text may cover
 THIN_PAGE = 0.34  # share of the picture's height the words beside it take at least
 _FINE = frozenset({"disclaimer", "source", "badge", "counter"})
@@ -301,6 +302,18 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
                 "again", repairable=True)
         for part, ok, told_ in W.verdict(seen, long=brief.format_key == "longform_education") if seen.get("samples") else ():
             add(f"V-REPETITION:{part}", "originality", ok, "blocker", "layout", told_)
+    vid = production.get("video") or {}
+    if vid.get("lip_sync"):
+        from brain_nexus.media.creative import avsync
+
+        ok, told_ = avsync.verdict(vid["lip_sync"])
+        known = any(x.get("lips_ms") is not None for x in vid["lip_sync"])
+        add("T-LIPSYNC", "technical_platform", ok, "blocker" if known else "minor", "render", told_)
+    held = {f"{sc['unit_id']}{s['key']}": s["clip_frozen_ms"] for sc in vid.get("scenes") or [] for s in sc.get("shots") or []
+            if (s.get("clip_frozen_ms") or 0) > FROZEN_MS}
+    if any(s.get("kind") in ("clip", "motion") for sc in vid.get("scenes") or [] for s in sc.get("shots") or []):
+        add("V-FROZEN", "visual_design", not held, "major", "artwork", "every clip moves for as long as it is shown" if not held
+            else f"a clip ends before its shot does and stands still (ms): {held}")
     said = {u.unit_id: timed_text(u, True) for u in brief.units}
     want = brief.audience.language
     if brief.audience.language != "en":

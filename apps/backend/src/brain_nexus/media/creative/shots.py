@@ -20,7 +20,7 @@ from brain_nexus.media.creative import photo as PH
 from brain_nexus.media.creative.direct import FACE, Shot
 from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _chart, _est_lines, _px, _t, _u
 from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance, mix
-from brain_nexus.media.creative.provider_media import Box
+from brain_nexus.media.creative.provider_media import Box, _cover
 
 FINE = H.FINE_VIDEO_PX
 FINE_LH = 1.26
@@ -52,9 +52,25 @@ def _dark(s: PageSpec) -> str:
     return mix(s.palette.primary, "#05080C", 0.78)
 
 
-def _strength(tones: tuple[str, ...], dark: str) -> float:
+def _light(s: PageSpec) -> str:
+    return mix(s.palette.primary, "#FFFFFF", 0.95)
+
+
+def _ink_on(s: PageSpec, ground: str) -> str:
+    return WHITE if luminance(ground) < 0.3 else mix(s.palette.primary, "#05080C", 0.72)
+
+
+def _ground_for(s: PageSpec, tones: tuple[str, ...]) -> str:
+    """The colour of the shade under words on a photograph: the brand's deep colour with white words, or, on a bright
+    photograph, which a dark shade would turn grey, a light one with dark words."""
+    dark, light = _dark(s), _light(s)
+    k = _strength(tones, dark)
+    return light if k > 0.5 and _strength(tones, light, _ink_on(s, light)) < k - 0.15 else dark
+
+
+def _strength(tones: tuple[str, ...], ground: str, ink: str = WHITE) -> float:
     a = 0.3
-    while a < 0.92 and min(contrast(WHITE, mix(t, dark, a)) for t in tones) < PH.ON_PICTURE_MIN:
+    while a < 0.92 and min(contrast(ink, mix(t, ground, a)) for t in tones) < PH.ON_PICTURE_MIN:
         a += 0.03
     return round(min(a, 0.92), 2)
 
@@ -63,30 +79,30 @@ def _rgb(c: str, a: float) -> str:
     return f"rgba({int(c[1:3], 16)},{int(c[3:5], 16)},{int(c[5:7], 16)},{a:.3f})"
 
 
-def _shade(s: PageSpec, y: float, strength: float, *, fade: float, el: str = "shade") -> str:
+def _shade(s: PageSpec, y: float, strength: float, *, fade: float, el: str = "shade", ground: str = "") -> str:
     """From the lower edge up to ``y`` at full strength, then an eased way out over ``fade``."""
     top = max(0.0, y - fade)
     h = s.height - top
-    d, k = _dark(s), (y - top) / h * 100
+    d, k = ground or _dark(s), (y - top) / h * 100
     stops = [(0, 0.0), (k * 0.35, 0.22), (k * 0.7, 0.68), (k, 1.0), (100, 1.0)]
     css = ",".join(f"{_rgb(d, strength * v)} {p:.1f}%" for p, v in stops)
     return (f'<div class="scrim" data-layer="surface" data-el="{el}" style="{_box(0, top, s.width, h)}'
             f'background:linear-gradient(to bottom,{css})"></div>')
 
 
-def _shade_top(s: PageSpec, y: float, strength: float, *, fade: float) -> str:
+def _shade_top(s: PageSpec, y: float, strength: float, *, fade: float, ground: str = "") -> str:
     """The same from the upper edge down to ``y``."""
     h = min(float(s.height), y + fade)
-    d, k = _dark(s), y / h * 100
+    d, k = ground or _dark(s), y / h * 100
     css = ",".join(f"{_rgb(d, strength * v)} {p:.1f}%" for p, v in (
         (0, 1.0), (k, 1.0), (k + (100 - k) * 0.3, 0.68), (k + (100 - k) * 0.65, 0.22), (100, 0.0)))
     return (f'<div class="scrim" data-layer="surface" data-el="shade" style="{_box(0, 0, s.width, h)}'
             f'background:linear-gradient(to bottom,{css})"></div>')
 
 
-def _side_shade(s: PageSpec, x: float, strength: float, *, fade: float, right: bool = False) -> str:
+def _side_shade(s: PageSpec, x: float, strength: float, *, fade: float, right: bool = False, ground: str = "") -> str:
     w = min(float(s.width), x + fade)
-    d, k = _dark(s), x / w * 100
+    d, k = ground or _dark(s), x / w * 100
     css = ",".join(f"{_rgb(d, strength * v)} {p:.1f}%" for p, v in (
         (0, 1.0), (k, 1.0), (k + (100 - k) * 0.35, 0.68), (k + (100 - k) * 0.68, 0.22), (100, 0.0)))
     return (f'<div class="scrim" data-layer="surface" data-el="shade" style="{_box(s.width - w if right else 0, 0, w, s.height)}'
@@ -190,14 +206,20 @@ def framing(s: PageSpec, look: int, *, at: tuple[float, float], text: Box | None
     return round(x, 5), round(y, 5), round(w, 5), round(h, 5)
 
 
-def _clear(s: PageSpec, look: int, *places: tuple[tuple[float, float], Box]) -> int | None:
-    """Which of the places for the words leaves the photograph's subject free; None: none does. The order asks for room
-    below (beside) it; a real photograph may still have its subject somewhere else, or fill the frame with it."""
+def _clear(s: PageSpec, look: int, *places: tuple[tuple[float, float], Box, Box]) -> int | None:
+    """Which of the places (where the subject goes, the whole field of the words, the words themselves) leaves the
+    photograph's subject free; None: none does. The order asks for room below (beside) it; a real photograph may still
+    have its subject somewhere else, or fill the frame with it."""
     if look:
         return 0
-    under = [s.image.crop(s.width, s.height, at=at, text=text, variant=s.variant).under for at, text in places]
-    best = 0 if under[0] <= 0.08 else min(range(len(under)), key=lambda i: under[i])
-    return best if under[best] <= CROWDED else None
+    fit = []
+    for i, (at, text, words) in enumerate(places):
+        v = s.image.crop(s.width, s.height, at=at, text=text, variant=s.variant)
+        x, y, w, h = v.box
+        on = _cover(s.image.focus, (x + words[0] * w, y + words[1] * h, words[2] * w, words[3] * h))
+        if v.under <= CROWDED and on <= ON_WORDS:
+            fit.append((v.under > 0.08, v.under if v.under > 0.08 else 0.0, i))
+    return min(fit)[2] if fit else None
 
 
 def _photo(s: PageSpec, look: int, *, at: tuple[float, float], text: Box | None = None) -> tuple[str, Box]:
@@ -210,11 +232,13 @@ def _under(s: PageSpec, crop: Box, y0: float, y1: float, x1: float | None = None
     return s.image.region_tones(crop, (x0 / s.width, y0 / s.height, ((x1 or s.width) - x0) / s.width, (y1 - y0) / s.height))
 
 
+ON_WORDS = 0.08  # share of the subject that the words themselves may cover
+SMALLER = 0.76  # words that have no free place get one size smaller before they leave the photograph
 CROWDED = 0.2  # share of the subject under the words' whole box: more, and the line gets a page of its own
 GREY = ("#101010", "#8A8A8A", "#E8E8E8")  # what a clip shows when nobody has looked at it
 
 
-def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "") -> str:
+def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0) -> str:
     """A photograph (or a moving clip) over the whole frame, with or without its line."""
     u, W, H_ = _u(s), float(s.width), float(s.height)
     wide = _aspect(s) == "16:9"
@@ -224,7 +248,7 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "") -> str:
     tw = min(a.w, W * 0.5) if wide else a.w
     room = (a.low - a.y) * (0.8 if wide else 0.4)
     n = 5 if wide else 4
-    px = _largest(s, head, tw, room - (90 * u if tag else 0), most=132 if not wide else 120, least=64, lines=n, tight=tight) if head else 0
+    px = _largest(s, head, tw, room - (90 * u if tag else 0), most=132 if not wide else 120, least=64, lines=n, tight=tight) * size if head else 0
     need = (_est_lines(head, px * u, tw, em=0.55) * px * u * _lead(s, tight) * 1.04 + (90 * u if tag else 0)) if head else 0
     y = a.low - 34 * u - need
     other = False  # words to the right, or above, where the photograph is free
@@ -232,9 +256,15 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "") -> str:
     if clip:
         art, tones = "", s.under_tones or GREY
         foot = tones
+        if s.words_up and head and not wide:
+            other, y = True, a.y + 24 * u
     elif wide and head:
-        places = (((0.74, 0.5), (0.0, 0.0, 0.54, 1.0)), ((0.26, 0.5), (0.46, 0.0, 0.54, 1.0)))
+        ty = (a.y + ((a.low - a.y) - need) * 0.5) / H_
+        places = (((0.74, 0.5), (0.0, 0.0, 0.54, 1.0), (a.x / W, ty, tw / W, need / H_)),
+                  ((0.26, 0.5), (0.46, 0.0, 0.54, 1.0), ((a.x + a.w - tw) / W, ty, tw / W, need / H_)))
         got = _clear(s, sh.look, *places)
+        if got is None and size == 1.0 and px * SMALLER >= 58:
+            return picture(s, a, sh, tag=tag, size=SMALLER)
         if got is None:
             return type_(s, a, replace(sh, tone=1))  # on the light field: what stands next to it is dark
         other = bool(got)
@@ -244,9 +274,11 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "") -> str:
         foot = _under(s, crop, a.low, H_)
     elif head:
         top = a.y + 24 * u
-        places = (((0.5, max(0.26, (y / H_) * 0.56)), (0.0, y / H_, 1.0, 1 - y / H_)),
-                  ((0.5, 0.66), (0.0, 0.0, 1.0, (top + need) / H_)))
+        places = (((0.5, max(0.26, (y / H_) * 0.56)), (0.0, y / H_, 1.0, 1 - y / H_), (a.x / W, y / H_, tw / W, need / H_)),
+                  ((0.5, 0.66), (0.0, 0.0, 1.0, (top + need) / H_), (a.x / W, top / H_, tw / W, need / H_)))
         got = _clear(s, sh.look, *places)
+        if got is None and size == 1.0 and px * SMALLER >= 58:
+            return picture(s, a, sh, tag=tag, size=SMALLER)
         if got is None:
             return type_(s, a, replace(sh, tone=1))  # on the light field: what stands next to it is dark
         other = bool(got)
@@ -258,22 +290,32 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "") -> str:
     else:
         art, crop = _photo(s, sh.look, at=(0.5, 0.42))
         tones, foot = _under(s, crop, a.low - 10 * u, H_), ()
-    dark = _dark(s)
-    k = _strength((*tones, *foot), dark)
+    g = _ground_for(s, (*tones, *foot))
+    ink = _ink_on(s, g)
+    k = _strength((*tones, *foot), g, ink)
     if wide and head:
-        shade = _side_shade(s, a.x + tw, k, fade=W * 0.24, right=other) + _shade(s, a.low, _strength(foot, dark), fade=130 * u, el="shade_foot")
+        shade = _side_shade(s, a.x + tw, k, fade=W * 0.24, right=other, ground=g) + _shade(
+            s, a.low, _strength(foot, g, ink), fade=130 * u, el="shade_foot", ground=g)
         y = a.y + ((a.low - a.y) - need) * 0.5
     elif other:
-        shade = _shade_top(s, y + need, _strength(tones, dark), fade=300 * u) + _shade(
-            s, a.low, _strength(foot, dark), fade=170 * u, el="shade_foot")
+        shade = _shade_top(s, y + need, _strength(tones, g, ink), fade=300 * u, ground=g) + _shade(
+            s, a.low, _strength(foot, g, ink), fade=170 * u, el="shade_foot", ground=g)
     else:
-        shade = _shade(s, (y - 24 * u) if head else a.low, k, fade=(330 if head else 200) * u)
+        shade = _shade(s, (y - 24 * u) if head else a.low, k, fade=(330 if head else 200) * u, ground=g)
     words = ""
     if head:
         words = _col(x, y - 20 * u, tw, need + 34 * u, (_tag(s, "fact_label", tag) if tag else "") + _display(
             s, "fact" if tag else "headline", head, px, lines=n, highlight=sh.highlight, tight=tight),
             just="center" if wide else "flex-start" if other else "flex-end", gap=24 * u)
+    if ink != WHITE:
+        return art + shade + _on_light(s, words, g, ink) + quiet(s, a, ink)
     return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, "#F2F5F8")
+
+
+def _on_light(s: PageSpec, inner: str, ground: str, ink: str) -> str:
+    hot = ensure_contrast(s.palette.accent, mix(ground, "#000000", 0.12), 3.9)[0]
+    on = "#0B0F14" if luminance(hot) > 0.2 else WHITE
+    return f'<div style="--ink:{ink};--display:{ink};--ink-muted:{ink};--accent:{hot};--on-accent:{on}">{inner}</div>'
 
 
 def _on_dark(s: PageSpec, inner: str, tones: tuple[str, ...] = (), strength: float = 1.0) -> str:
@@ -294,7 +336,7 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     if not sh.head:
         return _shade(s, a.low, _strength(tones, dark), fade=260 * u) + quiet(s, a, "#F2F5F8")
     tw = min(a.w, s.width * 0.42) if wide else a.w
-    top = s.height * (H_FRAMED if s.presenter_framed else FACE_LOW) + 30 * u
+    top = s.height * (H_FRAMED if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
     room = (a.low - a.y) * 0.8 if wide else a.low - 26 * u - top
     px = _largest(s, sh.head, tw, room, most=112 if s.presenter_framed else 96, least=58, lines=4, tight=1.0)
     need = _est_lines(sh.head, px * u, tw, em=0.55) * px * u * _lead(s, 1.0) * 1.04
@@ -308,6 +350,14 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
         ground = (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:'
                   f'{_colours(s, 0)[0]}"></div>')
     return ground + shade + _on_dark(s, words) + quiet(s, a, "#F2F5F8")
+
+
+def motion(s: PageSpec, a: Area) -> str:
+    """A finished motion-graphics clip brings its own words: here only the line of fine print."""
+    if s.whole:
+        return _shade(s, a.low, _strength(s.under_tones or GREY, _dark(s)), fade=200 * _u(s)) + quiet(s, a, "#F2F5F8")
+    colour, ink = _colours(s, 0)
+    return _field(s, colour, ink, quiet(s, a, ink), "")
 
 
 H_FRAMED = 0.46  # the share of a tall frame a wide clip fills
@@ -485,7 +535,9 @@ def page(s: PageSpec) -> str:
     if sh.kind in FACE:
         return presenter(s, a, sh)
     if sh.kind in ("picture", "detail", "clip"):
-        return picture(s, a, sh)
+        return picture(s, a, sh, tag=lang.label(s.language, "fact") if sh.label == "fact" else "")
+    if sh.kind == "motion":
+        return motion(s, a)
     if sh.kind == "fact":
         return picture(s, a, sh, tag=lang.label(s.language, "fact")) if s.image is not None else type_(s, a, sh)
     if sh.kind == "figure":

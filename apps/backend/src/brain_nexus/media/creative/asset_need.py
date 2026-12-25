@@ -15,8 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class AssetNeed(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    need_id: str = Field(pattern=r"^(art|say|pres):[a-z0-9_]{1,40}$")  # stable for the same brief: part of the request key
-    role: Literal["artwork", "narration", "presenter"]
+    need_id: str = Field(pattern=r"^(art|say|pres|roll):[a-z0-9_]{1,40}$")  # stable for the same brief: part of the request key
+    role: Literal["artwork", "narration", "presenter", "b_roll"]  # b_roll: a silent moving clip, without words in it
     unit_id: str | None = Field(default=None, pattern=r"^u[0-9]{2}$")  # None: the whole piece
     purpose: Literal["hero", "scene", "infographic", "thumbnail", "b_roll", "voice_over", "presenter"]
     text: str = Field(min_length=1, max_length=4000)  # artwork: the picture prompt; otherwise the exact spoken words

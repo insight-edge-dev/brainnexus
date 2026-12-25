@@ -18,6 +18,7 @@ from typing import Any
 
 from brain_nexus.media.creative import dataset as dset
 from brain_nexus.media.creative import direct as D
+from brain_nexus.media.creative import head as HD
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import motion as MO
 from brain_nexus.media.creative import provider_media as PM
@@ -31,8 +32,6 @@ from brain_nexus.media.creative.provider_media import Box
 CAPTION_PX = {"9:16": 62, "16:9": 46}  # at the 1080 reference; a phone shows a third of it
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
 RISE_S = 0.16  # words arrive quickly and then stand still
-CLOSE = 1.42  # how much closer the second framing of a presenter is
-HEAD_LEFT = 0.05  # room above the head in the close framing
 
 
 @dataclass(frozen=True)
@@ -63,11 +62,20 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
         v = voice.get(sc.section_index)
         say = tuple(D.Say(w.text, lead + w.start_ms / 1000, lead + w.end_ms / 1000) for w in v.words) if v is not None \
             else D.estimated(timed_text(u, bool(brief.timing and brief.timing.voiced)), length)
-        has = D.Has(picture=media.artwork_for(brief, u.index) is not None, presenter=u.unit_id in clips)
+        has = D.Has(picture=has_picture(brief, media, u), presenter=u.unit_id in clips,
+                    clip_s=media.clips.get(("b_roll", u.unit_id), (0,))[0] / 1000,
+                    motion_s=media.clips.get(("motion", u.unit_id), (0,))[0] / 1000)
         got = D.direct(u, length, say, has, rhythm=rhythm)
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
     return out
+
+
+def has_picture(brief: StructuredCreativeBrief, media: PM.ProviderMedia, u: ContentUnit) -> bool:
+    """Whether the scene has a photograph to show. A presenter without one of their own needs none: another scene's
+    picture between their two framings would only be the same picture again."""
+    a = media.artwork_for(brief, u.index)
+    return a is not None and (a.source == "own" or not (u.presenter and u.unit_id in media.of("presenter")))
 
 
 def area_for(brief: StructuredCreativeBrief, specs: list[H.PageSpec], fr: tuple[int, int], safe: dict[str, int],
@@ -124,6 +132,8 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
         overrides.get("presenter_look") != "full")
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
+    if not has_picture(brief, media, t.unit):
+        spec.image = None
     return spec, chart
 
 
@@ -134,29 +144,12 @@ def page_note(brief: StructuredCreativeBrief, note: str) -> str:
 
 
 # ---- the presenter ------------------------------------------------------------------------------------------------
-def framing(seen: bytes, shot: D.Shot, box: tuple[float, float], *, framed: bool) -> Box:
-    """The part of the presenter's clip one shot shows: the whole of it, or closer round the face; beside words in a
-    wide frame the face stands to the right of them."""
-    from PIL import Image
-
-    im = Image.open(io.BytesIO(seen))
-    bw, bh = box
-    if im.width > im.height:
-        face = MO.face_centre(seen)
-        if framed or bh > bw:
-            return MO.wide_view(seen, bw, bh)
-        k = 1.3 if shot.head else CLOSE if shot.kind == "close" else 1.0
-        w = h = 1 / k
-        x = min(1 - w, max(0.0, face - w * (0.68 if shot.head else 0.5)))
-        return round(x, 4), round((1 - h) * 0.12, 4), round(w, 4), round(h, 4)
-    ratio = (bw / bh) / (im.width / im.height)
-    w, h = (1.0, 1.0 / ratio) if ratio >= 1 else (ratio, 1.0)
-    lift = MO.head_lift(seen)
-    top = (lift + MO.HEAD_TOP) / (1 + lift) if lift else MO.HEAD_TOP * 0.8
-    k = CLOSE if shot.kind == "close" else 1 + lift
-    w, h = w / k, h / k
-    y = min(1 - h, max(0.0, top - (HEAD_LEFT if shot.kind == "close" else MO.HEAD_TOP) * h))
-    return round((1 - w) / 2, 4), round(y, 4), round(w, 4), round(h, 4)
+def framing(head: HD.Head, clip: tuple[int, int], shot: D.Shot, box: tuple[float, float], *,
+            wide_frame: bool = False) -> Box:
+    """The part of the presenter's clip one shot shows: as filmed, or closer round the face; beside words in a wide frame
+    the face stands to the right of them."""
+    beside = bool(shot.head) and wide_frame and clip[0] > clip[1]
+    return HD.view(head, clip, box, close=shot.kind == "close", face_at=0.68 if beside else 0.5)
 
 
 # ---- one shot as a clip -------------------------------------------------------------------------------------------
@@ -169,6 +162,7 @@ class Moving:
     view: Box = (0.0, 0.0, 1.0, 1.0)
     from_s: float = 0.0
     box: tuple[int, int, int, int] = (0, 0, 2, 2)
+    slower: float = 1.0
 
 
 def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving: Moving | None, chart: bool,
@@ -208,7 +202,7 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
             args.extend(["-ss", f"{moving.from_s:.3f}"])
         args.extend(["-i", str(moving.clip)])
         wait = max(0.0, -moving.from_s)
-        fg.append(f"[{k}:v]fps={fps},setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={wait:.3f}:stop_mode=clone:"
+        fg.append(f"[{k}:v]setpts=(PTS-STARTPTS)*{moving.slower:.4f},fps={fps},tpad=start_mode=clone:start_duration={wait:.3f}:stop_mode=clone:"
                   f"stop_duration={dur:.3f},crop=iw*{v[2]}:ih*{v[3]}:iw*{v[0]}:ih*{v[1]},scale={bw}:{bh}:flags=lanczos,"
                   "setsar=1,format=rgba[mv]")
         k += 1
@@ -308,6 +302,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
            work: Path, burn_in: bool, media: PM.ProviderMedia, voice: dict[int, Any],
            overrides: dict[str, dict[str, Any]], safe: dict[str, int]) -> dict[str, Any]:
     """Joined picture, caption band, scenes and transitions of a piece whose media are all there."""
+    from PIL import Image
+
     from brain_nexus.media.composer import compose
     from brain_nexus.media.creative.produce import _metrics_summary, dhash
     from brain_nexus.media.render import video as rvideo
@@ -315,13 +311,18 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     counts = compose.clip_frames(sb)
     looks: dict[str, bytes] = {}
     files: dict[str, Path] = {}
+    heads: dict[str, HD.Head] = {}
+    sizes: dict[str, tuple[int, int]] = {}
     (work / "clips").mkdir(exist_ok=True)
+    moving = _moving_clips(media, work, fr)
     for uid, i in media.of("presenter").items():
         if uid is None:
             continue
         files[uid] = work / "clips" / f"{uid}.mp4"
         files[uid].write_bytes(media.data[i.asset_sha256])
         looks[uid] = rvideo.poster_frame(files[uid], at_ms=400, out_name=f"{uid}.png").read_bytes()
+        heads[uid] = HD.find(files[uid], work / "clips")
+        sizes[uid] = Image.open(io.BytesIO(looks[uid])).size
     plan = takes(brief, sb, counts, fps, voice, media, overrides)
     many = brief.format_key == "longform_education"
     specs: list[tuple[Take, H.PageSpec, Any]] = []
@@ -339,10 +340,21 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                                 font_px=CAPTION_PX.get(aspect, 50), accent=_caption_accent(brief))
     area = area_for(brief, [s for _t, s, _c in specs], fr, safe, band)
     pages = []
+    views: list[tuple[Box, tuple[int, int, int, int], dict[str, int]] | None] = []  # of the presenter: view, box, head on the page
     for t, spec, _chart in specs:
+        views.append(None)
         # a line that the voice reads out needs no caption on top: it may use that room
-        if t.shot.kind in D.FACE and t.unit.unit_id in looks:
-            spec.under_tones = _lower_tones(looks[t.unit.unit_id])
+        uid = t.unit.unit_id
+        if t.shot.kind in D.FACE and uid in looks:
+            spec.under_tones = _lower_tones(looks[uid])
+            box = (0, 0, fr[0], 2 * round(fr[1] * SH.H_FRAMED / 2) if spec.presenter_framed else fr[1])
+            v = framing(heads[uid], sizes[uid], t.shot, (box[2], box[3]), wide_frame=fr[0] > fr[1])
+            face = HD.on_page(heads[uid], v, box)
+            views[-1] = v, box, face
+            spec.face_low = (face["y"] + face["h"]) / fr[1]
+        elif t.shot.kind in ("clip", "motion"):
+            c = moving[("b_roll" if t.shot.kind == "clip" else "motion", uid)]
+            spec.under_tones, spec.whole, spec.words_up = c.tones, c.whole, c.words_up
         spec.area = replace(area, low=area.quiet_y - 26 * u) if voice and _line_only(t, fps) else area
         html = H.page_html(spec)
         n = max((int(x) for x in _steps_in(html)), default=0)
@@ -361,14 +373,14 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         mark = work / "mark.png"
         mark.write_bytes(stamp.strip(*fr))
     clips, units_out = [], []
-    todo = iter(zip(specs, pages, strict=True))
+    todo = iter(zip(specs, pages, views, strict=True))
     for sc, scene in zip(sb.scenes, plan, strict=True):
         unit = brief.units[sc.section_index]
         folder = work / sc.scene_id
         folder.mkdir(exist_ok=True)
         parts, shots_out = [], []
         for k in range(len(scene)):
-            (t, spec, chart), (page, n) = next(todo)
+            (t, spec, chart), (page, n), seen_at = next(todo)
             pr = res[page.id]
             d = folder / t.shot.key
             d.mkdir(exist_ok=True)
@@ -379,10 +391,15 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 for f in range(CHART_FRAMES):
                     (d / f"c_{f:03d}.png").write_bytes(pr.png(f"c_{f:03d}"))
             m, seen = None, looks.get(unit.unit_id)
-            if t.shot.kind in D.FACE and seen is not None:
-                bh = 2 * round(fr[1] * SH.H_FRAMED / 2) if spec.presenter_framed else fr[1]
-                m = Moving(clip=files[unit.unit_id], view=framing(seen, t.shot, (fr[0], bh), framed=spec.presenter_framed),
-                           from_s=round(t.first / fps - t.lead_s, 3), box=(0, 0, fr[0], bh))
+            frozen = 0
+            if seen_at is not None:
+                m = Moving(clip=files[unit.unit_id], view=seen_at[0], from_s=round(t.first / fps - t.lead_s, 3), box=seen_at[1])
+            elif t.shot.kind in ("clip", "motion"):
+                c = moving[("b_roll" if t.shot.kind == "clip" else "motion", unit.unit_id)]
+                left = max(0.2, c.length_s - t.shot.from_s)
+                slower = min(D.SLOWER, max(1.0, t.shot.seconds / left))
+                frozen = max(0, round((t.shot.seconds - left * slower) * 1000))
+                m, seen = Moving(clip=c.path, view=c.view, from_s=t.shot.from_s, box=c.box, slower=slower), c.poster
             elif spec.placed and spec.image is not None:
                 m = Moving(picture=MO.picture_motion(spec.image, spec.placed[0], None, d, unit.index + k))
             times = step_times(t, n, fps)
@@ -394,6 +411,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             key = out.put("scene_keyframe", png, label=f"{brief.brief_id} {sc.scene_id} shot {t.shot.key} at {at} ms "
                           "(composed scene)", kind="png", extra={"unit_id": unit.unit_id})
             face = t.shot.kind in D.FACE
+            i = media.of("presenter").get(unit.unit_id)
             shots_out.append({
                 "key": t.shot.key, "kind": t.shot.kind, "layout": "type" if t.shot.kind in ("picture", "fact") and m is None else
                 t.shot.kind if t.shot.kind != "item" else
@@ -403,9 +421,15 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 "keyframe_sha256": key["asset_sha256"], "keyframe_at_ms": at, "dhash": dhash(png),
                 "chart_frames": CHART_FRAMES if has_chart else 0, "steps": n,
                 "picture_motion": m.picture.kind if m is not None and m.picture is not None else None,
+                "clip_frozen_ms": frozen,
+                "head": heads[unit.unit_id].record() if face and unit.unit_id in heads else None,
+                # what the finished file is measured against: lips and sound of this clip (``avsync``)
+                "sync": {"asset_sha256": i.asset_sha256, "clip_from_s": round(t.first / fps - t.lead_s, 3), "view": list(seen_at[0]),
+                         "box": [round(seen_at[1][0] / fr[0], 4), round(seen_at[1][1] / fr[1], 4),
+                                 round(seen_at[1][2] / fr[0], 4), round(seen_at[1][3] / fr[1], 4)],
+                         "face": _face_seen(seen_at[2], fr)} if i is not None and seen_at is not None else None,
                 "words_on_presenter_ms": (round(t.shot.seconds * 1000) if t.shot.head else 0) if face else None,
-                "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr, _face_window(fr) if face and not
-                                               spec.presenter_framed else None,
+                "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr, seen_at[2] if seen_at is not None else None,
                                                under=[(_ground(pr, spec, fr, m, seen, has_chart), None)], placed=spec.placed),
                             "fills_frame": True, "empty_share": 0.0}})
         clips.append(_joined(parts, folder / f"{sc.scene_id}.mp4"))
@@ -420,6 +444,76 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             "picture_ms": [(s["start_ms"] + s["end_ms"]) // 2 for s in shots_out if s["kind"] in D.PHOTO and s["layout"] != "type"]})
     joined, transitions = compose.join_clips(sb, clips, work)
     return {"joined": joined, "transitions": transitions, "band": band, "scenes": units_out}
+
+
+@dataclass(frozen=True)
+class MovingClip:
+    path: Path
+    length_s: float
+    view: Box
+    box: tuple[int, int, int, int]
+    whole: bool  # fills the frame
+    poster: bytes
+    tones: tuple[str, ...]
+    words_up: bool = False  # what it shows is below: the words go above
+
+
+def _moving_clips(media: PM.ProviderMedia, work: Path, fr: tuple[int, int]) -> dict[tuple[str, str], MovingClip]:
+    """B-roll fills the frame, cut around what it shows; a motion-graphics clip is never cut: in another format it stands
+    whole on the brand colour."""
+    from brain_nexus.media.render import video as rvideo
+
+    out = {}
+    for (role, uid), (ms, w, h) in media.clips.items():
+        i = media.of(role)[uid]  # type: ignore[index]
+        p = work / "clips" / f"{role}_{uid}.mp4"
+        p.write_bytes(media.data[i.asset_sha256])
+        posters = [rvideo.poster_frame(p, at_ms=round(ms * f), out_name=f"{role}_{uid}_{k}.png").read_bytes()
+                   for k, f in enumerate((0.1, 0.5, 0.85))]
+        view, box, whole, up = (0.0, 0.0, 1.0, 1.0), (0, 0, *fr), True, False
+        if role == "b_roll":
+            arts = [PM.Artwork.load(x) for x in posters]
+            view = arts[1].crop(*fr, at=(0.5, 0.42)).box
+
+            def busy(y0: float, y1: float) -> float:  # how much of the subject stands in this part of the frame
+                return sum(PM._cover(a.focus, (view[0], view[1] + y0 * view[3], view[2], (y1 - y0) * view[3])) for a in arts)
+            up = busy(0.08, 0.36) + 0.15 < busy(0.4, 0.7)
+        elif abs(w / h - fr[0] / fr[1]) / (fr[0] / fr[1]) > 0.03:
+            k = min(fr[0] / w, fr[1] / h)
+            bw, bh = 2 * round(w * k / 2), 2 * round(h * k / 2)
+            box, whole = ((fr[0] - bw) // 2, round((fr[1] - bh) * 0.4), bw, bh), False
+        tones = tuple(t for x in posters for t in (PM.image_tones(x) if up else _lower_tones(x)))
+        out[(role, uid)] = MovingClip(p, ms / 1000, view, box, whole, posters[1], tones, up)
+    return out
+
+
+def _face_seen(b: dict[str, int], fr: tuple[int, int]) -> list[float]:
+    """The face on the page as shares, below the mark of a test fixture and with a little of what surrounds it."""
+    y0 = max(b["y"] / fr[1], 0.07)
+    y1 = min(1.0, (b["y"] + b["h"]) / fr[1])
+    return [round(b["x"] / fr[0], 4), round(y0, 4), round(max(0.02, b["w"] / fr[0]), 4), round(max(0.02, y1 - y0), 4)]
+
+
+def lip_sync(ctx: Any, final: Path, scenes: list[dict[str, Any]], work: Path) -> list[dict[str, Any]]:
+    """The longest presenter shot of every scene, measured in the finished file."""
+    from brain_nexus.media.creative import avsync
+
+    out = []
+    for sc in scenes:
+        mine = [s for s in sc.get("shots") or [] if s.get("sync")]
+        s = max(mine, key=lambda x: x["end_ms"] - x["start_ms"], default=None)
+        if s is None:
+            continue
+        q = s["sync"]
+        clip = work / f"sync_{sc['unit_id']}.mp4"
+        clip.write_bytes(ctx.store.get(ctx.tenant_id, ctx.brand_id, q["asset_sha256"]))
+        late = max(0.0, -q["clip_from_s"])  # the clip starts a little after the scene
+        got = avsync.measure(clip, final, work, clip_from_s=q["clip_from_s"] + late, final_from_s=s["start_ms"] / 1000 + late,
+                             length_s=(s["end_ms"] - s["start_ms"]) / 1000 - late, view=tuple(q["view"]), face=tuple(q["face"]),
+                             box=tuple(q["box"]))
+        clip.unlink(missing_ok=True)
+        out.append({"unit_id": sc["unit_id"], "shot": s["key"], "at_ms": s["start_ms"], **got})
+    return out
 
 
 def _lower_tones(png: bytes) -> tuple[str, ...]:
@@ -445,13 +539,6 @@ def _is_wide(png: bytes | None) -> bool:
     return bool(w > h)
 
 
-def _face_window(fr: tuple[int, int]) -> dict[str, int]:
-    """The part of a full-frame presenter that no word may cover."""
-    w, h = fr
-    return {"x": round(w * 0.55), "y": 0, "w": round(w * 0.25), "h": round(h * 0.7)} if w > h else \
-        {"x": round(w * 0.14), "y": round(h * 0.06), "w": round(w * 0.72), "h": round(h * (SH.FACE_LOW - 0.06))}
-
-
 def _caption_accent(brief: StructuredCreativeBrief) -> str:
     """The brand's accent, light enough for the dark caption field."""
     from brain_nexus.media.creative.palette import ensure_contrast
@@ -474,8 +561,11 @@ def _line_said(t: Take, sc: Any, fps: int) -> list[int] | None:
     got = D.said(t.say, t.shot.head) if t.shot.head else None
     if got is not None and t.first == 0 and sum(w.start_s < got[0] - 0.01 for w in t.say) <= 2:
         got = (0.0, got[1])  # "Myth:", which the page shows as its label, is no caption of its own
+    k = next((i for i, w in enumerate(t.say) if got is not None and abs(w.start_s - got[0]) < 0.01), 0)
+    if got is not None and k and t.say[k - 1].text.endswith(":") and (k == 1 or t.say[k - 2].text[-1:] in ".?!।"):
+        got = (t.say[k - 1].start_s, got[1])  # nor is "Fact:"
     if got is not None and _line_only(t, fps):
-        return [sc.start_ms + round(max(got[0], t.first / fps - 0.2) * 1000), sc.start_ms + round(max(got[1], t.end / fps) * 1000)]
+        return [sc.start_ms + round(max(got[0], t.first / fps - 0.7) * 1000), sc.start_ms + round(max(got[1], t.end / fps) * 1000)]
     if got is None or min(got[1], t.end / fps) - max(got[0], t.first / fps) < 0.75 * (got[1] - got[0]):
         return None
     return [sc.start_ms + round(got[0] * 1000), sc.start_ms + round(got[1] * 1000)]
