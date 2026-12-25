@@ -44,6 +44,7 @@ PRICES: dict[str, dict[str, Any]] = {
     "hyperframes": {"unit": "second", "starting": 2_500, "upper": 10_000, "model_id": "hyperframes-render",
                     "source": f"owner's signed-in account ({READ}): from USD 0.15 a minute; upper bound four times that"},
 }
+STARTING_ONLY = frozenset({"avatar_6", "avatar_3", "video_1", "hyperframes"})  # HeyGen states "from" prices, no upper one
 PADDING_S = 3  # a lip-synced clip may run this much longer than its speech (``video_tasks.PADDING_S``)
 # Finished files per deliverable (Mission 43 decision D5): only these go to Cloudinary, once, after the stage; samples,
 # layers, captions, manifests and replaced attempts stay on local storage. Checked against real compositions in the tests.

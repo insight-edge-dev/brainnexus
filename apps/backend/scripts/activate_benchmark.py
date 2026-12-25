@@ -443,7 +443,9 @@ def price_lines(a: dict[str, Any], models: dict[str, list[str]]) -> list[str]:
     from brain_nexus.media.benchmark import costs
 
     prices, step = prices_of(a)
-    return [*(f"   {e:<13} USD {Decimal(v) / MICRO} per {costs.PRICES[e]['unit']}" for e, v in sorted(prices.items())),
+    return [*(f"   {e:<13} USD {Decimal(v) / MICRO} per {costs.PRICES[e]['unit']}"
+              + (" (your stated maximum: HeyGen names only a starting price)" if e in costs.STARTING_ONLY else "")
+              for e, v in sorted(prices.items())),
             f"   HeyGen bills in steps of {step} second(s). Allowed models: "
             + "; ".join(f"{p}: {', '.join(models[p])}" for p in PROVIDERS)]
 
@@ -736,17 +738,18 @@ def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
     if absent := [n for n, c in (("ELEVENLABS_API_KEY", speech), ("HEYGEN_API_KEY", video)) if not c.configured]:
         cli.emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "missing": absent, "network_calls": 0})
         return EXIT_REFUSED
-    avatars, note, more = [], "", None
+    avatars, note, more, old = [], "", None, 0
     try:
         looks, bad, more = video.read_avatar_looks(ownership="public", progress=lambda page, n: say(
             f"  HeyGen stock avatars: {n:,} looks read ...") if page % 20 == 0 else None)
         avatars, odd = pc.keep_valid("avatars", [vars(x) for x in looks])
         if avatars:
-            pc.write_cache("avatars", avatars, scope="public", complete=not more)
+            old = pc.write_cache("avatars", avatars, scope="public", complete=not more).get("kept_from_earlier", 0)
         note = (f"{len(avatars):,} stock looks read" + (f", {bad + odd} rows could not be used" if bad + odd else "")
-                + (", THE LIST IS NOT COMPLETE: HeyGen has more" if more else ", the whole list"))
+                + (", THE LIST IS NOT COMPLETE: HeyGen has more" if more else ", the whole list")
+                + (f"; the {old:,} others of the earlier list were kept" if old else ""))
     except ProviderError as e:
-        note = f"the avatar list could not be read ({e.kind.value})"
+        note = f"the avatar list could not be read ({e.kind.value}); an earlier list stays as it is"
     best = recommend(avatars, complete=not more)
     image = next((x["preview_image_url"] for x in best["items"] if x["preview_image_url"]), None)
     facts = pa.read(speech, video, voices={k: used[k][0] for k in ("en", "hi")}, clips=planned_clips(), reference_image=image,
@@ -769,6 +772,10 @@ def account_lines(f: Any) -> list[str]:
     if (e := f.elevenlabs) is not None:
         out.append(f"\nElevenLabs plan: {e.plan or 'not named'} ({e.status or 'status not named'}). Commercial use needs a paid "
                    "plan.")
+        out.append("  Credits: not named by the account." if e.credits_used is None or e.credits_allowed is None else
+                   f"  Credits: {e.credits_used:,} of {e.credits_allowed:,} used"
+                   + (f", counted anew on {datetime.fromtimestamp(e.credits_reset_unix, timezone.utc):%Y-%m-%d}"
+                      if e.credits_reset_unix else "") + ".")
         for lang, v in sorted(e.voices.items()):
             until = (f"; stops being usable on {datetime.fromtimestamp(v.ends_at_unix, timezone.utc):%Y-%m-%d}"
                      if v.ends_at_unix else "")
@@ -794,8 +801,10 @@ def account_lines(f: Any) -> list[str]:
     for engine in f.not_estimable:
         out.append(f"{'Avatar 6' if engine == 'avatar_6' else 'HeyGen Video 1'}: NOT ESTIMABLE. HeyGen accepted the request but "
                    "cannot price it in advance for this account (documented for several kinds of billing). The upper bounds of "
-                   "the plan stay in force; take the price from your price list.")
-    out.append("HeyGen does not calculate Avatar 3 or HyperFrames: take both from your price list.")
+                   "the plan stay in force. Not known is not zero: an order runs only when you type the most you accept per "
+                   "second into the approval file.")
+    out.append("HeyGen does not calculate Avatar 3 or HyperFrames: take both from your price list, and where it only says "
+               "'from', type the most you accept.")
     out += [f"NOT READ {k}: {v}" for k, v in f.not_read.items()]
     for code, prov, text in pa.problems(f, ["elevenlabs", "heygen"], voice_ids=[
             v.voice_id for v in (f.elevenlabs.voices.values() if f.elevenlabs else ())]):

@@ -13,7 +13,7 @@
   "decision_reference": "",
   "existing_keys": "existing keys kept, owner decision 2026-12-25; exposure risk known",
   "prices": {
-    "_comment": "Copy each price from your signed-in account. Prices in USD. Leave a price empty when you have not confirmed it. avatar_6 is the 1080p standard model. avatar_3 is only needed for the comparison video, video_1 (768p) and hyperframes (1080p) only for the full stage. heygen_billing_step_seconds: 1 when HeyGen bills every second, 60 when it bills whole minutes.",
+    "_comment": "Copy each price from your signed-in account. Prices in USD. Leave a price empty when you have not confirmed it: then nothing is ordered with it. HeyGen shows only starting prices (\"from\") and cannot calculate Video 1 in advance for every account: type the most you accept per second or minute, and that figure is the stated maximum of each order. avatar_6 is the 1080p standard model. avatar_3 is only needed for the comparison video, video_1 (768p) and hyperframes (1080p) only for the full stage. heygen_billing_step_seconds: 1 when HeyGen bills every second, 60 when it bills whole minutes.",
     "checked_on": "",
     "openai_most_per_picture": 0.075,
     "elevenlabs_per_1000_characters": null,

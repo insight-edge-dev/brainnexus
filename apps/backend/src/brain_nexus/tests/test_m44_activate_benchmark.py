@@ -65,7 +65,8 @@ def desk(tmp_path, monkeypatch):
         monkeypatch.setenv(k, env[k])
     monkeypatch.setattr(pv, "consents_path", lambda: tmp_path / "avatars.json")
     pa.save(pa.AccountFacts(read_at=datetime.now(timezone.utc), heygen=pa.VideoAccount(billing="wallet", balance=100),
-                            elevenlabs=pa.SpeechAccount(plan="creator", status="active", voices={
+                            elevenlabs=pa.SpeechAccount(plan="creator", status="active", credits_used=0,
+                                                         credits_allowed=131_000, voices={
                                 k: pa.VoiceFacts(voice_id=v) for k, v in (("en", "v_en"), ("hi", "v_hi"))})),
             tmp_path / "accounts.json")
 
