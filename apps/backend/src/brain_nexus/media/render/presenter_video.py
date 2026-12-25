@@ -26,6 +26,7 @@ import io
 import json
 import re
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
@@ -52,10 +53,14 @@ def _increment(environ: Any = None) -> int:
         return 60
 
 
-def _consents() -> dict[str, video_tasks.AvatarConsent]:
+def consents_path() -> Path:
     from brain_nexus.config.environment import REPO_ROOT
 
-    return video_tasks.load_consents(REPO_ROOT / ".local" / "heygen_avatars.json")
+    return REPO_ROOT / ".local" / "heygen_avatars.json"
+
+
+def _consents() -> dict[str, video_tasks.AvatarConsent]:
+    return video_tasks.load_consents(consents_path())
 
 
 def load_consents_safe(provider_id: str, consents: dict[str, video_tasks.AvatarConsent] | None

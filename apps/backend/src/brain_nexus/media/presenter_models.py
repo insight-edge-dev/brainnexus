@@ -131,6 +131,10 @@ class CatalogAvatar(_Out):
     supported_api_engines: list[str]
     preferred_orientation: str | None = None
     status: str | None = None
+    group_id: str | None = None
+    tags: list[str] = []
+    preview_image_url: str | None = None
+    preview_video_url: str | None = None
     consent: CatalogConsent
     selectable: bool
     approved_voice_ids: list[str]
@@ -151,6 +155,7 @@ class CatalogWallet(_Out):
     billing_type: str | None = None
     remaining_balance: float | None = None
     currency: str | None = None
+    plan: str | None = None
 
 
 class PresenterCatalog(_Out):

@@ -371,6 +371,10 @@ class AvatarLook:
     supported_api_engines: tuple[str, ...]
     preferred_orientation: str | None
     status: str | None
+    group_id: str | None = None        # the person: several looks (clothes, room) share one group
+    tags: tuple[str, ...] = ()         # HeyGen's own words about the look
+    preview_image_url: str | None = None
+    preview_video_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -389,6 +393,7 @@ class Wallet:
     billing_type: str | None
     remaining_balance: float | None
     currency: str | None
+    plan: str | None = None            # only for a web plan; an API wallet has none
 
 
 # ---- client --------------------------------------------------------------------------------------------------------
@@ -521,40 +526,56 @@ class HeyGenClient:
         return resp.body
 
     def _paged(self, path: str, query: dict[str, Any], max_pages: int) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
+        return [x for x in self._pages(path, query, max_pages)[0] if isinstance(x, dict)]
+
+    def _pages(self, path: str, query: dict[str, Any], max_pages: int) -> tuple[list[Any], bool]:
+        """Every row as sent, and whether the list goes on after ``max_pages``."""
+        items: list[Any] = []
         token: str | None = None
         for _ in range(max_pages):
             obj = self._call("GET", path, query={**query, "token": token}, submitted=False)
             data = obj.get("data")
             if isinstance(data, dict) and isinstance(data.get("data"), list):  # tolerate an enveloped page
                 obj, data = data, data["data"]
-            items.extend(x for x in (data or []) if isinstance(x, dict))
+            items.extend(data if isinstance(data, list) else [])
             nxt = obj.get("next_token")
             if not obj.get("has_more") or not isinstance(nxt, str) or not nxt:
-                break
+                return items, False
             token = nxt
-        return items
+        return items, True
 
     def list_avatar_looks(self, *, avatar_type: str | None = None, ownership: str | None = None,
                           max_pages: int = 10) -> list[AvatarLook]:
+        return self.read_avatar_looks(avatar_type=avatar_type, ownership=ownership, max_pages=max_pages)[0]
+
+    def read_avatar_looks(self, *, avatar_type: str | None = None, ownership: str | None = None, max_pages: int = 100
+                          ) -> tuple[list[AvatarLook], int, bool]:
+        """(looks, rows skipped because they have no usable id, whether HeyGen has more than was read)."""
         if avatar_type not in (None, "studio_avatar", "digital_twin", "photo_avatar"):
             raise ValueError("unknown avatar_type")
         if ownership not in (None, "public", "private"):
             raise ValueError("unknown ownership")
-        rows = self._paged("/v3/avatars/looks", {"avatar_type": avatar_type, "ownership": ownership, "limit": 50},
-                           max_pages)
-        out = []
+        rows, more = self._pages("/v3/avatars/looks", {"avatar_type": avatar_type, "ownership": ownership, "limit": 50},
+                                 max_pages)
+        out: list[AvatarLook] = []
+
+        def link(v: Any) -> str | None:
+            return v if isinstance(v, str) and len(v) <= 2000 and host_allowed(v, self.config.download_host_suffixes) else None
+
         for r in rows:
-            aid = r.get("id")
-            if isinstance(aid, str) and _PROVIDER_ID_TOKEN.match(aid):
-                eng = r.get("supported_api_engines")
-                out.append(AvatarLook(avatar_id=aid, name=str(r.get("name") or "")[:200],
-                                      avatar_type=_safe(r.get("avatar_type")), gender=_safe(r.get("gender")),
-                                      default_voice_id=_safe(r.get("default_voice_id")),
-                                      supported_api_engines=tuple(e for e in (eng or []) if e in ENGINES),
-                                      preferred_orientation=_safe(r.get("preferred_orientation")),
-                                      status=_safe(r.get("status"))))
-        return out
+            aid = r.get("id") if isinstance(r, dict) else None
+            if not isinstance(aid, str) or not _PROVIDER_ID_TOKEN.match(aid):
+                continue
+            eng, tags = r.get("supported_api_engines"), r.get("tags")
+            out.append(AvatarLook(
+                avatar_id=aid, name="".join(c for c in str(r.get("name") or "") if c.isprintable())[:200], avatar_type=_safe(r.get("avatar_type")),
+                gender=_safe(r.get("gender")), default_voice_id=_safe(r.get("default_voice_id")),
+                supported_api_engines=tuple(e for e in (eng if isinstance(eng, list) else []) if e in ENGINES),
+                preferred_orientation=_safe(r.get("preferred_orientation")), status=_safe(r.get("status")),
+                group_id=_safe(r.get("group_id")), tags=tuple(t for t in (tags if isinstance(tags, list) else [])
+                                                              if isinstance(t, str) and t.strip()),
+                preview_image_url=link(r.get("preview_image_url")), preview_video_url=link(r.get("preview_video_url"))))
+        return out, len(rows) - len(out), more
 
     def list_voices(self, *, voice_type: str = "private", language: str | None = None,
                     max_pages: int = 10) -> list[Voice]:
@@ -606,7 +627,25 @@ class HeyGenClient:
         bal = w.get("remaining_balance")
         return Wallet(billing_type=_safe(d.get("billing_type")),
                       remaining_balance=float(bal) if isinstance(bal, (int, float)) and not isinstance(bal, bool)
-                      else None, currency=_safe(w.get("currency")))
+                      else None, currency=_safe(w.get("currency")),
+                      plan=_safe((d.get("subscription") or {}).get("plan")) if isinstance(d.get("subscription"), dict)
+                      else None)
+
+    def price_estimate(self, call: str, body: dict[str, Any], duration_seconds: float | None = None
+                       ) -> tuple[float, str]:
+        """``POST /v3/pricing/estimate``: what a create call would cost in this account; "Nothing is charged, held or
+        written" (docs/pricing-estimate.md, read 2026-12-25). It prices ``/v3/models/videos`` and ``/v3/models/avatars``,
+        not ``/v3/videos`` or HyperFrames. Returns (amount, unit); one ``api_credit`` is one US dollar."""
+        if call not in ("POST /v3/models/videos", "POST /v3/models/avatars"):
+            raise ValueError("HeyGen does not estimate this call")
+        obj = self._call("POST", "/v3/pricing/estimate", submitted=False, body={
+            "type": call, "body": body, **({"duration_seconds": duration_seconds} if duration_seconds else {})})
+        d = obj.get("data") if isinstance(obj.get("data"), dict) else {}
+        cost, unit = d.get("estimated_cost"), d.get("cost_unit")
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0 or \
+                unit not in ("api_credit", "usd", "plan_credit"):
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "the price estimate has an unexpected shape")
+        return float(cost), str(unit)
 
 
 # ---- request body ----------------------------------------------------------------------------------------------------

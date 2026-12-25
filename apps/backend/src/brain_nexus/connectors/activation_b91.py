@@ -67,10 +67,11 @@ class Budget:
 PROPOSED_BUDGET = Budget(usd_total="15.00", usd_per_microcredit="0.000001", max_microcredits=15_000_000,
                          per_request_max_microcredits=100_000, per_run_max_microcredits=5_000_000,
                          daily_max_microcredits=5_000_000)
-# One presenter clip of up to a minute costs far more than a picture or a paragraph of speech.
+# One presenter clip of a minute costs far more than a picture or a paragraph of speech: at the upper bound of an
+# unconfirmed price (``media/benchmark/costs.PRICES``) the longest clip of the benchmark is USD 6.10.
 HEYGEN_BUDGET = Budget(usd_total="15.00", usd_per_microcredit="0.000001", max_microcredits=15_000_000,
-                       per_request_max_microcredits=3_500_000, per_run_max_microcredits=14_000_000,
-                       daily_max_microcredits=14_000_000)
+                       per_request_max_microcredits=6_500_000, per_run_max_microcredits=15_000_000,
+                       daily_max_microcredits=15_000_000)
 
 
 def proposed_budget(provider_id: str) -> Budget:

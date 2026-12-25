@@ -204,7 +204,11 @@ def test_human_run_catalog_command_validates_then_caches_offline_half(tmp_path, 
     assert heygen_tool.finish_catalog("avatars", [AV], scope="private", cache=False, path=path) == 0
     assert not path.exists()
     assert heygen_tool.finish_catalog("avatars", [AV], scope="private", cache=True, path=path) == 0
-    assert pc.load_cache(path)["avatars"]["items"] == [AV]
+    got = pc.load_cache(path)["avatars"]["items"]
+    assert [{k: a[k] for k in AV} for a in got] == [AV]
+    # one unusable row is left out and counted, it never costs the list (Mission 44)
+    assert heygen_tool.finish_catalog("avatars", [AV, {**AV, "bogus": 1}], scope="private", cache=True, path=path) == 0
+    assert len(pc.load_cache(path)["avatars"]["items"]) == 1 and '"skipped": 1' in capsys.readouterr().out
     # the real read itself stays human-only: the guard refuses a non-interactive caller before any client exists
     args = heygen_tool.build_parser().parse_args(["catalog", "avatars"])
     assert heygen_tool.cmd_catalog(args) == 2
