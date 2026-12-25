@@ -53,6 +53,21 @@ export function dayAfter(day: string): string | null {
 }
 
 /** `tenant`: only for a platform administrator, who reads another client. */
+const DESIGN: Record<string, string> = {
+  "V-CONTRAST": "text is hard to read on its background",
+  "V-BLANK": "a picture is empty",
+  "V-DUPLICATE": "two pictures are the same",
+  "V-REUSE": "a picture was used before",
+  "V-SUBJECT": "a picture does not show its subject",
+};
+/** Why a step stopped, in words: the codes of the design check become sentences, every other text stays as it is. */
+export function reasonText(reason: string): string {
+  const m = /^DESIGN_QUALITY_HELD: (.*)$/s.exec(reason);
+  if (!m) return reason;
+  const found = [...new Set(m[1].match(/[A-Z]+-[A-Z]+/g) ?? [])].map((c) => DESIGN[c]).filter(Boolean);
+  return `The design check stopped this piece${found.length ? `: ${found.join("; ")}` : ""}. Request a regeneration or a revision on its content page. (${m[1]})`;
+}
+
 export const executionHref = (kind: string, id: string, tenant: string | null = null) => `/executions/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`;
 
 /** How often the page asks again (ms): quickly while work runs, slowly while a person decides, never once finished. */

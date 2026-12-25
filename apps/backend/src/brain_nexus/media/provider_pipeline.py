@@ -48,6 +48,7 @@ Quality = Literal["economy", "standard", "premium"]
 Mode = Literal["manual", "automatic"]  # who picks avatar and voice: the named ones, or ``studio_choice`` with its reasons
 OPTIONS: dict[str, tuple[str, ...]] = {
     "narration": ("elevenlabs", "heygen", "openai", "none"), "presenter": ("heygen", "none"),
+    "presenter_audio": ("provider_tts", "external_audio_lipsync", "assembly"),
     "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
     "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
     "mode": ("automatic", "manual"), "speech_model": speech_models.OPTIONS,  # "automatic": ``speech_models.choose`` decides

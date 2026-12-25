@@ -2318,6 +2318,10 @@ def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
         return pv.cost_bound(probe["gw"], ctx.p.scope.tenant_id, ctx.runner.brand_id, provider, bound)
 
     def consent_problems(items: list[dict[str, Any]]) -> list[str]:
+        from brain_nexus.media import studio_minors as minors
+
+        if minors.among(ctx.co.svc.db, (avatar,)):
+            return [f"{minors.CODE}: {minors.SAY}"]
         cons = pv.load_consents_safe(provider, None)
         return [f"segment {it['index']}: {prob[0]}" for it in items
                 if (prob := video_tasks.consent_problem(it["task"], ctx.runner.brand_id, cons)) is not None]

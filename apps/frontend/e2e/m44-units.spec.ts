@@ -95,11 +95,11 @@ test("owner decisions: 'later' stays open; a missing development test is not an 
   expect((await readTestMode(async () => ["a", "b"], async (t) => s(false, t))).status!.mode).toBe("a");
 });
 
-test("the provider settings' plain times pass, and nothing else on those pages is let through", () => {
+test("the provider settings answer in the one UTC wire format: no page is exempt from it", () => {
   const micro = { items: [{ updated_at: "2026-12-25T09:13:09.727010Z" }] };
-  for (const path of ["platform/provider-selections", "platform/provider-selections/presenters?tenant_id=a", "provider-options"]) expect(validateWire(micro, "$", opaqueFor(path)).ok).toBe(true);
-  expect(validateWire({ items: [{ signed_at: "2026-12-25T09:13:09.727010Z" }] }, "$", opaqueFor("provider-options")).ok).toBe(false);
-  expect(validateWire({ items: [{ updatedAt: "x" }] }, "$", opaqueFor("provider-options")).ok).toBe(false);
-  expect(validateWire(micro, "$", opaqueFor("platform/clients")).ok).toBe(false);
-  expect(validateWire(micro, "$", opaqueFor("provider-options-other")).ok).toBe(false);
+  for (const path of ["platform/provider-selections", "platform/provider-selections/presenters?tenant_id=a", "provider-options", "platform/clients", "studio/people"]) {
+    expect(validateWire(micro, "$", opaqueFor(path)).ok, path).toBe(false);
+    expect(validateWire({ items: [{ updated_at: "2026-12-25T09:13:09.727Z" }] }, "$", opaqueFor(path)).ok, path).toBe(true);
+    expect(validateWire({ items: [{ updatedAt: "x" }] }, "$", opaqueFor(path)).ok, path).toBe(false);
+  }
 });

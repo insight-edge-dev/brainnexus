@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
+from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin, row, target_tenant
 from brain_nexus.core.separation import is_self_decision
 
@@ -157,6 +158,7 @@ class ContentStrategies:
         t = target_tenant(p, tenant_id)
         if p.scope.brand_id not in (None, brand):
             raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        own_brand(self.db, p, brand)  # the client's administrator: every brand of that client, the same answer as elsewhere
         with self.db.scoped(t) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id = :b AND tenant_id = :t"), {"b": brand, "t": t}).first() is None:
                 raise ClientError(404, "NOT_FOUND", "brand not found")

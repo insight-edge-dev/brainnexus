@@ -18,6 +18,7 @@ from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.presenter_recommend import ECONOMY, PREMIUM, recommend
+from brain_nexus.media.studio_minors import labelled
 
 USES = ("short_presenter", "presenter_segment")
 
@@ -65,7 +66,7 @@ def _face(a: dict[str, Any], consents: Mapping[str, Any], brand: str | None, sel
             "engines": [n for n, e in (("avatar_6", PREMIUM), ("avatar_3", ECONOMY)) if e in eng],
             "preview_image_url": a.get("preview_image_url"), "preview_video_url": a.get("preview_video_url"),
             "consent": {"status": best["status"], "expires_on": best["expires_on"]},
-            "client_may_choose": a["avatar_id"] in sel.client_may.get("avatar", ()), "in_use": sel.avatar == a["avatar_id"]}
+            "client_may_choose": a["avatar_id"] in sel.client_may.get("avatar", ()) and not labelled(a), "in_use": sel.avatar == a["avatar_id"]}
 
 
 def _voices(consents: Mapping[str, Any], facts: pa.AccountFacts | None, brand: str | None, sel: pp.ProviderPipeline
@@ -122,7 +123,8 @@ def for_client(store: Any, p: Any, *, tenant_id: str | None, brand_id: str | Non
     sel, _problem = pp.resolve_safe(b or "", tenant_id=t, db=store.db)
     may = set(sel.client_may.get("avatar", ()))
     rows = {a["avatar_id"]: a for a in looks if a["avatar_id"] in may}
-    faces = [_face(rows.get(x, {"avatar_id": x}), avatars, b, sel) for x in sel.client_may.get("avatar", ())]
+    faces = [_face(rows.get(x, {"avatar_id": x}), avatars, b, sel) for x in sel.client_may.get("avatar", ())
+             if not labelled(rows.get(x, {}))]
     sounds = [v for v in _voices(voices, facts, b, sel) if any(v["client_may_choose"].values())]
     return {"tenant_id": t, "brand_id": b, "accounts_read_at": None, "presenters": faces, "total_presenters": len(faces),
             "voices": sounds, "recommended": [], "notes": []}

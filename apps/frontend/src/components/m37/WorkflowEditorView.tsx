@@ -36,6 +36,8 @@ import { VersionHistoryDiff } from "../m38/VersionDiff";
 import { NodePanel, Palette } from "../m43/EditorPanels";
 import { TestProgress, type StartedTest } from "../m44/TestProgress";
 import { Schedules } from "./AutomationDetailView";
+import "../avatar-studio/studio.css";
+import { deskOf } from "../avatar-studio/desk";
 import { ActionError, ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 function Header({ a }: { a?: AutomationDetail }) {
@@ -483,6 +485,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
               onRemove={() => tryRemove(sel.id)}
               onConnect={link}
               onDisconnect={removeEdge}
+              studio={{ desk: { ...deskOf(mode, scope), at: { tenant: scope.tenantParam, brand: a.brand_id } }, automation: a.automation_id, language: typeof d.settings.language === "string" ? d.settings.language : null }}
               automations={(siblings.state.data?.items ?? null)?.filter((x) => x.automation_id !== a.automation_id && x.status !== "archived") ?? null}
             />
           ) : (

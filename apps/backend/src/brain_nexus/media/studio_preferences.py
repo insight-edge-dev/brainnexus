@@ -33,7 +33,7 @@ LABEL = {"mode": "Selection", "avatar": "Presenter", "voice_en": "English voice"
          "speech_model": "Speech model", "presenter_engine": "Presenter engine", "narration": "Narration by",
          "presenter": "Presenter video by", "presenter_audio": "How the presenter speaks", "broll": "Background scenes",
          "motion": "Motion graphics", "quality": "Quality"}
-CHOICES = {**pp.OPTIONS, "presenter_audio": ("provider_tts", "external_audio_lipsync", "assembly")}
+CHOICES = pp.OPTIONS  # every option the page offers can be stored, and can be opened to a client
 INITIAL = Path(__file__).resolve().parents[3] / "config" / "studio_initial_preferences.json"
 
 

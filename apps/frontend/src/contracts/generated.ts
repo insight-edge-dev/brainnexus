@@ -3773,6 +3773,10 @@ export interface EncodingQABody {
   "workflow_id": "W08" | "W09";
 }
 
+export interface EndRunIn {
+  "reason": string;
+}
+
 export interface EntitlementsOut {
   "credit_allocation_microcredits": number;
   "max_accounts": number;
@@ -3969,6 +3973,7 @@ export interface ExecutionGraphOut {
   "timeline": TimelineEntry[];
   "title": string;
   "totals": RunTotals | null;
+  "unfinished"?: Unfinished | null;
   "updated_at": string;
   "workflow": string | null;
 }
@@ -3992,6 +3997,7 @@ export interface ExecutionRow {
   "origin": "simulated" | "real_provider";
   "parent": RunLink | null;
   "published_externally": boolean;
+  "stalled"?: boolean;
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
   "stored_status": string | null;
   "test_run": boolean;
@@ -9263,6 +9269,14 @@ export interface RunCounts {
   "total": number | null;
 }
 
+export interface RunDecisionOut {
+  "approval_id": string | null;
+  "id": string;
+  "result": "continued" | "ended";
+  "scheduler": string;
+  "status": string;
+}
+
 export interface RunDetailOut {
   "controls": Record<string, unknown>;
   "failure": Record<string, unknown> | null;
@@ -11641,6 +11655,12 @@ export interface TypeCount {
   "count": number;
   "item_type": string;
   "share": number;
+}
+
+export interface Unfinished {
+  "can_continue": boolean;
+  "can_end": boolean;
+  "text": string;
 }
 
 export interface UploadedAssetResponse {

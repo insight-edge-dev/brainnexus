@@ -92,7 +92,7 @@ def test_one_writes_another_approves_and_the_database_agrees(c, admin_engine):  
 def test_the_platform_sees_all_and_approves_nothing_and_clients_never_meet(c):  # noqa: F811
     v = call(c, TWO, f"{TWO}:admin1", "PUT", "/draft", strategy=PLAN)
     call(c, TWO, f"{ONE}:admin1", "GET", code=403, tenant_id=TWO)
-    call(c, TWO, f"{ONE}:admin1", "GET", code=404)  # the other client's brand does not exist for this one
+    call(c, TWO, f"{ONE}:admin1", "GET", code=403)  # one answer for another client's brand and for one nobody has
     rows = c.get("/sandbox/v1/platform/content-strategies", headers=W.h("padmin1")).json()["items"]
     mine = next(r for r in rows if r["brand_id"] == f"{TWO}-one")
     assert mine["latest_status"] == "DRAFT" and mine["in_force_version"] is None

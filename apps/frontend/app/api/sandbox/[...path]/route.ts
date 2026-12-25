@@ -77,7 +77,9 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   target.search = incoming.search;
 
   // Binary media reads (asset bytes, inline previews) accept any type; every other call is JSON.
-  const binary = req.method === "GET" && ["download", "content", "preview"].includes(path[path.length - 1]);
+  // Mission 44: the studio names the part after it (…/preview/image, /video, /audio).
+  const studioPreview = path[0] === "studio" && (path[path.length - 2] === "preview" || path[path.length - 1] === "preview");
+  const binary = req.method === "GET" && (studioPreview || ["download", "content", "preview"].includes(path[path.length - 1]));
   const headers: Record<string, string> = { accept: binary ? "*/*" : "application/json" };
   if (session) {
     headers.cookie = `__Host-bn_session=${session}`;
@@ -120,6 +122,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       const disp = res.headers.get("content-disposition");
       if (disp && /^(attachment|inline)(;[^\r\n]*)?$/i.test(disp)) outHeaders["Content-Disposition"] = disp;
       if (binary) {
+        for (const h of ["X-Preview-Source", "X-Preview-Stored-At"]) {
+          const v = studioPreview ? res.headers.get(h) : null;
+          if (v) outHeaders[h] = v;
+        }
         outHeaders["Accept-Ranges"] = "bytes";
         outHeaders["Cache-Control"] = "private, no-store, no-transform";
         const out = proxyRange(res.status, res.headers.get("content-range"), data, range);
