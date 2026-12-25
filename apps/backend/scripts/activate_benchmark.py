@@ -141,6 +141,18 @@ def plan_of(a: dict[str, Any]) -> dict[str, Any]:
                                 max_requests=costs.MAX_REQUESTS if a.get("mode") != "staging" else costs.GO_MAX_REQUESTS)
 
 
+def most_line(a: dict[str, Any]) -> str:
+    """The highest cost while answers are still missing: the figure the questions lead to. How HeyGen counts seconds is one
+    of them; until it is answered every second counts here, and the line says so. The decision itself assumes nothing."""
+    p = a.get("prices") or {}
+    open_step = not p.get("heygen_billing_step_seconds")
+    plan = plan_of({**a, "prices": {**p, "heygen_billing_step_seconds": 1}} if open_step else a)
+    unsure = sorted(set(plan["unconfirmed_prices"]))
+    return (f"Stage {plan['stage']}: at most USD {plan['max_usd']}"
+            + (". This holds if HeyGen counts every second, which you still confirm" if open_step else "")
+            + (f". Our own estimate stands in for the missing price of: {', '.join(unsure)}" if unsure else ""))
+
+
 def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> list[str]:
     """Everything that is still missing or wrong, in plain words. Reads no database and sends nothing."""
     from brain_nexus.connectors import activation_b91 as act
@@ -1192,10 +1204,7 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     missing = problems(a, io["environ"])
     if args.check:
         if a.get("stage") in NEEDED:
-            unsure = sorted(set(plan_of(a)["unconfirmed_prices"]))
-            print("\n".join(table(a, plan_of(a)) if not missing else
-                            [f"At most USD {plan_of(a)['max_usd']}" + (f", with an upper bound for: {', '.join(unsure)}"
-                                                                      if unsure else "")]), file=io["stdout"])
+            print("\n".join(table(a, plan_of(a)) if not missing else [most_line(a)]), file=io["stdout"])
         print("\n".join(["Still missing:", *(f"  - {m}" for m in missing)]) if missing else
               "The file is complete. Next: ./dev.sh activate-benchmark", file=io["stdout"])
         cli.emit({"event": "benchmark-activation-check", "ready": not missing, "missing": missing, "network_calls": 0})

@@ -25,7 +25,7 @@
    "group": "real_content",
    "title": "Paid development tests",
    "question": "May paid tests run on this computer with OpenAI, ElevenLabs and HeyGen, for at most USD 10 each? HeyGen and HyperFrames share their USD 10.",
-   "recommendation": "Start with the small stage: at most USD 6.84. Look at the results before you start the full stage.",
+   "recommendation": "Start with the small stage: at most USD 5.02. Look at the results before you start the full stage.",
    "effect": "Only the internal demo clients may order. Nothing can be published. The test stops by itself at a limit or when a charge is unclear.",
    "where": "You type this decision in a terminal. It cannot be given on this page.",
    "link": null,
