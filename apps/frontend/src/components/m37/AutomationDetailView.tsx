@@ -43,7 +43,7 @@ import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
+import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
