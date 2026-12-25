@@ -177,7 +177,9 @@ def load_cache(path: Path | None = None) -> dict[str, Any] | None:
 def write_cache(kind: str, rows: list[Mapping[str, Any]], *, scope: str | None, path: Path | None = None,
                 now: datetime | None = None, complete: bool | None = None) -> dict[str, Any]:
     """Validate ``rows`` and merge them into the git-ignored cache (atomic replace). Called only by the human-run
-    ``heygen catalog`` command after a real read; returns a summary without the items."""
+    ``heygen catalog`` command after a real read; returns a summary without the items. An avatar list that was not read to
+    its end (or came back empty, or with less than half of what was known) never replaces a longer one: its rows are laid
+    over the stored list, which keeps its own date."""
     items = validate_rows(kind, rows)
     p = path or catalog_path()
     try:
@@ -193,13 +195,23 @@ def write_cache(kind: str, rows: list[Mapping[str, Any]], *, scope: str | None, 
     body[kind] = {"fetched_at": stamp, "scope": scope, "items": items}
     if complete is not None:  # whether HeyGen has more than this list
         body[kind]["complete"] = complete
+    old = cur.get(kind) if kind == "avatars" else None
+    kept = 0
+    if old and old["scope"] == scope and len(old["items"]) > len(items) and (
+            complete is False or complete and 2 * len(items) < len(old["items"])):
+        new = {r["avatar_id"]: r for r in items}
+        kept = sum(1 for r in old["items"] if r["avatar_id"] not in new)
+        merged = [new.pop(r["avatar_id"], r) for r in old["items"]] + list(new.values())
+        body[kind] = {**old, "items": merged[:MAX_ITEMS]}
+        stamp = old["fetched_at"]
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".catalog-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(body, f, indent=2)
         f.write("\n")
     os.replace(tmp, p)
-    return {"kind": kind, "count": len(items), "fetched_at": stamp, "cached_to": p.name}
+    return {"kind": kind, "count": len(items), "fetched_at": stamp, "cached_to": p.name,
+            **({"kept_from_earlier": kept} if kept else {})}
 
 
 def consent_state(avatar_id: str, voice_ids: list[str], consents: Mapping[str, AvatarConsent], brand_id: str,

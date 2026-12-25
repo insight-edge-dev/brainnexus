@@ -533,7 +533,8 @@ class HeyGenClient:
     def _pages(self, path: str, query: dict[str, Any], max_pages: int, progress: Callable[[int, int], None] | None = None
                ) -> tuple[list[Any], bool]:
         """Every row as sent, and whether the list goes on after ``max_pages``. With ``progress`` (page, rows so far) a
-        long list that a page refuses is kept as far as it was read, and counts as incomplete."""
+        long list that a page refuses is kept as far as it was read, and counts as incomplete; a page without an answer is
+        asked for again up to three times (a free read without any effect)."""
         items: list[Any] = []
         token: str | None = None
         for page in range(1, max_pages + 1):
@@ -542,11 +543,14 @@ class HeyGenClient:
                     obj = self._call("GET", path, query={**query, "token": token}, submitted=False)
                     break
                 except ProviderError as e:
-                    if progress is None or page == 1:
+                    if progress is None:
                         raise
-                    if e.kind is not ErrorKind.RATE_LIMITED or turn == 3:
+                    if e.kind not in (ErrorKind.RATE_LIMITED, ErrorKind.CONNECT_TIMEOUT, ErrorKind.READ_TIMEOUT,
+                                      ErrorKind.SERVER_ERROR) or turn == 3:
+                        if page == 1:
+                            raise
                         return items, True
-                    self._sleep(min(e.retry_after_s or 5.0, 60.0))
+                    self._sleep(min(e.retry_after_s or (2.0, 6.0, 15.0)[turn], 60.0))
             data = obj.get("data")
             if isinstance(data, dict) and isinstance(data.get("data"), list):  # tolerate an enveloped page
                 obj, data = data, data["data"]
@@ -554,7 +558,9 @@ class HeyGenClient:
             if progress is not None:
                 progress(page, len(items))
             nxt = obj.get("next_token")
-            if not obj.get("has_more") or not isinstance(nxt, str) or not nxt:
+            if not isinstance(nxt, str) or not nxt:
+                return items, bool(obj.get("has_more"))  # "more", but no next page named: not the whole list
+            if not obj.get("has_more"):
                 return items, False
             token = nxt
         return items, True
