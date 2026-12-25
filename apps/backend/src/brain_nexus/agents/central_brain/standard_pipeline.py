@@ -237,18 +237,21 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
         raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
     if entry["platform"] not in W06_PLATFORMS:
         raise CalendarError(409, "NO_EXECUTABLE_WORKFLOW", f"W06 does not run on {entry['platform']}")
-    if entry["status"] not in DRAFTABLE:
+    brand = entry["brand_id"]
+    key = f"standard-pipeline:{entry_id}:{idem}"
+    again = brain.interrupted(p, brand, entry, key)  # Mission 44: the caller of this very request died
+    if entry["status"] not in DRAFTABLE and not again:
         raise CalendarError(409, "ILLEGAL_TRANSITION", f"entry is {entry['status']}; W06 needs an approved "
                                                        "opportunity (PLANNED) or a rejected draft (REJECTED)")
-    brand = entry["brand_id"]
-    brain.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="W06 pipeline requested",
-                              expected_version=entry["version"], correlation_id=correlation_id)
+    if not again:
+        brain.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="W06 pipeline requested",
+                                  expected_version=entry["version"], correlation_id=correlation_id)
     views: list[dict[str, Any]] = []
     redraft: dict[str, Any] = {"rounds_used": 0, "max_rounds": MAX_REDRAFT_ROUNDS, "reason": None,
                                "excluded_item_ids": []}
     try:
         params = StandardPipelineParams(entry_id=entry_id)
-        _, view = brain.submit(p, _request(entry, params), f"standard-pipeline:{entry_id}:{idem}", correlation_id)
+        _, view = brain.submit(p, _request(entry, params), key, correlation_id)
         views.append(view)
         while view["status"] == "HELD" and redraft["rounds_used"] < MAX_REDRAFT_ROUNDS:
             fc = _step_output(view, "A16")
@@ -267,8 +270,7 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
             params = StandardPipelineParams(entry_id=entry_id, redraft_round=redraft["rounds_used"],
                                             redraft_of=view["execution_id"], exclude_item_ids=exclude)
             _, view = brain.submit(p, _request(entry, params),
-                                   f"standard-pipeline:{entry_id}:{idem}:redraft-{redraft['rounds_used']}",
-                                   correlation_id)
+                                   f"{key}:redraft-{redraft['rounds_used']}", correlation_id)
             views.append(view)
     except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
         brain.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",

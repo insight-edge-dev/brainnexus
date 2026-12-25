@@ -941,6 +941,15 @@ class CentralBrain:
             format="portfolio", portfolio=params)
         return self.submit(p, req, f"calendar-plan:{idem}", correlation_id)
 
+    def interrupted(self, p: Principal, brand_id: str, entry: dict[str, Any], idempotency_key: str) -> bool:
+        """Mission 44: is this the repetition of a drafting request whose caller died? Then the entry is DRAFTING already
+        and the execution exists; the request goes on with it."""
+        if entry["status"] != "DRAFTING":
+            return False
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            return conn.execute(text("SELECT 1 FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
+                                {"t": p.scope.tenant_id, "k": idempotency_key}).first() is not None
+
     def generate_for_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> dict[str, Any]:
         """W12 (WhatsApp) or W09 (YouTube) for one planned entry, grounded in the entry's knowledge."""
         t, b = p.scope.tenant_id, p.scope.brand_id
@@ -948,18 +957,21 @@ class CentralBrain:
         if entry is None:
             raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
         brand = entry["brand_id"]
-        if entry["status"] not in ("PLANNED", "REJECTED"):
+        key = f"calendar-generate:{entry_id}:{idem}"
+        again = self.interrupted(p, brand, entry, key)
+        if entry["status"] not in ("PLANNED", "REJECTED") and not again:
             raise CalendarError(409, "ILLEGAL_TRANSITION", f"entry is {entry['status']}; drafting needs PLANNED or "
                                                            "REJECTED (approve the portfolio first)")
-        self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
-                                 expected_version=entry["version"], correlation_id=correlation_id)
+        if not again:
+            self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
+                                     expected_version=entry["version"], correlation_id=correlation_id)
         req = ObjectiveRequest(
             objective=(f"Topic: {entry['topic']}\n\nCreate educational {entry['platform']} content explaining "
                        f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
             brand_id=brand, property_id=entry["property_id"], platform=entry["platform"],
             channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id)
         try:
-            _, view = self.submit(p, req, f"calendar-generate:{entry_id}:{idem}", correlation_id)
+            _, view = self.submit(p, req, key, correlation_id)
         except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
             self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
                                      reason="drafting failed to start", fields={"last_error": type(e).__name__},
@@ -1166,7 +1178,8 @@ class CentralBrain:
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,
                inject: dict | None = None) -> tuple[bool, dict[str, Any]]:
-        """Idempotent: the same key + same request returns the stored execution without re-running;
+        """Idempotent: the same key + same request returns the stored execution without re-running; one that has
+        not ended (Mission 44: its caller died, or asked twice) is waited for, never started a second time;
         the same key with a different request raises ``IdempotencyConflict``. Scope is checked before
         anything is stored (``ContextScopeError``)."""
         self.context_engine.resolve_scope(p, req)
@@ -1177,6 +1190,13 @@ class CentralBrain:
         eid = str(row["execution_id"])
         if created:
             self.run(eid, p.scope.tenant_id, req.brand_id, correlation_id, inject)
+        elif row["status"] in ("RECEIVED", "PLANNED", "RUNNING"):
+            from temporalio.client import WorkflowFailureError
+
+            try:
+                self.run(eid, p.scope.tenant_id, req.brand_id, str(row["correlation_id"]), inject)
+            except WorkflowFailureError:
+                pass  # it ended without a result: the stored execution says what is known
         return created, self.view(self.store.get(p.scope.tenant_id, req.brand_id, eid) or row)
 
     # ---- run (API) --------------------------------------------------------------------------------

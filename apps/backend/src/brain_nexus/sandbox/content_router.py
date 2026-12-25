@@ -1121,7 +1121,8 @@ def build_content_router(svc: Any) -> APIRouter:
                                        "narration_voice_id") if obj.get(k) is not None}})
             co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
             try:
-                _, view = co.start(p, create, f"content-regen:{content_id}:v{len(versions)}", corr(request))
+                _, view = co.start(p, create, f"content-regen:{content_id}:v{len(versions)}", corr(request),
+                                   durable=True)
             except ProductionError as e:
                 raise SandboxError(e.status, e.code, e.message) from None
             call(center.record_revision, p, d, content_id, versions, kind="regeneration", feedback=body.feedback,

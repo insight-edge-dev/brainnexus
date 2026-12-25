@@ -37,6 +37,7 @@ import tempfile
 import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -49,7 +50,7 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
-from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, CallerApi
+from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -82,7 +83,7 @@ STAGES: tuple[tuple[int, str, str], ...] = (
 StageState = Literal["PENDING", "PASS", "HELD", "BLOCKED", "FAILED", "WAITING", "NOT_APPLICABLE"]
 FINAL = frozenset({"PASS", "HELD", "BLOCKED", "FAILED", "NOT_APPLICABLE"})
 Pipeline = Literal["whatsapp", "shorts", "longform", "static", "carousel"]
-RunStatus = Literal["RUNNING", "AWAITING_APPROVAL", "AWAITING_EVIDENCE", "AWAITING_REVIEW", "COMPLETED",
+RunStatus = Literal["QUEUED", "RUNNING", "AWAITING_APPROVAL", "AWAITING_EVIDENCE", "AWAITING_REVIEW", "COMPLETED",
                     "COMPLETED_WITH_HOLDS", "REJECTED", "FAILED"]
 DETERMINISTIC = {"kind": "deterministic", "synthetic": True, "ai_generated": False}
 
@@ -495,6 +496,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
+               "delegation", "pass", "planned_on",  # Mission 44: run by a worker, resumable without duplicates
                "design",  # Mission 43: brief, quality report and score of the designed media
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
@@ -520,6 +522,7 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
                ) -> tuple[_Stage, dict[str, Any] | None]:
     """One stage: its record and, when it waits, what for."""
     fn = getattr(ctx, f"s_{s.key}")
+    STAGE.set(s.key)  # part of the idempotency keys of its requests (this thread's own context)
     t0 = time.perf_counter()
     waiting: dict[str, Any] | None = None
     s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
@@ -642,7 +645,11 @@ class ProductionCoordinator:
         return self.view(self._row(p, run_id))
 
     # ---- start / advance -------------------------------------------------------------------------------------------
-    def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str, *, durable: bool = False
+              ) -> tuple[bool, dict[str, Any]]:
+        """``durable``: the caller is a person's request; the run is stored and handed to a worker when there is one
+        (``production_b9c_handover``), so this returns at once with ``run_status`` QUEUED."""
+        from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
@@ -669,14 +676,31 @@ class ProductionCoordinator:
         except Exception as e:  # noqa: BLE001 - RLS/scope refusal surfaces as a scope error
             raise ProductionError(403, "SCOPE_DENIED", f"brand not writable in this scope ({type(e).__name__})") from e
         if not created:
-            return False, self.view(self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row)
+            row = self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row
+            if durable and row["status"] == "PLANNED" and HO.waits_for_worker(row):
+                HO.hand_over(row)  # asked again: the first hand-over may not have reached Temporal
+            return False, self.view(row)
         eid = str(row["execution_id"])
-        self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED,
-                              reason=f"production run planned: {len(STAGES)} stages, pipeline {body.pipeline}")
+        planned = f"production run planned: {len(STAGES)} stages, pipeline {body.pipeline}"
+        if durable and HO.wanted(p, body.ai_mode):
+            row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED,
+                                        reason=planned + "; queued for a worker", fields={"result": {
+                                            "kind": KIND, "version": VERSION, "run_status": "QUEUED", "waiting_for": None,
+                                            "state": {"delegation": HO.delegation(p)}, "ai": {}, "synthetic": True}})
+            HO.hand_over(row)
+            return True, self.view(row)
+        self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
         row = self._execute(p, row, body.model_dump(mode="json"), None)
         return True, self.view(row)
+
+    def carry_out(self, p: Any, row: dict[str, Any]) -> dict[str, Any]:
+        """Mission 44, worker side: start a queued run or resume one whose worker died."""
+        if row["status"] == "PLANNED":
+            row = self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]),
+                                        ExecutionStatus.RUNNING, reason="production run started by a worker")
+        return self._execute(p, row, row["objective"], None)
 
     def advance(self, p: Any, run_id: str, body: ProductionAdvance) -> dict[str, Any]:
         row = self._row(p, run_id)
@@ -729,7 +753,13 @@ class ProductionCoordinator:
         if not lock.acquire(blocking=False):
             raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by another request")
         try:
-            return self._execute_locked(p, row, req, adv)
+            with step_slots.exclusive(self.svc.db.engine.url, str(row["execution_id"])) as mine:  # any process
+                if not mine:
+                    raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by a worker")
+                row = self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
+                if row["status"] != "RUNNING":  # another process ended it in the meantime
+                    return row
+                return self._execute_locked(p, row, req, adv)
         finally:
             lock.release()
 
@@ -742,7 +772,11 @@ class ProductionCoordinator:
             spec = dataclasses.replace(spec, slot=req["slot_local"])
         rid = str(row["execution_id"])
         out_dir = runs_dir() / rid
-        api = CallerApi(AsgiClient(self.app), self.forward, run_id=rid)
+        # Mission 44: one pass = one start or advance. A pass that never ended (a worker died) is repeated under its own
+        # number, so its requests carry the idempotency keys they had.
+        last = (res.get("state") or {}).get("pass") or {"n": 0, "open": False}
+        this = {"n": last["n"] + (0 if last["open"] else 1), "open": True}
+        api = CallerApi(AsgiClient(self.app), self.forward, run_id=rid, attempt=this["n"])
         who = Identity("caller", "<forwarded>")
         planned = date.fromisoformat(req["planned_date"]) if req.get("planned_date") \
             else date.today() + timedelta(days=LEAD_DAYS)
@@ -751,6 +785,7 @@ class ProductionCoordinator:
                                 topic=req["topic"], run_tag=rid[:8])
         runner._actors = {"author": row["actor_id"], "approver": "(independent approver: not this run)"}
         st: dict[str, Any] = {"spec": spec, "dir": out_dir / spec.key, **(res.get("state") or {})}
+        st["pass"] = this
         (st["dir"] / "artifacts").mkdir(parents=True, exist_ok=True)
         st.setdefault("channel", f"{row['brand_id']}-{spec.platform}-{spec.channel_no}")
         if st.get("selected_topic"):
@@ -772,7 +807,13 @@ class ProductionCoordinator:
             res.setdefault("state", {})["presenter_pipeline"] = pipeline_state
             self._save(row, res)
 
-        ctx.checkpoint = checkpoint
+        def remember(key: str, value: Any) -> None:
+            """Mission 44: a fact that must survive a crash in the middle of a stage."""
+            st[key] = value
+            res["state"] = {**(res.get("state") or {}), key: value}
+            self._save(row, res)
+
+        ctx.checkpoint, ctx.remember = checkpoint, remember
         # M38 lane I hook: a resumed run reuses its generation execution (a derived artefact); refuse the reuse when
         # it is held by a revocation (every remaining stage HOLDs; nothing is forced).
         reuse_hold = ctx.reuse_problem("brain_execution", str((st.get("run") or {}).get("execution_id") or "")) \
@@ -780,6 +821,7 @@ class ProductionCoordinator:
         waiting = self._run_stages(row, res, stages, st, ai, ctx, reuse_hold,
                                    stage_waits(req.get("topic_source") == "knowledge"))
         final = waiting is None
+        st["pass"] = {**this, "open": False}
         res.update(self._result(stages, st, ai, waiting, ctx, final=final))
         if not final:
             self._save(row, res)
@@ -807,7 +849,7 @@ class ProductionCoordinator:
             res.update(self._result(stages, st, ai, waiting, ctx))
             self._save(row, res)
 
-        with ThreadPoolExecutor(limit, thread_name_prefix="production-stage") as pool:
+        with ThreadPoolExecutor(limit, thread_name_prefix="production-stage") as pool, ExitStack() as held:
             while True:
                 fresh = False
                 for s in stages if waiting is None else ():
@@ -816,10 +858,11 @@ class ProductionCoordinator:
                         continue
                     slot = None
                     if running:
-                        slot = slots.acquire(row["tenant_id"])
-                        if not slot.__enter__():
-                            slot.__exit__(None, None, None)
+                        slot = ExitStack()
+                        if not slot.enter_context(slots.acquire(row["tenant_id"])):
+                            slot.close()
                             break  # the client's other work uses every slot: this stage runs when one ends
+                        held.callback(slot.close)  # also when this loop ends with an error; a second close does nothing
                     s.started_at, fresh = s.started_at or _now(), True
                     # the caller's identity (a context variable for the automation runner) goes with the stage
                     f = pool.submit(contextvars.copy_context().run, _run_stage, ctx, dataclasses.replace(s), st, reuse_hold)
@@ -832,7 +875,7 @@ class ProductionCoordinator:
                 for f in sorted(ended, key=lambda x: running[x][0].index):
                     s, slot = running.pop(f)
                     if slot is not None:
-                        slot.__exit__(None, None, None)
+                        slot.close()
                     got, w = f.result()
                     for k in _Stage.__dataclass_fields__:
                         setattr(s, k, getattr(got, k))
@@ -1168,6 +1211,10 @@ class _Ctx:
         self.co, self.p, self.api, self.who, self.runner, self.spec, self.st = co, p, api, who, runner, spec, st
         self.ai, self.adv, self.req = ai, adv, req
 
+    def remember(self, key: str, value: Any) -> None:
+        """Replaced by the coordinator with a version that also stores the fact at once."""
+        self.st[key] = value
+
     # helpers
     def reuse_problem(self, kind: str, artifact_id: str) -> str | None:
         """M38 lane I hook: ``None`` if the derived artefact may be reused, else a coded hold reason."""
@@ -1359,7 +1406,11 @@ class _Ctx:
     # 5 ------------------------------------------------------------------------------------------------------------
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
         self._need_topic(rec)
-        self._free_calendar_slot(rec)
+        if self.st.get("planned_on"):  # Mission 44: this stage was interrupted; its own entry is not a conflict
+            self.runner.planned_date = date.fromisoformat(self.st["planned_on"])
+        else:
+            self._free_calendar_slot(rec)
+            self.remember("planned_on", self.runner.planned_date.isoformat())
         self.runner._s3_plan(self.spec, self.st, rec)
         rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
         full = self.st["full"]

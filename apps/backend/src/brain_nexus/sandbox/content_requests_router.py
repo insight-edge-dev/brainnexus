@@ -153,7 +153,7 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
                 planned_date=wanted if wanted and wanted > datetime.now(timezone.utc).date() else None)
             try:
                 _, view = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers)).start(
-                    p, create, key, getattr(request.state, "correlation_id", "missing-correlation-id"))
+                    p, create, key, getattr(request.state, "correlation_id", "missing-correlation-id"), durable=True)
             except ProductionError as e:
                 raise SandboxError(e.status, e.code, e.message) from None
             return view["run_id"]

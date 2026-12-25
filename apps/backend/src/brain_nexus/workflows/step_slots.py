@@ -22,6 +22,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 NAMESPACE = 0x424E5354  # "BNST": the first key of the two-key advisory lock; steps of Central Brain runs
+RUNS = 0x424E5352  # "BNSR": one process per production run
 STAGES = 0x424E5347  # "BNSG": stages of production runs (a pool of their own: a stage may wait for brain steps)
 
 
@@ -66,4 +67,20 @@ class StepSlots:
                     conn.execute(text("SELECT pg_advisory_unlock(:ns, :k)"), {"ns": self._ns, "k": base + got})
 
 
-__all__ = ["StepSlots", "client_limit", "max_parallel"]
+
+@contextmanager
+def exclusive(dsn: Any, key: str) -> Iterator[bool]:
+    """True while this process alone works on ``key`` (a production run); False when another process does. Released by the
+    server when the process dies."""
+    engine = create_engine(dsn, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    k = zlib.crc32(key.encode("utf-8")) & 0x7FFFFFFF
+    with engine.connect() as conn:
+        got = bool(conn.execute(text("SELECT pg_try_advisory_lock(:ns, :k)"), {"ns": RUNS, "k": k}).scalar())
+        try:
+            yield got
+        finally:
+            if got:
+                conn.execute(text("SELECT pg_advisory_unlock(:ns, :k)"), {"ns": RUNS, "k": k})
+
+
+__all__ = ["StepSlots", "client_limit", "exclusive", "max_parallel"]

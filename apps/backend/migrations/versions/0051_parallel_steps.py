@@ -1,7 +1,11 @@
 """Mission 44 lane runtime (beyond RC4; sandbox, pre-T00). Additive.
 
-``brain_execution_events.kind`` also accepts ``step_started``: steps of one run may now run at the same time, so the
-start of each step is recorded, not derived from the end of the step before it.
+* ``brain_execution_events.kind`` also accepts ``step_started``: steps of one run may now run at the same time, so the
+  start of each step is recorded, not derived from the end of the step before it.
+* ``production_runs_to_hand_over(after_s, stale_s, limit)`` (SECURITY DEFINER, pinned ``search_path``): the ids of the
+  accepted production runs that wait for a worker, of every client, for the core worker's relay. It returns ids only,
+  never content, and reads through an owner-only policy keyed on a function-internal setting (the pattern of 0032
+  ``youtube_quota_project_usage``), so the application role itself still sees no row of another client.
 
 Downgrade: the earlier list of kinds is enforced again for new rows; stored rows are kept (append-only table).
 
@@ -11,20 +15,51 @@ Revises: 0049_provider_selection
 
 from alembic import op
 
+from brain_nexus.config.settings import load_settings
+
 revision = "0051_parallel_steps"
 down_revision = "0049_provider_selection"
 branch_labels = None
 depends_on = None
 
+_DB = load_settings().db
+APP_ROLE, OWNER_ROLE = _DB.app_role, _DB.owner_role
 KINDS = "'transition','routing','policy','step','handoff','memory','approval'"
 TABLE, NAME = "brain_execution_events", "brain_execution_events_kind_check"
+RELAY = "production_runs_to_hand_over(integer, integer, integer)"
+
+DDL = """
+CREATE FUNCTION production_runs_to_hand_over(p_after_s integer, p_stale_s integer, p_limit integer)
+  RETURNS TABLE (tenant_id text, brand_id text, execution_id uuid)
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM set_config('app.production_relay', 'on', true);
+  RETURN QUERY SELECT e.tenant_id, e.brand_id, e.execution_id FROM public.brain_executions e
+   WHERE e.status IN ('PLANNED', 'RUNNING') AND e.objective->>'kind' = 'production_run_b9c'
+     AND e.result->'state' ? 'delegation' AND coalesce(e.result->'waiting_for', 'null'::jsonb) = 'null'::jsonb
+     AND e.updated_at < now() - make_interval(secs => CASE e.status WHEN 'PLANNED' THEN greatest(p_after_s, 0)
+                                                                     ELSE greatest(p_stale_s, 0) END)
+   ORDER BY e.created_at LIMIT least(greatest(coalesce(p_limit, 50), 1), 500);
+  PERFORM set_config('app.production_relay', '', true);
+END $$;
+"""
 
 
 def upgrade() -> None:
     op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT {NAME}")
     op.execute(f"ALTER TABLE {TABLE} ADD CONSTRAINT {NAME} CHECK (kind IN ({KINDS},'step_started'))")
+    op.execute(DDL)
+    op.execute(f'CREATE POLICY brain_executions_production_relay ON brain_executions FOR SELECT TO "{OWNER_ROLE}"'
+               " USING (current_setting('app.production_relay', true) = 'on')")
+    op.execute("CREATE INDEX brain_executions_open_production_idx ON brain_executions (updated_at)"
+               " WHERE status IN ('PLANNED', 'RUNNING') AND objective->>'kind' = 'production_run_b9c'")
+    op.execute(f"REVOKE ALL ON FUNCTION {RELAY} FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION {RELAY} TO {APP_ROLE}")
 
 
 def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS brain_executions_open_production_idx")
+    op.execute("DROP POLICY IF EXISTS brain_executions_production_relay ON brain_executions")
+    op.execute(f"DROP FUNCTION IF EXISTS {RELAY}")
     op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT {NAME}")
     op.execute(f"ALTER TABLE {TABLE} ADD CONSTRAINT {NAME} CHECK (kind IN ({KINDS})) NOT VALID")

@@ -82,7 +82,8 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
                        "research_collect_fire",  # Mission 40 recovery PA (scheduler queue, own slots)
                        "knowledge_collect_fire",  # Mission 41 Lane D (scheduler queue, own slots)
                        "automation_execute_run", "automation_queue_event",  # Mission 43 (scheduler queue)
-                       "automation_continue_run"}),
+                       "automation_continue_run",
+                       "production_execute_run"}),  # Mission 44: accepted production runs (scheduler queue)
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
 }
 
@@ -553,7 +554,7 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     event_runs = AutomationRunActivities(sched)  # Mission 43: event runs and retries, on the same host
     scheduler = _make_worker(role, client, sched_ex, [], [sched.fire, research.fire, knowledge.fire,
                                                           event_runs.execute, event_runs.queue_event,
-                                                          event_runs.continue_decided], env,
+                                                          event_runs.continue_decided, event_runs.execute_production], env,
                              task_queue=sq, max_concurrent_activities=fires,
                              identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
     core._bn_db = db
@@ -595,6 +596,9 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.media.cloudinary_ops import start_pulse
 
             start_pulse(getattr(workers[0], "_bn_db", None), env, pulse_stop)
+            from brain_nexus.agents.central_brain.production_b9c_handover import start_relay
+
+            start_relay(getattr(workers[0], "_bn_db", None), pulse_stop, env.get)  # Mission 44: queued production runs
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())
