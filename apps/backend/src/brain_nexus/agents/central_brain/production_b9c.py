@@ -1390,17 +1390,25 @@ class _Ctx:
             said += [{"text": s.get(k)} for s in out.get("slides") or [] for k in ("headline", "body", "alt_text")]
         return wording.problems(said, lang)
 
-    def _refuse_language(self, rec: StageRecord, bad: list[str]) -> None:
-        """A text in the wrong language is no draft for anyone: its approval is withdrawn and its slot given back."""
+    def _withdraw(self, rec: StageRecord, by: str, why: str) -> None:
+        """No draft for anyone: its approval is withdrawn, its slot and topic are given back."""
         from brain_nexus.core import takeover
 
-        why = f"LANGUAGE_NOT_HONOURED: {len(bad)} text(s) are not in the requested language, e.g. '{bad[0][:80]}'"
         with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
-            takeover.revoke_pending(conn, self.st.get("approval_id"), "system:language-check", why[:500])
+            takeover.revoke_pending(conn, self.st.get("approval_id"), by, why[:500])
         eid = (self.st.get("entry") or {}).get("entry_id")
         if eid:
             code, _ = self.api.post(f"/sandbox/v1/calendar/entries/{eid}/cancel", self.who, {"reason": why[:300]})
             rec.evidence["calendar_entry_released"] = code == 200
+
+    def _end_real(self, rec: StageRecord, why: str) -> None:
+        """Mission 44: a real piece that lacks something real ends here; the same topic can be asked for again."""
+        self.remember(production_script.HOLD, why)
+        self._withdraw(rec, "system:real-run", why)
+
+    def _refuse_language(self, rec: StageRecord, bad: list[str]) -> None:
+        why = f"LANGUAGE_NOT_HONOURED: {len(bad)} text(s) are not in the requested language, e.g. '{bad[0][:80]}'"
+        self._withdraw(rec, "system:language-check", why)
         self.st["language_hold"] = why
         raise _Held(why, {**rec.evidence, "language": self.req.get("language"), "texts": bad[:5]})
 
@@ -1667,7 +1675,7 @@ class _Ctx:
                 self.st["title"] = self.st["script"]["title"]
                 return prov
         except _Held as h:
-            self.remember(production_script.HOLD, h.reason)
+            self._end_real(rec, h.reason)
             raise
         rec.evidence["script"], rec.reason = s, "script written before"
         return {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False,
@@ -1951,15 +1959,15 @@ class _Ctx:
                     raise _Held("DESIGN_QUALITY_HELD: " + "; ".join(design["holds"])[:400], rec.evidence)
                 return
         except pd.Blocked as e:
-            self.remember(production_script.HOLD, e.reason)
+            self._end_real(rec, e.reason)
             raise _Held(e.reason, {**rec.evidence, **e.evidence}) from e
         except pd.Declined as e:
             if self._is_real():  # plain cards are a stand-in as well
-                self.remember(production_script.HOLD, why := f"REAL_PIECE_NOT_MADE: {e.code}: {e.message[:300]}")
+                self._end_real(rec, why := f"REAL_PIECE_NOT_MADE: {e.code}: {e.message[:300]}")
                 raise _Held(why, {**rec.evidence, "design": {"status": "NOT_MADE", "code": e.code, "reason": e.message}}) from e
             declined = {"status": "NOT_MADE", "code": e.code, "reason": e.message}
         if self._is_real():  # the creative engine is switched off: the plain cards are no real piece
-            self.remember(production_script.HOLD, why := "REAL_PIECE_NOT_MADE: the creative engine is switched off here")
+            self._end_real(rec, why := "REAL_PIECE_NOT_MADE: the creative engine is switched off here")
             raise _Held(why, rec.evidence)
         if self.req.get("language") == "hi":  # the plain cards' font has no Devanagari: empty boxes are no media
             raise _Held("HINDI_LAYOUT_UNAVAILABLE: only the creative engine can draw Hindi text and it made nothing"

@@ -45,6 +45,7 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
             c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'test')"), {"t": tn})
         prop = f"prop-{secrets.token_hex(3)}"
         MR.seed_facts(settings, db, tn, b, prop)
+        MR.seed_people(admin_engine, avatar="look_1", voices=("v_en", "v_hi"))
         fake = MR.install(monkeypatch, tmp_path / "clips")
         a = dev_answers(tn, b, stage=stage, **over)
         rc, out, asked = desk(a, db=db, settings=settings, environ={**desk.env, "BN_ENV": "dev"})
@@ -73,12 +74,10 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
                                       "max_microcredits": cmd.plan_of(a)["max_microcredits"], "avatar_id": "look_1", **kw}, status)
 
         def run(piece: str, **kw):
-            from brain_nexus.media import generation as gen
             from brain_nexus.media.benchmark import real
 
             prices, step = cmd.prices_of(a)
-            body = real.request(P.BY_ID[piece], brand=b, property_id=prop, planned_date="2027-03-01", prices=prices, increment_s=step,
-                                choices=gen.Choices(avatar_id="look_1", voices={"en": "v_en", "hi": "v_hi"}))
+            body = real.request(P.BY_ID[piece], brand=b, property_id=prop, planned_date="2027-03-01", prices=prices, increment_s=step)
             return post(RUNS, {**body, **kw}, 202)
 
         def get(path):
@@ -89,6 +88,9 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
         return SimpleNamespace(tn=tn, b=b, fake=fake, out=out, a=a, bench=bench, run=run, get=get)
 
     yield make
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("DELETE FROM provider_people WHERE person_id IN ('look_1', 'v_en', 'v_hi')"))
     drop_m44_rows(admin_engine)
     drop_creative_rows(admin_engine, made)
 
@@ -178,7 +180,7 @@ def test_a_missing_asset_blocks_an_ordinary_run_and_nothing_is_put_in_its_place(
     v = x.run(piece)
     stop = next(s for s in v["stages"] if s["status"] == "BLOCKED")
     code = "REAL_SCRIPT_MISSING" if asset == "script" else "REAL_ASSET_MISSING"
-    assert v["status"] == "BLOCKED" and stop["reason"].startswith(code) and prov in str(stop["evidence"]) + stop["reason"], stop
+    assert v["status"] == "HELD" and stop["reason"].startswith(code) and prov in str(stop["evidence"]) + stop["reason"], stop
     if asset != "script":
         assert asset in {m["asset"] for m in stop["evidence"]["missing_assets"]}
     assert not any(s["evidence"].get("bundles") for s in v["stages"])
@@ -202,7 +204,7 @@ def test_what_refuses_the_stage_before_anything_is_sent(owner, admin_engine, mon
     # an order above the fixed maximum of its format is refused as a whole; the script is the only thing that was paid
     monkeypatch.setitem(L.MOST, "educational_graphic", L.Most(pictures=0))
     v = x.run("D01")
-    assert v["status"] == "BLOCKED" and "PIECE_ABOVE_MAXIMUM" in str(v["stages"]) and x.fake.calls == {"openai": 1}
+    assert v["status"] == "HELD" and "PIECE_ABOVE_MAXIMUM" in str(v["stages"]) and x.fake.calls == {"openai": 1}
 
 
 def test_an_unclear_charge_stops_the_stage_and_is_never_repeated(owner):

@@ -403,7 +403,10 @@ def write_files(a: dict[str, Any], environ: Any) -> dict[str, str]:
     ppath = Path(environ.get("BN_PROVIDER_PIPELINES") or _local("provider_pipelines.json"))
     pipes = _read(ppath) or {}
     mine = pipes.setdefault("brands", {}).setdefault(a["brand_id"], {})
-    mine.update(text="openai", narration="elevenlabs", presenter="heygen", presenter_audio="external_audio_lipsync")
+    # the brand's setting, not a default of the product; the dashboard's choices come after it
+    mine.update(text="openai", narration="elevenlabs", presenter="heygen", presenter_audio="external_audio_lipsync",
+                presenter_engine="avatar_6", mode="manual", avatar=a["rights"]["avatar_id"],
+                voices={**(mine.get("voices") or {}), **voices_of(a, cfg, environ)})
     for p, data in ((path, cfg), (gpath, settings), (vo.consents_path(), voices), (pv.consents_path(), avatars),
                     (cpath, store), (ppath, pipes)):
         _write(p, data)

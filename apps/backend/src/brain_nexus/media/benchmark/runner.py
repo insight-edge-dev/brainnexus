@@ -303,12 +303,15 @@ class BenchmarkRunner:
     def _made(self, t: str, b: str, body: BenchmarkRunCreate) -> dict[str, dict[str, Any]]:
         """The pieces earlier real runs of this brand finished, newest first; one a person wants again is left out."""
         out: dict[str, dict[str, Any]] = {}
+        self._newest: dict[str, dict[str, Any]] = {}
         for row in self.store.list(t, b, limit=500):
             o = row.get("objective") or {}
             if o.get("kind") != KIND or o.get("mode") != "live":
                 continue
             for s in row.get("steps") or []:
                 pid = s.get("deliverable_id")
+                if s.get("kind") == "deliverable" and s.get("status") == "PRODUCED":
+                    self._newest.setdefault(str(pid), s)
                 if s.get("kind") == "deliverable" and s.get("status") == "PRODUCED" and pid not in out \
                         and int(s.get("take") or 0) >= body.retakes.get(str(pid), 0):
                     out[str(pid)] = {**s, "from_run": s.get("from_run") or str(row["execution_id"])}
@@ -382,7 +385,7 @@ class BenchmarkRunner:
             if x.piece_id in kept:
                 self._record_deliverable(t, b, eid, {**kept[x.piece_id], "step_id": _step(x.piece_id)})
             elif res["halted"] is None:
-                body_ = R.request(x, brand=b, property_id=body.property_id, choices=ch, prices=prices, increment_s=step,
+                body_ = R.request(x, brand=b, property_id=body.property_id, prices=prices, increment_s=step,
                                   planned_date=self._free_day(t, b, body, x))
                 view = self._piece(api, eid, x, body_, take=body.retakes.get(x.piece_id, 0))
                 self._record_deliverable(t, b, eid, view)
@@ -448,6 +451,8 @@ class BenchmarkRunner:
         view: dict[str, Any] = {"step_id": _step(x.piece_id), "kind": "deliverable", "deliverable_id": x.piece_id,
                                 "format_key": x.format, "category": x.category, "platform": x.platform, "aspect": x.aspect,
                                 "mode": "live", "take": take, "content": {}}
+        if take:  # a person wants another version: the earlier one gives its topic and slot back
+            view["replaces"] = self._replace(api, x.piece_id)
         status, run = api.call("POST", "/sandbox/v1/production/runs", body=body, idem=f"bm44-{eid}-{x.piece_id}")
         until = time.monotonic() + WAIT_S
         while status in (200, 202) and isinstance(run, dict) and run.get("run_status") in ("QUEUED", "RUNNING") \
@@ -459,6 +464,18 @@ class BenchmarkRunner:
         return {**view, **R.outcome(run), "content": {
             "production_run_id": run.get("run_id"), "content_id": f"pr-{run.get('run_id')}", "status": run.get("status"),
             "run_status": run.get("run_status"), "workflow_id": run.get("workflow_id")}}
+
+    def _replace(self, api: _Caller, piece_id: str) -> str | None:
+        old = self._newest.get(piece_id)
+        if old is None:
+            return None
+        rid = (old.get("content") or {}).get("production_run_id")
+        _status, run = api.call("GET", f"/sandbox/v1/production/runs/{rid}")
+        stage = next((s for s in (run or {}).get("stages") or [] if s.get("key") == "agent_delegation"), {})
+        if eid := (stage.get("evidence") or {}).get("entry_id"):
+            api.call("POST", f"/sandbox/v1/calendar/entries/{eid}/cancel", body={"reason": f"{piece_id}: a person asked for another "
+                                                                                         "version"}, idem=f"bm44-replace-{eid}")
+        return str(rid)
 
     def _store_finals(self, p: Any, t: str, b: str, eid: str, st: Any) -> dict[str, Any] | None:
         """Mission 43 (D5): when the stage is done, the finished files of the outputs that passed go to the managed

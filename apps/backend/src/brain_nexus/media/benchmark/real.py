@@ -153,6 +153,15 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
     def miss(code: str, detail: str, provider: str | None = None) -> None:
         pre["problems"].append({"code": code, "provider_id": provider, "sample_id": None, "detail": detail})
 
+    if any(p.most.clips for p in made) and selection.avatar != choices.avatar_id:
+        miss("PRESENTER_NOT_THE_CHOSEN_ONE", f"the order names the presenter {choices.avatar_id}; the brand's settings choose "
+                                             f"{selection.avatar or 'nobody'}")
+    for why in nobody_for(gw.db, getattr(gw, "settings", None), op, made):
+        miss("NOBODY_CAN_BE_CHOSEN", why)
+    for lang, voice in sorted(choices.voices.items()):
+        if selection.voices.get(lang) != voice:
+            miss("VOICE_NOT_THE_CHOSEN_ONE", f"the order names the voice {voice} for {lang}; the brand's settings choose "
+                                             f"{selection.voices.get(lang) or 'none'}")
     for role, want in WANTED.items():
         have = getattr(selection, role)
         if have != want and "PIPELINE_PROVIDER_MISMATCH" not in pre["codes"]:
@@ -167,6 +176,26 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
     return pre
 
 
+def nobody_for(db: Any, settings: Any, op: Any, made: Iterable[P.Piece]) -> list[str]:
+    """Pieces whose presenter or voice the run could not choose from the brand's settings, rights and the stored catalogue."""
+    from brain_nexus.core.clients import ClientError
+    from brain_nexus.media.studio_choice import Ask, Studio
+
+    out: list[str] = []
+    for key, p in {(p.pipeline, p.language or "en", bool(p.most.clips)): p for p in made if p.most.speeches}.items():
+        try:
+            got = Studio(db, settings).propose(op, tenant_id=None, brand_id=op.scope.brand_id, ask=Ask(
+                content_format=key[0], language=key[1], simulated=False))
+        except ClientError as e:
+            out.append(f"{p.piece_id}: {e.message}")
+            continue
+        for kind in ("voice", *(("avatar",) if p.most.clips else ())):
+            if got.get(kind) is None:
+                no = "; ".join(f"{x['name'] or x['person_id']}: {x['reason']}" for x in got["passed_over"] if x["kind"] == kind)
+                out.append(f"{p.piece_id}: no {'presenter' if kind == 'avatar' else 'voice'} ({no or 'none is open to this brand'})")
+    return out
+
+
 def retake_problem(retakes: Mapping[str, int], stage: str) -> str | None:
     """A person may ask for a piece again. The whole piece is made anew and paid again, inside the same limits."""
     known = {p.piece_id for p in P.pieces_of(stage)}
@@ -176,20 +205,20 @@ def retake_problem(retakes: Mapping[str, int], stage: str) -> str | None:
     return None
 
 
-def request(p: P.Piece, *, brand: str, property_id: str | None, planned_date: str, choices: gen.Choices,
-            prices: Mapping[str, int], increment_s: int) -> dict[str, Any]:
-    """The body of ``POST /sandbox/v1/production/runs`` for one piece."""
-    who: dict[str, Any] = {**WANTED, "presenter_audio": "external_audio_lipsync", "voices": dict(choices.voices)}
-    if p.most.clips:
-        who |= {"presenter_engine": "avatar_6", **({"avatar": choices.avatar_id} if choices.avatar_id else {})}
+def request(p: P.Piece, *, brand: str, property_id: str | None, planned_date: str, prices: Mapping[str, int],
+            increment_s: int) -> dict[str, Any]:
+    """The body of ``POST /sandbox/v1/production/runs`` for one piece. Providers, presenter and voices are the brand's own
+    settings, as for every run; ``check`` has compared them with what the order names."""
     return {"brand_id": brand, **({"property_id": property_id} if property_id else {}), "pipeline": p.pipeline, "topic": p.topic,
             "planned_date": planned_date, "ai_mode": "real", "ai_scope": "script", "design": {"format": p.format, **p.calc},
-            **({"language": p.language} if p.language else {}), "studio": {"preferences": who},
+            **({"language": p.language} if p.language else {}),
             "max_microcredits": sum(o["total"] for o in orders_of(p, prices, increment_s))}
 
 
 def outcome(run: Mapping[str, Any]) -> dict[str, Any]:
     """What became of a piece: PRODUCED with its file and quality report, or BLOCKED with what is missing."""
+    from brain_nexus.core.content_lifecycle import nothing_stored  # an empty memory search holds nothing back
+
     stages = {s.get("key"): s for s in run.get("stages") or []}
     s6, s14 = stages.get("script_generation") or {}, stages.get("video_composition") or {}
     ev = s14.get("evidence") or {}
@@ -207,7 +236,9 @@ def outcome(run: Mapping[str, Any]) -> dict[str, Any]:
         return {**out, "status": "PRODUCED", "verdict": design.get("verdict"), "score": design.get("score"),
                 "report_id": design.get("report_id"), "primary_sha256": design["main_sha256"][0], "synthetic": False,
                 "mandatory_holds": design.get("holds") or [], "repair": design.get("repair")}
-    stop = next((s for s in run.get("stages") or [] if s.get("status") in ("BLOCKED", "HELD", "FAILED")), {})
+    stopped = [s for s in run.get("stages") or [] if s.get("status") in ("BLOCKED", "FAILED", "HELD")]
+    stop = next((s for s in stopped if str(s.get("reason") or "").startswith(("REAL_", "NO_APPROVED_FACTS", "WORDING_"))), None) \
+        or next((s for s in stopped if not nothing_stored(s)), {})
     return {**out, "status": "BLOCKED", "stage": stop.get("key"), "error_code": str(stop.get("reason") or "NOT_FINISHED").split(
         ":")[0][:80], "message": str(stop.get("reason") or "the run did not finish")[:600], "synthetic": False,
         "missing_assets": (stop.get("evidence") or {}).get("missing_assets") or []}

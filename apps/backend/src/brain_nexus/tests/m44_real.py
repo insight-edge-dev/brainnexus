@@ -8,8 +8,8 @@ it leaves the throwaway database and the temporary folder.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
+import traceback
 from collections import Counter
 from typing import Any
 
@@ -48,7 +48,7 @@ def script(request: Any) -> dict[str, Any]:
                 "points": [{"heading": h, "text": t, "evidence_ids": ids} for h, t in x["points"][:n]],
                 "closing": x["closing"], "pictures": pics}
     lines = [(i, s) for i, t in ev for s in re.split(r"(?<=\.)\s+", t.strip())]
-    first = {i: s for i, s in reversed(lines)}
+    first = {i: next(s for j, s in lines if j == i) for i, _t in ev}
     lines = [*first.items(), *(x for x in lines if x[1] not in first.values())]  # one sentence of every fact first
     heads = ("Begin with the idea", "Keep it in writing", "Think it through", "Look at it again", "Stay with it", "Take your time",
              "Compare the two", "Close the loop")
@@ -56,11 +56,12 @@ def script(request: Any) -> dict[str, Any]:
     for k in range(n):
         i, s = lines[k % len(lines)]
         words = s.rstrip(".").split()
-        pts.append({"heading": heads[k], "text": " ".join(words[:per + 4]).rstrip(",") + ".", "evidence_ids": [i]})
-    calm = " It takes a quiet minute, a pencil and some honesty before anything else happens." if spoken else ""
+        pts.append({"heading": heads[k], "text": " ".join(words[:per + 6]).rstrip(",") + ".", "evidence_ids": [i]})
+    key = ("One calm habit helps a beginner more than speed does. It takes a quiet minute, a pencil and some honesty before "
+           "anything else happens.") if spoken else "One calm habit beats speed."
     return {"title": "One idea before you begin", "hook": "What would a careful person look at first?",
-            "key_message": {"text": f"One calm habit helps a beginner more than speed does.{calm}", "evidence_ids": [ev[0][0]]},
-            "points": pts, "closing": "Read it again tomorrow, slowly and without any hurry at all.", "pictures": pics}
+            "key_message": {"text": key, "evidence_ids": [ev[0][0]]}, "points": pts, "pictures": pics,
+            "closing": "Read it again tomorrow, slowly and without any hurry at all." if spoken else "Read it again tomorrow."}
 
 
 class Fakes:
@@ -81,7 +82,11 @@ class Fakes:
             def execute(self, request: Any, *, timeout_s: float, cancel: Any = None) -> Any:
                 outer.seen.append((provider, request))
                 got = outer.rule(provider, request, len(outer.seen)) if outer.rule else None
-                return got if got is not None else outer.answer(self, provider, request)
+                try:
+                    return got if got is not None else outer.answer(self, provider, request)
+                except Exception:  # the gateway only sees an unclear charge; a mistake in this file has to be seen
+                    traceback.print_exc()
+                    raise
 
             def asset_reader(self, asset: Any) -> bytes:
                 return self.blobs[asset.sha256]
@@ -103,7 +108,7 @@ class Fakes:
         base = dict(idempotency_key=r.idempotency_key, provider_id=provider, model_id=r.model_id, operation=r.operation,
                     provider_request_ref=ref, synthetic=False)
         if r.operation is Operation.STRUCTURED:
-            return ProviderResponse(**base, output_text=json.dumps(script(r), ensure_ascii=False),
+            return ProviderResponse(**base, output_json=script(r),
                                     usage=Usage(input_units=2500, output_units=900))
         ms = None
         if r.operation is Operation.IMAGE:
@@ -168,4 +173,17 @@ def seed_facts(settings: Any, db: Any, tenant: str, brand: str, prop: str) -> No
                                       source_ref="synthetic: test facts")
 
 
-__all__ = ["Fakes", "HINDI", "SCENES", "facts", "install", "script", "seed_facts"]
+def seed_people(engine: Any, *, avatar: str, voices: tuple[str, ...]) -> None:
+    """The presenter and the voices as a reading of the provider's catalogue stores them."""
+    from datetime import datetime, timezone
+
+    from brain_nexus.media import studio_catalogue as sc
+
+    rows = [sc.avatar_row({"id": avatar, "name": "Test presenter", "gender": "female", "supported_api_engines": [
+        "heygen-avatar-6", "avatar_iii"]}), *(sc.voice_row({"voice_id": v, "name": f"Voice {v}", "category": "premade", "labels": {
+            "gender": "female", "language": "en"}, "verified_languages": [{"language": "en"}, {"language": "hi"}]}) for v in voices)]
+    with engine.begin() as c:
+        sc.upsert(c, rows, source="provider", seen_at=datetime.now(timezone.utc))
+
+
+__all__ = ["Fakes", "HINDI", "SCENES", "facts", "install", "script", "seed_facts", "seed_people"]
