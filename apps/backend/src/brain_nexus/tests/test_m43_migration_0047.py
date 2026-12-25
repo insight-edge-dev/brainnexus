@@ -38,6 +38,12 @@ def rows(admin_engine):
 
 def test_round_trip_keeps_sources_and_restores_everything(settings, admin_engine, rows):
     q = text("SELECT collector, source_type, status FROM knowledge_sources WHERE source_id=:s")
+    # 0048 refuses to go down while its records exist (test_m43_media_library covers that). Other files of the same run
+    # leave such records in this throwaway database, so they are taken out before this test goes below 0048.
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("media_upload_tasks", "media_asset_holds", "client_content_requests"):
+            c.execute(text(f"DELETE FROM {t}"))
     try:
         _alembic("downgrade", PREV)
         assert bootstrap.current_revision(settings) == PREV

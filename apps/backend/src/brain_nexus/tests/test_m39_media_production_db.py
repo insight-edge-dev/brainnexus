@@ -190,7 +190,9 @@ def test_media_worker_killed_before_commit_commits_nothing_and_another_worker_re
     from brain_nexus.tests.conftest import T1
 
     monkeypatch.setenv("BN_WORKER_HEARTBEAT_S", "0.5")
-    monkeypatch.setenv("BN_WORKER_HEARTBEAT_TIMEOUT_S", "3")
+    # long enough for a healthy worker on a busy machine: a missed beat would start attempt 2 before the kill, and only
+    # attempt 1 stops at the marker
+    monkeypatch.setenv("BN_WORKER_HEARTBEAT_TIMEOUT_S", "15")
     params = mj.validate_params("production_render", {"format": "youtube_short", "script": _script(), "scale": 8,
                                                       "fps": 8})
     store = LocalAssetStore(tmp_path / "store")

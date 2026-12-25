@@ -349,9 +349,10 @@ def test_media_worker_uploads_under_a_db_issued_grant_and_the_core_registers_the
     # Mission 43: a kill switch stops the worker that already holds the grant, within one confirmation interval
     with kill_switch("provider", "cloudinary"):
         assert co.pulse_grants(db, s, index_root) == {f"{out['grant_id']}/{TN}": ["KILL_SWITCH"]}
-        with pytest.raises(cs.CloudinaryNotAuthorized) as e:
-            worker.put(TN, b, png("after-the-stop"), SYN, label="job output")
-        assert e.value.codes == ("KILL_SWITCH",)
+        sent, stopped = len(fake.calls), worker.put(TN, b, png("after-the-stop"), SYN, label="job output")
+        with pytest.raises(cs.CloudinaryNotAuthorized) as e:  # storing stays local (D5); the upload is what is refused
+            worker.promote(TN, b, stopped.sha256)
+        assert e.value.codes == ("KILL_SWITCH",) and len(fake.calls) == sent  # and nothing was sent
     assert co.pulse_grants(db, s, index_root) == {f"{out['grant_id']}/{TN}": []}  # the used-up GO is its normal state
     core = mj.job_store(env.get, db=db, index_only=True)  # the core worker: index view, no credentials used
     assert type(core.managed) is cs.CloudinaryIndexView

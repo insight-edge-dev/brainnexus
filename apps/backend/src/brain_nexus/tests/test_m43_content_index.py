@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain.production_b9c import STAGES
 from brain_nexus.core import content_index
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import operator_tenant
@@ -34,12 +35,12 @@ def who(tenant: str, brand: str | None = None, role: str = "tenant_admin") -> Pr
 
 
 def run(tenant: str, brand: str, n: int, *, key: str | None = None, status: str = "RUNNING", topic: str | None = None,
-        state: dict | None = None) -> dict:
+        state: dict | None = None, stages: list | None = None) -> dict:
     e = uuid.uuid4()
     return {"e": e, "t": tenant, "b": brand, "k": key or f"m43-{e}", "h": "0" * 64, "w": f"m43-{e}", "st": status,
             "o": json.dumps({"kind": "production_run_b9c", "pipeline": "static" if n % 2 else "shorts",
                              "topic": topic or f"Topic {n:04d}"}),
-            "r": json.dumps({"run_status": "RUNNING", "stages": [], "state": state or {}}),
+            "r": json.dumps({"run_status": "RUNNING", "stages": stages or [], "state": state or {}}),
             "at": T0 + timedelta(minutes=n)}
 
 
@@ -125,17 +126,19 @@ def test_scope_is_kept(center, many):
 def test_a_changed_record_changes_the_list(center, many, admin_engine):
     """An approval, its decision, and a schedule reach the item through the records' triggers."""
     p, aid, iid = who(B), uuid.uuid4(), uuid.uuid4()
-    row = run(B, B1, 50, topic="Approval item", state={"approval_id": str(aid), "schedule": {"intent_id": str(iid)}})
-    status = lambda: center.list(p, q="Approval item")["items"][0]["status"]  # noqa: E731
+    row = run(B, B1, 50, topic="Approval item", state={"approval_id": str(aid), "schedule": {"intent_id": str(iid)}},
+              stages=[{"index": i, "key": k, "name": n, "status": "PASS"} for i, k, n in STAGES if i < 16])  # all made
+    shown = lambda: center.list(p, q="Approval item")["items"][0]  # noqa: E731
+    status = lambda: shown()["status"]  # noqa: E731
     with admin_engine.begin() as c:
         c.execute(RUN, row)
-    before = status()
+    assert "is being created" in shown()["status_reason"]  # everything is made, no approval record yet
     with admin_engine.begin() as c:
         c.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id,"
                        " risk_class, level, decision, source, synthetic) VALUES (:a, :t, :b, 'm43', :h, 'm43-author',"
                        " 'standard', 'sandbox_review', 'PENDING', 'SYNTHETIC', true)"),
                   {"a": aid, "t": B, "b": B1, "h": "b" * 64})
-    assert before != "awaiting_approval" and status() == "awaiting_approval"
+    assert status() == "awaiting_approval" and "independent approver" in shown()["status_reason"]
     assert center.list(p, status=["awaiting_approval"])["total"] == 1
     with admin_engine.begin() as c:
         c.execute(text("UPDATE brain_executions SET status = 'FAILED' WHERE execution_id = :e"), {"e": row["e"]})

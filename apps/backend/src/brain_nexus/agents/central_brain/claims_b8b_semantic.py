@@ -236,6 +236,10 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
     # claim about another clause of the same sentence a negation mismatch. Any overlapping negated clause still counts
     # ("Returns, however, are not guaranteed" stays negated for a claim about guaranteed returns).
     negation_mismatch = cneg != _scoped_negation(cw, evidence, eneg)
+    # Mission 43: the same reading on the claim's side, for a contradiction only. "Position size follows from your stop,
+    # not from how confident you feel" does not deny another approved sentence about position size. A match and the
+    # refusal of a lexical match still use the strict reading above: an unrelated denial never becomes support.
+    denies = _scoped_negation(ew, claim, cneg) != _scoped_negation(cw, evidence, eneg)
     direction_conflict = bool(cdir and edir and cdir.isdisjoint(edir))
     reasons: list[str] = []
     if negation_mismatch:
@@ -260,7 +264,7 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
         if embedding == "REFUSED":
             ok = False
             reasons.append("embedding similarity below the floor (verified space)")
-    contradicts = score >= CONTRADICTION_SUBJECT_MIN and (direction_conflict or negation_mismatch or value_conflict)
+    contradicts = score >= CONTRADICTION_SUBJECT_MIN and (direction_conflict or denies or value_conflict)
     return SemanticResult(score=score, numbers_match=numbers_match, negation_mismatch=negation_mismatch,
                           direction_conflict=direction_conflict, value_conflict=value_conflict,
                           unit_conflict=unit_conflict, matches=ok, contradicts=contradicts,

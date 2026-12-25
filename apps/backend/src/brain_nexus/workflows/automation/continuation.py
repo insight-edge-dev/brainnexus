@@ -13,6 +13,7 @@ continued is only read.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
@@ -57,8 +58,13 @@ def decided(store: Any, tid: str, limit: int = SWEEP_LIMIT) -> list[str]:
 
 def sweep(svc: Any, app: Any, store: Any, tid: str) -> list[dict[str, Any]]:
     """Continue what was decided while nothing could. One failure never stops the others or the schedule."""
+    try:
+        rids = decided(store, tid)
+    except Exception as e:  # noqa: BLE001 - the slot itself has run; the next scheduled run looks again
+        logging.getLogger(__name__).warning("the look for decided runs failed: %s", type(e).__name__)
+        return []
     out = []
-    for rid in decided(store, tid):
+    for rid in rids:
         try:
             out.append(continue_run(svc, app, store, tid, rid))
         except Exception as e:  # noqa: BLE001 - tried again by the next scheduled run

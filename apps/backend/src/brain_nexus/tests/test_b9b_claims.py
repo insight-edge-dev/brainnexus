@@ -296,6 +296,22 @@ def test_overlapping_negated_clause_still_counts():
     assert r2.negation_mismatch and r2.contradicts and not r2.matches, r2
 
 
+def test_a_claims_own_unrelated_denial_is_no_contradiction_and_no_support():
+    """Mission 43: two approved sentences about position size must not contradict each other."""
+    other = ("Position sizing links the distance to your stop-loss with the amount you are willing to risk, so every "
+             "trade risks a similar, planned share of the account balance.")
+    r = semantic_match(E_SIZING, other)
+    assert not r.contradicts and not r.matches and r.negation_mismatch, r  # it needs its own approved source
+    assert semantic_match(E_SIZING, E_SIZING).matches
+    # a denial that shares the subject is a contradiction, wherever the clause stands
+    r2 = semantic_match("For a beginner, returns on this fund are not guaranteed.", "Returns on this fund are guaranteed.")
+    assert r2.contradicts and not r2.matches, r2
+    # and an added denial of its own is never supported by a source that does not state it
+    r3 = semantic_match("A stop-loss order limits a loss, so an account never disappears.",
+                        "A stop-loss order limits a loss.")
+    assert not r3.matches, r3
+
+
 def test_direction_and_value_conflicts_unchanged():
     assert semantic_match("Inflation fell to 5 per cent in March 2024.", E_CPI).direction_conflict
     assert semantic_match("Inflation rose to 6% in March 2024.", E_CPI).value_conflict
