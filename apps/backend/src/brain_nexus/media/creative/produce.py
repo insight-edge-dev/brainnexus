@@ -289,6 +289,12 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         myth=unit.myth, fact=unit.fact, milestones=[tuple(m) for m in miles],  # type: ignore[misc]
         chart_svg=chart.svg if chart else "", chart_draw=draw, artwork_svg=svg, scene=scene, language=tongue,
         image=image, variant=shown.variant if shown is not None else 0, presenter_full=full, presenter_framed=framed, cut=cut,
+        cards=image is not None and not video, borrowed=shown is not None and (shown.source == "borrowed" or (
+            shown.source == "whole_piece" and 0 < unit.index < len(brief.units) - 1)),
+        deep=unit.role in ("cover", "takeaway") or unit.layout_family == "typographic_poster",
+        half=bool(ov.get("words_off")) or PH.static_arrangement(unit, kind=brief.format_kind, thumb=thumbnail) == "half",
+        words_off=bool(ov.get("words_off")), type_k=float(ov.get("type_k") or 1.0),
+        saves=unit.role == "takeaway" and brief.format_kind == "carousel",
         top_safe=top_safe, headline_spoken=_begins_with(unit.narration, headline),
         cell_scenes=ill.spots_for([f"{a}. {b}" for a, b in unit.cells], topic_key=brief.topic_key) if scene else [],
         side_scenes=[ill.match_scene(f"{sd.label}. {' '.join(sd.points)}") for sd in unit.sides] if scene else [],
@@ -502,7 +508,8 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
                    "fit_ok": e.get("fit_ok"), "overflow": e.get("overflow"), "fallback": e.get("fallback"),
                    "box": e.get("box"), "text": (e.get("text") or "")[:400]} for e in text_els],
         "svg_text": (svg or {}).get("text", ""), "svg_fallback": (svg or {}).get("fallback", []),
-        "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "chart_collisions": m.get("chart_collisions", []), "outside_frame":
+        "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "chart_collisions": m.get("chart_collisions", []),
+        "charts": m.get("charts", []), "outside_frame":
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
         "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
         "artwork": m.get("artwork", []), "photo": placed or [],

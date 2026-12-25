@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { automation, CATALOG, CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, DEFINITION, err, installM37, m37Gets, posts, VALID, type Call, type Reply } from "./fixtures/m37-backend";
-import { age, byKind, CATALOGUE, COLLECTION, ESTIMATE, note, people, person, PREFS, PROPOSAL, studioGets, voice } from "./fixtures/studio";
+import { age, byKind, CATALOGUE, COLLECTION, ESTIMATE, note, people, person, PREFS, PROPOSAL, SAID, studioGets, voice } from "./fixtures/studio";
 
 const PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 type Ctx = Parameters<typeof m37Gets>[0];
@@ -209,4 +209,31 @@ test("a voice the provider ends carries a warning in the list and in the prefere
   await expect(page.locator('[data-person="v_b"]').getByTestId("voice-ends")).toHaveCount(0);
   await page.goto("/avatar-studio/preferences");
   await expect(page.getByTestId("pref-voice_en").getByTestId("voice-ends")).toContainText("ends this voice on 31 Dec 2099");
+});
+
+test("the voice: pace and delivery are ordinary settings; a brand's pronunciations are added and removed by its administrator only", async ({ page }, info) => {
+  const log = await install(page, CTX_EDITOR, (c) => (c.method === "POST" && c.path.startsWith("studio/pronunciations") ? { status: c.path.endsWith("/end") ? 200 : 201, body: SAID } : undefined));
+  await page.goto("/avatar-studio/preferences");
+  await page.getByTestId("pref-pace-select").selectOption({ label: "A little slower" });
+  await page.getByTestId("pref-delivery-select").selectOption({ label: "Calm and even" });
+  await expect(page.getByTestId("preferences-bar")).toContainText("2 changes not saved");
+  const list = page.getByTestId("pronunciations");
+  await expect(list.getByTestId("pronunciation")).toContainText("S I P");
+  await list.getByTestId("pronunciation-written").fill("NAV");
+  await list.getByTestId("pronunciation-spoken").fill("N A V");
+  await list.getByTestId("pronunciation-language").selectOption("en");
+  await list.getByTestId("pronunciation-add").click();
+  await expect(list).toContainText("NAV” was saved");
+  expect(posts(log.calls, "studio/pronunciations")[0].body).toEqual({ written: "NAV", spoken: "N A V", language: "en" });
+  await list.getByRole("button", { name: "Remove SIP" }).click();
+  await expect.poll(() => log.calls.filter((c) => c.method === "POST" && c.path.endsWith("/end")).length).toBe(1);
+  await page.screenshot({ path: info.outputPath("voice.png"), fullPage: true });
+});
+
+test("a viewer reads the pronunciations and has nothing to change there", async ({ page }) => {
+  await install(page, CTX_VIEWER, undefined, { "studio/pronunciations": { ...SAID, may_change: false } });
+  await page.goto("/avatar-studio/preferences");
+  await expect(page.getByTestId("pronunciation")).toContainText("SIP");
+  await expect(page.getByTestId("pronunciation-add")).toHaveCount(0);
+  await expect(page.getByTestId("pronunciation-end")).toHaveCount(0);
 });

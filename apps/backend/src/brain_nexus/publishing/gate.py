@@ -163,8 +163,8 @@ class PublishGate:
         return AD.publish_authorization(conn, row, req.asset_sha256,
                                         regulated_slugs=self.settings.regulated_properties)
 
-    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
-        """The decision only (ALLOW = this sandbox delivery may be handed over). Sends nothing."""
+    def _common(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome | bool:
+        """The refusals every publication shares. Otherwise: is the property regulated?"""
         platform = req.route.platform
         if platform not in self.settings.platforms.in_planning_scope:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
@@ -187,6 +187,13 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, "PROPERTY_NOT_FOUND")
         if dev.publication_blocked(conn, p.scope.tenant_id, req.route.scope.brand_id, req.asset_sha256, req.approval_id):
             return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
+        return regulated
+
+    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
+        """The decision only (ALLOW = this sandbox delivery may be handed over). Sends nothing."""
+        regulated = self._common(conn, p, req)
+        if isinstance(regulated, PublishOutcome):
+            return regulated
         if regulated and (why := self._approval_reason(conn, p, req)):
             return PublishOutcome(Decision.HOLD, why)
         if not regulated and (req.approval_id is not None or _is_workload(p)):  # Mission 39 lane H
@@ -288,3 +295,43 @@ class PublishGate:
                  "ref": outcome.receipt["delivery_ref"] if outcome.receipt else None, "syn": bool(outcome.receipt)})
             self._audit(conn, p, req, outcome)
         return outcome
+
+    # ---- manual release (Mission 44, PROPOSED ADR-0075) --------------------------------------------------
+    def common_refusal(self, conn: Connection, p: Principal, req: PublishRequest) -> str | None:
+        out = self._common(conn, p, req)
+        return out.reason if isinstance(out, PublishOutcome) else None
+
+    def open_manual_release(self, conn: Connection, p: Principal, req: PublishRequest, release_id: uuid.UUID
+                            ) -> PublishOutcome:
+        """Record that one person may post one released update by hand. Sends nothing; ``publish`` stays sandbox-only.
+        The caller (``publishing.manual_release``) has just made every check of the release in this transaction; the gate
+        checks the common refusals and the GO again itself and hands out each key once."""
+        s = req.route.scope
+        try:
+            require_role(p, "publisher")
+        except AuthError as e:
+            return PublishOutcome(Decision.DENY, e.code.value)
+        self._lock(conn, s.tenant_id, req.idempotency_key)
+        if (why := self.common_refusal(conn, p, req)):
+            return PublishOutcome(Decision.DENY, why)
+        from brain_nexus.media import media_status
+
+        if (why := media_status.publication_refusal(conn, s.tenant_id, s.brand_id, req.asset_sha256, req.approval_id)):
+            return PublishOutcome(Decision.DENY, why)
+        go = conn.execute(text(
+            "SELECT 1 FROM manual_releases WHERE release_id=:r AND tenant_id=:t AND brand_id=:b AND asset_sha256=:h"
+            " AND approval_id=:a AND state='GO' AND expires_at > clock_timestamp()"),
+            {"r": release_id, "t": s.tenant_id, "b": s.brand_id, "h": req.asset_sha256, "a": req.approval_id}).first()
+        if go is None or req.mode is not PublishMode.live or req.route.platform != "whatsapp":
+            return PublishOutcome(Decision.DENY, "RELEASE_NOT_GO")
+        if conn.execute(text("SELECT 1 FROM publish_records WHERE tenant_id=:t AND idempotency_key=:k"),
+                        {"t": s.tenant_id, "k": req.idempotency_key}).first() is not None:
+            return PublishOutcome(Decision.DENY, "RELEASE_ALREADY_USED")
+        out = PublishOutcome(Decision.ALLOW, "MANUAL_RELEASE_OPENED")
+        conn.execute(text(
+            "INSERT INTO publish_records (tenant_id, idempotency_key, brand_id, property_id, platform, asset_sha256, mode,"
+            " decision, reason, delivery_ref, synthetic) VALUES (:t, :k, :b, :p, :pl, :h, :m, :d, :r, NULL, false)"),
+            {"t": s.tenant_id, "k": req.idempotency_key, "b": s.brand_id, "p": s.property_id, "pl": req.route.platform,
+             "h": req.asset_sha256, "m": req.mode.value, "d": out.decision.value, "r": out.reason})
+        self._audit(conn, p, req, out, "publication.manual_release_opened")
+        return out

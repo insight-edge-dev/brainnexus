@@ -28,7 +28,7 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-21 | S2 | Old voice ids are hard-coded | reported by the coordinator, being fixed in lane A | OPEN |
 | D-22 | S2 | The client's tenant-wide owner was refused in Intelligence Hub, memory feedback/learning/proposals, cockpit and credit wallet | `core/client_read.own_brand`, `test_m44_client_owner.py` | FIXED (`5b5beda`) |
 | D-23 | S2 | The preferences page offered an option the server refused to store | found by using the live app | FIXED (`5b5beda`) |
-| D-24 | S3 | The voice list says choosable, the preferences say not open | studio lane; one rule for both, `test_m44_studio_db.py` | FIXED (`927e73e`) |
+| D-24 | S3 | The voice list says choosable, the preferences say not open | studio lane | FIXED (`927e73e`; a right that ran out: `c08d803`) |
 | D-25 | S3 | A Super Admin got "brand not found" for the origin and usage of a client's media | found by using the live app | FIXED (`5b5beda`) |
 | D-26 | S2 | The knowledge base is refused for the client's owner and the Super Admin | found by using the live app | FIXED (`c6b2e28`) |
 | D-27 | S3 | Thumbnails of the admin workspace answer 404: the client is missing in the address | found by using the live app | FIXED (`c6b2e28`) |
@@ -42,5 +42,12 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-35 | S3 | A daily schedule with one fixed topic gave no warning | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-36 | S3 | A running automation showed no stages on its own page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-37 | S2 | The Super Admin was refused (403) on a client's content strategy after `own_brand()` was widened to the whole client team | found by `test_m44_content_strategy.py` on the merged code; `core/content_strategy.py`, `_scope` | FIXED (m44/rc4) |
+| D-38 | S2 | A run started by hand did not carry the automation's account: its page named a planning slot instead, and the account's budget was not checked (publishing itself always names its account) | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-39 | S3 | The cockpit refused a Super Admin instead of asking which client to open | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-40 | S3 | Knowledge page: the search panel failed for a Super Admin; the review panel showed editors a refusal | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-41 | S4 | Workspace, Team: editors saw a refusal in place of the invitations they do not manage | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-42 | S2 | A finished test run kept its topic in the calendar, so the automation's real run of that topic was held; its page asked a person to resume it | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-43 | S1 | A worker that stopped in the middle of an automation run was noticed only after 30 minutes, and the next attempt did not go on with the run | found by restarting the live workers during three runs; reported by the coordinator | FIXED (development/dec21-home) |
+| D-44 | S2 | A worker that stopped between "draft requested" and the first record of the draft left the run failed: its repetition was taken for a second request | found by stopping the live workers in the middle of a run; reported by the coordinator | FIXED (development/dec21-home) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.

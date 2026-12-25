@@ -12,6 +12,7 @@ still need human review; nothing here is a verified claim). A caller can replace
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 STATUS = "SANDBOX_TEXT_PENDING_COMPLIANCE_REVIEW"
@@ -439,7 +440,8 @@ def match_topic(topic: str, topic_key: str | None = None) -> Topic | None:
     low = topic.lower()
     best, score = None, (0, 0)
     for t in TOPICS.values():
-        hits = [m for m in t.match if m in low]
+        # from the start of a word on ("ter" is no part of "interest"); an abbreviation only as the whole word
+        hits = [m for m in t.match if re.search(rf"(?<!\w){re.escape(m)}" + (r"s?(?!\w)" if len(m) <= 3 else ""), low)]
         s = (len(hits), max(map(len, hits), default=0))  # on a tie the more specific phrase wins
         if s > score:
             best, score = t, s

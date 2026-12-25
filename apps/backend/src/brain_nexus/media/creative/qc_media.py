@@ -21,6 +21,7 @@ from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import stamp
 from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import VOICED_FORMATS, StructuredCreativeBrief, numbers_outside, timed_text
+from brain_nexus.media.creative.html import NOTICE_MIN_PX
 
 LARGE_PX = 48.0  # at the 1080 reference: display type is readable at a lower contrast
 CONTRAST_LARGE, CONTRAST_SMALL, CONTRAST_AIM = 3.0, 4.0, 4.5  # below the first two: blocking; below the aim: advice
@@ -34,6 +35,7 @@ REUSED_UNITS = 4
 PHONE_W = 360  # a vertical video on a phone; a wide one shows its short side about as large
 PHONE_COVER_PX = 7.4  # smallest word of a wide cover that fills the phone's width
 PHONE_FINE_PX, PHONE_TEXT_PX = 8.9, 9.9  # smallest fine print and smallest other word there
+NOTICE_CONTRAST = 4.5  # of a required notice, whatever its size
 AI_VOICE_PX = PHONE_FINE_PX * 1080 / PHONE_W  # smallest size of the AI voice or presenter line at the 1080 reference
 FACE_WORDS_MS, FACE_WORDS_CHARS = 4000, 130  # words on a presenter who fills the frame: for how long, how many
 GHOST_MS = 120  # a longer dissolve between presenter and picture shows a ghost of the face
@@ -206,6 +208,15 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
             "artwork" if real_art else "typography", f"unreadable on its background: {low[:5]}" if low else
             f"weak contrast: {soft[:5]}" if soft else "every text readable where it stands (measured in the picture)",
             target=tid, repairable=real_art and bool(low))
+    notice = [t for t in m.get("texts") or [] if t["id"] == "disclaimer" and str(t.get("text") or "").strip()]
+    if notice and production.get("provider_inputs"):  # a required notice counts only when it can be read
+        width = (m.get("frame") or [1080, 1080])[0]
+        size = min(float(t.get("font_px") or 0) * 1080 / width for t in notice)
+        ratio = min((float(c["ratio"]) for c in m.get("contrast") or [] if c["id"] == "disclaimer"), default=None)
+        ok = size >= NOTICE_MIN_PX - 0.05 and (ratio is None or ratio >= NOTICE_CONTRAST)
+        add(f"C-NOTICE:{tid}", "compliance", ok, "blocker", "compliance",
+            f"required notice {size:.0f} px in a 1080 px wide frame (at least {NOTICE_MIN_PX:.0f})"
+            + (f", contrast {ratio:.1f}:1 (at least {NOTICE_CONTRAST})" if ratio is not None else ", contrast not measured"), target=tid)
     seen = [p["subject_seen"] for p in m.get("photo") or [] if p.get("el") == "artwork" and "subject_seen" in p]
     if seen:
         s = min(seen)
@@ -214,7 +225,7 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
     over = [(o["id"], f"{o['share']:.0%}") for o in m.get("on_subject") or [] if o["share"] > ON_SUBJECT]
     if m.get("photo"):
         add(f"V-ON-SUBJECT:{tid}", "visual_design", not over, "major", "layout", "no words over the picture's subject"
-            if not over else f"words over the picture's subject: {over[:4]}", target=tid)
+            if not over else f"words over the picture's subject: {over[:4]}", target=tid, repairable=True)
     if m.get("beside_picture") is not None:
         add(f"V-THIN:{tid}", "visual_design", m["beside_picture"] >= THIN_PAGE, "major", "layout",
             f"words take {m['beside_picture']:.0%} of the height beside the picture (at least {THIN_PAGE:.0%})", target=tid)

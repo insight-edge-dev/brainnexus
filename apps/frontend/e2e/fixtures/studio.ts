@@ -20,12 +20,15 @@ export const FILTERS = { kind: "avatar", source: "stored", sorts: ["name", "newe
 export const setting = (key: string, label: string, over: Record<string, unknown> = {}) => ({
   key, label, value: null, value_name: null, inherited: null, inherited_name: null, set_here: null, level: "built_in", set_by: "product", fallback: false, may_change: true, options: [], ...over,
 });
+export const SAID = { tenant_id: "fx-client-a", brand_id: "fx-brand-a", may_change: true, most: 200, items: [{ pronunciation_id: "3f0a6a51-0000-4000-8000-000000000001", language: null, written: "SIP", spoken: "S I P", created_by: "fx-editor", created_at: "2026-12-21T10:00:00.000Z" }] };
 export const PREFS = {
   tenant_id: "fx-client-a", brand_id: null, account_id: null, automation_id: null, level: "client", levels: ["client", "platform", "built_in"], problem: null, version: 3, client_may: { avatar: ["*"], voice_en: ["*"] },
   settings: [
     setting("mode", "How a presenter and a voice are chosen", { value: "automatic", options: ["manual", "automatic"] }),
     setting("avatar", "Presenter", { value: "look_b", value_name: "Look B", inherited: "look_b", inherited_name: "Look B", level: "platform", set_by: "super_admin" }),
     setting("voice_en", "English voice", { value: "v_a", value_name: "Voice A", inherited: "v_b", inherited_name: "Voice B", set_here: "v_a", level: "client", set_by: "client" }),
+    setting("pace", "Pace of the voice", { value: "normal", inherited: "normal", level: "built_in", set_by: "product", options: ["slower", "normal", "faster"] }),
+    setting("delivery", "Delivery", { value: "natural", inherited: "natural", level: "built_in", set_by: "product", options: ["steady", "natural", "expressive"] }),
     setting("quality", "Quality goal", { value: "best", inherited: "best", level: "platform", set_by: "super_admin", may_change: false, options: ["draft", "standard", "best"] }),
   ],
 };
@@ -66,7 +69,7 @@ export const RIGHT = {
   expires_on: "2027-12-31", requested_by: "fx-editor", created_at: T, decided_at: null, decided_by: null, decision_note: null,
 };
 export const studioGets = (): Record<string, unknown> => ({
-  "studio/people/filters": FILTERS, "studio/preferences": PREFS, "studio/engines": ENGINES, "studio/speech-models": MODELS, "studio/collections": { items: [COLLECTION] }, "studio/rights": { items: [RIGHT] }, "studio/catalogue": CATALOGUE,
+  "studio/people/filters": FILTERS, "studio/preferences": PREFS, "studio/pronunciations": SAID, "studio/engines": ENGINES, "studio/speech-models": MODELS, "studio/collections": { items: [COLLECTION] }, "studio/rights": { items: [RIGHT] }, "studio/catalogue": CATALOGUE,
   "studio/library-voices": LIBRARY, "studio/selections": { tenant_id: "fx-client-a", brand_id: null, items: [], total: 0, limit: 10, offset: 0 },
 });
 /** `/studio/people` answers for both kinds from one path, so it is a handler. */

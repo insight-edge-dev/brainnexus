@@ -962,10 +962,12 @@ class CentralBrain:
         return self.submit(p, req, f"calendar-plan:{idem}", correlation_id)
 
     def interrupted(self, p: Principal, brand_id: str, entry: dict[str, Any], idempotency_key: str) -> bool:
-        """Mission 44: is this the repetition of a drafting request whose caller died? Then the entry is DRAFTING already
-        and the execution exists; the request goes on with it."""
+        """Mission 44: is this the repetition of a drafting request whose caller died? Then the entry is DRAFTING already,
+        because of this request, or the execution exists; the request goes on with it."""
         if entry["status"] != "DRAFTING":
             return False
+        if self.calendar.started_by(p.scope.tenant_id, brand_id, str(entry["entry_id"]), "DRAFTING", idempotency_key):
+            return True
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             return conn.execute(text("SELECT 1 FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
                                 {"t": p.scope.tenant_id, "k": idempotency_key}).first() is not None
@@ -984,7 +986,7 @@ class CentralBrain:
                                                            "REJECTED (approve the portfolio first)")
         if not again:
             self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
-                                     expected_version=entry["version"], correlation_id=correlation_id)
+                                     expected_version=entry["version"], correlation_id=correlation_id, request=key)
         req = ObjectiveRequest(
             objective=(f"Topic: {entry['topic']}\n\nCreate educational {entry['platform']} content explaining "
                        f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),

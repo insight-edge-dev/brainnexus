@@ -79,7 +79,8 @@ MAX_HTTP_BYTES = 64 * 1024
 DEFAULT_PRIVILEGED_ROLES = frozenset({"sandbox_approver", "approver", "billing_approver", "account_owner",
                                       "tenant_admin",  # batch 8 lane D: tenant_admin needs MFA too
                                       "platform_admin",  # Mission 37: platform administration needs MFA
-                                      "financial_reviewer"})  # Mission 39 lane H: financial sign-off needs MFA
+                                      "financial_reviewer",  # Mission 39 lane H: financial sign-off needs MFA
+                                      "release_reviewer", "release_human"})  # Mission 44 (PROPOSED ADR-0075)
 DEFAULT_MFA_AMR = frozenset({"mfa"})  # RFC 8176 "multiple-factor authentication"; configurable
 
 # Asymmetric JWS algorithms this module understands. The deployment allowlist is a subset (config).
@@ -101,7 +102,10 @@ INTERNAL_ROLES = frozenset({"founder", "publisher", "brand_editor", "sandbox_app
                             # request (DEFAULT_PRIVILEGED_ROLES); a membership is bootstrapped server-side only
                             # (identity_admin.NEVER_ASSIGNABLE); core.clients.is_platform_admin still requires a
                             # human, tenant-wide membership in the operator tenant.
-                            "platform_admin"})
+                            "platform_admin",
+                            # Mission 44 (PROPOSED ADR-0075): the independent reviewer and the named person of a manual
+                            # release. In no default list: assignable only where the deployment names them.
+                            "release_reviewer", "release_human"})
 
 
 class OidcError(AuthError):

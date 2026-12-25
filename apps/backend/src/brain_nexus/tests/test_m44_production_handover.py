@@ -174,7 +174,7 @@ def _work(env, rid):
 
 @pytest.mark.parametrize("where,topic", [
     ("entry created", "Position sizing basics for forex beginners"), ("generation created", "Keeping a forex trading journal"),
-    ("generation done", "Why leverage magnifies forex losses"), ("image requested", "Reading a forex economic calendar")])
+    ("draft requested", "What a forex pip is worth"), ("generation done", "Why leverage magnifies forex losses"), ("image requested", "Reading a forex economic calendar")])
 def test_a_worker_that_dies_leaves_no_duplicate(env, monkeypatch, where, topic):
     rid = _queued(env, monkeypatch, f"m44h-die-{where}", topic=topic)
     real, svc = PD.AsgiClient.request, env["svc"]
@@ -207,6 +207,15 @@ def test_a_worker_that_dies_leaves_no_duplicate(env, monkeypatch, where, topic):
                     raise Died(eid)
                 return go(eid, *a, **kw)
             m.setattr(svc.brain, "run", run)
+        if where == "draft requested":  # D-44: after the entry became DRAFTING, before the generation existed
+            submit = svc.brain.submit
+
+            def before(p, req, *a, **kw):
+                if req.calendar_entry_id or req.standard_pipeline:
+                    died.append("submit")
+                    raise Died("submit")
+                return submit(p, req, *a, **kw)
+            m.setattr(svc.brain, "submit", before)
         with pytest.raises(Died):
             _work(env, rid)
     assert died

@@ -43,7 +43,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0058_media_status"
+SCHEMA_REVISION = "0060_voice_pronunciations"
 
 
 def run_root(key: str) -> str:
@@ -191,6 +191,7 @@ class Facts:
     """Everything the lifecycle depends on, read from the authoritative records of ONE version."""
 
     automation_status: str | None = None     # automation_runs.status (None: not automation-originated)
+    test: bool = False                       # a test run of an automation: it ends with the decision
     automation_error: str | None = None
     has_run: bool = False                    # a production run exists for this version
     run_status: str | None = None            # production result run_status
@@ -248,6 +249,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "held", s17[2] or "scheduling preparation is held", "a human resolves the hold"
         if f.schedule_state in ("CANCELLED", "SUPERSEDED"):
             return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
+        if f.test:
+            return "approved", "approved in a test run: a test ends here, nothing is scheduled or published", None
         if f.automation_status == "awaiting_approval":  # Mission 43: the automation goes on by itself
             return "approved", "approved by an independent approver; the automation prepares the schedule next", None
         return "approved", "approved by an independent approver; scheduling preparation runs when the run resumes", \
@@ -592,6 +595,7 @@ class ContentCenter:
         ctx.update(stages=stages, state=state, approval=ap, intent=intent, pubs=pubs, s16=s16)
         return Facts(
             automation_status=a["status"] if a else None, automation_error=a["error_code"] if a else None,
+            test=bool(a and a["trigger"] == "test"),
             has_run=True, run_status=r["run_status"] or "RUNNING", exec_status=r["status"],
             waiting_stage=(r["waiting_for"] or {}).get("stage") if isinstance(r["waiting_for"], dict) else None,
             stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),

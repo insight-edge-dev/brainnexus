@@ -280,6 +280,86 @@ def test_a_decision_on_an_automated_piece_is_carried_out_without_a_person(c, sto
             CO.continue_run(svc, c.app, store, B, yes)  # another client's run does not exist
 
 
+def test_a_finished_test_run_schedules_nothing_and_frees_its_topic(c, store, db):
+    """Mission 44, D-42: the calendar entry of a test held back the automation's own run of the same topic."""
+    from brain_nexus.workflows.automation import continuation as CO
+
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Tried first", event="content_request")
+    rid, made = _made(c, store, aid, "Freezing sliced bread", "tf-1")
+    with db.scoped(A) as conn:
+        conn.execute(text("UPDATE automation_runs SET trigger='test' WHERE run_id::text=:r"), {"r": rid})
+    _decide(c, made, "approve")
+    assert CO.continue_run(c.app.state.sandbox, c.app, store, A, rid)["status"] == "succeeded"
+    it = ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))
+    assert it["status"] == "approved" and "a test ends here" in str(it), it
+    again, _ = _made(c, store, aid, "Freezing sliced bread", "tf-2")  # not held: TOPIC_ALREADY_PLANNED
+    assert again != rid
+
+
+def test_a_run_whose_worker_died_goes_on_and_makes_nothing_twice(c, store, db, monkeypatch):
+    """Mission 44, D-43: the next attempt only read the run, so it stayed "running" for ever."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from temporalio.exceptions import ApplicationError
+    from temporalio.testing import ActivityEnvironment
+
+    from brain_nexus.agents.central_brain import production_b9c as PB
+    from brain_nexus.workflows import step_slots
+    from brain_nexus.workflows.automation import runs as R
+
+    class Died(BaseException):
+        pass
+
+    svc, topic = c.app.state.sandbox, "Scoring a loaf before baking"
+    act = R.AutomationRunActivities(SimpleNamespace(host=lambda: SimpleNamespace(svc=svc, app=c.app)))
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Interrupted", event="content_request")
+    rid = M.request(c, W, f"{BR}:editor", BR, aid, topic, "in-1")
+    real = PB.AsgiClient.request
+
+    def request(self, method, path, **kw):
+        out = real(self, method, path, **kw)
+        if method == "POST" and path == "/sandbox/v1/calendar/entries":
+            raise Died(path)
+        return out
+
+    def work(attempt: int):
+        env = ActivityEnvironment()
+        env.info = replace(env.info, attempt=attempt)
+        return env.run(act.execute, R.RunRequest(A, rid))
+
+    with monkeypatch.context() as m:
+        m.setattr(PB.AsgiClient, "request", request)
+        with pytest.raises(Died):
+            work(1)
+    with db.scoped(A) as conn:
+        prod = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
+                            {"t": A, "k": f"production-b9c:automation:{rid}"}).scalar_one()
+        assert conn.execute(text("SELECT status FROM automation_runs WHERE run_id::text=:r"), {"r": rid}).scalar_one() == "running"
+    assert work(1).status == "running"  # a first attempt never takes over a run that somebody else carries out
+    with step_slots.exclusive(db.engine.url, prod) as mine:  # the old worker is alive after all
+        assert mine
+        with pytest.raises(ApplicationError) as e:
+            work(2)
+        assert e.value.type == "RUN_BUSY"
+    M.set_client(c, W, A, "suspended")  # it may not go on, and it does not stay "running" either
+    try:
+        stopped = work(2)
+        assert (stopped.status, stopped.error_code) == ("held", "CLIENT_SUSPENDED")
+    finally:
+        M.set_client(c, W, A, "active")
+    with db.scoped(A) as conn:
+        conn.execute(text("UPDATE automation_runs SET status='running', error_code=NULL WHERE run_id::text=:r"), {"r": rid})
+    done = work(2)
+    assert (done.status, done.error_code) == ("awaiting_approval", None)
+    assert work(3).status == "awaiting_approval"
+    with db.scoped(A) as conn:
+        count = lambda q: conn.execute(text(q), {"t": A, "x": topic, "r": rid}).scalar_one()  # noqa: E731
+        assert count("SELECT count(*) FROM content_calendar_entries WHERE tenant_id=:t AND topic=:x") == 1
+        assert count("SELECT count(*) FROM approvals WHERE tenant_id=:t AND approval_id::text = (SELECT"
+                     " detail->'result'->'waiting_for'->>'approval_id' FROM automation_runs WHERE run_id::text=:r)") == 1
+
+
 def test_a_run_without_a_topic_is_about_the_brands_own_niche(c):
     v = ok(c.post("/sandbox/v1/production/runs", headers=W.h(f"{BR}:editor", idem=True),
                   json={"brand_id": BR, "pipeline": "whatsapp", "topic_source": "knowledge"}), 202)
@@ -305,7 +385,7 @@ def test_a_late_approval_moves_the_planned_day_and_the_real_topic_is_shown(c, st
     assert CO.continue_run(c.app.state.sandbox, c.app, store, A, rid)["status"] == "succeeded"
     v = ok(c.get(f"/sandbox/v1/production/runs/{made['run_id']}", headers=W.h(f"{BR}:editor")))
     moved = next(s for s in v["stages"] if s["key"] == "scheduling")["evidence"]["moved"]
-    assert moved["reason"] == "approved after the planned day" and moved["to"] > date.today().isoformat()
+    assert moved["reason"] == "approved after the planned day" and moved["to"] > datetime.now(timezone.utc).date().isoformat()
     it = ok(c.get(f"/sandbox/v1/content/items/ar-{rid}", headers=W.h(f"{BR}:editor")))
     assert it["status"] == "scheduled" and it["scheduled_at"][:10] == moved["to"]
     assert "by itself" in it["actions"]["resume"]["reason"] or not it["actions"]["resume"]["allowed"]

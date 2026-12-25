@@ -21,7 +21,7 @@ from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines,
 from brain_nexus.media.creative.illustration import _n
 from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance
 
-LAYOUT_VERSION = "m44.1"  # a stored production of another version is repaired by a full render, never layer by layer
+LAYOUT_VERSION = "m44.3"  # a stored production of another version is repaired by a full render, never layer by layer
 CALLOUT_MIN = 18.0  # px at 1080: a smaller diagram is shown without its labels
 E = H.E
 
@@ -109,6 +109,10 @@ def _headline(s: PageSpec, x: float, y: float, w: float, h: float, *, role: str,
 def stage(s: PageSpec, z: dict[str, float], *, lines: int = 4, role: str = "headline", min_band: float | None = None,
           body: str = "", side: str | None = None, dense: bool = False) -> Stage:
     """``min_band``: the smallest share of the height (tall) or width (wide) the band takes."""
+    if s.cards:
+        from brain_nexus.media.creative import cards as CA
+
+        return CA.band_stage(s, dense=dense)
     u, W, H_ = _u(s), float(s.width), float(s.height)
     asp = _aspect(s)
     if s.presenter:  # a wide presenter scene: the presenter column on the right carries the picture
@@ -441,7 +445,7 @@ def poster(s: PageSpec, z: dict[str, float]) -> str:
         foot = H._foot(s, z, x, tw)
         if below:
             y, h, just = z["y0"], need, "flex-start"
-            art = (picture(s, 0, 0, W, H_, size=size, cx=0.5 if centred else 0.6, ground=(fy - 26 * u) / H_)
+            art = (picture(s, 0, 0, W, H_, size=size, cx=0.5 if centred else 0.6, ground=(fy - (26 if asp != "4:5" else 76) * u) / H_)
                    if drawn(s) else picture(s, 0, y + need + 24 * u, W, fy - y - need - 44 * u))
         else:
             y, h, just = fy - need, need, "flex-end"

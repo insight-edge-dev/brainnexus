@@ -24,6 +24,8 @@ from brain_nexus.media.creative.provider_media import Box, _cover
 
 FINE = H.FINE_VIDEO_PX
 FINE_LH = 1.26
+ON_WORDS = 0.08  # share of the subject that the words themselves may cover
+CROWDED = 0.2  # share of the subject under the words' whole box: more, and the line gets a page of its own
 CLOSER = 1.42  # how much closer a detail stands than the whole photograph
 FACE_LOW = 0.44  # of a tall frame: above it nothing covers a presenter's face
 WHITE = "#FFFFFF"
@@ -40,12 +42,21 @@ class Area:
     quiet_h: float
 
 
-def quiet_rows(text: str, w: float, u: float) -> int:
-    return max(1, min(3, _est_lines(text, FINE * u, w, em=0.51)))
+def quiet_rows(text: str, w: float, u: float, px: float = FINE) -> int:
+    return max(1, min(3, _est_lines(text, px * u, w, em=0.51)))
 
 
-def quiet_lines(s: PageSpec) -> list[str]:
-    return [t for t in ("  ".join(x for x in (s.badge, s.counter) if x), s.disclaimer, s.quiet_note) if t]
+def notice_w(s: PageSpec, w: float) -> float:
+    """The required notice stands in two or three lines, not in one long one that nobody reads."""
+    return w * (0.74 if s.language == "hi" else 0.9)
+
+
+def quiet_h(s: PageSpec, w: float) -> float:
+    """Height of the fine print of one shot."""
+    u, lh, px = _u(s), 1.5 if s.language == "hi" else FINE_LH, H.notice_px(s)
+    first = "  ".join(x for x in (s.badge, s.counter) if x)
+    rows = sum(quiet_rows(t, w, u) * FINE for t in (first, s.quiet_note) if t)
+    return (rows + (quiet_rows(s.disclaimer, notice_w(s, w), u, px) * px if s.disclaimer else 0)) * lh * u
 
 
 def _dark(s: PageSpec) -> str:
@@ -126,13 +137,13 @@ def _lead(s: PageSpec, tight: float) -> float:
     return max(tight, 1.28) if s.language == "hi" else tight
 
 
-def _largest(s: PageSpec, text: str, w: float, h: float, *, most: float, least: float, lines: int, tight: float = 1.0
-             ) -> float:
+def _largest(s: PageSpec, text: str, w: float, h: float, *, most: float, least: float, lines: int, tight: float = 1.0,
+             em: float = 0.55) -> float:
     """The largest size at which the line fits the box in at most ``lines`` lines."""
-    u, px = _u(s), most
+    u, px, least = _u(s), max(least * s.type_k, most * s.type_k), least * s.type_k
     longest = max((H._vis(x) for x in text.split()), default=1)
-    while px > least and (_est_lines(text, px * u, w, em=0.55) > lines or longest * px * u * 0.6 > w
-                          or _est_lines(text, px * u, w, em=0.55) * px * u * _lead(s, tight) > h):
+    while px > least and (_est_lines(text, px * u, w, em=em) > lines or longest * px * u * 0.6 > w
+                          or _est_lines(text, px * u, w, em=em) * px * u * _lead(s, tight) > h):
         px -= 4
     return px
 
@@ -185,7 +196,8 @@ def quiet(s: PageSpec, a: Area, ink: str) -> str:
     first = line("badge", s.badge, "font-weight:680") + line("counter", s.counter)
     return (f'<div class="shquiet" data-layer="furniture" style="{_box(a.x, a.quiet_y, a.w, a.quiet_h)}{st}">'
             + (f'<div class="shrow" style="gap:{_px(18 * _u(s))}">{first}</div>' if first else "")
-            + line("disclaimer", s.disclaimer) + line("source", s.quiet_note) + "</div>")
+            + line("disclaimer", s.disclaimer, f"font-size:{_px(H.notice_px(s) * _u(s))};max-width:{_px(notice_w(s, a.w))}")
+            + line("source", s.quiet_note) + "</div>")
 
 
 # ---- photographs --------------------------------------------------------------------------------------------------
@@ -206,7 +218,8 @@ def framing(s: PageSpec, look: int, *, at: tuple[float, float], text: Box | None
     return round(x, 5), round(y, 5), round(w, 5), round(h, 5)
 
 
-def _clear(s: PageSpec, look: int, *places: tuple[tuple[float, float], Box, Box]) -> int | None:
+def _clear(s: PageSpec, look: int, *places: tuple[tuple[float, float], Box, Box], crowded: float = CROWDED,
+           on_words: float = ON_WORDS) -> int | None:
     """Which of the places (where the subject goes, the whole field of the words, the words themselves) leaves the
     photograph's subject free; None: none does. The order asks for room below (beside) it; a real photograph may still
     have its subject somewhere else, or fill the frame with it."""
@@ -217,7 +230,7 @@ def _clear(s: PageSpec, look: int, *places: tuple[tuple[float, float], Box, Box]
         v = s.image.crop(s.width, s.height, at=at, text=text, variant=s.variant)
         x, y, w, h = v.box
         on = _cover(s.image.focus, (x + words[0] * w, y + words[1] * h, words[2] * w, words[3] * h))
-        if v.under <= CROWDED and on <= ON_WORDS:
+        if v.under <= crowded and on <= on_words:
             fit.append((v.under > 0.08, v.under if v.under > 0.08 else 0.0, i))
     return min(fit)[2] if fit else None
 
@@ -232,9 +245,7 @@ def _under(s: PageSpec, crop: Box, y0: float, y1: float, x1: float | None = None
     return s.image.region_tones(crop, (x0 / s.width, y0 / s.height, ((x1 or s.width) - x0) / s.width, (y1 - y0) / s.height))
 
 
-ON_WORDS = 0.08  # share of the subject that the words themselves may cover
 SMALLER = 0.76  # words that have no free place get one size smaller before they leave the photograph
-CROWDED = 0.2  # share of the subject under the words' whole box: more, and the line gets a page of its own
 GREY = ("#101010", "#8A8A8A", "#E8E8E8")  # what a clip shows when nobody has looked at it
 
 
@@ -243,6 +254,8 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0)
     u, W, H_ = _u(s), float(s.width), float(s.height)
     wide = _aspect(s) == "16:9"
     head = sh.head
+    if s.words_off and head and s.image is not None and sh.kind != "clip":  # a repair: the line and the picture part
+        return type_(s, a, replace(sh, tone=1))
     tight = 0.98
     clip = sh.kind == "clip" or s.image is None
     tw = min(a.w, W * 0.5) if wide else a.w
@@ -365,7 +378,7 @@ H_FRAMED = 0.46  # the share of a tall frame a wide clip fills
 
 # ---- on the brand's colours ---------------------------------------------------------------------------------------
 def _field(s: PageSpec, colour: str, ink: str, inner: str, extra: str = "") -> str:
-    hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 3.7)[0]
+    hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 4.0)[0]
     on = "#0B0F14" if luminance(hot) > 0.2 else WHITE
     return (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:{colour}"></div>{extra}'
             f'<div style="--ink:{ink};--display:{ink};--ink-muted:{ink};--accent:{hot};--on-accent:{on}">{inner}</div>')

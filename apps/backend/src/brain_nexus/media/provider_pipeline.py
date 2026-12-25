@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 
 from brain_nexus.connectors import speech_models
+from brain_nexus.media.voice_direction import Delivery, Pace
 
 Narration = Literal["elevenlabs", "heygen", "openai", "mock", "none"]
 Presenter = Literal["heygen", "mock", "none"]
@@ -52,10 +53,11 @@ OPTIONS: dict[str, tuple[str, ...]] = {
     "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
     "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
     "mode": ("automatic", "manual"), "speech_model": speech_models.OPTIONS,  # "automatic": ``speech_models.choose`` decides
+    "pace": ("slower", "normal", "faster"), "delivery": ("steady", "natural", "expressive"),
 }  # what a Super Admin may let a client choose from
 PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
 FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar",
-          "mode", "speech_model")
+          "mode", "speech_model", "pace", "delivery")
 _PERSON = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
@@ -73,6 +75,8 @@ class PipelineOverride(BaseModel):
     quality: Quality | None = None
     mode: Mode | None = None
     speech_model: str | None = Field(default=None, pattern=_PERSON.pattern)  # ElevenLabs model id or "automatic"
+    pace: Pace | None = None            # how fast a voice speaks, and how lively (``voice_direction``)
+    delivery: Delivery | None = None
     avatar: str | None = Field(default=None, pattern=_PERSON.pattern)  # who presents
     voices: dict[str, str] = Field(default_factory=dict)   # two-letter language -> voice id
     client_may: dict[str, tuple[str, ...]] | None = None  # field -> values this client may choose itself
@@ -105,6 +109,8 @@ class ProviderPipeline(BaseModel):
     quality: Quality = "premium"
     mode: Mode = "automatic"
     speech_model: str | None = None   # None: the model of the provider settings
+    pace: Pace = "normal"
+    delivery: Delivery = "natural"
     avatar: str | None = None
     client_may: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     voices: dict[str, str] = Field(default_factory=dict)

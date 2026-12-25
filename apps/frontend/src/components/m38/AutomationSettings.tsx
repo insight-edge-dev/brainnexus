@@ -368,7 +368,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
         {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent approver(s) ({approverPolicyText(ar?.min_approvers)})
       </dd>
       <dt>Topic rotation</dt>
-      <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : "none (fixed topic)"}</dd>
+      <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : s.topic_source === "knowledge" ? "chosen from the brand's approved knowledge" : "none (fixed topic)"}</dd>
       <dt>Runs per day</dt>
       <dd data-testid="settings-runs-per-day">{typeof s.budget_limits?.max_runs_per_day === "number" ? s.budget_limits.max_runs_per_day : NOT_SET}</dd>
       <dt>Accounts</dt>

@@ -90,6 +90,22 @@ def _settle(store: Any, tid: str, run: dict[str, Any], actor: str, status: str, 
     return {"run_id": rid, "status": status, "reason": code}
 
 
+def _release_topic(store: Any, tid: str, brand: str, production_run_id: str, actor: str) -> None:
+    """A finished test leaves the calendar (Mission 44, D-42): its entry held back the automation's real run of that topic."""
+    from brain_nexus.publishing.calendar import CalendarError, CalendarStore
+
+    with store.db.scoped(tid, brand) as conn:
+        entry = conn.execute(text("SELECT result->'state'->'entry'->>'entry_id' FROM brain_executions WHERE tenant_id=:t AND"
+                                  " execution_id=:e"), {"t": tid, "e": uuid.UUID(str(production_run_id))}).scalar()
+    if entry is None:
+        return
+    try:
+        CalendarStore(store.db, store.settings).cancel_entry(tid, brand, entry, actor=actor, reason="the test run has ended",
+                                                             correlation_id=str(production_run_id))
+    except CalendarError:
+        pass  # already cancelled
+
+
 def continue_run(svc: Any, app: Any, store: Any, tid: str, run_id: str) -> dict[str, Any]:
     """Returns run_id, status and reason. ``ClientError`` when a guard refuses: the run keeps waiting."""
     from brain_nexus.agents.central_brain.production_b9c import (ProductionAdvance, ProductionCoordinator,
@@ -120,6 +136,7 @@ def continue_run(svc: Any, app: Any, store: Any, tid: str, run_id: str) -> dict[
         return _settle(store, tid, run, p.actor_id, "held", TK.FENCED, facts)
     if test:  # a test ends with the decision: it prepares no schedule
         ok = decision == "GO"
+        _release_topic(store, tid, run["brand_id"], prod, p.actor_id)
         return _settle(store, tid, run, p.actor_id, "succeeded" if ok else "held", None if ok else REJECTED, facts)
     with runner_session(p) as authorization:
         coord = ProductionCoordinator(svc, app, {"authorization": authorization})

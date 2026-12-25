@@ -25,6 +25,7 @@ from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import render as R
 from brain_nexus.media.creative import shots as SH
 from brain_nexus.media.creative import stamp
+from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import ContentUnit, StructuredCreativeBrief, timed_text
 from brain_nexus.media.creative.palette import mix
 from brain_nexus.media.creative.provider_media import Box
@@ -68,7 +69,22 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
         got = D.direct(u, length, say, has, rhythm=rhythm)
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
+    before = None
+    for scene in out:  # two pages of type in a row, also across a scene: on the two fields in turn, or it looks like one page
+        for k, t in enumerate(scene):
+            field = _field_of(t.shot)
+            if field is not None and field == before and t.shot.kind in ("type", "myth"):
+                scene[k] = replace(t, shot=replace(t.shot, tone=t.shot.tone + 1))
+                field = 1 - field
+            before = field
     return out
+
+
+def _field_of(s: D.Shot) -> int | None:
+    """Which of the two colour fields a page of type stands on; None: on a picture."""
+    if s.kind in ("type", "myth"):
+        return s.tone % 2
+    return (s.tone // 2) % 2 if s.kind == "item" and s.tone % 2 == 0 else None
 
 
 def has_picture(brief: StructuredCreativeBrief, media: PM.ProviderMedia, u: ContentUnit) -> bool:
@@ -91,9 +107,7 @@ def area_for(brief: StructuredCreativeBrief, specs: list[H.PageSpec], fr: tuple[
 
 
 def foot_px(specs: list[H.PageSpec], width: float, u: float) -> float:
-    lh = 1.5 if specs and specs[0].language == "hi" else SH.FINE_LH
-    rows = max((sum(SH.quiet_rows(t, width, u) for t in SH.quiet_lines(s)) for s in specs), default=1)
-    return rows * SH.FINE * lh * u
+    return max((SH.quiet_h(s, width) for s in specs), default=SH.FINE * SH.FINE_LH * u)
 
 
 def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int, int], *, media: PM.ProviderMedia,
@@ -215,6 +229,10 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
         k += 1
         over("ch")
     for i, (p, x, y, at) in enumerate(steps):
+        if at < 0:  # there from the first frame
+            fg.append(f"[{still(p)}:v]format=rgba[s{i}]")
+            over(f"s{i}", x, y)
+            continue
         fg.append(f"[{still(p)}:v]format=rgba,fade=t=in:st={at:.3f}:d={RISE_S}:alpha=1[s{i}]")
         over(f"s{i}", x, f"'{y}+{26 * u:.1f}*pow(max(0,1-max(0,t-{at:.3f})/{RISE_S * 1.6:.2f}),2)'")
     fg.append(f"[{still(d / 'furniture.png')}:v]format=rgba[fu]")
@@ -271,7 +289,8 @@ def step_times(t: Take, n: int, fps: int) -> list[float]:
     if got is not None and got[1] - got[0] + 1 >= len(words):
         at = [t.say[got[0] + len(words) * k // n].start_s - start for k in range(n)]
         if 0 <= at[0] + 0.3 and at[-1] <= t.shot.seconds * 0.7:
-            return [round(max(0.03, x - 0.06), 3) for x in at]
+            # a page never stands empty while the speaker draws breath
+            return [round(min(0.2, max(0.03, at[0] - 0.06)), 3), *(round(max(0.03, x - 0.06), 3) for x in at[1:])]
     gap = min(0.32, t.shot.seconds * 0.4 / n)
     return [round(0.03 + gap * k, 3) for k in range(n)]
 
@@ -295,6 +314,34 @@ def _ground(pr: Any, spec: H.PageSpec, fr: tuple[int, int], m: Moving | None, se
     out = io.BytesIO()
     base.convert("RGB").save(out, "PNG")
     return out.getvalue()
+
+
+NEW_FRAMING = W.CUT_SHARE + 0.06  # the slow move and the words take a little of the difference
+
+
+def _new_framing(spec: H.PageSpec, before: tuple[PM.Artwork, Any] | None) -> str:
+    """The page of a shot. When the shot before shows the same photograph, this one shows a part of it that the eye, and
+    ``watch``, takes for a new picture: the first framing that differs enough as measured, else the one that differs most."""
+    html, shot, variant = H.page_html(spec), spec.shot, spec.variant
+    if before is None or shot is None or before[0] is not spec.image or not spec.placed:
+        return html
+    size = W.cells((spec.width, spec.height))
+    old = before[0].part(tuple(before[1]), size).tobytes()
+    others = [(k, variant) for k in range(shot.look + 1, shot.look + 12)] if shot.look else [
+        *((0, v) for v in range(variant + 1, variant + 5)), *((k, variant) for k in range(1, 13))]
+    best = -1.0
+    for look, v in [(shot.look, variant), *others]:
+        trial = replace(spec, shot=replace(shot, look=look), variant=v, placed=[])
+        page = H.page_html(trial)
+        if not trial.placed:
+            continue
+        new = W.differs(old, before[0].part(tuple(trial.placed[0]["crop"]), size).tobytes())
+        if new > best:
+            best, html = new, page
+            spec.placed[:], spec.shot, spec.variant = trial.placed, trial.shot, v
+        if new >= NEW_FRAMING:
+            break
+    return html
 
 
 # ---- the piece ----------------------------------------------------------------------------------------------------
@@ -341,6 +388,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     area = area_for(brief, [s for _t, s, _c in specs], fr, safe, band)
     pages = []
     views: list[tuple[Box, tuple[int, int, int, int], dict[str, int]] | None] = []  # of the presenter: view, box, head on the page
+    before: tuple[PM.Artwork, Any] | None = None  # the photograph of the shot before, and which part of it
     for t, spec, _chart in specs:
         views.append(None)
         # a line that the voice reads out needs no caption on top: it may use that room
@@ -356,7 +404,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             c = moving[("b_roll" if t.shot.kind == "clip" else "motion", uid)]
             spec.under_tones, spec.whole, spec.words_up = c.tones, c.whole, c.words_up
         spec.area = replace(area, low=area.quiet_y - 26 * u) if voice and _line_only(t, fps) else area
-        html = H.page_html(spec)
+        html = _new_framing(spec, before)
+        before = (spec.image, spec.placed[0]["crop"]) if spec.image is not None and spec.placed else None
         n = max((int(x) for x in _steps_in(html)), default=0)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background"]),
                  R.Shot(id="surface", layers=["surface"], transparent=True, step=0),
@@ -403,7 +452,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             elif spec.placed and spec.image is not None:
                 m = Moving(picture=MO.picture_motion(spec.image, spec.placed[0], None, d, unit.index + k))
             times = step_times(t, n, fps)
-            words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [0.03, *times], d)
+            opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
+            words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
             parts.append(_clip(folder / f"{t.shot.key}.mp4", t.frames, fps, fr, d, moving=m, chart=has_chart, steps=words,
                                mark=mark))
             at = round(t.frames / fps * 1000 * 0.7)
@@ -566,6 +616,10 @@ def _line_said(t: Take, sc: Any, fps: int) -> list[int] | None:
         got = (t.say[k - 1].start_s, got[1])  # nor is "Fact:"
     if got is not None and _line_only(t, fps):
         return [sc.start_ms + round(max(got[0], t.first / fps - 0.7) * 1000), sc.start_ms + round(max(got[1], t.end / fps) * 1000)]
+    first = t.first / fps
+    if got is not None and t.shot.kind in ("type", "myth", "fact") and got[0] < first < got[1] - 0.4 and got[1] <= t.end / fps + 0.1:
+        # the voice was already saying it when the page came: from there on the page shows it, large
+        return [sc.start_ms + round((got[0] if first - got[0] <= 0.7 else first) * 1000), sc.start_ms + round(got[1] * 1000)]
     if got is None or min(got[1], t.end / fps) - max(got[0], t.first / fps) < 0.75 * (got[1] - got[0]):
         return None
     return [sc.start_ms + round(got[0] * 1000), sc.start_ms + round(got[1] * 1000)]

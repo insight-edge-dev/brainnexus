@@ -13,7 +13,19 @@
 import { absentReason, type Optional } from "./optional";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
-import type { WhatsAppKillBody, WhatsAppManualReceiptBody, WhatsAppSettingsBody, WhatsAppSwitchBody } from "../contracts/generated";
+import type {
+  ReleasePlaceBody,
+  ReleaseReceiptBody,
+  ReleaseRequestBody,
+  ReleaseSignBody,
+  ReleaseStatus,
+  ReleaseView,
+  WhatsAppKillBody,
+  WhatsAppManualReceiptBody,
+  WhatsAppPackage,
+  WhatsAppSettingsBody,
+  WhatsAppSwitchBody,
+} from "../contracts/generated";
 
 export type { WhatsAppKillBody, WhatsAppManualReceiptBody, WhatsAppSettingsBody, WhatsAppSwitchBody };
 
@@ -293,6 +305,22 @@ export const whatsappApi = {
   clearEnforcement: (id: string, reason: string) => sandboxPost<WaAccount>(`${A(id)}/enforcement/clear`, { reason }, intentKey("wa-clear")),
   killSwitch: (body: WhatsAppKillBody) => sandboxPost<WaKillResult>("whatsapp/kill-switch", body, intentKey("wa-kill")),
   manualReceipt: (jobId: string, body: WhatsAppManualReceiptBody) => sandboxPost<WaManualReceiptResult>(`whatsapp/jobs/${seg(jobId)}/manual-receipt`, body, intentKey("wa-receipt")),
+  contentPackage: (jobId: string) => sandboxGet<WhatsAppPackage>(`whatsapp/jobs/${seg(jobId)}/package`),
+};
+
+/** Same-origin address of the package (ZIP: instructions, exact text, file). */
+export function whatsappPackageUrl(jobId: string): string | null {
+  return /^[0-9a-f-]{36}$/.test(jobId) ? `/api/sandbox/whatsapp/jobs/${jobId}/package/download` : null;
+}
+
+/** Manual release of one update (PROPOSED ADR-0075; closed by default; the backend decides every step). */
+export const releaseApi = {
+  status: (jobId: string) => sandboxGet<ReleaseStatus>(`whatsapp/jobs/${seg(jobId)}/release`),
+  request: (jobId: string, body: ReleaseRequestBody) => sandboxPost<ReleaseView>(`whatsapp/jobs/${seg(jobId)}/release`, body, intentKey("wa-release-ask")),
+  sign: (id: string, step: "review" | "go", body: ReleaseSignBody) => sandboxPost<ReleaseView>(`whatsapp/releases/${seg(id)}/${step}`, body, intentKey(`wa-release-${step}`)),
+  place: (id: string, body: ReleasePlaceBody) => sandboxPost<ReleaseView>(`whatsapp/releases/${seg(id)}/place`, body, intentKey("wa-release-place")),
+  receipt: (id: string, body: ReleaseReceiptBody) => sandboxPost<ReleaseView>(`whatsapp/releases/${seg(id)}/receipt`, body, intentKey("wa-release-receipt")),
+  stop: (id: string, step: "not-placed" | "revoke", reason: string) => sandboxPost<ReleaseView>(`whatsapp/releases/${seg(id)}/${step}`, { reason }, intentKey(`wa-release-${step}`)),
 };
 
 /** Plain-language meaning of ledger states and codes the console shows (HOLD / fence / manual path). */
@@ -311,6 +339,18 @@ export const WA_LEDGER_TEXT: Record<string, string> = {
 };
 
 registerErrorText({
+  MANUAL_RELEASE_CLOSED: "Real posting is closed in this installation.",
+  MANUAL_RELEASE_OPEN: "A person is about to post this update by hand; the system does not touch it until that is finished.",
+  MANUAL_WORK_ORDER_ISSUED: "The work order is with a person who posts by hand.",
+  MANUAL_NOT_PLACED: "The person who held the work order recorded that nothing was posted.",
+  SIGNED_IN_PERSON_REQUIRED: "Only a person signed in through the identity provider can do this.",
+  RELEASE_ROLE_REQUIRED: "Your account does not have the role for this step.",
+  SAME_PERSON: "Another person must do this step.",
+  AUTHOR_NOT_KNOWN: "The person who made this is not signed in through the identity provider, so nobody can check that the reviewer is someone else.",
+  ANOTHER_RELEASE_IS_OPEN: "One release at a time: finish or stop the open one first.",
+  ALREADY_PUBLISHED: "This text or file was already posted to this channel.",
+  SYNTHETIC_ITEM: "This is practice material. It can never be posted.",
+  RIGHTS_NOT_CLEARED: "The rights of this file are not cleared for WhatsApp.",
   HUMAN_REQUIRED: "Only a human tenant administrator manages WhatsApp accounts (service and client principals are refused).",
   HUMAN_PUBLISHER_REQUIRED: "Only a human publisher records a WhatsApp placement receipt.",
   NOT_EXPERIMENTAL: "The account is on the manual work-order path: configure experimental mode and an engine first.",

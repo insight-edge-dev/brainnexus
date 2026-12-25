@@ -27,6 +27,7 @@ from brain_nexus.media.studio_catalogue import Preview, Reader
 from brain_nexus.media.studio_choice import Ask, Studio, narrated
 from brain_nexus.media.studio_library import Library
 from brain_nexus.media.studio_preferences import Preferences
+from brain_nexus.media.voice_direction import Direction, Pronunciations
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
@@ -265,6 +266,8 @@ class StudioChanges(_In):
     voice_en: str | None = Field(default=None, pattern=PERSON)
     voice_hi: str | None = Field(default=None, pattern=PERSON)
     speech_model: str | None = Field(default=None, max_length=40)
+    pace: str | None = Field(default=None, max_length=40)
+    delivery: str | None = Field(default=None, max_length=40)
     presenter_engine: str | None = Field(default=None, max_length=40)
     narration: str | None = Field(default=None, max_length=40)
     presenter: str | None = Field(default=None, max_length=40)
@@ -338,6 +341,29 @@ class StudioModelChoice(BaseModel):
     passed_over: list[StudioModelPassedOver]
 
 
+class StudioPronunciation(BaseModel):
+    pronunciation_id: str
+    language: Literal["en", "hi"] | None = Field(description="null: in every language")
+    written: str
+    spoken: str
+    created_by: str
+    created_at: AnswerTimestamp
+
+
+class StudioPronunciations(BaseModel):
+    tenant_id: str
+    brand_id: str
+    items: list[StudioPronunciation]
+    may_change: bool
+    most: int
+
+
+class StudioPronunciationSet(_In):
+    written: str = Field(min_length=2, max_length=60)
+    spoken: str = Field(min_length=1, max_length=120)
+    language: Literal["en", "hi"] | None = None
+
+
 class StudioEngineChoice(BaseModel):
     engine: str | None
     provider_id: str | None
@@ -356,6 +382,7 @@ class StudioProposal(BaseModel):
     presenter: str | None = None
     speech_model: str | None = None
     model: StudioModelChoice | None = Field(default=None, description="why this speech model; null: ElevenLabs does not narrate")
+    direction: Direction | None = Field(default=None, description="how the voice speaks; null: a silent format or an older choice")
     quality: str | None = None
     candidates: dict[str, list[StudioCandidate]]
     passed_over: list[StudioPassedOver]
@@ -674,6 +701,7 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
     """``reader``: replaced in tests (another environment and transport)."""
     r = APIRouter(prefix="/sandbox/v1/studio", tags=["studio"], responses=STANDARD_ERRORS)
     lib, prefs, studio = Library(svc.db, svc.settings), Preferences(svc.db, svc.settings), Studio(svc.db, svc.settings)
+    say = Pronunciations(svc.db, svc.settings)
     read = reader or Reader(svc.db, svc.settings)
 
     def who(authorization: str | None) -> Any:
@@ -813,6 +841,23 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
         return call(prefs.put, svc.principal(authorization), changes=body.changes.model_dump(exclude_unset=True),
                     expected_version=body.expected_version, reason=body.reason, client_may=body.client_may, tenant_id=tenant_id,
                     brand_id=brand_id, account_id=account_id, automation_id=automation_id)
+
+    # -- how the voices of a brand say its names and abbreviations --
+    @r.get("/pronunciations", response_model=StudioPronunciations)
+    def pronunciations(tenant_id: str | None = T, brand_id: str | None = B, authorization: str | None = Header(default=None)
+                       ) -> dict[str, Any]:
+        return call(say.list, who(authorization), tenant_id=tenant_id, brand_id=brand_id)
+
+    @r.post("/pronunciations", response_model=StudioPronunciations, status_code=201)
+    def set_pronunciation(body: StudioPronunciationSet, tenant_id: str | None = T, brand_id: str | None = B,
+                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """A new entry; one for the same word and language is ended. Script, captions and approval keep the written word."""
+        return call(say.add, svc.principal(authorization), tenant_id=tenant_id, brand_id=brand_id, **body.model_dump())
+
+    @r.post("/pronunciations/{pronunciation_id}/end", response_model=StudioPronunciations)
+    def end_pronunciation(pronunciation_id: str, tenant_id: str | None = T, brand_id: str | None = B,
+                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(say.end, svc.principal(authorization), pronunciation_id, tenant_id=tenant_id, brand_id=brand_id)
 
     @r.get("/engines", response_model=StudioEngines)
     def engines(authorization: str | None = Header(default=None)) -> dict[str, Any]:

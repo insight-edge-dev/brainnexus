@@ -30,7 +30,7 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "OPENAI_API_KEY": True, "HEYGEN_API_KEY": True, "HEYGEN_WEBHOOK_SECRET": True,
     "ELEVENLABS_API_KEY": True, "ELEVENLABS_VOICE_ID_EN": False, "ELEVENLABS_VOICE_ID_HI": False,
     "ELEVENLABS_MODEL_ID": False,
-    "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False,
+    "BN_PROTO_DEV_TOKENS": True, "BN_LIVE_PUBLISHING": False, "BN_MANUAL_RELEASE_ENABLED": False,
     # YouTube / Google (Mission 39 lane YT): presence only.
     "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
     "GOOGLE_CLIENT_SECRET": True, "YOUTUBE_API_KEY": True, "BN_YOUTUBE_TOKEN_KEY": True,
