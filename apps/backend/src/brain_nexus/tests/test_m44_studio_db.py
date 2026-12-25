@@ -869,3 +869,15 @@ def test_a_look_the_provider_labels_as_a_minor_is_never_used(env, db, settings, 
     out = gw.execute(p, p.scope, order)
     assert out.reason == minors.CODE and gw.mock_adapter.calls == 0 and no_reservation(admin_engine, order.idempotency_key)
     ok(c.patch(f"{URL}/collections/{col['collection_id']}", headers=w.h("padmin1"), json={"expected_version": 1, "retire": True}), 200)
+
+
+def test_every_option_the_page_offers_can_be_opened_to_the_clients_and_then_chosen(env):
+    """D-23: 'How the presenter speaks' was offered in the list and refused on saving."""
+    c, w = env
+    a = w.clients[1]
+    got = get(c, w, "padmin1", "/preferences", tenant_id=a)
+    may = {s["key"]: s["options"] for s in got["settings"] if s.get("options") and s["key"] != "mode"}
+    assert {"presenter_audio", "narration", "speech_model", "quality", "broll", "motion", "presenter_engine"} <= set(may)
+    pref(c, w, "padmin1", {"narration": "elevenlabs", "presenter_audio": "external_audio_lipsync"}, client_may=may, tenant_id=a)
+    out = pref(c, w, f"{a}:admin1", {"presenter_audio": "assembly"})
+    assert setting(out, "presenter_audio")["value"] == "assembly"

@@ -27,7 +27,7 @@ from brain_nexus.agents.central_brain import cockpit_pipeline
 from brain_nexus.agents.central_brain.contracts import CockpitParams
 from brain_nexus.agents.central_brain.skills_cockpit import audience_for
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import client_scope, is_reader
+from brain_nexus.core.client_read import client_scope, is_client_owner, is_reader
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -60,7 +60,8 @@ def build_cockpit_router(svc: SandboxService) -> APIRouter:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
 
     def audience(p: Principal) -> str:
-        a = "team" if is_reader(p) else audience_for(p.roles)  # a platform administrator sees the team's view
+        # a platform administrator and the client's own administrator see the team's view
+        a = "team" if is_reader(p) or is_client_owner(p) else audience_for(p.roles)
         if a is None:
             raise SandboxError(403, "FORBIDDEN", "no cockpit view for the authenticated roles (deny by default)")
         return a

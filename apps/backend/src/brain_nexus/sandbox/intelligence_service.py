@@ -24,6 +24,8 @@ from sqlalchemy.engine import Connection
 
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand
+from brain_nexus.core.client_read import own_brand
+from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
@@ -50,7 +52,7 @@ from brain_nexus.sandbox.intelligence_models import (
 )
 from brain_nexus.sandbox.service import SandboxError
 
-WRITE_ROLES = frozenset({"publisher", "brand_editor", "platform_admin"})
+WRITE_ROLES = frozenset({"publisher", "brand_editor", "tenant_admin", "platform_admin"})
 EDITOR_ROLE = "brand_editor"
 UTC = timezone.utc
 _IDEM = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
@@ -67,7 +69,7 @@ def _wire(row: Any) -> dict[str, Any]:
 
 def _require_write(p: Principal) -> None:
     if not p.roles & WRITE_ROLES:
-        raise SandboxError(403, "FORBIDDEN", "write access requires publisher, brand_editor or platform_admin role")
+        raise SandboxError(403, "FORBIDDEN", "write access requires publisher, brand_editor, tenant_admin or platform_admin role")
 
 
 def _uuid_or_404(value: str, what: str) -> str:
@@ -111,10 +113,12 @@ class IntelligenceService:
         self.schedules = schedules
 
     # ---- scope, audit, settings ----------------------------------------------------------------------------------
-    @staticmethod
-    def _authz(p: Principal, brand_id: str) -> None:
+    def _authz(self, p: Principal, brand_id: str) -> None:
+        """Exact tenant and brand; the client's own administrator may work in every brand of that client."""
         try:
-            authorize_brand(p, p.scope.tenant_id, brand_id)
+            authorize_brand(own_brand(self.db, p, brand_id), p.scope.tenant_id, brand_id)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
         except AuthError:
             raise SandboxError(403, "SCOPE_DENIED", "a brand-scoped principal is required for this brand") from None
 
@@ -856,7 +860,8 @@ class IntelligenceService:
         domain = "financial" if row["item_type"] in ("financial_data", "regulatory_change") else "general"
         mem = MemoryIntelligence(self.db, self.settings)
         try:
-            res = mem.ingest(p, brand_id, content, source_kind="research", source_ref=f"research_item:{item_id}",
+            res = mem.ingest(own_brand(self.db, p, brand_id), brand_id, content, source_kind="research",
+                             source_ref=f"research_item:{item_id}",
                              origin="human", domain=domain, trusted=True, tags=("research", *topics),
                              synthetic=bool(row["synthetic"]), require_review=True)
         except AuthError:

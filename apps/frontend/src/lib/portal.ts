@@ -60,7 +60,7 @@ const CLIENT: Layout = [
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Category intelligence", items: ["/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
   { label: "Automation", items: ["/automations", "/executions", "/runs", "/workflows"] },
-  { label: "Insights", items: ["/analytics", "/cockpit", "/credits"] },
+  { label: "Insights", items: ["/analytics", "/cockpit", "/budget"] },
 ];
 
 const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin"] }];
@@ -101,7 +101,7 @@ export function portalNav(kind: PortalKind | null): NavGroup[] {
   const seen = new Set(groups.flatMap((g) => g.items.map((e) => e.href)));
   for (const g of CLIENT_ADMIN) for (const i of g.items) if (typeof i === "string") seen.add(i);
   const tools = [...cat.values()].filter((e) => e.href && !seen.has(e.href) && !isPlatformRoute(e.href));
-  return [...groups, ...(tools.length ? [{ label: "Team tools", items: tools }] : []), ...build(CLIENT_ADMIN, cat)];
+  return [...groups, ...(tools.length ? [{ label: "Team tools", items: tools, folded: true }] : []), ...build(CLIENT_ADMIN, cat)];
 }
 
 /** The nav entry for a path within the portal's navigation (breadcrumbs); falls back to the full console. */
