@@ -24,6 +24,7 @@ import { ResourceGate } from "../ui/resource";
 import { InsightsPanel, QuarantinePanel, SourceHealthPanel } from "../m43/KnowledgeOps";
 import { BrandGrantsPanel, ClientIntelPanel, ClientSharedPanel } from "./ClientKnowledgePanels";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
+import { MeaningPanel, SearchModeLine } from "./SearchByMeaning";
 import { LabelLine, LdHeader, LdStatus, LdTabs, LevelBadge, NoBrandInScope, ScopeNote, SyntheticMark, ToneBadge } from "./common";
 
 type Tab = "overview" | "private" | "grants" | "shared" | "sources" | "insights" | "review";
@@ -108,7 +109,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       ))}
                     </nav>
                     <div className="section">
-                      {tab === "overview" ? <Overview key={`${tenant}|${brand}`} tenant={tenant} brand={brand} grants={n.active_knowledge_grants} clientViewer={clientViewer} /> : null}
+                      {tab === "overview" ? <Overview key={`${tenant}|${brand}`} mode={mode} adminBlock={block} tenant={tenant} brand={brand} grants={n.active_knowledge_grants} clientViewer={clientViewer} /> : null}
                       {tab === "private" ? <ClientIntelPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} nodes={nodes} blocked={block} /> : null}
                       {tab === "grants" ? <BrandGrantsPanel key={`${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} nodes={nodes} blocked={block} /> : null}
                       {tab === "shared" ? <ClientSharedPanel key={tenant} mode={mode} tenant={tenant} /> : null}
@@ -137,7 +138,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
-function Overview({ tenant, brand, grants, clientViewer }: { tenant: string; brand: string; grants: number; clientViewer: boolean }) {
+function Overview({ mode, adminBlock, tenant, brand, grants, clientViewer }: { mode: ApiMode; adminBlock: string | null; tenant: string; brand: string; grants: number; clientViewer: boolean }) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [k, setK] = useState(8);
@@ -215,10 +216,11 @@ function Overview({ tenant, brand, grants, clientViewer }: { tenant: string; bra
           <button type="submit" className="btn btn-primary btn-sm" disabled={a.busy || errors.length > 0} data-testid="compose-submit">
             {a.busy ? "Composing…" : "Compose"}
           </button>
-          <ScopeNote>Nothing is generated and no provider is called: this lists stored knowledge only.</ScopeNote>
+          <ScopeNote>Nothing is generated: this lists stored knowledge only. A provider is asked only for the search by meaning, and only when the owner has authorized it.</ScopeNote>
         </form>
         {out ? <ComposeResult out={out} /> : null}
       </section>
+      {clientViewer ? null : <MeaningPanel key={`m|${brand}|${adminBlock ? "b" : "cb"}`} mode={mode} brand={brand} levels={adminBlock ? ["brand"] : ["client", "brand"]} blocked={null} />}
     </div>
   );
 }
@@ -232,9 +234,9 @@ function ComposeResult({ out }: { out: ComposeOut }) {
         ))}
         <KpiCard icon="shield" label="Quarantined" value={countText(out.quarantined.length)} note="instruction-like text, never handed to an agent" />
       </div>
+      <SearchModeLine search={out.search} />
       <p className="small muted" style={{ margin: 0 }} data-testid="compose-meta">
-        Composer <code>{out.composer_version}</code> · weights from <code>{out.weights_source}</code> ({Object.entries(out.weights).map(([key, v]) => `${key} ${v}`).join(", ")}) · embedding space <code>{out.embedding_space}</code>
-        {out.synthetic_embeddings ? " (synthetic embeddings: ranking is a sandbox approximation)" : ""} · niches {out.niches.length} · grants {out.grants.length}
+        Composer <code>{out.composer_version}</code> · weights from <code>{out.weights_source}</code> ({Object.entries(out.weights).map(([key, v]) => `${key} ${v}`).join(", ")}) · niches {out.niches.length} · grants {out.grants.length}
       </p>
       {out.items.length === 0 ? (
         <EmptyState icon="search" title="No item in scope for this query." testId="compose-empty">
@@ -250,6 +252,10 @@ function ComposeResult({ out }: { out: ComposeOut }) {
                   {i.title ?? "untitled"} <LevelBadge level={i.level} /> <SyntheticMark synthetic={i.synthetic} />
                 </div>
                 <div className="small muted">{i.content.slice(0, 260)}</div>
+                <div className="small" data-testid="compose-found-by">
+                  {i.found_by?.length ? `Found by: ${i.found_by.join(", ")}` : i.meaning ? "" : "No word of the question is in it: only here because nothing better is stored."}
+                  {i.meaning ? ` ${i.found_by?.length ? "· " : ""}Close in meaning` : ""}
+                </div>
                 <div className="list-sub">
                   score {i.score.toFixed(3)} · relevance {i.relevance.toFixed(3)} · <ToneBadge tone={knowledgeFreshnessTone(i.provenance.freshness)}>{knowledgeFreshnessText(i.provenance.freshness)}</ToneBadge> · {usageText(i.usage)}
                 </div>

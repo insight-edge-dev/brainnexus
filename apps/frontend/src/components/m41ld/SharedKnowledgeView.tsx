@@ -21,6 +21,7 @@ import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { QuarantinePanel, SourceHealthPanel } from "../m43/KnowledgeOps";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
+import { MeaningPanel, SearchTermsPanel } from "./SearchByMeaning";
 import { LabelLine, LdHeader, LdStatus, LdTabs, SyntheticMark, ToneBadge } from "./common";
 
 const ADMIN = { anyOf: ["platform_admin"], what: "Reviewing shared knowledge" } as const;
@@ -195,6 +196,8 @@ function Connected({ mode }: { mode: ApiMode }) {
             </section>
             <div className="section stack">
               <KnowledgeSourcesPanel mode={mode} target={{ level: "shared" }} nodes={all} blocked={block} />
+              <SearchTermsPanel mode={mode} blocked={block} />
+              {block ? null : <MeaningPanel mode={mode} brand={null} levels={["shared"]} blocked={null} />}
               <QuarantinePanel mode={mode} level="shared" tenantKey="platform" blocked={block} />
               <SourceHealthPanel mode={mode} level="shared" tenantKey="platform" />
             </div>

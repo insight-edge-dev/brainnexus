@@ -133,11 +133,11 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await page.goto("/content");
     await expect(page.getByTestId("content-row")).toHaveCount(2);
     const sched = page.locator(`[data-testid=content-row][data-content-id="${CID2}"]`);
-    await expect(sched.getByTestId("content-row-status")).toHaveText("Scheduled");
+    await expect(sched.getByTestId("content-row-status")).toHaveText("SCHEDULED");
     await expect(sched.getByTestId("content-row-status")).not.toHaveClass(/badge-ok/);
     await expect(sched).toContainText("not published");
     await expect(page.getByTestId("content-status-awaiting_approval")).toContainText("1");
-    await expect(page.getByTestId("content-row").first().getByTestId("output-label")).toHaveAttribute("data-output", "sandbox");
+    await expect(page.getByTestId("content-row").first().getByTestId("media-badge").first()).toHaveAttribute("data-origin", "TEST_FIXTURE");
     await expect(page.getByTestId("content-row-link").first()).toHaveAttribute("href", `/content/${CID}`);
 
     await page.getByTestId("content-status-failed").click();
@@ -182,7 +182,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-slide-position")).toContainText("Showing voice");
     await expect(audio.getByTestId("content-asset-download")).toHaveAttribute("href", media(CID, AUDIO, "download"));
     await expect(audio).toContainText("9.5 s");
-    await expect(page.getByTestId("content-preview").getByTestId("output-label").first()).toHaveAttribute("data-output", "sandbox");
+    await expect(page.getByTestId("content-preview").getByTestId("media-badge").first()).toHaveAttribute("data-origin", "TEST_FIXTURE");
     expect(seen.some((u) => u.includes(`/media/${SLIDE1}/preview`))).toBe(true);
 
     await page.getByTestId("content-tab-script").click();
@@ -230,14 +230,14 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-approve-dialog")).toContainText("Approval never publishes anything");
     await page.getByTestId("content-approve-note").fill("Looks right");
     await page.getByTestId("confirm-submit").click();
-    await expect(page.getByTestId("content-action-done")).toContainText("Approved (GO)");
+    await expect(page.getByTestId("content-action-done")).toContainText("Approved in the rehearsal (GO)");
     await expect(page.getByTestId("content-detail")).toHaveAttribute("data-status", "approved");
     await expect(page.getByTestId("content-status")).toContainText("Scheduled is not published.");
     await expect(page.getByTestId("content-approval-decision")).toHaveText("GO");
     await expect(page.getByTestId("content-action-approve-button")).toBeDisabled();
     const p = posts(log.calls, `content/items/${CID}/approve`);
     expect(p).toHaveLength(1);
-    expect(p[0].body).toEqual({ asset_hash: HASH, content_version: 1, expected_version: 1, note: "Looks right" });
+    expect(p[0].body).toEqual({ asset_hash: HASH, content_version: 1, expected_version: 1, note: "Looks right", for_publication: false });
     expect(p[0].headers["idempotency-key"]).toMatch(/^content-approve-/);
     expect(p[0].search).toBe(""); // a client principal never names a client
   });

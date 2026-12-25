@@ -15,6 +15,7 @@ import type { ApiMode } from "../../lib/mode";
 import { platformApi } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, Pager, clientLabel } from "../m37/common";
+import { MediaBadge } from "../m44/MediaBadge";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -121,7 +122,12 @@ function Library({ mode }: { mode: ApiMode }) {
                             {p.platform}
                             <div className="cell-sub mono">{p.account_id}</div>
                           </td>
-                          <td>{p.format}</td>
+                          <td>
+                            {p.format}
+                            <div>
+                              <MediaBadge of={p} long />
+                            </div>
+                          </td>
                           <td className="mono small">
                             {p.platform_ref}
                             <div className="cell-sub">asset {shortId(p.asset_sha256, 12)}</div>

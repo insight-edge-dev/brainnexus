@@ -15,13 +15,17 @@ import { KIND_LABEL, durationText, executionHref, executionsApi, pollEvery, ranT
 import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { fileKind, libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
-import { useSandbox } from "../../lib/use-sandbox";
+import { usePoll } from "../../lib/use-poll";
+import { useSandbox, type Lost } from "../../lib/use-sandbox";
 import { deskOf } from "../avatar-studio/desk";
 import type { Desk } from "../avatar-studio/parts";
 import { RunCast } from "../avatar-studio/RunCast";
 import { FlowCanvas, FlowLegend } from "../flow/FlowCanvas";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
+import { Reconnecting } from "../m44/Reconnecting";
+import { StepIO } from "../m44/StepIO";
+import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -47,12 +51,7 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
   const res = useSandbox<ExecutionGraphOut>(scope.settled ? mode : "offline-demo", load);
   const g = res.state.data;
   const every = g ? pollEvery(g.state, g.moving) : null;
-  const { refresh } = res;
-  useEffect(() => {
-    if (!every) return;
-    const h = window.setInterval(() => document.visibilityState === "visible" && refresh(), every);
-    return () => window.clearInterval(h);
-  }, [every, refresh]);
+  usePoll(res.poll, res.lost ? Math.min(30_000, 3_000 * res.lost.tries) : (every ?? 5_000), every !== null);
   return (
     <ResourceGate
       resources={[scope.ctx, res]}
@@ -65,18 +64,18 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       loadingLabel="Loading the execution…"
       rows={3}
     >
-      {() => <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} />}
+      {() => <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} onChanged={res.refresh} />}
     </ResourceGate>
   );
 }
 
-function Body({ mode, tenant, desk, g, view, onView, live }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean }) {
+function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, onChanged }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void; onChanged: () => void }) {
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const groups = useMemo(() => [...new Set(g.nodes.map((n) => n.group).filter((x): x is string => !!x))], [g]);
-  const now = useNow(live && g.moving);
+  const now = useNow(live && g.moving && !lost); // without news the seconds do not run on
   const total = g.timeline.length;
   const at = upto === null ? null : Math.min(upto, total);
   useEffect(() => {
@@ -124,6 +123,10 @@ function Body({ mode, tenant, desk, g, view, onView, live }: { mode: ApiMode; te
     setSel(id);
   };
   const name = (n: string) => g.nodes.find((x) => x.id === n)?.label ?? n;
+  const working = (n: string) => {
+    const by = g.nodes.find((x) => x.id === n)?.made_with; // operators see who works on it
+    return by ? `${name(n)} (${by})` : name(n);
+  };
   const chosen = sel && g.nodes.some((n) => n.id === sel) ? sel : null;
   const last = at ? g.timeline[at - 1] : null;
   return (
@@ -133,7 +136,7 @@ function Body({ mode, tenant, desk, g, view, onView, live }: { mode: ApiMode; te
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> {g.output ? <OutputLabel of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {g.brand_id}
+            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {g.brand_id}
             {g.started_by ? ` · by ${g.started_by}` : ""}
           </>
         }
@@ -155,15 +158,17 @@ function Body({ mode, tenant, desk, g, view, onView, live }: { mode: ApiMode; te
           </>
         }
       />
-      {g.stalled ? (
+      <UnfinishedRun g={g} tenant={tenant} onDone={onChanged} />
+      {g.stalled && !g.unfinished ? (
         <Notice tone="warn" icon="clock">
           Nothing has been stored for this run for more than 15 minutes although it is not finished. A worker may be stopped.
         </Notice>
       ) : null}
+      <Reconnecting lost={lost} onRetry={onReconnect} />
       <div className="ex-now" role="status" data-testid="ex-now">
-        <span className={`ex-live${live ? " on" : ""}`}>{live ? "Live" : "Finished"}</span>
+        <span className={`ex-live${live && !lost ? " on" : ""}`}>{lost ? "Reconnecting" : live ? "Live" : "Finished"}</span>
         <span>
-          {g.current.length > 1 ? `${g.current.length} steps are working at the same time: ${g.current.map(name).join(", ")}.` : g.current.length ? `Working on: ${name(g.current[0])}.` : g.state === "waiting_approval" ? "Waiting for a person to decide." : "No step is working now."}
+          {g.current.length > 1 ? `${g.current.length} steps are working at the same time: ${g.current.map(working).join(", ")}.` : g.current.length ? `Working on: ${working(g.current[0])}.` : g.state === "waiting_approval" ? "Waiting for a person to decide." : "No step is working now."}
           {g.moving && g.next.length ? ` Next: ${g.next.map(name).join(", ")}.` : ""}
         </span>
         <span className="muted">
@@ -414,7 +419,7 @@ function Inspector({ mode, tenant, g, view, node, onSelect, desk }: { mode: ApiM
       <div className="card-body stack">
         {state.error ? <p role="alert">{state.error.message}</p> : null}
         {!d && !state.error ? <p className="muted">Loading the step…</p> : null}
-        {d ? <Details d={d} g={g} tenant={tenant} desk={desk} /> : null}
+        {d ? <Details d={d} g={g} tenant={tenant} desk={desk} onSelect={onSelect} /> : null}
       </div>
     </section>
   );
@@ -431,7 +436,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 
 const ORIGIN = { real: "A real provider answered this step", simulated: "Simulated provider", none: "No provider: done by this system" } as const;
 
-function Details({ d, g, tenant, desk }: { d: NodeInspector; g: ExecutionGraphOut; tenant: string | null; desk: Desk }) {
+function Details({ d, g, tenant, desk, onSelect }: { d: NodeInspector; g: ExecutionGraphOut; tenant: string | null; desk: Desk; onSelect: (n: string | null) => void }) {
   const ops = !g.client_view;
   const casting = d.id.startsWith("select_avatar") || d.kind === "select_avatar" ? "avatar" : d.id.startsWith("select_voice") || d.kind === "select_voice" ? "voice" : null;
   const run = productionRun(g);
@@ -505,8 +510,11 @@ function Details({ d, g, tenant, desk }: { d: NodeInspector; g: ExecutionGraphOu
           </ol>
         </Block>
       ) : null}
+      <Block title="From step to step">
+        <StepIO g={g} node={d.id} tenant={tenant} onSelect={onSelect} />
+      </Block>
       {d.media.length ? (
-        <Block title="Files">
+        <Block title="Files this step made">
           <StepFiles files={d.media} all={g.files} at={{ contentId: d.content_id, tenant, brand: g.brand_id }} title={`Files of ${d.label}`} />
         </Block>
       ) : null}
@@ -579,7 +587,7 @@ function Details({ d, g, tenant, desk }: { d: NodeInspector; g: ExecutionGraphOu
         </Block>
       ) : null}
       {d.inputs?.length || d.outputs?.length || d.tools?.length || d.evidence_ids?.length ? (
-        <Block title="Input and output">
+        <Block title="Input and output in the contract">
           <dl className="kv">
             {d.inputs?.length ? <Row name="Input">{d.inputs.join(", ")}</Row> : null}
             {d.outputs?.length ? <Row name="Output">{d.outputs.join(", ")}</Row> : null}

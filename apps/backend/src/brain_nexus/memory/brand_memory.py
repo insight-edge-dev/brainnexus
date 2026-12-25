@@ -28,41 +28,34 @@ from brain_nexus.core.authz import AuthError, Principal, authorize_brand, requir
 from brain_nexus.core.contracts import ErrorCode
 from brain_nexus.infra.db import Database
 from brain_nexus.infra.models import EMBEDDING_DIM
-from brain_nexus.memory import revocation
+from brain_nexus.memory import revocation, search, semantic
 
 KNOWLEDGE_KINDS = frozenset({"knowledge", "guideline", "tone", "audience"})
 AGENT_KINDS = frozenset({"content_history", "feedback"})
 
 
-_COMMON = frozenset("about after basics before beginners between content every from guide into lesson simple that their this "
-                    "what when with your क्या कैसे लिए करें और यह बारे अपने अपनी अपना आसान सरल तरीका तरीके".split())
-_HINDI = re.compile(r"[\u0900-\u097F]")
+def _by_relevance(rows: list[dict[str, Any]], topic: str, meaning: Any = None) -> list[tuple[dict[str, Any], float]]:
+    """``rows`` with how much of ``topic`` each answers (0..1), best first; equals keep their order. ``meaning``: what
+    ``memory.semantic.look`` found for the same topic, when that search is prepared and authorized."""
+    out = []
+    for r, m in search.ranked(rows, topic):
+        near = meaning.closeness("brand_item", str(r.get("item_id")), semantic.item_text(r.get("title"), r.get("content"))) \
+            if meaning is not None else None
+        out.append((r, semantic.blend(m.relevance, near)))
+    return sorted(out, key=lambda p: -p[1])
 
 
-def _stems(t: str) -> set[str]:
-    return {w[:5] for w in re.sub(r"[^\w\u0900-\u0963\u0966-\u097f ]", " ", t.lower()).split()
-            if len(w) > (2 if _HINDI.match(w) else 3) and w not in _COMMON}
+def rank_by_topic(rows: list[dict[str, Any]], topic: str, meaning: Any = None) -> list[dict[str, Any]]:
+    """Mission 43: the items that speak about ``topic`` first, oldest first among equals, so a growing knowledge base gives
+    pieces about their own topic instead of the same oldest items. Nothing is left out: a long piece still needs the others.
+    Mission 44: word forms, words with one meaning (English and Hindi) and misspelt words count (``memory.search``)."""
+    return [r for r, _ in _by_relevance(rows, topic, meaning)]
 
 
-def rank_by_topic(rows: list[dict[str, Any]], topic: str) -> list[dict[str, Any]]:
-    """Mission 43: the items that speak about ``topic`` first (title words count three times), oldest first among
-    equals, so a growing knowledge base gives pieces about their own topic instead of the same oldest items. Nothing is
-    left out: a long piece still needs the others."""
-    want = _stems(topic)
-    if not want:
-        return rows
-    def score(r: dict[str, Any]) -> int:
-        return 3 * len(want & _stems(str(r.get("title") or ""))) + len(want & _stems(str(r.get("content") or "")))
-
-    return sorted(rows, key=lambda r: -score(r))
-
-
-def about(rows: list[dict[str, Any]], topic: str, tags: tuple[str, ...] = ()) -> list[dict[str, Any]]:
-    """Mission 44: only the items that share a word or a tag with ``topic``, best first. For Hindi knowledge, whose
-    items carry no English keyword tags to filter on."""
-    want = _stems(topic)
-    return [r for r in rank_by_topic(rows, topic) if set(r.get("tags") or []) & set(tags)
-            or want & _stems(f"{r.get('title') or ''} {r.get('content') or ''}")]
+def about(rows: list[dict[str, Any]], topic: str, tags: tuple[str, ...] = (), meaning: Any = None,
+          least: float = search.TOUCHES) -> list[dict[str, Any]]:
+    """Mission 44: only the items that answer at least ``least`` of ``topic`` or share a tag with it, best first."""
+    return [r for r, rel in _by_relevance(rows, topic, meaning) if rel >= least or set(r.get("tags") or []) & set(tags)]
 
 
 def embed(content: str) -> str:

@@ -14,7 +14,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0061_owner_test_budget"
-down_revision = "0056_speech_models_and_credits"
+down_revision = "0058_media_status"
 branch_labels = None
 depends_on = None
 

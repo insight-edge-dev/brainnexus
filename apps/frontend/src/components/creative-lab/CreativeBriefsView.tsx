@@ -27,6 +27,8 @@ import {
   msText,
   providerMediaBody,
   rightsView,
+  originView,
+  pieceScore,
   scoreText,
   type Aspect,
   type BatchRow,
@@ -392,7 +394,7 @@ function BriefList({ items, current, onSelect }: { items: CreativeLabBriefList["
                       <td>
                         {b.latest_report_id ? (
                           <a href={`/creative/qc?report=${b.latest_report_id}`} title="Open the latest QC report">
-                            <VerdictBadge verdict={b.latest_verdict} /> <span className="small">{scoreText(b.latest_score)}</span>
+                            <VerdictBadge verdict={b.latest_verdict} /> <span className="small">{b.synthetic !== false ? "test fixture" : scoreText(b.latest_score)}</span>
                           </a>
                         ) : (
                           <span className="small muted">no QC report yet</span>
@@ -467,7 +469,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
             <Field label="Latest QC">
               {s.latest_report_id ? (
                 <a href={`/creative/qc?report=${s.latest_report_id}`}>
-                  <VerdictBadge verdict={s.latest_verdict} /> {scoreText(s.latest_score)}
+                  <VerdictBadge verdict={s.latest_verdict} /> {s.synthetic !== false ? "test fixture" : scoreText(s.latest_score)}
                 </a>
               ) : (
                 "no QC report yet"
@@ -730,7 +732,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
       </Card>
       {out.reports.length ? (
         <Card title="QC reports of this brief" testId="creative-brief-reports">
-          <TextList items={out.reports.map((r) => `${r.report_id} · ${r.verdict.replace(/_/g, " ")} · ${scoreText(r.score)}${r.repair_kind ? ` · repair ${r.repair_kind}` : ""}`)} />
+          <TextList items={out.reports.map((r) => `${r.report_id} · ${r.verdict.replace(/_/g, " ")} · ${pieceScore(r.score, r.synthetic !== false)}${r.repair_kind ? ` · repair ${r.repair_kind}` : ""}`)} />
           <a className="btn btn-sm" href={`/creative/qc?report=${out.reports[out.reports.length - 1].report_id}`}>
             <Icon name="arrow" size={14} /> Open the latest QC report
           </a>
@@ -814,7 +816,7 @@ function ProduceForm({ brand, brief, onProduced }: { brand: string; brief: Creat
         <div className="notice info" data-testid="creative-produce-result">
           <Icon name="check" size={16} />
           <div>
-            Rendered and checked: <VerdictBadge verdict={result.qc.verdict} /> {scoreText(result.qc.score)} · {result.registered_assets} assets registered ·{" "}
+            Rendered and checked: <VerdictBadge verdict={result.qc.verdict} /> {pieceScore(result.qc.score, originView(result.qc, result.production).synthetic)} · {result.registered_assets} assets registered ·{" "}
             <a href={`/creative/qc?report=${result.qc.report_id}`}>open QC report {result.qc.report_id}</a>
           </div>
         </div>

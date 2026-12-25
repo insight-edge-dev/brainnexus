@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.core.contracts import Scope, UtcTimestamp
 
 Sha256 = str
@@ -196,7 +197,7 @@ class ApprovalAbout(ResponseModel):
     format_label: str | None
     status_label: str | None
     thumbnail_sha256: str | None
-    output: Literal["real_ai", "development_test", "own_file", "sandbox"] | None
+    media_status: MediaStatus | None
     words: str | None  # the first part of a draft's text
 
 
@@ -246,13 +247,16 @@ class ApprovalDecisionRequest(RequestModel):
     note: str | None = Field(default=None, max_length=1000)
     # Mission 39 lane H: optional content-version binding (refused with CONTENT_CHANGED when it is not current).
     content_version: int | None = Field(default=None, ge=1)
+    # Mission 44: a rehearsal unless the person says that this version may be published; refused for a test fixture, a
+    # development test, draft wording and media of unknown origin.
+    for_publication: bool = False
 
 
 class ApprovalDecisionResponse(ResponseModel):
     approval_id: str
     decision: Literal["GO", "REJECTED", "PENDING"]  # Mission 39 lane H: PENDING = sign-off recorded, more needed
     approver_id: str
-    approver_kind: Literal["SANDBOX_SYNTHETIC"] = "SANDBOX_SYNTHETIC"
+    approver_kind: Literal["SANDBOX_SYNTHETIC", "HUMAN_PUBLICATION"] = "SANDBOX_SYNTHETIC"
     receipt: dict[str, Any] | None
     synthetic: Literal[True] = True
     capacity: Literal["content", "financial"] | None = None
@@ -537,6 +541,7 @@ class CalendarEntryOut(ResponseModel):
     updated_at: UtcTimestamp
     language: str | None = None  # Mission 44
     test_run: bool = False  # Mission 44
+    media_status: MediaStatus | None = None  # Mission 44: of the files made for it; None: none yet
     synthetic: Literal[True] = True
 
 

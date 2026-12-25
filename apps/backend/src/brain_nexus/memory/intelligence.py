@@ -41,7 +41,7 @@ from brain_nexus.memory.embeddings import (
     sha256,
     vec_literal,
 )
-from brain_nexus.memory import revocation
+from brain_nexus.memory import revocation, search, semantic
 from brain_nexus.memory.ranking import rank, verification
 from brain_nexus.memory.spaces import require_usable  # Batch 7 lane F: embedding spaces
 
@@ -264,11 +264,12 @@ class MemoryIntelligence:
 
     # ---- retrieval ----------------------------------------------------------------------------------------------
     def _candidates(self, conn: Connection, p: Principal, brand_id: str, qvec: list[float], limit: int,
-                    now: datetime, domain: str | None, synthetic: bool = True) -> list[dict[str, Any]]:
+                    now: datetime, domain: str | None, synthetic: bool = True, first: list[str] | None = None
+                    ) -> list[dict[str, Any]]:
         require_usable(conn, self.embedder.embedder_id, len(qvec), synthetic)  # Batch 7 lane F: one space only
         where = _LIVE
         params: dict[str, Any] = {"b": brand_id, "now": now, "prop": p.scope.property_id, "q": vec_literal(qvec, len(qvec)),
-                                  "m": self.embedder.embedder_id, "n": limit}
+                                  "m": self.embedder.embedder_id, "n": limit + len(first or []), "first": first or []}
         if domain is not None:
             where += " AND c.domain = :dm"
             params["dm"] = domain
@@ -278,7 +279,8 @@ class MemoryIntelligence:
             f" {_EFFECTIVE} AS approval, e.synthetic AS embedding_synthetic, e.embedder_id,"
             " (e.embedding <=> CAST(:q AS vector)) AS distance"
             " FROM memory_chunks c JOIN memory_embeddings e ON e.chunk_id = c.chunk_id AND e.embedder_id = :m"
-            f" WHERE {where}) s WHERE s.approval <> 'REJECTED' ORDER BY s.distance, s.chunk_id LIMIT :n"),
+            f" WHERE {where}) s WHERE s.approval <> 'REJECTED'"
+            " ORDER BY (s.chunk_id = ANY(CAST(:first AS uuid[]))) DESC, s.distance, s.chunk_id LIMIT :n"),
             params).mappings().all()
         return [dict(r) for r in rows]
 
@@ -287,7 +289,7 @@ class MemoryIntelligence:
         ver = verification(r["approval"])
         return {
             "chunk_id": str(r["chunk_id"]), "content": r["content"], "score": r["score"], "ranking": r["ranking"],
-            "distance": round(float(r["distance"]), 6), "domain": r["domain"], "tags": list(r["tags"] or ()),
+            "distance": round(float(r["distance"]), 6), "near": r.get("near"), "domain": r["domain"], "tags": list(r["tags"] or ()),
             "property_id": r["property_id"], "verification": ver,
             "verified_financial_knowledge": r["domain"] == "financial" and ver == "VERIFIED",
             "provenance": {"source_kind": r["source_kind"], "source_ref": r["source_ref"], "actor_id": r["actor_id"],
@@ -298,7 +300,7 @@ class MemoryIntelligence:
         }
 
     def search(self, p: Principal, brand_id: str, query: str, k: int = 5, *, domain: str | None = None,
-               verified_only: bool = False, now: datetime | None = None) -> list[dict[str, Any]]:
+               verified_only: bool = False, now: datetime | None = None, meaning: Any = None) -> list[dict[str, Any]]:
         """Query -> ranked items (tenant + brand + property scoped). Every item carries provenance and
         ``verification``; unapproved model output is always ``UNVERIFIED``."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
@@ -307,8 +309,16 @@ class MemoryIntelligence:
         at = now or self.clock()
         qb = self.embedder.embed([query])
         qvec = qb.vectors[0]
+        meaning = meaning or semantic.look(self.db, self.settings, p, brand_id, query, levels=("brand",))
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            cands = self._candidates(conn, p, brand_id, qvec, k * 4, at, domain, qb.synthetic)
+            asked = search.Query.of(query, search.terms_in_force(conn))
+            first = [*meaning.ids("brand_chunk"), *search.candidates(
+                conn, "memory_chunks", asked, _LIVE, {"b": brand_id, "now": at, "prop": p.scope.property_id}, alias="c")]
+            cands = self._candidates(conn, p, brand_id, qvec, k * 4, at, domain, qb.synthetic, first)
+        # Mission 44: the distance is what an item leaves unanswered, by its words and, when possible, by its meaning
+        for c, m in zip(cands, asked.rate(cands), strict=True):
+            c["near"] = meaning.closeness("brand_chunk", str(c["chunk_id"]), semantic.item_text(None, c["content"]))
+            c["distance"] = 1.0 - semantic.blend(search.relevance(m, 1.0 - float(c["distance"])), c["near"])
         if verified_only:
             cands = [c for c in cands if verification(c["approval"]) == "VERIFIED"]
         return [self._present(r) for r in rank(cands, at, k)]

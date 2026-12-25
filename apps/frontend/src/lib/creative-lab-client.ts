@@ -151,6 +151,11 @@ export function scoreText(score: number | null | undefined): string {
   return typeof score === "number" && Number.isFinite(score) ? `${Number.isInteger(score) ? score : score.toFixed(1)} / 100` : NOT_REPORTED;
 }
 
+/** The score of a finished piece. Of a test fixture only the layout is scored: that is never a quality for publication. */
+export function pieceScore(score: number | null | undefined, fixture: boolean): string {
+  return fixture ? "not applicable (test fixture, never publishable)" : scoreText(score);
+}
+
 /** The repair action is offered only for the latest REPAIR_REQUIRED report of an item (the backend re-checks both). */
 export function repairOffered(out: Pick<CreativeLabQcOut, "latest_for_brief"> & { qc: Pick<CreativeQcReport, "verdict"> }): boolean {
   return out.qc.verdict === "REPAIR_REQUIRED" && out.latest_for_brief === true;

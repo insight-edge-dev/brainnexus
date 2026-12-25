@@ -192,7 +192,7 @@ function TestModePanel({ mode }: { mode: ApiMode }) {
   const load = useCallback(() => readTestMode(), []);
   const t = useSandbox<{ status: TestMode | null }>(mode, load);
   const s = t.state.data?.status ?? null;
-  usePoll(t.refresh, 15_000, !!s?.ready);
+  usePoll(t.poll, 15_000, !!s?.ready);
   if (t.state.error) return <ActionError error={t.state.error} testId="test-mode-error" />;
   if (!t.state.data) return <p className="small muted">Reading the state of the test…</p>;
   if (!s)

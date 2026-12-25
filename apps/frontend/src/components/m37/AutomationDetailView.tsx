@@ -43,7 +43,7 @@ import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
-import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
+import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
@@ -55,7 +55,7 @@ function Header({ a }: { a?: AutomationDetail }) {
     <PageHeader
       eyebrow="Automation Studio"
       title={a ? a.name : "Automation"}
-      subtitle="Versions, approval, schedules and runs. The backend validates every version, requires an independent approver and runs only synthetic (mock) executions; live publishing is OFF."
+      subtitle="Versions, approval, schedules and runs. Every version is checked and needs the approval of an independent person before it runs. Real publishing is switched off."
       actions={
         a ? (
           <Link href={`/automations/${encodeURIComponent(a.automation_id)}/editor`} className="btn btn-primary" data-testid="open-editor">
@@ -161,7 +161,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
             <dt>Mandatory controls</dt>
             <dd>{(a.mandatory_controls ?? []).map(humanize).join(", ") || NOT_REPORTED}</dd>
             <dt>Production</dt>
-            <dd>{a.production_enabled === false ? "OFF (synthetic execution only)" : NOT_REPORTED}</dd>
+            <dd>{a.production_enabled === false ? "switched off: runs are simulated" : NOT_REPORTED}</dd>
           </dl>
           {!a.approved_version && statusActions.includes("active") ? <p className="small muted">{ERROR_TEXT.APPROVAL_REQUIRED}</p> : null}
           <RoleNote reason={author} testId="auto-author-note" />
@@ -426,6 +426,8 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const errs = scheduleErrors(kind, kind === "interval" ? anchor : times, weekdays, tz);
   const schedules = a.schedules ?? [];
+  const set = a.latest_definition?.settings;
+  const oneTopic = !!set && set.topic_source !== "knowledge" && (set.topic_rotation ?? []).length < 2;
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-schedules">
       <div className="card-head">
@@ -443,10 +445,10 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               <li className="list-row" data-testid="sched-row" data-schedule={s.schedule_id} data-status={s.status}>
                 <div className="grow">
                   <div className="list-title">
-                    <StatusBadge value={s.status} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">automatic (Temporal)</span>
+                    <StatusBadge value={s.status} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">starts by itself</span>
                   </div>
                   <div className="list-sub">
-                    {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · missed: {reported(s.missed_policy)}
+                    {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · if a time was missed: {s.missed_policy ? humanize(s.missed_policy).toLowerCase() : NOT_REPORTED}
                     {s.account_id ? ` · ${s.account_id}` : ""}
                   </div>
                   {s.status === "paused" && pauseCauseText(s.status_reason) ? (
@@ -485,7 +487,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                   aria-controls={`sched-panel-${s.schedule_id}`}
                   onClick={() => setOpen(open === s.schedule_id ? null : s.schedule_id)}
                 >
-                  {open === s.schedule_id ? "Hide" : "Temporal & edit"}
+                  {open === s.schedule_id ? "Hide" : "Details and edit"}
                 </button>
                 {s.status !== "archived" ? (
                   <button
@@ -530,7 +532,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
             void act.run(async () => {
               const r = await automationsApi.addSchedule(tp, a.automation_id, body);
               onChanged();
-              return `Schedule added; next run ${r.next_run_at ? formatUtc(r.next_run_at) : "not reported"} (synthetic; production OFF).`;
+              return `Schedule added; next run ${r.next_run_at ? formatUtc(r.next_run_at) : "not reported"} . Real publishing stays switched off.`;
             });
           }}
         >
@@ -608,13 +610,18 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               ))}
             </ul>
           ) : null}
+          {oneTopic && (
+            <Notice tone="warn">
+              This automation has one fixed topic, so only its first run makes something; every later run is held because the topic is already planned. In the settings, list several topics or choose &ldquo;The brand&rsquo;s approved knowledge&rdquo;.
+            </Notice>
+          )}
           <RoleNote reason={block} />
           <div>
             <button type="submit" className="btn btn-primary" data-testid="sched-submit" disabled={act.busy || errs.length > 0 || !!block || a.status === "archived"}>
               Add schedule
             </button>
           </div>
-          <p className="small muted">Schedules fire automatically through Temporal Schedules on the backend; this page never starts them. Daylight-saving gaps run at the first valid instant; overlaps run once. Slots are deduplicated by the backend.</p>
+          <p className="small muted">A schedule starts its runs by itself; you do not have to keep this page open. When the clocks change, a time that does not exist runs at the next one that does, and a time that comes twice runs once.</p>
         </form>
         <ActionStatus a={act} testId="sched" />
       </div>
@@ -673,16 +680,16 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
               void act.run(async () => {
                 const r = await automationsApi.tick(tp);
                 onStarted();
-                return r.refused ? `Scheduler pass refused: ${r.refused}.` : `Scheduler pass: ${r.queued.length} queued, ${r.skipped.length} skipped, ${r.missed} missed, ${r.executed.length} executed.`;
+                return r.refused ? `Not started: ${r.refused}.` : `Due runs: ${r.queued.length} waiting, ${r.skipped.length} skipped, ${r.missed} missed, ${r.executed.length} started.`;
               })
             }
           >
-            Run one scheduler pass
+            Start the runs that are due now
           </button>
         </div>
         <RoleNote reason={author} />
         <RoleNote reason={runner} testId="runner-note" />
-        <p className="small muted">Runs are executed by the backend through the production-run pipeline in mock mode, with budget, concurrency and spending limits checked first. Every output waits for an independent human approval; publication is held.</p>
+        <p className="small muted">Budgets and limits are checked before a run starts. Its result waits for the approval of an independent person, and nothing is published.</p>
         <ActionStatus a={act} testId="run" />
       </div>
     </section>
@@ -722,7 +729,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
               <tr>
                 <th scope="col">Run</th>
                 <th scope="col">Status</th>
-                <th scope="col">Cost (µcr, synthetic)</th>
+                <th scope="col">Cost (credits)</th>
                 <th scope="col">When</th>
                 <th scope="col">
                   <span className="sr-only">Actions</span>
@@ -756,13 +763,13 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                       ) : null}
                     </td>
                     <td className="small">
-                      est. {microcredits(r.estimated_cost_microcredits)} · actual {microcredits(r.actual_cost_microcredits)}
+                      at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
                     </td>
                     <td className="small">
                       {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED}
                       {r.trigger === "schedule" ? (
                         <div className="cell-sub" data-testid="run-late" data-delay={r.timing?.start_delay_s ?? ""}>
-                          slot {r.scheduled_for ? formatUtc(r.scheduled_for) : NOT_REPORTED} · {startDelayText(r.timing?.start_delay_s)}
+                          planned for {r.scheduled_for ? formatUtc(r.scheduled_for) : NOT_REPORTED} · {startDelayText(r.timing?.start_delay_s)}
                         </div>
                       ) : null}
                       {r.finished_at ? <div className="cell-sub">finished {formatUtc(r.finished_at)}</div> : null}
@@ -858,7 +865,7 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
       <div className="card-body stack">
         {b.state.status === "error" && b.state.error ? (
           <p className="small muted" data-testid="budget-error" data-code={b.state.error.error_code}>
-            Budget preflight not available: {b.state.error.message} (<code>{b.state.error.error_code}</code>).
+            The budgets could not be checked: {b.state.error.message} (<code>{b.state.error.error_code}</code>).
           </p>
         ) : !d ? (
           <p className="small muted" role="status">
@@ -869,7 +876,7 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
             <dl className="kv">
               <dt>Reserved per run</dt>
               <dd data-testid="budget-ceiling">
-                {microcredits(d.ceiling_microcredits)} ({d.basis === "test" ? "latest validated version: a test run" : `approved version v${reported(d.version)}`})
+                {microcredits(d.ceiling_microcredits)} ({d.basis === "test" ? "latest checked version: a test run" : `approved version v${reported(d.version)}`})
               </dd>
             </dl>
             {d.refusal_code ? (
@@ -921,7 +928,7 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
               </div>
             )}
             <p className="small muted">
-              {d.reservation ?? "Each run reserves its ceiling before execution."} Checked by the backend in this order before every run; a refused run never starts. Sandbox credits, not prices.
+              Every run sets its limit aside before it starts. These budgets are checked in this order before every run; a refused run never starts. Credits are limits, not prices.
             </p>
           </>
         )}
@@ -966,7 +973,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
           <>
             <p className="small">
               {d.active
-                ? `Brand ${a.brand_id} is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked (runs refused with TAKEOVER_ACTIVE, scheduler fires skipped); runs queued before the takeover never start.`
+                ? `Brand ${a.brand_id} is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked ; runs that were waiting do not start.`
                 : `Taking over brand ${a.brand_id} blocks every automation of the brand at once, holds runs already queued and voids the approval requests of automated runs still in flight. Hand back to resume.`}
             </p>
             <div className="btn-row">
@@ -978,9 +985,9 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
                   disabled={!!block || act.busy}
                   onClick={() =>
                     void act.run(async () => {
-                      const r = await automationsApi.handBack(tp, a.brand_id, d.fence);
+                      await automationsApi.handBack(tp, a.brand_id, d.fence);
                       done();
-                      return `Handed back (fence ${r.fence}): automation resumes on its schedules.`;
+                      return "Handed back: the automations go on with their schedules.";
                     })
                   }
                 >
@@ -992,7 +999,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
                 </button>
               )}
             </div>
-            <p className="small muted">Fence {d.fence} · version {d.version}. The fence only grows: an automated result from before a takeover can never act after it.</p>
+            <p className="small muted">What an automation had started before a takeover can never act after it.</p>
           </>
         )}
         <RoleNote reason={block} testId="takeover-role-note" />
@@ -1011,7 +1018,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
             void act
               .run(async () => {
                 const r = await automationsApi.takeOver(tp, a.brand_id, reason);
-                return `Manual control taken (fence ${r.fence}): queued runs held ${lengthText(r.runs_held)}, automated approval requests voided ${lengthText(r.approvals_revoked)}.`;
+                return `You have control now. Waiting runs stopped: ${lengthText(r.runs_held)}. Approval requests of automations withdrawn: ${lengthText(r.approvals_revoked)}.`;
               })
               .then(() => {
                 setTaking(false);

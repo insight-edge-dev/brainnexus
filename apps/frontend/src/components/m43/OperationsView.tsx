@@ -100,7 +100,7 @@ function Connected({ mode, admin, ownTenant, mayChange }: { mode: ApiMode; admin
   const list = useSandbox<ContentItemList>(mode, load);
   const loadOverview = useCallback(() => contentApi.overview(tenant), [tenant]);
   const overview = useSandbox<ContentOverview>(mode, loadOverview);
-  usePoll(list.refresh, pollMs(admin), !!list.state.data && !quick);
+  usePoll(list.poll, pollMs(admin), !!list.state.data && !quick);
   const data = list.state.data;
   // the pickers offer everything in scope, whatever the list below is narrowed to
   const all = useSandbox<ContentItemList>(mode, loadEverything);

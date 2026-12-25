@@ -196,6 +196,12 @@ class PublishGate:
             ok, reason = validate_gate_evidence(req.evidence)
             if not ok:
                 return PublishOutcome(Decision.DENY, reason)
+            # Mission 44: a sandbox delivery is a rehearsal; a real one needs a version a person approved for publication.
+            from brain_nexus.media import media_status
+
+            if (why := media_status.publication_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, req.asset_sha256,
+                                                        req.approval_id)):
+                return PublishOutcome(Decision.DENY, why)
             # Live/paid OFF globally and no live adapter exists: every real publish is denied.
             return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
         return PublishOutcome(Decision.ALLOW, RESERVED)

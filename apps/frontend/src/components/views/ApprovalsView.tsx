@@ -24,7 +24,7 @@ import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-clie
 import { executionHref } from "../../lib/executions-client";
 import { SectionGate } from "../m41/common";
 import { PreviewPanel } from "../m41/ContentDetailView";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
@@ -45,8 +45,8 @@ function Classification({ kind }: { kind: "content" | "regulated" | "signal" }) 
   return <span className="badge badge-neutral">Standard</span>;
 }
 
-function DecisionBadge({ decision }: { decision: string }) {
-  if (decision === "GO") return <span className="badge badge-ok">Approved</span>;
+function DecisionBadge({ decision, kind }: { decision: string; kind?: string | null }) {
+  if (decision === "GO") return <span className="badge badge-ok">{kind === "HUMAN_PUBLICATION" ? "Approved for publication" : "Approved in the rehearsal"}</span>;
   if (decision === "REJECTED") return <span className="badge badge-bad">Rejected</span>;
   if (decision === "REVOKED") return <span className="badge badge-bad" data-testid="revoked-badge">Revoked by policy</span>;
   return <span className="badge badge-warn">Pending</span>;
@@ -169,7 +169,7 @@ function newKey(): string {
 function blockReason(item: ApiApproval, canDecide: boolean): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
   if (item.decision === "REVOKED") return `Revoked by a brand policy change${item.revoked_reason ? ` (${item.revoked_reason})` : ""}; redraft and review again`;
-  if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? "approved" : "rejected"} (synthetic)`;
+  if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? "approved for publication" : "approved in the rehearsal") : "rejected"}`;
   if (item.viewer_is_author === true) return "You submitted this item: an independent named approver must decide it (self-approval refused, R16-02)";
   if (!canDecide) return "Your sandbox role cannot decide approvals (sandbox_approver required)";
   if (!item.asset_hash) return "No asset hash recorded; the backend cannot bind a decision";
@@ -187,7 +187,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
         <div>
           <h2>{title}</h2>
           <p>
-            {[item.group ? GROUP[item.group] : null, about?.workflow, about?.format_label, about?.status_label].filter(Boolean).join(" · ") || "Approval details"} {about?.output ? <OutputLabel of={about} long /> : <SyntheticLabel />}
+            {[item.group ? GROUP[item.group] : null, about?.workflow, about?.format_label, about?.status_label].filter(Boolean).join(" · ") || "Approval details"} {about?.media_status ? <MediaBadge of={about} long /> : <SyntheticLabel />}
           </p>
           <p className="btn-row mt-1">
             {about?.content_id ? (
@@ -208,7 +208,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
       </div>
       <div className="card-body stack">
         <div className="chip-row">
-          <DecisionBadge decision={item.decision} />
+          <DecisionBadge decision={item.decision} kind={item.approver_kind} />
           <Classification kind={item.kind} />
           {category && <span className="badge badge-neutral">{category}</span>}
         </div>
@@ -392,7 +392,7 @@ function ConnectedApprovals() {
                   Sign-off recorded{result.capacity ? ` (${result.capacity})` : ""}: the approval is <strong>still pending</strong> until the policy&apos;s other independent sign-off(s) arrive.{" "}
                 </span>
               ) : null}
-              Decision recorded: <strong>{result.decision === "GO" ? "Approved" : result.decision === "PENDING" ? "Pending (partial)" : "Rejected"}</strong> by {result.approver_id} (
+              Decision recorded: <strong>{result.decision === "GO" ? "Approved in the rehearsal" : result.decision === "PENDING" ? "Pending (partial)" : "Rejected"}</strong> by {result.approver_id} (
               {result.approver_kind ?? `approver kind ${NOT_REPORTED}`}).{" "}
               {result.receipt ? (
                 <>
@@ -473,7 +473,7 @@ function ConnectedApprovals() {
                                 <span className="cell-sub">
                                   {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
                                 </span>
-                                <span>{item.about?.output ? <OutputLabel of={item.about} /> : <SyntheticLabel />}</span>
+                                <span>{item.about?.media_status ? <MediaBadge of={item.about} /> : <SyntheticLabel />}</span>
                               </span>
                             </span>
                           </th>
@@ -484,7 +484,7 @@ function ConnectedApprovals() {
                             <time dateTime={item.requested_at}>{formatUtc(item.requested_at)}</time>
                           </td>
                           <td>
-                            <DecisionBadge decision={item.decision} />
+                            <DecisionBadge decision={item.decision} kind={item.approver_kind} />
                             {item.separation_of_duties === "VIOLATED_LEGACY" && (
                               <span className="badge badge-warn" data-testid="separation-violation" title="Historical record: the approver is the author. Kept unchanged for audit; synthetic, cannot satisfy a gate.">
                                 Self-approved (legacy)

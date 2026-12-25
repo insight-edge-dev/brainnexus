@@ -6,7 +6,6 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Output = Literal["real_ai", "development_test", "own_file", "sandbox"]
 
 
 class PassedOver(BaseModel):

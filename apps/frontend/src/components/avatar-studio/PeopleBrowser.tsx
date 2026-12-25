@@ -5,6 +5,7 @@
  * more than twelve thousand entries). The page, the preferences, the workflow panels and the override dialog all use this one
  * list; with `onPick` each entry can be chosen. Everything said about a person here is what the provider states.
  */
+import { MediaBadge } from "../m44/MediaBadge";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { StudioPeople, StudioPerson, StudioPersonRef } from "../../contracts/generated";
 import { choiceName } from "../../lib/provider-selection-client";
@@ -42,7 +43,7 @@ function Standing({ p }: { p: StudioPerson }) {
       <RightBadge r={p.rights} />
       {!p.available ? <span className="badge badge-warn">No longer offered</span> : null}
       {p.own ? <span className="badge badge-accent">Own</span> : null}
-      {p.provider_id === "mock" ? <span className="badge badge-info">Simulated</span> : null}
+      {p.provider_id === "mock" ? <MediaBadge of={{ synthetic: true }} /> : null}
     </span>
   );
 }

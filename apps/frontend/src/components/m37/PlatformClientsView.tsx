@@ -6,6 +6,8 @@
  * GET /sandbox/v1/platform/clients?q&status&limit&offset · POST /sandbox/v1/platform/clients · GET /platform/plans.
  * Only a platform_admin may use it; the backend refuses everyone else (PLATFORM_ADMIN_REQUIRED).
  */
+import { CreditsInput } from "../m44/CreditsInput";
+import { creditsOf } from "../../lib/credits";
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { BrandIn, ClientCreate, ClientList, PlanList } from "../../contracts/generated";
@@ -360,8 +362,8 @@ function OnboardForm({ plans, plansState, onRetryPlans, onCreated }: { plans: { 
         <div className="form-grid">
           {(
             [
-              ["credit", "Credit allocation (microcredits)"],
-              ["spend", "Monthly spend limit (microcredits)"],
+              ["credit", "Credit allocation (credits)"],
+              ["spend", "Monthly spend limit (credits)"],
               ["max_brands", "Max brands (blank = plan default)"],
               ["max_accounts", "Max accounts (blank = plan default)"],
               ["max_automations", "Max automations (blank = plan default)"],
@@ -370,10 +372,14 @@ function OnboardForm({ plans, plansState, onRetryPlans, onCreated }: { plans: { 
           ).map(([k, label]) => (
             <div key={k} className="field">
               <label htmlFor={`${id}-${k}`}>{label}</label>
-              <input id={`${id}-${k}`} className="input" inputMode="numeric" data-testid={`onboard-${k}`} value={d[k]} onChange={(e) => set({ [k]: e.target.value } as Partial<OnboardDraft>)} />
+              {k === "credit" || k === "spend" ? (
+                <CreditsInput id={`${id}-${k}`} data-testid={`onboard-${k}`} value={d[k]} onChange={(t) => set({ [k]: t } as Partial<OnboardDraft>)} />
+              ) : (
+                <input id={`${id}-${k}`} className="input" inputMode="numeric" data-testid={`onboard-${k}`} value={d[k]} onChange={(e) => set({ [k]: e.target.value } as Partial<OnboardDraft>)} />
+              )}
             </div>
           ))}
-          <p className="small muted span-2">Microcredits are sandbox ceilings, not a price. Paid execution stays OFF regardless of these limits.</p>
+          <p className="small muted span-2">Credits are limits, not a price. Paid work stays switched off whatever these limits say.</p>
         </div>
       )}
       {step === 4 && (
@@ -389,7 +395,7 @@ function OnboardForm({ plans, plansState, onRetryPlans, onCreated }: { plans: { 
             <dd>{d.brands.length ? d.brands.map((b) => b.brand_id).join(", ") : "none"}</dd>
             <dt>Credit / spend limit</dt>
             <dd>
-              {d.credit || "0"} / {d.spend || "0"} µcr
+              {creditsOf(d.credit || "0")} / {creditsOf(d.spend || "0")} credits
             </dd>
           </dl>
           <div className="field">

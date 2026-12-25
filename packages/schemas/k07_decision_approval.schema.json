@@ -80,6 +80,17 @@
       "title": "Created At",
       "type": "string"
     },
+    "decided_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Decided At"
+    },
     "decision": {
       "enum": [
         "PENDING",
@@ -240,7 +251,8 @@
     "revoked_by_policy",
     "content_version",
     "invalidated_at",
-    "invalidated_reason"
+    "invalidated_reason",
+    "decided_at"
   ],
   "title": "K07ApprovalRecord",
   "type": "object"

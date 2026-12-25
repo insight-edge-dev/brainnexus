@@ -7,6 +7,7 @@
  * Mission 38: the KPIs are followed by the client list (GET /platform/clients?limit=10), rendered defensively so a
  * narrower admin-only response (fewer fields) still works: an absent field is "not reported".
  */
+import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useCallback } from "react";
 import type { ApiMode } from "../../lib/mode";
@@ -110,7 +111,7 @@ function Body({ o }: { o: PlatformOverview }) {
           tone={realReq === null ? "" : realReq > 0 ? "red" : "green"}
           value={countText(num(pr, "mock"))}
           unit="mock"
-          note={`${countText(realReq)} real · real cost ${microcredits(num(pr, "cost_microcredits_real"))}`}
+          note={`${countText(realReq)} real · real cost ${usdText(num(pr, "cost_microcredits_real"))}`}
         />
       </section>
 

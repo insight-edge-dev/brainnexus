@@ -6,7 +6,8 @@ review pending); they are rendered from ``brain_nexus.core.rc4_contracts``. For 
 document) this module checks that
 
 * the field map covers exactly the RC4 field list (no field invented, none dropped), each entry with an honest
-  status: MAPPED (implementing attribute + schema path of the declared JSON type), MISSING or NOT_APPLICABLE (reason);
+  status: MAPPED (implementing attribute + schema path of the declared JSON type), PROJECTED (the stored data the read
+  model ``core.rc4_projection`` takes it from), NO_SOURCE or NOT_APPLICABLE (reason); MISSING is empty since Mission 44;
 * a MISSING field is not silently present at the top level of the schema;
 * the exported schema files and the map are current (byte-identical to a fresh render);
 * the REAL producer's output validates against the contract model and carries every mapped path;
@@ -480,12 +481,14 @@ def test_field_map_covers_exactly_the_rc4_field_list(contract):
     assert len(got) == len(set(got)), "a field is mapped twice"
     assert set(got) == set(rc.rc4_field_list(contract)), "the map adds or drops an RC4 field"
     for e in entries:
-        assert e["status"] in (rc.MAPPED, rc.MISSING, rc.NOT_APPLICABLE)
+        assert e["status"] in (rc.MAPPED, rc.PROJECTED, rc.NO_SOURCE, rc.NOT_APPLICABLE), (e["field"], "has no answer")
         assert e["source"].startswith(rc.RC4_TREE if e["tier"] != "payload" else rc.V501_CONTRACTS)
         if e["status"] == rc.MAPPED:
             assert e["implemented_by"] and e["schema_paths"] and e["types"]
         else:
             assert "implemented_by" not in e and "schema_paths" not in e
+        assert (e["status"] == rc.PROJECTED) == bool(e.get("projected_from"))
+        assert (e["status"] == rc.NO_SOURCE) == bool(e.get("reason"))
         if e["status"] == rc.NOT_APPLICABLE:
             assert e.get("note"), "NOT_APPLICABLE needs its reason"
     summary = rc.render_field_map()["contracts"][contract]
@@ -541,6 +544,45 @@ def test_real_producer_output_conforms(contract, reg, tmp_path, request):
             for path in e["schema_paths"]:
                 _get(p, path)
     _refuses_invalid(model, schema, payloads[0])
+
+
+@pytest.mark.parametrize("contract", sorted(DB_CONTRACTS))
+def test_the_read_model_completes_the_stored_record(contract, reg, tmp_path, request, db):
+    """The rows the real producers have just stored, read back with every RC4 field: a value or a reason."""
+    from brain_nexus.core import rc4_projection as rp
+
+    rows = PRODUCERS[contract](_Env(request, reg, tmp_path))
+    tenant = rows[0]["tenant_id"]
+    brand = rows[0]["brand_id"] if contract in ("K03", "K20") else None  # row security shows these to their own brand only
+    with db.scoped(tenant, brand) as conn:
+        got = rp.records(conn, tenant, brand, contract, limit=100)
+    ident = {"K03": "item_id", "K07": "approval_id", "K19": "usage_record_id", "K20": "transaction_id", "K21": "tenant_id",
+             "K22": "membership_id"}[contract]
+    mine = {r[ident]: next(g for g in got if g["record_ref"].endswith(r[ident])) for r in rows}
+    for g in mine.values():
+        check_projection(contract, g)
+    first = mine[rows[0][ident]]
+    if contract == "K07":
+        assert first["fields"]["approval_timestamp"] is None and first["not_known"]["approval_timestamp"] == "nobody has decided yet"
+    if contract == "K19":
+        assert first["fields"]["payload"]["quantity_microunits"] == 12_500_000 and first["fields"]["payload"]["outcome"] == "success"
+        assert first["fields"]["payload"]["native_cost_microunits"] is None and "rate-card" in first["not_known"]["native_cost_microunits"]
+    if contract == "K20":
+        assert {g["fields"]["payload"]["reservation_microcredits"] for g in mine.values()} == {None, 10}
+    if contract == "K22":
+        assert sorted(g["fields"]["payload"]["revoked"] for g in mine.values()) == [False, True]
+
+
+def check_projection(contract: str, g: dict[str, Any]) -> None:
+    fields = {k: v for k, v in g["fields"].items() if k != "payload"}
+    payload = g["fields"].get("payload", {})
+    names = {(t, f) for t, f in rc.rc4_field_list(contract) if t != "state" and f != "payload"}
+    assert {("field", k) for k in fields} | {("payload", k) for k in payload} == names
+    empty = {k for d in (fields, payload) for k, v in d.items() if v is None}
+    assert empty == set(g["not_known"]) and all(len(w) > 10 for w in g["not_known"].values()), g["not_known"]
+    json.dumps(g)  # plain JSON values only
+    if contract == "K06":
+        assert g["state"] in rc.RC4_STATES["K06"]
 
 
 def _refuses_invalid(model: type[BaseModel], schema: dict[str, Any], payload: dict[str, Any]) -> None:

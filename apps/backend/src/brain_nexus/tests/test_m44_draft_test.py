@@ -202,7 +202,7 @@ def test_the_migration_goes_down_and_up_with_a_test_next_to_a_planned_entry(api,
                               " 'calendar_topic_active_uq') AND indexdef LIKE '%NOT test_run%'")).scalar() == 2
 
 
-def test_the_clients_owner_starts_runs_that_the_brands_worker_carries_out(api, db, monkeypatch):
+def test_the_clients_owner_starts_runs_that_the_brands_worker_carries_out(api, db, settings, monkeypatch):
     """Found in the live app: an owner could configure an automation but not run it. The run is accepted in their name and
     carried out by the brand's worker; no request ever runs with client-wide rights."""
     from brain_nexus.agents.central_brain import production_b9c_handover as HO
@@ -225,6 +225,16 @@ def test_the_clients_owner_starts_runs_that_the_brands_worker_carries_out(api, d
     with db.scoped(T1, B) as conn:
         assert conn.execute(text("SELECT count(*) FROM brain_executions WHERE tenant_id=:t AND actor_id LIKE 'm44d-m44o-%'"),
                             {"t": T1}).scalar_one() == 0  # the request itself executed nothing
+    # while the worker is busy, the run already names its production (found live: "stage progress not reported")
+    from brain_nexus.agents.central_brain.production_b9c import KIND
+    from brain_nexus.agents.central_brain.store import BrainStore
+    one = f"/sandbox/v1/automations/runs/{r.json()['run_id']}"
+    assert api.get(one, headers=h("m44o-own")).json()["production_run_id"] is None
+    made, _ = BrainStore(db, settings).create(
+        tenant_id=T1, brand_id=B, property_id=None, actor_id="runner", correlation_id="m44o-working", request_sha256="0" * 64,
+        idempotency_key=f"production-b9c:automation:{r.json()['run_id']}",
+        objective={"kind": KIND, "pipeline": "whatsapp", "topic": TOPIC, "test_run": True})
+    assert api.get(one, headers=h("m44o-own")).json()["production_run_id"] == str(made["execution_id"])
     t = api.post(URL, headers=h("m44o-own"), json=good)
     assert t.status_code == 202, t.text
     assert sent[-1] == (T1, t.json()["run_id"], "production")

@@ -294,8 +294,9 @@ def test_the_canvas_shows_orders_costs_and_their_files(env, paid):
     assert g["totals"]["reserved_microcredits"] == 9_000 and g["totals"]["without_cost"] == 1
     d = get(env, "a", f"/production/{paid}/nodes/q-0")
     assert d["requests"][0]["reasons"] == ["chosen in the settings"]
-    assert d["media"] == [{"sha256": ART, "mime_type": "image/png", "role": "provider_artwork_image", "synthetic": False,
-                           "output": "real_ai", "in_content": False}]
+    file, = d["media"]
+    assert (file["sha256"], file["synthetic"], file["in_content"]) == (ART, False, False)
+    assert file["media_status"]["origin"] == "REAL_AI_GENERATED" and file["media_status"]["release"] == "NOT_APPROVED"
     assert [r["provider"] for r in get(env, "a", f"/production/{paid}/nodes/voiceover")["requests"]] == ["elevenlabs"]
 
 
@@ -311,13 +312,13 @@ def test_a_client_viewer_sees_no_provider_and_no_money(env, paid):
 def test_the_content_item_lists_what_was_ordered(env, paid):
     d = api(env, "owner", f"content/items/pr-{paid}")
     assert [(m["provider"], m["cost_microcredits"]) for m in d["costs"]["media"]] == [("openai", 38_000), ("elevenlabs", None)]
-    assert all("output" in a for a in d["assets"])
+    assert d["assets"] and all(a["media_status"]["origin"] for a in d["assets"])
     assert api(env, "viewer", f"content/items/pr-{paid}")["costs"] is None
 
 
 def test_the_library_labels_a_file_by_what_it_was_made_from(env, paid):
     items = {i["sha256"]: i for i in api(env, "a", "media/library", brand_id=BA, q="m44d")["items"]}
-    assert items[ART]["output"] == items[FINAL]["output"] == "real_ai"
+    assert {items[x]["media_status"]["origin"] for x in (ART, FINAL)} == {"REAL_AI_GENERATED"}
     d = api(env, "a", f"media/library/assets/{ART}", brand_id=BA)
     assert d["made_by"] == {"kind": "production", "id": paid}
 

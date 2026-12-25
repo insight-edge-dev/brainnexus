@@ -661,7 +661,7 @@ test.describe("Brand settings and Studio additions", () => {
     const log = await installM37(page, m39Gets(CTX_EDITOR), (c) => (c.method === "POST" && c.path === "automations/fx-auto-1/versions" ? { status: 201, body: automation({ latest_version: 3 }) } : undefined));
     await page.goto("/automations/fx-auto-1");
     await page.getByTestId("settings-edit").click();
-    await expect(page.getByTestId("settings-voice-gap")).toContainText("not an automation setting");
+    await expect(page.getByTestId("settings-voice-gap")).toContainText("comes from the voice preferences");
     await expect(page.getByTestId("settings-stage-content")).toBeDisabled();
     await page.getByTestId("settings-topics").fill("Emergency funds\nEmergency funds");
     await expect(page.getByTestId("settings-errors")).toContainText("topics must be different");

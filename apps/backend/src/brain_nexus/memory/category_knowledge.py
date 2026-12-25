@@ -51,10 +51,10 @@ from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorize
                                        brand_principal, brand_selected_nodes, children_map, decorate, lineage,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.infra.db import Database
-from brain_nexus.memory import enrichment
+from brain_nexus.memory import enrichment, search, semantic
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
 
-COMPOSER_VERSION = "m41-ld-composer-v1"
+COMPOSER_VERSION = "m44-composer-v2"
 LEVELS = ("shared", "client", "brand")
 PERMISSION_BASES = ("own_property", "public_api_terms", "licensed", "client_supplied", "open_license")
 DEFAULT_WEIGHTS: dict[str, float] = {"relevance": 0.6, "freshness": 0.2, "level_brand": 0.2, "level_client": 0.15,
@@ -62,6 +62,7 @@ DEFAULT_WEIGHTS: dict[str, float] = {"relevance": 0.6, "freshness": 0.2, "level_
 WEIGHT_KEYS = tuple(DEFAULT_WEIGHTS)
 FRESH_DAYS, AGING_DAYS = 30, 90
 FRESHNESS_SCORE = {"fresh": 1.0, "aging": 0.5, "stale": 0.1, "unknown": 0.3}
+APPROVED_FIRST = 0.05  # between two items that answer equally well, the one a person approved comes first
 SNIPPET = 1200
 SHARED_PROMOTION_LABEL = "Client contribution (anonymised, consented, independently reviewed)"
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -102,7 +103,8 @@ def score(level: str, relevance: float, fresh: str, weights: dict[str, float]) -
 def rank(items: list[dict[str, Any]], weights: dict[str, float], k: int) -> list[dict[str, Any]]:
     order = {lv: i for i, lv in enumerate(LEVELS)}
     for it in items:
-        it["score"] = score(it["level"], it["relevance"], it["provenance"]["freshness"], weights)
+        it["score"] = round(score(it["level"], it["relevance"], it["provenance"]["freshness"], weights)
+                            + (APPROVED_FIRST if it.get("claim_support") else 0.0), 6)
     items.sort(key=lambda it: (-it["score"], order[it["level"]], it["item_ref"]))
     return items[:k]
 
@@ -654,6 +656,7 @@ _BEST = ("least(i.embedding <=> CAST(:q AS vector), coalesce(c.distance, 2)) AS 
 _CHUNK = ("LEFT JOIN LATERAL (SELECT k.seq, k.content, k.embedding <=> CAST(:q AS vector) AS distance"
           " FROM knowledge_chunks k WHERE k.level = '{level}' AND k.item_id = i.item_id AND k.tenant_id = i.tenant_id"
           " AND k.space_id = :sp AND k.dim = :dim ORDER BY distance, k.seq LIMIT 1) c ON true")
+_FIRST = "(i.item_id = ANY(CAST(:first AS uuid[]))) DESC"  # found by words or meaning; the nearest vectors fill up
 _NOT_DUPLICATE = (" AND NOT EXISTS (SELECT 1 FROM {table} o WHERE o.item_id = i.semantic_duplicate_of AND"
                   " o.status = 'active' AND (o.expires_at IS NULL OR o.expires_at > :now)"
                   " AND (o.review_state = 'approved' OR i.review_state <> 'approved'))")
@@ -682,6 +685,8 @@ class KnowledgeComposer:
         qv = self.embedder.embed([query]).vectors[0]
         q, dim = vec_literal(qv, len(qv)), len(qv)
         per = max(k, 8)
+        live = "i.tenant_id=:t AND i.status='active' AND (i.expires_at IS NULL OR i.expires_at > :now)"
+        meaning = semantic.look(self.db, self.settings, bp, brand_id, query, levels=levels)
         # 1. authorization first: everything below is read under the client's own (tenant, brand) RLS claim
         with self.db.scoped(tenant_id, brand_id) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
@@ -693,15 +698,18 @@ class KnowledgeComposer:
             grants = [row(r) for r in conn.execute(text(
                 "SELECT grant_id, node_id FROM brand_knowledge_grants WHERE tenant_id=:t AND brand_id=:b"
                 " AND status='active'"), {"t": tenant_id, "b": brand_id}).mappings()]
+            asked = search.Query.of(query, search.terms_in_force(conn))
+            first = [] if "client" not in levels or not grants else [*meaning.ids("client"), *search.candidates(
+                conn, "client_intelligence_items", asked, live, {"t": tenant_id, "now": now})]
             client_rows = [] if "client" not in levels or not grants else [row(r) for r in conn.execute(text(
                 "SELECT i.item_id, i.node_id, i.title, i.content, i.origin, i.source_label, i.permission_basis,"
                 " i.published_at, i.collected_at, i.expires_at, i.review_state, i.synthetic, i.embedding_synthetic,"
                 f" i.topics, {_BEST} FROM client_intelligence_items i {_CHUNK.format(level='client')}"
                 " WHERE i.tenant_id=:t AND i.status='active' AND i.space_id=:sp AND i.dim=:dim"
                 " AND (i.expires_at IS NULL OR i.expires_at > :now)"
-                f"{_NOT_DUPLICATE.format(table='client_intelligence_items')} ORDER BY distance, i.item_id LIMIT :n"),
-                {"q": q, "t": tenant_id, "sp": self.embedder.embedder_id, "dim": dim, "now": now,
-                 "n": per}).mappings()]
+                f"{_NOT_DUPLICATE.format(table='client_intelligence_items')} ORDER BY {_FIRST}, distance, i.item_id LIMIT :n"),
+                {"first": first, "q": q, "t": tenant_id, "sp": self.embedder.embedder_id, "dim": dim, "now": now,
+                 "n": per + len(first)}).mappings()]
         kids = children_map(index)
         scope_nodes: set[str] = set()
         for s in selected:
@@ -712,6 +720,9 @@ class KnowledgeComposer:
         shared_rows: list[dict[str, Any]] = []
         if "shared" in levels and scope_nodes:
             with self.db.scoped(operator_tenant()) as conn:
+                nodes = {"t": operator_tenant(), "now": now, "nodes": sorted(scope_nodes)}
+                first = [*meaning.ids("shared"), *search.candidates(
+                    conn, "shared_knowledge_items", asked, live + " AND i.node_id = ANY(CAST(:nodes AS uuid[]))", nodes)]
                 shared_rows = [row(r) for r in conn.execute(text(
                     "SELECT i.item_id, i.node_id, i.title, i.content, i.source_kind, i.source_label,"
                     " i.permission_basis, i.published_at, i.collected_at, i.expires_at, i.review_state, i.synthetic,"
@@ -719,15 +730,16 @@ class KnowledgeComposer:
                     f" {_CHUNK.format(level='shared')}"
                     " WHERE i.tenant_id=:t AND i.status='active' AND i.node_id = ANY(CAST(:nodes AS uuid[]))"
                     " AND i.space_id=:sp AND i.dim=:dim AND (i.expires_at IS NULL OR i.expires_at > :now)"
-                    f"{_NOT_DUPLICATE.format(table='shared_knowledge_items')} ORDER BY distance, i.item_id LIMIT :n"),
-                    {"q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
-                     "dim": dim, "now": now, "n": per}).mappings()]
+                    f"{_NOT_DUPLICATE.format(table='shared_knowledge_items')} ORDER BY {_FIRST}, distance, i.item_id LIMIT :n"),
+                    {"first": first, "q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
+                     "dim": dim, "now": now, "n": per + len(first)}).mappings()]
         # 3. brand memory (unchanged semantics)
         brand_items: list[dict[str, Any]] = []
         if "brand" in levels:
             from brain_nexus.memory.intelligence import MemoryIntelligence
 
-            brand_items = MemoryIntelligence(self.db, self.settings).search(bp, brand_id, query, k=min(per, 50))
+            brand_items = MemoryIntelligence(self.db, self.settings).search(bp, brand_id, query, k=min(per, 50),
+                                                                              meaning=meaning)
         items: list[dict[str, Any]] = []
         quarantined: list[str] = []
         for r in shared_rows:
@@ -765,7 +777,7 @@ class KnowledgeComposer:
             items.append({
                 "item_ref": ref, "item_id": b["chunk_id"], "level": "brand", "title": None,
                 "content": str(b["content"])[:SNIPPET], "relevance": max(0.0, 1.0 - float(b["distance"])),
-                "distance": float(b["distance"]),
+                "distance": float(b["distance"]), "whole": str(b["content"]), "near": b.get("near"),
                 "claim_support": b.get("verification") == "VERIFIED",
                 "provenance": {"level": "brand", "node_id": None, "node_path": None,
                                "source_label": prov.get("source_ref"), "source_kind": prov.get("source_kind"),
@@ -778,6 +790,18 @@ class KnowledgeComposer:
 
         # Mission 43: the live version, or the candidate for the share of queries a human-started canary covers
         weights, weights_source = serving_weights(self.db, tenant_id, brand_id, query)
+        # what each item answers of the question, by its words and (when prepared and authorized) by its meaning
+        for it, m in zip(items, asked.rate(items, content="whole"), strict=True):
+            near = meaning.closeness(it["level"], it["item_id"], semantic.item_text(it["title"], it["whole"])) \
+                if it["level"] != "brand" else it.pop("near")
+            if it["level"] != "brand" or m.relevance > 0:
+                it["relevance"] = semantic.blend(search.relevance(m, it["relevance"]), near)
+            it["found_by"] = list(m.words)
+            it["meaning"] = near is not None
+            it["distance"] = 1.0 - it["relevance"]
+            whole = it.pop("whole")
+            if len(whole) > SNIPPET:
+                it["content"] = search.best_passage(asked, whole, SNIPPET)
         ranked = rank(items, weights, k)
         for it in ranked:
             it["usage"] = "claim_support" if it["claim_support"] else "context_only"
@@ -794,17 +818,17 @@ class KnowledgeComposer:
                            "client": len(client_rows) if "client" in levels else None,
                            "brand": len(brand_items) if "brand" in levels else None},
             "items": ranked, "quarantined": quarantined, "weights": weights, "weights_source": weights_source,
-            "embedding_space": self.embedder.embedder_id, "synthetic_embeddings": True, "label": LABEL}
+            "embedding_space": self.embedder.embedder_id, "synthetic_embeddings": True, "label": LABEL,
+            "search": {"mode": semantic.MODE if meaning.used else search.MODE, "code": meaning.code, "reason": meaning.reason,
+                       "space_id": meaning.space_id, "test_vectors": meaning.synthetic}}
 
     @staticmethod
     def _item(ref: str, iid: str, level: str, r: dict[str, Any], relevance: float, fresh: str, *, node: str | None,
               node_path: str | None, source_kind: str, access: str, claim_support: bool) -> dict[str, Any]:
         syn = bool(r["synthetic"] or r["embedding_synthetic"])
-        body = str(r["content"])
-        if len(body) > SNIPPET and r.get("chunk_content"):  # a long item is quoted at the passage that matched
-            body = str(r["chunk_content"])
+        body = str(r["content"])  # a long item is quoted at the passage that answers the question (``compose``)
         return {"item_ref": ref, "item_id": iid, "level": level, "title": r["title"],
-                "content": body[:SNIPPET], "relevance": max(0.0, relevance), "chunk_seq": r.get("chunk_seq"),
+                "content": body[:SNIPPET], "whole": body, "relevance": max(0.0, relevance), "chunk_seq": r.get("chunk_seq"),
                 "topics": list(r.get("topics") or []),
                 "distance": float(r["distance"]), "claim_support": claim_support,
                 "provenance": {"level": level, "node_id": node, "node_path": node_path,
@@ -829,7 +853,8 @@ class CategoryKnowledgeAdapter:
 
     def context_value(self, p: Principal, brand_id: str, *, topic: str | None, keywords: tuple[str, ...] | list[str],
                       objective_text: str) -> dict[str, Any] | None:
-        query = " ".join(x for x in [topic or "", " ".join(keywords or ()), (objective_text or "")[:1000]] if x)
+        # Mission 44: the topic asks; the words of the whole order would only thin the question out
+        query = " ".join(x for x in [topic or "", " ".join(keywords or ())] if x) or (objective_text or "")[:1000]
         if not query.strip():
             return None
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:  # cheap gate: most brands opt in to nothing
@@ -847,10 +872,10 @@ class CategoryKnowledgeAdapter:
                 "niches": out["niches"], "grant_count": len(out["grants"]),
                 "items": [{"item_id": it["item_ref"], "item_ref": it["item_ref"], "level": it["level"],
                            "title": it["title"], "content": it["content"], "score": it["score"],
-                           "distance": it["distance"], "usage": it["usage"], "provenance": it["provenance"],
+                           "distance": it["distance"], "usage": it["usage"], "found_by": it["found_by"], "provenance": it["provenance"],
                            "synthetic": it["synthetic"]} for it in out["items"]],
                 "screened_ids": out["quarantined"], "weights_source": out["weights_source"],
-                "synthetic_embeddings": True}
+                "synthetic_embeddings": True, "search": out["search"]}
 
 
 __all__ = ["COMPOSER_VERSION", "CategoryKnowledgeAdapter", "DEFAULT_WEIGHTS", "KnowledgeComposer", "KnowledgeStore",

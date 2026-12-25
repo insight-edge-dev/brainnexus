@@ -105,11 +105,11 @@ Checked on the official pages; the sources are in `M44_RIGHTS_EVIDENCE.md`.
 | | Commercial use | Please know |
 |---|---|---|
 | **HeyGen**, prepaid API balance, stock presenter Kavya | Yes, HeyGen says so in its explanation of 2026-12-07 | The terms do not name the API balance. Ask HeyGen support for a written answer before the first real publication. Other customers can use the same presenter. |
-| **Anjali**, Hindi, Voice Library | Yes, on your paid plan | Her owner must give 730 days' notice before withdrawing the voice. |
+| **Anjali**, Hindi, Voice Library | Yes, on your paid plan | The voice's owner must give 730 days' notice before withdrawing the voice. |
 | **Bella**, English, standard voice | Yes, on your paid plan | **ElevenLabs has announced that its standard voices end on 31 December 2026.** |
 
 **We recommend another English voice for lasting use.** Look for the ∞ sign in the ElevenLabs Voice Library: those voices have no
-end date. Bella is fine for a test until 31 December. After that day the system refuses her unless a new reading of your account
+end date. Bella is fine for a test until 31 December. After that day the system refuses this voice unless a new reading of your account
 still finds the voice.
 
 Kavya, Bella and Anjali are only the choice for this test. You can change all three in the Avatar & Voice Studio, or in the form

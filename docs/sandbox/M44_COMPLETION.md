@@ -12,7 +12,7 @@ candidate prepared and verified: 302 files). The complete official run, 934 of 9
 ## Order of work
 1. Creative engine: shot-by-shot edit, type and composition (lane C). Real runs: OpenAI script, no stand-ins, small stage (lane A).
 2. Avatar & Voice Studio pages (studio lane).
-3. Remaining gaps that need nobody outside (next lane): D-09, D-11, D-12, D-14 to D-17.
+3. Remaining gaps that need nobody outside: D-09, D-11, D-12, D-14 to D-17 and D-19 are closed in code (`m44/rc4`); see the register for what the owner still has to do (embedding authorization, release key, L00 review).
 4. Merge everything, back up, migrate, restart. Consolidated approval request to the owner. Small real stage.
 5. Journeys A to G in the browser on the integrated build; faults into the register and fixed.
 6. Full real stage within the limits. One final regression. Guides, matrix, checkpoint.
