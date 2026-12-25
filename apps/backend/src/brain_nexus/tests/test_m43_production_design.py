@@ -138,3 +138,45 @@ def test_a_run_reads_what_is_known_about_its_topic_not_what_was_stored_first():
         "Shaping a round loaf", "Cooling a loaf", "Storing bread", "Feed the starter"]
     assert [r["title"] for r in rank_by_topic(rows[::-1], "feeding a starter")][0] == "Feed the starter"
     assert rank_by_topic(rows, "the basics") == rows
+
+
+HI = [{"text": "ज़्यादातर नए बेकर एक कदम छोड़ देते हैं।", "support": ["template:hook"]},
+      {"text": "आटा तौलें। तराज़ू से हर बार एक जैसा आटा बनता है।", "support": [A]},
+      {"text": "Weigh the flour every time.", "support": [A]},
+      {"text": "आकार देने से पहले आटे को तीस मिनट आराम दें।", "support": [B]},
+      {"text": "ओवन को पूरा गरम करें।", "support": [C]},
+      {"text": "अगली बार के लिए इसे सहेज लें।", "support": ["template:closing"]}]
+
+
+def _hi(sents, topic="ब्रेड कैसे बनाएं", key="shorts"):
+    return pd.order(key, topic, _exec(sents), {B: "आटे को आराम दें", C: "Preheat the oven"}, financial=False, run_id="r",
+                    language="hi")
+
+
+def test_a_hindi_piece_has_hindi_words_only():
+    o = _hi(HI)
+    c = o["copy_override"]
+    words = [c["headline"], c["hook"], c["key_message"], c["takeaway"], *c["points"]]
+    assert o["language"] == "hi" and len(c["points"]) >= 3
+    assert not [w for w in words if any("a" <= x <= "z" for x in w.lower())], words
+    assert "language" not in pd.order("shorts", "bread", _exec(SENTS), {}, financial=False, run_id="r")
+
+
+@pytest.mark.parametrize("sents,topic", [(HI[:4], "ब्रेड कैसे बनाएं"), (HI, "how to bake bread"), (SENTS, "ब्रेड कैसे बनाएं"),
+                                         ([*HI[:-1], SENTS[-1]], "ब्रेड कैसे बनाएं")])
+def test_missing_hindi_wording_is_never_replaced_by_english(sents, topic):
+    with pytest.raises(pd.Declined) as e:
+        _hi(sents, topic)
+    assert e.value.code == "WORDING_MISSING"
+
+
+def test_an_engine_without_languages_never_gets_a_hindi_order(monkeypatch):
+    from brain_nexus.sandbox.creative_lab_router import CreativeLabItem
+
+    if "language" in CreativeLabItem.model_fields:
+        assert pd._known_fields({"language": "hi"}) == {"language": "hi"}
+        return
+    assert pd._known_fields({"language": "en", "topic": "x"}) == {"topic": "x"}
+    with pytest.raises(pd.Declined) as e:
+        pd._known_fields({"language": "hi", "topic": "x"})
+    assert e.value.code == "LANGUAGE_NOT_SUPPORTED"
