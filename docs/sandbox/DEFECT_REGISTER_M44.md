@@ -35,5 +35,7 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-28 | S2 | A Super Admin gets 403 on the `/learning` proposals and on category insights | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
 | D-29 | S3 | `/platform/readiness`: the presenter readiness answers 422 | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
 | D-30 | S2 | A client's managers were refused like the owner in D-22 | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
+| D-31 | S2 | A client's owner or manager could configure an automation but not run it | found by using the live app | FIXED (`c6b2e28`) |
+| D-32 | S2 | The Super Admin could not set up a client's automation | found by using the live app | FIXED (`c6b2e28`) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.

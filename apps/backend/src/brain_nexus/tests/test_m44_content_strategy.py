@@ -20,7 +20,8 @@ from brain_nexus.publishing.calendar import CalendarError, CalendarStore
 from brain_nexus.tests import test_m44_learning_effect as LE
 from brain_nexus.tests.test_m44_learning_effect import c  # noqa: F401 - the two bakeries
 
-W, ONE, TWO = LE.W, LE.ONE, LE.TWO
+W = LE.bakeries("m44cs")
+ONE, TWO = W.clients
 URL = "/sandbox/v1/content-strategy"
 PLAN = {"goals": ["More people bake at home"], "audience": "People who bake bread for the first time",
         "pillars": [{"name": "Bread dough", "share": 60, "words": ["hydration", "flour"]}, {"name": "Crust", "share": 40, "words": ["steam"]}],

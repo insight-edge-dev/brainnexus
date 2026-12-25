@@ -16,7 +16,8 @@ from brain_nexus.agents.central_brain.service import CentralBrain, request_sha25
 from brain_nexus.tests import test_m44_learning_effect as LE
 from brain_nexus.tests.test_m44_learning_effect import c  # noqa: F401
 
-W, ONE, TWO = LE.W, LE.ONE, LE.TWO
+W = LE.bakeries("m44rr")
+ONE, TWO = W.clients
 URL = "/sandbox/v1/executions/workflow"
 
 
