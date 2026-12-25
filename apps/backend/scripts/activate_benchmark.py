@@ -405,9 +405,11 @@ def development_limits(conn: Any, a: dict[str, Any], plan: dict[str, Any]) -> di
         out[prov] = {"total": total, "per_request": min(x["max_per_request_microcredits"] or most, most, total),
                      "per_run": min(most, total), "daily": min(total, dev.committed(conn, prov, today=True) + most),
                      "requests": max(1, x["max_requests"])}
-    up = costs.store_uploads(plan["stage"], "cloudinary") or {}
-    out["cloudinary"] = {"total": 0, "per_request": 0, "per_run": 0, "daily": 0, "requests": up["planned_uploads"],
-                         "bytes": min(dev.STORAGE_CAP, dev.stored_bytes(conn) + up["max_bytes"])}
+    # one decision for the full stage covers the small one that is started first: room for the files of both
+    ups = [costs.store_uploads(s, "cloudinary") or {} for s in (("smoke", "full") if plan["stage"] == "full" else ("smoke",))]
+    out["cloudinary"] = {"total": 0, "per_request": 0, "per_run": 0, "daily": 0,
+                         "requests": sum(u["planned_uploads"] for u in ups),
+                         "bytes": min(dev.STORAGE_CAP, dev.stored_bytes(conn) + sum(u["max_bytes"] for u in ups))}
     return out
 
 
@@ -489,7 +491,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
     say(f"\nVoices and avatar: licence reference {r['licence_reference']}, valid until {r['valid_until']}, for the brand "
         f"{a['brand_id']} only. Avatar {r['avatar_id']}.")
     say(f"Keys: {KEPT_KEYS}.")
-    say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the stage is finished, a limit is reached, a "
+    say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the {plan['stage']} stage is finished, a limit is reached, a "
         "charge is unclear,\na provider fails three times, an order costs more than planned, or the prices, the models or the "
         "account change.\nThe results are test material: they cannot be published and are no evidence for an acceptance.")
     if (why := cli.confirm(f"CONFIRM THE RIGHTS AND PRICES ABOVE AND AUTHORIZE A DEVELOPMENT TEST UP TO USD {plan['max_usd']}",
@@ -504,9 +506,16 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
                          facts=pa.load(pa.path_of(io["environ"])))
     if stopped == "tenant":  # stopped earlier with --stop: the owner has just decided again
         su.resume(db, settings, p, reason="the owner authorized a development test")
-    say("\nRecorded. Nothing was sent and nothing was paid.\nThe operator starts the stage, in a new terminal that is closed "
-        "afterwards.\n\nPowerShell:\n    " + powershell(start_command(a, plan)) + "\n\nGit Bash:\n    "
-        + start_command(a, plan) + "\n")
+    say("\nRecorded. Nothing was sent and nothing was paid.")
+    small = {**a, "stage": "smoke"}
+    steps = [("The operator starts the stage", a, plan)] if plan["stage"] == "smoke" else [
+        ("1. The operator starts the small stage first", small, plan_of(small)),
+        ("2. Look at its results at /benchmark. Only when they are good, the operator starts the full stage. It uses the "
+         "small stage's\n   results again. To end the test instead: ./dev.sh activate-benchmark --stop\n   Start", a, plan)]
+    for head, aa, pl in steps:
+        cmdline = start_command(aa, pl)
+        say(f"\n{head}, in a new terminal that is closed afterwards.\n\nPowerShell:\n    {powershell(cmdline)}"
+            f"\n\nGit Bash:\n    {cmdline}\n")
     cli.emit({"event": "development-test-authorized", "stage": plan["stage"], "providers": sorted(seqs),
               "max_usd": plan["max_usd"], "rate_verification": dev.RATES, "network_calls": 0})
     return EXIT_OK

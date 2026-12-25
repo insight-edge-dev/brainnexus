@@ -248,6 +248,17 @@ def test_the_template_asks_for_the_development_mode_and_needs_no_approver(desk):
     assert "limits_usd.heygen: more than 0 and at most 15" in missing(a, desk.env)
 
 
+def test_one_sentence_for_the_full_test_names_the_small_stage_first(desk, internal, db, settings, admin_engine):
+    tenant, brand = internal
+    rc, out, asked = desk(dev_answers(tenant, brand, stage="full"), db=db, settings=settings, environ={**desk.env, "BN_ENV": "dev"})
+    assert rc == 0 and len(asked) == 1, out
+    assert out.index("starts the small stage first") < out.index("--stage smoke") < out.index("Only when they are good") \
+        < out.index("--stage full")
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT max_requests, max_bytes FROM development_authorizations WHERE tenant_id=:t AND"
+                              " provider_id='cloudinary'"), {"t": tenant}).one() == (23, 591_000_000)
+
+
 def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(desk, internal, db, settings, admin_engine,
                                                                              monkeypatch):
     from brain_nexus.connectors import development_mode as dev

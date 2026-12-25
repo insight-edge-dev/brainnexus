@@ -312,8 +312,18 @@ def stop_now(db: Any, settings: Any, p: Any, code: str, *, detail: str = "") -> 
     return seq
 
 
+def covers(db: Any, settings: Any, p: Any, orders: Mapping[str, int], *, environ: Mapping[str, str] | None) -> bool:
+    """Did the owner authorize, for every provider named, at least this many orders? (the small and the full stage in one
+    decision: the end of the small stage then leaves the authorization open)"""
+    t = p.scope.tenant_id
+    with db.scoped(t, p.scope.brand_id) as conn:
+        rows = {k: current(conn, t, k, environ=environ, settings=settings) for k in orders}
+        return bool(rows) and all(a is not None and not database_problems(conn, a) and int(a["max_requests"]) >= orders[k]
+                                  for k, a in rows.items())
+
+
 def finish(db: Any, settings: Any, p: Any, *, environ: Mapping[str, str] | None, detail: str) -> bool:
-    """The end of a benchmark stage ends the authorization; nothing happens when no development test was running."""
+    """The end of the authorized test ends the authorization; nothing happens when no development test was running."""
     t = p.scope.tenant_id
     with db.scoped(t, p.scope.brand_id) as conn:
         live = [a for prov in PROVIDERS if (a := current(conn, t, prov, environ=environ, settings=settings)) is not None

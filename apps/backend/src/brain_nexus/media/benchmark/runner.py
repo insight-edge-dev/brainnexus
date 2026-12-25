@@ -374,8 +374,11 @@ class BenchmarkRunner:
         api = _Caller(self.app, self.forward, correlation_id)
         self._deliverables(api, t, b, eid, body, objective["deliverables"], {"got": res["orders"], "prepared": prepared})
         res["managed_store"] = self._store_finals(p, t, b, eid, st)
-        # a development test ends with its stage: the next one needs a new decision of the owner (ADR-0072)
-        if dev.finish(self.svc.db, self.svc.settings, op, environ=gw.environ, detail=f"{body.stage} stage, run {eid}"):
+        # a development test ends with the last stage the owner authorized (ADR-0072). After the small stage of an
+        # authorization for both, it stays open; the full stage starts only when the named operator starts it.
+        if body.stage == "smoke" and dev.covers(self.svc.db, self.svc.settings, op, C.whole_test(), environ=gw.environ):
+            res |= {"test_mode": dev.LABEL, "next_stage": "full"}
+        elif dev.finish(self.svc.db, self.svc.settings, op, environ=gw.environ, detail=f"{body.stage} stage, run {eid}"):
             res["test_mode"] = dev.LABEL
         return self._finish(t, b, eid, res, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")

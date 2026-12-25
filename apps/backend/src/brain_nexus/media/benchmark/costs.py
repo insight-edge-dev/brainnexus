@@ -151,6 +151,13 @@ def benchmark_plan(stage: str = "full", *, prices: Mapping[str, int] | None = No
             "billing_increment_s": increment_s, "store_uploads": up}
 
 
+def whole_test() -> dict[str, int]:
+    """Orders and stored files by provider that one authorization for both stages needs at least. The first stage's files
+    are counted on top: the full stage checks room for all of its own files before it buys anything."""
+    out = {x["provider_id"]: x["requests"] for x in benchmark_plan("full", left_out=MAY_BE_LEFT_OUT)["by_provider"]}
+    return {**out, "cloudinary": sum((store_uploads(s, "cloudinary") or {})["planned_uploads"] for s in ("smoke", "full"))}
+
+
 def store_uploads(stage: str, backend: str) -> dict[str, Any] | None:
     """The stage's planned uploads against the Cloudinary GO (None when the store is not Cloudinary). The full stage
     uploads again nothing the smoke stage stored: a file the brand already holds is not sent twice."""
