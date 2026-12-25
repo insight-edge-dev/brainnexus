@@ -41,5 +41,6 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-34 | S3 | A held run did not say why at the top of its page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-35 | S3 | A daily schedule with one fixed topic gave no warning | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-36 | S3 | A running automation showed no stages on its own page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-37 | S2 | The Super Admin was refused (403) on a client's content strategy after `own_brand()` was widened to the whole client team | found by `test_m44_content_strategy.py` on the merged code; `core/content_strategy.py`, `_scope` | FIXED (m44/rc4) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.
