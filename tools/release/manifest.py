@@ -70,7 +70,7 @@ def main(argv: list[str]) -> int:
         if not isinstance(key, Ed25519PrivateKey):
             print("refused: this is not an Ed25519 key")
             return 2
-        at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         _dump(side, {"key_id": a.key_id, "signed_at": at, "algorithm": "ed25519",
                      "signature": base64.b64encode(key.sign(rm.signed_bytes(m, a.key_id, at))).decode()})
         print(f"written: {side}")

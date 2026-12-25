@@ -158,7 +158,8 @@ class ContentStrategies:
         t = target_tenant(p, tenant_id)
         if p.scope.brand_id not in (None, brand):
             raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
-        own_brand(self.db, p, brand)  # the client's administrator: every brand of that client, the same answer as elsewhere
+        if t == p.scope.tenant_id:  # the client's own team: the same answer as elsewhere; a platform administrator named the client
+            own_brand(self.db, p, brand)
         with self.db.scoped(t) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id = :b AND tenant_id = :t"), {"b": brand, "t": t}).first() is None:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
