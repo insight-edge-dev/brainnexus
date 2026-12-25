@@ -139,6 +139,7 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
     @r.post("/{request_id}/accept", response_model=ClientContentRequest)
     def accept(request_id: str, request: Request, body: ClientContentRequestAccept | None = None,
                authorization: str | None = Header(default=None)):
+        from brain_nexus.agents.central_brain import wording
         from brain_nexus.agents.central_brain.production_b9c import (ProductionCoordinator, ProductionError,
                                                                      ProductionRunCreate)
         from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
@@ -148,12 +149,17 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
         def start(row: dict[str, Any], key: str) -> str:
             svc.require_client_executable(p.scope.tenant_id)
             wanted = row["wanted_by"]
+            try:
+                language = wording.of_tag(row.get("language"))
+            except ValueError as e:
+                raise SandboxError(409, "REQUEST_LANGUAGE_UNSUPPORTED", str(e)) from None
             create = ProductionRunCreate(
                 brand_id=row["brand_id"], property_id=row["property_id"], pipeline=row["format"], topic=row["topic"],
+                language=language,
                 planned_date=wanted if wanted and wanted > datetime.now(timezone.utc).date() else None)
             try:
                 _, view = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers)).start(
-                    p, create, key, getattr(request.state, "correlation_id", "missing-correlation-id"))
+                    p, create, key, getattr(request.state, "correlation_id", "missing-correlation-id"), durable=True)
             except ProductionError as e:
                 raise SandboxError(e.status, e.code, e.message) from None
             return view["run_id"]

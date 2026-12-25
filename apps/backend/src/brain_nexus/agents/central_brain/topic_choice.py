@@ -65,11 +65,11 @@ def history(db: Any, tenant: str, brand: str, exclude_run: str | None = None) ->
     with db.scoped(tenant, brand) as conn:
         rows = [r[0] for r in conn.execute(text(
             "SELECT topic FROM content_calendar_entries WHERE tenant_id=:t AND brand_id=:b AND status <> 'CANCELLED'"
-            " ORDER BY created_at DESC LIMIT :l"), {"t": tenant, "b": brand, "l": HISTORY_LIMIT})]
+            " AND NOT test_run ORDER BY created_at DESC LIMIT :l"), {"t": tenant, "b": brand, "l": HISTORY_LIMIT})]
         rows += [r[0] for r in conn.execute(text(
             "SELECT result->'state'->>'selected_topic' FROM brain_executions WHERE tenant_id=:t AND brand_id=:b AND"
             " objective->>'kind' = 'production_run_b9c' AND result->'state'->>'selected_topic' IS NOT NULL"
-            " AND (CAST(:x AS uuid) IS NULL OR execution_id <> CAST(:x AS uuid)) ORDER BY created_at DESC LIMIT :l"),
+            " AND NOT (objective ? 'test') AND (CAST(:x AS uuid) IS NULL OR execution_id <> CAST(:x AS uuid)) ORDER BY created_at DESC LIMIT :l"),
             {"t": tenant, "b": brand, "x": exclude_run, "l": HISTORY_LIMIT})]
     return list(dict.fromkeys(t for t in rows if t))
 

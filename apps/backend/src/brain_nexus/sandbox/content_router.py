@@ -43,6 +43,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
+from brain_nexus.sandbox.media_views import Output, StepRequest
 
 log = logging.getLogger("brain_nexus.sandbox.content")
 MAX_TEXT = 200_000                 # bytes of one text preview
@@ -110,6 +111,7 @@ class ContentItemSummary(_Out):
     asset_count: int
     real_asset_count: int
     synthetic: bool
+    output: Output | None = None  # the strictest true label of its files (Mission 44)
     holds: int
     created_at: str | None
     updated_at: str | None
@@ -218,6 +220,7 @@ class ContentAsset(_Out):
     slide_index: int | None
     previewable: bool
     version: int
+    output: Output | None = None  # Mission 44: real AI, development test, own file or sandbox
 
 
 class ContentScript(_Out):
@@ -400,6 +403,7 @@ class ContentCosts(_Out):
     automation_estimated_microcredits: int | None
     automation_actual_microcredits: int | None
     real_spend_authorized: Literal[False]
+    media: list[StepRequest] = []  # the pictures, voices and clips this version ordered (Mission 44)
 
 
 class ContentLinks(_Out):
@@ -1117,11 +1121,12 @@ def build_content_router(svc: Any) -> APIRouter:
             create = ProductionRunCreate.model_validate({
                 "brand_id": src["brand_id"], "property_id": src["property_id"], "pipeline": obj["pipeline"],
                 **({"topic": topic} if topic else {}),
-                **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "narration_language",
+                **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "language", "narration_language",
                                        "narration_voice_id") if obj.get(k) is not None}})
             co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
             try:
-                _, view = co.start(p, create, f"content-regen:{content_id}:v{len(versions)}", corr(request))
+                _, view = co.start(p, create, f"content-regen:{content_id}:v{len(versions)}", corr(request),
+                                   durable=True)
             except ProductionError as e:
                 raise SandboxError(e.status, e.code, e.message) from None
             call(center.record_revision, p, d, content_id, versions, kind="regeneration", feedback=body.feedback,

@@ -21,6 +21,11 @@ the gate a per-call sandbox delivery (a platform adapter on a mock transport). T
 first, still refuses live mode, and still records the decision; a delivery is only ever invoked in sandbox mode, and
 its receipt must be ``synthetic`` (a non-synthetic receipt is refused and recorded as a DENY). The delivery's
 ``gate_reason`` (e.g. ``SANDBOX_DELIVERY_AMBIGUOUS``) is recorded as the ALLOW reason.
+
+Mission 44: nothing is sent while a database transaction is open. ``publish`` authorizes and **reserves** the key
+(``DELIVERY_RESERVED``, committed), decides everything once more in a short transaction right before the send
+(``recheck``), sends without a transaction, then records the result. A process that dies in between leaves the
+reservation: the same key is never sent a second time, its outcome is unknown and must be looked up on the platform.
 """
 
 from __future__ import annotations
@@ -67,6 +72,9 @@ class MockDelivery:
         return receipt
 
 
+RESERVED = "DELIVERY_RESERVED"  # sticky: this key was handed to a delivery whose result is not recorded (yet)
+
+
 class SandboxDelivery(Protocol):
     def deliver(self, req: PublishRequest) -> dict: ...
 
@@ -85,14 +93,15 @@ class PublishGate:
     settings: Settings
     delivery: MockDelivery = field(default_factory=MockDelivery)
 
-    def _audit(self, conn: Connection, p: Principal, req: PublishRequest, outcome: PublishOutcome) -> None:
+    def _audit(self, conn: Connection, p: Principal, req: PublishRequest, outcome: PublishOutcome,
+               event_type: str = "publication.decided") -> None:
         s = p.scope
         env = audit.audit_envelope(
             tenant_id=s.tenant_id,
             brand_id=s.brand_id,
             property_id=s.property_id,
             actor_id=p.actor_id,
-            event_type="publication.decided",
+            event_type=event_type,
             task_id=req.idempotency_key,
             correlation_id=req.idempotency_key,
             idempotency_key=req.idempotency_key,
@@ -154,8 +163,8 @@ class PublishGate:
         return AD.publish_authorization(conn, row, req.asset_sha256,
                                         regulated_slugs=self.settings.regulated_properties)
 
-    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest,
-                  delivery: SandboxDelivery | None = None) -> PublishOutcome:
+    def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
+        """The decision only (ALLOW = this sandbox delivery may be handed over). Sends nothing."""
         platform = req.route.platform
         if platform not in self.settings.platforms.in_planning_scope:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
@@ -167,8 +176,8 @@ class PublishGate:
         if killed:
             return PublishOutcome(Decision.DENY, "KILL_SWITCH")
         # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client, the brand or this platform refuses delivery.
-        # The shared toggle lock is held by this transaction (which also performs the sandbox delivery), so an OFF
-        # either committed first (refused here) or waits until this delivery has finished.
+        # Mission 44: an upload can take long, so an OFF no longer waits for it. The check is made again right before the
+        # send and, by the YouTube adapter, before every chunk: an OFF stops an upload until its last chunk.
         if (off := ot.off_ref(conn, p.scope.tenant_id, req.route.scope.brand_id, "platform", platform, lock=True)):
             return PublishOutcome(Decision.DENY, ot.OFF_CODE)
         if req.route.scope.property_id is None:
@@ -189,7 +198,26 @@ class PublishGate:
                 return PublishOutcome(Decision.DENY, reason)
             # Live/paid OFF globally and no live adapter exists: every real publish is denied.
             return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
-        receipt = (delivery or self.delivery).deliver(req)
+        return PublishOutcome(Decision.ALLOW, RESERVED)
+
+    def recheck(self, p: Principal, req: PublishRequest) -> PublishOutcome | None:
+        """The same decision, read again in its own short transaction. ``None`` = still allowed."""
+        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            out = self._evaluate(conn, p, req)
+        return None if out.decision is Decision.ALLOW else out
+
+    @staticmethod
+    def _lock(conn: Connection, tenant: str, key: str) -> None:
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('publish:' || :t || ':' || :k))"),
+                     {"t": tenant, "k": key})
+
+    def _send(self, p: Principal, req: PublishRequest, delivery: SandboxDelivery) -> PublishOutcome:
+        """The send itself. No transaction is open here."""
+        if (refused := self.recheck(p, req)) is not None:
+            return refused
+        receipt = delivery.deliver(req)
+        if (why := receipt.get("refused")):  # a later check of the adapter said no; nothing exists on the platform
+            return PublishOutcome(Decision(why["decision"]), str(why["code"]))
         if receipt.get("synthetic") is not True:  # sandbox deliveries are synthetic by construction
             return PublishOutcome(Decision.DENY, "NON_SYNTHETIC_SANDBOX_RECEIPT")
         return PublishOutcome(Decision.ALLOW, str(receipt.get("gate_reason") or "SANDBOX_DELIVERED"), receipt=receipt)
@@ -205,8 +233,7 @@ class PublishGate:
             return outcome
         s = p.scope
         with self.db.scoped(s.tenant_id, s.brand_id) as conn:
-            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('publish:' || :t || ':' || :k))"),
-                         {"t": s.tenant_id, "k": req.idempotency_key})
+            self._lock(conn, s.tenant_id, req.idempotency_key)
             prior = conn.execute(
                 text("SELECT platform, asset_sha256, property_id, decision, reason, delivery_ref FROM publish_records"
                      " WHERE tenant_id=:t AND idempotency_key=:k FOR UPDATE"),
@@ -226,13 +253,12 @@ class PublishGate:
                                              receipt={"delivery_ref": prior["delivery_ref"], "synthetic": True})
                     self._audit(conn, p, req, outcome)
                     return outcome
-            outcome = self._evaluate(conn, p, req, delivery)
+            outcome = self._evaluate(conn, p, req)
+            reserved = outcome.decision is Decision.ALLOW
             params = {
                 "t": s.tenant_id, "k": req.idempotency_key, "b": s.brand_id, "p": s.property_id,
                 "pl": req.route.platform, "h": req.asset_sha256, "m": req.mode.value,
-                "d": outcome.decision.value, "r": outcome.reason,
-                "ref": outcome.receipt["delivery_ref"] if outcome.receipt else None,
-                "syn": True if outcome.receipt else False,
+                "d": outcome.decision.value, "r": outcome.reason, "ref": None, "syn": reserved,
             }
             if prior is None:
                 conn.execute(text(
@@ -243,5 +269,16 @@ class PublishGate:
                 conn.execute(text(
                     "UPDATE publish_records SET mode=:m, decision=:d, reason=:r, delivery_ref=:ref, synthetic=:syn,"
                     " attempts = attempts + 1 WHERE tenant_id=:t AND idempotency_key=:k"), params)
-            self._audit(conn, p, req, outcome)
+            self._audit(conn, p, req, outcome, "publication.reserved" if reserved else "publication.decided")
+        if not reserved:
             return outcome
+        outcome = self._send(p, req, delivery or self.delivery)  # no transaction; a crash here keeps the reservation
+        with self.db.scoped(s.tenant_id, s.brand_id) as conn:
+            self._lock(conn, s.tenant_id, req.idempotency_key)
+            conn.execute(text(
+                "UPDATE publish_records SET decision=:d, reason=:r, delivery_ref=:ref, synthetic=:syn"
+                " WHERE tenant_id=:t AND idempotency_key=:k"),
+                {"t": s.tenant_id, "k": req.idempotency_key, "d": outcome.decision.value, "r": outcome.reason,
+                 "ref": outcome.receipt["delivery_ref"] if outcome.receipt else None, "syn": bool(outcome.receipt)})
+            self._audit(conn, p, req, outcome)
+        return outcome

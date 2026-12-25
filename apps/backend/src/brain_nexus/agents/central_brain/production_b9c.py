@@ -27,6 +27,7 @@ workflow keeps its own Temporal-backed execution. Nothing here publishes, spends
 
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import hashlib
 import json
@@ -35,6 +36,8 @@ import re
 import tempfile
 import time
 import uuid
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -44,14 +47,16 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
-from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, CallerApi
+from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
+from brain_nexus.workflows import step_slots
 
 KIND = "production_run_b9c"
 VERSION = "b9c-1"
@@ -79,7 +84,7 @@ STAGES: tuple[tuple[int, str, str], ...] = (
 StageState = Literal["PENDING", "PASS", "HELD", "BLOCKED", "FAILED", "WAITING", "NOT_APPLICABLE"]
 FINAL = frozenset({"PASS", "HELD", "BLOCKED", "FAILED", "NOT_APPLICABLE"})
 Pipeline = Literal["whatsapp", "shorts", "longform", "static", "carousel"]
-RunStatus = Literal["RUNNING", "AWAITING_APPROVAL", "AWAITING_EVIDENCE", "AWAITING_REVIEW", "COMPLETED",
+RunStatus = Literal["QUEUED", "RUNNING", "AWAITING_APPROVAL", "AWAITING_EVIDENCE", "AWAITING_REVIEW", "COMPLETED",
                     "COMPLETED_WITH_HOLDS", "REJECTED", "FAILED"]
 DETERMINISTIC = {"kind": "deterministic", "synthetic": True, "ai_generated": False}
 
@@ -136,6 +141,9 @@ class ProductionRunCreate(_In):
     # Mission 39 lane J: the automation's narration language / voice (EN/HI). Optional; consent is checked by the
     # voiceover route before any provider request (fail closed); a mock run stays mock.
     narration_language: Literal["en", "hi"] | None = None
+    # Mission 44: the language of the whole piece (text, narration, captions, media). Absent = not asked for. A run
+    # that cannot be made in it HOLDs with the reason; it never returns another language instead.
+    language: Literal["en", "hi"] | None = None
     narration_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
 
@@ -377,6 +385,9 @@ class ProductionRunOut(BaseModel):
     created_at: str
     updated_at: str
     # home lane C (2026-12-21): additive views for the frontend (older clients ignore them)
+    language: str | None = None  # Mission 44: the requested language (None: not asked for)
+    test_run: bool = False  # Mission 44: a sandbox test of a workflow definition: no approval, no calendar, no content
+    test: dict[str, Any] | None = None  # what was tested: definition hash, automation, version, topic
     pipeline_stages: list[ProductionPipelineStage] = Field(default_factory=list)
     package: dict[str, Any] | None = None
     assets: list[ProductionAsset] = Field(default_factory=list)
@@ -399,6 +410,8 @@ class ProductionRunSummary(BaseModel):
     counts: dict[str, int]
     status_counts: list[ProductionStatusCount] = Field(default_factory=list)  # fm-3-brain: list form of ``counts``
     package_complete: bool | None = None  # home lane C: None until the package is assembled (stage 14)
+    language: str | None = None  # Mission 44
+    test_run: bool = False  # Mission 44
     created_at: str
     synthetic: Literal[True] = True
 
@@ -492,6 +505,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
+               "delegation", "pass", "planned_on", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
                "design",  # Mission 43: brief, quality report and score of the designed media
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
@@ -511,6 +525,61 @@ def _own_automation(p: Any, row: dict[str, Any]) -> bool:
 
     return (not p.human and RUNNER_ROLE in p.roles and p.actor_id == runner_actor_id(row["brand_id"])
             and str(row.get("idempotency_key") or "").startswith("production-b9c:automation:"))
+
+
+def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | None
+               ) -> tuple[_Stage, dict[str, Any] | None]:
+    """One stage: its record and, when it waits, what for."""
+    fn = getattr(ctx, f"s_{s.key}")
+    STAGE.set(s.key)  # part of the idempotency keys of its requests (this thread's own context)
+    t0 = time.perf_counter()
+    waiting: dict[str, Any] | None = None
+    s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
+    missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
+    hold = reuse_hold or st.get("language_hold")
+    if ctx.req.get("test") and s.key in AFTER_TEST:  # Mission 44
+        s.status, s.reason = "NOT_APPLICABLE", "TEST_RUN: a draft test is never approved, scheduled or measured"
+        s.provenance = dict(DETERMINISTIC)
+    elif hold and {"full", "approval_id"} & set(getattr(fn, "needs", ())):
+        s.status, s.reason = "HELD", hold
+        s.provenance = dict(DETERMINISTIC)
+    elif missing:
+        s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
+        s.provenance = dict(DETERMINISTIC)
+    else:
+        rec = StageRecord(index=s.index, name=s.name)
+        prov: dict[str, Any] = {}
+        try:
+            prov = fn(rec) or {}
+            s.status, s.reason = "PASS", rec.reason
+        except _Waiting as w:
+            s.status, s.reason, waiting = "WAITING", w.reason, {"stage": s.key, **w.waiting_for}
+        except _NotApplicable as n:
+            s.status, s.reason = "NOT_APPLICABLE", str(n)
+        except _Held as h:
+            s.status, s.reason = "HELD", h.reason
+            rec.evidence.update(h.evidence)
+        except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
+            cancelled = isinstance(e, ModelTaskCancelled)
+            s.status = "HELD"
+            s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
+            rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
+        except ApiError as e:
+            s.status, s.reason = "FAILED", str(e)
+        except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
+            s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
+        prov = prov or rec.evidence.pop("_provenance", None) or {}
+        s.provenance = {**DETERMINISTIC, **prov}
+        # Final mission fm-3-brain: one UI-facing origin label per stage (real_provider | mock_provider |
+        # deterministic | human_approved_knowledge | human_decision | recorded_observations).
+        s.provenance.setdefault("origin", ORIGIN.get(str(s.provenance.get("kind")), "deterministic"))
+        s.evidence = _trim({k: v for k, v in rec.evidence.items() if k != "_provenance"})
+        s.artifacts = list(dict.fromkeys(rec.artifacts))
+        s.media = st.pop("_media", []) if s.key in MEDIA_STAGES else []  # never the media of a stage next to it
+    if s.status != "WAITING":
+        s.finished_at = _now()
+    _finish_stage(s, t0, st)
+    return s, waiting
 
 
 class ProductionCoordinator:
@@ -562,6 +631,7 @@ class ProductionCoordinator:
                 "stages": stages, "invariants": res.get("invariants") or {},
                 "activity": activity(stages, res, obj, row), "version": VERSION,
                 "created_at": format_utc(row["created_at"]), "updated_at": format_utc(row["updated_at"]),
+                "language": obj.get("language"), "test_run": bool(obj.get("test")), "test": obj.get("test"),
                 **content_views(stages, res, obj, row),
                 "published": False, "real_spend_authorized": False, "synthetic": True}
 
@@ -578,6 +648,7 @@ class ProductionCoordinator:
                 "topic": (res.get("state") or {}).get("selected_topic") or row["objective"]["topic"], "counts": counts,
                 "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
                 "package_complete": ((res.get("state") or {}).get("package") or {}).get("complete"),
+                "language": row["objective"].get("language"), "test_run": bool(row["objective"].get("test")),
                 "created_at": format_utc(row["created_at"]),
                 "synthetic": True}
 
@@ -589,7 +660,12 @@ class ProductionCoordinator:
         return self.view(self._row(p, run_id))
 
     # ---- start / advance -------------------------------------------------------------------------------------------
-    def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str, *, durable: bool = False,
+              test: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
+        """``durable``: the caller is a person's request; the run is stored and handed to a worker when there is one
+        (``production_b9c_handover``), so this returns at once with ``run_status`` QUEUED. ``test``: what a sandbox test
+        of a workflow definition tests (``workflows.automation.draft_test``); mock providers only."""
+        from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
@@ -602,9 +678,14 @@ class ProductionCoordinator:
                 body = body.model_copy(update={"topic": theme.strip()[:200]})
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
+        if test is not None and body.ai_mode != "mock":
+            raise ProductionError(409, "TEST_IS_MOCK_ONLY", "a test run uses mock providers only")
+        if not body.language:  # Mission 44: likewise
+            drop |= {"language"}
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
-        objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop)}
+        objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
+                     **({"test": test} if test else {})}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
         try:
             row, created = self.store.create(
@@ -616,14 +697,31 @@ class ProductionCoordinator:
         except Exception as e:  # noqa: BLE001 - RLS/scope refusal surfaces as a scope error
             raise ProductionError(403, "SCOPE_DENIED", f"brand not writable in this scope ({type(e).__name__})") from e
         if not created:
-            return False, self.view(self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row)
+            row = self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row
+            if durable and row["status"] == "PLANNED" and HO.waits_for_worker(row):
+                HO.hand_over(row)  # asked again: the first hand-over may not have reached Temporal
+            return False, self.view(row)
         eid = str(row["execution_id"])
-        self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED,
-                              reason=f"production run planned: {len(STAGES)} stages, pipeline {body.pipeline}")
+        planned = f"production run planned: {len(STAGES)} stages, pipeline {body.pipeline}"
+        if durable and HO.wanted(p, body.ai_mode):
+            row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED,
+                                        reason=planned + "; queued for a worker", fields={"result": {
+                                            "kind": KIND, "version": VERSION, "run_status": "QUEUED", "waiting_for": None,
+                                            "state": {"delegation": HO.delegation(p)}, "ai": {}, "synthetic": True}})
+            HO.hand_over(row)
+            return True, self.view(row)
+        self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
-        row = self._execute(p, row, body.model_dump(mode="json"), None)
+        row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {})}, None)
         return True, self.view(row)
+
+    def carry_out(self, p: Any, row: dict[str, Any]) -> dict[str, Any]:
+        """Mission 44, worker side: start a queued run or resume one whose worker died."""
+        if row["status"] == "PLANNED":
+            row = self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]),
+                                        ExecutionStatus.RUNNING, reason="production run started by a worker")
+        return self._execute(p, row, row["objective"], None)
 
     def advance(self, p: Any, run_id: str, body: ProductionAdvance) -> dict[str, Any]:
         row = self._row(p, run_id)
@@ -676,7 +774,13 @@ class ProductionCoordinator:
         if not lock.acquire(blocking=False):
             raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by another request")
         try:
-            return self._execute_locked(p, row, req, adv)
+            with step_slots.exclusive(self.svc.db.engine.url, str(row["execution_id"])) as mine:  # any process
+                if not mine:
+                    raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by a worker")
+                row = self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
+                if row["status"] != "RUNNING":  # another process ended it in the meantime
+                    return row
+                return self._execute_locked(p, row, req, adv)
         finally:
             lock.release()
 
@@ -689,15 +793,21 @@ class ProductionCoordinator:
             spec = dataclasses.replace(spec, slot=req["slot_local"])
         rid = str(row["execution_id"])
         out_dir = runs_dir() / rid
-        api = CallerApi(AsgiClient(self.app), self.forward, run_id=rid)
+        # Mission 44: one pass = one start or advance. A pass that never ended (a worker died) is repeated under its own
+        # number, so its requests carry the idempotency keys they had.
+        last = (res.get("state") or {}).get("pass") or {"n": 0, "open": False}
+        this = {"n": last["n"] + (0 if last["open"] else 1), "open": True}
+        api = CallerApi(AsgiClient(self.app), self.forward, run_id=rid, attempt=this["n"])
         who = Identity("caller", "<forwarded>")
         planned = date.fromisoformat(req["planned_date"]) if req.get("planned_date") \
             else date.today() + timedelta(days=LEAD_DAYS)
         runner = ScenarioRunner(api, author=who, approver=who, brand_id=row["brand_id"],
                                 property_id=row["property_id"], out_dir=out_dir, planned_date=planned,
                                 topic=req["topic"], run_tag=rid[:8])
+        runner.language, runner.test_run = req.get("language"), bool(req.get("test"))  # Mission 44
         runner._actors = {"author": row["actor_id"], "approver": "(independent approver: not this run)"}
         st: dict[str, Any] = {"spec": spec, "dir": out_dir / spec.key, **(res.get("state") or {})}
+        st["pass"] = this
         (st["dir"] / "artifacts").mkdir(parents=True, exist_ok=True)
         st.setdefault("channel", f"{row['brand_id']}-{spec.platform}-{spec.channel_no}")
         if st.get("selected_topic"):
@@ -719,75 +829,85 @@ class ProductionCoordinator:
             res.setdefault("state", {})["presenter_pipeline"] = pipeline_state
             self._save(row, res)
 
-        ctx.checkpoint = checkpoint
+        def remember(key: str, value: Any) -> None:
+            """Mission 44: a fact that must survive a crash in the middle of a stage."""
+            st[key] = value
+            res["state"] = {**(res.get("state") or {}), key: value}
+            self._save(row, res)
+
+        ctx.checkpoint, ctx.remember = checkpoint, remember
         # M38 lane I hook: a resumed run reuses its generation execution (a derived artefact); refuse the reuse when
         # it is held by a revocation (every remaining stage HOLDs; nothing is forced).
         reuse_hold = ctx.reuse_problem("brain_execution", str((st.get("run") or {}).get("execution_id") or "")) \
             if st.get("run") else None
-        waiting: dict[str, Any] | None = None
-        for s in stages:
-            if s.status in FINAL:
-                continue
-            s.started_at = s.started_at or _now()
-            fn = getattr(ctx, f"s_{s.key}")
-            t0 = time.perf_counter()
-            s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
-            missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
-            if reuse_hold and "full" in getattr(fn, "needs", ()):
-                s.status, s.reason = "HELD", reuse_hold
-                s.provenance = dict(DETERMINISTIC)
-            elif missing:
-                s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
-                s.provenance = dict(DETERMINISTIC)
-            else:
-                rec = StageRecord(index=s.index, name=s.name)
-                prov: dict[str, Any] = {}
-                try:
-                    prov = fn(rec) or {}
-                    s.status, s.reason = "PASS", rec.reason
-                except _Waiting as w:
-                    s.status, s.reason, waiting = "WAITING", w.reason, {"stage": s.key, **w.waiting_for}
-                except _NotApplicable as n:
-                    s.status, s.reason = "NOT_APPLICABLE", str(n)
-                except _Held as h:
-                    s.status, s.reason = "HELD", h.reason
-                    rec.evidence.update(h.evidence)
-                except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
-                    cancelled = isinstance(e, ModelTaskCancelled)
-                    s.status = "HELD"
-                    s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
-                    rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
-                except ApiError as e:
-                    s.status, s.reason = "FAILED", str(e)
-                except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
-                    s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
-                prov = prov or rec.evidence.pop("_provenance", None) or {}
-                s.provenance = {**DETERMINISTIC, **prov}
-                # Final mission fm-3-brain: one UI-facing origin label per stage (real_provider | mock_provider |
-                # deterministic | human_approved_knowledge | human_decision | recorded_observations).
-                s.provenance.setdefault("origin", ORIGIN.get(str(s.provenance.get("kind")), "deterministic"))
-                s.evidence = _trim({k: v for k, v in rec.evidence.items() if k != "_provenance"})
-                s.artifacts = list(dict.fromkeys(rec.artifacts))
-                s.media = st.pop("_media", [])
-            if s.status != "WAITING":
-                s.finished_at = _now()
-            _finish_stage(s, t0, st)
-            self._event(row, s)
-            res.update(self._result(stages, st, ai, waiting, ctx))
-            self._save(row, res)
-            if s.status == "WAITING":
-                break
+        waiting = self._run_stages(row, res, stages, st, ai, ctx, reuse_hold,
+                                   stage_waits(req.get("topic_source") == "knowledge"))
         final = waiting is None
+        st["pass"] = {**this, "open": False}
         res.update(self._result(stages, st, ai, waiting, ctx, final=final))
         if not final:
             self._save(row, res)
             return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
         sts = {s.status for s in stages}
         target = ExecutionStatus.FAILED if "FAILED" in sts else (
-            ExecutionStatus.PREPARED if stages[16].status == "PASS" else ExecutionStatus.HELD)
+            ExecutionStatus.PREPARED if stages[16].status == "PASS" or (req.get("test") and res["run_status"] == "COMPLETED")
+            else ExecutionStatus.HELD)
         self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]), target,
                               reason=f"production run {res['run_status']}", fields={"result": res})
         return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
+
+    def _run_stages(self, row: dict[str, Any], res: dict[str, Any], stages: list[_Stage], st: dict[str, Any], ai: StageAI,
+                    ctx: "_Ctx", reuse_hold: str | None, waits: dict[str, tuple[str, ...]]) -> dict[str, Any] | None:
+        """Mission 44: every open stage starts when the stages it waits for are done, in stage order and at most
+        ``step_slots.max_parallel`` at a time; a stage next to another one also needs a free slot of the client. The run
+        record is written by this thread only: stages work on a copy that is taken over when they end. Returns what the
+        run waits for (a person, evidence), or None when every stage is done."""
+        done = {s.key for s in stages if s.status in FINAL}
+        waiting: dict[str, Any] | None = None
+        running: dict[Future, tuple[_Stage, Any]] = {}
+        limit = step_slots.max_parallel()
+        slots = step_slots.StepSlots(self.svc.db.engine.url, namespace=step_slots.STAGES)
+
+        def save() -> None:
+            res.update(self._result(stages, st, ai, waiting, ctx))
+            self._save(row, res)
+
+        with ThreadPoolExecutor(limit, thread_name_prefix="production-stage") as pool, ExitStack() as held:
+            while True:
+                fresh = False
+                for s in stages if waiting is None else ():
+                    if s.key in done or any(r.key == s.key for r, _ in running.values()) \
+                            or not set(waits[s.key]) <= done or len(running) >= limit:
+                        continue
+                    slot = None
+                    if running:
+                        slot = ExitStack()
+                        if not slot.enter_context(slots.acquire(row["tenant_id"])):
+                            slot.close()
+                            break  # the client's other work uses every slot: this stage runs when one ends
+                        held.callback(slot.close)  # also when this loop ends with an error; a second close does nothing
+                    s.started_at, fresh = s.started_at or _now(), True
+                    # the caller's identity (a context variable for the automation runner) goes with the stage
+                    f = pool.submit(contextvars.copy_context().run, _run_stage, ctx, dataclasses.replace(s), st, reuse_hold)
+                    running[f] = (s, slot)
+                if not running:
+                    return waiting
+                if fresh:
+                    save()  # what runs now is visible while it runs
+                ended, _ = wait(running, return_when=FIRST_COMPLETED)
+                for f in sorted(ended, key=lambda x: running[x][0].index):
+                    s, slot = running.pop(f)
+                    if slot is not None:
+                        slot.close()
+                    got, w = f.result()
+                    for k in _Stage.__dataclass_fields__:
+                        setattr(s, k, getattr(got, k))
+                    if s.status == "WAITING":
+                        waiting = w
+                    else:
+                        done.add(s.key)
+                    self._event(row, s)
+                    save()
 
     def _result(self, stages: list[_Stage], st: dict[str, Any], ai: StageAI, waiting: dict[str, Any] | None,
                 ctx: "_Ctx", *, final: bool = False) -> dict[str, Any]:
@@ -841,19 +961,42 @@ STAGE_COMPONENTS: dict[str, tuple[str, str | None]] = {
 # ---- home lane C (2026-12-21): stage records (timing, refs, errors, cost) and the content views ------------------
 STAGE_INPUTS: dict[str, tuple[str, ...]] = {
     "research": ("request:topic", "source:W02/W03 synthetic fixture"),
-    "opportunity_discovery": ("stage:research",), "topic_selection": ("stage:opportunity_discovery",),
+    "opportunity_discovery": ("request:topic", "source:approved knowledge"),
+    "topic_selection": ("request:topic", "source:approved knowledge"),
     "content_strategy": ("stage:topic_selection",), "agent_delegation": ("stage:content_strategy",),
-    "script_generation": ("stage:agent_delegation",), "brand_memory": ("stage:research",),
-    "claim_extraction": ("stage:script_generation",), "evidence_matching": ("stage:claim_extraction",
-                                                                            "stage:brand_memory"),
-    "compliance": ("stage:script_generation", "stage:evidence_matching"),
+    "script_generation": ("stage:agent_delegation",), "brand_memory": ("stage:research", "stage:agent_delegation"),
+    "claim_extraction": ("stage:script_generation",), "evidence_matching": ("stage:script_generation",),
+    "compliance": ("stage:script_generation",),
     "creative_direction": ("stage:script_generation",), "image_generation": ("stage:creative_direction",),
     "voiceover": ("stage:script_generation", "step:C022 storyboard"),
     "video_composition": ("stage:script_generation", "stage:image_generation", "stage:voiceover"),
-    "evaluation": ("stage:script_generation", "stage:video_composition"), "approval": ("stage:video_composition",),
+    "evaluation": ("stage:script_generation",), "approval": ("stage:video_composition",),
     "scheduling": ("stage:approval",), "performance": ("stage:scheduling", "request:observations"),
     "optimization": ("stage:performance",),
 }
+AFTER_TEST = frozenset({"approval", "scheduling", "performance", "optimization"})  # Mission 44: not part of a test
+MEDIA_STAGES = frozenset({"voiceover", "video_composition"})
+# Mission 44: what each stage waits for = what it reads (above), and the controls: the generation run (which reserves
+# budget) starts after all planning, nothing is made or bought before the compliance check, and the quality review, the
+# approval and everything after it run one after another as before.
+STAGE_WAITS: dict[str, tuple[str, ...]] = {
+    "research": (), "opportunity_discovery": (), "topic_selection": (), "content_strategy": ("topic_selection",),
+    "agent_delegation": ("research", "opportunity_discovery", "content_strategy"),
+    "script_generation": ("agent_delegation",), "brand_memory": ("agent_delegation",),
+    "claim_extraction": ("script_generation",), "evidence_matching": ("script_generation",),
+    "compliance": ("brand_memory", "claim_extraction", "evidence_matching"),
+    "creative_direction": ("compliance",), "voiceover": ("compliance",), "image_generation": ("creative_direction",),
+    "video_composition": ("image_generation", "voiceover"), "evaluation": ("video_composition",),
+    "approval": ("evaluation",), "scheduling": ("approval",), "performance": ("scheduling",),
+    "optimization": ("performance",),
+}
+
+
+def stage_waits(knowledge_topic: bool = False) -> dict[str, tuple[str, ...]]:
+    """A topic chosen from stored knowledge replaces the search of the research stage and the topic of the run."""
+    return {**STAGE_WAITS, "topic_selection": ("research", "opportunity_discovery")} if knowledge_topic else STAGE_WAITS
+
+
 _CODE = re.compile(r"^([A-Z][A-Z0-9_]{2,})\b")
 
 
@@ -1039,12 +1182,14 @@ def _scope(p: Any, row: dict[str, Any]) -> Any:
     return Scope(tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=row["property_id"])
 
 
-def _knowledge(svc: Any, p: Any, brand: str, topic: str = "") -> list[dict[str, str]]:
-    """Approved brand knowledge (trusted, code-supplied) for the intelligence tasks."""
+def _knowledge(svc: Any, p: Any, brand: str, topic: str = "", language: str | None = None) -> list[dict[str, str]]:
+    """Approved brand knowledge (trusted, code-supplied) for the intelligence tasks, in the language of the run. Hindi
+    knowledge is used when it is about the topic; there is no English tag to tell what else belongs to it."""
     try:
-        from brain_nexus.memory.brand_memory import rank_by_topic
+        from brain_nexus.memory.brand_memory import about, rank_by_topic
 
-        rows = rank_by_topic(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=200), topic)
+        rows = wording.keep(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=200), language)
+        rows = about(rows, topic) if language == "hi" and topic else rank_by_topic(rows, topic)
     except Exception:  # noqa: BLE001 - no knowledge => tasks report insufficient evidence
         return []
     out = []
@@ -1092,6 +1237,10 @@ class _Ctx:
         self.co, self.p, self.api, self.who, self.runner, self.spec, self.st = co, p, api, who, runner, spec, st
         self.ai, self.adv, self.req = ai, adv, req
 
+    def remember(self, key: str, value: Any) -> None:
+        """Replaced by the coordinator with a version that also stores the fact at once."""
+        self.st[key] = value
+
     # helpers
     def reuse_problem(self, kind: str, artifact_id: str) -> str | None:
         """M38 lane I hook: ``None`` if the derived artefact may be reused, else a coded hold reason."""
@@ -1124,8 +1273,62 @@ class _Ctx:
             self.st["knowledge"] = _knowledge(
                 self.co.svc, self.p, self.runner.brand_id,
                 "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
-                else str(self.req["topic"]))
+                else str(self.req["topic"]), self.req.get("language"))
         return self.st["knowledge"]
+
+    # Mission 44: the language of the run
+    def _wording_exists(self, rec: StageRecord) -> None:
+        """Nothing is translated: without approved words in the language the run stops before anything is planned."""
+        lang, topic = self.req.get("language"), str(self.req["topic"])
+        if not lang:
+            return
+        name = "Hindi" if lang == "hi" else "English"
+        rec.evidence["language"] = lang
+        if not wording.matches(topic, lang):
+            raise _Held(f"WORDING_MISSING: the piece is asked for in {name} but its topic '{topic[:80]}' is not written in "
+                        f"{name}; give the topic in {name} (nothing was translated or planned)", rec.evidence)
+        if lang == "hi" and not self._kn_full():
+            raise _Held(f"WORDING_MISSING: no approved Hindi knowledge about '{topic[:80]}'; add and approve Hindi "
+                        "knowledge on it (nothing was translated or planned)", rec.evidence)
+
+    def _language_problem(self) -> list[str]:
+        """The run's own words that are not in the requested language."""
+        lang, steps = self.req.get("language"), self._steps()
+        said = [{"text": self.st.get("title") or ""}]
+        for cap in ("C096", "C036", "C021", "C058", "C027", "C026"):
+            out = (steps.get(cap) or {}).get("output") or {}
+            said += [x for k in ("sentences", "beats") for x in out.get(k) or [] if isinstance(x, dict)]
+            said += [{"text": s.get(k)} for s in out.get("slides") or [] for k in ("headline", "body", "alt_text")]
+        return wording.problems(said, lang)
+
+    def _refuse_language(self, rec: StageRecord, bad: list[str]) -> None:
+        """A text in the wrong language is no draft for anyone: its approval is withdrawn and its slot given back."""
+        from brain_nexus.core import takeover
+
+        why = f"LANGUAGE_NOT_HONOURED: {len(bad)} text(s) are not in the requested language, e.g. '{bad[0][:80]}'"
+        with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+            takeover.revoke_pending(conn, self.st.get("approval_id"), "system:language-check", why[:500])
+        eid = (self.st.get("entry") or {}).get("entry_id")
+        if eid:
+            code, _ = self.api.post(f"/sandbox/v1/calendar/entries/{eid}/cancel", self.who, {"reason": why[:300]})
+            rec.evidence["calendar_entry_released"] = code == 200
+        self.st["language_hold"] = why
+        raise _Held(why, {**rec.evidence, "language": self.req.get("language"), "texts": bad[:5]})
+
+    def _media_language(self, rec: StageRecord) -> None:
+        """Captions and picture texts of the finished media are in the requested language too."""
+        lang = self.req.get("language")
+        if not lang:
+            return
+        texts = [str(t) for t in (self.st.get("design") or {}).get("alt_texts") or []]
+        for f in (f for b in rec.evidence.get("bundles") or [] for f in b.get("files") or []):
+            if f.get("mime_type") in ("application/x-subrip", "text/vtt") and f.get("file"):
+                path = self.st["dir"] / "artifacts" / "media" / str(f["file"])
+                texts += [wording.subtitle_text(path.read_text(encoding="utf-8"))] if path.is_file() else []
+        bad = [t for t in texts if not wording.matches(t, lang) and not (lang == "hi" and wording.share(t) >= 0.3)]
+        if bad:
+            raise _Held(f"LANGUAGE_NOT_HONOURED: captions or picture texts are not in the requested language, e.g. "
+                        f"'{bad[0][:80]}'", {**rec.evidence, "language": lang})
 
     def _kn(self) -> list[dict[str, str]]:
         """Knowledge points for the intelligence tasks (id + text only)."""
@@ -1163,6 +1366,13 @@ class _Ctx:
                 raise
             rec.reason = "W02/W03 ran; brand memory search returned no hit (see stage 7)"
         self.st["memory_search"] = rec.evidence.pop("memory_search", None)
+        if self.req.get("test"):  # Mission 44: a test asks nobody to approve its fixture research
+            from brain_nexus.core import takeover
+
+            with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+                for w in ("w02", "w03"):
+                    takeover.revoke_pending(conn, (rec.evidence.get(w) or {}).get("approval_id"), "system:test-run",
+                                            "TEST_RUN: a draft test is never approved, scheduled or published")
         rec.evidence["selection"] = sel.evidence
         rec.reason = rec.reason.split("; memory search")[0] + " (synthetic fixture research records, labelled)"
         plan, aprov = self._advisory(rec, "research", {"question": self.req["topic"], "max_steps": 4,
@@ -1283,7 +1493,14 @@ class _Ctx:
     # 5 ------------------------------------------------------------------------------------------------------------
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
         self._need_topic(rec)
-        self._free_calendar_slot(rec)
+        self._wording_exists(rec)
+        if self.req.get("test"):  # in no calendar: it takes no slot or topic from the client
+            pass
+        elif self.st.get("planned_on"):  # Mission 44: this stage was interrupted; its own entry is not a conflict
+            self.runner.planned_date = date.fromisoformat(self.st["planned_on"])
+        else:
+            self._free_calendar_slot(rec)
+            self.remember("planned_on", self.runner.planned_date.isoformat())
         self.runner._s3_plan(self.spec, self.st, rec)
         rec.evidence["planned_date"] = self.runner.planned_date.isoformat()
         full = self.st["full"]
@@ -1338,6 +1555,8 @@ class _Ctx:
         self.runner._s4_content(self.spec, self.st, rec)
         res = self.st["full"]["result"]
         self.st["title"] = res.get("title")
+        if bad := self._language_problem():
+            self._refuse_language(rec, bad)
         prov = (self.st["full"]["plan"].get("spend") or {}).get("provider")
         kind = "mock" if prov == "mock" else ("deterministic" if not prov else "real")
         return {"kind": kind, "provider_id": prov or "none", "model_id": "mock" if kind == "mock" else None,
@@ -1501,7 +1720,7 @@ class _Ctx:
         # Mission 43: also by client, language, content type and length, and from the Super Admin's selections
         sel, sel_problem = provider_pipeline.resolve_safe(
             self.runner.brand_id, self.req.get("automation_id"), tenant_id=self.p.scope.tenant_id, db=self.co.svc.db,
-            language=self.req.get("narration_language"), content_type=self.spec.key,
+            language=self.req.get("narration_language") or self.req.get("language"), content_type=self.spec.key,
             seconds=sb.get("duration_s"))
         if real and sel_problem:  # never fall back to another paid provider than the one configured
             raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {sel_problem[:120]}")
@@ -1513,8 +1732,8 @@ class _Ctx:
         narrator = sel.narration if real else "mock"
         body = {"brand_id": self.runner.brand_id, "task_id": f"prod-{self.runner.run_tag}-vo", "storyboard": sb,
                 "workflow_id": self.spec.workflow_id, "provider_id": narrator, "submit": True}
-        if self.req.get("narration_language"):  # Mission 39 lane J: automation EN/HI voice selection
-            body["language"] = self.req["narration_language"]
+        if voice := self.req.get("narration_language") or self.req.get("language"):  # Mission 39 lane J; Mission 44
+            body["language"] = voice
         if self.req.get("narration_voice_id"):
             body["voice_id"] = self.req["narration_voice_id"]
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
@@ -1581,6 +1800,7 @@ class _Ctx:
             raise _Held(f"{pp.get('code')}: {pp.get('reason')}", {**rec.evidence,
                                                                  "_provenance": {**DETERMINISTIC,
                                                                                  "renderer": rec.evidence.get("renderer")}})
+        self._media_language(rec)
         if pp and pp.get("status") == "READY_FOR_APPROVAL":
             rec.reason = (rec.reason + "; " if rec.reason else "") + str(pp.get("reason"))
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
@@ -1603,6 +1823,10 @@ class _Ctx:
                 return
         except pd.Declined as e:
             declined = {"status": "NOT_MADE", "code": e.code, "reason": e.message}
+        if self.req.get("language") == "hi":  # the plain cards' font has no Devanagari: empty boxes are no media
+            raise _Held("HINDI_LAYOUT_UNAVAILABLE: only the creative engine can draw Hindi text and it made nothing"
+                        + (f" ({declined['code']}: {declined['reason'][:160]})" if declined else " (it is switched off)"),
+                        {**rec.evidence, "design": declined})
         self.runner._s8_render(self.spec, self.st, rec)
         if declined:
             rec.evidence["design"] = declined

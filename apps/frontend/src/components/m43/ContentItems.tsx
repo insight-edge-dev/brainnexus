@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { ContentItemSummary } from "../../contracts/generated";
 import { contentHref, contentMediaUrl, statusBadgeClass } from "../../lib/content-client";
 import { formatUtc, relativeTime, shortId } from "../../lib/format";
+import { OutputLabel } from "../m44/OutputLabel";
 import { Icon } from "../ui/Icon";
 
 export type ItemsView = "list" | "grid";
@@ -69,7 +70,9 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                 </span>
                 <span className="muted" title={formatUtc(it.updated_at)}>
                   {it.format_label ?? "format not reported"} · v{it.version} · {relativeTime(it.updated_at)}
-                  {it.synthetic ? " · synthetic" : ""}
+                </span>
+                <span>
+                  <OutputLabel of={it} />
                 </span>
               </div>
             </li>
@@ -108,12 +111,8 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                       <div className="cell-sub">
                         {it.format_label ?? "format not reported"}
                         {it.automation ? ` · automation ${it.automation.name ?? shortId(it.automation.automation_id)}` : " · started manually"}
-                        {it.synthetic ? (
-                          <>
-                            {" "}
-                            · <span className="badge badge-neutral">synthetic</span>
-                          </>
-                        ) : null}
+                        {" "}
+                        <OutputLabel of={it} />
                       </div>
                     </div>
                   </div>

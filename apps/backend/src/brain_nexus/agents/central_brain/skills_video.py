@@ -32,6 +32,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.compliance import (
     FINANCE_DISCLAIMER,
     brand_policy_findings,
@@ -138,8 +139,8 @@ def short_script(rt: StepRuntime, inp: ScriptInput) -> HandlerResult:
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
-    hook = f"Quick lesson: {inp.topic}."
-    closing = "Save this short and revisit it before your next session."
+    hook = wording.line(f"Quick lesson: {inp.topic}.", inp.topic)
+    closing = wording.line("Save this short and revisit it before your next session.", wording.closing(inp.topic))
     points = list(inp.key_points)
     dropped: list[str] = []
 
@@ -525,19 +526,22 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
     rt.use_tool("native-format templates")
     rt.use_tool("metadata validator")
     title = inp.title if len(inp.title) <= TITLE_MAX else inp.title[:TITLE_MAX].rsplit(" ", 1)[0]
-    topic_words = [w for w in re.findall(r"[a-z0-9]+", inp.topic.lower()) if w not in STOPWORDS and len(w) >= 3]
+    topic_words = [w for w in re.findall(r"[a-z0-9\u0900-\u097f]+", inp.topic.lower())
+                   if w not in STOPWORDS and len(w) >= 3]
     tags: list[str] = []
     for w in [k for k in inp.keywords if k in topic_words] + topic_words:
         if f"#{w}" not in tags and len(tags) < HASHTAG_MAX:
             tags.append(f"#{w}")
     points = [b for b in inp.beats if b.kind == "point"]
-    intro = f"A learning video on {inp.topic}." if inp.long_form else f"A short learning note on {inp.topic}."
+    intro = wording.line(f"A learning video on {inp.topic}." if inp.long_form else f"A short learning note on {inp.topic}.",
+                         inp.topic)
+    heading = wording.line("Chapters:")
     chapter_lines = [f"{clock(float(c['start_s']))} {c['title']}" for c in inp.chapters]
     disclosure = "AI-assisted synthetic sandbox draft."
     rounds: list[dict[str, Any]] = []
 
     def render(pts: list[ScriptBeat]) -> tuple[str, str]:
-        desc = intro + ("\n\nChapters:\n" + "\n".join(chapter_lines) if chapter_lines else "")
+        desc = intro + ("\n\n" + "\n".join([*([heading] if heading else []), *chapter_lines]) if chapter_lines else "")
         desc += "\n\n" + "\n".join(f"• {b.text}" for b in pts)
         if inp.financial:
             desc += f"\n\n_{FINANCE_DISCLAIMER}_"
@@ -566,8 +570,8 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
     sentences = [DraftSentence(text=title, support=("template:title",)),
                  DraftSentence(text=intro, support=("template:intro",)),
                  DraftSentence(text=disclosure, support=("template:disclosure",))]
-    if chapter_lines:
-        sentences.append(DraftSentence(text="Chapters:", support=("template:chapters",)))
+    if chapter_lines and heading:
+        sentences.append(DraftSentence(text=heading, support=("template:chapters",)))
     sentences += [DraftSentence(text=b.text, support=b.support) for b in points]
     if inp.financial:
         sentences.append(DraftSentence(text=FINANCE_DISCLAIMER, support=("policy.adr0020_financial_content",)))

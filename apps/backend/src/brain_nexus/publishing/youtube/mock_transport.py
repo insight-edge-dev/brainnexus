@@ -186,15 +186,28 @@ class MockGoogleTransport:
             v = form.get("code_verifier", "")
             if _b64(hashlib.sha256(v.encode()).digest()) != g["challenge"]:
                 return self._err(400, "PKCE verification failed", "invalid_grant")
-            rt = "mock-rt-" + secrets.token_urlsafe(24)
+            # the grant travels in the (synthetic) token, so the mock of the publisher worker, a process of its own,
+            # honours a consent given to the mock of the API process
+            rt = "mock-rt-" + secrets.token_urlsafe(24) + "." + _b64(json.dumps([g["scopes"], g["channel"]]).encode())
             self.refresh_tokens[rt] = {"scopes": g["scopes"], "channel": g["channel"], "revoked": False}
             return self._ok({**self._issue(g), "refresh_token": rt})
         if gt == "refresh_token":
-            g = self.refresh_tokens.get(form.get("refresh_token", ""))
+            g = self.refresh_tokens.get(form.get("refresh_token", "")) or self._foreign(form.get("refresh_token", ""))
             if g is None or g["revoked"]:
                 return self._err(400, "Token has been expired or revoked.", "invalid_grant")
             return self._ok(self._issue(g))
         return self._err(400, "unsupported grant", "unsupported_grant_type")
+
+    def _foreign(self, token: str) -> dict[str, Any] | None:
+        head, _, grant = token.partition(".")
+        if not head.startswith("mock-rt-") or not grant:
+            return None
+        try:
+            scopes, channel = json.loads(base64.urlsafe_b64decode(grant + "=" * (-len(grant) % 4)))
+        except ValueError:
+            return None
+        g = self.refresh_tokens[token] = {"scopes": scopes, "channel": channel, "revoked": False}
+        return g
 
     def _revoke(self, form: Mapping[str, str]) -> TransportResponse:
         tok = form.get("token", "")

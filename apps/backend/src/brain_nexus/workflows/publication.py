@@ -2,35 +2,40 @@
 (Mission 39 lane YT; sandbox, pre-T00). Temporal is the sole durable scheduler; the engine (``publishing.engine``)
 decides everything else deterministically and every delivery still passes the sole gateway (``publishing.gate``).
 
-Runs on the **core** queue (activities ``publication_attempt`` / ``publication_reconcile``). With the mock transport
-an attempt is light (no rendering, no FFmpeg), so it belongs on core per the queue rule; a real upload streams the
-asset in chunks from the media store and also stays on core (I/O-bound, bounded chunk size).
+Runs on the **publisher** queue (Mission 44; before: core), served by ``worker_main --role publisher``: the only worker
+that may hold the token vault key and none of the others' work. Off by default (``BN_PUBLISHER_WORKER_ENABLED``).
 
 Loop (bounded by ``max_rounds``):
   * sleep until ``not_before`` (durable timer), then ``publication_attempt``
   * ``FAILED_RETRYABLE`` -> durable sleep until ``next_attempt_at`` -> attempt again
   * ``RECONCILE_REQUIRED`` -> ``publication_reconcile`` (provider lookup, never a blind retry); still unresolved
     after ``reconcile_tries`` -> the workflow ends and a human resolves it
+  * a worker that dies stops heartbeating: the workflow does not start a second upload. It waits until the attempt is
+    stale (``stale_wait_s``) and then asks the platform (``publication_reconcile``)
   * ``PUBLISHED`` / ``HELD`` / ``DENIED`` / ``FAILED_TERMINAL`` / ``CANCELLED`` -> end
 
 Activities run as the machine principal ``system:publication-worker`` (role ``publisher``, brand scope): takeover
 fences therefore always apply. Credentials: the token-encryption key must be present in the process that executes the
-activity. The long-lived core worker refuses publish credentials in its environment (``worker_main``), so in
-``queue`` mode an attempt ends with ``CREDENTIALS_NOT_IN_WORKER`` (non-retryable, job untouched) until a dedicated
-publisher worker role exists (PROPOSED); in ``inprocess`` mode (development / test) the API process runs it.
+activity (``CREDENTIALS_NOT_IN_WORKER`` otherwise; non-retryable, job untouched). The core and media workers refuse to
+start with it. In ``inprocess`` mode (development / test) the API process runs the workflow.
 """
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError
 
 PUBLICATION_ACTIVITY_NAMES = frozenset({"publication_attempt", "publication_reconcile"})
+HEARTBEAT_S, HEARTBEAT_TIMEOUT_S = 10.0, 60.0
+LOOKUP = ("RECONCILE_REQUIRED", "DELIVERING")  # the outcome is not known (yet): look it up, never send again
 FINAL = frozenset({"PUBLISHED", "HELD", "DENIED", "FAILED_TERMINAL", "CANCELLED"})
 
 
@@ -43,6 +48,7 @@ class PublicationInput:
     max_rounds: int = 6
     reconcile_tries: int = 3
     reconcile_backoff_s: float = 60.0
+    stale_wait_s: float = 960.0  # longer than the engine's STALE_DELIVERY
 
 
 @dataclass
@@ -69,7 +75,8 @@ class PublicationWorkflow:
     @workflow.run
     async def run(self, inp: PublicationInput) -> dict[str, Any]:
         step = PublicationStep(inp.tenant_id, inp.brand_id, inp.job_id)
-        opts: dict[str, Any] = {"start_to_close_timeout": timedelta(minutes=30),
+        opts: dict[str, Any] = {"start_to_close_timeout": timedelta(hours=6),  # a long video on a slow line
+                                "heartbeat_timeout": timedelta(seconds=HEARTBEAT_TIMEOUT_S),
                                 "retry_policy": RetryPolicy(maximum_attempts=1)}  # the engine owns retries
         nb = _parse(inp.not_before)
         if nb is not None and nb > workflow.now():
@@ -77,18 +84,18 @@ class PublicationWorkflow:
         history: list[dict[str, Any]] = []
         res: PublicationStepResult | None = None
         for _ in range(max(1, inp.max_rounds)):
-            res = await workflow.execute_activity("publication_attempt", step, result_type=PublicationStepResult,
-                                                  **opts)
+            res = await self._step("publication_attempt", step, opts)
             history.append({"step": "attempt", "state": res.state, "code": res.code})
             tries = 0
-            while res.state == "RECONCILE_REQUIRED" and tries < inp.reconcile_tries:
+            while res.state in LOOKUP and tries < inp.reconcile_tries:
                 tries += 1
-                res = await workflow.execute_activity("publication_reconcile", step,
-                                                      result_type=PublicationStepResult, **opts)
+                if res.state == "DELIVERING":
+                    await workflow.sleep(inp.stale_wait_s)
+                res = await self._step("publication_reconcile", step, opts)
                 history.append({"step": "reconcile", "state": res.state, "code": res.code})
                 if res.state == "RECONCILE_REQUIRED":
                     await workflow.sleep(inp.reconcile_backoff_s * tries)
-            if res.state in FINAL or res.state == "RECONCILE_REQUIRED":
+            if res.state in FINAL or res.state in LOOKUP:
                 break
             if res.state == "FAILED_RETRYABLE":
                 at = _parse(res.next_attempt_at)
@@ -99,9 +106,50 @@ class PublicationWorkflow:
         return {"job_id": inp.job_id, "state": res.state if res else None, "code": res.code if res else None,
                 "platform_ref": res.platform_ref if res else None, "history": history}
 
+    @staticmethod
+    async def _step(name: str, step: PublicationStep, opts: dict[str, Any]) -> PublicationStepResult:
+        try:
+            return await workflow.execute_activity(name, step, result_type=PublicationStepResult, **opts)
+        except ActivityError as e:
+            if isinstance(e.cause, ApplicationError) and e.cause.non_retryable:
+                raise  # refused before anything was sent (e.g. CREDENTIALS_NOT_IN_WORKER)
+            return PublicationStepResult("DELIVERING", "WORKER_LOST", None, None)  # its outcome is not known
+
+
+@contextmanager
+def _alive() -> Iterator[None]:
+    """Heartbeat from a side thread while the activity uploads."""
+    import contextvars
+
+    if not activity.in_activity():
+        yield
+        return
+    stop = threading.Event()
+
+    def beat() -> None:
+        while not stop.wait(HEARTBEAT_S):
+            activity.heartbeat()
+
+    activity.heartbeat()
+    t = threading.Thread(target=contextvars.copy_context().run, args=(beat,), name="publication-heartbeat", daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        t.join(5)
+
+
+def machine_principal(tenant_id: str, brand_id: str) -> Any:
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
+
+    return Principal(actor_id="system:publication-worker", roles=frozenset({"publisher"}),
+                     scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=None), human=False)
+
 
 class PublicationActivities:
-    """Core-queue activities. ``services`` is injectable (tests); otherwise built lazily from settings."""
+    """Publisher-queue activities. ``services`` is injectable (tests); otherwise built lazily from settings."""
 
     def __init__(self, services: Any = None):
         self._services = services
@@ -116,14 +164,6 @@ class PublicationActivities:
             self._services = build_services(Database(s.app_dsn()), s)
         return self._services
 
-    @staticmethod
-    def _principal(step: PublicationStep):
-        from brain_nexus.core.authz import Principal
-        from brain_nexus.core.contracts import Scope
-
-        return Principal(actor_id="system:publication-worker", roles=frozenset({"publisher"}),
-                         scope=Scope(tenant_id=step.tenant_id, brand_id=step.brand_id, property_id=None), human=False)
-
     def _run(self, fn: str, step: PublicationStep) -> PublicationStepResult:
         from brain_nexus.publishing.engine.service import EngineError
 
@@ -131,15 +171,18 @@ class PublicationActivities:
         if not svc.config.present("BN_YOUTUBE_TOKEN_KEY"):
             raise ApplicationError("the token-encryption key is not available in this worker process",
                                    type="CREDENTIALS_NOT_IN_WORKER", non_retryable=True)
-        p = self._principal(step)
+        p = machine_principal(step.tenant_id, step.brand_id)
         try:
-            job = getattr(svc.engine, fn)(p, step.job_id)
+            with _alive():
+                job = getattr(svc.engine, fn)(p, step.job_id)
         except EngineError as e:
             if e.code in ("NOT_DUE", "RETRY_NOT_DUE"):
                 at = (e.details or {}).get("not_before") or (e.details or {}).get("next_attempt_at")
                 return PublicationStepResult("FAILED_RETRYABLE", e.code, at, None)
             if e.code == "RECONCILIATION_REQUIRED":
                 return PublicationStepResult("RECONCILE_REQUIRED", e.code, None, None)
+            if e.code == "DELIVERY_IN_PROGRESS":  # another worker holds the job, or an attempt is not stale yet
+                return PublicationStepResult("DELIVERING", e.code, None, None)
             if e.code in ("JOB_CLOSED", "NOT_RECONCILABLE"):
                 job = svc.engine.get(p, step.job_id)
                 return PublicationStepResult(job["state"], job["last_code"], job["next_attempt_at"],
@@ -160,5 +203,5 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-__all__ = ["PublicationWorkflow", "PublicationActivities", "PublicationInput", "PublicationStep",
+__all__ = ["machine_principal", "PublicationWorkflow", "PublicationActivities", "PublicationInput", "PublicationStep",
            "PublicationStepResult", "PUBLICATION_ACTIVITY_NAMES"]

@@ -17,7 +17,7 @@ labelled **PROPOSED** wherever they go beyond the RC4 requirements. Production r
 | Upload | `publishing/youtube/upload.py`, `adapter.py` | Resumable protocol: session init, chunk PUT in multiples of 256 KiB, `308` + `Range`, status query, resume after interruption, 404 = session expired. Thumbnail via `thumbnails.set`. Processing poll and receipt verification (`videos.list`, channel match). An ambiguous final chunk → `AMBIGUOUS` → reconcile first (by video id, or by a session status query). |
 | Quota | `publishing/youtube/quota.py`, table `youtube_quota_ledger` | Append-only ledger. The project-wide daily total is read through the SECURITY DEFINER function `youtube_quota_project_usage` (numbers only, no cross-tenant rows). An advisory lock per day serialises reservations. |
 | Analytics | `publishing/youtube/analytics.py` | Analytics API reports and Reporting API `channel_reach_basic_a1` (job create/list/download), both mocked. Missing values stay `null` ("not reported"), never 0. Comparisons and **PROPOSALS** only (`applied: false`, `requires_human_approval: true`). W16 observations are exported for synthetic snapshots. |
-| Workflow | `workflows/publication.py` | `PublicationWorkflow` on the existing core queue (`proto-core`): a durable sleep until `not_before`, then attempts, a reconcile loop and retry sleeps. Activities: `publication_attempt`, `publication_reconcile`. |
+| Workflow | `workflows/publication.py` | `PublicationWorkflow` on the publisher queue (`proto-publisher`, Mission 44; see "Publishing worker"): a durable sleep until `not_before`, then attempts, a reconcile loop and retry sleeps. Activities: `publication_attempt`, `publication_reconcile`. |
 | Migration | `0032_youtube_publishing` (down_revision `0031_manual_takeover`) | 8 tables, all with forced RLS. `live_enabled` is pinned false by a CHECK. |
 
 ### Routes (`/sandbox/v1`, development bearer tokens; client principals refused)
@@ -116,8 +116,7 @@ exact canary.
 
 - No token, authorization code, PKCE verifier, client secret or upload-session URI appears in any response, log,
   audit envelope or test fixture. `TokenSet.__repr__` hides the tokens.
-- The workers' environment guard refuses `*_KEY/_SECRET/_TOKEN` variables, so in queue mode a publication activity
-  stops with `CREDENTIALS_NOT_IN_WORKER`. A dedicated publisher worker role with vault access is **PROPOSED**.
+- The core and media workers refuse `*_KEY/_SECRET/_TOKEN` variables. Only the publisher worker may hold the vault key.
 - Duplicate protection works in three layers: the engine idempotency key, the billable key (unique per tenant), and
   the gate's sticky ALLOW per gate key. An AMBIGUOUS final chunk is never retried before reconciliation.
 - Mission 43: after delivery the video's visibility is read back. A video that is more visible than approved, before
@@ -145,3 +144,32 @@ exact canary.
 
 Downgrade the migration (`alembic downgrade 0031_manual_takeover`; back up first with `./dev.sh sandbox backup`).
 Then revert the lane commits. The gate change is backward compatible: `delivery=None` keeps the old behaviour.
+
+## Publishing worker (Mission 44; beyond RC4; sandbox only, off by default)
+
+`worker_main --role publisher` serves `proto-publisher` (`BN_TEMPORAL_PUBLISHER_QUEUE`) and runs only
+`PublicationWorkflow` with `publication_attempt` and `publication_reconcile`.
+
+- **Off by default.** It refuses to start without `BN_PUBLISHER_WORKER_ENABLED=1`. The API needs the same setting: in
+  queue mode a start otherwise answers 409 `PUBLISHER_WORKER_DISABLED` and changes nothing.
+- **Vault key.** It is the only worker that may hold `BN_YOUTUBE_TOKEN_KEY` (the existing key). The API process also
+  holds it, for the OAuth connection flow and for in-process development runs.
+- **No open transaction during a send.** Claim the attempt, commit; decide and reserve at the gate
+  (`DELIVERY_RESERVED`), commit; send; record.
+- **Checked again right before sending**, before the session is opened and before every chunk: live flag, kill switch,
+  owner toggle, regulated and independent approval, the approval of this exact file hash, takeover, account status, the
+  bound channel (`publication_jobs.destination_ref`) and that the job is still this attempt's. Before the upload the
+  channel is also confirmed with Google. A refusal leaves no video and holds the job (`DENIED` for a disabled platform).
+- **Killed at any point.** The session address is stored before the first byte. A later attempt continues that session,
+  which can only ever produce one video. The session is marked `UNCERTAIN` before the last chunk leaves; if it cannot be
+  queried afterwards, the outcome stays unknown and nothing is uploaded again until a person decides.
+- **Receipt lookup.** Every 60 s (`BN_PUBLISHER_LOOKUP_EVERY_S`) the worker asks the platform about attempts that stopped
+  without a result (15 minutes without a sign of life) and about undecided ones (every 15 minutes, 24 times). It never
+  uploads.
+- **Real publishing does not exist.** The gate has no live mode, an adapter with a real transport is refused before the
+  first request, and the worker refuses `BN_LIVE_PUBLISHING`, `BN_PROVIDER_REAL_ENABLED` and
+  `BN_YOUTUBE_REAL_TRANSPORT`.
+
+Start it: `BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=... ./dev.sh workers start publisher` (the key comes from
+your shell only; `./dev.sh workers start all` never starts this worker). Deployment template:
+`infra/deploy/topology/compose.publisher.yml`.

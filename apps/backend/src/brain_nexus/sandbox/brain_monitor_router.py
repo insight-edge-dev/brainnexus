@@ -1,4 +1,4 @@
-"""Central Brain monitor routes (Mission 43; PROPOSED beyond RC4; sandbox, pre-T00). Read only.
+"""Central Brain monitor routes (Mission 43; PROPOSED beyond RC4; sandbox, pre-T00). The reads change nothing.
 
 | Route | Purpose | Who |
 |---|---|---|
@@ -7,6 +7,7 @@
 | ``GET .../executions`` | recent executions with filters | as above; a client principal its own |
 | ``GET .../executions/{id}`` | sources, knowledge, memory, routing, strategy, providers, checks, proposals | same; a client gets no routing, provider or agent detail |
 | ``GET .../executions/{id}/lineage`` | Source -> ... -> Learning from stored rows | same |
+| ``POST .../executions/{id}/supporting-runs`` | ask a supporting role for advice on a finished run | internal author |
 
 Decision summaries, evidence references and reason codes only: prompts, reasoning and outputs are never returned.
 """
@@ -15,10 +16,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Header, Query, Response
+from pydantic import Field
 
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
-from brain_nexus.sandbox.intelligence_ops_router import _Out, guarded
+from brain_nexus.sandbox.intelligence_ops_router import _In, _Out, guarded, idem
+from brain_nexus.sandbox.service import SandboxError
 
 BASE = "/sandbox/v1/brain-monitor"
 State = Literal["not_started", "queued", "running", "waiting_dependency", "waiting_approval", "completed", "failed",
@@ -32,6 +35,8 @@ class MonitorAgent(_Out):
     department: str | None
     path: PathState
     path_reason: str | None
+    has_handler: bool
+    on_request: bool
     recently_active: bool
     steps: int
     failed_steps: int
@@ -58,9 +63,21 @@ class MonitorWorkflow(_Out):
 
 class MonitorCounts(_Out):
     registered: int
+    with_handler: int
     executable: int
+    on_request_only: int
     recently_active: int
     executions: int
+
+
+class MonitorDefinitions(_Out):
+    """What each number of ``counts`` means, in plain words."""
+
+    registered: str
+    with_handler: str
+    executable: str
+    on_request_only: str
+    recently_active: str
 
 
 class MonitorOverview(_Out):
@@ -70,6 +87,7 @@ class MonitorOverview(_Out):
     counts: MonitorCounts
     agents: list[MonitorAgent]
     workflows: list[MonitorWorkflow]
+    definitions: MonitorDefinitions
     synthetic: Literal[True]
     note: str
 
@@ -283,6 +301,29 @@ class FocusedTaskList(_Out):
     synthetic: Literal[True]
 
 
+class SupportingRunIn(_In):
+    brand_id: str = Field(max_length=128)
+    role_id: str = Field(pattern=r"^A\d{2}$")
+    capability_id: str = Field(pattern=r"^[A-Z0-9]{3,8}$")
+
+
+class SupportingRunOut(_Out):
+    execution_id: str
+    execution_status: str
+    workflow_id: str
+    role_id: str
+    capability_id: str
+    proposal_id: str
+    proposal_status: Literal["PROPOSED"]
+    after_step: str
+    advisory: Literal[True]
+    run_status: str
+    reason: str | None
+    output: dict[str, Any] | None
+    warnings: list[str]
+    synthetic: Literal[True]
+
+
 def build_brain_monitor_router(svc: Any) -> APIRouter:
     from brain_nexus.agents.central_brain.monitor import BrainMonitor
 
@@ -323,6 +364,23 @@ def build_brain_monitor_router(svc: Any) -> APIRouter:
     def lineage(execution_id: str, tenant_id: str | None = Query(default=None, max_length=63),
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return guarded(monitor().lineage, svc.principal(authorization, client_ok=True), execution_id, tenant_id=tenant_id)
+
+    @r.post("/executions/{execution_id}/supporting-runs", status_code=201, response_model=SupportingRunOut,
+            responses={200: {"model": SupportingRunOut, "description": "the same request again (idempotent)"}})
+    def supporting_run(execution_id: str, body: SupportingRunIn, response: Response,
+                       idempotency_key: str | None = Header(default=None),
+                       authorization: str | None = Header(default=None)):
+        from brain_nexus.agents.central_brain import supporting_requests as sr
+
+        p = svc.principal(authorization)
+        key = idem(idempotency_key)
+        if key is None:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        out, created = guarded(sr.request, svc.brain, p, body.brand_id, execution_id, body.role_id, body.capability_id,
+                               key)
+        if not created:
+            response.status_code = 200
+        return out
 
     return r
 

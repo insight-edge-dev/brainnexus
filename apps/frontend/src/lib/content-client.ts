@@ -168,10 +168,10 @@ export function contentMediaUrl(contentId: string, sha: string, kind: "preview" 
   return `/api/sandbox/content/items/${contentId}/media/${sha}/${kind}${qs({ tenant_id: t })}`;
 }
 
-/** Same-origin address of one version as a zip archive. */
-export function contentPackageUrl(contentId: string, tenantId: string | null, version: number): string | null {
+/** Same-origin address of one version (null: the current one) as a zip archive. */
+export function contentPackageUrl(contentId: string, tenantId: string | null, version: number | null): string | null {
   if (!CONTENT_ID.test(contentId) || (tenantId && !TENANT.test(tenantId))) return null;
-  return `/api/sandbox/content/items/${contentId}/package/download${qs({ tenant_id: tenantId || undefined, version })}`;
+  return `/api/sandbox/content/items/${contentId}/package/download${qs({ tenant_id: tenantId || undefined, version: version ?? undefined })}`;
 }
 
 /** Detail page URL; a platform administrator's link names the client. */

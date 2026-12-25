@@ -27,6 +27,7 @@ from typing import Any
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
@@ -120,8 +121,11 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
     pr, rules = inp.profile, inp.chapter_rules
-    hook = f"In this video: {inp.topic}, explained step by step."
-    closing = "That is the recap. Revisit each chapter before your next session."
+    hook = wording.line(f"In this video: {inp.topic}, explained step by step.", inp.topic)
+    closing = wording.line("That is the recap. Revisit each chapter before your next session.", wording.closing(inp.topic))
+    # Mission 44: a Hindi video names its first and last chapter with the engine's own labels, else with the topic
+    first, last = wording.line("Introduction", wording.label("intro") or inp.topic), wording.line("Recap", wording.label("summary") or inp.topic)
+    joined = wording.line(" and ", " · ")
     points = list(inp.points)
     dropped: list[str] = []
 
@@ -136,14 +140,14 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
             return bid
 
         ov = f"We cover {len(points)} part{'s' if len(points) != 1 else ''}, with chapters to jump between them."
-        groups.append(("Introduction", [add("hook", hook, ("template:hook",)),
-                                         add("hook", ov, ("template:overview",))]))
+        groups.append((first, [add("hook", hook, ("template:hook",)),
+                               *([] if wording.hindi() else [add("hook", ov, ("template:overview",))])]))
         for p in points:
             groups.append((p.title, [add("point", p.text, (p.item_id,))]))
         recap = [add("closing", closing, ("template:closing",))]
         if inp.financial:
             recap.append(add("disclosure", FINANCE_DISCLAIMER, ("policy.adr0020_financial_content",)))
-        groups.append(("Recap", recap))
+        groups.append((last, recap))
         return beats, groups
 
     beats, groups = build()
@@ -166,7 +170,7 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
             else:
                 chapters_raw[i - 1][1] = chapters_raw[i - 1][1] + chapters_raw[i][1]
                 part = "recap" if chapters_raw[i][0] == "Recap" else chapters_raw[i][0]  # point titles kept as written
-                chapters_raw[i - 1][0] = f"{chapters_raw[i - 1][0]} and {part}"
+                chapters_raw[i - 1][0] = f"{chapters_raw[i - 1][0]}{joined}{part}"
             chapters_raw.pop(i)
             i = max(0, i - 1)
             continue

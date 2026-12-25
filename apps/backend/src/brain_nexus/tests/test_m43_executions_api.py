@@ -15,8 +15,10 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.media import generation as gen
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
+from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.workflows import execution_graph as eg
 
 OP = "platform-operator"
@@ -28,6 +30,7 @@ _SPECS: dict[str, dict] = {
     "viewer": {"actor_id": "m43x-viewer", "roles": ["client_viewer"], "tenant_id": T1},
     "b": {"actor_id": "m43x-b", "roles": ["publisher", "brand_editor"], "tenant_id": T2, "brand_id": BB},
     "b_viewer": {"actor_id": "m43x-b-viewer", "roles": ["client_viewer"], "tenant_id": T2},
+    "owner": {"actor_id": "m43x-owner", "roles": ["tenant_admin", "publisher", "brand_editor"], "tenant_id": T1, "brand_id": BA},
     "padmin": {"actor_id": "m43x-padmin", "roles": ["platform_admin"], "tenant_id": OP},
 }
 TOK = {k: secrets.token_urlsafe(32) for k in _SPECS}
@@ -230,3 +233,103 @@ def test_a_platform_administrators_look_is_audited_once_not_for_every_poll(env, 
         assert get(env, "padmin", f"/production/{runs['a']}/graph", tenant_id=T1)["state"] == "waiting_approval"
     assert seen() == before + 1
     get(env, "padmin", f"/production/{runs['a']}/graph", 404, tenant_id=T2)
+
+
+# ---- Mission 44: the records a real run writes (orders, meter rows, files), read back by the dashboards --------------
+ART, VOICE, FINAL = "e1" * 32, "e2" * 32, "e3" * 32
+
+
+def api(c, who, path, code=200, **params):
+    r = c.get(f"/sandbox/v1/{path}", headers={"Authorization": f"Bearer {TOK[who]}"}, params=params)
+    assert r.status_code == code, (path, r.status_code, r.text[:500])
+    return r.json()
+
+
+@pytest.fixture(scope="module")
+def paid(env, runs, db, admin_engine):
+    run = runs["a"]
+    for sha, need, role, prov in ((ART, "art:hero", "artwork", "openai"), (VOICE, "say:u01", "narration", "elevenlabs")):
+        item = gen.Item(need, role, None, True, prov, "READY", request_key=f"gen:{role}:{run}:{need}",
+                        route={"engine": prov, "reasons": ["chosen in the settings"], "passed_over": []})
+        gen.link(db, T1, BA, item, execution_id=run, brief_id="brief-m44d", ordered_by="m43x-a")
+        item.asset_sha256 = sha
+        gen.link(db, T1, BA, item, execution_id=run, brief_id="brief-m44d", ordered_by="m43x-a")
+    with admin_engine.begin() as c:
+        for need, role, prov, kind, est, cost in (
+                ("art:hero", "artwork", "openai", "RESERVED", 40_000, None), ("art:hero", "artwork", "openai", "SETTLED", 40_000, 38_000),
+                ("say:u01", "narration", "elevenlabs", "RESERVED", 9_000, None)):
+            c.execute(text(
+                "INSERT INTO staging_usage_records (tenant_id, brand_id, provider_id, model_id, purpose, run_id, request_key,"
+                " kind, estimate_microcredits, cost_microcredits, cost_status, actor_id, synthetic) VALUES (:t, :b, :p, 'model-1',"
+                " 'staging_evaluation', 'gen-brief-m44d', :k, :kind, :e, :c, :cs, 'x', false)"),
+                {"t": T1, "b": BA, "p": prov, "k": f"gen:{role}:{run}:{need}", "kind": kind, "e": est, "c": cost,
+                 "cs": "KNOWN" if cost is not None else None})
+        for sha, mime, role, src, syn, made in (
+                (ART, "image/png", "provider_artwork_image", "provider_generated", False, []),
+                (VOICE, "audio/mpeg", "provider_narration", "provider_generated", False, []),
+                (FINAL, "video/mp4", "video", "sandbox_rendered", False, [ART, "ref:script:x"])):
+            c.execute(text(
+                "INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, mime_type, byte_size,"
+                " label, source, license_status, synthetic, asset_role, provenance, rights_status, retention_days, expires_at,"
+                " registered_by, registered_human) VALUES (:i, :t, :b, :s, 'local', :s, :m, 10, 'm44d file', :src, 'PENDING',"
+                " :syn, :r, CAST(:p AS jsonb), 'BLOCKED', 30, now() + interval '30 days', 'x', true)"),
+                {"i": uuid.uuid4(), "t": T1, "b": BA, "s": sha, "m": mime, "src": src, "syn": syn, "r": role,
+                 "p": json.dumps({"source": src, "license_status": "PENDING", "synthetic": syn, "recorded_by": "x",
+                                  "provider_id": "openai", "request_id": "r-1", "derived_from": made})})
+    yield run
+    drop_m44_rows(admin_engine)
+
+
+def test_the_canvas_shows_orders_costs_and_their_files(env, paid):
+    team = get(env, "a", f"/production/{paid}/graph")  # the team sees what was ordered, only the owner what it cost
+    assert team["costs_visible"] is False and team["totals"]["real_requests"] == 2
+    assert team["totals"]["cost_microcredits"] is None and "38000" not in json.dumps(team)
+    assert "38000" not in json.dumps(get(env, "a", f"/production/{paid}/nodes/q-0"))
+    g = get(env, "owner", f"/production/{paid}/graph")
+    n = {x["id"]: x for x in g["nodes"]}
+    assert n["image_generation"]["cost_microcredits"] == 38_000 and n["image_generation"]["origin"] == "real"
+    assert n["q-1"]["state"] == "running" and n["q-1"]["cost_microcredits"] is None
+    assert g["totals"]["real_requests"] == 2 and g["totals"]["cost_microcredits"] == 38_000
+    assert g["totals"]["reserved_microcredits"] == 9_000 and g["totals"]["without_cost"] == 1
+    d = get(env, "a", f"/production/{paid}/nodes/q-0")
+    assert d["requests"][0]["reasons"] == ["chosen in the settings"]
+    assert d["media"] == [{"sha256": ART, "mime_type": "image/png", "role": "provider_artwork_image", "synthetic": False,
+                           "output": "real_ai", "in_content": False}]
+    assert [r["provider"] for r in get(env, "a", f"/production/{paid}/nodes/voiceover")["requests"]] == ["elevenlabs"]
+
+
+def test_a_client_viewer_sees_no_provider_and_no_money(env, paid):
+    g = get(env, "viewer", f"/production/{paid}/graph")
+    assert g["totals"] is None and not any(n["id"].startswith("q-") for n in g["nodes"])
+    assert all(n["made_with"] is None and n["cost_microcredits"] is None for n in g["nodes"])
+    get(env, "viewer", f"/production/{paid}/nodes/q-0", code=404)
+    for who in ("b", "b_viewer", "a2"):
+        get(env, who, f"/production/{paid}/graph", code=404)
+
+
+def test_the_content_item_lists_what_was_ordered(env, paid):
+    d = api(env, "owner", f"content/items/pr-{paid}")
+    assert [(m["provider"], m["cost_microcredits"]) for m in d["costs"]["media"]] == [("openai", 38_000), ("elevenlabs", None)]
+    assert all("output" in a for a in d["assets"])
+    assert api(env, "viewer", f"content/items/pr-{paid}")["costs"] is None
+
+
+def test_the_library_labels_a_file_by_what_it_was_made_from(env, paid):
+    items = {i["sha256"]: i for i in api(env, "a", "media/library", brand_id=BA, q="m44d")["items"]}
+    assert items[ART]["output"] == items[FINAL]["output"] == "real_ai"
+    d = api(env, "a", f"media/library/assets/{ART}", brand_id=BA)
+    assert d["made_by"] == {"kind": "production", "id": paid}
+
+
+def test_an_approval_has_the_title_of_its_content_and_working_steps_can_be_hidden(env, runs, paid):
+    title_of = f"ar-{runs['linked']}"  # the copy of the run that the automation started is the newer one
+    page = api(env, "a", "approvals", limit=100, order="newest")
+    mine = [i for i in page["items"] if (i["about"] or {}).get("content_id") == title_of]
+    assert len(mine) == 1 and mine[0]["group"] == "content"
+    title = api(env, "a", f"content/items/{title_of}")["title"]
+    assert mine[0]["display_title"] == title and mine[0]["about"]["format_label"] and "brain:" not in mine[0]["display_title"]
+    assert page["counts"]["PENDING"] == sum(1 for i in page["items"] if i["decision"] == "PENDING")
+    hidden = api(env, "a", "approvals", limit=100, hide_working_steps="true")
+    assert {i["group"] for i in hidden["items"]} <= {"content", "draft"}
+    assert hidden["counts"]["working_steps"] == sum(1 for i in page["items"] if i["group"] == "working_step")
+    assert not any((i["about"] or {}).get("content_id") == title_of for i in api(env, "b", "approvals", limit=100)["items"])

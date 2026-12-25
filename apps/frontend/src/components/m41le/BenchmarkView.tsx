@@ -207,7 +207,7 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
   const brands = useBrands(mode);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
-  const [stage, setStage] = useState<Stage>("first");
+  const [stage, setStage] = useState<Stage>("smoke");
   const [scale, setScale] = useState(1);
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
@@ -243,7 +243,7 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
             <select id={`${id}-stage`} className="select" value={stage} onChange={(e) => setStage(e.target.value as Stage)}>
               {STAGES.map((s) => (
                 <option key={s} value={s}>
-                  {s === "first" ? "First (D01 + D10 and the samples)" : "Full (all twelve deliverables)"}
+                  {s === "smoke" ? "First (D01 + D10 and the samples)" : "Full (all twelve deliverables)"}
                 </option>
               ))}
             </select>
@@ -566,7 +566,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
   const [selected, setSelected] = useState<string | null>(null);
   const defLoader = useCallback(() => benchmarkApi.definition(), []);
   const def = useSandbox<BenchmarkDefinition>(mode, defLoader);
-  const planLoader = useCallback(() => benchmarkApi.plan("first", "live"), []);
+  const planLoader = useCallback(() => benchmarkApi.plan("smoke", "live"), []);
   const plan = useSandbox<BenchmarkPlanOut>(mode, planLoader);
   const listLoader = useCallback(() => benchmarkApi.runs(), []);
   const list = useSandbox<BenchmarkRunList>(mode, listLoader);

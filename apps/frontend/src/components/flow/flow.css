@@ -20,6 +20,11 @@
 .flow-node.kind-analytics { --accent: #a3e635; }
 .flow-node.kind-error { --accent: var(--danger); }
 .flow-node-icon { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-3); color: var(--accent); }
+.flow-node-icon.has-picture { width: 46px; height: 46px; overflow: hidden; background: var(--bg-deep); }
+.flow-node-icon img { width: 100%; height: 100%; object-fit: cover; }
+.flow-node-time { font-weight: 500; font-variant-numeric: tabular-nums; }
+.flow-node.is-real .flow-node-sub { color: #6ee7b7; }
+.flow-node.kind-approval { border-top-style: dashed; border-right-style: dashed; border-bottom-style: dashed; }
 .flow-node-text { min-width: 0; display: grid; gap: 1px; flex: 1; }
 .flow-node-label { font-size: 0.8rem; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .flow-node-state { font-size: 0.68rem; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -75,6 +75,11 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_TEMPORAL_DISPATCH` | | | API dispatch: `inprocess` (development/test default: throwaway worker inside the API per request) or `queue` (staging/production default and **required** there: the API only starts workflows on the core queue; `worker_main` processes execute them) |
 | `BN_TEMPORAL_CORE_QUEUE` | | | Core task queue (default `proto-core`; must start with `proto-`, must differ from the media queue) |
 | `BN_TEMPORAL_MEDIA_QUEUE` | | | Media task queue (default `proto-media`); core workflows route render activities here |
+| `BN_PUBLISHER_WORKER_ENABLED` | | | `1` switches the sandbox publishing worker on (default off; the API needs it too for `queue` starts). Never enables real publishing |
+| `BN_TEMPORAL_PUBLISHER_QUEUE` | | | Publisher task queue (default `proto-publisher`); must differ from core and media |
+| `BN_PUBLISHER_LOOKUP_EVERY_S` | | | Publisher worker: seconds between receipt lookups of unknown outcomes (default 60, 5 to 3600) |
+| `BN_BRAIN_MAX_PARALLEL_STEPS` / `BN_BRAIN_MAX_CLIENT_STEPS` | | | Steps of one run at the same time (default 3, at most 8) / of one client (default 6, at most 64) |
+| `BN_TEST_RUN_MAX_ACTIVE` / `BN_TEST_RUN_MAX_MICROCREDITS` | | | Workflow draft tests: active tests per client (default 2) and spend ceiling of one test (default 5,000,000) |
 | `BN_TEMPORAL_DISPATCH_TIMEOUT_S` | | | API wait for a queue-dispatched result (default 120; 1–3600). On timeout the API answers 503 retryable; the workflow stays open and a retry with the same Idempotency-Key attaches to it |
 | `BN_WORKER_MAX_ACTIVITIES` | | | Worker `max_concurrent_activities` and activity thread pool size (default 4; 1–64) |
 | `BN_WORKER_MAX_WORKFLOW_TASKS` | | | Worker `max_concurrent_workflow_tasks` (default 8; 2–256) |
