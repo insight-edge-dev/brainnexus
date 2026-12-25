@@ -10,6 +10,7 @@ from contextlib import contextmanager
 import pytest
 
 from brain_nexus.infra.db import Database
+from brain_nexus.tests import test_m44_production_handover as H
 from brain_nexus.tests.test_m44_production_handover import Died, _get, _queued, _trace, _work, env  # noqa: F401
 
 THINGS = ("river", "maple", "copper", "violin", "harbour", "lantern", "meadow", "saddle", "anchor", "velvet", "thimble", "orchard",
@@ -43,6 +44,7 @@ def _topic(i: int) -> str:
 
 
 def test_a_run_survives_a_stop_after_any_save(env, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(H, "DAY", iter(range(20, 1000)))
     rid = _queued(env, monkeypatch, "m44-sweep-whole", topic=_topic(0))
     with stops_after(monkeypatch, None) as seen:
         done = _work(env, rid)
@@ -65,5 +67,6 @@ def test_a_run_survives_a_stop_after_any_save(env, monkeypatch):  # noqa: F811
             v = _get(env, env["pr"].author.token, rid)
             bad.append((n, out["run_status"], got, next(((s["key"], s["status"], (s["reason"] or "")[:200]) for s in v["stages"]
                                                          if s["status"] in ("FAILED", "HELD", "RUNNING")), None)))
+            print("FAULT", bad[-1], flush=True)
     print(f"saves in one run: {total}; stopped at {len(list(points))} of them; faults: {len(bad)}")
     assert not bad, "\n".join(map(str, bad))
