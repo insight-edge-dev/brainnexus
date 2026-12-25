@@ -39,7 +39,7 @@ from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, ClientStore, _json, row, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.contracts import EventStatus
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
@@ -212,6 +212,8 @@ class AutomationStore:
     def _author(p: Principal, tenant: str, brand: str) -> None:
         if is_client(p) or not p.human:
             raise ClientError(403, "FORBIDDEN", "only a human internal author edits automations")
+        if is_platform_admin(p):
+            return  # the Super Admin sets up a client's automations (Mission 44); approving stays with the client's approver
         if p.scope.tenant_id != tenant or p.scope.brand_id not in (None, brand):
             raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if not p.roles & AUTHOR_ROLES:
@@ -532,7 +534,7 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
-            self._require_brand_principal(p, executor)
+            executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             state = self._version(conn, aid, version)["state"]
         if state == "DRAFT":
             res = self.validate_version(p, tid, aid, version)
@@ -546,6 +548,8 @@ class AutomationStore:
                                                  idem=f"api:test:{version}:{idem}", account_id=None, version=version)
         if created and executor is not None:
             run = self.execute(p, tid, run["run_id"], executor)
+        elif created and worker:
+            self._to_worker(tid, run)
         return run, created
 
     def validate_version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
@@ -1219,11 +1223,13 @@ class AutomationStore:
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
-            self._require_brand_principal(p, executor)
+            executor, worker = self._who_executes(p, tid, a["brand_id"], executor)
             run, created = self._guard_and_queue(conn, p, tid, a, trigger=trigger, idem=f"api:{idem}",
                                                  account_id=body.get("account_id"), schedule_id=schedule_id)
         if created and executor is not None:
             run = self.execute(p, tid, run["run_id"], executor)
+        elif created and worker:
+            self._to_worker(tid, run)
         return run, created
 
     def queue_requested_run(self, p: Principal, tenant_id: str | None, brand_id: str, automation_id: str, topic: str, *,
@@ -1288,6 +1294,30 @@ class AutomationStore:
         if executor is not None and p.scope.brand_id is None:
             raise ClientError(409, "BRAND_SCOPED_PRINCIPAL_REQUIRED",
                               "execution needs a brand-scoped principal (sign in to the brand, or use its runner)")
+
+    @classmethod
+    def _who_executes(cls, p: Principal, tid: str, brand_id: str, executor: Executor | None
+                      ) -> tuple[Executor | None, bool]:
+        """(executor, worker). A person who works for the whole client (owner, manager) and the Super Admin start a run of
+        a brand (Mission 44), but it never runs with their wide rights: the core worker carries it out as the workload
+        identity of this one brand. Without a worker setup the refusal stays."""
+        from brain_nexus.config.settings import load_worker_config
+        from brain_nexus.core.client_read import is_whole_client
+        from brain_nexus.workflows.automation import temporal_schedules as TS
+
+        wide = is_platform_admin(p) or (is_whole_client(p) and p.scope.tenant_id == tid)
+        if (executor is not None and wide and
+                TS.scheduler_config().sync_enabled and load_worker_config().dispatch == "queue"):
+            return None, True
+        cls._require_brand_principal(p, executor)
+        return executor, False
+
+    @staticmethod
+    def _to_worker(tid: str, run: dict[str, Any]) -> None:
+        from brain_nexus.workflows.automation.runs import start_run_workflow
+
+        if run.get("status") == "queued":
+            start_run_workflow(tid, str(run["run_id"]))  # Temporal away: the scheduler tick takes the queued run
 
     @staticmethod
     def _others_first(conn: Connection, tid: str, brand: str, free: int) -> bool:
@@ -1769,6 +1799,11 @@ class AutomationStore:
                                      " LIMIT 1"), {"t": tid, "r": r["run_id"]}).mappings().first()
         result = (run.get("detail") or {}).get("result") or {}
         prod_id = result.get("run_id")
+        if prod_id is None:  # the result names the production run once it has ended; while it works, its key names this run
+            with self.db.scoped(tid, run["brand_id"]) as conn:
+                prod_id = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND"
+                                            " idempotency_key=:k"),
+                                       {"t": tid, "k": f"production-b9c:automation:{run['run_id']}"}).scalar()
         progress: dict[str, Any] = {"production_run_id": prod_id, "stages": [], "counts": {}, "run_status": None,
                                     "waiting_for": result.get("waiting_for")}
         if prod_id:
@@ -1791,7 +1826,7 @@ class AutomationStore:
         failure = None if not code else {"error_code": code, "explanation": EXPLAIN.get(code, "see the stage"
                                                                                        " detail of the production run"),
                                          "message": result.get("error")}
-        human_author = not is_client(p) and p.human and bool(p.roles & AUTHOR_ROLES)
+        human_author = not is_client(p) and p.human and (bool(p.roles & AUTHOR_ROLES) or is_platform_admin(p))
         retry_ok = run["status"] in ("failed", "held") and run["attempt"] < MAX_ATTEMPTS
         controls = {
             "retry": {"allowed": retry_ok and human_author, "attempt": run["attempt"], "max_attempts": MAX_ATTEMPTS,

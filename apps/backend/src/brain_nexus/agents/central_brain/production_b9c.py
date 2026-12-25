@@ -54,6 +54,7 @@ from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, Mod
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
+from brain_nexus.core import content_strategy
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -1467,9 +1468,20 @@ class _Ctx:
 
     def s_content_strategy(self, rec: StageRecord) -> dict[str, Any]:
         self._need_topic(rec)
-        out, prov = self._task(rec, "content_strategy", {"objective": f"educate beginners: {self.req['topic']}",
+        svc, tenant, brand = self.co.svc, self.p.scope.tenant_id, self.runner.brand_id
+        with svc.db.scoped(tenant, brand) as conn:
+            plan = content_strategy.in_force(conn, tenant, brand)
+        goal = plan["payload"]["goals"][0] if plan else "educate beginners"
+        out, prov = self._task(rec, "content_strategy", {"objective": f"{goal}: {self.req['topic']}",
                                                          "knowledge": self._kn()}, "strategy")
-        rec.reason = f"{len(out['pillars'])} pillar(s); human decision required (advisory)"
+        if plan:  # Mission 44, D-11: the approved version decides; what the task suggests stays a suggestion
+            part = content_strategy.pillar_of(plan["payload"], self.st.get("selected_topic") or self.req["topic"])
+            self.remember("content_strategy", {"ref": plan["ref"], "version": plan["version"], "approved_by": plan["decided_by"],
+                                               "pillar": part["name"] if part else None})
+            rec.reason = (f"follows the approved content strategy, version {plan['version']}"
+                          + (f": {part['name']}, {part['share']} percent of all pieces" if part else "; the subject is in none of its pillars"))
+        else:
+            rec.reason = f"{len(out['pillars'])} pillar(s) suggested; the brand has no approved content strategy"
         return prov
 
     def _free_calendar_slot(self, rec: StageRecord) -> None:

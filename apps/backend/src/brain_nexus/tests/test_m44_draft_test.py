@@ -11,6 +11,7 @@ import uuid
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.core.clients import operator_tenant
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import definition as D
@@ -21,7 +22,11 @@ _SPECS = {"author": {"roles": ["publisher", "brand_editor"], "tenant_id": T1, "b
           "wide": {"roles": ["publisher", "brand_editor"], "tenant_id": T1},
           "approver": {"roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": B},
           "viewer": {"roles": ["client_viewer"], "tenant_id": T1, "brand_id": B},
-          "other": {"roles": ["publisher", "brand_editor"], "tenant_id": T2, "brand_id": BO}}
+          "other": {"roles": ["publisher", "brand_editor"], "tenant_id": T2, "brand_id": BO},
+          "m44o-own": {"roles": ["tenant_admin"], "tenant_id": T1}, "m44o-mgr": {"roles": ["brand_editor"], "tenant_id": T1},
+          "m44o-job": {"roles": ["brand_editor"], "tenant_id": T1, "human": False},
+          "m44o-foreign": {"roles": ["tenant_admin"], "tenant_id": T2},
+          "m44o-super": {"roles": ["platform_admin"], "tenant_id": operator_tenant()}}
 TOK = {k: secrets.token_urlsafe(32) for k in _SPECS}
 TABLE = {TOK[k]: {"brand_id": None, "property_id": None, "human": True, "actor_id": f"m44d-{k}", **v}
          for k, v in _SPECS.items()}
@@ -195,3 +200,65 @@ def test_the_migration_goes_down_and_up_with_a_test_next_to_a_planned_entry(api,
     with admin_engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM pg_indexes WHERE indexname IN ('calendar_slot_active_uq',"
                               " 'calendar_topic_active_uq') AND indexdef LIKE '%NOT test_run%'")).scalar() == 2
+
+
+def test_the_clients_owner_starts_runs_that_the_brands_worker_carries_out(api, db, settings, monkeypatch):
+    """Found in the live app: an owner could configure an automation but not run it. The run is accepted in their name and
+    carried out by the brand's worker; no request ever runs with client-wide rights."""
+    from brain_nexus.agents.central_brain import production_b9c_handover as HO
+    from brain_nexus.workflows.automation import runs
+
+    a = api.post("/sandbox/v1/automations", headers=h("m44o-own"), json={
+        "brand_id": B, "name": "Owner's own", "template_id": "whatsapp_educational",
+        "settings": {"topic_hint": TOPIC}}).json()
+    url = f"/sandbox/v1/automations/{a['automation_id']}/versions/1/test-run"
+    good = {"brand_id": B, "definition": defn()}
+    # without a worker nothing changes
+    assert api.post(url, headers=h("m44o-own")).json()["error_code"] == "BRAND_SCOPED_PRINCIPAL_REQUIRED"
+    sent = []
+    monkeypatch.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "1")
+    monkeypatch.setenv("BN_TEMPORAL_DISPATCH", "queue")
+    monkeypatch.setattr(runs, "start_run_workflow", lambda t, r, **kw: sent.append((t, r, kw.get("kind"))) or "wf")
+    r = api.post(url, headers=h("m44o-own"))
+    assert (r.status_code, r.json()["status"]) == (202, "queued"), r.text
+    assert sent == [(T1, r.json()["run_id"], None)]
+    with db.scoped(T1, B) as conn:
+        assert conn.execute(text("SELECT count(*) FROM brain_executions WHERE tenant_id=:t AND actor_id LIKE 'm44d-m44o-%'"),
+                            {"t": T1}).scalar_one() == 0  # the request itself executed nothing
+    # while the worker is busy, the run already names its production (found live: "stage progress not reported")
+    from brain_nexus.agents.central_brain.production_b9c import KIND
+    from brain_nexus.agents.central_brain.store import BrainStore
+    one = f"/sandbox/v1/automations/runs/{r.json()['run_id']}"
+    assert api.get(one, headers=h("m44o-own")).json()["production_run_id"] is None
+    made, _ = BrainStore(db, settings).create(
+        tenant_id=T1, brand_id=B, property_id=None, actor_id="runner", correlation_id="m44o-working", request_sha256="0" * 64,
+        idempotency_key=f"production-b9c:automation:{r.json()['run_id']}",
+        objective={"kind": KIND, "pipeline": "whatsapp", "topic": TOPIC, "test_run": True})
+    assert api.get(one, headers=h("m44o-own")).json()["production_run_id"] == str(made["execution_id"])
+    t = api.post(URL, headers=h("m44o-own"), json=good)
+    assert t.status_code == 202, t.text
+    assert sent[-1] == (T1, t.json()["run_id"], "production")
+    with db.scoped(T1, B) as conn:
+        row = conn.execute(text("SELECT actor_id, result FROM brain_executions WHERE execution_id::text=:e"),
+                           {"e": t.json()["run_id"]}).mappings().one()
+    assert row["actor_id"] == "m44d-m44o-own" and "tenant_admin" not in row["result"]["state"]["delegation"]["roles"]
+    assert HO.waits_for_worker({"result": row["result"]})
+    assert api.post(url, headers=h("m44o-mgr")).status_code == 202
+    # the Super Admin sets up and tests a client's automation; approving stays with the client's own approver
+    q = {"tenant_id": T1}
+    s = api.post("/sandbox/v1/automations", params=q, headers=h("m44o-super"), json={
+        "brand_id": B, "name": "Set up by the operator", "template_id": "whatsapp_educational",
+        "settings": {"topic_hint": TOPIC}})
+    assert s.status_code == 201, s.text
+    mine = f"/sandbox/v1/automations/{s.json()['automation_id']}/versions/1"
+    assert api.post(f"{mine}/test-run", params=q, headers=h("m44o-super")).status_code == 202
+    d = api.post(URL, params=q, headers=h("m44o-super"), json=good)
+    assert d.status_code == 202 and sent[-1] == (T1, d.json()["run_id"], "production"), d.text
+    assert api.post(f"{mine}/approve", params=q, headers=h("m44o-super"), json={"note": "looks right to me"}).status_code == 403
+    assert api.post("/sandbox/v1/automations", headers=h("m44o-super"), json={"brand_id": B}).status_code == 422
+    with db.scoped(T1) as conn:
+        assert conn.execute(text("SELECT count(*) FROM automations WHERE created_by='m44d-m44o-super'")).scalar_one() == 1
+    n = len(sent)
+    assert api.post(url, headers=h("m44o-job")).status_code == 403  # a job is not a person
+    assert api.post(url, headers=h("m44o-foreign")).status_code in (403, 404)
+    assert api.post(URL, headers=h("m44o-foreign"), json=good).status_code in (403, 404) and len(sent) == n

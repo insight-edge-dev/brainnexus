@@ -27,8 +27,9 @@ def _blur(im, r):
 
 
 def photo(seed: int = 1, size: tuple[int, int] = (1024, 1536), *, subject: str = "jar", bright: bool = False,
-          cx: float = 0.5) -> bytes:
-    """``subject``: jar | plant | blocks | umbrella; the subject stands in the lower half, the upper part stays calm."""
+          cx: float = 0.5, base: float = 0.84) -> bytes:
+    """``subject``: jar | plant | blocks | umbrella; it stands on ``base`` (share of the height; default: the subject is
+    in the lower half and the upper part stays calm)."""
     from PIL import Image, ImageChops, ImageDraw
 
     r = random.Random(seed)
@@ -49,7 +50,7 @@ def photo(seed: int = 1, size: tuple[int, int] = (1024, 1536), *, subject: str =
     im = _blur(im, W * 0.035)
     light = Image.linear_gradient("L").rotate(90).resize((W, H))
     im = Image.composite(ImageChops.add(im, Image.new("RGB", (W, H), (58, 46, 30))), im, light)
-    hy = round(H * 0.7)
+    hy = round(H * (base - 0.14))
     t = Image.new("RGB", (W, H - hy), table)
     td = ImageDraw.Draw(t)
     for i in range(60):
@@ -58,7 +59,7 @@ def photo(seed: int = 1, size: tuple[int, int] = (1024, 1536), *, subject: str =
     im.paste(_blur(t, 1.6), (0, hy))
     edge = im.crop((0, hy - 14, W, hy + 14))
     im.paste(_blur(edge, 7), (0, hy - 14))
-    X, B = W * cx, H * 0.84  # where the subject stands
+    X, B = W * cx, H * base  # where the subject stands
     q = W * (0.2 if h > w else 0.17 if h == w else 0.13)  # the whole subject fits its side
     sh = Image.new("L", (W, H), 0)
     ImageDraw.Draw(sh).ellipse((X - q * 1.1, B - q * 0.16, X + q * 1.9, B + q * 0.26), fill=165)
@@ -146,8 +147,9 @@ def speech(text: str, *, wps: float = 2.7, seed: int = 1, lead_ms: int = 180, ta
 
 
 def head(wav: bytes | None, work: Path, *, size: tuple[int, int] = (540, 960), fps: int = 25, green: bool = False,
-         seconds: float | None = None, name: str = "head") -> bytes:
-    """An MP4 of a drawn figure, head and shoulders, whose mouth follows ``wav`` (kept as its sound)."""
+         seconds: float | None = None, name: str = "head", at: float = 0.5, close: bool = True) -> bytes:
+    """An MP4 of a drawn figure, head and shoulders, whose mouth follows ``wav`` (kept as its sound). ``at``: where it
+    stands across the frame; ``close``: a large head, otherwise a medium shot as presenter services deliver it."""
     from PIL import Image, ImageDraw
 
     from brain_nexus.media.render import engine
@@ -172,8 +174,8 @@ def head(wav: bytes | None, work: Path, *, size: tuple[int, int] = (540, 960), f
         im = bg.copy()
         big = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
         d = ImageDraw.Draw(big)
-        c, y = w, h * 2 * 0.36 + bob * 2
-        q = min(w, h * 0.6) * 0.42
+        c, y = w * 2 * at, h * 2 * (0.36 if close else 0.33) + bob * 2
+        q = min(w, h * 0.6) * (0.42 if close else 0.27)
         d.ellipse((c - q * 2.3, y + q * 1.75, c + q * 2.3, y + q * 6.5), fill=(38, 58, 92))
         d.polygon([(c - q * 0.5, y + q * 1.8), (c + q * 0.5, y + q * 1.8), (c, y + q * 3.1)], fill=(240, 240, 236))
         d.rounded_rectangle((c - q * 0.42, y + q * 0.8, c + q * 0.42, y + q * 2.05), radius=q * 0.3, fill=(170, 118, 88))

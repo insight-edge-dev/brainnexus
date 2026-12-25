@@ -2,7 +2,7 @@
 
 /**
  * /learning: the Learning Center (Mission 41 Lane D, operator-approved beyond RC4; sandbox, pre-T00). Learning is
- * proposal based and versioned: a proposal (retrieval weighting for the composer, a prompt template or a content
+ * proposal based and versioned: a proposal (retrieval weighting for the composer or a content
  * strategy) is evaluated offline on a SYNTHETIC benchmark (recorded, never counted as real evidence), approved by a
  * human who is not the proposer, activated (superseding the previous version) and can be rolled back to the previous
  * version. There is no fine-tuning, no automatic application and no cross-client learning: a brand proposal changes
@@ -10,8 +10,8 @@
  * POST /learning/proposals/from-memory · POST /learning/proposals/from-execution (Mission 41 Lane G, finding 7: an
  * independently approved W16 / W18 result of this brand seeds a strategy proposal that cites it) ·
  * POST /learning/proposals/{id}/evaluate|approve|activate|rollback|reject.
- * The ACTIVE retrieval weights are consumed by the composer; ACTIVE prompt-template and strategy versions are
- * recorded and readable but no agent consumes them yet (agent prompts stay under prompt-registry governance).
+ * The ACTIVE retrieval weights are consumed by the composer, the ACTIVE strategy by topic choice, script and automation.
+ * Prompt templates are not offered: agent prompts stay under prompt-registry governance (D-17); old versions stay readable.
  */
 import { useCallback, useId, useState } from "react";
 import type { LearningBenchmark, LearningProposalList, LearningProposalOut } from "../../contracts/generated";
@@ -30,7 +30,6 @@ import {
   proposalActions,
   proposalTone,
   seedSourceText,
-  templateCheck,
   weightErrors,
   type LearningAction,
   type ScopeLevel,
@@ -365,14 +364,13 @@ function PayloadLine({ p }: { p: LearningProposalOut }) {
   return <div className="cell-sub">payload sha256 {shortId(p.payload_sha256, 12)}</div>;
 }
 
-type Kind = "retrieval_weighting" | "prompt_template" | "strategy";
+type Kind = "retrieval_weighting" | "strategy";
 
 function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreated }: { level: ScopeLevel; tenant: string | null; brand: string | null; baseline: Record<string, number> | null; held: LearningProposalOut[]; blocked: string | null; onCreated: () => void }) {
   const id = useId();
   const [kind, setKind] = useState<Kind>("retrieval_weighting");
   const [weights, setWeights] = useState<Record<WeightKey, string>>(() => Object.fromEntries(WEIGHT_KEYS.map((k) => [k, baseline && typeof baseline[k] === "number" ? String(baseline[k]) : ""])) as Record<WeightKey, string>);
-  const [target, setTarget] = useState("prompt:w12.brief");
-  const [template, setTemplate] = useState("");
+  const [target, setTarget] = useState("strategy:topic_mix");
   const [mix, setMix] = useState("");
   const [cadence, setCadence] = useState("");
   const [more, setMore] = useState("");
@@ -384,18 +382,13 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
   const [corrects, setCorrects] = useState("");
   const a = useAction();
   const w = Object.fromEntries(WEIGHT_KEYS.map((k) => [k, weights[k].trim() === "" ? null : Number(weights[k])])) as Record<WeightKey, number | null>;
-  const tc = templateCheck(template);
   const tm = parseTopicMix(mix);
   const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
   const [moreTopics, avoidTopics, tips] = [lines(more), lines(avoid), lines(guidance)];
   const errors: string[] = [];
   const warnings: string[] = [];
   if (kind === "retrieval_weighting") errors.push(...weightErrors(w));
-  if (kind !== "retrieval_weighting" && !TARGET_RE.test(target)) errors.push("Target key: lowercase, e.g. prompt:w12.brief or strategy:topic_mix.");
-  if (kind === "prompt_template") {
-    errors.push(...tc.errors);
-    warnings.push(...tc.warnings);
-  }
+  if (kind !== "retrieval_weighting" && !TARGET_RE.test(target)) errors.push("Target key: lowercase, e.g. strategy:topic_mix.");
   if (kind === "strategy") {
     errors.push(...tm.errors);
     warnings.push(...tm.warnings);
@@ -411,9 +404,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
   const payload =
     kind === "retrieval_weighting"
       ? { weights: w }
-      : kind === "prompt_template"
-        ? { template }
-        : {
+      : {
             topic_mix: tm.mix,
             cadence_per_week: cadence.trim() ? Number(cadence) : null,
             ...(moreTopics.length || avoidTopics.length ? { topic_preferences: { reinforce: moreTopics, avoid: avoidTopics } } : {}),
@@ -453,13 +444,11 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
             onChange={(e) => {
               const k = e.target.value as Kind;
               setKind(k);
-              if (k === "prompt_template") setTarget("prompt:w12.brief");
               if (k === "strategy") setTarget("strategy:topic_mix");
             }}
             data-testid="learning-kind"
           >
             <option value="retrieval_weighting">Retrieval weighting (composer)</option>
-            <option value="prompt_template">Prompt template</option>
             <option value="strategy">Content strategy</option>
           </select>
         </div>
@@ -478,12 +467,6 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
             <input id={`${id}-t`} className="input" value={target} maxLength={100} onChange={(e) => setTarget(e.target.value)} data-testid="learning-target" />
           </div>
         )}
-        {kind === "prompt_template" ? (
-          <div className="field">
-            <label htmlFor={`${id}-tpl`}>Template (placeholders: {"{topic}"}, {"{audience}"}, {"{platform}"}, {"{niche}"})</label>
-            <textarea id={`${id}-tpl`} className="textarea" value={template} maxLength={4000} onChange={(e) => setTemplate(e.target.value)} data-testid="learning-template" />
-          </div>
-        ) : null}
         {kind === "strategy" ? (
           <>
             <div className="field">
@@ -557,7 +540,6 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
         <button type="submit" className="btn btn-primary btn-sm" disabled={!!blocked || a.busy || errors.length > 0} data-testid="learning-create-submit">
           {a.busy ? "Proposing…" : "Propose"}
         </button>
-        {kind === "prompt_template" ? <p className="small muted">An ACTIVE prompt template version is recorded and readable, but no agent consumes it yet.</p> : null}
         {kind === "strategy" ? <p className="small muted">Once approved and active, it steers the next pieces of this brand only: topic, opening, writing guidance and, where an automation allows it, the format.</p> : null}
       </form>
     </section>
@@ -565,7 +547,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
 }
 
 function FromMemory({ mode, tenant, brand, blocked, onCreated }: { mode: ApiMode; tenant: string; brand: string; blocked: string | null; onCreated: () => void }) {
-  const load = useCallback(() => memoryApi.proposals(brand), [brand]);
+  const load = useCallback(() => memoryApi.proposals(brand, tenant), [brand, tenant]);
   const mem = useSandbox<Optional<MemoryList<MemoryProposalItem>>>(mode, load);
   const a = useAction();
   const d = mem.state.data;

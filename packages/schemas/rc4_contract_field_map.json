@@ -5,12 +5,19 @@
       "closed": true,
       "counts": {
         "MAPPED": 10,
-        "MISSING": 9,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 9,
         "rc4_fields": 19
       },
       "mirror_of": "brain_nexus.agents.central_brain.skills_handoff.ContextPassport",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K02ContextPassport",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_handoff.memory_context (passport stage, issued)",
+      "projected": [
         "task_id",
         "version",
         "niche_id",
@@ -21,44 +28,54 @@
         "memory_scope",
         "expiry_at"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K02ContextPassport",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_handoff.memory_context (passport stage, issued)",
       "schema": "packages/schemas/k02_context_passport.schema.json"
     },
     "K03": {
       "closed": true,
       "counts": {
         "MAPPED": 8,
-        "MISSING": 6,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 3,
+        "PROJECTED": 3,
         "rc4_fields": 14
       },
       "mirror_of": "table memory_items",
-      "missing": [
-        "classification",
-        "owner",
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K03MemoryRecord",
+      "no_source": [
         "confidence",
         "expires_at",
-        "retention_rule",
-        "acl"
+        "retention_rule"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K03MemoryRecord",
       "not_applicable": [],
       "producer": "brain_nexus.memory.brand_memory.BrandMemory.add_knowledge",
+      "projected": [
+        "classification",
+        "owner",
+        "acl"
+      ],
       "schema": "packages/schemas/k03_memory_record.schema.json"
     },
     "K04": {
       "closed": true,
       "counts": {
         "MAPPED": 5,
-        "MISSING": 9,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 1,
+        "PROJECTED": 8,
         "rc4_fields": 14
       },
       "implementing_model": "brain_nexus.agents.central_brain.skills_research.Opportunity",
-      "missing": [
-        "stream",
+      "missing": [],
+      "model": "brain_nexus.agents.central_brain.skills_research.Opportunity",
+      "no_source": [
+        "stream"
+      ],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_research.score_opportunities",
+      "projected": [
         "keyword_cluster",
         "demand_window",
         "sources",
@@ -68,21 +85,25 @@
         "target_properties",
         "constraints"
       ],
-      "model": "brain_nexus.agents.central_brain.skills_research.Opportunity",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_research.score_opportunities",
       "schema": "packages/schemas/k04_opportunity_dossier.schema.json"
     },
     "K05": {
       "closed": true,
       "counts": {
         "MAPPED": 4,
-        "MISSING": 10,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 10,
         "rc4_fields": 14
       },
       "implementing_model": "brain_nexus.media.store.StoredAsset",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.media.store.StoredAsset",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.media.store.LocalAssetStore.put",
+      "projected": [
         "opportunity_id",
         "property_id",
         "platform_account_id",
@@ -94,21 +115,27 @@
         "publication_id",
         "metric_refs"
       ],
-      "model": "brain_nexus.media.store.StoredAsset",
-      "not_applicable": [],
-      "producer": "brain_nexus.media.store.LocalAssetStore.put",
       "schema": "packages/schemas/k05_asset_dna.schema.json"
     },
     "K06": {
       "closed": true,
       "counts": {
         "MAPPED": 10,
-        "MISSING": 16,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 1,
+        "PROJECTED": 15,
         "rc4_fields": 26
       },
       "implementing_model": "brain_nexus.agents.central_brain.contracts.AgentResult",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.agents.central_brain.contracts.AgentResult",
+      "no_source": [
+        "state:leased"
+      ],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.engine.StepEngine.execute",
+      "projected": [
         "lease_until",
         "max_attempts",
         "priority",
@@ -119,28 +146,31 @@
         "output_refs",
         "error_code",
         "state:queued",
-        "state:leased",
         "state:running",
         "state:awaiting_evidence",
         "state:retry_wait",
         "state:cancelled",
         "state:dead_letter"
       ],
-      "model": "brain_nexus.agents.central_brain.contracts.AgentResult",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.engine.StepEngine.execute",
       "schema": "packages/schemas/k06_workflow_task.schema.json"
     },
     "K07": {
       "closed": true,
       "counts": {
         "MAPPED": 9,
-        "MISSING": 6,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 6,
         "rc4_fields": 15
       },
       "mirror_of": "table approvals",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K07ApprovalRecord",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.workflows.activities.ContentActivities.request_approval",
+      "projected": [
         "proposal",
         "options",
         "evidence_refs",
@@ -148,91 +178,107 @@
         "approval_timestamp",
         "action_result"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K07ApprovalRecord",
-      "not_applicable": [],
-      "producer": "brain_nexus.workflows.activities.ContentActivities.request_approval",
       "schema": "packages/schemas/k07_decision_approval.schema.json"
     },
     "K08": {
       "closed": true,
       "counts": {
         "MAPPED": 10,
-        "MISSING": 6,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 2,
+        "PROJECTED": 4,
         "rc4_fields": 16
       },
       "implementing_model": "brain_nexus.agents.central_brain.skills_analytics.MetricFact",
-      "missing": [
-        "metric_name",
-        "numerator_denominator",
-        "permission",
-        "coverage",
-        "confidence",
-        "conversion_event_id"
-      ],
+      "missing": [],
       "model": "brain_nexus.agents.central_brain.skills_analytics.MetricFact",
+      "no_source": [
+        "numerator_denominator",
+        "confidence"
+      ],
       "not_applicable": [],
       "producer": "brain_nexus.agents.central_brain.skills_analytics.metric_facts",
+      "projected": [
+        "metric_name",
+        "permission",
+        "coverage",
+        "conversion_event_id"
+      ],
       "schema": "packages/schemas/k08_native_metric.schema.json"
     },
     "K09": {
       "closed": true,
       "counts": {
         "MAPPED": 10,
-        "MISSING": 3,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 1,
+        "PROJECTED": 2,
         "rc4_fields": 13
       },
       "mirror_of": "brain_nexus.agents.central_brain.skills_prompt.ReleaseOutput",
-      "missing": [
-        "memory_scope",
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K09PromptRelease",
+      "no_source": [
+        "memory_scope"
+      ],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_prompt.versioned_release",
+      "projected": [
         "approval_refs",
         "worker_limits"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K09PromptRelease",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_prompt.versioned_release",
       "schema": "packages/schemas/k09_agent_prompt_manifest.schema.json"
     },
     "K10": {
       "closed": true,
       "counts": {
         "MAPPED": 9,
-        "MISSING": 4,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 4,
         "rc4_fields": 13
       },
       "mirror_of": "brain_nexus.agents.central_brain.skills_thinktank.SessionRecordOutput",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K10SessionRecord",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_thinktank.session_record",
+      "projected": [
         "task_id",
         "time_limit",
         "gate_status",
         "learning_refs"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K10SessionRecord",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_thinktank.session_record",
       "schema": "packages/schemas/k10_think_tank_record.schema.json"
     },
     "K11": {
       "closed": true,
       "counts": {
         "MAPPED": 5,
-        "MISSING": 5,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 1,
+        "PROJECTED": 4,
         "rc4_fields": 10
       },
       "mirror_of": "brain_nexus.agents.central_brain.skills_security.AccessOutput",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K11AccessGrant",
+      "no_source": [
+        "retention_rule"
+      ],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_security.security_access (grant stage)",
+      "projected": [
         "property_id",
         "role",
         "ai_use_allowed",
-        "retention_rule",
         "revocation_state"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K11AccessGrant",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_security.security_access (grant stage)",
       "schema": "packages/schemas/k11_access_permission.schema.json"
     },
     "K12": {
@@ -257,74 +303,94 @@
       "closed": true,
       "counts": {
         "MAPPED": 2,
-        "MISSING": 3,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 3,
         "rc4_fields": 5
       },
       "mirror_of": "brain_nexus.connectors.source_connectors.CONNECTORS",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K15SourceReadiness",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.connectors.source_connectors.readiness_rows",
+      "projected": [
         "history",
         "cadence",
         "fallback"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K15SourceReadiness",
-      "not_applicable": [],
-      "producer": "brain_nexus.connectors.source_connectors.readiness_rows",
       "schema": "packages/schemas/k15_source_matrix.schema.json"
     },
     "K16": {
       "closed": true,
       "counts": {
         "MAPPED": 2,
-        "MISSING": 1,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 1,
         "rc4_fields": 3
       },
       "implementing_model": "brain_nexus.analytics.native_b8e.NativeSnapshot",
-      "missing": [
-        "limit"
-      ],
+      "missing": [],
       "model": "brain_nexus.analytics.native_b8e.NativeSnapshot",
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.analytics.native_b8e.SyntheticNativeAnalytics.snapshot (and DisabledNativeAnalytics)",
+      "projected": [
+        "limit"
+      ],
       "schema": "packages/schemas/k16_platform_metrics.schema.json"
     },
     "K17": {
       "closed": true,
       "counts": {
         "MAPPED": 8,
-        "MISSING": 10,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 3,
+        "PROJECTED": 7,
         "rc4_fields": 18
       },
       "mirror_of": "table incidents (watchdog SQLite state)",
-      "missing": [
-        "event_id",
-        "tenant_id",
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K17Incident",
+      "no_source": [
         "brand_id",
         "property_id",
-        "task_id",
+        "task_id"
+      ],
+      "not_applicable": [],
+      "producer": "brain_nexus.analytics.watchdog.detector.evaluate",
+      "projected": [
+        "event_id",
+        "tenant_id",
         "version",
         "evidence_refs",
         "status",
         "payload:safe_action",
         "payload:ack_deadline"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K17Incident",
-      "not_applicable": [],
-      "producer": "brain_nexus.analytics.watchdog.detector.evaluate",
       "schema": "packages/schemas/k17_incident.schema.json"
     },
     "K18": {
       "closed": true,
       "counts": {
         "MAPPED": 6,
-        "MISSING": 11,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 11,
         "rc4_fields": 17
       },
       "implementing_model": "brain_nexus.agents.central_brain.skills_guardian.AssetRow",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.agents.central_brain.skills_guardian.AssetRow",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_guardian.asset_inventory",
+      "projected": [
         "event_id",
         "tenant_id",
         "brand_id",
@@ -337,21 +403,27 @@
         "payload:last_verified_at",
         "payload:renewal_status"
       ],
-      "model": "brain_nexus.agents.central_brain.skills_guardian.AssetRow",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_guardian.asset_inventory",
       "schema": "packages/schemas/k18_resource_lifecycle.schema.json"
     },
     "K19": {
       "closed": true,
       "counts": {
         "MAPPED": 15,
-        "MISSING": 14,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 1,
+        "PROJECTED": 13,
         "rc4_fields": 29
       },
       "mirror_of": "table usage_records",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K19UsageRecord",
+      "no_source": [
+        "payload:provider_account_ref"
+      ],
+      "not_applicable": [],
+      "producer": "POST /sandbox/v1/usage/records (brain_nexus.sandbox.usage_router)",
+      "projected": [
         "version",
         "evidence_refs",
         "status",
@@ -364,49 +436,64 @@
         "payload:inr_cost_micropaisa",
         "payload:rate_version",
         "payload:fx_ref",
-        "payload:valuation",
-        "payload:provider_account_ref"
+        "payload:valuation"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K19UsageRecord",
-      "not_applicable": [],
-      "producer": "POST /sandbox/v1/usage/records (brain_nexus.sandbox.usage_router)",
       "schema": "packages/schemas/k19_usage.schema.json"
     },
     "K20": {
       "closed": true,
       "counts": {
         "MAPPED": 11,
-        "MISSING": 7,
+        "MISSING": 0,
         "NOT_APPLICABLE": 1,
+        "NO_SOURCE": 1,
+        "PROJECTED": 6,
         "rc4_fields": 19
       },
       "mirror_of": "table credit_ledger_entries",
-      "missing": [
-        "version",
-        "evidence_refs",
-        "status",
-        "payload:price_version",
-        "payload:policy_version",
-        "payload:approval_ref",
-        "payload:reservation_microcredits"
-      ],
+      "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K20CreditLedgerEntry",
+      "no_source": [
+        "payload:price_version"
+      ],
       "not_applicable": [
         "property_id"
       ],
       "producer": "brain_nexus.agents.central_brain.credit_ledger.grant and .reserve",
+      "projected": [
+        "version",
+        "evidence_refs",
+        "status",
+        "payload:policy_version",
+        "payload:approval_ref",
+        "payload:reservation_microcredits"
+      ],
       "schema": "packages/schemas/k20_credit_ledger.schema.json"
     },
     "K21": {
       "closed": true,
       "counts": {
         "MAPPED": 7,
-        "MISSING": 10,
+        "MISSING": 0,
         "NOT_APPLICABLE": 3,
+        "NO_SOURCE": 2,
+        "PROJECTED": 8,
         "rc4_fields": 20
       },
       "mirror_of": "table client_entitlements",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K21ClientEntitlement",
+      "no_source": [
+        "payload:valid_until",
+        "payload:payment_verification_ref"
+      ],
+      "not_applicable": [
+        "brand_id",
+        "property_id",
+        "task_id"
+      ],
+      "producer": "brain_nexus.core.clients.ClientStore.create",
+      "projected": [
         "event_id",
         "evidence_refs",
         "status",
@@ -414,58 +501,64 @@
         "payload:state",
         "payload:feature_ids",
         "payload:valid_from",
-        "payload:valid_until",
-        "payload:payment_verification_ref",
         "payload:checkout_enabled"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K21ClientEntitlement",
-      "not_applicable": [
-        "brand_id",
-        "property_id",
-        "task_id"
-      ],
-      "producer": "brain_nexus.core.clients.ClientStore.create",
       "schema": "packages/schemas/k21_entitlement.schema.json"
     },
     "K22": {
       "closed": true,
       "counts": {
         "MAPPED": 13,
-        "MISSING": 7,
+        "MISSING": 0,
         "NOT_APPLICABLE": 1,
+        "NO_SOURCE": 2,
+        "PROJECTED": 5,
         "rc4_fields": 21
       },
       "mirror_of": "table tenant_memberships",
-      "missing": [
-        "version",
-        "evidence_refs",
-        "status",
+      "missing": [],
+      "model": "brain_nexus.core.rc4_contracts.K22ClientGrant",
+      "no_source": [
         "payload:expires_at",
-        "payload:future_brands",
-        "payload:grant_approval_ref",
         "payload:future_policy_ref"
       ],
-      "model": "brain_nexus.core.rc4_contracts.K22ClientGrant",
       "not_applicable": [
         "task_id"
       ],
       "producer": "brain_nexus.core.identity_store.DbMembershipStore.grant and .revoke",
+      "projected": [
+        "version",
+        "evidence_refs",
+        "status",
+        "payload:future_brands",
+        "payload:grant_approval_ref"
+      ],
       "schema": "packages/schemas/k22_client_grant.schema.json"
     },
     "K23": {
       "closed": true,
       "counts": {
         "MAPPED": 4,
-        "MISSING": 12,
+        "MISSING": 0,
         "NOT_APPLICABLE": 1,
+        "NO_SOURCE": 1,
+        "PROJECTED": 11,
         "rc4_fields": 17
       },
       "implementing_model": "brain_nexus.sandbox.watchdog_router.WatchdogStateOut",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.sandbox.watchdog_router.WatchdogStateOut",
+      "no_source": [
+        "property_id"
+      ],
+      "not_applicable": [
+        "task_id"
+      ],
+      "producer": "brain_nexus.sandbox.watchdog_router.read_watchdog_state",
+      "projected": [
         "event_id",
         "tenant_id",
         "brand_id",
-        "property_id",
         "version",
         "evidence_refs",
         "status",
@@ -475,23 +568,25 @@
         "payload:unit",
         "payload:scope_ids"
       ],
-      "model": "brain_nexus.sandbox.watchdog_router.WatchdogStateOut",
-      "not_applicable": [
-        "task_id"
-      ],
-      "producer": "brain_nexus.sandbox.watchdog_router.read_watchdog_state",
       "schema": "packages/schemas/k23_dashboard.schema.json"
     },
     "K24": {
       "closed": true,
       "counts": {
         "MAPPED": 2,
-        "MISSING": 18,
+        "MISSING": 0,
         "NOT_APPLICABLE": 0,
+        "NO_SOURCE": 0,
+        "PROJECTED": 18,
         "rc4_fields": 20
       },
       "implementing_model": "brain_nexus.agents.central_brain.skills_b7e_w25.W25Evidence",
-      "missing": [
+      "missing": [],
+      "model": "brain_nexus.agents.central_brain.skills_b7e_w25.W25Evidence",
+      "no_source": [],
+      "not_applicable": [],
+      "producer": "brain_nexus.agents.central_brain.skills_b7e_w25.go_no_go_request",
+      "projected": [
         "event_id",
         "tenant_id",
         "brand_id",
@@ -511,9 +606,6 @@
         "payload:approval_ref",
         "payload:spend_limit_ref"
       ],
-      "model": "brain_nexus.agents.central_brain.skills_b7e_w25.W25Evidence",
-      "not_applicable": [],
-      "producer": "brain_nexus.agents.central_brain.skills_b7e_w25.go_no_go_request",
       "schema": "packages/schemas/k24_release.schema.json"
     }
   },
@@ -539,16 +631,18 @@
       "contract": "K02",
       "field": "task_id",
       "note": "the handoff task record (skills_handoff.TaskRecord.task_id) references the passport by passport_sha256; the passport carries no task id",
+      "projected_from": "context_handoffs.task_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/task_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K02",
       "field": "version",
       "note": "no integer passport version; versions.context_version is a digest of the assembled context",
+      "projected_from": "count of context_handoffs for the same subject",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -588,8 +682,9 @@
       "contract": "K02",
       "field": "niche_id",
       "note": "scope.niche_id exists but is always null: no niche is bound to a handoff",
+      "projected_from": "context_handoffs.niche_id, else the primary brand_niche_selections",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/niche_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -613,8 +708,9 @@
       "contract": "K02",
       "field": "audience",
       "note": "no audience definition on the passport",
+      "projected_from": "content_strategies, else memory_items (audience), else social_accounts",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/audience",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -636,8 +732,9 @@
     {
       "contract": "K02",
       "field": "opportunity_id",
+      "projected_from": "brain_executions.steps of the run that planned the calendar entry",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/opportunity_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -680,8 +777,9 @@
       "contract": "K02",
       "field": "brand_profile_ref",
       "note": "brand tone/guideline items may appear among the sources; no brand profile reference",
+      "projected_from": "content_strategies in force, else memory_items (tone, guideline)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/brand_profile_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -704,8 +802,9 @@
     {
       "contract": "K02",
       "field": "experiment_refs",
+      "projected_from": "knowledge_references (approved learning) of the subject's run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/experiment_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -735,16 +834,18 @@
       "contract": "K02",
       "field": "memory_scope",
       "note": "no read/write memory authorization on the passport (brand scope is enforced by the producer)",
+      "projected_from": "row security of the handoff (tenant, brand, property)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/memory_scope",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K02",
       "field": "expiry_at",
       "note": "due_date is the task due date, not a passport expiry",
+      "projected_from": "approvals.expires_at of the handoff's acceptance",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/1/fields/expiry_at",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -820,8 +921,9 @@
       "contract": "K03",
       "field": "classification",
       "note": "kind is a content-type taxonomy (note, knowledge, guideline, tone, audience, content_history, feedback), not the RC4 classification",
+      "projected_from": "memory_items.kind (fixed table, no judgement)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/classification",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -847,8 +949,9 @@
       "contract": "K03",
       "field": "owner",
       "note": "created_by records the author; there is no reviewer/owner field",
+      "projected_from": "memory_items: the reviewer's feedback entry on this item",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/owner",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -887,8 +990,9 @@
     {
       "contract": "K03",
       "field": "confidence",
+      "reason": "nobody rates how sure a memory entry is, and the system does not invent a rating",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/confidence",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
@@ -911,23 +1015,26 @@
     {
       "contract": "K03",
       "field": "expires_at",
+      "reason": "a memory entry has no end date: it counts until it is replaced or retracted",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/expires_at",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K03",
       "field": "retention_rule",
+      "reason": "the owner has not decided how long brand memory is kept",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/retention_rule",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K03",
       "field": "acl",
       "note": "access is enforced server-side by forced RLS on tenant and brand, not by a per-record ACL",
+      "projected_from": "row security of memory_items (tenant, brand, property)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/acl",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -966,38 +1073,43 @@
     {
       "contract": "K04",
       "field": "stream",
+      "reason": "no step assigns one of the traffic streams",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/stream",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K04",
       "field": "keyword_cluster",
       "note": "topic is a single verified topic, not a cluster of intents and phrases",
+      "projected_from": "search_terms groups found in the topic",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/keyword_cluster",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K04",
       "field": "demand_window",
+      "projected_from": "the signal's observed_at and expires_at",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/demand_window",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K04",
       "field": "sources",
       "note": "the opportunity references its verified dossier (dossier_id, signal_id), which holds the evidence refs; coverage and collection rights are not carried",
+      "projected_from": "the verified dossier of the same run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/sources",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K04",
       "field": "geo_language",
+      "projected_from": "brain_executions.objective (language)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/geo_language",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1021,15 +1133,17 @@
     {
       "contract": "K04",
       "field": "momentum",
+      "projected_from": "the signal's evidence entries",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/momentum",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K04",
       "field": "original_value",
+      "projected_from": "content_calendar_entries.angle of the same topic",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/original_value",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1069,16 +1183,18 @@
     {
       "contract": "K04",
       "field": "target_properties",
+      "projected_from": "brain_executions.property_id, else properties of the brand",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/target_properties",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K04",
       "field": "constraints",
       "note": "risk carries a risk level only",
+      "projected_from": "the opportunity's risk and the dossier's claim status and next action",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/constraints",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1118,8 +1234,9 @@
     {
       "contract": "K05",
       "field": "opportunity_id",
+      "projected_from": "the calendar entry of the asset's run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/opportunity_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1142,15 +1259,17 @@
       "contract": "K05",
       "field": "property_id",
       "note": "assets are stored per tenant and brand",
+      "projected_from": "brain_executions.property_id, approvals.property_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/property_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K05",
       "field": "platform_account_id",
+      "projected_from": "publication_jobs.account_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/platform_account_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1172,22 +1291,25 @@
     {
       "contract": "K05",
       "field": "context_version",
+      "projected_from": "brain_executions.plan.context_version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/context_version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K05",
       "field": "variant_id",
+      "projected_from": "provider_request_links.brief_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/variant_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K05",
       "field": "component_ids",
+      "projected_from": "provider_request_links of the same run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/component_ids",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1213,29 +1335,33 @@
       "contract": "K05",
       "field": "artifact_refs",
       "note": "the stored asset is one immutable content-addressed file; no list of versioned artifact references",
+      "projected_from": "media_assets.storage_key, media_storage_objects",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/artifact_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K05",
       "field": "approval_refs",
+      "projected_from": "approvals.asset_sha256",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/approval_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K05",
       "field": "publication_id",
+      "projected_from": "publication_jobs.platform_ref",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/publication_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K05",
       "field": "metric_refs",
+      "projected_from": "youtube_analytics_snapshots.video_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/metric_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1308,8 +1434,9 @@
       "contract": "K06",
       "field": "lease_until",
       "note": "the lease is the Temporal activity timeout; no lease expiry on the record",
+      "projected_from": "steps.started_at plus the plan's timeout, while the step runs",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/lease_until",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1333,15 +1460,17 @@
       "contract": "K06",
       "field": "max_attempts",
       "note": "carried by the plan step, not by the result",
+      "projected_from": "plan.steps.max_attempts",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/max_attempts",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "priority",
+      "projected_from": "content_calendar_entries.priority",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/priority",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1364,75 +1493,85 @@
       "contract": "K06",
       "field": "dependencies",
       "note": "carried by the plan step (depends_on), not by the result",
+      "projected_from": "plan.steps.depends_on",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/dependencies",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "deadline",
+      "projected_from": "content_calendar_entries.planned_date and slot",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/deadline",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "approval_gates",
       "note": "the plan step carries its gate text",
+      "projected_from": "plan.steps.gate, plan.approval.level",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/approval_gates",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "input_refs",
       "note": "inputs are passed by value, not as immutable references",
+      "projected_from": "digest of each step this one depends on",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/input_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "output_refs",
       "note": "the output is inline (output, evidence_ids); no immutable output references",
+      "projected_from": "digest of the step's output",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/output_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "error_code",
       "note": "a failed step raises a typed step failure (failure class); the result has no error code",
+      "projected_from": "steps.failure.failure_class",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/error_code",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K06",
       "field": "queued",
+      "projected_from": "the plan has the step, no attempt started",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/0",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
       "contract": "K06",
       "field": "leased",
+      "reason": "taking and starting a step is one moment here; no state lies between them",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/1",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "state"
     },
     {
       "contract": "K06",
       "field": "running",
+      "projected_from": "brain_execution_events step_started",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/2",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
       "contract": "K06",
       "field": "awaiting_evidence",
+      "projected_from": "steps.failure_class MISSING_CONTEXT",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/3",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
@@ -1475,8 +1614,9 @@
       "contract": "K06",
       "field": "retry_wait",
       "note": "retries are bounded Temporal activity retries; no result state",
+      "projected_from": "a retryable failure with attempts left",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/6",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
@@ -1518,15 +1658,17 @@
     {
       "contract": "K06",
       "field": "cancelled",
+      "projected_from": "brain_executions.status",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/9",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
       "contract": "K06",
       "field": "dead_letter",
+      "projected_from": "a failure after the last attempt",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/10",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
@@ -1588,22 +1730,25 @@
       "contract": "K07",
       "field": "proposal",
       "note": "subject_ref references the subject (for example a task or content id); the proposed action is not on the record",
+      "projected_from": "brain_executions.result.title or the subject of the approval",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/6/fields/proposal",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K07",
       "field": "options",
+      "projected_from": "the Think Tank record of the same run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/6/fields/options",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K07",
       "field": "evidence_refs",
+      "projected_from": "knowledge_references of the run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/6/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1644,8 +1789,9 @@
       "contract": "K07",
       "field": "required_approvals",
       "note": "resolved by deterministic policy code (approval policy, separation of duties); not stored on the record",
+      "projected_from": "plan.approval, approvals.level",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/6/fields/required_approvals",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1692,8 +1838,9 @@
       "contract": "K07",
       "field": "approval_timestamp",
       "note": "no decision time column (created_at is the request time; revoked_at and invalidated_at record later changes)",
+      "projected_from": "approvals.decided_at, else approval_signoffs",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/6/fields/approval_timestamp",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1735,8 +1882,9 @@
     {
       "contract": "K07",
       "field": "action_result",
+      "projected_from": "publication_jobs, publish_records",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/6/fields/action_result",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1778,8 +1926,9 @@
       "contract": "K08",
       "field": "metric_name",
       "note": "the catalog key is the only name; no official definition name is carried",
+      "projected_from": "skills_analytics.METRIC_CATALOG",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/metric_name",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1801,8 +1950,9 @@
     {
       "contract": "K08",
       "field": "numerator_denominator",
+      "reason": "the platforms' exports give the finished figure, never its two parts",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/numerator_denominator",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
@@ -1902,16 +2052,18 @@
       "contract": "K08",
       "field": "permission",
       "note": "the entitlement matrix row (skills_analytics.EntitlementRow) carries the access status; the fact does not",
+      "projected_from": "the entitlement row of the same run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/permission",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K08",
       "field": "coverage",
       "note": "missing_reason explains a missing value only",
+      "projected_from": "the fact's window, evidence class and missing reason",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/coverage",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -1933,8 +2085,9 @@
     {
       "contract": "K08",
       "field": "confidence",
+      "reason": "a recorded number is not an estimate; no confidence is made up",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/confidence",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
@@ -1958,8 +2111,9 @@
     {
       "contract": "K08",
       "field": "conversion_event_id",
+      "projected_from": "the first-party record of the fact",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/conversion_event_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2050,8 +2204,9 @@
       "contract": "K09",
       "field": "memory_scope",
       "note": "the prompt's scope section is text; no typed memory read/write policy",
+      "reason": "a prompt release has no memory rule of its own; row security limits every step to its brand",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/8/fields/memory_scope",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
@@ -2109,8 +2264,9 @@
       "contract": "K09",
       "field": "approval_refs",
       "note": "activation stays PENDING_HUMAN_APPROVAL; the human approval is recorded on the sandbox approval, not on the release",
+      "projected_from": "brain_executions.approval_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/8/fields/approval_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2154,8 +2310,9 @@
     {
       "contract": "K09",
       "field": "worker_limits",
+      "projected_from": "plan.steps (attempts, seconds, units)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/8/fields/worker_limits",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2177,8 +2334,9 @@
     {
       "contract": "K10",
       "field": "task_id",
+      "projected_from": "brain_executions and step",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/9/fields/task_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2250,8 +2408,9 @@
     {
       "contract": "K10",
       "field": "time_limit",
+      "projected_from": "plan.steps.timeout_s",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/9/fields/time_limit",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2311,8 +2470,9 @@
       "contract": "K10",
       "field": "gate_status",
       "note": "checks are record-integrity checks; gate results stay on the review step",
+      "projected_from": "the record's checks and the approval",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/9/fields/gate_status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2336,8 +2496,9 @@
       "contract": "K10",
       "field": "learning_refs",
       "note": "passport_update proposes a decision summary; no validated learning references",
+      "projected_from": "knowledge_references (approved learning)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/9/fields/learning_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2377,16 +2538,18 @@
       "contract": "K11",
       "field": "property_id",
       "note": "the grant scope is tenant and brand",
+      "projected_from": "brain_executions.property_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/10/fields/property_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K11",
       "field": "role",
       "note": "no founder/team/client/worker role class on the grant",
+      "projected_from": "the grantee is an agent role",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/10/fields/role",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2426,8 +2589,9 @@
     {
       "contract": "K11",
       "field": "ai_use_allowed",
+      "projected_from": "provider_activation_records of the connector",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/10/fields/ai_use_allowed",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2453,16 +2617,18 @@
     {
       "contract": "K11",
       "field": "retention_rule",
+      "reason": "no retention rule is stored per connector grant",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/10/fields/retention_rule",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K11",
       "field": "revocation_state",
       "note": "the grant is PROPOSED or DENY; the current grant's ACTIVE/REVOKED status is an input, not on this record",
+      "projected_from": "the approval of the grant",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/10/fields/revocation_state",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2487,16 +2653,18 @@
     {
       "contract": "K15",
       "field": "history",
+      "projected_from": "backfill_days and retention_days of the source",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/14/matrix/*/history",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K15",
       "field": "cadence",
       "note": "polling intervals belong to a research source request, not to the connector registry",
+      "projected_from": "fetch_interval_minutes of the source",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/14/matrix/*/cadence",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2525,8 +2693,9 @@
       "contract": "K15",
       "field": "fallback",
       "note": "the gateway refuses unapproved real connectors and names the manual-evidence fallback in its admission reason; the matrix row has no fallback field",
+      "projected_from": "the manual evidence path of the source gateway",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/14/fallback",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2567,52 +2736,59 @@
       "contract": "K16",
       "field": "limit",
       "note": "coverage and reason describe this snapshot's access (NONE/SYNTHETIC/AUTHORIZED), not the platform's measurement limits",
+      "projected_from": "youtube_analytics_snapshots.availability",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/15/platformMetrics/*/limit",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "event_id",
       "note": "the watchdog journal (events.seq) records incident.opened; the incident row has no event id",
+      "projected_from": "watchdog events.seq",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/event_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "tenant_id",
       "note": "the watchdog scope is a service scope string, not a tenant",
+      "projected_from": "the platform operator (services are platform-wide)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/tenant_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "brand_id",
+      "reason": "the watchdog watches services of the whole platform, not of one client's work",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/brand_id",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "property_id",
+      "reason": "the watchdog watches services of the whole platform, not of one client's work",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/property_id",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "task_id",
+      "reason": "the watchdog watches services of the whole platform, not of one client's work",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/task_id",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "version",
+      "projected_from": "number of journal events of the incident",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2635,16 +2811,18 @@
     {
       "contract": "K17",
       "field": "evidence_refs",
+      "projected_from": "watchdog events.seq",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "status",
       "note": "no observed/estimated/reconciled/unknown/held status",
+      "projected_from": "an incident is a detected fact",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2770,66 +2948,75 @@
       "contract": "K17",
       "field": "safe_action",
       "note": "the freeze opened with the incident (freezes table) records the frozen actions; not on the incident row",
+      "projected_from": "freezes.actions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K17-incident.schema.json#/properties/safe_action",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K17",
       "field": "ack_deadline",
       "note": "the registration's ack_timeout_s drives escalation; no per-incident deadline",
+      "projected_from": "incidents.opened_at_ms plus services.ack_timeout_s",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K17-incident.schema.json#/properties/ack_deadline",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K18",
       "field": "event_id",
+      "projected_from": "run, step and resource",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/event_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K18",
       "field": "tenant_id",
       "note": "the step input carries the scope; this record does not",
+      "projected_from": "brain_executions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/tenant_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K18",
       "field": "brand_id",
+      "projected_from": "brain_executions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/brand_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K18",
       "field": "property_id",
+      "projected_from": "brain_executions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/property_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K18",
       "field": "task_id",
+      "projected_from": "run and step",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/task_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K18",
       "field": "version",
+      "projected_from": "steps.attempt",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K18",
       "field": "occurred_at",
+      "projected_from": "steps.created_at",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/occurred_at",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2853,8 +3040,9 @@
     {
       "contract": "K18",
       "field": "status",
+      "projected_from": "whether the resource's state is known",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/17/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -2910,15 +3098,17 @@
       "contract": "K18",
       "field": "owner_ref",
       "note": "the input asset carries owner_role; the inventory row drops it",
+      "projected_from": "the asset list of the run's request",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K18-resource-lifecycle.schema.json#/properties/owner_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K18",
       "field": "last_verified_at",
+      "projected_from": "the run in which its state was known",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K18-resource-lifecycle.schema.json#/properties/last_verified_at",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -2942,8 +3132,9 @@
       "contract": "K18",
       "field": "renewal_status",
       "note": "renewal evidence is recorded pending human verification; no verified/pending/failed/unknown status",
+      "projected_from": "whether renewal evidence was given",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K18-resource-lifecycle.schema.json#/properties/renewal_status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3054,8 +3245,9 @@
       "contract": "K19",
       "field": "version",
       "note": "append-only; a correction is a new line",
+      "projected_from": "append-only: a correction is a new line",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/18/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3078,16 +3270,18 @@
       "contract": "K19",
       "field": "evidence_refs",
       "note": "record_sha256 is a content digest; no evidence references",
+      "projected_from": "record_sha256, provider_requests",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/18/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K19",
       "field": "status",
       "note": "source and synthetic record provenance, not a valuation status",
+      "projected_from": "usage_records.source and quantity",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/18/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3127,8 +3321,9 @@
       "contract": "K19",
       "field": "model_or_tool",
       "note": "meter names the metered unit, not the model or tool",
+      "projected_from": "provider_requests.model_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/model_or_tool",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3166,8 +3361,9 @@
     {
       "contract": "K19",
       "field": "attempt_id",
+      "projected_from": "provider_requests.attempts",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/attempt_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3191,8 +3387,9 @@
       "contract": "K19",
       "field": "workflow_id",
       "note": "execution_id and step_id trace the run; no workflow id",
+      "projected_from": "brain_executions.spec_workflow_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/workflow_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3215,8 +3412,9 @@
     {
       "contract": "K19",
       "field": "platform",
+      "projected_from": "content_calendar_entries.platform of the run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/platform",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3257,38 +3455,43 @@
       "contract": "K19",
       "field": "native_currency",
       "note": "the currency is on the rate card; a line is priced at read time",
+      "projected_from": "usage_rate_cards",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/native_currency",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K19",
       "field": "native_cost_microunits",
       "note": "computed by usage_meter.price_line at read time, not stored",
+      "projected_from": "usage_meter.price_line",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/native_cost_microunits",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K19",
       "field": "inr_cost_micropaisa",
       "note": "computed from FX evidence at read time, not stored",
+      "projected_from": "usage_meter.price_line with usage_fx_records",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/inr_cost_micropaisa",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K19",
       "field": "rate_version",
+      "projected_from": "usage_rate_cards.version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/rate_version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K19",
       "field": "fx_ref",
+      "projected_from": "usage_fx_records.fx_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/fx_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3311,15 +3514,17 @@
     {
       "contract": "K19",
       "field": "valuation",
+      "projected_from": "how the cost is known",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/valuation",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K19",
       "field": "provider_account_ref",
+      "reason": "usage lines do not name the account at the provider",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/provider_account_ref",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "payload"
     },
     {
@@ -3400,8 +3605,9 @@
     {
       "contract": "K20",
       "field": "version",
+      "projected_from": "append-only: a correction is a new entry",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/19/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3423,15 +3629,17 @@
     {
       "contract": "K20",
       "field": "evidence_refs",
+      "projected_from": "reservation and run of the entry",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/19/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K20",
       "field": "status",
+      "projected_from": "the posting happened",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/19/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3528,8 +3736,9 @@
       "contract": "K20",
       "field": "price_version",
       "note": "price book entries are versioned; an entry does not reference the version used",
+      "reason": "an entry states an amount, not the unit price it came from",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K20-credit-ledger.schema.json#/properties/price_version",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "payload"
     },
     {
@@ -3551,31 +3760,35 @@
     {
       "contract": "K20",
       "field": "policy_version",
+      "projected_from": "policy_versions in force at the time",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K20-credit-ledger.schema.json#/properties/policy_version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K20",
       "field": "approval_ref",
+      "projected_from": "brain_executions.approval_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K20-credit-ledger.schema.json#/properties/approval_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K20",
       "field": "reservation_microcredits",
       "note": "on the reservation row (credit_reservations.amount_microcredits)",
+      "projected_from": "credit_reservations.amount_microcredits",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K20-credit-ledger.schema.json#/properties/reservation_microcredits",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "event_id",
       "note": "one row per client keyed by tenant_id; no record id",
+      "projected_from": "client and version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/20/fields/event_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3654,15 +3867,17 @@
     {
       "contract": "K21",
       "field": "evidence_refs",
+      "projected_from": "tenant_lifecycle_events",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/20/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K21",
       "field": "status",
+      "projected_from": "a recorded setting",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/20/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3703,24 +3918,27 @@
       "contract": "K21",
       "field": "plan_version",
       "note": "the plan row has a version; the entitlement references plan_id only",
+      "projected_from": "subscription_plans.version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/plan_version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "state",
       "note": "the client lifecycle (onboarding/active/suspended/archived) is on the tenant row",
+      "projected_from": "tenants.status",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/state",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "feature_ids",
       "note": "plan entitlements and overrides are untyped JSON objects",
+      "projected_from": "subscription_plans.entitlements with client_entitlements.overrides",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/feature_ids",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3758,31 +3976,35 @@
     {
       "contract": "K21",
       "field": "valid_from",
+      "projected_from": "the first activation in tenant_lifecycle_events",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/valid_from",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "valid_until",
+      "reason": "no end date is agreed with any client",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/valid_until",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "payment_verification_ref",
       "note": "no payment gateway exists (commercial inputs PENDING_OWNER)",
+      "reason": "no payment is ever taken",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/payment_verification_ref",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "checkout_enabled",
       "note": "no checkout exists (commercial OFF)",
+      "projected_from": "no checkout exists in this system",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/checkout_enabled",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3865,8 +4087,9 @@
       "contract": "K22",
       "field": "version",
       "note": "memberships are immutable; a change is a revocation plus a new grant",
+      "projected_from": "immutable: a change is a new grant",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/21/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3888,15 +4111,17 @@
     {
       "contract": "K22",
       "field": "evidence_refs",
+      "projected_from": "client_invitations",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/21/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K22",
       "field": "status",
+      "projected_from": "a recorded grant",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/21/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -4009,16 +4234,18 @@
       "contract": "K22",
       "field": "expires_at",
       "note": "memberships do not expire (sessions do)",
+      "reason": "a grant does not end by itself; an administrator ends it",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/expires_at",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "payload"
     },
     {
       "contract": "K22",
       "field": "future_brands",
       "note": "a tenant-wide grant (brand_id null) covers later brands implicitly; no explicit flag",
+      "projected_from": "a grant without a brand covers later brands",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/future_brands",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -4045,8 +4272,9 @@
     {
       "contract": "K22",
       "field": "grant_approval_ref",
+      "projected_from": "client_invitations",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/grant_approval_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -4068,37 +4296,42 @@
     {
       "contract": "K22",
       "field": "future_policy_ref",
+      "reason": "no policy for later brands is stored",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/future_policy_ref",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "payload"
     },
     {
       "contract": "K23",
       "field": "event_id",
+      "projected_from": "view, metric and time",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/event_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K23",
       "field": "tenant_id",
       "note": "a platform-level monitoring view; no tenant or brand scope",
+      "projected_from": "the client, or the platform operator",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/tenant_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K23",
       "field": "brand_id",
+      "projected_from": "the caller's brand",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/brand_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K23",
       "field": "property_id",
+      "reason": "the dashboards count per client and brand",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/property_id",
-      "status": "MISSING",
+      "status": "NO_SOURCE",
       "tier": "field"
     },
     {
@@ -4112,8 +4345,9 @@
     {
       "contract": "K23",
       "field": "version",
+      "projected_from": "version of this read model",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -4136,16 +4370,18 @@
     {
       "contract": "K23",
       "field": "evidence_refs",
+      "projected_from": "the counted table",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K23",
       "field": "status",
       "note": "the view's status field is the availability of the watchdog state",
+      "projected_from": "availability of the value",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/22/fields/status",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -4169,30 +4405,34 @@
       "contract": "K23",
       "field": "view",
       "note": "one implicit guardian/operations view; no view field",
+      "projected_from": "the dashboard that shows the value",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K23-dashboard.schema.json#/properties/view",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K23",
       "field": "metric_id",
+      "projected_from": "fixed list",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K23-dashboard.schema.json#/properties/metric_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K23",
       "field": "value",
       "note": "services, incidents and freezes are lists; no single metric value",
+      "projected_from": "counted when it is read",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K23-dashboard.schema.json#/properties/value",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K23",
       "field": "unit",
+      "projected_from": "fixed list",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K23-dashboard.schema.json#/properties/unit",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -4233,67 +4473,76 @@
       "contract": "K23",
       "field": "scope_ids",
       "note": "service scopes are on the service rows",
+      "projected_from": "client and brand",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K23-dashboard.schema.json#/properties/scope_ids",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "event_id",
       "note": "sha256 seals the record content; no event id",
+      "projected_from": "run and step",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/event_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "tenant_id",
       "note": "the step input carries the scope; this record does not",
+      "projected_from": "brain_executions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/tenant_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "brand_id",
+      "projected_from": "brain_executions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/brand_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "property_id",
+      "projected_from": "brain_executions",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/property_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "task_id",
+      "projected_from": "run and step",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/task_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "version",
+      "projected_from": "steps.attempt",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/version",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "occurred_at",
+      "projected_from": "steps.created_at",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/occurred_at",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K24",
       "field": "evidence_refs",
       "note": "prior_sha256 chains the previous evidence record; no evidence references",
+      "projected_from": "the sealed evidence chain",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/23/fields/evidence_refs",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -4333,75 +4582,85 @@
     {
       "contract": "K24",
       "field": "release_sha",
+      "projected_from": "the release manifest",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/release_sha",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "gate_id",
       "note": "required approvals are listed per gate inside untyped rows",
+      "projected_from": "the approvals the record asks for",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/gate_id",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "test_ids",
+      "projected_from": "the release manifest",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/test_ids",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "approver_ref",
       "note": "an untyped row field, always null: no GO is ever recorded",
+      "projected_from": "approvals.approver_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/approver_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "decision",
       "note": "the request's recommendation is an untyped row field; no held/go/no_go decision is recorded",
+      "projected_from": "the recommendation; a GO is never recorded here",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/decision",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "actual_stage",
+      "projected_from": "the environment of this service",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/actual_stage",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "rollback_ref",
       "note": "an untyped row field",
+      "projected_from": "the record's rollback reference",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/rollback_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "asset_hash",
+      "projected_from": "the release manifest",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/asset_hash",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "approval_ref",
+      "projected_from": "brain_executions.approval_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/approval_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K24",
       "field": "spend_limit_ref",
+      "projected_from": "spend_limits in force",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K24-release.schema.json#/properties/spend_limit_ref",
-      "status": "MISSING",
+      "status": "PROJECTED",
       "tier": "payload"
     }
   ],
@@ -4412,12 +4671,14 @@
   "statuses": {
     "MAPPED": "implemented by the named attribute(s) or DB column(s); the schema path(s) exist in the contract schema",
     "MISSING": "no implementation carries this field (never invented); remaining work",
-    "NOT_APPLICABLE": "always null for this record type by design; the reason is given"
+    "NOT_APPLICABLE": "always null for this record type by design; the reason is given",
+    "NO_SOURCE": "the system never records this fact; the read model returns null with the reason given here",
+    "PROJECTED": "the stored record alone lacks it; core.rc4_projection reads it from the named stored data, or returns null with a reason for a record that has none"
   },
   "tiers": {
     "field": "RC4 tree field (or matrix row key for K15/K16)",
     "payload": "typed domain field of the shared envelope's payload (V5.0.1 machine schema)",
     "state": "RC4 task state; mapped to a value of the schema path"
   },
-  "version": "0.1.0-proposed"
+  "version": "0.2.0-proposed"
 }

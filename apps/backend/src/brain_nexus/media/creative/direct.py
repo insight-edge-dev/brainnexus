@@ -1,0 +1,437 @@
+"""Scene-by-scene direction of a video (Mission 44, operator OP-11/OP-16, beyond RC4; sandbox, pre-T00).
+
+A narrated scene of eight to fifteen seconds is not one picture. ``direct`` cuts it into shots, each with its own
+treatment, chosen from what the scene says and what there is to show:
+
+* ``picture``   the scene's own photograph over the whole frame, with the headline;
+* ``detail``    a closer framing of the same photograph, without words of its own;
+* ``clip``      a moving B-roll clip over the whole frame, for as long as the clip really is;
+* ``motion``    a finished motion-graphics clip, whole and without words of ours over it;
+* ``wide`` / ``close``  the presenter in two framings;
+* ``type``      one short line in very large letters on the brand colour;
+* ``figure``    the verified figure with its chart building up;
+* ``versus``    two sides against each other;
+* ``item``      one point of a list, on its own, when it is spoken;
+* ``list``      all points on one page, each arriving on its word, when the voice only counts them up;
+* ``myth`` / ``fact``   the claim, then the answer.
+
+No two neighbouring shots have the same treatment. Shots change on the first word of a phrase: at the point the voice
+reaches it, otherwise at the clause nearest to the usual rhythm (``watch.AIM``). The words on screen are whole lines of
+the brief, never a cut sentence. The same scene and speech always give the same shots.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from brain_nexus.media.creative import language as lang
+from brain_nexus.media.creative.brief import ContentUnit, promised_items
+
+Kind = Literal["picture", "detail", "clip", "wide", "close", "type", "figure", "versus", "item", "list", "myth", "fact", "motion"]
+PHOTO = frozenset({"picture", "detail", "clip", "fact"})
+FACE = frozenset({"wide", "close"})
+FACE_WORDS_S = 3.9  # words never stand longer beside a presenter's face
+TYPE_CHARS = 64  # a line that is read at a glance while the voice goes on
+
+
+@dataclass(frozen=True)
+class Rhythm:
+    aim_s: float
+    least_s: float
+    most_s: float
+
+
+SHORT, LONG = Rhythm(3.0, 1.5, 4.4), Rhythm(6.0, 2.6, 8.5)
+
+
+@dataclass(frozen=True)
+class Say:
+    """One spoken word on the scene's own clock."""
+    text: str
+    start_s: float
+    end_s: float
+
+
+@dataclass(frozen=True)
+class Has:
+    """What the scene can show."""
+    picture: bool = False
+    clip_s: float = 0.0  # length of the scene's B-roll clip
+    presenter: bool = False
+    motion_s: float = 0.0  # length of its motion-graphics clip
+
+    @property
+    def clip(self) -> bool:
+        return self.clip_s > 0
+
+
+@dataclass(frozen=True)
+class Shot:
+    key: str  # a, b, c ... within the scene
+    kind: Kind
+    start_s: float = 0.0
+    end_s: float = 0.0
+    head: str = ""
+    highlight: str = ""
+    label: str = ""
+    n: int = 0  # number of a list item
+    look: int = 0  # which framing of the photograph (0: the whole one)
+    tone: int = 0  # alternates the colour field
+    anchor: str = ""  # the spoken words this shot belongs to
+    lines: tuple[str, ...] = ()  # of a list
+    line_at: tuple[float, ...] = ()  # when each of them is said, on the scene's clock
+    from_s: float = 0.0  # of a clip: where in it this shot begins
+    spoken_head: bool = False  # the voice says the line while it stands there: no caption is needed on top
+
+    @property
+    def seconds(self) -> float:
+        return self.end_s - self.start_s
+
+
+def short_line(*texts: str, most: int = TYPE_CHARS) -> str:
+    """The first whole sentence or clause that is short enough; nothing rather than a cut one."""
+    for t in texts:
+        t = t.strip()
+        if t and lang.visible_len(t) <= most:
+            return t
+        for part in re.split(r"(?<=[.?!।;:])\s+", t):
+            p = part.strip().rstrip(";:")
+            if 10 <= lang.visible_len(p) <= most:
+                return p
+    return ""
+
+
+def _plain(s: str) -> list[str]:
+    return re.sub(r"[^\w₹%.,ऀ-ॿ]+", " ", s.lower()).replace(",", "").split()
+
+
+def _spoken_at(say: tuple[Say, ...], phrase: str) -> tuple[int, int] | None:
+    """(first, last) word of ``phrase`` in the speech; its first three words are enough."""
+    want = [w.strip(".") for w in _plain(phrase)][:3]
+    have = [(" ".join(_plain(w.text)) or "").strip(".") for w in say]
+    if not want:
+        return None
+    for i in range(len(have) - len(want) + 1):
+        if have[i:i + len(want)] == want:
+            return i, min(len(have) - 1, i + len(_plain(phrase)) - 1)
+    return None
+
+
+def _stems(text: str) -> set[str]:
+    return {w.strip(".")[:5] for w in _plain(text) if lang.visible_len(w) >= 4}
+
+
+def _told_at(say: tuple[Say, ...], point: str, title: str, after: int) -> int | None:
+    """The word from which on the voice tells a point: its title, else the sentence that shares most words with it."""
+    got = _spoken_at(say[after:], title)
+    if got is not None:
+        return after + got[0]
+    starts = [i for i in range(after, len(say)) if i == 0 or say[i - 1].text.rstrip("\"')")[-1:] in ".?!;:।"]
+    best: tuple[int, int] | None = None
+    want = _stems(point)
+    for k, i in enumerate(starts):
+        end = starts[k + 1] if k + 1 < len(starts) else len(say)
+        heard = _stems(" ".join(w.text for w in say[i:end]))
+        n = len(want & heard) + len(_stems(title) & heard)
+        if n >= 2 and (best is None or n > best[0]):
+            best = n, i
+    return best[1] if best else None
+
+
+def said(say: tuple[Say, ...], line: str) -> tuple[float, float] | None:
+    """From when to when the voice says exactly this line, or None."""
+    got = _spoken_at(say, line)
+    if got is None:
+        return None
+    a = got[0]
+    want = " ".join(w.strip(".") for w in _plain(line))
+    for b in range(a, min(len(say), a + len(line.split()) + 3)):
+        if " ".join(" ".join(x.strip(".") for x in _plain(w.text)) for w in say[a:b + 1]).split() == want.split():
+            return say[a].start_s, say[b].end_s
+    return None
+
+
+def _cards(u: ContentUnit, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
+    """What the scene shows besides photographs and the presenter, in the order it is told."""
+    if u.role in ("framework", "checklist") and (u.cells or u.points):
+        items = list(u.cells) or [(p, "") for p in u.points]
+        # a point is shown while it is told; one the voice leaves out would only flash by, unless it was promised
+        keep, ats, after = [], [], 0
+        for i, (t, x) in enumerate(items[:6]):
+            at = _told_at(say, f"{t} {x}", t, after)
+            if at is not None:
+                keep.append((i, t, " ".join(w.text for w in say[at:at + 3])))
+                ats.append(at)
+                after = at + 1
+            elif promised_items(u.headline):
+                keep.append((i, t, ""))
+        told = [say[i].start_s for i in ats]
+        if len(told) >= 3 and len(told) == len(items[:6]) and (told[-1] - told[0]) / (len(told) - 1) < r.least_s:
+            return [Shot("", "list", lines=tuple(t for t, _x in items[:6]), line_at=tuple(told), anchor=keep[0][2])]
+        if keep:
+            return [Shot("", "item", head=t, n=i + 1, look=i + 1, tone=i, anchor=a) for i, t, a in keep]
+    if u.figure:
+        return [Shot("", "figure", anchor=u.figure)]
+    if u.milestones:
+        return [Shot("", "figure", anchor=u.milestones[-1][1])]
+    if len(u.sides) == 2:
+        return [Shot("", "versus", anchor=u.sides[0].label)]
+    if u.myth and u.fact:
+        return [Shot("", "myth", head=u.myth, anchor=u.myth), Shot("", "fact", head=u.fact, anchor=u.fact)]
+    line = short_line(u.highlight if len(u.highlight.split()) > 2 else "", u.body)
+    return [Shot("", "type", head=line, anchor=line)] if line and line != u.headline else []
+
+
+def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
+    cards = _cards(u, say, r)
+    if len(cards) > count - 1 and cards[0].kind == "item":
+        # every point gets its shot when there is time for it, or when the headline has counted them
+        cards = cards if promised_items(u.headline) or room >= len(cards) + 1 else cards[:max(1, count - 1)]
+    if has.motion_s:  # it tells the point itself: in the place of the scene's own card
+        cards = [Shot("", "motion")]
+    first = Shot("", "wide" if has.presenter else "clip" if has.clip else "picture" if has.picture else "type", head=u.headline,
+                 highlight=u.highlight)
+    if u.role == "myth_fact" and not has.presenter:  # the claim itself opens the scene
+        out, cards = [cards[0]], cards[1:]
+    else:
+        out = [first]
+    closing = cards.pop() if u.role == "takeaway" and cards and count > 1 else None  # what to do now is said last
+    count -= closing is not None
+    fill = _fillers(has)
+    k = 0
+    while len(out) < count or cards:
+        last = out[-1].kind
+        if cards and (last != cards[0].kind or cards[0].kind == "item"):
+            c = cards.pop(0)
+            if c.kind == "fact" and not has.picture:
+                c = replace(c, kind="type")
+            out.append(c)
+            continue
+        out.append(_next_filler(fill, k, last, len(out)))
+        k += 1
+    if has.clip and not any(s.kind == "clip" for s in out):  # what was filmed for the scene is shown
+        i = next((i for i, s in enumerate(out) if s.kind in ("detail", "picture", "fact")), None)
+        if i is not None:
+            out[i] = replace(out[i], kind="clip", label="fact" if out[i].kind == "fact" else "")
+    return [*out, closing] if closing is not None else out
+
+
+def _fillers(has: Has) -> list[Shot]:
+    if has.presenter:
+        rest = [Shot("", "clip")] if has.clip else []
+        rest += [Shot("", "picture")] if has.picture else []
+        return [*rest, Shot("", "close"), *([Shot("", "detail", look=1)] if has.picture else []), Shot("", "wide")]
+    if has.clip and has.picture:
+        return [Shot("", "picture"), Shot("", "clip"), Shot("", "detail", look=1), Shot("", "picture", look=2)]
+    if has.picture:
+        return [Shot("", "detail", look=1), Shot("", "picture", look=2), Shot("", "detail", look=3)]
+    return [Shot("", "type")]
+
+
+def _next_filler(fill: list[Shot], k: int, *beside: object) -> Shot:
+    for i in range(len(fill)):
+        s = fill[(k + i) % len(fill)]
+        if s.kind not in beside and not (beside[0] == "fact" and s.kind in PHOTO and any(x.kind in FACE for x in fill)):
+            # the same photograph again: from another side each time
+            return replace(s, look=s.look + 2 * (k // len(fill))) if s.kind in PHOTO else s
+    return fill[k % len(fill)]
+
+
+def _cut_points(say: tuple[Say, ...], length: float) -> list[tuple[float, float]]:
+    """(time, how good a cut is there): the first word of a sentence, of a clause, of any phrase."""
+    out = []
+    for a, b in zip(say, say[1:], strict=False):
+        end = a.text.rstrip("\"')")[-1:]
+        out.append((b.start_s, 0.0 if end in ".?!।" else 0.25 if end in ",;:" else 0.8))
+    return [(t, c) for t, c in out if 0 < t < length]
+
+
+def _snap(points: list[tuple[float, float]], t: float, lo: float, hi: float) -> float:
+    fit = [(abs(p - t) + c * 0.9, p) for p, c in points if lo <= p <= hi]
+    return min(fit)[1] if fit else min(hi, max(lo, t))
+
+
+def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, rhythm: Rhythm = SHORT) -> tuple[Shot, ...]:
+    """The shots of one scene of ``length_s`` seconds."""
+    r = rhythm
+    count = max(1, round(length_s / r.aim_s), -(-length_s // r.most_s).__int__())
+    shots = _sequence(u, has, count, int(length_s / r.least_s), say, r)
+    most_fit = max(1, int(length_s / r.least_s))
+    shots = shots[:most_fit]
+    shots = _make_room(shots, say, r)
+    points = _cut_points(say, length_s)
+    n = len(shots)
+    fixed: dict[int, float] = {0: 0.0, n: length_s}
+    head = _spoken_at(say, shots[0].head) if shots[0].head else None
+    if head is not None and head[0] == 0:
+        shots[0] = replace(shots[0], spoken_head=True)
+        end = say[head[1]].end_s if head[1] + 1 >= len(say) else say[head[1] + 1].start_s
+        while n > 2 and not (shots[1].head or shots[1].anchor) and shots[2].kind != shots[0].kind and (
+                nxt := _spoken_at(say, shots[2].anchor) if shots[2].anchor else None) and (
+                say[nxt[0]].start_s - end < r.least_s):  # what follows is said at once: no picture in between
+            del shots[1]
+            n -= 1
+            fixed = {0: 0.0, n: length_s}
+        if n > 1 and end >= r.least_s and length_s - end >= (r.least_s * (n - 1) if n > 2 else 1.2):
+            fixed[1] = end
+    last = max(k for k in fixed if k < n)
+    for i in range(1, n):
+        got = _spoken_at(say, shots[i].anchor) if shots[i].anchor and i not in fixed else None
+        if got is None:
+            continue
+        t = say[got[0]].start_s
+        if shots[i].kind == "figure":  # the chart builds up while the sentence leads to the figure
+            t = _snap(points, t - 1.2, 0, t)
+        after = r.least_s * (n - i) if i < n - 1 else min(r.least_s, 1.2)
+        if t - fixed[last] >= r.least_s * (i - last) and length_s - t >= after:
+            fixed[i], last = t, i
+    at = [0.0]
+    keys = sorted(fixed)
+    for a, b in zip(keys, keys[1:], strict=False):
+        for i in range(a + 1, b):
+            weight = [1.6 if s.kind in ("figure", "list") else 1.0 for s in shots[a:b]]  # a chart takes longer to read
+            want = fixed[a] + (fixed[b] - fixed[a]) * sum(weight[:i - a]) / sum(weight)
+            at.append(round(_snap(points, want, at[-1] + r.least_s, fixed[b] - r.least_s * (b - i)), 3))
+        at.append(round(fixed[b], 3))
+    shots = [replace(s, start_s=x, end_s=y) for s, x, y in zip(shots, at, at[1:], strict=False)]
+    done = _within_clips(_spoken_lines(_split(shots, points, has, r), say, r), has, r)
+    return tuple(replace(s, key="abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, s in enumerate(done))
+
+
+SLOWER = 1.2  # a clip may run so much slower before a viewer sees it
+
+
+def _within_clips(shots: list[Shot], has: Has, r: Rhythm) -> list[Shot]:
+    """A clip is shown once, from its beginning on, and never longer than it is: what is left of a shot goes to a
+    photograph (or the presenter)."""
+    out: list[Shot] = []
+    used = {"clip": 0.0, "motion": 0.0}
+    todo = list(shots)
+    while todo:
+        s = todo.pop(0)
+        if s.kind not in used:
+            out.append(s)
+            continue
+        left = (has.clip_s if s.kind == "clip" else has.motion_s) - used[s.kind]
+        if s.seconds <= left * SLOWER:
+            out.append(replace(s, from_s=round(used[s.kind], 3)))
+            used[s.kind] += min(left, s.seconds)
+            continue
+        beside = {x.kind for x in (*out[-1:], *todo[:1])}
+        rest = [k for k in (("picture", "detail") if has.picture else ()) if k not in beside] + (
+            ["close"] if has.presenter and "close" not in beside else [])
+        if not rest:
+            out.append(replace(s, from_s=round(used[s.kind], 3)))  # nothing else to show: the check reports the frozen rest
+            used[s.kind] += max(0.0, left)
+        elif (cut := min(left, s.seconds - min(1.2, r.least_s))) >= r.least_s:
+            out.append(replace(s, end_s=round(s.start_s + cut, 3), from_s=round(used[s.kind], 3)))
+            used[s.kind] += cut
+            todo.insert(0, Shot("", rest[0], start_s=round(s.start_s + cut, 3), end_s=s.end_s,  # type: ignore[arg-type]
+                                look=1 if rest[0] == "detail" else 0))
+        else:
+            kind = "picture" if s.head and has.picture else rest[0]
+            out.append(replace(s, kind=kind, look=1 if kind == "detail" else 0))  # type: ignore[arg-type]
+    return out
+
+
+def _clauses(say: tuple[Say, ...]) -> list[tuple[str, float, float]]:
+    """(words, from, to) of every whole sentence, or whole last clause of one, that is short enough to be read large."""
+    out = []
+    a = 0
+    for i, w in enumerate(say):
+        end = w.text.rstrip("\"')")[-1:]
+        if end in ".?!।" or i == len(say) - 1:
+            for k in (a, *(j + 1 for j in range(a, i) if say[j].text.rstrip("\"')")[-1:] in ":;")):
+                line = " ".join(x.text for x in say[k:i + 1])
+                if i - k >= 2 and lang.visible_len(line) <= TYPE_CHARS + 16:
+                    out.append((line[:1].upper() + line[1:], say[k].start_s, w.end_s))
+                    break
+            a = i + 1
+    return out
+
+
+def _spoken_lines(shots: list[Shot], say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
+    """Two framings of one photograph in a row are one picture to the eye: the second gives way to what the voice says
+    just then, word by word in large letters, if that is a whole short sentence."""
+    out = list(shots)
+    used = {x.head.rstrip(".") for x in out if x.head}
+    lines = _clauses(say)
+    i = 1
+    while i < len(out):
+        s, before = out[i], out[i - 1]
+        after = out[i + 1] if i + 1 < len(out) else None
+        i += 1
+        if s.head or s.kind not in PHOTO - {"clip"} or not (before.kind in PHOTO - {"clip"} or (before.kind == "item" and before.tone % 2)):
+            continue
+        for line, a, z in lines:
+            end, more = s.end_s, 0
+            if after is not None and not after.head and after.kind in PHOTO and z > end + 0.4:
+                end, more = after.end_s, 1  # a longer line takes the place of both
+            following = out[i + more] if i + more < len(out) else None
+            if line.rstrip(".") in used or (following is not None and following.kind in ("type", "myth")):
+                continue
+            if a - before.start_s < r.least_s - 0.001 or a - before.start_s > r.most_s + 1.0 or z > end + 0.4 or (
+                    not r.least_s <= end - a <= r.most_s + 1.2) or a > s.end_s - 0.3:
+                continue
+            out[i - 2] = replace(before, end_s=a)
+            out[i - 1:i + more] = [Shot("", "type", head=line, start_s=a, end_s=end, tone=i, anchor=line)]
+            used.add(line.rstrip("."))
+            break
+    return out
+
+
+def _make_room(shots: list[Shot], say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
+    """A shot that belongs to spoken words comes on time: pictures without words of their own step aside for it."""
+    out = list(shots)
+    i, at, last = 1, 0.0, 0
+    while i < len(out):
+        got = _spoken_at(say, out[i].anchor) if out[i].anchor else None
+        if got is not None:
+            t = say[got[0]].start_s
+            while t - at < r.least_s * (i - last) and i - last > 1 and not (out[i - 1].head or out[i - 1].anchor) and (
+                    out[i - 2].kind != out[i].kind):
+                del out[i - 1]
+                i -= 1
+            at, last = t, i
+        i += 1
+    return out
+
+
+def _split(shots: list[Shot], points: list[tuple[float, float]], has: Has, r: Rhythm) -> list[Shot]:
+    """A shot that would stand too long gives its second half to another framing."""
+    fill = [s for s in _fillers(has) if s.kind != "type"]
+    out = list(shots)
+    i = k = 0
+    while i < len(out) and fill and len(out) < 26:
+        s = out[i]
+        most = r.most_s + 1.2 if s.kind in ("figure", "list") else FACE_WORDS_S if s.kind == "wide" and s.head else r.most_s + 0.6 if s.spoken_head else r.most_s
+        if s.seconds <= most:
+            i += 1
+            continue
+        # words stay as long as they may, a picture gives half of its time away
+        mid = _snap(points, s.start_s + (most - 0.3 if s.head else min(most, s.seconds / 2)), s.start_s + r.least_s, min(s.end_s - r.least_s, s.start_s + most))
+        after = out[i + 1].kind if i + 1 < len(out) else None
+        extra = replace(_next_filler(fill, k, s.kind, after), start_s=mid, end_s=s.end_s)
+        if extra.kind == s.kind:
+            i += 1
+            continue
+        out[i:i + 1] = [replace(s, end_s=mid), extra]
+        i, k = i + 1, k + 1
+    return out
+
+
+def estimated(text: str, length_s: float, lead_s: float = 0.0) -> tuple[Say, ...]:
+    """Word times without a recording (a silent piece): by the length of the words."""
+    words = text.split()
+    total = sum(len(w) + 1 for w in words) or 1
+    t, out = lead_s, []
+    for w in words:
+        d = (length_s - lead_s) * (len(w) + 1) / total
+        out.append(Say(w, round(t, 3), round(t + d, 3)))
+        t += d
+    return tuple(out)
+
+
+__all__ = ["FACE", "Has", "Kind", "LONG", "PHOTO", "Rhythm", "SHORT", "Say", "Shot", "direct", "estimated", "said", "short_line"]

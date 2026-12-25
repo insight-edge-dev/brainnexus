@@ -13,7 +13,7 @@ from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 PREV, TN = "0056_speech_models_and_credits", "tenant-m44-0057"
-TABLES = {"search_terms", "semantic_vectors", "semantic_queries", "semantic_index_jobs"}
+TABLES = {"content_strategies", "search_terms", "semantic_vectors", "semantic_queries", "semantic_index_jobs"}
 
 
 def shape(engine) -> dict[str, set]:
@@ -23,7 +23,8 @@ def shape(engine) -> dict[str, set]:
                 "indexes": get("SELECT indexname FROM pg_indexes WHERE schemaname='public'"),
                 "policies": get("SELECT tablename, policyname FROM pg_policies WHERE schemaname='public'"),
                 "functions": get("SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE nspname='public'"
-                                 " AND proname IN ('search_text', 'register_embedding_space')"),
+                                 " AND proname IN ('search_text', 'register_embedding_space',"
+                                 " 'content_strategies_guard', 'approvals_decided_at')"),
                 "forced": get("SELECT relname FROM pg_class WHERE relforcerowsecurity")}
 
 
@@ -31,7 +32,7 @@ def test_round_trip_on_a_filled_database_and_the_refusal(settings, admin_engine)
     drop_m44_rows(admin_engine)
     with admin_engine.begin() as c:
         c.execute(text("INSERT INTO tenants VALUES (:t, 'Tenant 0057') ON CONFLICT DO NOTHING"), {"t": TN})
-        for t in ("semantic_vectors", "semantic_queries"):
+        for t in ("semantic_vectors", "semantic_queries", "content_strategies"):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM memory_embedding_spaces WHERE provider <> 'local'"))
     up = shape(admin_engine)

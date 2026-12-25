@@ -204,10 +204,34 @@ def from_provider(text: str, given: list[Any]) -> tuple[tuple[Word, ...], float]
     return tuple(out), round(agree, 4)
 
 
+def from_alignment(answer: dict[str, Any]) -> tuple[tuple[str, int, int], ...]:
+    """``ProviderInput.words`` from a speech provider's letter times (ElevenLabs ``with-timestamps``: ``characters`` with
+    their start and end in seconds). The times of the text as it was sent are used, not those of the normalised one, in
+    which "\u20b95,000" is written out."""
+    a = answer.get("alignment") or answer.get("normalized_alignment") or answer
+    chars = a.get("characters") or []
+    starts = a.get("character_start_times_seconds") or []
+    ends = a.get("character_end_times_seconds") or []
+    if not chars or not len(chars) == len(starts) == len(ends):
+        return ()
+    out: list[tuple[str, int, int]] = []
+    word, t0, t1 = "", 0.0, 0.0
+    for c, s, e in [*zip(chars, starts, ends, strict=True), (" ", 0.0, 0.0)]:
+        if str(c).isspace():
+            if word:
+                out.append((word, round(t0 * 1000), max(round(t0 * 1000) + 1, round(t1 * 1000))))
+            word, t1 = "", 0.0
+            continue
+        if not word:
+            t0 = float(s)
+        word, t1 = word + str(c), max(t1, float(e))
+    return tuple(out)
+
+
 def shifted(words: tuple[Word, ...], by_ms: int, *, limit_ms: int | None = None) -> tuple[Word, ...]:
     top = limit_ms if limit_ms is not None else 1 << 40
     return tuple(Word(x.text, min(top - 1, max(0, x.start_ms + by_ms)), min(top, max(1, x.end_ms + by_ms)))
                  for x in words)
 
 
-__all__ = ["Heard", "MEASURED", "PROVIDER", "Word", "align", "from_provider", "levels", "listen", "shifted"]
+__all__ = ["Heard", "MEASURED", "PROVIDER", "Word", "align", "from_alignment", "from_provider", "levels", "listen", "shifted"]

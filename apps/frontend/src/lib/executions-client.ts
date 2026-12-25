@@ -2,9 +2,10 @@
  * Mission 43 (operator-approved, beyond RC4; sandbox, pre-T00): typed client and pure helpers of the execution pages
  * (/sandbox/v1/executions). Every state shown comes from the backend's stored records.
  */
-import type { ExecutionGraphOut, ExecutionPage, NodeInspector } from "../contracts/generated";
+import type { ExecutionGraphOut, ExecutionPage, NodeInspector, RunDecisionOut } from "../contracts/generated";
 import { qs, seg } from "./multiclient-client";
-import { sandboxGet } from "./sandbox-client";
+import { ldKey } from "./category-intel";
+import { sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type ExecutionKind = "automation" | "production" | "workflow";
 export type GraphView = "workflow" | "steps";
@@ -39,6 +40,12 @@ export const executionsApi = {
     sandboxGet<ExecutionGraphOut>(`executions/${seg(kind)}/${seg(id)}/graph${qs({ tenant_id: t, view })}`),
   node: (t: string | null, kind: ExecutionKind, id: string, node: string, view: GraphView) =>
     sandboxGet<NodeInspector>(`executions/${seg(kind)}/${seg(id)}/nodes/${seg(node)}${qs({ tenant_id: t, view })}`),
+};
+
+/** A Central Brain run that has not ended: a person continues it or ends it. */
+export const runDecision = {
+  go: (t: string | null, id: string) => sandboxPost<RunDecisionOut>(`executions/workflow/${seg(id)}/continue${qs({ tenant_id: t })}`, {}, ldKey("run")),
+  end: (t: string | null, id: string, reason: string) => sandboxPost<RunDecisionOut>(`executions/workflow/${seg(id)}/end${qs({ tenant_id: t })}`, { reason }, ldKey("run")),
 };
 
 /** "Until 24 Dec" includes the whole day: the backend's upper bound is exclusive. */

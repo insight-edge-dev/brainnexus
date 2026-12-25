@@ -625,7 +625,7 @@ export const accountsApi = {
 };
 
 export const knowledgeApi = {
-  list: (brandId: string) => sandboxGet<Omit<KnowledgeOut, "items" | "chunks"> & { items: KnowledgeItem[]; chunks: KnowledgeChunk[] }>(`knowledge${qs({ brand_id: brandId })}`),
+  list: (brandId: string, tenantId?: string | null) => sandboxGet<Omit<KnowledgeOut, "items" | "chunks"> & { items: KnowledgeItem[]; chunks: KnowledgeChunk[] }>(`knowledge${qs({ brand_id: brandId, tenant_id: tenantId ?? undefined })}`),
   ingest: (body: DocumentIn) => sandboxPost<IngestOut>("knowledge/documents", body, intentKey("kb-doc")),
   review: (chunkId: string, body: ReviewIn) => sandboxPost<ReviewOut>(`knowledge/chunks/${seg(chunkId)}/review`, body, intentKey("kb-review")),
   addItem: (body: ItemIn) => sandboxPost<ItemOut>("knowledge/items", body, intentKey("kb-item")),

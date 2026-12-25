@@ -70,7 +70,8 @@ def chart_kind(calc: Numbers) -> tuple[str, tuple[str, ...]]:
     return DATASET_CHART[calc.kind] if isinstance(calc, SourcedDataset) else CHART_FOR[calc.kind][:2]
 
 
-def chart_for(calc: Numbers, palette: Palette, w: int, h: int, *, unit_px: float) -> ChartRender:
+def chart_for(calc: Numbers, palette: Palette, w: int, h: int, *, unit_px: float, hero: str = "") -> ChartRender:
+    """``hero``: the figure already shown large beside the chart; a low chart does not repeat it."""
     if isinstance(calc, SourcedDataset):
         return {"line": _line, "rows": _rows, "board": _board}[DATASET_CHART[calc.kind][0]](calc, palette, w, h, unit_px)
     kind, keys, fig_keys = CHART_FOR[calc.kind]
@@ -78,7 +79,7 @@ def chart_for(calc: Numbers, palette: Palette, w: int, h: int, *, unit_px: float
     ends = [calc.figure(k).text for k in fig_keys]
     if kind == "bars":
         return _bars(calc, series[0], ends[0], palette, w, h, unit_px)
-    return _area(calc, series, ends, palette, w, h, unit_px)
+    return _area(calc, series, ends, palette, w, h, unit_px, hero=hero)
 
 
 def _crosses(lines: list[list[tuple[float, float]]], x0: float, x1: float, y0: float, y1: float, pad: float) -> bool:
@@ -97,13 +98,32 @@ def _crosses(lines: list[list[tuple[float, float]]], x0: float, x1: float, y0: f
 
 
 def _frame(w: int, h: int, u: float) -> tuple[float, float, float, float]:
-    left, right, top, bottom = 118 * u, 34 * u, 56 * u, 54 * u
+    left, right, top, bottom = 118 * u, 50 * u, 56 * u, 54 * u
     return left, top, w - left - right, h - top - bottom
 
 
 def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette, w: int, h: int,
-          u: float) -> ChartRender:
+          u: float, in_legend: bool = False, hero: str = "") -> ChartRender:
+    """``in_legend``: the end values stand in the legend, one line per series, instead of beside the lines. In a low
+    chart without the ``hero`` figure they fit on one line over the full width, and the lines keep their height."""
     px, py, pw, ph = _frame(w, h, u)
+    row, inside = 32 * u, False
+    told = ["" if e == hero and h < 340 * u else e for e in ends]
+    long = [36 + 11.8 * (len(s.label) + (len(e) + 1 if e else 0)) for s, e in zip(series, told, strict=True)]
+    one = in_legend and h < 340 * u and (sum(long) + 34 * (len(long) - 1)) * u <= w - 12 * u
+    if one:
+        py, ph = 48 * u, h - 94 * u
+    elif in_legend:  # in the corner the lines leave free, otherwise above the chart
+        wide = max(36 + 13 * (len(s.label) + len(e) + 2) for s, e in zip(series, ends, strict=True)) * u
+        peak = max(v for s in series for _, v in s.points) or 1.0
+        t0, th = 24 * u, h - 78 * u
+        grown = [[(px + pw * i / (len(s.points) - 1), t0 + th * (1 - v / peak * 0.98)) for i, (_, v) in enumerate(s.points)]
+                 for s in series]
+        inside = wide < pw * 0.8 and not _crosses(grown, px, px + wide, t0 - 10 * u, t0 + row * len(series), 10 * u)
+        if inside:
+            py, ph = t0, th
+        else:
+            py, ph = py + row * (len(series) - 1), ph - row * (len(series) - 1)
     low = h < 300 * u and len(series) == 1  # a low chart of one series: its label stands beside the chart, no legend
     if low:
         py, ph = 36 * u, ph + 20 * u
@@ -140,10 +160,11 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
         out.append(f'<text x="{px - 14 * u:.1f}" y="{y + fs_axis * 0.35:.1f}" text-anchor="end" '
                    f'style="{E_FONT};font-size:{fs_axis:.1f}px;font-variant-numeric:tabular-nums" '
                    f'fill="{pal.ink_muted}">{_esc(t)}</text>')
-    stride = max(1, math.ceil(m / 6))
-    for i, x in enumerate(xs):
-        if i % stride == 0 or i == m - 1:
-            lab = x.replace("Y", "Year ") if x.startswith("Y") else x.replace("M", "Month ")
+    names = [x.replace("Y", "Year ") if x.startswith("Y") else x.replace("M", "Month ") for x in xs]
+    room = max(len(t) for t in names) * fs_axis * 0.62  # labels never touch, however large they are drawn
+    stride = max(1, math.ceil(m / 6), math.ceil(room * (m - 1) / pw))
+    for i, lab in enumerate(names):
+        if i == m - 1 or (i % stride == 0 and pw * (m - 1 - i) / (m - 1) >= room):
             labels.append(lab)
             out.append(f'<text x="{X(i):.1f}" y="{py + ph + 38 * u:.1f}" text-anchor="middle" '
                        f'style="{E_FONT};font-size:{fs_axis:.1f}px" fill="{pal.ink_muted}">{_esc(lab)}</text>')
@@ -161,6 +182,7 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
     out.append("</g>")
     lines_px = [[(X(i), Y(v)) for i, (_, v) in enumerate(s.points)] for s in series]
     end_y_used: list[float] = []
+    crossed = False  # a label found no place clear of the lines
     for si, s in enumerate(series):
         col = pal.data[si % len(pal.data)]
         ex, ey = X(m - 1), Y(s.points[-1][1])
@@ -175,6 +197,8 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
                     lines_px, ex - 18 * u - lw, ex - 18 * u, cand - fs_end * 0.8, cand + fs_end * 0.22, 4 * u):
                 ly = cand
                 break
+        else:
+            crossed = True
         for prev in end_y_used:
             if abs(ly - prev) < fs_end * 1.2:
                 ly = prev + fs_end * 1.25
@@ -184,9 +208,10 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
     rank = sorted(range(len(series)), key=lambda i: -series[i].points[-1][1])
     at = [Y(s.points[-1][1]) for s in series]
     mid = [y - fs_end * 0.35 for y in end_y_used]
-    in_legend = len(series) > 1 and (
-        any(end_y_used[a] >= end_y_used[b] for a, b in zip(rank, rank[1:], strict=False))
-        or any(abs(mid[i] - y) < abs(mid[i] - at[i]) for i in range(len(series)) for y in at))
+    order = any(end_y_used[a] >= end_y_used[b] for a, b in zip(rank, rank[1:], strict=False))
+    nearer = any(abs(mid[i] - y) < abs(mid[i] - at[i]) for i in range(len(series)) for y in at)
+    if len(series) > 1 and not in_legend and (crossed or order or nearer):
+        return _area(calc, series, ends, pal, w, h, u, True, hero)
     for si, s in enumerate(series):
         col = pal.data[si % len(pal.data)]
         ex, ey, ly = X(m - 1), Y(s.points[-1][1]), end_y_used[si]
@@ -199,15 +224,17 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
                    f'fill="{pal.display}" stroke="{pal.background}" stroke-width="{7 * u:.1f}" stroke-linejoin="round">'
                    f'{_esc(words)}</text></g>')  # a background halo keeps gridlines out of the label
     # legend
-    lx = px
+    lx, ly = (px + 12 * u, py + 26 * u) if inside else (
+        (4 * u, py - 26 * u) if one else (px, py - 30 * u - (row * (len(series) - 1) if in_legend else 0)))
+    halo = f' stroke="{pal.background}" stroke-width="{7 * u:.1f}" stroke-linejoin="round" paint-order="stroke"' if inside else ""
     for si, s in enumerate([] if low else series):
         col = pal.data[si % len(pal.data)]
-        told = (f' <tspan dx="{4 * u:.1f}" style="font-weight:760" fill="{pal.display}">{_esc(ends[si])}</tspan>'
-                if in_legend else "")
-        out.append(f'<rect x="{lx:.1f}" y="{py - 40 * u:.1f}" width="{26 * u:.1f}" height="{8 * u:.1f}" rx="{4 * u:.1f}" '
-                   f'fill="{col}"/><text x="{lx + 36 * u:.1f}" y="{py - 30 * u:.1f}" style="{E_FONT};'
-                   f'font-size:{fs_leg:.1f}px;font-weight:600" fill="{pal.ink}">{_esc(s.label)}{told}</text>')
-        lx += (56 + 13 * len(s.label) + (20 + 13 * len(ends[si]) if in_legend else 0)) * u
+        value = (f' <tspan dx="{4 * u:.1f}" style="font-weight:760" fill="{pal.display}">{_esc(told[si])}</tspan>'
+                 if in_legend and told[si] else "")
+        out.append(f'<rect x="{lx:.1f}" y="{ly - 10 * u:.1f}" width="{26 * u:.1f}" height="{8 * u:.1f}" rx="{4 * u:.1f}" '
+                   f'fill="{col}"/><text x="{lx + 36 * u:.1f}" y="{ly:.1f}" style="{E_FONT};'
+                   f'font-size:{fs_leg:.1f}px;font-weight:600" fill="{pal.ink}"{halo}>{_esc(s.label)}{value}</text>')
+        lx, ly = (lx + (long[si] + 34) * u, ly) if one else (lx, ly + row) if in_legend else (lx + (56 + 13 * len(s.label)) * u, ly)
     out.append("</svg>")
     return ChartRender(svg="".join(out), kind="area_line", series=[s.key for s in series], axis_labels=labels,
                        end_labels=list(ends), calc_id=calc.calc_id)
@@ -233,6 +260,8 @@ def _bars(calc: VerifiedCalculation, s, end: str, pal: Palette, w: int, h: int, 
                    f'stroke-width="{1.4 * u:.2f}"/><text x="{px - 14 * u:.1f}" y="{y + 8 * u:.1f}" text-anchor="end" '
                    f'style="{E_FONT};font-size:{22 * u:.1f}px" fill="{pal.ink_muted}">{_esc(t)}</text>')
     base = py + ph
+    room = max(len(x.replace("M", "Month ")) for x, _ in s.points) * 20 * u * 0.6
+    stride = max(1, math.ceil(room * m / pw))  # labels that would touch are left out, the last one never
     for i, (x, v) in enumerate(s.points):
         bx = px + pw * (i + 0.5) / m - bw / 2
         full = ph * (v / top)
@@ -240,6 +269,8 @@ def _bars(calc: VerifiedCalculation, s, end: str, pal: Palette, w: int, h: int, 
         out.append(f'<rect data-anim="bar" data-full="{full:.1f}" data-base="{base:.1f}" data-delay="{i / (m + 2):.3f}" '
                    f'x="{bx:.1f}" y="{base - full:.1f}" width="{bw:.1f}" height="{full:.1f}" rx="{6 * u:.1f}" '
                    f'fill="{col}"/>')
+        if (m - 1 - i) % stride:
+            continue
         lab = x.replace("M", "Month ")
         labels.append(lab)
         out.append(f'<text x="{bx + bw / 2:.1f}" y="{base + 36 * u:.1f}" text-anchor="middle" style="{E_FONT};'

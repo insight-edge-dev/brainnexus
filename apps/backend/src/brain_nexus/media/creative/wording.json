@@ -1,0 +1,10 @@
+{
+  "note": "Required sentences (disclaimers, calculation notes) in other languages than English. An entry is approved only with the name of the person who approved it and the date. An entry with status draft_testing is shown in development and tests only: a piece that carries it is held, never publishable, and refused in staging and production, until a financial reviewer approves the wording (approved_by, approved_at). Without an entry a piece in that language is held (WORDING_MISSING). Nothing here is machine-translated.",
+  "hi": {
+    "Educational content only. Not financial advice. Trading involves risk of loss.": {
+      "text": "यह सामग्री केवल शिक्षा के लिए है, वित्तीय सलाह नहीं। ट्रेडिंग में नुकसान का जोखिम होता है।",
+      "status": "draft_testing",
+      "source": "owner, 2026-12-25, for tests"
+    }
+  }
+}

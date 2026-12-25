@@ -31,12 +31,13 @@ from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import finance as fin
+from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import qc_media as qm
 from brain_nexus.media.creative.brief import _NUM, SCENE_CAP_MS, StructuredCreativeBrief, numbers_outside
 from brain_nexus.media.creative.provider_media import WPS_RANGE
 
 SCHEMA_ID = "bn.creative_qc.v1"
-RUBRIC_VERSION = "op16.v2"  # v2 (Mission 44): blocking defects cap the shown score
+RUBRIC_VERSION = "op16.v3"  # v2 (Mission 44): blocking defects cap the shown score; v3: stand-ins and repetition block
 RUBRIC: tuple[tuple[str, str, int], ...] = (
     ("visual_design", "Visual design", 20), ("financial_accuracy", "Factual and financial accuracy", 20),
     ("professional_presentation", "Professional presentation", 15), ("originality", "Originality", 15),
@@ -125,7 +126,7 @@ class CreativeQcReport(_M):
     rubric_version: str = "op16.v1"
     criteria: tuple[CreativeQcCriterion, ...]
     checks: tuple[CreativeQcCheck, ...]
-    score: float  # at most BLOCKED_SCORE while a blocking defect exists (mock media of a labelled draft aside)
+    score: float  # at most BLOCKED_SCORE while a blocking defect exists
     pass_score: float = PASS_SCORE
     rubric_score: float | None = None  # the weighted rubric before the cap (None: a report made before v2)
     blocking_defects: tuple[CreativeQcDefect, ...] = ()  # each one alone keeps the piece from passing
@@ -166,7 +167,10 @@ def surfaces(production: dict[str, Any]) -> Iterator[tuple[str, str, dict[str, A
         yield pg["page_id"], "page", pg["metrics"], pg.get("validation"), pg
     video = production.get("video") or {}
     for sc in video.get("scenes") or []:
-        yield sc["scene_id"], "scene", sc["metrics"], None, sc
+        for s in sc.get("shots") or []:  # a scene cut into shots: every shot is a picture of its own
+            yield f"{sc['scene_id']}.{s['key']}", "scene", s["metrics"], None, {**sc, **s}
+        if not sc.get("shots"):
+            yield sc["scene_id"], "scene", sc["metrics"], None, sc
     th = production.get("thumbnail")
     if th:
         yield f"thumbnail_{th['page_id']}", "thumbnail", th["metrics"], th.get("validation"), th
@@ -231,6 +235,8 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     notice = next((d for d in brief.disclaimers if d.kind in ("finance", "category")), None)
     finance = notice is None or notice.kind == "finance"
     required = FINANCE_DISCLAIMER if finance else notice.text if notice.text in CATEGORY_NOTICE.values() else ""
+    tongue = brief.audience.language
+    required = lang.shown(tongue, required)
     percents = _allowed_percents(calc)
     expected = None  # the chart recomputed from the verified calculation: its scale marks are not claims
     if calc is not None:
@@ -243,6 +249,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     axis_nums = {n for lab in (expected.axis_labels if expected else []) for n in _NUM.findall(lab)}
     surf = list(surfaces(production))
     disclosure = next((d.text for d in brief.disclaimers if d.kind == "calculation"), "")
+    disclosure = lang.shown(tongue, disclosure)
     all_text: list[str] = []
     for tid, kind, m, val, rec in surf:
         texts = {t["id"]: t for t in (m.get("texts") or [])}
@@ -317,7 +324,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         add(f"S-SIZE:{tid}", "readability_storytelling", not tiny, "minor", "typography",
             "text sizes readable at the platform size" if not tiny else f"text too small: {tiny[:5]}", target=tid,
             repairable=True)
-        qm.surface_checks(add, brief, production, tid, m)
+        qm.surface_checks(add, brief, production, tid, m, rec if kind == "scene" else None)
         # financial accuracy (mandatory)
         chart = m.get("chart")
         nums = numbers_outside(rendered_text(m, numbers=True), allowed | (axis_nums if chart else set()),
@@ -489,8 +496,9 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
                 "caption cues readable" if not warn else f"caption readability: {warn[:3]}", repairable=not measured)
         if video.get("burned_in_captions"):
             b = video.get("caption_band")
-            hit = [f"{s['scene_id']}:{t['id']}" for s in video.get("scenes", []) for t in s["metrics"].get("texts", [])
-                   if b and t.get("box") and t["box"]["y"] + t["box"]["h"] > b["y"] + 2]
+            hit = [f"{tid}:{t['id']}" for tid, kind, m, _v, rec in surf if kind == "scene" and not rec.get("captions_muted")
+                   for t in m.get("texts", []) if b and t.get("box") and t["box"]["y"] + t["box"]["h"] > b["y"] + 2
+                   and t["box"]["y"] < b["y"] + b["h"] - 2]
             add("S-CAPTION-COVER", "readability_storytelling", bool(b) and not hit, "major", "layout",
                 "captions have their own strip; no text under them" if b and not hit else
                 "captions were drawn over the design (no reserved strip)" if not b else
@@ -547,7 +555,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
 
 
 def _defect(c: Check) -> CreativeQcDefect:
-    needs = "decision" if c.criterion == "rights" else "render" if c.repairable else "copy" \
+    needs = "decision" if c.criterion == "rights" or c.check_id == "C-WORDING" else "render" if c.repairable else "copy" \
         if c.component in ("copy", "plan", "calculation") else "new_asset" \
         if c.component in ("artwork", "narration", "presenter") else "none"
     return CreativeQcDefect(check_id=c.check_id, component=c.component, target=c.target, detail=c.detail,
@@ -555,10 +563,10 @@ def _defect(c: Check) -> CreativeQcDefect:
 
 
 def sort_out(checks: list[Check]) -> tuple[list[CreativeQcDefect], list[CreativeQcDefect], list[CreativeQcDefect]]:
-    """(blocking defects, rights a person has to clear, advice). Open rights are no defect of the piece, but they hold
-    it all the same."""
+    """(blocking defects, what a person still has to decide, advice). Open rights and a draft wording are no defect of
+    the piece, but they hold it all the same."""
     bad = [c for c in checks if not c.passed]
-    rights = [c for c in bad if c.check_id in ("R-MANIFEST", "R-ARTWORK")]
+    rights = [c for c in bad if c.check_id in ("R-MANIFEST", "R-ARTWORK") or (c.check_id == "C-WORDING" and c.severity == "minor")]
     block = [c for c in bad if c.severity in ("blocker", "major") and c not in rights]
     return ([_defect(c) for c in block], [_defect(c) for c in rights],
             [_defect(c) for c in bad if c not in block and c not in rights])
@@ -587,7 +595,9 @@ def decide(checks: list[Check], score: float) -> tuple[Verdict, list[str], list[
         cats = sorted({h["category"] for h in holds})
         return "HELD", [f"MANDATORY_OVERRIDE: {', '.join(cats)} (held regardless of the score {score})"], holds, []
     hard = [c for c in failing if c.severity in ("blocker", "major") and not c.repairable]
-    if hard:
+    # a draft can never pass, but what a render can fix in it is still fixed first
+    draft = bool(hard) and all(c.check_id == "V-PLACEHOLDER" for c in hard)
+    if hard and not (draft and any(c.repairable and c.severity in ("blocker", "major") for c in failing)):
         return "HELD", [f"NOT_REPAIRABLE_BY_RENDER: {c.check_id}: {c.detail}" for c in hard[:6]], [], []
     fix = [c.check_id for c in failing if c.repairable]
     serious = [c for c in failing if c.severity in ("blocker", "major")]
@@ -614,16 +624,6 @@ def advisory_evaluation(ai: Any, text: str) -> Advisory:
                     reservation=prov.get("reservation"), note=str(prov.get("fallback_reason") or ""))
 
 
-def _draft_stand_ins(production: dict[str, Any]) -> set[str]:
-    """In a piece openly labelled a sandbox draft, the mock voice and presenter are listed as blocking defects and
-    hold it, but the score still tells how good the design is. A piece that claims real media gets no such grace."""
-    if production.get("synthetic") is False:
-        return set()
-    video = production.get("video") or {}
-    return ({"P-PRESENTER"} if video.get("presenter") else set()) | (
-        {"P-NARRATION"} if (video.get("audio") or {}).get("voice") else set())
-
-
 def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenant_id: str, brand_id: str,
              attempt: int = 0, peer_hashes: dict[str, str] | None = None, dna_profiles: list[Any] | None = None,
              batch_duplicates: set[str] | None = None, ai: Any = None,
@@ -636,8 +636,7 @@ def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tena
                      method="external_review") for i, f in enumerate(findings, 1)]
     crit, rubric = _criteria(checks)
     blocking, waiting, advice = sort_out(checks)
-    drafts = _draft_stand_ins(production)
-    score = min(rubric, BLOCKED_SCORE) if any(d.check_id not in drafts for d in blocking) else rubric
+    score = min(rubric, BLOCKED_SCORE) if blocking else rubric  # ``rubric_score`` still tells how good the design is
     verdict, reasons, holds, fix = decide(checks, score)
     text = "\n".join(rendered_text(m) for _t, _k, m, _v, _r in surfaces(production))
     adv = advisory_evaluation(ai, text)

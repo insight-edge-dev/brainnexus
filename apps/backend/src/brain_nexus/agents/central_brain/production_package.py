@@ -339,11 +339,14 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
     if design_quality:  # Mission 43: the creative engine's own inspection replaces the plan's palette check
         items = [i for i in items if i["key"] not in ("palette_membership", "palette_consistency")]
         checks.pop("palette", None)
+        fixture = design_quality.get("media_origin") == "TEST_FIXTURE"  # its layout score is no quality for publication
         checks["design_quality"] = {k: design_quality.get(k) for k in ("brief_id", "report_id", "score", "verdict",
-                                                                       "holds", "placeholders")}
+                                                                       "holds", "placeholders", "media_origin", "notes")}
+        if fixture:
+            checks["design_quality"]["score"] = None
         items.append(_item("design_quality", present=design_quality.get("score") is not None,
                            ok=not design_quality.get("holds"), group="quality",
-                           detail=f"quality {design_quality.get('score')}/100"
+                           detail=f"quality {design_quality.get('score_text') or str(design_quality.get('score')) + '/100'}"
                                   + (f"; held: {'; '.join(design_quality['holds'])[:200]}"
                                      if design_quality.get("holds") else "")))
     if render_status is not None:
