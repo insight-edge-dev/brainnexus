@@ -9,6 +9,7 @@
  * - /knowledge/*  per-brand knowledge base (independent human review)
  * - /automations/* Automation Studio (templates, catalogue, validation, versions, approval, schedules, runs)
  */
+import { creditsText } from "./credits";
 import type {
   AccountCreate,
   AccountList,
@@ -723,7 +724,7 @@ export const ERROR_TEXT: Record<string, string> = {
   ADMIN_SCOPE_REQUIRED: "Client administration needs a tenant-wide membership (no brand).",
   SCOPE_DENIED: "That client or brand is outside this principal's authenticated scope.",
   FORBIDDEN: "This principal is not permitted to do that.",
-  RUNNER_REQUIRED: "The scheduler needs the automation_runner role (or a human tenant_admin).",
+  RUNNER_REQUIRED: "Starting the due runs by hand needs an administrator of this client.",
   INVALID_TRANSITION: "That status change is not allowed from the current status.",
   AUTOMATION_ARCHIVED: "An archived automation cannot change.",
   AUTOMATION_NOT_ACTIVE: "A manual run needs an active automation.",
@@ -746,10 +747,10 @@ export const ERROR_TEXT: Record<string, string> = {
   MEMBER_EXISTS: "That actor is already a member of this client.",
   MEMBER_NOT_FOUND: "That member is not part of this client.",
   APPROVAL_BELOW_MANDATORY: "Approval requirements cannot go below the mandatory independent human approval.",
-  REAL_PROVIDER_HELD: "A real provider was preferred, but paid execution is OFF: the run uses the mock provider.",
+  REAL_PROVIDER_HELD: "A real provider was preferred, but paid work is switched off: the run uses the simulated provider.",
   SCHEDULE_NOT_FOUND: "The schedule no longer exists.",
   RUN_NOT_FOUND: "The run no longer exists.",
-  TEMPORAL_UNAVAILABLE: "The Temporal scheduler is not reachable; the schedule's Temporal state is not reported.",
+  TEMPORAL_UNAVAILABLE: "The clock that starts scheduled runs cannot be reached, so its state is not known.",
   // Mission 40 PB (Automation Studio): budgets, approvals, takeover, scheduler fairness
   AUTOMATION_MONTHLY_BUDGET_EXCEEDED: "The automation's monthly budget would be exceeded. Nothing was run.",
   AUTOMATION_DAILY_RUN_LIMIT: "The automation reached its maximum runs per day. Nothing was run.",
@@ -785,10 +786,10 @@ export function explainError(e: unknown): { code: string; message: string; hint:
   return { code: "UNKNOWN", message: e instanceof Error ? e.message : "Unknown error", hint: null, correlationId: null };
 }
 
-/** Microcredits as reported; absent → "not reported" (never 0). These are sandbox credits, not a price. */
+/** An amount as reported, in credits; absent → "not reported" (never 0). These are sandbox credits, not a price. */
 export function microcredits(n: number | null | undefined): string {
   if (typeof n !== "number" || !Number.isFinite(n)) return "not reported";
-  return `${String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} µcr`;
+  return creditsText(n);
 }
 
 export const CLIENT_STATUSES = ["onboarding", "active", "suspended", "archived"] as const;

@@ -248,7 +248,7 @@ test.describe("client workspace", () => {
     await page.getByTestId("ws-tab-billing").click();
     await expect(page.getByTestId("billing-reserved")).toContainText("420,000");
     await expect(page.getByTestId("billing-brand-actual")).toHaveText("not reported");
-    await expect(page.getByTestId("billing-automation-actual")).toContainText("0 µcr");
+    await expect(page.getByTestId("billing-automation-actual")).toContainText("0 credits");
     await expect(page.getByTestId("billing-alert")).toHaveAttribute("data-code", "SPEND_80_PCT");
     await expect(page.getByTestId("billing-supplier")).toHaveCount(0);
     await expect(page.getByTestId("billing-supplier-hidden")).toBeVisible();
@@ -389,7 +389,7 @@ test.describe("workflow editor", () => {
     await expect(page.getByTestId("palette-control")).toContainText("Quality assurance");
     await expect(page.getByTestId("palette-add-schedule_trigger")).toBeDisabled(); // one trigger only
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid");
-    await expect(page.getByTestId("editor-ceiling")).toContainText("Configured ceiling, not a price");
+    await expect(page.getByTestId("editor-ceiling")).toContainText("Limit per run, not a price");
     await expect(page.getByTestId("editor-ceiling")).toContainText("2,000");
 
     // Mandatory control: delete is blocked in the UI.
@@ -419,9 +419,9 @@ test.describe("workflow editor", () => {
     // Strict config fields from config_schema: script generation has provider/max/tone only.
     await flowNode(page, "script_generation_2").click();
     await expect(page.getByTestId("node-panel").locator('[data-testid^="cfg-"]')).toHaveCount(3);
-    await page.getByTestId("cfg-max_microcredits").fill("9000000");
+    await page.getByTestId("cfg-max_microcredits").fill("9");
     await expect(page.getByTestId("cfg-error")).toContainText("at most 5000000");
-    await page.getByTestId("cfg-max_microcredits").fill("3000");
+    await page.getByTestId("cfg-max_microcredits").fill("0.003");
 
     // Keyboard move (layout only).
     const drawn = (posts(log.calls, "automations/validate")[0].body as { definition: { nodes: { id: string; position: { y: number } }[] } }).definition;
@@ -452,12 +452,12 @@ test.describe("workflow editor", () => {
       return undefined;
     });
     await page.goto("/automations/fx-auto-1/editor");
-    await page.getByTestId("set-budget").fill("30000");
+    await page.getByTestId("set-budget").fill("0.03");
     await page.getByTestId("editor-save").click();
     await expect(page.getByTestId("editor-bar")).toContainText("Editing from v3"); // the reload has happened
     await expect(page.getByTestId("editor-dirty")).toHaveCount(0);
     await expect(page.getByTestId("editor-save-done")).toContainText("draft v3");
-    await page.getByTestId("set-budget").fill("31000"); // a new edit is not saved: the old confirmation goes
+    await page.getByTestId("set-budget").fill("0.031"); // a new edit is not saved: the old confirmation goes
     await expect(page.getByTestId("editor-dirty")).toBeVisible();
     await expect(page.getByTestId("editor-save-done")).toHaveCount(0);
   });
@@ -469,7 +469,7 @@ test.describe("workflow editor", () => {
       return undefined;
     });
     await page.goto("/automations/fx-auto-1/editor");
-    await page.getByTestId("set-budget").fill("30000");
+    await page.getByTestId("set-budget").fill("0.03");
     await expect(page.getByTestId("editor-dirty")).toBeVisible();
     await page.getByTestId("editor-save").click();
     await expect(page.getByTestId("editor-save-error")).toHaveAttribute("data-code", "VERSION_CONFLICT");

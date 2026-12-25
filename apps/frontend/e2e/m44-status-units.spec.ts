@@ -1,4 +1,5 @@
 /** Mission 44: the words of the media status (src/lib/media-status.ts) and what the pages do without the backend's answer. */
+import { creditsOf, creditsText, microOf } from "../src/lib/credits";
 import { expect, test } from "@playwright/test";
 import { madeOf } from "../src/components/m41/ContentOverviewPanel";
 import { deliverableRows, sampleRows } from "../src/lib/benchmark-client";
@@ -47,4 +48,11 @@ test("benchmark rows take the status of their own file", () => {
 test("the lifecycle has the owner's words, and the steps in between keep theirs", () => {
   expect(["awaiting_approval", "approved", "scheduled", "published", "failed", "held"].map((x) => lifecycleText(x))).toEqual(["REVIEW REQUIRED", "APPROVED", "SCHEDULED", "PUBLISHED", "FAILED", "HELD"]);
   expect(lifecycleText("rendering", "Rendering")).toBe("Rendering");
+});
+
+test("credits: written and read as amounts, counted in millionths; what is no amount never becomes one", () => {
+  expect(["0", "50000", "1234567", "1000000", ""].map(creditsOf)).toEqual(["0", "0.05", "1.234567", "1", ""]);
+  expect(["0.05", "1", "1.234567", " 2.5 ", "0", "", "1."].map(microOf)).toEqual(["50000", "1000000", "1234567", "2500000", "0", "", "1000000"]);
+  for (const bad of ["12x", "-1", "0.0000001", "1,5", "1e3", "9".repeat(16)]) expect(/^\d+$/.test(microOf(bad)), bad).toBe(false);
+  expect(creditsText(1_234_500_000_000)).toBe("1,234,500 credits");
 });

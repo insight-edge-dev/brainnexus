@@ -359,7 +359,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
         </div>
         <ValidationBadge v={val} />
         <div className="small" data-testid="editor-ceiling">
-          Configured ceiling, not a price: <strong>{microcredits(est?.ceiling_microcredits)}</strong>
+          Limit per run, not a price: <strong>{microcredits(est?.ceiling_microcredits)}</strong>
           {est ? ` · budget ${microcredits(d.settings.budget_microcredits)} · real execution ${est.real_execution_authorized === true ? "authorized" : est.real_execution_authorized === false ? "not authorized" : "not reported"}` : ""}
         </div>
         <button
@@ -520,7 +520,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
           <IssueList catalog={catalog} issues={(val.result?.issues as Issue[] | undefined) ?? null} onSelect={(id) => setSelected(id)} known={new Set(d.nodes.map((n) => n.id))} />
           {est?.lines?.length ? (
             <div data-testid="editor-estimate">
-              <strong className="small">Configured ceiling by node (not a price)</strong>
+              <strong className="small">Limit per step (not a price)</strong>
               <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
                 {est.lines.map((l) => (
                   <li key={l.node}>

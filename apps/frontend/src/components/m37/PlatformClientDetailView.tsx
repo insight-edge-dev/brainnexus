@@ -7,6 +7,8 @@
  * Lifecycle actions always go through the reason dialog; the backend enforces the transition table and versions.
  * Mission 38: client profile editing (display name, plan) through PATCH /clients/{id} with expected_version.
  */
+import { CreditsInput } from "../m44/CreditsInput";
+import { creditsText } from "../../lib/credits";
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ClientLimits, ClientOut, LifecycleList, PlanList } from "../../contracts/generated";
@@ -181,8 +183,8 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
 }
 
 const LIMIT_FIELDS = [
-  ["credit_allocation_microcredits", "Credit allocation (µcr)", 10 ** 12],
-  ["spend_limit_microcredits", "Monthly spend limit (µcr)", 10 ** 12],
+  ["credit_allocation_microcredits", "Credit allocation (credits)", 10 ** 12],
+  ["spend_limit_microcredits", "Monthly spend limit (credits)", 10 ** 12],
   ["max_brands", "Max brands", 1000],
   ["max_accounts", "Max accounts", 10000],
   ["max_automations", "Max automations", 10000],
@@ -199,7 +201,7 @@ function LimitsEditor({ c, block, onSaved }: { c: ClientOut; block: string | nul
     const s = v[k].trim();
     if (s === "") return [];
     const n = Number(s);
-    return Number.isInteger(n) && n >= 0 && n <= max ? [] : [`${label}: a whole number from 0 to ${max}`];
+    return Number.isInteger(n) && n >= 0 && n <= max ? [] : [k.endsWith("microcredits") ? `${label}: an amount from 0 to ${creditsText(max)}` : `${label}: a whole number from 0 to ${max}`];
   });
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="limits-editor">
@@ -228,7 +230,11 @@ function LimitsEditor({ c, block, onSaved }: { c: ClientOut; block: string | nul
             {LIMIT_FIELDS.map(([k, label]) => (
               <div className="field" key={k}>
                 <label htmlFor={`${id}-${k}`}>{label}</label>
-                <input id={`${id}-${k}`} className="input" inputMode="numeric" data-testid={`limit-${k}`} value={v[k]} onChange={(ev) => (setV({ ...v, [k]: ev.target.value }), a.done && a.reset())} />
+                {k.endsWith("microcredits") ? (
+                  <CreditsInput id={`${id}-${k}`} data-testid={`limit-${k}`} value={v[k]} onChange={(t) => (setV({ ...v, [k]: t }), a.done && a.reset())} />
+                ) : (
+                  <input id={`${id}-${k}`} className="input" inputMode="numeric" data-testid={`limit-${k}`} value={v[k]} onChange={(ev) => (setV({ ...v, [k]: ev.target.value }), a.done && a.reset())} />
+                )}
                 <span className="field-hint">Current: {k.endsWith("microcredits") ? microcredits(e[k]) : e[k]}</span>
               </div>
             ))}

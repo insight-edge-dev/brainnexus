@@ -11,9 +11,11 @@ import { hasStepSettings, StepSettings } from "../avatar-studio/StepSettings";
 import { cleanConfig, configFields, connectError, fieldError, groupByCategory, removeError, spec, type ConfigField } from "../../lib/automation-graph";
 import { CONTENT_FORMATS, type AutomationRow, type Catalog, type Definition, type Issue } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
+import { creditsOf } from "../../lib/credits";
 import { STEP_DATA } from "../../lib/step-data";
 import Link from "next/link";
 import { FLOW_DRAG_TYPE } from "../flow/FlowCanvas";
+import { CreditsInput } from "../m44/CreditsInput";
 import "./editor.css";
 
 /** Where the files or the goal of a step without settings of its own are found. */
@@ -288,6 +290,16 @@ export function NodePanel({
                   </option>
                 ))}
               </select>
+            ) : f.key === "max_microcredits" ? (
+              <CreditsInput
+                id={fid}
+                data-testid={`cfg-${f.key}`}
+                disabled={readOnly}
+                value={v === undefined || v === null || Number.isNaN(v) ? "" : String(v)}
+                placeholder={typeof f.default === "number" ? `Default ${creditsOf(String(f.default))}` : undefined}
+                aria-invalid={!!err}
+                onChange={(t) => setField(f, t === "" ? undefined : Number(t))}
+              />
             ) : f.kind === "integer" || f.kind === "number" ? (
               <input
                 id={fid}
@@ -315,8 +327,9 @@ export function NodePanel({
             ) : null}
             {f.min !== undefined || f.max !== undefined ? (
               <span className="field-hint">
-                Range {f.min ?? "—"} to {f.max ?? "—"}
-                {f.key === "max_microcredits" ? " µcr (a configured ceiling, not a price)" : ""}
+                {f.key === "max_microcredits"
+                  ? `From ${creditsOf(String(f.min ?? 0))} to ${creditsOf(String(f.max ?? 0))} credits: a limit, not a price`
+                  : `Range ${f.min ?? "—"} to ${f.max ?? "—"}`}
               </span>
             ) : null}
             {err ? (

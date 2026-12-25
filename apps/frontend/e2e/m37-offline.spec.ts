@@ -92,8 +92,8 @@ test.describe("M37 helpers", () => {
     expect(SECRETISH.test("sk-" + "abcdefghijklmnopqrstu")).toBe(true);
     expect(microcredits(null)).toBe("not reported");
     expect(microcredits(undefined)).toBe("not reported");
-    expect(microcredits(0)).toBe("0 µcr");
-    expect(microcredits(1234567)).toBe("1,234,567 µcr");
+    expect(microcredits(0)).toBe("0 credits");
+    expect(microcredits(1234567)).toBe("1.234567 credits");
     for (const code of ["CLIENT_SUSPENDED", "LIMIT_EXCEEDED", "VERSION_CONFLICT", "SELF_APPROVAL", "NOT_VALIDATED", "BRAND_SCOPED_PRINCIPAL_REQUIRED", "ACCOUNT_BUDGET_EXCEEDED", "CLIENT_SPEND_LIMIT_EXCEEDED", "CONCURRENCY_LIMIT", "PLATFORM_DISABLED", "WEBSITE_SCOPE_PENDING", "SECRET_REFUSED", "MANDATORY_CONTROL_MISSING"]) {
       expect(ERROR_TEXT[code], code).toBeTruthy();
     }

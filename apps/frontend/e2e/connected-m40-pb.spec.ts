@@ -58,7 +58,7 @@ test.describe("Automation Studio: execution history (Mission 40 PB)", () => {
     await expect(page.getByTestId("run-approval-link")).toHaveAttribute("href", "/approvals");
     await expect(page.getByTestId("run-fire")).toHaveAttribute("data-outcome", "executed");
     await expect(page.getByTestId("run-fire-attempts")).toHaveText("3");
-    await expect(page.getByTestId("run-fire-delay")).toHaveText("4 min after the slot (attempt 3)");
+    await expect(page.getByTestId("run-fire-delay")).toHaveText("4 min after the planned time (attempt 3)");
     await expect(page.getByTestId("run-fire-history-row")).toHaveCount(2);
     await expect(page.getByTestId("run-fire-history-row").first()).toHaveAttribute("data-reason", "TENANT_BUSY_RETRY");
     await expect(page.getByTestId("run-fire-history")).toContainText("one running fire per client");
@@ -117,7 +117,7 @@ test.describe("Automation Studio: schedule fires and sync (Mission 40 PB)", () =
     await expect(rows.nth(0)).toHaveAttribute("data-outcome", "skipped");
     await expect(rows.nth(0)).toHaveAttribute("data-reason", "DEFERRED_TENANT_BUSY");
     await expect(rows.nth(0)).toContainText("deferred and nothing ran");
-    await expect(rows.nth(0).getByTestId("sched-fire-delay")).toContainText("queued 30 min after the slot");
+    await expect(rows.nth(0).getByTestId("sched-fire-delay")).toContainText("started 30 min after the planned time");
     await expect(rows.nth(1)).toContainText("retry in 60 s (attempt 2 of 8)");
     await expect(rows.nth(2).getByTestId("sched-fire-run")).toHaveAttribute("href", "/automations/fx-auto-1/runs/fx-run-sched");
   });
@@ -128,7 +128,7 @@ test.describe("Automation Studio: schedule fires and sync (Mission 40 PB)", () =
     await page.getByTestId("sched-details").click();
     await expect(page.getByTestId("temporal-state")).toHaveAttribute("data-state", "paused");
     await expect(page.getByTestId("sched-in-sync")).toHaveAttribute("data-in-sync", "false");
-    await expect(page.getByTestId("sched-in-sync")).toContainText("drift");
+    await expect(page.getByTestId("sched-in-sync")).toContainText("being updated");
     await expect(page.getByTestId("sched-fires-empty")).toBeVisible();
   });
 
@@ -199,11 +199,11 @@ test.describe("Automation Studio: budget, takeover and approval policy (Mission 
     await page.goto("/workspace");
     await page.getByTestId("ws-tab-brand").click();
     const field = page.getByTestId("brand-setting-monthly_budget_microcredits");
-    await expect(field).toHaveValue("250000");
+    await expect(field).toHaveValue("0.25");
     await field.fill("12x");
-    await expect(page.getByTestId("brand-budget-error")).toContainText("whole number of microcredits");
+    await expect(page.getByTestId("brand-budget-error")).toContainText("an amount from 0 to 1,000,000,000 credits");
     await expect(page.getByTestId("brand-save")).toBeDisabled();
-    await field.fill("500000");
+    await field.fill("0.5");
     await expect(page.getByTestId("brand-budget-error")).toHaveCount(0);
     await page.getByTestId("brand-save").click();
     await expect.poll(() => posts(log.calls, "clients/fx-client-a/brands/fx-brand-a", "PATCH").length).toBe(1);
@@ -242,7 +242,7 @@ test.describe("Automation Studio: budget, takeover and approval policy (Mission 
     await expect(page.getByTestId("takeover-dialog-submit")).toBeDisabled();
     await page.getByTestId("takeover-dialog-reason").fill("client asked for a manual week");
     await page.getByTestId("takeover-dialog-submit").click();
-    await expect(page.getByTestId("takeover-done")).toContainText("queued runs held 1, automated approval requests voided 0");
+    await expect(page.getByTestId("takeover-done")).toContainText("Waiting runs stopped: 1. Approval requests of automations withdrawn: 0");
     expect(posts(log.calls, "automations/takeovers/fx-brand-a/take")[0].body).toEqual({ reason: "client asked for a manual week" });
     await expect(card).toHaveAttribute("data-active", "true");
     await expect(card.getByTestId("takeover-state")).toHaveText("a human has control");

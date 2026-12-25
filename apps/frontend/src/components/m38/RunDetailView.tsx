@@ -41,7 +41,7 @@ function Header({ automationId, run, tenant = null }: { automationId: string; ru
     <PageHeader
       eyebrow="Automation Studio · Run"
       title={run ? `Run ${shortId(run.run_id)}` : "Run"}
-      subtitle="Stage-by-stage progress of one synthetic run. The backend executes it through the production pipeline in mock mode; every output waits for an independent human approval and publication is held."
+      subtitle="The progress of one run, stage by stage. Its result waits for the approval of an independent person, and nothing is published."
       actions={
         <>
           {run ? (
@@ -112,19 +112,19 @@ function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
   return (
     <section className="card mt-2" aria-labelledby="fire-h" data-testid="run-fire" data-outcome={fire.outcome ?? ""}>
       <div className="card-head">
-        <h2 id="fire-h">Scheduler fire</h2>
+        <h2 id="fire-h">Started by the schedule</h2>
         <StatusBadge value={fire.outcome ?? "not_reported"} />
       </div>
       <div className="card-body stack">
         <dl className="kv">
-          <dt>Slot · source</dt>
+          <dt>Planned for</dt>
           <dd>
             {fire.slot ? formatUtc(fire.slot) : NOT_REPORTED} · {reported(fire.source)}
           </dd>
           <dt>Attempts</dt>
           <dd data-testid="run-fire-attempts">{reported(fire.attempts)}</dd>
-          <dt>Queueing delay</dt>
-          <dd data-testid="run-fire-delay">{t ? `${secondsText(t.queue_delay_s)} after the slot (attempt ${reported(t.attempt)})` : NOT_REPORTED}</dd>
+          <dt>Waited</dt>
+          <dd data-testid="run-fire-delay">{t ? `${secondsText(t.queue_delay_s)} after the planned time (attempt ${reported(t.attempt)})` : NOT_REPORTED}</dd>
           <dt>Reason</dt>
           <dd>
             {fire.reason ? (
@@ -152,7 +152,7 @@ function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
             ))}
           </ol>
         ) : null}
-        <p className="small muted">One running scheduler fire per client: a second fire of the same client waits and retries (bounded), so other clients&apos; fires are never held up; if it gives up, the slot is recorded as deferred, never dropped silently.</p>
+        <p className="small muted">One scheduled start of a client works at a time; the next one waits its turn. If it cannot start in time, that is recorded here.</p>
       </div>
     </section>
   );
@@ -232,7 +232,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <dd>
               {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED} · {r.started_at ? formatUtc(r.started_at) : NOT_REPORTED} · {r.finished_at ? formatUtc(r.finished_at) : NOT_REPORTED}
             </dd>
-            <dt>Scheduled slot</dt>
+            <dt>Planned for</dt>
             <dd data-testid="run-slot">
               {r.scheduled_for ? formatUtc(r.scheduled_for) : r.trigger === "schedule" ? NOT_REPORTED : "not scheduled (manual or test run)"}
               {lateness ? (
@@ -260,14 +260,14 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                 "no approval request reported for this run"
               )}
             </dd>
-            <dt>Cost (synthetic)</dt>
+            <dt>Cost</dt>
             <dd data-testid="run-cost">
-              estimated {microcredits(r.estimated_cost_microcredits)} · actual {microcredits(r.actual_cost_microcredits)}
+              at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
             </dd>
             <dt>Account</dt>
             <dd>{reported(r.account_id)}</dd>
-            <dt>Synthetic</dt>
-            <dd>{r.synthetic === true ? "yes (mock providers; not evidence)" : NOT_REPORTED}</dd>
+            <dt>Simulated</dt>
+            <dd>{r.synthetic === true ? "yes: no real provider was used" : NOT_REPORTED}</dd>
           </dl>
           {failCode || r.status === "failed" ? (
             <div className="notice bad" role="alert" data-testid="run-detail-failure" data-code={failCode ?? ""}>
@@ -283,7 +283,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                 ) : null}
                 {failedStage ? <div>Failed at stage {humanize(failedStage.stage)}{failedStage.explanation ? `: ${failedStage.explanation}` : ""}</div> : null}
                 {detailErr ? <div>{detailErr}</div> : null}
-                {retryable ? <div className="small">Retry records a new attempt (at most 3; after that the backend refuses with RETRY_EXHAUSTED and a human decides).</div> : null}
+                {retryable ? <div className="small">Retry records a new attempt (at most 3; after that a person decides).</div> : null}
               </div>
             </div>
           ) : null}

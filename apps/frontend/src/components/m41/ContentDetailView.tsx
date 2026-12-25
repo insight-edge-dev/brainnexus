@@ -12,6 +12,7 @@
  * duties, asset hash, content version), regenerate (a new production run, version n+1), resume (the run requester's
  * production advance) and retry (the automation retry path). The backend re-checks everything.
  */
+import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useMemo, useState, type KeyboardEvent } from "react";
@@ -1019,7 +1020,7 @@ function DetailsCard({ d, tenant }: { d: ContentItemDetail; tenant: string | nul
               <Kv label="Provider requests" value={c.provider_requests} />
               <Kv label="Mock requests" value={c.mock_requests} />
               <Kv label="Real requests" value={c.real_requests} />
-              <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : microcredits(c.real_spent_microcredits)} />
+              <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : usdText(c.real_spent_microcredits)} />
               <Kv label="Automation estimate" value={c.automation_estimated_microcredits === null ? null : microcredits(c.automation_estimated_microcredits)} />
               <Kv label="Automation actual" value={c.automation_actual_microcredits === null ? null : microcredits(c.automation_actual_microcredits)} />
               <Kv label="Real spend authorized" value="no" />
