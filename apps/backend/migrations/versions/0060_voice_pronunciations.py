@@ -4,7 +4,7 @@
 the downgrade drops the table.
 
 Revision ID: 0060_voice_pronunciations
-Revises: 0058_media_status
+Revises: 0059_manual_release
 """
 
 from alembic import op
@@ -12,7 +12,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0060_voice_pronunciations"
-down_revision = "0058_media_status"  # becomes the 0059 of the WhatsApp release gate when that is merged
+down_revision = "0059_manual_release"
 branch_labels = None
 depends_on = None
 
