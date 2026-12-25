@@ -252,8 +252,16 @@ def bleed(s: PageSpec, z: dict[str, float]) -> str:
         art, _ = place(s, 0, 0, W, H_, crop=crop)
         solid = (x - z["x0"] if side == "left" else x - 40 * u, 0.0, tw + z["x0"] + 10 * u if side == "left" else W, H_)
         sc = scrim_for(s, _tones(s, crop, (0, 0, W, H_), (x, z["y0"], tw, z["y1"] - z["y0"])))
-        return (art + _gradient(s, sc, 0, 0, W, H_, solid=solid, axis="x", fade=W * 0.26)
-                + _on(sc, _words(s, x, z["y0"], tw, fy - z["y0"], just="center", big=big) + H._foot(s, z, x, tw)))
+        # the fine print often stands on something else (a table under a bright wall): it gets the scrim it needs there
+        low = _tones(s, crop, (0, 0, W, H_), (x, fy + 10 * u, tw, z["y1"] - fy - 10 * u))
+        fc = scrim_for(s, tuple(mix(t, sc.colour, sc.opacity) for t in low))
+        end = (x + tw + 20 * u) / W * 100 if side == "left" else (W - x + 20 * u) / W * 100
+        mask = f"linear-gradient(to {'right' if side == 'left' else 'left'},#000 {end:.1f}%,transparent {end + 24:.1f}%)"
+        shade = _gradient(s, fc, 0, 0, W, H_, solid=(0, fy + 10 * u, W, H_ - fy), axis="y", fade=H_ * 0.12, el="scrim_foot")
+        if shade:
+            shade = f'<div style="position:absolute;inset:0;-webkit-mask-image:{mask};mask-image:{mask}">{shade}</div>'
+        return (art + _gradient(s, sc, 0, 0, W, H_, solid=solid, axis="x", fade=W * 0.26) + shade
+                + _on(sc, _words(s, x, z["y0"], tw, fy - z["y0"], just="center", big=big)) + _on(fc, H._foot(s, z, x, tw)))
     x, w = z["x0"], z["w"]
     fy = H._foot_top(s, z, w)
     room = fy - z["y0"]
@@ -433,6 +441,8 @@ def _tall(s: PageSpec, bh: float) -> tuple[str, Box, Box]:
              '</div></div>')
     fade = "linear-gradient(#000 80%,transparent)"
     art, _ = place(s, 0, 0, W, bh, at=(0.5, 0.53), css=f"-webkit-mask-image:{fade};mask-image:{fade}")
+    f = s.placed[-1]["subject"]  # its foot fades out where the words and their scrim begin: it is no longer seen there
+    f["h"] = round(max(0.0, min(f["y"] + f["h"], bh * 0.92) - f["y"]), 1)
     return under + art, back.box, whole
 
 
@@ -547,7 +557,7 @@ def words_alone(s: PageSpec) -> bool:
 
 
 def _cut_need(s: PageSpec, w: float) -> float:
-    """Estimated height of the words of a cutaway: the line, its one supporting element, the source."""
+    """Estimated height of the words of a cutaway: the line and its one supporting element."""
     u, sub = _u(s), H._line_px(s, "subhead")
     size = _size(s, s.scale.level("subhead"))
     out = min(4, _est_lines(s.headline, size, w, em=0.54)) * sub + 28 * u
@@ -562,8 +572,6 @@ def _cut_need(s: PageSpec, w: float) -> float:
         out += sum(min(2, _est_lines(t, size, w - 60 * u, em=0.54)) * sub + 12 * u for t in items) + 28 * u
     elif s.body:
         out += min(3, _est_lines(s.body, size, w, em=0.54)) * sub + 28 * u
-    if s.source_line:
-        out += min(3, _est_lines(s.source_line, H.FINE_VIDEO_PX * u, w, em=0.53)) * H.FINE_VIDEO_PX * 1.3 * u + 28 * u
     return out * 1.04
 
 
@@ -577,8 +585,8 @@ def presenter_full(s: PageSpec, z: dict[str, float]) -> str:
     x, w = z["x0"], z["w"]
     dark = _dark(s)
     sc = Scrim(dark, 0.76, "#FFFFFF", "#F1F4F7", ensure_contrast(s.palette.accent, dark, 3.0)[0])
-    top_line, source = _ai_line(s, x, s.top_safe, dark), s.source_line
-    foot_s = replace(s, badge="", counter="", source_line="" if s.cut else source)
+    top_line = _ai_line(s, x, s.top_safe, dark)
+    foot_s = replace(s, badge="", counter="")  # the calculation note stays for the whole scene
     fy = H._foot_top(foot_s, z, w)
     art, crop, low = "", (0.0, 0.0, 1.0, 1.0), H_ * 0.42
     if s.image is not None:  # seen behind a presenter filmed on a plain screen, and in the cutaway
@@ -619,9 +627,7 @@ def presenter_full(s: PageSpec, z: dict[str, float]) -> str:
             field = card_colours(s)[0]
             tones = Scrim(field, 0.0, "#FFFFFF", "#F1F4F7", ensure_contrast(s.palette.accent, field, 3.0)[0])
         said = _t("cut_headline", "subhead" if s.image is not None else "headline", s.headline, max_lines=4)
-        note = [_t("source", "caption", source, max_lines=3, style=f"font-size:{_px(H.FINE_VIDEO_PX * u)};line-height:1.3")
-                ] if source else []
-        out += group(2, [said, *_support(s, big=True, step=False), *note], low, tones, just)
+        out += group(2, [said, *_support(s, big=True, step=False)], low, tones, just)
     return art + base + _on(sc, top_line) + out + _on(sc, H._foot(foot_s, z, x, w))
 
 

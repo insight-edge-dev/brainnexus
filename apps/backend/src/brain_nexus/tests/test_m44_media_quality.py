@@ -225,6 +225,47 @@ def test_a_drawn_cover_fits_whatever_its_line_and_is_readable_on_a_phone(tmp_pat
         assert all(x["fit_ok"] for x in m["fit_boxes"]) and not m["clipped"] and not m["outside_safe"], (line, aspect, m["clipped"])
         if aspect == "9:16":
             assert all(t["font_px"] / 3 >= qm.PHONE_FINE_PX for t in m["texts"] if t["text"].strip()), (line, m["texts"])
+        else:
+            assert all(t["font_px"] * 360 / fr[0] >= qm.PHONE_COVER_PX for t in m["texts"] if t["text"].strip()), (line, m["texts"])
+
+
+@pytest.mark.parametrize("bright", [False, True])
+@pytest.mark.parametrize("subject", SUBJECTS)
+def test_the_subject_is_found_before_a_bright_wall_and_no_movement_cuts_it(subject, bright):
+    from brain_nexus.media.creative import motion as MO
+
+    for size, cx in (((1536, 1024), 0.76), ((1024, 1536), 0.5)):
+        x, y, w, h = PM.Artwork.load(M.photo(3, size, subject=subject, bright=bright, cx=cx)).focus
+        assert w <= 0.66 and x + w >= cx and x <= cx and y >= 0.2, (x, y, w, h)
+    flat = 1 - 1 / MO.ZOOM
+    for box in ((0.3, 0.3, 0.4, 0.4), (0.62, 0.3, 0.38, 0.6), (0.0, 0.2, 0.5, 0.6), (0.2, 0.03, 0.6, 0.93)):
+        kinds = set()
+        for i in range(5):
+            kind, (ax, ay) = MO.movement(box, i)
+            kinds.add(kind)
+            corners = {"push_in": [(flat * ax, flat * ay)], "pull_out": [(flat * ax, flat * ay)],
+                       "drift_right": [(0.0, flat / 2), (flat, flat / 2)], "drift_left": [(flat, flat / 2), (0.0, flat / 2)],
+                       "rise": [(flat / 2, flat), (flat / 2, 0.0)]}[kind]
+            for ox, oy in corners:  # the part of the box that is seen where the movement is closest
+                assert ox <= box[0] + 0.015 and ox + 1 - flat >= box[0] + box[2] - 0.015, (box, kind)
+                assert oy <= box[1] + 0.015 and oy + 1 - flat >= box[1] + box[3] - 0.015, (box, kind)
+        assert len(kinds) >= 2  # not the same movement in every scene
+
+
+def test_the_calculation_note_stays_while_a_presenter_speaks():
+    from dataclasses import replace
+
+    from brain_nexus.media.creative import html as H
+    from brain_nexus.media.creative import photo as PH
+
+    b = _brief("presenter_short", "Why a SIP rewards starting early", "youtube")
+    fr = P.frame_for(b, "9:16")
+    spec, _c, _w = P.page_spec(b, b.units[0], "9:16", fr, video=True)
+    note = "Illustrative calculation at an assumed 10% a year."
+    for cut in (True, False):
+        s = replace(spec, cut=cut, source_line=note, placed=[], presenter={"x": 0, "y": 0, "w": fr[0], "h": fr[1]})
+        page = PH.presenter_full(s, H._zones(s))
+        assert page.count(note) == 1 and page.index(note) > page.index('data-fit-box="footer"') > page.rfind("data-step=")
 
 
 # ---- broken on purpose -----------------------------------------------------------------------------------------------

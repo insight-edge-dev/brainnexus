@@ -684,6 +684,8 @@ def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
         tw = W * 0.54 - z["x0"]
         x, y = z["x0"], z["y0"]
         h = H._foot_top(s, z, tw) - y
+        while H._est_lines(s.headline, big, tw, em=0.6) * big * H._lh(s, lv) + 70 * u > h and big > _size(s, lv) * 0.4:
+            big *= 0.95  # a headline too long for its half of the frame gets smaller, not cut
         art = (picture(s, 0, 0, W, H_, size=min(W * 0.44, H_ * 0.96), cx=0.775, ground=0.93) if drawn(s)
                else picture(s, W * 0.56, 0, W * 0.44, H_))
         foot, just = H._foot(s, z, x, tw), "center"

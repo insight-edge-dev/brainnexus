@@ -31,16 +31,18 @@ class PictureMotion:
     h: int
     mask: Path | None  # the shape of the box (rounded, arch); None: a plain rectangle
     kind: str
+    towards: tuple[float, float] = (0.5, 0.42)  # where a push or pull closes in (0: left/top border, 1: right/bottom)
 
     def filter(self, frames: int) -> str:
         """The movement over ``frames`` output frames, as an FFmpeg filter."""
         t = f"(on/{max(1, frames)})"
         lo, hi = f"{1 / ZOOM:.5f}", 1.0
         flat = f"{1 - 1 / ZOOM:.5f}"
+        ax, ay = (f"{v:.3f}" for v in self.towards)
         if self.kind == "push_in":
-            s, ox, oy = f"({hi}-{flat}*{t})", f"({flat}*{t}/2)", f"({flat}*{t}*0.42)"
+            s, ox, oy = f"({hi}-{flat}*{t})", f"({flat}*{t}*{ax})", f"({flat}*{t}*{ay})"
         elif self.kind == "pull_out":
-            s, ox, oy = f"({lo}+{flat}*{t})", f"({flat}*(1-{t})/2)", f"({flat}*(1-{t})*0.42)"
+            s, ox, oy = f"({lo}+{flat}*{t})", f"({flat}*(1-{t})*{ax})", f"({flat}*(1-{t})*{ay})"
         elif self.kind == "drift_right":
             s, ox, oy = lo, f"({flat}*{t})", f"({flat}/2)"
         elif self.kind == "drift_left":
@@ -55,6 +57,29 @@ class PictureMotion:
 def _even(v: float) -> int:
     n = max(2, int(round(v)))
     return n - n % 2
+
+
+def movement(subject: tuple[float, float, float, float], index: int) -> tuple[str, tuple[float, float]]:
+    """The movement of scene ``index`` that never cuts the subject (its box, fractions of the picture's box): the next
+    one in turn that keeps it whole, else a push towards it."""
+    flat, near = 1 - 1 / ZOOM, 0.03  # soft edges of a subject reach a little further than what stands out
+    x0, y0, x1, y1 = subject[0], subject[1], subject[0] + subject[2], subject[1] + subject[3]
+    # the borders that may leave the picture: at most the room the subject leaves there
+    left, right, top, low = x0 - near, 1 - x1 - near, y0 - near, 1 - y1 - near
+
+    def aim(before: float, after: float, usual: float) -> float:
+        lo, hi = 1 - max(0.0, after) / flat, max(0.0, before) / flat  # both borders keep the subject inside
+        if lo > hi:  # it fills the picture: the loss is shared by both sides
+            return min(1.0, max(0.0, (lo + hi) / 2))
+        return min(1.0, max(0.0, min(hi, max(lo, usual))))
+    to = (round(aim(left, right, 0.5), 3), round(aim(top, low, 0.42), 3))
+    wide, high = min(left, right) >= flat, min(top, low) >= flat
+    half_w, half_h = min(left, right) >= flat / 2, min(top, low) >= flat / 2
+    for k in range(len(KINDS)):
+        kind = KINDS[(index + k) % len(KINDS)]
+        if kind in ("push_in", "pull_out") or (wide and half_h if kind.startswith("drift") else high and half_w):
+            return kind, to
+    return "push_in", to
 
 
 def picture_motion(art: Any, placed: dict[str, Any], art_layer: bytes | None, folder: Path, index: int
@@ -79,7 +104,10 @@ def picture_motion(art: Any, placed: dict[str, Any], art_layer: bytes | None, fo
         if (a.getextrema() or (255, 255))[0] < 250:
             mask = folder / "shape.png"
             a.save(mask)
-    return PictureMotion(p, x, y, w, h, mask, KINDS[index % len(KINDS)])
+    q = placed.get("subject")  # on the page: the part of it that is seen
+    seen = (0.25, 0.25, 0.5, 0.5) if not q else (max(0.0, (q["x"] - b["x"]) / b["w"]), max(0.0, (q["y"] - b["y"]) / b["h"]),
+                                                 min(1.0, q["w"] / b["w"]), min(1.0, q["h"] / b["h"]))
+    return PictureMotion(p, x, y, w, h, mask, *movement(seen, index))
 
 
 def screen_colour(frame_png: bytes) -> str | None:

@@ -189,6 +189,7 @@ window.__bn={
 # ---- helpers ----------------------------------------------------------------------------------------------------
 FINE_VIDEO_PX = 27.0  # fine print of a video at the 1080 reference: 9 px on a phone that shows the frame 360 px wide
 SMALL_VIDEO_PX = 30.0  # any other word of a video: 10 px there
+FINE_COVER_PX, SMALL_COVER_PX = 41.0, 42.0  # a wide cover shown over a phone's full width is much smaller: 7.7 px there
 
 
 def _u(s: PageSpec) -> float:
@@ -205,8 +206,13 @@ def _px(v: float) -> str:
 
 
 def _phone(s: PageSpec) -> bool:
-    """A frame seen full-screen on a phone: a video, or the upright cover of one."""
-    return s.video or (s.thumb and _aspect(s) == "9:16")
+    """A frame seen on a phone over its full width: a video, or the cover of one."""
+    return s.video or (s.thumb and _aspect(s) in ("9:16", "16:9"))
+
+
+def _fine(s: PageSpec) -> float:
+    """Size of the fine print of a video or its cover at the 1080 reference."""
+    return FINE_COVER_PX if s.thumb and _aspect(s) == "16:9" else FINE_VIDEO_PX
 
 
 def _size(s: PageSpec, lv: Any) -> float:
@@ -220,7 +226,8 @@ def _size(s: PageSpec, lv: Any) -> float:
         k *= 1.14  # support copy on cards
     size = lv.size_px * k
     if _phone(s):  # a phone shows the short side at about 360 px
-        size = max(size, FINE_VIDEO_PX if lv.role == "disclaimer" else SMALL_VIDEO_PX)
+        small = SMALL_COVER_PX if s.thumb and _aspect(s) == "16:9" else SMALL_VIDEO_PX
+        size = max(size, _fine(s) if lv.role == "disclaimer" else small)
     return size * _u(s)
 
 
@@ -319,7 +326,7 @@ def _footer(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
     if s.badge:
         side.append(f'<div class="badge" data-layer="furniture" data-el="badge" data-text="1"'
                     f'{"" if s.badge_px == 17 else f' style="font-size:{_px(s.badge_px * u)}"'}>{E(s.badge)}</div>')
-    fine = f' style="font-size:{_px(FINE_VIDEO_PX * u)};line-height:1.3"' if _phone(s) else ""
+    fine = f' style="font-size:{_px(_fine(s) * u)};line-height:1.3"' if _phone(s) else ""
     src = (f'<div class="caption source" data-layer="furniture" data-el="source" data-text="1" data-fit '
            f'data-max-lines="{3 if _phone(s) else 2}"{fine}>{E(s.source_line)}</div>') if s.source_line else ""
     dis = _t("disclaimer", "disclaimer", s.disclaimer, max_lines=3, style="flex:1 1 auto;min-width:0" + (";line-height:1.3" if _phone(s) else "")) if s.disclaimer else ""
@@ -386,8 +393,8 @@ def _foot_top(s: PageSpec, z: dict[str, float], w: float) -> float:
 
 def _foot_height(s: PageSpec, z: dict[str, float], w: float) -> float:
     if _phone(s):
-        u, line = _u(s), FINE_VIDEO_PX * _u(s) * 1.3
-        rows = sum(min(3, _est_lines(t, FINE_VIDEO_PX * u, w, em=0.53)) * line + 8 * u
+        u, line = _u(s), _fine(s) * _u(s) * 1.3
+        rows = sum(min(3, _est_lines(t, _fine(s) * u, w, em=0.53)) * line + 8 * u
                    for t in (s.source_line, s.disclaimer) if t)
         return rows + ((s.badge_px * 1.3 + 21) * u if s.badge or s.counter else 0) + 12 * u
     if w >= s.width * 0.62:

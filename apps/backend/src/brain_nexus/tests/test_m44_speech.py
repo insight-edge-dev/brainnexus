@@ -75,6 +75,18 @@ def test_captions_follow_the_words_and_stay_readable(text):
     assert qm.caption_drift(srt, [{"words": truth}]) == (0, "")
 
 
+@pytest.mark.parametrize("wps", [2.5, 2.6])
+def test_captions_of_fast_speech_borrow_time_and_stay_with_the_voice(wps):
+    """A line spoken faster than it can be read gets the pause beside it or a moment from its neighbour."""
+    text = ("Myth: Owning more funds means you are diversified. Fact: Funds that hold the same stocks move together; real "
+            "diversification means different kinds of assets. Overlap concentrates risk even across many funds.")
+    _wav, truth = M.speech(text, seed=5, wps=wps)
+    cues = subtitles.cues_from_words(truth)
+    assert not [e for e in subtitles.validate_cues(cues) if "reading speed" in e or "overlaps" in e]
+    drift, trouble = qm.caption_drift(subtitles.render_srt(cues), [{"words": truth}])
+    assert drift <= subtitles.HOLD_MS <= qm.MAX_DRIFT_MS and not trouble
+
+
 def test_caption_drift_and_changed_words_are_seen():
     _wav, truth = M.speech(EN, seed=5)
     cues = subtitles.cues_from_words(truth)

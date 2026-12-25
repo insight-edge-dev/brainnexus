@@ -185,8 +185,13 @@ def _grid(im: Any, side: int = 48) -> list[list[float]]:
     small = im.resize((cols * 6, rows * 6), Image.Resampling.BOX)
     soft = small.filter(ImageFilter.GaussianBlur(1.2))
     edge = soft.convert("L").filter(ImageFilter.FIND_EDGES)
-    mean = soft.resize((1, 1), Image.Resampling.BOX).resize(small.size)
-    odd = ImageChops.difference(soft, mean).convert("L").point(lambda v: v // 3)
+    # what stands behind the subject: in every row the colour goes evenly from the left border to the right one (a bright
+    # wall over a dark table is background, not a subject as wide as the picture)
+    rim, ends = max(6, small.width // 14), Image.new("RGB", (2, small.height))
+    for i, x in enumerate((0, small.width - rim)):
+        ends.paste(soft.crop((x, 0, x + rim, small.height)).resize((1, small.height), Image.Resampling.BOX), (i, 0))
+    behind = ends.resize(small.size, Image.Resampling.BILINEAR, box=(0.5, 0, 1.5, small.height))
+    odd = ImageChops.difference(soft, behind).convert("L").point(lambda v: v // 3)
     e = ImageChops.add(edge, odd).crop((1, 1, small.width - 1, small.height - 1)).resize(
         (cols, rows), Image.Resampling.BOX).tobytes()
     top = max(e) or 1
@@ -236,7 +241,7 @@ class View:
 
     @property
     def holds_words(self) -> bool:
-        return self.seen >= 0.9 and self.under <= 0.14
+        return self.seen >= 0.97 and self.under <= 0.08
 
 
 @dataclass

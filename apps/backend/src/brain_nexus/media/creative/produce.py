@@ -284,7 +284,8 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         milestone_ratio=[ratios[tuple(m)] for m in miles] if all(tuple(m) in ratios for m in miles) else [],
         flip=(unit.index + int(ov.get("art_seed", 0)) + int(brief.brief_sha256[:2] or "0", 16)) % 2 == 1, artwork_tones=image.tones if image is not None
         else (), badge=H.PageSpec.badge if told is None else told["on_screen"] if spoken else ai_badge(tongue),
-        badge_px=BADGE_SPOKEN_PX if spoken or video or (thumbnail and aspect == "9:16") else 17.0, disclaimer=finance_d,
+        badge_px=H.FINE_COVER_PX if thumbnail and aspect == "16:9" else BADGE_SPOKEN_PX if spoken or video or (
+            thumbnail and aspect == "9:16") else 17.0, disclaimer=finance_d,
         source_line=disclosure,
         counter=counter, video=video, presenter=window,
         lower_third=(who["name"], who["role"]) if window and not tall else None,  # the AI line above the fine print says it
@@ -754,11 +755,15 @@ def _measured_cues(sources: list[dict[str, Any]], windows: list[tuple[int, int]]
     from brain_nexus.media import subtitles
 
     out: list[Any] = []
+    cps = float(subtitles.CAPTION_RULES["max_chars_per_second"])
     for src in sources:
         cs = subtitles.cues_from_words([(w[0], int(w[1]), int(w[2])) for w in src["words"]])
         end = next((e for s, e in windows if s <= src["start_ms"] < e), None)
         for c in cs:
-            stop = c.end_ms if end is None else min(c.end_ms, end - 1)
+            stop = c.end_ms
+            if end is not None:  # the last line of a scene may stay until the scene ends when it was spoken fast
+                need = c.start_ms + round(sum(subtitles.visible_len(x) for x in c.lines) * 1000 / cps) + 5
+                stop = min(max(stop, need) if c is cs[-1] else stop, end - 1)
             out.append(c.model_copy(update={"index": len(out) + 1, "end_ms": max(c.start_ms + 1, stop)}))
     return out
 

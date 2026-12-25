@@ -28,6 +28,7 @@ SUBJECT_CUT, SUBJECT_TIGHT = 0.5, 0.75  # share of the picture's subject that is
 MAX_DRIFT_MS = 250  # a caption further from its first spoken word is out of sync
 REUSED_UNITS = 4
 PHONE_W = 360  # a vertical video on a phone; a wide one shows its short side about as large
+PHONE_COVER_PX = 7.4  # smallest word of a wide cover that fills the phone's width
 PHONE_FINE_PX, PHONE_TEXT_PX = 8.9, 9.9  # smallest fine print and smallest other word there
 AI_VOICE_PX = PHONE_FINE_PX * 1080 / PHONE_W  # smallest size of the AI voice or presenter line at the 1080 reference
 FACE_WORDS_MS, FACE_WORDS_CHARS = 4000, 130  # words on a presenter who fills the frame: for how long, how many
@@ -163,11 +164,12 @@ def _scene_checks(add: Add, tid: str, m: dict[str, Any], scene: dict[str, Any], 
             else f"a ghost of the face over the picture for {scene['cut_fade_ms']} ms", target=tid)
 
 
-def _phone_size(add: Add, tid: str, m: dict[str, Any], side: float) -> None:
+def _phone_size(add: Add, tid: str, m: dict[str, Any], side: float, *, cover: bool = False) -> None:
     small = []
     for t in m.get("texts") or []:
         px = float(t.get("font_px") or 0) * PHONE_W / side
-        if str(t.get("text") or "").strip() and px < (PHONE_FINE_PX if t["id"] in _FINE else PHONE_TEXT_PX):
+        if str(t.get("text") or "").strip() and px < (
+                PHONE_COVER_PX if cover else PHONE_FINE_PX if t["id"] in _FINE else PHONE_TEXT_PX):
             small.append((t["id"], round(px, 1)))
     add(f"V-PHONE-SIZE:{tid}", "readability_storytelling", not small, "major", "typography",
         f"every word readable on a phone ({PHONE_W} px wide)" if not small else
@@ -210,6 +212,8 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
     frame = m.get("frame") or [1, 1]
     if tid.startswith("thumbnail_") and frame[1] > 1.5 * frame[0]:  # the cover of an upright video
         _phone_size(add, tid, m, side)
+    elif tid.startswith("thumbnail_") and frame[0] > 1.5 * frame[1]:  # a wide one stands over the phone's full width
+        _phone_size(add, tid, m, frame[0], cover=True)
     elif not tid.startswith("thumbnail_") and production.get("video"):
         _scene_checks(add, tid, m, scene or {}, real_art, side)
     want = brief.audience.language
