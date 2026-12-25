@@ -19408,18 +19408,24 @@
             "title": "Calc Kind"
           },
           "category": {
-            "default": "finance",
-            "description": "decides the notice on every page; financial words bring the finance rules back",
-            "enum": [
-              "finance",
-              "education",
-              "technology",
-              "healthcare",
-              "real_estate",
-              "general"
+            "anyOf": [
+              {
+                "enum": [
+                  "finance",
+                  "education",
+                  "technology",
+                  "healthcare",
+                  "real_estate",
+                  "general"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Category",
-            "type": "string"
+            "description": "decides the notice on every page (empty: the industry of the brand's primary niche); financial words bring the finance rules back",
+            "title": "Category"
           },
           "copy_override": {
             "anyOf": [

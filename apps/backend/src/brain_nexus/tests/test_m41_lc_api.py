@@ -252,6 +252,33 @@ def test_queue_mode_job_record_is_wire_safe_and_stored(api, admin_engine, monkey
     assert (str(stored[0]), stored[1]) == (str(job_id), False)
 
 
+def test_the_subject_area_of_a_brand_is_the_industry_of_its_primary_niche(api, db, admin_engine):
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.sandbox.creative_lab_router import brand_category
+
+    assert brand_category(db, TN, BR) == "finance"  # no niche recorded: the strictest rules
+    top, low = uuid.uuid4(), uuid.uuid4()
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO tenants VALUES (:t, 'Platform operator') ON CONFLICT DO NOTHING"),
+                  {"t": operator_tenant()})
+        for nid, parent, level, name in ((top, None, "industry", "Food LC api"), (low, top, "category", "Bread LC api")):
+            c.execute(text("INSERT INTO taxonomy_nodes (node_id, tenant_id, parent_id, level, slug, name, created_by,"
+                           " updated_by) VALUES (:n, :t, :p, :l, :s, :name, 'lc', 'lc')"),
+                      {"n": nid, "t": operator_tenant(), "p": parent, "l": level, "s": f"lc-{nid.hex[:8]}", "name": name})
+        c.execute(text("INSERT INTO brand_niche_selections (tenant_id, brand_id, node_id, is_primary, selected_by)"
+                       " VALUES (:t, :b, :n, true, 'lc')"), {"t": TN, "b": BR2, "n": low})
+    try:
+        assert brand_category(db, TN, BR2) == "general"
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE taxonomy_nodes SET name = 'Health LC api', version = version + 1 WHERE node_id = :n"), {"n": top})
+        assert brand_category(db, TN, BR2) == "healthcare"
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only rows, test clean-up
+            c.execute(text("DELETE FROM brand_niche_selections WHERE brand_id = :b"), {"b": BR2})
+            c.execute(text("DELETE FROM taxonomy_nodes WHERE node_id IN (:a, :b)"), {"a": low, "b": top})
+
+
 def test_a_suspended_client_starts_nothing(api, admin_engine):
     with admin_engine.begin() as c:
         c.execute(text("UPDATE tenants SET status = 'suspended' WHERE tenant_id = :t"), {"t": TN})

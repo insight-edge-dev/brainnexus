@@ -16,7 +16,7 @@ function Text({ label, value, onChange, max, rows, hint, type = "text", testId }
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {rows ? (
-        <textarea id={id} className="textarea" rows={rows} maxLength={max} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={hint ? `${id}-h` : undefined} data-testid={testId} />
+        <textarea id={id} className="textarea" style={{ minHeight: 0 }} rows={rows} maxLength={max} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={hint ? `${id}-h` : undefined} data-testid={testId} />
       ) : (
         <input id={id} className="input" type={type} maxLength={type === "text" ? max : undefined} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={hint ? `${id}-h` : undefined} data-testid={testId} />
       )}
@@ -54,7 +54,7 @@ export function ItemContent({ index, row, needsData, needsCopy, onChange }: { in
     <div className="stack" data-testid={`creative-item-content-${index}`}>
       <div className="grid grid-3">
         <Text label="Topic" value={row.topic} max={120} hint="Choose a playbook topic above, or type your own when you supply the words or figures." onChange={(v) => onChange({ topic: v, topicKey: "" })} testId="creative-item-topic" />
-        <Pick label="Subject area" value={row.category ?? "finance"} options={CATEGORIES} onChange={(v) => onChange({ category: v })} testId="creative-item-category" />
+        <Pick label="Subject area" value={row.category ?? ""} options={CATEGORIES} onChange={(v) => onChange({ category: v || undefined })} testId="creative-item-category" />
         <div className="stack" style={{ alignSelf: "end", gap: "0.35rem" }}>
           <label className="check-row">
             <input type="checkbox" checked={!!c || needsCopy} disabled={needsCopy} onChange={(e) => onChange({ copy: e.target.checked ? emptyCopy() : undefined })} data-testid="creative-item-own-copy" /> Use our own approved words

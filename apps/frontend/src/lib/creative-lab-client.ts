@@ -460,7 +460,9 @@ export interface BatchRow {
 }
 
 export type Category = NonNullable<CreativeLabItem["category"]>;
-export const CATEGORIES: readonly { value: Category; label: string }[] = [
+/** "" leaves it to the backend: the industry of the brand's primary niche. */
+export const CATEGORIES: readonly { value: Category | ""; label: string }[] = [
+  { value: "", label: "The brand's own area" },
   { value: "finance", label: "Finance and trading" },
   { value: "education", label: "Education" },
   { value: "technology", label: "Technology" },

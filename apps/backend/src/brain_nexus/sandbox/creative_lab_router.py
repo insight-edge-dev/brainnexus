@@ -89,9 +89,30 @@ class CreativeLabItem(BaseModel):
     calc_inputs: dict[str, float] | None = Field(default=None, max_length=8)
     copy_override: CreativeLabCopy | None = None
     artwork_led: bool = Field(default=False, description="use a layout that shows the picture large")
-    category: Literal["finance", "education", "technology", "healthcare", "real_estate", "general"] = Field(
-        default="finance", description="decides the notice on every page; financial words bring the finance rules back")
+    category: Literal["finance", "education", "technology", "healthcare", "real_estate", "general"] | None = Field(
+        default=None, description="decides the notice on every page (empty: the industry of the brand's primary niche);"
+                                  " financial words bring the finance rules back")
     dataset: DataRequest | None = Field(default=None, description="supplied figures with their source and date")
+
+
+_INDUSTRY = (("financ", "finance"), ("educat", "education"), ("tech", "technology"), ("health", "healthcare"),
+             ("medic", "healthcare"), ("real estate", "real_estate"), ("property", "real_estate"))
+
+
+def brand_category(db: Any, tenant: str, brand: str) -> str:
+    """The subject area of a brand: the industry its primary niche belongs to. A brand without a niche gets the finance
+    rules, the strictest ones."""
+    with db.scoped(tenant, brand) as conn:
+        name = conn.execute(text(
+            "WITH RECURSIVE up AS (SELECT n.node_id, n.parent_id, n.name, 0 AS d FROM taxonomy_nodes n WHERE n.node_id ="
+            " (SELECT s.node_id FROM brand_niche_selections s WHERE s.tenant_id=:t AND s.brand_id=:b AND"
+            " s.status='active' ORDER BY s.is_primary DESC, s.selected_at LIMIT 1)"
+            " UNION ALL SELECT n.node_id, n.parent_id, n.name, up.d + 1 FROM up JOIN taxonomy_nodes n"
+            " ON n.node_id = up.parent_id WHERE up.d < 10) SELECT name FROM up WHERE parent_id IS NULL LIMIT 1"),
+            {"t": tenant, "b": brand}).scalar()
+    if not name:
+        return "finance"
+    return next((c for word, c in _INDUSTRY if word in str(name).lower()), "general")
 
 
 class CreativeLabBatchBody(BaseModel):
@@ -583,7 +604,9 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         t = p.scope.tenant_id
         svc.require_client_executable(t)  # suspended clients start nothing
         try:
-            reqs = [BriefRequest.model_validate(i.model_dump(mode="json")) for i in body.items]
+            own = brand_category(svc.db, t, b) if any(i.category is None for i in body.items) else None
+            reqs = [BriefRequest.model_validate({**i.model_dump(mode="json"), "category": i.category or own})
+                    for i in body.items]
         except ValidationError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "invalid brief item",
                                details={"errors": [str(x.get("msg", "invalid"))[:200] for x in e.errors()][:16]}

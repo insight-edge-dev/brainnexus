@@ -2930,8 +2930,8 @@ export interface CreativeLabItem {
   "aspect"?: "1:1" | "4:5" | "9:16" | "16:9" | null;
   "calc_inputs"?: Record<string, number> | null;
   "calc_kind"?: string | null;
-  /** decides the notice on every page; financial words bring the finance rules back */
-  "category"?: "finance" | "education" | "technology" | "healthcare" | "real_estate" | "general";
+  /** decides the notice on every page (empty: the industry of the brand's primary niche); financial words bring the finance rules back */
+  "category"?: "finance" | "education" | "technology" | "healthcare" | "real_estate" | "general" | null;
   "copy_override"?: CreativeLabCopy | null;
   /** supplied figures with their source and date */
   "dataset"?: DataRequest | null;
