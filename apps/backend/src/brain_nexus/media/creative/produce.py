@@ -1411,6 +1411,7 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
                       "normalized": mix.normalized, "music_gain_db": gain,
                       "target": "loudnorm I=-16 LUFS, TP=-1.5 dBTP"},
             "watched": W.watch(final, fr, scenes or [], work),
+            "lip_sync": ED.lip_sync(ctx, final, scenes or [], work) if voice else [],
             "min_cue_ms": min_cue_ms, "file_comment": comment, **extra}
 
 

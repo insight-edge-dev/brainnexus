@@ -129,13 +129,53 @@ def test_words_go_where_the_photograph_is_free():
         s = PageSpec.__new__(PageSpec)
         s.width, s.height, s.variant = *frame, 0
         s.image = PM.Artwork.load(M.photo(1, size, subject="jar", **kw))
-        return SH._clear(s, 0, *places)
+        return SH._clear(s, 0, *((at, field, words) for (at, field), words in zip(places, said, strict=True)))
+    said = ((0.06, 0.55, 0.8, 0.2), (0.06, 0.12, 0.8, 0.2))
     tall = (((0.5, 0.3), (0.0, 0.55, 1.0, 0.45)), ((0.5, 0.66), (0.0, 0.0, 1.0, 0.4)))
     assert side((1024, 1536), (1080, 1920), tall, base=0.45) == 0  # as ordered: the subject ends above the middle
     assert side((1024, 1536), (1080, 1920), tall, base=0.88) == 1  # it stands low: the words go above it
+    said = ((0.04, 0.3, 0.46, 0.35), (0.5, 0.3, 0.46, 0.35))
     wide = (((0.74, 0.5), (0.0, 0.0, 0.54, 1.0)), ((0.26, 0.5), (0.46, 0.0, 0.54, 1.0)))
     assert side((1536, 1024), (1920, 1080), wide, cx=0.76) == 0
     assert side((1536, 1024), (1920, 1080), wide, cx=0.2) == 1  # a subject on the left: the words go to the right
+
+
+def test_words_never_stand_on_the_subject_wherever_it_is():
+    """Whatever a real picture brings: another place, smaller words, or a page of their own, before the check fails."""
+    from types import SimpleNamespace
+
+    from brain_nexus.media.creative import provider_media as PM
+
+    ways = set()
+    for fx, fy, fw, fh in ((0.3, 0.3, 0.4, 0.4), (0.25, 0.5, 0.5, 0.42), (0.35, 0.05, 0.3, 0.3), (0.1, 0.1, 0.8, 0.8), (0.3, 0.42, 0.4, 0.2)):
+        im = SimpleNamespace(width=1024, height=1536, focus=(fx, fy, fw, fh), energy=lambda _b: 0.0)
+        im.crop = lambda w, h, _im=im, **kw: PM.Artwork.crop(_im, w, h, **kw)
+        s = SimpleNamespace(width=1080, height=1920, variant=0, image=im)
+        for need in (0.26, 0.16):
+            places = (((0.5, 0.26), (0.0, 0.72 - need, 1.0, 0.28 + need), (0.06, 0.72 - need, 0.8, need)),
+                      ((0.5, 0.66), (0.0, 0.0, 1.0, 0.12 + need), (0.06, 0.12, 0.8, need)))
+            got = SH._clear(s, 0, *places)
+            ways.add(got)
+            if got is not None:
+                at, field, words = places[got]
+                x, y, w, h = im.crop(1080, 1920, at=at, text=field).box
+                assert PM._cover(im.focus, (x + words[0] * w, y + words[1] * h, words[2] * w, words[3] * h)) <= 0.1
+    assert {0, None} <= ways
+
+
+def test_a_presenter_without_a_picture_does_not_borrow_one():
+    """Another scene's picture between two framings of the presenter would be seen twice in the piece."""
+    from types import SimpleNamespace
+
+    from brain_nexus.media.creative import edit as ED
+
+    b = _brief("presenter_short", "How an emergency fund protects a family", units=5)
+
+    def media(source):
+        return SimpleNamespace(artwork_for=lambda _b, _i: SimpleNamespace(source=source),
+                               of=lambda _role: {u.unit_id: 1 for u in b.units if u.presenter})
+    assert all(ED.has_picture(b, media("own"), u) for u in b.units)
+    assert [ED.has_picture(b, media("borrowed"), u) for u in b.units] == [not u.presenter for u in b.units]
 
 
 def test_the_captions_leave_out_what_the_screen_already_says():

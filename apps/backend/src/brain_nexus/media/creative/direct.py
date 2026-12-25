@@ -5,7 +5,8 @@ treatment, chosen from what the scene says and what there is to show:
 
 * ``picture``   the scene's own photograph over the whole frame, with the headline;
 * ``detail``    a closer framing of the same photograph, without words of its own;
-* ``clip``      a moving B-roll clip over the whole frame;
+* ``clip``      a moving B-roll clip over the whole frame, for as long as the clip really is;
+* ``motion``    a finished motion-graphics clip, whole and without words of ours over it;
 * ``wide`` / ``close``  the presenter in two framings;
 * ``type``      one short line in very large letters on the brand colour;
 * ``figure``    the verified figure with its chart building up;
@@ -28,7 +29,7 @@ from typing import Literal
 from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative.brief import ContentUnit, promised_items
 
-Kind = Literal["picture", "detail", "clip", "wide", "close", "type", "figure", "versus", "item", "list", "myth", "fact"]
+Kind = Literal["picture", "detail", "clip", "wide", "close", "type", "figure", "versus", "item", "list", "myth", "fact", "motion"]
 PHOTO = frozenset({"picture", "detail", "clip", "fact"})
 FACE = frozenset({"wide", "close"})
 FACE_WORDS_S = 3.9  # words never stand longer beside a presenter's face
@@ -57,8 +58,13 @@ class Say:
 class Has:
     """What the scene can show."""
     picture: bool = False
-    clip: bool = False
+    clip_s: float = 0.0  # length of the scene's B-roll clip
     presenter: bool = False
+    motion_s: float = 0.0  # length of its motion-graphics clip
+
+    @property
+    def clip(self) -> bool:
+        return self.clip_s > 0
 
 
 @dataclass(frozen=True)
@@ -76,6 +82,7 @@ class Shot:
     anchor: str = ""  # the spoken words this shot belongs to
     lines: tuple[str, ...] = ()  # of a list
     line_at: tuple[float, ...] = ()  # when each of them is said, on the scene's clock
+    from_s: float = 0.0  # of a clip: where in it this shot begins
     spoken_head: bool = False  # the voice says the line while it stands there: no caption is needed on top
 
     @property
@@ -182,6 +189,8 @@ def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, .
     if len(cards) > count - 1 and cards[0].kind == "item":
         # every point gets its shot when there is time for it, or when the headline has counted them
         cards = cards if promised_items(u.headline) or room >= len(cards) + 1 else cards[:max(1, count - 1)]
+    if has.motion_s:  # it tells the point itself: in the place of the scene's own card
+        cards = [Shot("", "motion")]
     first = Shot("", "wide" if has.presenter else "clip" if has.clip else "picture" if has.picture else "type", head=u.headline,
                  highlight=u.highlight)
     if u.role == "myth_fact" and not has.presenter:  # the claim itself opens the scene
@@ -202,13 +211,20 @@ def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, .
             continue
         out.append(_next_filler(fill, k, last, len(out)))
         k += 1
+    if has.clip and not any(s.kind == "clip" for s in out):  # what was filmed for the scene is shown
+        i = next((i for i, s in enumerate(out) if s.kind in ("detail", "picture", "fact")), None)
+        if i is not None:
+            out[i] = replace(out[i], kind="clip", label="fact" if out[i].kind == "fact" else "")
     return [*out, closing] if closing is not None else out
 
 
 def _fillers(has: Has) -> list[Shot]:
     if has.presenter:
-        rest = [Shot("", "picture")] if has.picture else []
+        rest = [Shot("", "clip")] if has.clip else []
+        rest += [Shot("", "picture")] if has.picture else []
         return [*rest, Shot("", "close"), *([Shot("", "detail", look=1)] if has.picture else []), Shot("", "wide")]
+    if has.clip and has.picture:
+        return [Shot("", "picture"), Shot("", "clip"), Shot("", "detail", look=1), Shot("", "picture", look=2)]
     if has.picture:
         return [Shot("", "detail", look=1), Shot("", "picture", look=2), Shot("", "detail", look=3)]
     return [Shot("", "type")]
@@ -280,8 +296,44 @@ def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, r
             at.append(round(_snap(points, want, at[-1] + r.least_s, fixed[b] - r.least_s * (b - i)), 3))
         at.append(round(fixed[b], 3))
     shots = [replace(s, start_s=x, end_s=y) for s, x, y in zip(shots, at, at[1:], strict=False)]
-    done = _spoken_lines(_split(shots, points, has, r), say, r)
+    done = _within_clips(_spoken_lines(_split(shots, points, has, r), say, r), has, r)
     return tuple(replace(s, key="abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, s in enumerate(done))
+
+
+SLOWER = 1.2  # a clip may run so much slower before a viewer sees it
+
+
+def _within_clips(shots: list[Shot], has: Has, r: Rhythm) -> list[Shot]:
+    """A clip is shown once, from its beginning on, and never longer than it is: what is left of a shot goes to a
+    photograph (or the presenter)."""
+    out: list[Shot] = []
+    used = {"clip": 0.0, "motion": 0.0}
+    todo = list(shots)
+    while todo:
+        s = todo.pop(0)
+        if s.kind not in used:
+            out.append(s)
+            continue
+        left = (has.clip_s if s.kind == "clip" else has.motion_s) - used[s.kind]
+        if s.seconds <= left * SLOWER:
+            out.append(replace(s, from_s=round(used[s.kind], 3)))
+            used[s.kind] += min(left, s.seconds)
+            continue
+        beside = {x.kind for x in (*out[-1:], *todo[:1])}
+        rest = [k for k in (("picture", "detail") if has.picture else ()) if k not in beside] + (
+            ["close"] if has.presenter and "close" not in beside else [])
+        if not rest:
+            out.append(replace(s, from_s=round(used[s.kind], 3)))  # nothing else to show: the check reports the frozen rest
+            used[s.kind] += max(0.0, left)
+        elif (cut := min(left, s.seconds - min(1.2, r.least_s))) >= r.least_s:
+            out.append(replace(s, end_s=round(s.start_s + cut, 3), from_s=round(used[s.kind], 3)))
+            used[s.kind] += cut
+            todo.insert(0, Shot("", rest[0], start_s=round(s.start_s + cut, 3), end_s=s.end_s,  # type: ignore[arg-type]
+                                look=1 if rest[0] == "detail" else 0))
+        else:
+            kind = "picture" if s.head and has.picture else rest[0]
+            out.append(replace(s, kind=kind, look=1 if kind == "detail" else 0))  # type: ignore[arg-type]
+    return out
 
 
 def _clauses(say: tuple[Say, ...]) -> list[tuple[str, float, float]]:
@@ -311,7 +363,7 @@ def _spoken_lines(shots: list[Shot], say: tuple[Say, ...], r: Rhythm) -> list[Sh
         s, before = out[i], out[i - 1]
         after = out[i + 1] if i + 1 < len(out) else None
         i += 1
-        if s.head or s.kind not in PHOTO or not (before.kind in PHOTO or (before.kind == "item" and before.tone % 2)):
+        if s.head or s.kind not in PHOTO - {"clip"} or not (before.kind in PHOTO - {"clip"} or (before.kind == "item" and before.tone % 2)):
             continue
         for line, a, z in lines:
             end, more = s.end_s, 0

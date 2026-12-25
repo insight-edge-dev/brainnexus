@@ -205,9 +205,23 @@ def _seconds(brief: StructuredCreativeBrief, unit: ContentUnit) -> float:
     return len(timed_text(unit, True).split()) / 2.4
 
 
-def plan_assets(brief: StructuredCreativeBrief, *, max_images: int) -> tuple[AssetNeed, ...]:
+MOVES = ("a slow push towards the subject", "a slow sideways glide past the subject", "a still camera while the light and small "
+         "things in the scene move")
+CLIP_S = 6  # seconds of one ordered clip: longer than any single shot of it
+
+
+def clip_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, scene: str | None, aspect: str) -> str:
+    """The same scene as its picture order, with what moves in it."""
+    base = _scene_prompt(brief, unit, scene, aspect)
+    return (base + f" As a film clip of {CLIP_S} seconds: {MOVES[unit.index % len(MOVES)]}, natural speed, one take without a cut, "
+            "no text and no sound.")[:4000]
+
+
+def plan_assets(brief: StructuredCreativeBrief, *, max_images: int, max_clips: int = 0) -> tuple[AssetNeed, ...]:
     """The pictures (at most ``max_images``), narrations and presenter clips of a piece, in the order of its units.
-    The same brief always gives the same needs. With one picture for several units it is ordered for the whole piece."""
+    The same brief always gives the same needs. With one picture for several units it is ordered for the whole piece.
+    ``max_clips``: that many scenes may have a moving clip as well (the opening of a piece without a presenter first); a
+    piece is complete without them."""
     from brain_nexus.media.creative.produce import unit_scenes
 
     if brief.format_kind not in ("static", "carousel", "thumbnail", "video"):
@@ -240,9 +254,15 @@ def plan_assets(brief: StructuredCreativeBrief, *, max_images: int) -> tuple[Ass
         out.append(picture(lead, "art:cover", None).model_copy(update={"purpose": "hero", "required": True}))
         chosen = set()
     spoken = video and brief.format_key in VOICED_FORMATS
+    moving = {u.unit_id for u in order[:max(0, max_clips)]} if video else set()
     for u in brief.units:
         if u.unit_id in chosen:
             out.append(picture(u, f"art:{u.unit_id}", u.unit_id))
+        if u.unit_id in moving:
+            scene = scenes[u.index] if u.index < len(scenes) else None
+            out.append(AssetNeed(need_id=f"roll:{u.unit_id}", role="b_roll", unit_id=u.unit_id, purpose="b_roll",
+                                 text=clip_prompt(brief, u, scene, aspect), width=frame[0], height=frame[1],
+                                 max_seconds=CLIP_S, required=False))
         if spoken:
             top = min(600, max(4, math.ceil(_seconds(brief, u) * (1.25 if u.presenter else 1.6))))
             text = timed_text(u, True)
@@ -256,4 +276,4 @@ def plan_assets(brief: StructuredCreativeBrief, *, max_images: int) -> tuple[Ass
 
 assert set(ill.SCENES) <= set(SUBJECTS), "every concept picture needs a subject for its prompt"
 
-__all__ = ["AVOID", "SUBJECTS", "VIEWS", "colour_name", "picture_prompt", "plan_assets"]
+__all__ = ["AVOID", "SUBJECTS", "VIEWS", "clip_prompt", "colour_name", "picture_prompt", "plan_assets"]

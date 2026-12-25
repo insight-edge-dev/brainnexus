@@ -214,7 +214,8 @@ def extract_audio(clip: Path, work: Path, name: str) -> Path:
     if clip.parent != work:
         (work / f"{name}.mp4").write_bytes(clip.read_bytes())
         clip = work / f"{name}.mp4"
-    engine.run_ffmpeg(["-y", "-i", clip.name, "-vn", "-ac", "2", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
+    # the sound may start later than the picture in the file: that gap belongs to the lips
+    engine.run_ffmpeg(["-y", "-i", clip.name, "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "2", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
                        "-map_metadata", "-1", f"{name}.wav"], cwd=work)
     return work / f"{name}.wav"
 

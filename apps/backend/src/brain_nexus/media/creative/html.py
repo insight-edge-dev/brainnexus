@@ -100,6 +100,9 @@ class PageSpec:
     shot: Any = None  # ``direct.Shot``: one shot of a video, drawn by ``shots`` instead of a layout family
     area: Any = None  # ``shots.Area``
     under_tones: tuple[str, ...] = ()  # measured colours of a clip where words stand on it
+    face_low: float = 0.0  # share of the frame's height where the presenter's chin is; 0: not measured
+    words_up: bool = False  # on a B-roll clip: the words stand in the upper part
+    whole: bool = True  # of a motion-graphics clip: it fills the frame; False: it stands on the brand colour
     quiet_note: str = ""  # a source that is named in the line of fine print
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
 

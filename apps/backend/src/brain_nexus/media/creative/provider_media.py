@@ -30,9 +30,12 @@ from brain_nexus.media.creative import stamp
 from brain_nexus.media.rights import rights_decision
 from brain_nexus.media.rights_records import Clearance, latest
 
-Role = Literal["artwork", "narration", "presenter"]
+# b_roll: a filmed clip that stands for a photograph; motion: a finished motion-graphics clip with its own words, shown whole
+Role = Literal["artwork", "narration", "presenter", "b_roll", "motion"]
 MIME: dict[str, tuple[str, ...]] = {"artwork": ("image/png", "image/jpeg"), "narration": ("audio/",),
-                                    "presenter": ("video/mp4",)}
+                                    "presenter": ("video/mp4",), "b_roll": ("video/mp4",), "motion": ("video/mp4",)}
+CLIPS = ("b_roll", "motion")
+LEAST_CLIP_MS = 1500
 UNIT = r"^u[0-9]{2}$"
 SHA = r"^[0-9a-f]{64}$"
 MAX_ART_SIDE = 2160  # the artwork is embedded in the page: never larger than the largest frame needs
@@ -393,6 +396,7 @@ class ProviderMedia:
     data: dict[str, bytes] = field(default_factory=dict)
     artwork: Artwork | None = None  # the whole-piece picture
     unit_artwork: dict[str, Artwork] = field(default_factory=dict)  # pictures made for one unit
+    clips: dict[tuple[str, str], tuple[int, int, int]] = field(default_factory=dict)  # (role, unit) -> ms, width, height
 
     def artwork_for(self, brief: Any, index: int, seed: int = 0) -> UnitArtwork | None:
         """The picture of unit ``index``: its own, the whole-piece one, or a closer view of another unit's. ``seed``
@@ -448,6 +452,22 @@ class ProviderMedia:
         return out
 
 
+def _clip_facts(i: ProviderInput, data: bytes) -> tuple[int, int, int]:
+    """(ms, width, height) of a clip as it really is; its own sound is never used."""
+    import tempfile
+
+    from brain_nexus.media.render import engine
+
+    with tempfile.TemporaryDirectory(prefix="bn-clip-") as d:
+        p = Path(d) / "clip.mp4"
+        p.write_bytes(data)
+        info = engine.probe(p)
+    if not info.video_codec or not info.width or not info.height or (info.duration_ms or 0) < LEAST_CLIP_MS:
+        raise ProviderMediaRefused("PROVIDER_MEDIA_UNREADABLE", f"{i.unit_id}: the {i.role} clip has no picture or is shorter "
+                                   f"than {LEAST_CLIP_MS / 1000} s")
+    return int(info.duration_ms or 0), info.width, info.height
+
+
 def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
     """Read and re-verify the authorized inputs on the worker that renders them (scope, hash, provenance, type)."""
     items = tuple(i if isinstance(i, ProviderInput) else ProviderInput.model_validate(i) for i in inputs or ())
@@ -463,7 +483,7 @@ def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
             raise ProviderMediaRefused("PROVIDER_MEDIA_DUPLICATE", f"two {i.role} assets for {i.unit_id or 'the item'}")
         seen.add((i.role, i.unit_id))
         if i.role != "artwork" and i.unit_id is None:
-            raise ProviderMediaRefused("PROVIDER_MEDIA_UNIT", "narration and presenter clips belong to one unit")
+            raise ProviderMediaRefused("PROVIDER_MEDIA_UNIT", "narration and clips belong to one unit")
         if i.role != "artwork" and brief.format_kind != "video":
             raise ProviderMediaRefused("PROVIDER_MEDIA_FORMAT", f"{brief.format_key} has no {i.role}")
         if i.unit_id is not None and i.unit_id not in units:
@@ -481,6 +501,9 @@ def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
         pm.records[i.asset_sha256] = rec if i.clearance is None else rec.model_copy(
             update={"provenance": i.clearance.apply(rec.provenance)})
         pm.data[i.asset_sha256] = ctx.store.get(ctx.tenant_id, ctx.brand_id, i.asset_sha256)  # hash-verified
+    for i in items:
+        if i.role in CLIPS:
+            pm.clips[(i.role, i.unit_id or "")] = _clip_facts(i, pm.data[i.asset_sha256])
     for uid, art in pm.of("artwork").items():
         loaded = Artwork.load(pm.data[art.asset_sha256])
         if uid is None:
