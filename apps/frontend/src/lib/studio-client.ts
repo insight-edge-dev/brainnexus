@@ -187,6 +187,11 @@ export function dateText(day: string | null | undefined): string {
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "not reported";
 }
 
+/** A voice the provider will end, or has ended: said before it is chosen and where it is set. Null when no end is announced. */
+export function endsText(day: string | null | undefined, today: string = new Date().toISOString().slice(0, 10)): string | null {
+  if (!day) return null;
+  return day.slice(0, 10) < today ? `The provider ended this voice on ${dateText(day)}. Choose another voice.` : `The provider ends this voice on ${dateText(day)}. Choose another voice before then.`;
+}
 export const notesText = (n: readonly StudioNote[]): string => n.map((x) => x.message).join(" ");
 export const personKey = (p: Pick<StudioPersonRef, "provider_id" | "person_id">): string => `${p.provider_id}:${p.person_id}`;
 

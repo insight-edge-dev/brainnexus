@@ -14,7 +14,7 @@ import { Pager, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
-import { ListAge, Reasons, RightBadge, WideDialog, type Desk } from "./parts";
+import { ListAge, Reasons, RightBadge, WideDialog, type Desk, VoiceEnds } from "./parts";
 import { PersonPicture, PlayPreview } from "./Previews";
 
 const NOUN: Record<Kind, { one: string; many: string }> = { avatar: { one: "presenter", many: "presenters" }, voice: { one: "voice", many: "voices" } };
@@ -347,6 +347,7 @@ export function PeopleBrowser({ desk, kind, pick, language, engine, onAddMany }:
                         <Star desk={desk} p={p} onChange={(on) => setStarred((s) => ({ ...s, [personKey(p)]: on }))} />
                       </div>
                       <span className="small muted">{factsOf(p)}</span>
+                      <VoiceEnds day={p.voice?.ends_on} />
                       <Standing p={p} />
                     </div>
                     {p.previews.includes("audio") ? <PlayPreview path={previewPath(p, "audio", tenant)} part="audio" name={p.name} /> : <span className="small muted">No sample</span>}

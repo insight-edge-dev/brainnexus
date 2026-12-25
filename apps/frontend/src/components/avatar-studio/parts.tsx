@@ -6,7 +6,7 @@ import type { StudioListAge, StudioNote, StudioRightState } from "../../contract
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import type { At } from "../../lib/studio-client";
-import { dateText, providerName, rightText } from "../../lib/studio-client";
+import { dateText, providerName, rightText, endsText } from "../../lib/studio-client";
 
 /** What every section needs: the client and brand asked about, and what this person may do there (the backend decides again). */
 export interface Desk {
@@ -81,6 +81,10 @@ export function Reasons({ items, testId }: { items: readonly (StudioNote | strin
 const RIGHT_TONE: Record<StudioRightState["status"], string> = {
   IN_FORCE: "ok", NOT_NEEDED: "neutral", NOT_RECORDED: "neutral", REQUESTED: "info", REJECTED: "warn", REVOKED: "warn", EXPIRED: "warn", NOT_COVERED: "warn",
 };
+export function VoiceEnds({ day }: { day: string | null | undefined }) {
+  const t = endsText(day);
+  return t ? <span className="badge badge-warn as-ends" data-testid="voice-ends">{t}</span> : null;
+}
 export function RightBadge({ r }: { r: StudioRightState }) {
   return (
     <span className={`badge badge-${RIGHT_TONE[r.status]}`} data-testid="right-state" data-status={r.status}>

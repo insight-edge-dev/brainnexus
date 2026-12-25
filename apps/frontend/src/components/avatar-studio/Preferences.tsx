@@ -13,7 +13,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
-import type { Desk } from "./parts";
+import { VoiceEnds, type Desk } from "./parts";
 import { PickDialog } from "./PeopleBrowser";
 
 export type PrefLevel = "platform" | "client" | "brand" | "channel" | "automation";
@@ -41,7 +41,14 @@ const GROUPS = [
 const valueText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.value_name ?? (s.value ? "somebody who is not in the stored list" : "Nobody named")) : optionText(s.value));
 const inheritedText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.inherited_name ?? (s.inherited ? "somebody who is not in the stored list" : "nobody named")) : optionText(s.inherited));
 
-function Setting({ s, draft, name, onDraft, onPick, locked }: { s: StudioSetting; draft: Record<string, string | null>; name: string | undefined; onDraft: (v: string | null) => void; onPick: () => void; locked: boolean }) {
+/** The voice that counts here may be one the provider ends; its date comes with the voice, read for the chosen client. */
+function SetVoiceEnds({ desk, id }: { desk: Desk; id: string }) {
+  const { tenant, brand } = desk.at;
+  const load = useCallback(() => studioApi.person({ provider_id: "elevenlabs", kind: "voice", person_id: id }, { tenant, brand }), [id, tenant, brand]);
+  return <VoiceEnds day={useSandbox(desk.mode, load).state.data?.voice?.ends_on} />;
+}
+
+function Setting({ desk, s, draft, name, onDraft, onPick, locked }: { desk: Desk; s: StudioSetting; draft: Record<string, string | null>; name: string | undefined; onDraft: (v: string | null) => void; onPick: () => void; locked: boolean }) {
   const id = useId();
   const changed = s.key in draft && draft[s.key] !== s.set_here;
   const here = s.key in draft ? draft[s.key] : s.set_here;
@@ -58,6 +65,7 @@ function Setting({ s, draft, name, onDraft, onPick, locked }: { s: StudioSetting
         <span className="small muted" data-testid={`pref-${s.key}-origin`}>
           {originText(s)}
         </span>
+        {PEOPLE_SETTINGS[s.key]?.kind === "voice" && s.value && (!desk.admin || desk.at.tenant) ? <SetVoiceEnds desk={desk} id={s.value} /> : null}
       </div>
       <div>
         {person ? (
@@ -160,7 +168,7 @@ function Form({ desk, p, place, onSaved, reload }: { desk: Desk; p: StudioPrefer
           <h3 className="as-h3">{g.title}</h3>
           <ul className="as-settings">
             {g.keys.map((k) => byKey.get(k)).filter((s): s is StudioSetting => !!s).map((s) => (
-              <Setting key={s.key} s={s} draft={draft} name={names[s.key]} locked={!mine || a.busy} onDraft={(v) => setDraft((d) => ({ ...d, [s.key]: v }))} onPick={() => setPick(s.key)} />
+              <Setting key={s.key} desk={desk} s={s} draft={draft} name={names[s.key]} locked={!mine || a.busy} onDraft={(v) => setDraft((d) => ({ ...d, [s.key]: v }))} onPick={() => setPick(s.key)} />
             ))}
           </ul>
         </section>

@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { automation, CATALOG, CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, DEFINITION, err, installM37, m37Gets, posts, VALID, type Call, type Reply } from "./fixtures/m37-backend";
-import { age, byKind, CATALOGUE, COLLECTION, ESTIMATE, note, people, person, PREFS, PROPOSAL, studioGets } from "./fixtures/studio";
+import { age, byKind, CATALOGUE, COLLECTION, ESTIMATE, note, people, person, PREFS, PROPOSAL, studioGets, voice } from "./fixtures/studio";
 
 const PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 type Ctx = Parameters<typeof m37Gets>[0];
@@ -198,4 +198,15 @@ test("workflow editor: the Select avatar step shows who is inherited and takes a
   await page.getByTestId("pick-dialog").locator('[data-person="look_a"]').getByTestId("person-pick").click();
   await expect(panel.getByTestId("step-person")).toContainText("Look A");
   await expect(panel).not.toContainText("look_a"); // a name, never the provider's identifier
+});
+
+test("a voice the provider ends carries a warning in the list and in the preference", async ({ page }) => {
+  const base = voice("v_a", "Voice A");
+  const ending = { ...base, voice: { ...(base.voice as unknown as Record<string, unknown>), ends_on: "2099-12-31" } };
+  await install(page, CTX_EDITOR, (c) => (c.method !== "GET" ? undefined : c.path === "studio/people" ? { body: people([ending, voice("v_b", "Voice B")]) } : c.path === "studio/people/elevenlabs/voice/v_a" ? { body: ending } : undefined));
+  await page.goto("/avatar-studio/voices");
+  await expect(page.locator('[data-person="v_a"]').getByTestId("voice-ends")).toContainText("ends this voice on 31 Dec 2099");
+  await expect(page.locator('[data-person="v_b"]').getByTestId("voice-ends")).toHaveCount(0);
+  await page.goto("/avatar-studio/preferences");
+  await expect(page.getByTestId("pref-voice_en").getByTestId("voice-ends")).toContainText("ends this voice on 31 Dec 2099");
 });

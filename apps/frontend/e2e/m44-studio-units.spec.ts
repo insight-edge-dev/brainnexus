@@ -1,6 +1,6 @@
 /** Mission 44: the words, the money and the changes of the Avatar & Voice Studio (pure functions, no page). */
 import { expect, test } from "@playwright/test";
-import { amountText, changesOf, dateText, priceText, totalText, unitsText, usdText } from "../src/lib/studio-client";
+import { amountText, changesOf, dateText, endsText, priceText, totalText, unitsText, usdText } from "../src/lib/studio-client";
 import { reasonText } from "../src/lib/executions-client";
 import { ESTIMATE, PREFS, price } from "./fixtures/studio";
 
@@ -40,4 +40,10 @@ test("a hold of the design check is a sentence; the finding stays readable behin
   const raw = "DESIGN_QUALITY_HELD: V-CONTRAST:cover: unreadable";
   expect(reasonText(raw)).toMatch(/^The design check stopped this piece: text is hard to read on its background\..*V-CONTRAST:cover/);
   expect(reasonText("Waiting for a person")).toBe("Waiting for a person");
+});
+
+test("a voice with an announced end says so before and after the day, and nothing without one", () => {
+  expect(endsText(null, "2026-12-25")).toBeNull();
+  expect(endsText("2026-12-31", "2026-12-31")).toBe("The provider ends this voice on 31 Dec 2026. Choose another voice before then.");
+  expect(endsText("2026-12-31", "2027-01-01")).toBe("The provider ended this voice on 31 Dec 2026. Choose another voice.");
 });
