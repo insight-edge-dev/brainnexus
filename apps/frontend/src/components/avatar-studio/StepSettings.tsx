@@ -57,7 +57,7 @@ export function StepSettings({ desk, type, config, readOnly, automation, languag
     const s = setting(key);
     if (!s) return <span className="small muted">{prefs.state.status === "error" ? "What the preferences say cannot be read now." : "Reading the preferences…"}</span>;
     const v = person ? (s.value_name ?? (s.value ? "somebody who is not in the stored list" : "nobody named")) : optionText(s.value);
-    return <span className="small muted" data-testid={`step-inherited-${key}`}>In the preferences: {v} ({originText(s).toLowerCase()}).</span>;
+    return <span className="small muted" data-testid={`step-inherited-${key}`}>In the preferences: {v} ({originText(s).replace(/^./, (x) => x.toLowerCase())}).</span>;
   };
   const person = step.person;
   const personKey = person ? (person.kind === "avatar" ? "avatar" : language === "hi" ? "voice_hi" : "voice_en") : "";

@@ -4,7 +4,7 @@
  * test_m44_studio*_db; two clients on a live stack by e2e-integration/studio.spec.ts.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, type Call, type Reply } from "./fixtures/m37-backend";
+import { automation, CATALOG, CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, DEFINITION, err, installM37, m37Gets, posts, VALID, type Call, type Reply } from "./fixtures/m37-backend";
 import { age, byKind, CATALOGUE, COLLECTION, ESTIMATE, note, people, person, PREFS, PROPOSAL, studioGets } from "./fixtures/studio";
 
 const PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -178,4 +178,24 @@ test("phone width: no page of the studio scrolls sideways, and the tabs work fro
   await page.getByTestId("studio-tabs").getByRole("link").first().focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/presenters/);
+});
+
+test("workflow editor: the Select avatar step shows who is inherited and takes a presenter from the same picker", async ({ page }) => {
+  const step = {
+    ...CATALOG.nodes.find((n) => n.type === "research")!, type: "select_avatar", category: "intelligence", label: "Select avatar", accepts: ["research", "script_generation"],
+    config_schema: { type: "object", additionalProperties: false, properties: { mode: { anyOf: [{ type: "string", enum: ["manual", "automatic"] }, { type: "null" }], default: null }, avatar_id: { anyOf: [{ type: "string", maxLength: 128 }, { type: "null" }], default: null } } },
+  };
+  const definition = { ...DEFINITION, nodes: [...DEFINITION.nodes, { id: "select_avatar_9", type: "select_avatar", config: {}, position: { x: 480, y: 320 } }], edges: [...DEFINITION.edges, { from: "script_generation_2", to: "select_avatar_9" }] };
+  await install(page, CTX_EDITOR, (c) => (c.path === "automations/validate" ? { body: VALID } : c.method === "GET" && c.path === "studio/people/heygen/avatar/look_a" ? { body: person("look_a", "Look A") } : undefined), {
+    "automations/catalog": { ...CATALOG, nodes: [...CATALOG.nodes, step] },
+    "automations/fx-auto-1": automation({ latest_definition: definition }),
+  });
+  await page.goto("/automations/fx-auto-1/editor");
+  await page.locator('.react-flow__node[data-id="select_avatar_9"]').click();
+  const panel = page.getByTestId("step-settings");
+  await expect(panel).toContainText("Look B"); // the client's inherited presenter
+  await panel.getByTestId("cfg-mode").selectOption("manual"); // opens the picker at once
+  await page.getByTestId("pick-dialog").locator('[data-person="look_a"]').getByTestId("person-pick").click();
+  await expect(panel.getByTestId("step-person")).toContainText("Look A");
+  await expect(panel).not.toContainText("look_a"); // a name, never the provider's identifier
 });
