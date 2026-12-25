@@ -38,8 +38,8 @@ MOST: dict[str, Most] = {
     "carousel": Most(pictures=6),
     "faceless_short": Most(pictures=6, speeches=6, speech_characters=1_600),
     "presenter_short": Most(pictures=5, speeches=5, speech_characters=1_500, clips=3, clip_seconds=48),
-    "hybrid_short": Most(pictures=7, speeches=7, speech_characters=1_600, clips=3, clip_seconds=48, scenes=2,
-                         scene_seconds=32),
+    "hybrid_short": Most(pictures=7, speeches=7, speech_characters=1_600, clips=3, clip_seconds=36, scenes=2,
+                         scene_seconds=14),
     "motion_graphic": Most(pictures=6, motion=1, motion_seconds=31),
     "longform_education": Most(pictures=10, speeches=10, speech_characters=7_000),
 }

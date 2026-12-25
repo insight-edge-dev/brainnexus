@@ -15,8 +15,8 @@ GO                 named human (``account_owner``) != operator  one bounded run:
 REVOKE             anyone in the tenant (stopping is free)      ends one kind or ALL
 =================  ==========================================  ==============================================
 
-Hard ceilings (``proposed_budget``) live in code, per provider, and in a DB CHECK (total <= 15,000,000 microcredits =
-USD 15 at the PROPOSED 1 microcredit = 1e-6 USD; migration ``0050_benchmark_limits``): a lower approval is always
+Hard ceilings (``proposed_budget``) live in code, per provider (total <= 10,000,000 microcredits = USD 10 at the PROPOSED
+1 microcredit = 1e-6 USD), with a wider DB CHECK behind them (15,000,000; migration ``0050_benchmark_limits``): a lower approval is always
 possible, a higher one needs a reviewed code and migration change (a new approval). They are planning limits, never an
 approval. Expiry <= 7 days (DB CHECK); a GO expires within 24 hours.
 
@@ -61,17 +61,17 @@ class Budget:
     daily_max_microcredits: int
 
 
-# PROPOSAL (owner planning ceilings of 2026-12-25: USD 15 for each of OpenAI, ElevenLabs and HeyGen, USD 45 together;
-# before that USD 5). The actual cap is 0 until a billing approver records one. The split per request / run / day is an
+# PROPOSAL (the owner's written test budget of 2026-12-26: USD 10 for each of OpenAI, ElevenLabs and HeyGen, HyperFrames
+# included in the last; before that USD 15 and USD 5). The actual cap is 0 until a billing approver records one. The split per request / run / day is an
 # AI-proposed default sized to the benchmark plan: lower values are always allowed.
-PROPOSED_BUDGET = Budget(usd_total="15.00", usd_per_microcredit="0.000001", max_microcredits=15_000_000,
+PROPOSED_BUDGET = Budget(usd_total="10.00", usd_per_microcredit="0.000001", max_microcredits=10_000_000,
                          per_request_max_microcredits=100_000, per_run_max_microcredits=5_000_000,
                          daily_max_microcredits=5_000_000)
 # One presenter clip of a minute costs far more than a picture or a paragraph of speech: at the upper bound of an
 # unconfirmed price (``media/benchmark/costs.PRICES``) the longest clip of the benchmark is USD 6.10.
-HEYGEN_BUDGET = Budget(usd_total="15.00", usd_per_microcredit="0.000001", max_microcredits=15_000_000,
-                       per_request_max_microcredits=6_500_000, per_run_max_microcredits=15_000_000,
-                       daily_max_microcredits=15_000_000)
+HEYGEN_BUDGET = Budget(usd_total="10.00", usd_per_microcredit="0.000001", max_microcredits=10_000_000,
+                       per_request_max_microcredits=6_500_000, per_run_max_microcredits=10_000_000,
+                       daily_max_microcredits=10_000_000)
 
 
 def proposed_budget(provider_id: str) -> Budget:

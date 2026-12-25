@@ -135,8 +135,8 @@ def test_wrong_answers_are_named(desk):
     a["people"]["owner"]["full_name"] = "Claude Code"
     assert "people.owner.full_name" in missing(a, e)
     a = answers()
-    a["limits_usd"]["heygen"] = 16
-    assert "limits_usd.heygen: more than 0 and at most 15" in missing(a, e)
+    a["limits_usd"]["heygen"] = 11
+    assert "limits_usd.heygen: more than 0 and at most 10" in missing(a, e)
     a = answers()
     a["prices"]["checked_on"] = (TODAY - timedelta(days=9)).isoformat()
     a["prices"]["openai_most_per_picture"] = 0.05
@@ -204,7 +204,7 @@ def test_the_whole_walk_and_what_the_gateway_makes_of_it(desk, scope, db, settin
     MR.seed_facts(settings, db, tenant, brand, f"prop-{uuid.uuid4().hex[:6]}")
     a = answers(tenant, brand, stage=stage)
     rc, out, asked = desk(a, db=db, settings=settings, stop_at=3)  # the billing approver is not there
-    assert rc == 2 and len(asked) == 3 and asked[2].startswith("I Bela Biller APPROVE SPENDING UP TO USD 45.00")
+    assert rc == 2 and len(asked) == 3 and asked[2].startswith("I Bela Biller APPROVE SPENDING UP TO USD 30.00")
     assert {k for _p, k, *_ in records(admin_engine, tenant)} == {"OWNER_VERIFY", "PROVIDER_APPROVE"}
     rc, out, asked = desk(a, db=db, settings=settings)
     assert rc == 0 and [x.split()[1] for x in asked] == ["Bela", "Olga"], asked
@@ -268,8 +268,8 @@ def test_the_template_asks_for_the_development_mode_and_needs_no_approver(desk):
     a = dev_answers("t", "b")
     assert cmd.problems(a, desk.env) == []
     assert "mode:" in missing({**a, "mode": "production"}, desk.env)
-    a["limits_usd"]["heygen"] = 16
-    assert "limits_usd.heygen: more than 0 and at most 15" in missing(a, desk.env)
+    a["limits_usd"]["heygen"] = 11
+    assert "limits_usd.heygen: more than 0 and at most 10" in missing(a, desk.env)
 
 
 def test_one_sentence_for_the_full_test_names_the_small_stage_first(desk, internal, db, settings, admin_engine):
@@ -310,7 +310,7 @@ def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(des
     assert "nobody else has verified them yet" in out and "cannot be published" in out and "test-x7" not in out
     got = made()
     assert {r.provider_id for r in got} == {"openai", "elevenlabs", "heygen", "cloudinary"} and len(got) == 4
-    assert all(r.max_microcredits <= 15_000_000 and r.operator_actor_id == f"owner-{tenant}"
+    assert all(r.max_microcredits <= 10_000_000 and r.operator_actor_id == f"owner-{tenant}"
                and r.rate_verification == "OWNER_VERIFIED_INDEPENDENT_PENDING" for r in got)
     assert records(admin_engine, tenant) == []  # no staging record, so nothing of staging is open
     assert dev.status(db, settings, tenant, environ=env)["ready"] is True

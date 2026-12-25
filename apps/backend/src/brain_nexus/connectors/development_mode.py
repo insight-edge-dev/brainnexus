@@ -11,8 +11,10 @@ Three modes, decided here and in the database, never by a request:
 Nothing leads from 1 to 2 or 3: a development record is read only in the development environment, it is another table
 with another purpose, and its outputs are test material that the publish gate refuses.
 
-The caps live in migration 0050 and count the whole installation for ever (spent, reserved and unclear amounts): USD 15
-for each provider, USD 45 together. A new authorization never resets them. The mode stops itself (``STOPS``); after a
+The owner's written test budget of 2026-12-26 is the limit: USD 10 for each provider (HyperFrames is paid from the HeyGen
+wallet and shares its 10) and USD 40 together, spent, reserved and unclear amounts of the whole installation for ever. No
+authorization above it is recorded here, and the database counts every order ever made against the recorded limit. Migration
+0050 holds the older, higher figures (15 and 45) as an outer wall. A new authorization never resets the money. The mode stops itself (``STOPS``); after a
 stop only a new typed authorization of the owner starts it again. The rates are verified by the owner only: the
 independent verification stays PENDING, and nothing made in this mode is evidence for a gate or an acceptance.
 """
@@ -38,7 +40,7 @@ PURPOSE = "development_test"
 LABEL = "development test, not approved for publication"
 RATES = "OWNER_VERIFIED_INDEPENDENT_PENDING"
 PROVIDERS = ("openai", "elevenlabs", "heygen", "cloudinary")
-PROVIDER_CAP, TOTAL_CAP, STORAGE_CAP = 15_000_000, 45_000_000, 2_000_000_000  # the same figures as migration 0050
+PROVIDER_CAP, TOTAL_CAP, STORAGE_CAP = 10_000_000, 40_000_000, 2_000_000_000  # docs/approvals/M44_OWNER_TEST_BUDGET_2026-12-26.md
 MAX_FAILURES = 3
 OUTPUT_CODE = "DEVELOPMENT_TEST_OUTPUT"  # the publish gate's refusal
 STOPS = {

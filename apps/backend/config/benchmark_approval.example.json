@@ -25,7 +25,7 @@
     "hyperframes_per_minute": null,
     "heygen_billing_step_seconds": null
   },
-  "limits_usd": {"openai": 15, "elevenlabs": 15, "heygen": 15},
+  "limits_usd": {"openai": 10, "elevenlabs": 10, "heygen": 10},
   "cloudinary": {
     "_comment": "The finished files are stored privately. free_plan: true only when the account is on the free plan.",
     "free_plan": null

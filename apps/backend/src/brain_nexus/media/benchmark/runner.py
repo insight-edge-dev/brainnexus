@@ -70,7 +70,7 @@ class BenchmarkRunCreate(BaseModel):
                                                        "when the QC asks for it (at most 3 attempts per item)")
     planned_offset_days: int = Field(default=400, ge=30, le=3000)
     confirm_spend: bool = False
-    max_microcredits: int | None = Field(default=None, ge=1, le=45_000_000, description="live: the most this run may "
+    max_microcredits: int | None = Field(default=None, ge=1, le=40_000_000, description="live: the most this run may "
                                          "cost; above the approved limits it is refused anyway")
     retakes: dict[str, int] = Field(default_factory=dict, max_length=11, description="live: piece id -> which paid "
                                     "remake of it a person asks for (1 = the first)")

@@ -13,7 +13,7 @@
 
 * ``development``  paid tests on this computer for an internal test client. The owner alone decides, with ONE typed
                  sentence, after the rights, prices, models and limits are shown; the owner may also be the operator. At
-                 most USD 15 per provider and USD 45 together over all development tests ever made here. It stops by itself.
+                 most USD 10 per provider and USD 40 together over all development tests ever made here. It stops by itself.
                  The prices are verified by the owner only (independent verification PENDING): no result is gate evidence.
 * ``staging``      the independent three-person walk below, unchanged.
 
@@ -501,7 +501,7 @@ def limits_of(a: dict[str, Any], plan: dict[str, Any]) -> dict[str, dict[str, in
 
 def development_limits(conn: Any, a: dict[str, Any], plan: dict[str, Any]) -> dict[str, dict[str, int]]:
     """What the owner authorizes: this stage on top of what development tests have already used, never above the owner's own
-    limit in the file. The database refuses more than USD 15 per provider and USD 45 together whatever is written here."""
+    limit in the file. More than USD 10 per provider is never recorded, whatever is written here."""
     from brain_nexus.connectors import development_mode as dev
     from brain_nexus.media.benchmark import costs
 
