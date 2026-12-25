@@ -1117,7 +1117,7 @@ def build_content_router(svc: Any) -> APIRouter:
             create = ProductionRunCreate.model_validate({
                 "brand_id": src["brand_id"], "property_id": src["property_id"], "pipeline": obj["pipeline"],
                 **({"topic": topic} if topic else {}),
-                **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "narration_language",
+                **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "language", "narration_language",
                                        "narration_voice_id") if obj.get(k) is not None}})
             co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
             try:

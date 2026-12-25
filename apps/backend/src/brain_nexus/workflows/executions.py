@@ -48,7 +48,8 @@ SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' E
        left(coalesce(e.result->'state'->>'selected_topic', nullif(e.objective->>'topic', ''), nullif(e.objective->>'objective', ''), e.plan->>'workflow_name',
                      'Execution'), 200) AS title,
        coalesce(e.plan->>'workflow_id', e.spec_workflow_id, e.objective->>'pipeline', '') AS workflow,
-       NULL::text AS automation_id, NULL::text AS trigger, e.correlation_id, e.actor_id,
+       e.objective->'test'->>'automation_id' AS automation_id,
+       CASE WHEN e.objective ? 'test' OR e.objective->>'test_run' = 'true' THEN 'test' END AS trigger, e.correlation_id, e.actor_id,
        CASE e.status WHEN 'RECEIVED' THEN 'queued' WHEN 'PLANNED' THEN 'queued' WHEN 'RUNNING' THEN
               CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN
                    CASE e.result->>'run_status' WHEN 'AWAITING_APPROVAL' THEN 'waiting_approval'
@@ -61,7 +62,7 @@ SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' E
        CASE WHEN e.idempotency_key LIKE 'production-b9c:automation:%' THEN 'automation'
             WHEN e.correlation_id LIKE 'prod-________-%' THEN 'production' END AS parent_kind,
        CASE WHEN e.idempotency_key LIKE 'production-b9c:automation:%' THEN substr(e.idempotency_key, 27) END AS parent_id,
-       false AS test_run
+       coalesce(e.objective ? 'test' OR e.objective->>'test_run' = 'true', false) AS test_run
   FROM brain_executions e
  WHERE e.tenant_id = :t"""
 
@@ -127,8 +128,8 @@ class Executions:
 
         if brand or brand_id:
             cond("h.brand_id = :b", b=brand or brand_id)
-        if client:
-            cond("h.kind IN ('automation', 'production')")
+        if client:  # Mission 44: a draft test is internal work, not something of the client's
+            cond("h.kind IN ('automation', 'production') AND NOT (h.kind = 'production' AND h.test_run)")
         if kind:
             cond("h.kind = :k", k=kind)
         if workflow and not client:
@@ -216,7 +217,8 @@ class Executions:
             if kind == "automation":
                 return self._automation(conn, p, tid, rid, client, view, EXPLAIN)
             row = self._brain(conn, p, tid, rid)
-            if (kind == "production") != ((row["objective"] or {}).get("kind") == PRODUCTION):
+            tested = (row["objective"] or {}).get("test")
+            if (kind == "production") != ((row["objective"] or {}).get("kind") == PRODUCTION) or (client and tested):
                 raise ClientError(404, "EXECUTION_NOT_FOUND", "execution not found")
             if kind == "production":
                 g = self._production(conn, tid, row, client, EXPLAIN)
@@ -280,6 +282,8 @@ class Executions:
                 "started_by": None if client else row.get("actor_id") or row.get("created_by"),
                 "parent": {"kind": parent[0], "id": parent[1]} if parent else None, "content_id": content_id,
                 "automation_id": str(row["automation_id"]) if row.get("automation_id") else None,
+                "test_run": bool(row.get("trigger") == "test" or (row.get("objective") or {}).get("test")
+                                 or (row.get("objective") or {}).get("test_run")),  # Mission 44
                 "client_view": client}
 
     def _brain(self, conn: Connection, p: Principal, tid: str, rid: uuid.UUID) -> dict[str, Any]:

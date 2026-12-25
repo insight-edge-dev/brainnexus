@@ -146,7 +146,7 @@ def collect(db: Database, tenant_id: str, brand_id: str, window_days: int,
         rows = conn.execute(text(
             "SELECT entry_id, brand_id, channel_id, platform, planned_date, topic, priority, status, approval_id,"
             " last_error, version, synthetic, updated_at FROM content_calendar_entries"
-            " WHERE tenant_id=:t AND brand_id=:b AND status NOT IN ('CANCELLED','DISCARDED')"
+            " WHERE tenant_id=:t AND brand_id=:b AND NOT test_run AND status NOT IN ('CANCELLED','DISCARDED')"
             " ORDER BY planned_date, entry_id LIMIT :n"), p).mappings().all()
         recs = [{"entry_id": str(r["entry_id"]), "brand_id": r["brand_id"], "channel_id": r["channel_id"],
                  "platform": r["platform"], "planned_date": r["planned_date"].isoformat(), "topic": r["topic"],

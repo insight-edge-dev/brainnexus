@@ -221,7 +221,8 @@ def _request(entry: dict[str, Any], params: StandardPipelineParams) -> Objective
         objective=(f"Topic: {entry['topic']}\n\nRun the standard content pipeline for {entry['platform']}: "
                    f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
         brand_id=entry["brand_id"], property_id=entry["property_id"], platform=entry["platform"],
-        channel_id=entry["channel_id"], format=entry["format"], standard_pipeline=params)
+        channel_id=entry["channel_id"], format=entry["format"], standard_pipeline=params,
+        language=entry.get("language"), test_run=entry.get("test_run") or None)
 
 
 def _step_output(view: dict[str, Any], role_id: str) -> dict[str, Any]:

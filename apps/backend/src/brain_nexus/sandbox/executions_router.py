@@ -118,6 +118,7 @@ class ExecutionHead(BaseModel):
     content_id: str | None
     automation_id: str | None
     production_run_id: str | None = None
+    test_run: bool = False  # Mission 44
     client_view: bool
 
 

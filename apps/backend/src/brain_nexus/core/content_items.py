@@ -291,7 +291,8 @@ _PROD_SQL = (
     "    'cost', s->'cost')), '[]'::jsonb)"
     "  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(result->'stages') = 'array' THEN result->'stages'"
     "                                 ELSE '[]'::jsonb END) s) AS stages"
-    " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'")
+    " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
+    " AND NOT (objective ? 'test')")  # Mission 44: a draft test is not content
 _AUTO_SQL = (
     "SELECT r.run_id, r.brand_id, r.automation_id, r.automation_version, r.schedule_id, r.account_id, r.trigger,"
     " r.scheduled_for, r.idempotency_key, r.status, r.attempt, r.error_code, r.detail->'result' AS result,"

@@ -1151,19 +1151,9 @@ class AutomationStore:
         n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
                               " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
         requested_format = (event or {}).get("content_format")
-        if plan.get("routing_rules"):  # Mission 43: conditional routing, decided once and recorded with the run
-            route = R.decide(plan["routing_rules"], trigger=trigger, event=(event or {}).get("event"),
-                             at=scheduled_for or _now(), run_number=int(n) + 1, requested_format=requested_format)
-            plan["routing"] = route or {"rule": None, "why": ["no rule matched: the definition's own values"]}
-            then = (route or {}).get("then") or {}
-            if then.get("hold"):
-                raise ClientError(409, "ROUTED_TO_HOLD", f"the routing rule {route['rule']!r} holds this run for a person")
-            if then.get("content_format"):
-                plan["pipeline"] = plan["pipeline_inputs"]["pipeline"] = D.FORMAT_PIPELINE[then["content_format"]]
-            if then.get("topic_source") == "knowledge":
-                plan.setdefault("topic_selection", {"source": "knowledge", "on_no_topic": "hold", "min_score": 0.0})
-            elif then.get("topic_source") == "requested":
-                plan.pop("topic_selection", None)
+        if R.route(plan, trigger=trigger, event=(event or {}).get("event"), at=scheduled_for or _now(),
+                   run_number=int(n) + 1, requested_format=requested_format).get("hold"):
+            raise ClientError(409, "ROUTED_TO_HOLD", f"the routing rule {plan['routing']['rule']!r} holds this run for a person")
         if requested_format and D.FORMAT_PIPELINE.get(requested_format) != plan["pipeline"]:
             raise ClientError(409, "REQUEST_FORMAT_UNSUPPORTED", "this automation does not produce the requested format")
         if event is not None:

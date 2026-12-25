@@ -1042,6 +1042,8 @@ class ObjectiveRequest(BrainModel):
     analytics: AnalyticsParams | None = None  # W16/W17/W18 (platform/channel "analytics")
     research: ResearchParams | None = None  # Batch 4 lane E: W02/W03 (platform/channel "research")
     guardian: GuardianParams | None = None  # Batch 5 lane E: W27/W28 (platform/channel "guardian")
+    language: Literal["en", "hi"] | None = None  # Mission 44: the language of the piece (None: not asked for)
+    test_run: Literal[True] | None = None  # Mission 44: a sandbox test of a workflow draft; no approval, no memory
     b6f: B6FParams | None = None  # Batch 6 lane F: W13/W15/W31-W34 (platform seo/journey/commercial/release)
 
     @model_validator(mode="after")

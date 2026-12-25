@@ -6,8 +6,12 @@
   accepted production runs that wait for a worker, of every client, for the core worker's relay. It returns ids only,
   never content, and reads through an owner-only policy keyed on a function-internal setting (the pattern of 0032
   ``youtube_quota_project_usage``), so the application role itself still sees no row of another client.
+* ``content_calendar_entries.language`` (en, hi or not asked for) and ``test_run``: the sandbox test of an unpublished
+  workflow draft uses an entry of its own that is in no calendar, takes no slot or topic from the client and can never
+  be prepared for publishing.
 
-Downgrade: the earlier list of kinds is enforced again for new rows; stored rows are kept (append-only table).
+Downgrade: the earlier list of kinds is enforced again for new rows; stored rows are kept (append-only table). Active test entries are
+cancelled first, so they cannot collide with a planned slot or topic.
 
 Revision ID: 0051_parallel_steps
 Revises: 0049_provider_selection
@@ -25,6 +29,9 @@ depends_on = None
 _DB = load_settings().db
 APP_ROLE, OWNER_ROLE = _DB.app_role, _DB.owner_role
 KINDS = "'transition','routing','policy','step','handoff','memory','approval'"
+ACTIVE = "status NOT IN ('CANCELLED','DISCARDED','REJECTED')"  # as in 0004
+CALENDAR = {"calendar_slot_active_uq": "tenant_id, channel_id, planned_date, slot_local",
+            "calendar_topic_active_uq": "tenant_id, channel_id, topic_key"}
 TABLE, NAME = "brain_execution_events", "brain_execution_events_kind_check"
 RELAY = "production_runs_to_hand_over(integer, integer, integer)"
 
@@ -53,11 +60,25 @@ def upgrade() -> None:
                " USING (current_setting('app.production_relay', true) = 'on')")
     op.execute("CREATE INDEX brain_executions_open_production_idx ON brain_executions (updated_at)"
                " WHERE status IN ('PLANNED', 'RUNNING') AND objective->>'kind' = 'production_run_b9c'")
+    op.execute("ALTER TABLE content_calendar_entries ADD COLUMN language text CHECK (language IN ('en','hi')),"
+               " ADD COLUMN test_run boolean NOT NULL DEFAULT false,"
+               " ADD CONSTRAINT calendar_test_never_scheduled CHECK (NOT test_run OR status <> 'SCHEDULE_PREPARED')")
+    for name, cols in CALENDAR.items():
+        op.execute(f"DROP INDEX {name}")
+        op.execute(f"CREATE UNIQUE INDEX {name} ON content_calendar_entries ({cols}) WHERE {ACTIVE} AND NOT test_run")
     op.execute(f"REVOKE ALL ON FUNCTION {RELAY} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION {RELAY} TO {APP_ROLE}")
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE content_calendar_entries NO FORCE ROW LEVEL SECURITY")  # forced RLS binds the owner
+    op.execute(f"UPDATE content_calendar_entries SET status='CANCELLED' WHERE test_run AND {ACTIVE}")
+    op.execute("ALTER TABLE content_calendar_entries FORCE ROW LEVEL SECURITY")
+    for name, cols in CALENDAR.items():
+        op.execute(f"DROP INDEX {name}")
+        op.execute(f"CREATE UNIQUE INDEX {name} ON content_calendar_entries ({cols}) WHERE {ACTIVE}")
+    op.execute("ALTER TABLE content_calendar_entries DROP CONSTRAINT calendar_test_never_scheduled,"
+               " DROP COLUMN test_run, DROP COLUMN language")
     op.execute("DROP INDEX IF EXISTS brain_executions_open_production_idx")
     op.execute("DROP POLICY IF EXISTS brain_executions_production_relay ON brain_executions")
     op.execute(f"DROP FUNCTION IF EXISTS {RELAY}")

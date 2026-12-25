@@ -47,6 +47,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
@@ -140,6 +141,9 @@ class ProductionRunCreate(_In):
     # Mission 39 lane J: the automation's narration language / voice (EN/HI). Optional; consent is checked by the
     # voiceover route before any provider request (fail closed); a mock run stays mock.
     narration_language: Literal["en", "hi"] | None = None
+    # Mission 44: the language of the whole piece (text, narration, captions, media). Absent = not asked for. A run
+    # that cannot be made in it HOLDs with the reason; it never returns another language instead.
+    language: Literal["en", "hi"] | None = None
     narration_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
 
@@ -381,6 +385,9 @@ class ProductionRunOut(BaseModel):
     created_at: str
     updated_at: str
     # home lane C (2026-12-21): additive views for the frontend (older clients ignore them)
+    language: str | None = None  # Mission 44: the requested language (None: not asked for)
+    test_run: bool = False  # Mission 44: a sandbox test of a workflow definition: no approval, no calendar, no content
+    test: dict[str, Any] | None = None  # what was tested: definition hash, automation, version, topic
     pipeline_stages: list[ProductionPipelineStage] = Field(default_factory=list)
     package: dict[str, Any] | None = None
     assets: list[ProductionAsset] = Field(default_factory=list)
@@ -403,6 +410,8 @@ class ProductionRunSummary(BaseModel):
     counts: dict[str, int]
     status_counts: list[ProductionStatusCount] = Field(default_factory=list)  # fm-3-brain: list form of ``counts``
     package_complete: bool | None = None  # home lane C: None until the package is assembled (stage 14)
+    language: str | None = None  # Mission 44
+    test_run: bool = False  # Mission 44
     created_at: str
     synthetic: Literal[True] = True
 
@@ -496,7 +505,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "knowledge", "spend_baseline", "title", "storyboard_ready",
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
-               "delegation", "pass", "planned_on",  # Mission 44: run by a worker, resumable without duplicates
+               "delegation", "pass", "planned_on", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
                "design",  # Mission 43: brief, quality report and score of the designed media
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
@@ -527,8 +536,12 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
     waiting: dict[str, Any] | None = None
     s.inputs = [*(f"state:{n}" for n in getattr(fn, "needs", ())), *STAGE_INPUTS.get(s.key, ())]
     missing = [n for n in getattr(fn, "needs", ()) if not st.get(n)]
-    if reuse_hold and "full" in getattr(fn, "needs", ()):
-        s.status, s.reason = "HELD", reuse_hold
+    hold = reuse_hold or st.get("language_hold")
+    if ctx.req.get("test") and s.key in AFTER_TEST:  # Mission 44
+        s.status, s.reason = "NOT_APPLICABLE", "TEST_RUN: a draft test is never approved, scheduled or measured"
+        s.provenance = dict(DETERMINISTIC)
+    elif hold and {"full", "approval_id"} & set(getattr(fn, "needs", ())):
+        s.status, s.reason = "HELD", hold
         s.provenance = dict(DETERMINISTIC)
     elif missing:
         s.status, s.reason = "BLOCKED", f"needs {', '.join(missing)} from an earlier stage"
@@ -618,6 +631,7 @@ class ProductionCoordinator:
                 "stages": stages, "invariants": res.get("invariants") or {},
                 "activity": activity(stages, res, obj, row), "version": VERSION,
                 "created_at": format_utc(row["created_at"]), "updated_at": format_utc(row["updated_at"]),
+                "language": obj.get("language"), "test_run": bool(obj.get("test")), "test": obj.get("test"),
                 **content_views(stages, res, obj, row),
                 "published": False, "real_spend_authorized": False, "synthetic": True}
 
@@ -634,6 +648,7 @@ class ProductionCoordinator:
                 "topic": (res.get("state") or {}).get("selected_topic") or row["objective"]["topic"], "counts": counts,
                 "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
                 "package_complete": ((res.get("state") or {}).get("package") or {}).get("complete"),
+                "language": row["objective"].get("language"), "test_run": bool(row["objective"].get("test")),
                 "created_at": format_utc(row["created_at"]),
                 "synthetic": True}
 
@@ -645,10 +660,11 @@ class ProductionCoordinator:
         return self.view(self._row(p, run_id))
 
     # ---- start / advance -------------------------------------------------------------------------------------------
-    def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str, *, durable: bool = False
-              ) -> tuple[bool, dict[str, Any]]:
+    def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str, *, durable: bool = False,
+              test: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
         """``durable``: the caller is a person's request; the run is stored and handed to a worker when there is one
-        (``production_b9c_handover``), so this returns at once with ``run_status`` QUEUED."""
+        (``production_b9c_handover``), so this returns at once with ``run_status`` QUEUED. ``test``: what a sandbox test
+        of a workflow definition tests (``workflows.automation.draft_test``); mock providers only."""
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
 
@@ -662,9 +678,14 @@ class ProductionCoordinator:
                 body = body.model_copy(update={"topic": theme.strip()[:200]})
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
+        if test is not None and body.ai_mode != "mock":
+            raise ProductionError(409, "TEST_IS_MOCK_ONLY", "a test run uses mock providers only")
+        if not body.language:  # Mission 44: likewise
+            drop |= {"language"}
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
-        objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop)}
+        objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
+                     **({"test": test} if test else {})}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
         try:
             row, created = self.store.create(
@@ -692,7 +713,7 @@ class ProductionCoordinator:
         self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
-        row = self._execute(p, row, body.model_dump(mode="json"), None)
+        row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {})}, None)
         return True, self.view(row)
 
     def carry_out(self, p: Any, row: dict[str, Any]) -> dict[str, Any]:
@@ -783,6 +804,7 @@ class ProductionCoordinator:
         runner = ScenarioRunner(api, author=who, approver=who, brand_id=row["brand_id"],
                                 property_id=row["property_id"], out_dir=out_dir, planned_date=planned,
                                 topic=req["topic"], run_tag=rid[:8])
+        runner.language, runner.test_run = req.get("language"), bool(req.get("test"))  # Mission 44
         runner._actors = {"author": row["actor_id"], "approver": "(independent approver: not this run)"}
         st: dict[str, Any] = {"spec": spec, "dir": out_dir / spec.key, **(res.get("state") or {})}
         st["pass"] = this
@@ -828,7 +850,8 @@ class ProductionCoordinator:
             return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
         sts = {s.status for s in stages}
         target = ExecutionStatus.FAILED if "FAILED" in sts else (
-            ExecutionStatus.PREPARED if stages[16].status == "PASS" else ExecutionStatus.HELD)
+            ExecutionStatus.PREPARED if stages[16].status == "PASS" or (req.get("test") and res["run_status"] == "COMPLETED")
+            else ExecutionStatus.HELD)
         self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]), target,
                               reason=f"production run {res['run_status']}", fields={"result": res})
         return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
@@ -951,6 +974,7 @@ STAGE_INPUTS: dict[str, tuple[str, ...]] = {
     "scheduling": ("stage:approval",), "performance": ("stage:scheduling", "request:observations"),
     "optimization": ("stage:performance",),
 }
+AFTER_TEST = frozenset({"approval", "scheduling", "performance", "optimization"})  # Mission 44: not part of a test
 MEDIA_STAGES = frozenset({"voiceover", "video_composition"})
 # Mission 44: what each stage waits for = what it reads (above), and the controls: the generation run (which reserves
 # budget) starts after all planning, nothing is made or bought before the compliance check, and the quality review, the
@@ -1158,12 +1182,14 @@ def _scope(p: Any, row: dict[str, Any]) -> Any:
     return Scope(tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=row["property_id"])
 
 
-def _knowledge(svc: Any, p: Any, brand: str, topic: str = "") -> list[dict[str, str]]:
-    """Approved brand knowledge (trusted, code-supplied) for the intelligence tasks."""
+def _knowledge(svc: Any, p: Any, brand: str, topic: str = "", language: str | None = None) -> list[dict[str, str]]:
+    """Approved brand knowledge (trusted, code-supplied) for the intelligence tasks, in the language of the run. Hindi
+    knowledge is used when it is about the topic; there is no English tag to tell what else belongs to it."""
     try:
-        from brain_nexus.memory.brand_memory import rank_by_topic
+        from brain_nexus.memory.brand_memory import about, rank_by_topic
 
-        rows = rank_by_topic(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=200), topic)
+        rows = wording.keep(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=200), language)
+        rows = about(rows, topic) if language == "hi" and topic else rank_by_topic(rows, topic)
     except Exception:  # noqa: BLE001 - no knowledge => tasks report insufficient evidence
         return []
     out = []
@@ -1247,8 +1273,62 @@ class _Ctx:
             self.st["knowledge"] = _knowledge(
                 self.co.svc, self.p, self.runner.brand_id,
                 "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
-                else str(self.req["topic"]))
+                else str(self.req["topic"]), self.req.get("language"))
         return self.st["knowledge"]
+
+    # Mission 44: the language of the run
+    def _wording_exists(self, rec: StageRecord) -> None:
+        """Nothing is translated: without approved words in the language the run stops before anything is planned."""
+        lang, topic = self.req.get("language"), str(self.req["topic"])
+        if not lang:
+            return
+        name = "Hindi" if lang == "hi" else "English"
+        rec.evidence["language"] = lang
+        if not wording.matches(topic, lang):
+            raise _Held(f"WORDING_MISSING: the piece is asked for in {name} but its topic '{topic[:80]}' is not written in "
+                        f"{name}; give the topic in {name} (nothing was translated or planned)", rec.evidence)
+        if lang == "hi" and not self._kn_full():
+            raise _Held(f"WORDING_MISSING: no approved Hindi knowledge about '{topic[:80]}'; add and approve Hindi "
+                        "knowledge on it (nothing was translated or planned)", rec.evidence)
+
+    def _language_problem(self) -> list[str]:
+        """The run's own words that are not in the requested language."""
+        lang, steps = self.req.get("language"), self._steps()
+        said = [{"text": self.st.get("title") or ""}]
+        for cap in ("C096", "C036", "C021", "C058", "C027", "C026"):
+            out = (steps.get(cap) or {}).get("output") or {}
+            said += [x for k in ("sentences", "beats") for x in out.get(k) or [] if isinstance(x, dict)]
+            said += [{"text": s.get(k)} for s in out.get("slides") or [] for k in ("headline", "body", "alt_text")]
+        return wording.problems(said, lang)
+
+    def _refuse_language(self, rec: StageRecord, bad: list[str]) -> None:
+        """A text in the wrong language is no draft for anyone: its approval is withdrawn and its slot given back."""
+        from brain_nexus.core import takeover
+
+        why = f"LANGUAGE_NOT_HONOURED: {len(bad)} text(s) are not in the requested language, e.g. '{bad[0][:80]}'"
+        with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+            takeover.revoke_pending(conn, self.st.get("approval_id"), "system:language-check", why[:500])
+        eid = (self.st.get("entry") or {}).get("entry_id")
+        if eid:
+            code, _ = self.api.post(f"/sandbox/v1/calendar/entries/{eid}/cancel", self.who, {"reason": why[:300]})
+            rec.evidence["calendar_entry_released"] = code == 200
+        self.st["language_hold"] = why
+        raise _Held(why, {**rec.evidence, "language": self.req.get("language"), "texts": bad[:5]})
+
+    def _media_language(self, rec: StageRecord) -> None:
+        """Captions and picture texts of the finished media are in the requested language too."""
+        lang = self.req.get("language")
+        if not lang:
+            return
+        texts = [str(t) for t in (self.st.get("design") or {}).get("alt_texts") or []]
+        for f in (f for b in rec.evidence.get("bundles") or [] for f in b.get("files") or []):
+            if f.get("mime_type") in ("application/x-subrip", "text/vtt") and f.get("file"):
+                path = self.st["dir"] / "artifacts" / "media" / str(f["file"])
+                texts += [wording.subtitle_text(path.read_text(encoding="utf-8"))] if path.is_file() else []
+        bad = [t for t in texts if not wording.matches(t, lang) and not (lang == "hi" and wording.share(t) >= 0.3)]
+        if bad:
+            raise _Held(f"LANGUAGE_NOT_HONOURED: captions or picture texts are not in the requested language, e.g. "
+                        f"'{bad[0][:80]}'", {**rec.evidence, "language": lang})
 
     def _kn(self) -> list[dict[str, str]]:
         """Knowledge points for the intelligence tasks (id + text only)."""
@@ -1286,6 +1366,13 @@ class _Ctx:
                 raise
             rec.reason = "W02/W03 ran; brand memory search returned no hit (see stage 7)"
         self.st["memory_search"] = rec.evidence.pop("memory_search", None)
+        if self.req.get("test"):  # Mission 44: a test asks nobody to approve its fixture research
+            from brain_nexus.core import takeover
+
+            with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
+                for w in ("w02", "w03"):
+                    takeover.revoke_pending(conn, (rec.evidence.get(w) or {}).get("approval_id"), "system:test-run",
+                                            "TEST_RUN: a draft test is never approved, scheduled or published")
         rec.evidence["selection"] = sel.evidence
         rec.reason = rec.reason.split("; memory search")[0] + " (synthetic fixture research records, labelled)"
         plan, aprov = self._advisory(rec, "research", {"question": self.req["topic"], "max_steps": 4,
@@ -1406,7 +1493,10 @@ class _Ctx:
     # 5 ------------------------------------------------------------------------------------------------------------
     def s_agent_delegation(self, rec: StageRecord) -> dict[str, Any]:
         self._need_topic(rec)
-        if self.st.get("planned_on"):  # Mission 44: this stage was interrupted; its own entry is not a conflict
+        self._wording_exists(rec)
+        if self.req.get("test"):  # in no calendar: it takes no slot or topic from the client
+            pass
+        elif self.st.get("planned_on"):  # Mission 44: this stage was interrupted; its own entry is not a conflict
             self.runner.planned_date = date.fromisoformat(self.st["planned_on"])
         else:
             self._free_calendar_slot(rec)
@@ -1465,6 +1555,8 @@ class _Ctx:
         self.runner._s4_content(self.spec, self.st, rec)
         res = self.st["full"]["result"]
         self.st["title"] = res.get("title")
+        if bad := self._language_problem():
+            self._refuse_language(rec, bad)
         prov = (self.st["full"]["plan"].get("spend") or {}).get("provider")
         kind = "mock" if prov == "mock" else ("deterministic" if not prov else "real")
         return {"kind": kind, "provider_id": prov or "none", "model_id": "mock" if kind == "mock" else None,
@@ -1628,7 +1720,7 @@ class _Ctx:
         # Mission 43: also by client, language, content type and length, and from the Super Admin's selections
         sel, sel_problem = provider_pipeline.resolve_safe(
             self.runner.brand_id, self.req.get("automation_id"), tenant_id=self.p.scope.tenant_id, db=self.co.svc.db,
-            language=self.req.get("narration_language"), content_type=self.spec.key,
+            language=self.req.get("narration_language") or self.req.get("language"), content_type=self.spec.key,
             seconds=sb.get("duration_s"))
         if real and sel_problem:  # never fall back to another paid provider than the one configured
             raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {sel_problem[:120]}")
@@ -1640,8 +1732,8 @@ class _Ctx:
         narrator = sel.narration if real else "mock"
         body = {"brand_id": self.runner.brand_id, "task_id": f"prod-{self.runner.run_tag}-vo", "storyboard": sb,
                 "workflow_id": self.spec.workflow_id, "provider_id": narrator, "submit": True}
-        if self.req.get("narration_language"):  # Mission 39 lane J: automation EN/HI voice selection
-            body["language"] = self.req["narration_language"]
+        if voice := self.req.get("narration_language") or self.req.get("language"):  # Mission 39 lane J; Mission 44
+            body["language"] = voice
         if self.req.get("narration_voice_id"):
             body["voice_id"] = self.req["narration_voice_id"]
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
@@ -1708,6 +1800,7 @@ class _Ctx:
             raise _Held(f"{pp.get('code')}: {pp.get('reason')}", {**rec.evidence,
                                                                  "_provenance": {**DETERMINISTIC,
                                                                                  "renderer": rec.evidence.get("renderer")}})
+        self._media_language(rec)
         if pp and pp.get("status") == "READY_FOR_APPROVAL":
             rec.reason = (rec.reason + "; " if rec.reason else "") + str(pp.get("reason"))
         return {**DETERMINISTIC, "renderer": rec.evidence.get("renderer"),
@@ -1730,6 +1823,10 @@ class _Ctx:
                 return
         except pd.Declined as e:
             declined = {"status": "NOT_MADE", "code": e.code, "reason": e.message}
+        if self.req.get("language") == "hi":  # the plain cards' font has no Devanagari: empty boxes are no media
+            raise _Held("HINDI_LAYOUT_UNAVAILABLE: only the creative engine can draw Hindi text and it made nothing"
+                        + (f" ({declined['code']}: {declined['reason'][:160]})" if declined else " (it is switched off)"),
+                        {**rec.evidence, "design": declined})
         self.runner._s8_render(self.spec, self.st, rec)
         if declined:
             rec.evidence["design"] = declined

@@ -434,6 +434,8 @@ class CalendarEntryCreate(RequestModel):
     # static_post / carousel run W10 (static creative specifications; nothing is rendered);
     # long_video (YouTube) runs W08 (long-form video specifications; nothing is rendered).
     format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
+    language: Literal["en", "hi"] | None = None  # Mission 44: the language of the piece; unset = not asked for
+    test_run: bool = False  # Mission 44: a test of a workflow draft: not in the calendar, never scheduled
 
 
 class CalendarReschedule(RequestModel):
@@ -504,6 +506,8 @@ class CalendarEntryOut(ResponseModel):
     created_by: str
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
+    language: str | None = None  # Mission 44
+    test_run: bool = False  # Mission 44
     synthetic: Literal[True] = True
 
 

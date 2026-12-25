@@ -52,7 +52,8 @@ ENTRY_COLUMNS = (
     "entry_id, tenant_id, brand_id, property_id, channel_id, platform, planned_date, slot_local, timezone, topic,"
     " topic_key, angle, category, format, priority, financial, trend_origin, knowledge_item_ids, knowledge_tags,"
     " status, source, source_execution_id, decision_sha256, plan_approval_id, content_execution_id, approval_id,"
-    " schedule_execution_id, last_error, version, created_by, synthetic, created_at, updated_at")
+    " schedule_execution_id, last_error, version, created_by, synthetic, created_at, updated_at,"
+    " language, test_run")
 INTENT_COLUMNS = (
     "intent_id, tenant_id, brand_id, entry_id, channel_id, platform, approval_id, asset_sha256, scheduled_at, timezone,"
     " local_time, idempotency_key, state, publish_state, manual_only, retry_plan, preflight, execution_id,"
@@ -68,7 +69,7 @@ class CalendarError(Exception):
 # ---- pure helpers ----------------------------------------------------------------------------------
 def topic_key(topic: str) -> str:
     """Order-insensitive normalized topic used for duplicate prevention."""
-    toks = sorted({t for t in re.findall(r"[a-z0-9]+", topic.lower()) if t not in STOP and len(t) > 1})
+    toks = sorted({t for t in re.findall(r"[a-z0-9\u0900-\u097f]+", topic.lower()) if t not in STOP and len(t) > 1})
     return " ".join(toks)[:200] or topic.strip().lower()[:200]
 
 
@@ -192,7 +193,7 @@ class CalendarStore:
     def list_entries(self, tenant_id: str, brand_id: str | None, *, start: date | None = None,
                      end: date | None = None, channel_id: str | None = None,
                      include_inactive: bool = True) -> list[dict[str, Any]]:
-        q = f"SELECT {ENTRY_COLUMNS} FROM content_calendar_entries WHERE tenant_id=:t"
+        q = f"SELECT {ENTRY_COLUMNS} FROM content_calendar_entries WHERE tenant_id=:t AND NOT test_run"
         params: dict[str, Any] = {"t": tenant_id}
         for cond, key, val in (("brand_id=:b", "b", brand_id), ("planned_date>=:s", "s", start),
                                ("planned_date<=:e", "e", end), ("channel_id=:c", "c", channel_id)):
@@ -241,9 +242,9 @@ class CalendarStore:
                         "INSERT INTO content_calendar_entries (entry_id, tenant_id, brand_id, property_id, channel_id,"
                         " platform, planned_date, slot_local, timezone, topic, topic_key, angle, category, format,"
                         " priority, financial, trend_origin, knowledge_item_ids, knowledge_tags, status, source,"
-                        " source_execution_id, decision_sha256, plan_approval_id, created_by) VALUES (:e, :t, :b, :p,"
+                        " source_execution_id, decision_sha256, plan_approval_id, created_by, language, test_run) VALUES (:e, :t, :b, :p,"
                         " :c, :pl, :d, :s, :tz, :to, :tk, :an, :ca, :f, :pr, :fi, :tr, :ki, :kt, :st, :so, :sx, :ds,"
-                        " :pa, :by)"),
+                        " :pa, :by, :la, :te)"),
                         {"e": eid, "t": tenant_id, "b": brand_id, "p": e.get("property_id"), "c": e["channel_id"],
                          "pl": e["platform"], "d": parse_date(e["planned_date"]), "s": e["slot_local"],
                          "tz": e["timezone"], "to": e["topic"], "tk": e.get("topic_key") or topic_key(e["topic"]),
@@ -252,9 +253,11 @@ class CalendarStore:
                          "tr": bool(e.get("trend_origin")), "ki": list(e.get("knowledge_item_ids", [])),
                          "kt": list(e.get("knowledge_tags", [])), "st": status, "so": source,
                          "sx": links.get("source_execution_id"), "ds": links.get("decision_sha256"),
-                         "pa": links.get("plan_approval_id"), "by": actor})
+                         "pa": links.get("plan_approval_id"), "by": actor, "la": e.get("language"),
+                         "te": bool(e.get("test_run"))})
                     self._event(conn, tenant_id, brand_id, actor, "entry_created",
-                                {"source": source, "topic": e["topic"], "channel_id": e["channel_id"],
+                                {"source": source, **({"test_run": True} if e.get("test_run") else {}),
+                                 "topic": e["topic"], "channel_id": e["channel_id"],
                                  "planned_date": e["planned_date"], "slot_local": e["slot_local"],
                                  "source_execution_id": str(links.get("source_execution_id") or "")},
                                 entry_id=eid, to_status=status, correlation_id=correlation_id)

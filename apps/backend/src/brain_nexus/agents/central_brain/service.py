@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.context import ContextEngine, ContextScopeError, topic_tags
 from brain_nexus.agents.central_brain.contracts import (
     ExecutionContext,
@@ -54,6 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core import takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
@@ -102,7 +104,9 @@ def status_for_failure(cls: FailureClass, workflow_id: str | None = None) -> Exe
 
 
 def request_sha256(actor_id: str, req: ObjectiveRequest) -> str:
-    body = {"op": "brain_execution", "actor": actor_id, "request": req.model_dump(mode="json")}
+    # Mission 44: the language and the test mark join the hash only when set (unchanged for every other request)
+    drop = {k for k in ("language", "test_run") if getattr(req, k) is None}
+    body = {"op": "brain_execution", "actor": actor_id, "request": req.model_dump(mode="json", exclude=drop)}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -369,7 +373,7 @@ class CentralBrain:
         cut, caps, cover = by_role.get("A19") or {}, by_role.get("A21") or {}, by_role.get("A20") or {}
         meta = by_role.get("A28") or {}
         style = [g["content"] for g in guidelines]
-        title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + ": the basics")
+        title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + wording.line(": the basics"))
         if key == ("A15", "C021"):
             return {"title": title, "topic": obj.intent.topic, "financial": financial, "platform": obj.platform,
                     "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:5]],
@@ -417,7 +421,7 @@ class CentralBrain:
         meta = by_role.get("A28") or {}
         style = [g["content"] for g in guidelines]
         topic = obj.intent.topic
-        title = script.get("title") or (topic[:1].upper() + topic[1:] + ": explained")
+        title = script.get("title") or (topic[:1].upper() + topic[1:] + wording.line(": explained"))
         if key == ("A15", "C058"):
             return {"title": title, "topic": topic, "financial": financial, "platform": obj.platform,
                     "points": [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120],
@@ -470,7 +474,7 @@ class CentralBrain:
         concept, deck = by_role.get("A18") or {}, by_role.get("A15") or {}
         design, qa, pkg = by_role.get("A20") or {}, by_role.get("A22") or {}, by_role.get("A28") or {}
         topic = obj.intent.topic
-        title = concept.get("title") or (topic[:1].upper() + topic[1:] + (
+        title = concept.get("title") or (topic[:1].upper() + topic[1:] + wording.line(
             ": a visual guide" if obj.format == "carousel" else ": the basics"))
         points = [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120], "text": k["content"]}
                   for k in knowledge[:5]]
@@ -519,8 +523,18 @@ class CentralBrain:
 
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
-        started_at = _clock()
         row = self._row(tenant_id, brand_id, execution_id)
+        token = wording.LANGUAGE.set(row["objective"].get("language"))  # Mission 44: the wording of this step
+        try:
+            return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
+                                         inject)
+        finally:
+            wording.LANGUAGE.reset(token)
+
+    def _execute_step_of(self, row: dict[str, Any], execution_id: str, tenant_id: str, brand_id: str, step_id: str,
+                         plan_sha256: str, prior: dict[str, dict[str, Any]], attempt: int,
+                         inject: dict | None) -> dict[str, Any]:
+        started_at = _clock()
         plan = ExecutionPlan.model_validate(row["plan"])
         if plan.plan_sha256 != plan_sha256:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "stale plan: digest differs from the workflow's")
@@ -697,6 +711,7 @@ class CentralBrain:
             "Central Brain draft")
         approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{execution_id}:{sha}")
         regulated = plan.approval.level == "L4_qualified_human"
+        test = bool(row["objective"].get("test_run"))  # Mission 44: a sandbox test of a workflow draft
         with self.db.scoped(tenant_id, brand_id) as conn:
             conn.execute(text(
                 "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256,"
@@ -706,6 +721,9 @@ class CentralBrain:
                 {"a": approval_id, "t": tenant_id, "b": brand_id, "p": row["property_id"],
                  "s": f"brain:{execution_id}:{title}"[:500], "h": sha, "au": "agent:A15",
                  "r": "regulated" if regulated else "standard", "l": plan.approval.level})
+            if test:  # same transaction: a test never waits in the approvals queue and can never be approved
+                takeover.revoke_pending(conn, str(approval_id), "system:test-run",
+                                        "TEST_RUN: a draft test is never approved, scheduled or published")
         agent = Principal(actor_id="agent:central-brain", roles=frozenset({"agent"}),
                           scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))
         obj = NormalizedObjective.model_validate(row["normalized"])
@@ -719,16 +737,18 @@ class CentralBrain:
                                  f"{s['title']} ({s['similarity']}, {s['review']})" for s in similar[:3])})
             self.store.record(tenant_id, brand_id, execution_id, "memory",
                               {"near_duplicates": similar[:5], "threshold": DUPLICATE_THRESHOLD})
-        mem_id = self.memory.record_content(agent, brand_id, title=title, content=payload,
-                                            source_ref=f"brain:{execution_id}:{sha[:16]}",
-                                            tags=topic_tags(obj.keywords)[:8])
-        self.store.record(tenant_id, brand_id, execution_id, "memory",
-                          {"memory_item_id": str(mem_id), "kind": "content_history", "status": "pending_approval",
-                           "trust": "quarantined"})
+        mem_id = None  # a test leaves no trace in the brand's memory
+        if not test:
+            mem_id = str(self.memory.record_content(agent, brand_id, title=title, content=payload,
+                                                    source_ref=f"brain:{execution_id}:{sha[:16]}",
+                                                    tags=topic_tags(obj.keywords)[:8]))
+            self.store.record(tenant_id, brand_id, execution_id, "memory",
+                              {"memory_item_id": mem_id, "kind": "content_history", "status": "pending_approval",
+                               "trust": "quarantined"})
         result = {"title": title, "payload": payload, "payload_sha256": sha, "review_summary": review.get("summary"),
                   "claims": review.get("claims", []), "findings": findings, "similar_prior_content": similar[:5],
                   "approval_level": plan.approval.level, "approver_role": plan.approval.approver_role,
-                  "memory_item_id": str(mem_id), "media": self._media_summary(plan, role_out), "synthetic": True}
+                  "memory_item_id": mem_id, "media": self._media_summary(plan, role_out), "synthetic": True}
         new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.AWAITING_APPROVAL,
                                     reason=f"pending human approval ({plan.approval.level})",
                                     fields={"approval_id": approval_id, "result": result},
@@ -969,7 +989,8 @@ class CentralBrain:
             objective=(f"Topic: {entry['topic']}\n\nCreate educational {entry['platform']} content explaining "
                        f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
             brand_id=brand, property_id=entry["property_id"], platform=entry["platform"],
-            channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id)
+            channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id,
+            language=entry.get("language"), test_run=entry.get("test_run") or None)
         try:
             _, view = self.submit(p, req, key, correlation_id)
         except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
@@ -999,6 +1020,8 @@ class CentralBrain:
         entry = self.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
         if entry is None:
             raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
+        if entry.get("test_run"):
+            raise CalendarError(409, "TEST_RUN", "a test run is never scheduled or published")
         if entry["status"] != "APPROVED":
             raise CalendarError(409, "NOT_APPROVED", f"entry is {entry['status']}; scheduling needs human approval")
         from brain_nexus.agents.central_brain.contracts import ScheduleParams

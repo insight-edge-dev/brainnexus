@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
     ContextStatus,
@@ -33,7 +34,7 @@ from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
 from brain_nexus.core.authz import AuthError, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
-from brain_nexus.memory.brand_memory import BrandMemory, rank_by_topic
+from brain_nexus.memory.brand_memory import BrandMemory, about, rank_by_topic
 
 LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
 
@@ -156,15 +157,22 @@ class ContextEngine:
 
         items.append(ContextItem(key="objective", status=ContextStatus.AVAILABLE,
                                  value={"text": obj.text, "intent": obj.intent.intent.value, "topic": obj.intent.topic,
-                                        "risk": obj.intent.risk.value, "notes": list(obj.sanitization_notes)},
+                                        "risk": obj.intent.risk.value, "notes": list(obj.sanitization_notes),
+                                        **({"language": req.language} if req.language else {})},
                                  source="request:objective", trust=Trust.UNTRUSTED))
 
         dropped: list[str] = []
 
         def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6,
                      topic: str | None = None) -> None:
-            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, tags, limit if topic is None else 200)
-            if topic is not None:  # Mission 43: what is known about this topic first, not what was stored first
+            hindi = key == "topic_knowledge" and req.language == "hi"
+            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, () if hindi else tags,
+                                  limit if topic is None and not hindi else 200)
+            if key == "topic_knowledge":  # Mission 44: a piece is made from knowledge in its own language only
+                rows_ = wording.keep(rows_, req.language)
+            if hindi:
+                rows_ = about(rows_, obj.intent.topic, tags)[:limit]
+            elif topic is not None:  # Mission 43: what is known about this topic first, not what was stored first
                 rows_ = rank_by_topic(rows_, topic)[:limit]
             kept = []
             for r in rows_:
@@ -222,6 +230,7 @@ class ContextEngine:
                 financial=obj.intent.domain.startswith("finance."), screen=_instruction_like)
             if ev is not None:
                 dropped.extend(f"mem:{c}" for c in ev["screened_chunk_ids"])
+                ev = {**ev, "items": wording.keep(ev["items"], req.language)}
                 items.append(ContextItem(key="memory_evidence", status=ContextStatus.AVAILABLE, value=ev,
                                          source="db:memory_chunks+memory_embeddings", trust=Trust.UNTRUSTED,
                                          ref_ids=tuple(f"mem:{i['chunk_id']}" for i in ev["items"])))
@@ -231,6 +240,7 @@ class ContextEngine:
                                                        keywords=obj.keywords, objective_text=obj.text)
             if ck is not None:
                 dropped.extend(ck["screened_ids"])
+                ck = {**ck, "items": wording.keep(ck["items"], req.language)}
                 items.append(ContextItem(key="category_knowledge", status=ContextStatus.AVAILABLE, value=ck,
                                          source="db:shared_knowledge_items+client_intelligence_items",
                                          trust=Trust.UNTRUSTED, ref_ids=tuple(i["item_ref"] for i in ck["items"])))
