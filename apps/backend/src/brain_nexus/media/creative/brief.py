@@ -811,7 +811,7 @@ def _hook(topic: Topic, pattern: HookPattern, calc: fin.VerifiedCalculation | No
 # ---- unit planning ----------------------------------------------------------------------------------------------
 def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict[str, bool],
                 presenter: str, points: int, requested: bool,
-                supplied: bool = False) -> tuple[list[Role], list[bool]]:
+                supplied: bool = False, exact: bool = False) -> tuple[list[Role], list[bool]]:
     """Content role of every unit plus whether the presenter appears in it (full: every unit; alternate: the
     presenter carries the talking units and B-roll motion graphics carry the data units).
 
@@ -847,16 +847,16 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
         middle[at:at] = ["point"] * min(gap, points)  # type: ignore[list-item]
     roles: list[Role] = [first, *middle[:body_n], "takeaway"]
     roles = roles[:n] if n >= 2 else roles[:1]
-    return roles, _presenter_units(roles) if presenter in ("full", "alternate") else [False] * len(roles)
+    return roles, _presenter_units(roles, middle=not exact) if presenter in ("full", "alternate") else [False] * len(roles)
 
 
-def _presenter_units(roles: list[Role]) -> list[bool]:
-    """The units the presenter speaks on camera: the opening and the closing, from five units on also the talking one
-    nearest to the middle. The others are told by the same voice over their own pictures and figures: a face that stays
+def _presenter_units(roles: list[Role], *, middle: bool = True) -> list[bool]:
+    """The units the presenter speaks on camera: the opening and the closing; in a draft of five units and more also the
+    talking one nearest to the middle (``middle``; a finished script is paid for by the second and does without). The others are told by the same voice over their own pictures and figures: a face that stays
     for a whole Short tires the eye, and every second of it is paid for."""
     n = len(roles)
     on = {0, n - 1}
-    if n >= 5:
+    if middle and n >= 5:
         on.add(min(range(2, n - 2), key=lambda i: (roles[i] not in ("point", "myth_fact"), abs(i - (n - 1) / 2), i)))
     return [i in on for i in range(n)]
 
@@ -1299,7 +1299,8 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     hook = _hook(topic, hook_pattern, calc, n_check)
     while True:  # a default unit count shrinks until the timing plan fits; a requested count is kept or refused
         roles, flags = _unit_roles(fmt.kind, fmt.key, n, design.layout_family, avail, fmt.presenter,
-                                   len(topic.points), req.units is not None, _supplied(topic))
+                                   len(topic.points), req.units is not None, _supplied(topic),
+                                   req.copy_override is not None and req.copy_override.exact)
         if len(roles) < n and (req.units or len(roles) < lo):
             raise BriefRefused("NOT_ENOUGH_CONTENT", f"this topic has content for {len(roles)} different units; "
                                "ask for fewer units or supply more copy", {"units_available": len(roles)})
