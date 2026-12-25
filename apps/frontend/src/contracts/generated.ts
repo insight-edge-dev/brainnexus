@@ -8856,7 +8856,7 @@ export interface ReleaseIn {
 export interface ReleaseState {
   "key_id": string | null;
   "manifest": Record<string, unknown> | null;
-  "signed_at": string | null;
+  "signed_at": UtcTimestamp | null;
   "state": "NO_MANIFEST" | "UNSIGNED" | "VALID" | "INVALID" | "CHANGED" | "UNKNOWN_KEY" | "REVOKED_KEY";
   "text": string;
 }

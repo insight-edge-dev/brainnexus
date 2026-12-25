@@ -443,7 +443,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await page.goto("/workspace");
     await page.getByTestId("ws-tab-media").click();
     await expect(page.getByTestId("media-tile")).toHaveCount(2);
-    await expect(page.getByTestId("media-img")).toHaveAttribute("src", /^\/api\/sandbox\/creative\/assets\/1{64}\/preview\?brand_id=fx-brand-a$/);
+    await expect(page.getByTestId("media-img")).toHaveAttribute("src", /^\/api\/sandbox\/creative\/assets\/1{64}\/preview\?brand_id=fx-brand-a&tenant_id=fx-client-a$/);
     await expect(page.locator('[data-kind="video"]')).toContainText("3.0 MB");
     await expect(page.locator('[data-kind="image"]')).toContainText("synthetic");
     await page.getByTestId("media-kind").selectOption("video");
