@@ -70,10 +70,52 @@ def _test_names() -> list[str]:
     return names
 
 
+PUBLICATION = "publication:"
+
+
+def _waits_for() -> dict[str, tuple[set[str], list[str]]]:
+    """capability -> (owner decisions that are open, what else must happen), from the placement audit, the owner's
+    decision list and the status file. Nothing here closes a row; it only says exactly what the row waits for."""
+    decided_by = {t: i["item_id"] for i in json.loads((ROOT / "apps/backend/src/brain_nexus/core/owner_decisions.json")
+                                                      .read_text(encoding="utf-8"))["items"] for t in i.get("refs", [])}
+    out: dict[str, tuple[set[str], list[str]]] = {}
+    for t, item in decided_by.items():
+        if t.count("/") == 2:
+            out.setdefault(t.split("/")[1], (set(), []))[0].add(item)
+    after = {r["item_id"].split("/")[1]: [] for r in _csv("RC4_PARTIALS_AUDIT_M40R.csv") if r["row"] == "triple"}
+    for r in _csv("RC4_PARTIALS_AUDIT_M40R.csv"):
+        if r["row"] == "triple" and r["verdict"] == "placed-post-publication":
+            after[r["item_id"].split("/")[1]].append(r["item_id"].split("/")[2])
+    for cap, flows in after.items():
+        if flows:
+            out.setdefault(cap, (set(), []))[1].append(f"{PUBLICATION}{cap} in {' '.join(flows)}")
+    for r in _csv("RC4_REQUIREMENTS_STATUS_M38.csv"):
+        cap = r["item_id"]
+        if not cap[:1] in ("C", "V", "O") or cap.startswith("CA44") or r["status"] not in (
+                "not live-validated", "governance-blocked", "externally blocked") or cap in out:
+            continue
+        need = r["external_dependency"] if r["external_dependency"] != "-" else r["required_authorization"]
+        out[cap] = (set(), [f"{cap}: {need.split('; PRIVATE_ACTUAL')[0][:200]}"])
+    return out
+
+
+def _sentence(caps: list[str], waits: dict[str, tuple[set[str], list[str]]]) -> str:
+    known = [waits[c] for c in caps if c in waits]
+    owner = sorted({x for d, _ in known for x in d})
+    more_ = [x for _, more in known for x in more]
+    late = [x.removeprefix(PUBLICATION) for x in more_ if x.startswith(PUBLICATION)]
+    parts = ([f"the owner's answer to {', '.join(owner)} (page /platform/decisions)"] if owner else []) + (
+        [f"a first real publication, because the step publishes or works on what was published ({', '.join(dict.fromkeys(late))})"]
+        if late else []) + [x for x in more_ if not x.startswith(PUBLICATION)]
+    return "waits for: " + "; ".join(dict.fromkeys(parts)) if parts else ""
+
+
 def rows() -> list[dict[str, str]]:
     ok = _acceptance()
     faces = {r["item_id"]: r for r in _csv("RC4_INTERFACE_MAP.csv")}
     out = []
+    waits = _waits_for()
+    linked = {r["item_id"]: r["linked_ids"].split() for r in _csv("RC4_REQUIREMENTS_STATUS_M38.csv")}
     for r in _csv("RC4_REQUIREMENTS_STATUS_M38.csv"):
         rid = r["item_id"] if r["item_id"] != "-" else f"PROPOSED: {r['topic'][:60]}"
         f = faces.get(r["item_id"], {})
@@ -87,7 +129,10 @@ def rows() -> list[dict[str, str]]:
                     "database": "see implementation", "integration": f.get("api") or "-",
                     "runtime_verification": ok.get(rid, "not yet in the integrated build"),
                     "evidence": r["test_evidence"], "known_defects": "see DEFECT_REGISTER_M44.md",
-                    "remaining": r["remaining_technical_work"], "external_dependency": r["external_dependency"]})
+                    "remaining": r["remaining_technical_work"],
+                    "external_dependency": (_sentence([c for x in [rid, *linked.get(r["item_id"], [])] for c in
+                                                       ([x, *linked.get(x, [])] if x[:1] == "A" else [x])], waits)
+                                            if cls == "PARTIALLY_IMPLEMENTED" else "") or r["external_dependency"]})
     ops, pages, tests = _operations(), _pages(), _test_names()
     for line in (DOCS / "PRODUCT_FEATURES_M44.txt").read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
