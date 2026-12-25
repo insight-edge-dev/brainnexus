@@ -826,7 +826,7 @@ def write_previews(avatars: list[dict[str, Any]], complete: bool | None, path: P
     """A local page with the providers' own pictures, to choose a presenter. It loads nothing but HeyGen's previews."""
     from html import escape as e
 
-    from brain_nexus.media.presenter_recommend import GIVEN_NAME_NOTE, by_given_name, recommend
+    from brain_nexus.media.presenter_recommend import recommend
 
     best = recommend(avatars, complete=complete)
 
@@ -838,7 +838,6 @@ def write_previews(avatars: list[dict[str, Any]], complete: bool | None, path: P
         return (f"<figure>{look}<figcaption><b>{e(str(x.get('name') or ''))}</b><br>Avatar 6{' and Avatar 3' if two else ''}"
                 f"<br><code>{e(x['avatar_id'])}</code></figcaption></figure>")
 
-    named = "".join(map(card, by_given_name(avatars)))
     seen = f"{len(avatars):,} looks read" + (", the whole list" if complete else
                                              "; HeyGen has more" if complete is False else "; whether HeyGen has more is not known")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -851,8 +850,7 @@ box-shadow:0 1px 4px #0002}}video,img{{width:100%;height:270px;object-fit:cover;
 code{{font-size:11px;word-break:break-all}}</style><h1>Choose a presenter</h1>
 <p>Stock presenters of your HeyGen account ({seen}). Note the ID of the one you want.</p>
 <h2>Recommended for business and finance</h2><div>{"".join(map(card, best["items"])) or "None."}</div>
-<ul>{"".join(f"<li>{e(n)}</li>" for n in best["notes"])}</ul>
-<h2>Given name common in India</h2><p>{e(GIVEN_NAME_NOTE)}</p><div>{named or "None in the list."}</div></html>
+<ul>{"".join(f"<li>{e(n)}</li>" for n in best["notes"])}</ul></html>
 """, encoding="utf-8", newline="\n")
     return path
 

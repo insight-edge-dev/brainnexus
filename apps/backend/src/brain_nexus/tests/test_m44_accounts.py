@@ -16,7 +16,7 @@ from brain_nexus.connectors.adapters.elevenlabs_adapter import ElevenLabsClient,
 from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
 from brain_nexus.media import presenter_catalog as pc
 from brain_nexus.media import provider_accounts as pa
-from brain_nexus.media.presenter_recommend import GIVEN_NAME_NOTE, by_given_name, recommend
+from brain_nexus.media.presenter_recommend import recommend
 from brain_nexus.tests.test_heygen_adapter import FakeTransport, err, ok
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
@@ -221,7 +221,7 @@ def test_the_command_is_closed_for_an_ai_session_and_reads_everything_for_a_pers
     out2 = _Tty()  # the recommendation can be shown again without asking anybody
     assert cmd.main(["--presenters"], io={**io_, "stdout": out2}) == 0 and "look_3" in out2.getvalue() and len(sent.calls) == n
     page = (tmp_path / "presenter-previews.html").read_text(encoding="utf-8")
-    assert "look_3" in page and "judge from the picture" in page and "Ravi Business Front" in page
+    assert "look_3" in page and "Ravi Business Front" in page
     (tmp_path / "presenter-previews.html").unlink()
     assert cmd.main(["--previews"], io={**io_, "stdout": _Tty()}) == 0 and (tmp_path / "presenter-previews.html").is_file()
 
@@ -380,8 +380,6 @@ def test_more_than_a_hundred_pages_are_read_and_a_cut_list_says_so(tmp_path):
     assert len(pc.catalog_view(cache, {}, brand_id="b", use="short_presenter")["avatars"]) <= pc.MAX_VIEW
     r = recommend(rows, complete=True)
     assert r["items"] == [] and any("no tags" in n for n in r["notes"])  # a word like Front is no business evidence
-    named = by_given_name(rows)
-    assert [x["name"] for x in named] == ["Nikhil L6 Front"] and "does not state" in GIVEN_NAME_NOTE
     # our own limit
     _s, video, *_ = clients(tmp_path, video=(sent := Long(500)))
     looks, _bad, more = video.read_avatar_looks(ownership="public")
