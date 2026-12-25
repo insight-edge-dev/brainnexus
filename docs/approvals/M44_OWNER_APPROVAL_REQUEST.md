@@ -130,7 +130,8 @@ confirm that this account is on the free plan.
 | Comparison clip, 60 seconds, if the money allows | English | HeyGen Avatar 3 |
 
 The small stage makes one static post, the English presenter Short and one sentence of Hindi narration. The full stage uses
-them again and does not buy them twice. On the screen, Hindi videos show English headings; the Hindi words come as subtitles.
+them again and does not buy them twice. In the Hindi videos the titles,
+headings, captions and notices are in Hindi too. Please let a Hindi reader check the wording when you review them.
 
 Every result is marked "development test, not approved for publication". **Nothing is published, and the system refuses to
 publish these files later.** You review everything in the dashboard at `/benchmark`.
