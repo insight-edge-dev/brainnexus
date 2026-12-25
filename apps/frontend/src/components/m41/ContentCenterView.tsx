@@ -68,7 +68,7 @@ export function ContentCenterView({
 function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMode; initialStatuses: readonly ContentStatus[]; initialClient: string | null }) {
   const { portal } = useShellStatus();
   const admin = portal.data?.platform_role === "platform_admin";
-  const ids = { client: useId(), brand: useId(), platform: useId(), format: useId(), dest: useId(), auto: useId(), from: useId(), to: useId(), q: useId(), origin: useId(), release: useId() };
+  const ids = { client: useId(), brand: useId(), platform: useId(), format: useId(), dest: useId(), auto: useId(), from: useId(), to: useId(), q: useId(), origin: useId(), release: useId(), language: useId(), provider: useId() };
   // The client filter is a platform administrator's choice; the backend pins anyone else to their own client.
   const [client, setClient] = useState(initialClient ?? "");
   const [brand, setBrand] = useState("");
@@ -78,6 +78,8 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
   const [automation, setAutomation] = useState("");
   const [origin, setOrigin] = useState("");
   const [release, setRelease] = useState("");
+  const [language, setLanguage] = useState("");
+  const [provider, setProvider] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
@@ -91,10 +93,11 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
     () =>
       contentApi.list({
         tenant_id: tenantParam, brand_id: brand || undefined, platform: platform || undefined, format: format || undefined,
-        destination: destination || undefined, automation_id: automation || undefined, origin: origin || undefined, release: release || undefined, created_from: from || undefined,
+        destination: destination || undefined, automation_id: automation || undefined, origin: origin || undefined, release: release || undefined,
+        language: language || undefined, provider: provider || undefined, created_from: from || undefined,
         created_to: to || undefined, q: query || undefined, status: statuses, limit: LIMIT, offset,
       }),
-    [tenantParam, brand, platform, format, destination, automation, origin, release, from, to, query, statuses, offset],
+    [tenantParam, brand, platform, format, destination, automation, origin, release, language, provider, from, to, query, statuses, offset],
   );
   const list = useSandbox<ContentItemList>(mode, load);
   const loadOverview = useCallback(() => contentApi.overview(tenantParam), [tenantParam]);
@@ -129,6 +132,8 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
     setAutomation("");
     setOrigin("");
     setRelease("");
+    setLanguage("");
+    setProvider("");
     setFrom("");
     setTo("");
     setQuery("");
@@ -136,7 +141,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
     setStatuses([]);
     setOffset(0);
   };
-  const filtered = !!(brand || platform || format || destination || automation || origin || release || from || to || query || statuses.length);
+  const filtered = !!(brand || platform || format || destination || automation || origin || release || language || provider || from || to || query || statuses.length);
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
     setOffset(0);
@@ -219,6 +224,8 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
           {select(ids.format, "Format", format, setFormat, "formats", "content-filter-format")}
           {select(ids.dest, "Destination", destination, setDestination, "destinations", "content-filter-destination")}
           {select(ids.auto, "Automation", automation, setAutomation, "automations", "content-filter-automation")}
+          {select(ids.language, "Language", language, setLanguage, "languages", "content-filter-language")}
+          {known.providers.size ? select(ids.provider, "Made with", provider, setProvider, "providers", "content-filter-provider") : null}
           {fixed(ids.origin, "Origin", origin, setOrigin, ORIGIN_OPTIONS, "content-filter-origin")}
           {fixed(ids.release, "Release", release, setRelease, RELEASE_OPTIONS, "content-filter-release")}
           <div className="field">
@@ -288,5 +295,5 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
 }
 
 function emptyFacets(): Record<FacetKey, Map<string, string>> {
-  return { clients: new Map(), brands: new Map(), platforms: new Map(), formats: new Map(), destinations: new Map(), automations: new Map() };
+  return { clients: new Map(), brands: new Map(), platforms: new Map(), formats: new Map(), destinations: new Map(), automations: new Map(), languages: new Map(), providers: new Map() };
 }

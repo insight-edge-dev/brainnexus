@@ -79,13 +79,13 @@ test("live view: a step shows what it received, from where, and where it goes", 
 });
 
 test("editor: one stored run on the drawing; the chosen step shows its input, files and findings of that run", async ({ page }, info) => {
-  const nodes = [node("manual_trigger_0", "Manual trigger", "completed"), node("research_1", "Research", "completed", { assets: 1 }), node("central_brain_2", "Central Brain planning", "failed", { reason: "No approved knowledge on this topic." })];
+  const nodes = [node("manual_trigger_0", "Manual trigger", "completed"), node("research_1", "Research", "completed", { assets: 1 }), node("script_generation_2", "Script generation", "failed", { reason: "No approved knowledge on this topic." })];
   const row = { kind: "automation", id: RUN, brand_id: "fx-brand-a", title: "Fixture run", workflow: null, automation_id: "fx-auto-1", trigger: "test", state: "failed", stored_status: null, error_code: null, attempt: 1, created_at: T, updated_at: T, duration_ms: 9000, correlation_id: null, test_run: true, parent: null, origin: "simulated", published_externally: false };
   const log = await installM37(page, {
     ...m38Gets(CTX_EDITOR),
     executions: { items: [row], next_cursor: null, counts: [] },
-    [`executions/automation/${RUN}/graph`]: graph("automation", nodes, [["manual_trigger_0", "research_1"], ["research_1", "central_brain_2"]], { state: "failed", files: [file("research_1")] }),
-    [`executions/automation/${RUN}/nodes/central_brain_2`]: inspector(nodes[2], { facts: [{ name: "topic", value: "What is a pip" }] }),
+    [`executions/automation/${RUN}/graph`]: graph("automation", nodes, [["manual_trigger_0", "research_1"], ["research_1", "script_generation_2"]], { state: "failed", files: [file("research_1")] }),
+    [`executions/automation/${RUN}/nodes/script_generation_2`]: inspector(nodes[2], { facts: [{ name: "topic", value: "What is a pip" }] }),
     [`executions/automation/${RUN}/nodes/research_1`]: inspector(nodes[1], { media: [file("research_1")] }),
   }, (c) => (c.path === "automations/validate" ? { body: VALID } : undefined));
   await serveMedia(page);
@@ -93,10 +93,8 @@ test("editor: one stored run on the drawing; the chosen step shows its input, fi
   await expect(page.getByTestId("flow-node")).toHaveCount(7);
   await expect(page.locator('[data-testid="flow-node"][data-state="failed"]')).toHaveCount(0); // the drawing alone has no states
   await page.getByTestId("editor-run-select").selectOption(RUN);
-  const last = await page.locator(".react-flow__node").evaluateAll((all) => all.map((n) => n.getAttribute("data-id")));
-  const brain = last.find((x) => x?.startsWith("central_brain"))!;
   await expect(page.locator('[data-testid="flow-node"][data-state="failed"]')).toHaveCount(1);
-  await step(page, brain).click();
+  await step(page, "script_generation_2").click();
   const record = page.getByTestId("node-run");
   await expect(record).toHaveAttribute("data-state", "failed");
   await expect(record).toContainText("No approved knowledge on this topic.");

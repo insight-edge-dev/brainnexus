@@ -1,9 +1,11 @@
-"""Origin and release in the search index of the Content Command Center (Mission 44, owner requirement of 2026-12-26; beyond
+"""Origin, release, language and providers in the search index of the Content Command Center (Mission 44, owner requirement of 2026-12-26; beyond
 RC4; sandbox, pre-T00).
 
 ``content_index`` gets ``origin`` and ``release`` as ``media.media_status`` derives them, so the list can be filtered by both
-and the home pages can say how many pieces are test fixtures. Both columns are derived like the rest of the index: every
-known piece that is not waiting already is queued to be computed again, nothing authoritative changes, and a downgrade only drops the columns.
+and the home pages can say how many pieces are test fixtures; ``language`` is what the run was asked for and ``providers`` the
+engines it ordered media from (``provider_request_links``). All four are derived like the rest of the index: every
+known piece that is not waiting already is queued to be computed again, nothing authoritative changes, and a downgrade only
+drops the columns.
 
 Revision ID: 0058_media_status
 Revises: 0057_final_directive
@@ -37,11 +39,14 @@ def upgrade() -> None:
     op.execute("ALTER TABLE content_index"
                " ADD COLUMN origin text NULL CHECK (origin IN ('TEST_FIXTURE', 'REAL_AI_GENERATED', 'OWN_RENDER', 'UPLOADED',"
                " 'UNKNOWN')),"
-               " ADD COLUMN release text NULL CHECK (release IN ('NOT_APPROVED', 'APPROVED_FOR_PUBLICATION'))")
+               " ADD COLUMN release text NULL CHECK (release IN ('NOT_APPROVED', 'APPROVED_FOR_PUBLICATION')),"
+               " ADD COLUMN language text NULL CHECK (length(language) <= 32),"
+               " ADD COLUMN providers text[] NOT NULL DEFAULT '{}' CHECK (cardinality(providers) <= 32)")
     op.execute("CREATE INDEX content_index_origin_idx ON content_index (tenant_id, origin, updated_at DESC)")
     _queue()
 
 
 def downgrade() -> None:
     op.execute("DROP INDEX content_index_origin_idx")
-    op.execute("ALTER TABLE content_index DROP COLUMN origin, DROP COLUMN release")
+    op.execute("ALTER TABLE content_index DROP COLUMN origin, DROP COLUMN release, DROP COLUMN language,"
+               " DROP COLUMN providers")

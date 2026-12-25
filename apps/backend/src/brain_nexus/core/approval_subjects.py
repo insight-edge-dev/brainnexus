@@ -30,7 +30,7 @@ SELECT r.result->'state'->>'approval_id' AS approval_id, r.execution_id, r.brand
   LEFT JOIN automation_runs root ON root.tenant_id = :t
        AND root.idempotency_key = split_part(split_part(own.idempotency_key, ':retry:', 1), ':auto:', 1)
  WHERE r.tenant_id = :t AND r.objective->>'kind' = 'production_run_b9c' AND r.result->'state'->>'approval_id' = ANY(:a)
- ORDER BY r.created_at"""
+ ORDER BY r.created_at, own.run_id IS NOT NULL, r.execution_id"""  # the last one names it: of two alike, the automation's
 
 
 def _plain(subject: str) -> tuple[str, str]:

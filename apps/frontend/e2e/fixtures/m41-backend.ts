@@ -54,7 +54,7 @@ export function summary(over: Record<string, unknown> = {}) {
   return {
     approval_decision: "PENDING", approval_id: "fx-approval-c1", asset_count: 3, automation: null, brand_id: "fx-brand-a", brand_name: "Fixture Brand A",
     client_name: null, content_id: CID, created_at: T, destination: { handle: null, id: "fx-channel-ig", kind: "channel", label: "Instagram channel 1", platform: "instagram", status: "planning" },
-    format: "instagram_carousel", format_label: "Instagram carousel", holds: 0, origin: "manual", platform: "instagram", production_run_id: RUN, property_id: "fx-property-a1",
+    format: "instagram_carousel", format_label: "Instagram carousel", language: "en", providers: null, holds: 0, origin: "manual", platform: "instagram", production_run_id: RUN, property_id: "fx-property-a1",
     published_at: null, real_asset_count: 0, required_action: "An independent approver reviews version 1.", scheduled_at: null, stalled: false,
     status: "awaiting_approval", status_label: "Awaiting approval", status_reason: "Waiting for an independent human approval of version 1.", synthetic: true,
     tenant_id: "fx-client-a", thumbnail_sha256: SLIDE1, media_status: mediaStatus(), title: "Budgeting basics (fixture)", topic: "Budgeting basics", updated_at: T2, version: 1, versions_count: 1, ...over,
@@ -64,7 +64,7 @@ export function summary(over: Record<string, unknown> = {}) {
 export function list(items: unknown[], over: Record<string, unknown> = {}) {
   return {
     facets: {
-      automations: [], brands: [{ id: "fx-brand-a", label: "Fixture Brand A" }, { id: "fx-brand-b", label: "Fixture Brand B" }], clients: [],
+      automations: [], languages: [{ id: "en", label: "English" }, { id: "hi", label: "Hindi" }], providers: [], brands: [{ id: "fx-brand-a", label: "Fixture Brand A" }, { id: "fx-brand-b", label: "Fixture Brand B" }], clients: [],
       destinations: [{ id: "fx-channel-ig", label: "Instagram channel 1" }], formats: [{ id: "instagram_carousel", label: "Instagram carousel" }], platforms: [{ id: "instagram", label: "instagram" }],
     },
     items, limit: 25, live_publishing: "OFF", offset: 0, status_counts: statusCounts({ awaiting_approval: items.length }), synthetic: true, total: items.length, truncated: false, ...over,

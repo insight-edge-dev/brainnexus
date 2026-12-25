@@ -83,7 +83,7 @@ test.describe("Automation Studio: execution history (Mission 40 PB)", () => {
     await expect(page.getByTestId("run-late")).toHaveCount(0); // lateness is only for scheduled runs
     await expect(page.getByTestId("run-approval")).toContainText("no approval request reported");
     await expect(page.getByTestId("run-fire")).toHaveCount(0);
-    await expect(page.getByTestId("run-cost")).toContainText("actual not reported");
+    await expect(page.getByTestId("run-cost")).toContainText("used not reported");
   });
 
   test("run history: scheduled runs say how late they started; missing timing is 'not reported', never on time", async ({ page }) => {

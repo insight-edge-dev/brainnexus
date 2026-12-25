@@ -43,7 +43,7 @@ test.describe("Super Admin dashboard", () => {
     await expect(page.getByTestId("gov-production")).toHaveText("HOLD");
     await expect(page.getByTestId("gov-live")).toHaveText("OFF");
     await expect(page.getByTestId("gov-commercial")).toHaveText("not reported");
-    await expect(page.getByTestId("credits-allocated")).toContainText("3,000,000");
+    await expect(page.getByTestId("credits-allocated")).toHaveText("3 credits");
     await expect(page.getByTestId("audit-row")).toHaveCount(1);
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
     expect(log.external).toEqual([]);
@@ -246,7 +246,7 @@ test.describe("client workspace", () => {
     await installM37(page, m37Gets(CTX_EDITOR));
     await page.goto("/workspace");
     await page.getByTestId("ws-tab-billing").click();
-    await expect(page.getByTestId("billing-reserved")).toContainText("420,000");
+    await expect(page.getByTestId("billing-reserved")).toContainText("0.42 credits");
     await expect(page.getByTestId("billing-brand-actual")).toHaveText("not reported");
     await expect(page.getByTestId("billing-automation-actual")).toContainText("0 credits");
     await expect(page.getByTestId("billing-alert")).toHaveAttribute("data-code", "SPEND_80_PCT");
@@ -361,7 +361,7 @@ test.describe("Automation Studio", () => {
     await page.getByTestId("sched-times").fill("10:00, 18:30");
     await page.getByTestId("sched-tz").fill("Europe/London");
     await page.getByTestId("sched-submit").click();
-    await expect(page.getByTestId("sched-done")).toContainText("synthetic");
+    await expect(page.getByTestId("sched-done")).toContainText("Real publishing stays switched off");
     expect(posts(log.calls, "automations/fx-auto-1/schedules")[0].body).toEqual({ kind: "weekly", spec: { times: ["10:00", "18:30"], weekdays: [2] }, timezone: "Europe/London", missed_policy: "skip" });
     await page.getByTestId("sched-pause").click();
     await expect.poll(() => posts(log.calls, "automations/schedules/fx-sched-1/status").length).toBe(1);
@@ -390,7 +390,7 @@ test.describe("workflow editor", () => {
     await expect(page.getByTestId("palette-add-schedule_trigger")).toBeDisabled(); // one trigger only
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid");
     await expect(page.getByTestId("editor-ceiling")).toContainText("Limit per run, not a price");
-    await expect(page.getByTestId("editor-ceiling")).toContainText("2,000");
+    await expect(page.getByTestId("editor-ceiling")).toContainText("0.002 credits");
 
     // Mandatory control: delete is blocked in the UI.
     await flowNode(page, "quality_assurance_4").click();

@@ -293,6 +293,34 @@ def test_lists_are_filtered_by_both_and_the_overview_says_what_is_a_fixture(env,
     assert {i["media_status"]["release"] for i in lib(release="APPROVED_FOR_PUBLICATION")} == {"APPROVED_FOR_PUBLICATION"}
 
 
+def test_lists_are_filtered_by_language_and_by_provider_and_a_client_sees_no_provider(env, runs, admin_engine):
+    fix, real = f"pr-{runs['fix']}", f"pr-{runs['real']}"
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE brain_executions SET objective = jsonb_set(objective, '{language}', '\"hi\"') WHERE execution_id=:r"),
+                  {"r": runs["real"]})
+        for need, provider in (("voice", "elevenlabs"), ("scene", "openai")):
+            c.execute(text(
+                "INSERT INTO provider_request_links (tenant_id, brand_id, request_key, kind, provider_id, execution_id, brief_id,"
+                " need_id, role, ordered_by) VALUES (:t, :b, :k, 'ORDERED', :p, :r, 'brief', :n, 'narration', 'x')"),
+                {"t": T1, "b": REAL, "p": provider, "k": f"m44s-{provider}", "r": runs["real"], "n": need})
+        c.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) VALUES (:t, 'run', :r)"), {"t": T1, "r": runs["real"]})
+    got = lambda who="boss", **q: call(env, who, "content/items", limit=100, **q).json()  # noqa: E731
+    ids = lambda **q: {i["content_id"] for i in got(**q)["items"]}  # noqa: E731
+    assert ids(language="hi") == {real} and ids(provider="elevenlabs") == {real} == ids(provider="openai", language="hi")
+    assert ids(provider="heygen") == set() and ids(language="en", provider="openai") == set()
+    page = got()
+    assert {"id": "hi", "label": "Hindi"} in page["facets"]["languages"]
+    assert [f["id"] for f in page["facets"]["providers"]] == ["elevenlabs", "openai"]
+    one = {i["content_id"]: (i["language"], i["providers"]) for i in page["items"]}
+    assert one[real] == ("hi", ["elevenlabs", "openai"]) and one[fix][1] == []
+    assert call(env, "boss", f"content/items/{real}").json()["providers"] == ["elevenlabs", "openai"]
+    seen = got("viewer")
+    assert seen["facets"]["providers"] == [] and {i["providers"] is None for i in seen["items"]} == {True}
+    assert call(env, "viewer", f"content/items/{real}").json()["providers"] is None
+    call(env, "viewer", "content/items", 403, provider="openai")
+
+
 def test_a_downloaded_fixture_is_named_one(env, runs):
     d = call(env, "fix", f"content/items/pr-{runs['fix']}").json()
     sha = d["assets"][0]["sha256"]

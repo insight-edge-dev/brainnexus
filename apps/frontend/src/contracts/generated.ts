@@ -2324,7 +2324,9 @@ export interface ContentFacets {
   "clients": ContentFacet[];
   "destinations": ContentFacet[];
   "formats": ContentFacet[];
+  "languages"?: ContentFacet[];
   "platforms": ContentFacet[];
+  "providers"?: ContentFacet[];
 }
 
 export interface ContentHold {
@@ -2361,6 +2363,7 @@ export interface ContentItemDetail {
   "format_label": string | null;
   "holds": number;
   "knowledge_references": number | null;
+  "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
   "media_status"?: MediaStatus | null;
@@ -2369,6 +2372,7 @@ export interface ContentItemDetail {
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
+  "providers"?: string[] | null;
   "publication": ContentPublication;
   "publication_note": string;
   "published_at": string | null;
@@ -2427,11 +2431,13 @@ export interface ContentItemSummary {
   "format": string | null;
   "format_label": string | null;
   "holds": number;
+  "language"?: string | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration";
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
+  "providers"?: string[] | null;
   "published_at": string | null;
   "real_asset_count": number;
   "required_action": string | null;

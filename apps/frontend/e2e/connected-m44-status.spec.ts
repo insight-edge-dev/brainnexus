@@ -185,3 +185,19 @@ test("benchmark: samples and finished pieces show the backend's status, and with
   await says(badge(page.locator('[data-testid=benchmark-sample-row][data-sample="L1"]')), "REAL_AI_GENERATED");
   await says(badge(page.locator('[data-testid=benchmark-sample-row][data-sample="L2"]')), "TEST_FIXTURE");
 });
+
+test("the list is filtered by language and, for operators only, by what a piece was made with", async ({ page }) => {
+  const l = list([summary()]);
+  const sent = (calls: { path: string; search: string }[], k: string) => calls.filter((c) => c.path === "content/items").map((c) => new URLSearchParams(c.search).get(k)).at(-1);
+  const log = await installM37(page, m41Gets("admin", { "content/items": { ...l, facets: { ...l.facets, providers: [{ id: "elevenlabs", label: "elevenlabs" }] } } }));
+  await page.goto("/content");
+  await page.getByTestId("content-filter-language").selectOption({ label: "Hindi" });
+  await expect.poll(() => sent(log.calls, "language")).toBe("hi");
+  await page.getByTestId("content-filter-provider").selectOption("elevenlabs");
+  await expect.poll(() => sent(log.calls, "provider")).toBe("elevenlabs");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("viewer")); // the backend names no provider to a client: there is no such filter
+  await page.goto("/content");
+  await expect(page.getByTestId("content-filter-language")).toBeVisible();
+  await expect(page.getByTestId("content-filter-provider")).toHaveCount(0);
+});

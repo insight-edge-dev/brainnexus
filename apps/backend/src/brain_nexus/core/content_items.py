@@ -61,6 +61,7 @@ STATUS_LABELS = {"researching": "Researching", "planning": "Planning", "generati
                  "cancelled": "Cancelled"}
 FORMAT_LABELS = {"whatsapp": "WhatsApp post", "shorts": "YouTube Short", "longform": "YouTube long-form video",
                  "static": "Static creative", "carousel": "Carousel"}
+LANGUAGES = {"en": "English", "hi": "Hindi"}
 FORMAT_PLATFORM = {"whatsapp": "whatsapp", "static": "whatsapp", "carousel": "whatsapp", "shorts": "youtube",
                    "longform": "youtube"}
 PRODUCTION_KIND = "production_run_b9c"
@@ -479,6 +480,7 @@ class ContentCenter:
         items = self._assemble(d)
         rows = [self._summary(p, d, c, items[c]) for c in content_ids if c in items]
         self._mark_outputs(tid, rows)
+        self._mark_providers(p, tid, rows)
         for r in rows:
             r.pop("_found", None)
         return {r["content_id"]: r for r in rows}
@@ -500,6 +502,23 @@ class ContentCenter:
                 r["media_status"], r["_found"] = media_status.overall(files.values()), files
         for r in rows:
             r.pop("_files")
+
+    def _mark_providers(self, p: Principal | None, tid: str, rows: list[dict[str, Any]]) -> None:
+        """The engines the shown version ordered media from; ``None`` for a client: which engines are used is for operators."""
+        hidden = p is not None and is_client(p)
+        for r in rows:
+            r["providers"] = None if hidden else []
+        if hidden:
+            return
+        for brand in {r["brand_id"] for r in rows if r["brand_id"] and r["production_run_id"]}:
+            mine = [r for r in rows if r["brand_id"] == brand and r["production_run_id"]]
+            with self.db.scoped(tid, brand) as conn:
+                found = dict(conn.execute(text(
+                    "SELECT execution_id, array_agg(DISTINCT provider_id ORDER BY provider_id) FROM provider_request_links"
+                    " WHERE tenant_id = :t AND brand_id = :b AND execution_id = ANY(:e) GROUP BY execution_id"),
+                    {"t": tid, "b": brand, "e": [r["production_run_id"] for r in mine]}).all())
+            for r in mine:
+                r["providers"] = list(found.get(r["production_run_id"]) or [])[:32]
 
     # ---- assembly ----------------------------------------------------------------------------------------------
     @staticmethod
@@ -652,6 +671,7 @@ class ContentCenter:
             "title": str(state.get("title") or state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic") or "Untitled content")[:200],
             "topic": state.get("selected_topic") or obj.get("topic") or (a or {}).get("topic"), "format": pipeline,
             "format_label": FORMAT_LABELS.get(pipeline or "", pipeline),
+            "language": str(obj["language"])[:32] if obj.get("language") else None,
             "platform": (dest or {}).get("platform") or FORMAT_PLATFORM.get(pipeline or ""), "destination": dest,
             "automation": ({"automation_id": str(a["automation_id"]), "name": a.get("automation_name"),
                             "run_id": str(a["run_id"]), "trigger": a["trigger"], "attempt": int(a["attempt"])}
@@ -679,7 +699,7 @@ class ContentCenter:
     # ---- list --------------------------------------------------------------------------------------------------
     def list(self, p: Principal, *, tenant_id: str | None = None, brand_id: str | None = None,
              platform: str | None = None, destination: str | None = None, fmt: str | None = None,
-             origin: str | None = None, release: str | None = None,
+             origin: str | None = None, release: str | None = None, language: str | None = None, provider: str | None = None,
              status: list[str] | None = None, automation_id: str | None = None, created_from: datetime | None = None,
              created_to: datetime | None = None, q: str | None = None, limit: int = 25, offset: int = 0
              ) -> dict[str, Any]:
@@ -688,14 +708,18 @@ class ContentCenter:
                 raise ContentError(422, "VALIDATION_FAILED", "status must be one of " + ", ".join(STATUSES))
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
             raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        if provider and is_client(p):
+            raise ContentError(403, "SCOPE_DENIED", "which providers are used is visible to operators only")
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
         scopes = self.scopes(p, tenant_id, all_clients=True)
         strict = not is_platform_admin(p) or tenant_id is not None
         prop = None if is_platform_admin(p) else p.scope.property_id
         filters = {"platform": platform or None, "destination": destination or None, "fmt": fmt or None,
-                   "automation": automation_id or None, "origin": origin, "release": release, "since": created_from, "until": created_to, "q": q or None}
+                   "automation": automation_id or None, "origin": origin, "release": release,
+                   "language": language or None, "provider": provider or None,
+                   "since": created_from, "until": created_to, "q": q or None}
         facets: dict[str, dict[str, str | None]] = {k: {} for k in ("clients", "brands", "platforms", "formats",
-                                                                    "destinations", "automations")}
+                                                                    "destinations", "automations", "languages", "providers")}
         found: list[tuple[datetime, str, str, str | None]] = []
         counts = {s: 0 for s in STATUSES}
         truncated = False
@@ -713,6 +737,8 @@ class ContentCenter:
             for s, n in per_status.items():
                 counts[s] += n
             found += [(updated, cid, tid, brand) for updated, cid in page]
+        if is_client(p):
+            facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
         shown = found[off:off + lim]
         live: dict[tuple[str, str], dict[str, Any]] = {}
@@ -752,6 +778,9 @@ class ContentCenter:
                     c.destination_id, c.brand_id or "")
             if c.automation_id:
                 facets["automations"][c.automation_id] = names.get(c.automation_id)
+            if c.language:
+                facets["languages"][c.language] = LANGUAGES.get(c.language, c.language)
+            facets["providers"].update({x: x for x in c.providers or []})
 
     @staticmethod
     def _visible(p: Principal, it: dict[str, Any]) -> bool:
@@ -773,6 +802,7 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "content item not found")
         summary = {**self._summary(p, d, content_id, versions), "media_status": None}
         summary.pop("_files")
+        self._mark_providers(p, d.tid, [summary])
         if not self._visible(p, summary):
             raise ContentError(404, "NOT_FOUND", "content item not found")
         return d, content_id, versions, summary

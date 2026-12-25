@@ -24,7 +24,7 @@ def test_the_backfill_reaches_every_client_and_row_security_is_restored(settings
     ids: dict[str, tuple[str, str]] = {}
     try:
         _alembic("downgrade", PREV)
-        assert not {"origin", "release"} & columns(admin_engine)
+        assert not {"origin", "release", "language", "providers"} & columns(admin_engine)
         with admin_engine.begin() as c:
             c.execute(text("SET LOCAL session_replication_role = replica"))
             for t in TS:
@@ -43,7 +43,7 @@ def test_the_backfill_reaches_every_client_and_row_security_is_restored(settings
                     {"a": auto, "t": t})
             c.execute(text("DELETE FROM content_index_dirty WHERE tenant_id = ANY(:t)"), {"t": list(TS)})
         _alembic("upgrade", "0058_media_status")
-        assert {"origin", "release"} <= columns(admin_engine)
+        assert {"origin", "release", "language", "providers"} <= columns(admin_engine)
         with admin_engine.connect() as c:
             for t in TS:
                 got = {(r[0], r[1]) for r in c.execute(text("SELECT kind, ref FROM content_index_dirty WHERE tenant_id=:t"), {"t": t})}

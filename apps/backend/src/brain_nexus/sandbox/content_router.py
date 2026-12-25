@@ -94,6 +94,8 @@ class ContentItemSummary(_Out):
     topic: str | None
     format: str | None
     format_label: str | None
+    language: str | None = None  # what the run was asked for; null: not recorded
+    providers: list[str] | None = None  # engines media was ordered from; null for a client (operators only)
     platform: str | None
     destination: ContentDestination | None
     automation: ContentAutomationRef | None
@@ -138,6 +140,8 @@ class ContentFacets(_Out):
     formats: list[ContentFacet]
     destinations: list[ContentFacet]
     automations: list[ContentFacet]
+    languages: list[ContentFacet] = []
+    providers: list[ContentFacet] = []  # operators only: always empty for a client
 
 
 class ContentItemList(_Out):
@@ -827,13 +831,15 @@ def build_content_router(svc: Any) -> APIRouter:
     def items(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
               destination: str | None = None, format: str | None = None,
               origin: MediaOrigin | None = None, release: MediaRelease | None = None,
+              language: str | None = Query(default=None, max_length=32), provider: str | None = Query(default=None, max_length=64),
               status: list[ContentStatus] | None = Query(default=None), automation_id: str | None = None,
               created_from: str | None = None, created_to: str | None = None,
               q: str | None = Query(default=None, max_length=200), limit: int = Query(default=25, ge=1, le=100),
               offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
         p = reader(authorization)
         return call(center.list, p, tenant_id=tenant_id, brand_id=brand_id, platform=platform,
-                    destination=destination, fmt=format, origin=origin, release=release, status=list(status or []), automation_id=automation_id,
+                    destination=destination, fmt=format, origin=origin, release=release,
+                    language=language, provider=provider, status=list(status or []), automation_id=automation_id,
                     created_from=_parse_day(created_from, "created_from"),
                     created_to=_parse_day(created_to, "created_to"), q=q, limit=limit, offset=offset)
 

@@ -15392,11 +15392,27 @@
             "title": "Formats",
             "type": "array"
           },
+          "languages": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContentFacet"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
           "platforms": {
             "items": {
               "$ref": "#/components/schemas/ContentFacet"
             },
             "title": "Platforms",
+            "type": "array"
+          },
+          "providers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContentFacet"
+            },
+            "title": "Providers",
             "type": "array"
           }
         },
@@ -15665,6 +15681,17 @@
             ],
             "title": "Knowledge References"
           },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "links": {
             "$ref": "#/components/schemas/ContentLinks"
           },
@@ -15728,6 +15755,20 @@
               }
             ],
             "title": "Property Id"
+          },
+          "providers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providers"
           },
           "publication": {
             "$ref": "#/components/schemas/ContentPublication"
@@ -16195,6 +16236,17 @@
             "title": "Holds",
             "type": "integer"
           },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "media_status": {
             "anyOf": [
               {
@@ -16247,6 +16299,20 @@
               }
             ],
             "title": "Property Id"
+          },
+          "providers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providers"
           },
           "published_at": {
             "anyOf": [
@@ -97822,6 +97888,40 @@
                 }
               ],
               "title": "Release"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
             }
           },
           {

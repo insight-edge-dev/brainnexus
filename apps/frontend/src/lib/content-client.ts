@@ -96,6 +96,8 @@ export interface ContentFilters {
   destination?: string;
   format?: string;
   origin?: string;
+  language?: string;
+  provider?: string;
   release?: string;
   status?: readonly ContentStatus[];
   automation_id?: string;
@@ -113,7 +115,7 @@ export function listQuery(f: ContentFilters): string {
   const u = new URLSearchParams();
   const t = tenant(f.tenant_id);
   if (t) u.set("tenant_id", t);
-  for (const k of ["brand_id", "platform", "destination", "format", "origin", "release", "automation_id"] as const) {
+  for (const k of ["brand_id", "platform", "destination", "format", "origin", "release", "language", "provider", "automation_id"] as const) {
     const v = f[k]?.trim();
     if (v) u.set(k, v);
   }
