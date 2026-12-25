@@ -343,9 +343,12 @@ DEV_FUNCS = ("development_used(text, text, timestamptz)", "development_stored_by
 
 def _development() -> None:
     op.execute(DEV_DDL)
+    # The owner role reads no client under forced row security: without this the statement below would mark nobody.
+    op.execute("ALTER TABLE tenants NO FORCE ROW LEVEL SECURITY")
     for t in SYNTHETIC_CLIENTS:  # only where they exist: no other client is ever marked by a migration
         op.execute(f"INSERT INTO {INTERNAL} (tenant_id, marked_by) SELECT tenant_id, 'migration 0050' FROM tenants"
                    f" WHERE tenant_id = '{t}'")
+    op.execute("ALTER TABLE tenants FORCE ROW LEVEL SECURITY")
     for t in DEV_TABLES:
         op.execute(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY")
