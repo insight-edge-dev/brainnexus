@@ -181,6 +181,7 @@ class VoiceoverBody(_Body):
     language: str = Field(default="en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
     submit: bool = False  # True: send through the provider gateway (mock answers; real refused). Default: prepare
     speech_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")  # ElevenLabs model of the run's choice
+    direction: Direction | None = None  # pace, delivery and pronunciations of the run's choice; null: the settings
 
 
 class SubtitleSyncBody(_Body):
@@ -598,7 +599,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         return _registered(p, b, production.prepare_voiceover(ctx, segments=segs, workflow_id=body.workflow_id,
                                                               task_id=body.task_id, voice_id=body.voice_id,
                                                               provider_id=body.provider_id, language=body.language,
-                                                              speech_model=body.speech_model))
+                                                              speech_model=body.speech_model, direction=body.direction))
 
     @r.post("/subtitles/sync", response_model=M.SubtitleSyncResponse)
     def subtitles_sync(body: SubtitleSyncBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:

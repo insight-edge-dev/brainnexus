@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from brain_nexus.connectors.provider_types import Operation, ProviderRequest
 from brain_nexus.media.provider_tasks import PreparedTask, _pieces
 from brain_nexus.media.video_tasks import recorder_is_ai
+from brain_nexus.media.voice_direction import Direction
 
 PROVIDER_ID = "elevenlabs"
 TYPICAL_CHARS_PER_S = 14.0     # planning figure (narration pace), never a cost bound
@@ -170,6 +171,7 @@ class NarrationTask(BaseModel):
     voice_id: str | None = Field(default=None, pattern=_ID)     # explicit; else brand override / language default
     use: VoiceUse = "narration"
     voice_settings: dict[str, Any] = Field(default_factory=dict)
+    direction: Direction = Direction()                          # pace, delivery and pronunciations of the run's choice
     variant: int = Field(default=0, ge=0, le=99)                # deliberate re-take of identical audio
 
 
@@ -245,6 +247,9 @@ def prepare_narration(task: NarrationTask, *, tenant_id: str, brand_id: str, cor
     if limit is None:
         return [PreparedTask(task_id=task.task_id, status="HELD",
                              reason=f"MODEL_LIMIT_UNKNOWN: {cfg.model_id} has no documented character limit")]
+    if not task.direction.plain:  # only what the voice reads changes; the script of the task stays the script
+        task = task.model_copy(update={"script": task.direction.spoken(task.script), "voice_settings": {
+            **task.direction.settings(cfg.model_id), **task.voice_settings}})
     texts = segment_script([task.script], max_chars=limit)
     settings = render_settings(task, output_format=cfg.output_format, locators=cfg.pronunciation_locators)
     out: list[PreparedTask] = []
