@@ -1756,6 +1756,11 @@ class _Ctx:
             seconds=sb.get("duration_s"), **_studio_layers(self.req))
         if real and sel_problem:  # never fall back to another paid provider than the one configured
             raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {sel_problem[:120]}")
+        who = studio_choice(self.co.svc, self.p, self.runner.out_dir.name, self.req) if real else None
+        if who is not None:
+            from brain_nexus.media.studio_choice import narrated
+
+            sel = narrated(sel, who["result"].get("narration"))
         sel = sel.for_mode("real" if real else "mock")
         self.st["provider_pipeline"] = {**sel.model_dump(mode="json"), "problem": sel_problem,
                                         "lip_sync": sel.lip_sync()}
@@ -1768,8 +1773,7 @@ class _Ctx:
             body["language"] = voice
         if self.req.get("narration_voice_id"):
             body["voice_id"] = self.req["narration_voice_id"]
-        elif real and (who := studio_choice(self.co.svc, self.p, self.runner.out_dir.name, self.req)) is not None \
-                and who["voice_provider"] == narrator:
+        elif who is not None and who["voice_provider"] == narrator:
             body["voice_id"] = who["voice_id"]
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
         _hold_on_unavailable(code, r)

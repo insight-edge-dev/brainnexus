@@ -20,7 +20,7 @@ from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import studio_estimate as se
 from brain_nexus.media.http_range import UNSATISFIABLE, parse_range
 from brain_nexus.media.studio_catalogue import Reader
-from brain_nexus.media.studio_choice import Ask, Studio
+from brain_nexus.media.studio_choice import Ask, Studio, narrated
 from brain_nexus.media.studio_library import Library
 from brain_nexus.media.studio_preferences import Preferences
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
@@ -737,7 +737,7 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
             sel, _why = pp.resolve_safe(body.brand_id, body.automation_id, tenant_id=plan["tenant_id"], db=svc.db,
                                         account_id=body.account_id, language=body.language, request=body.wish(),
                                         content_type=body.content_format or None, seconds=body.seconds)
-            out = se.estimate(sel, ask, rates=se.verified_rates(svc.db, svc.settings, plan["tenant_id"], body.brand_id),
+            out = se.estimate(narrated(sel, plan["narration"]), ask, rates=se.verified_rates(svc.db, svc.settings, plan["tenant_id"], body.brand_id),
                               characters=body.characters, pictures=body.pictures, b_roll=body.b_roll, motion=body.motion,
                               avatar_engines=(plan["avatar"] or {}).get("engines"))
             return {**out, "needed_for_real": plan["needed_for_real"]}

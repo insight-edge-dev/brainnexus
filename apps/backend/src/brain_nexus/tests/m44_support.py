@@ -5,6 +5,8 @@ from __future__ import annotations
 from sqlalchemy import text
 
 
+STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_collection_clients", "studio_collection_items",
+          "studio_collections")
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 
 
@@ -12,7 +14,7 @@ def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("client_provider_choices", "provider_request_links", *DEVELOPMENT):
+        for t in ("client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND"

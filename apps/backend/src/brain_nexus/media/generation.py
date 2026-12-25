@@ -757,6 +757,7 @@ def _studio(db: Any, settings: Any, tenant: str, brand: str, brief: Any, choices
     who = sc.choices_for(db, settings, tenant, brand, run)
     if who is None:
         return choices, sel
+    sel = sc.narrated(sel, who["narration"])
     if presenter and sel.presenter != "none" and not (choices.avatar_id or who["avatar_id"]):
         raise GenerationRefused("PRESENTER_NOT_CHOSEN", "nobody is chosen to present this piece yet; choose one of the "
                                 "proposals stored with the run (nothing was sent)")

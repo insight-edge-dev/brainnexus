@@ -194,14 +194,17 @@ class Studio:
         out: dict[str, Any] = {"mode": sel.mode, "simulated": ask.simulated, "passed_over": [], "candidates": {}}
         voice = avatar = None
         said: str | None = None
-        wants_voice = speaks and sel.narration != "none"
+        # Nobody set who narrates: an ElevenLabs voice chosen here brings its provider with it, else OpenAI speaks as before.
+        free = sel.narration == "openai" and "narration" not in origin
+        wants_voice = speaks and (free or sel.narration in ("elevenlabs", "mock"))
+        narrator = sel.narration
         wants_face = speaks and sel.presenter != "none" if ask.presenter is None else ask.presenter
         engines = {sel.presenter_engine} if sel.presenter_engine != "auto" else {"avatar_6", "avatar_3"}
         ctx = _Ctx(t, b, ask, shape, words, results, st, engines, out["passed_over"])
         first = "avatar" if sel.avatar and not sel.voices.get(ask.language) else "voice"
         for kind in (first, "voice" if first == "avatar" else "avatar"):
             if not (wants_voice if kind == "voice" else wants_face):
-                notes.append("No voice is needed: " + ("this format is silent." if not speaks else "narration is switched off.")
+                notes.append("No voice is chosen here: " + ("this format is silent." if not speaks else _OWN_VOICE[sel.narration])
                              if kind == "voice" else "No presenter is needed: " + (
                                  "nobody appears in this format." if not speaks else "the settings or the workflow use none."))
                 out[kind] = None
@@ -216,8 +219,15 @@ class Studio:
                 voice = got["choice"]
             else:
                 avatar = got["choice"]
-        if voice and avatar and voice["gender"] and avatar["gender"] and voice["gender"] != avatar["gender"]:
-            notes.append("The provider labels the voice and the presenter differently; the settings name both, so they stay.")
+        if voice and avatar and _alike(voice["gender"], avatar["gender"]) is False:
+            notes.append("The providers label the voice and the presenter differently; nothing better matched the settings and what "
+                         "is open to this client.")
+        if voice and voice["provider_id"] == "elevenlabs":
+            narrator = "elevenlabs"
+        elif free and wants_voice and voice is None and not ask.simulated and not (
+                sel.mode == "manual" and out["candidates"]["voice"]):
+            wants_voice = False
+            notes.append("No ElevenLabs voice can be used for real generation now, so OpenAI's voice narrates.")
         if ask.simulated:  # nobody open yet: the placeholder keeps the whole workflow usable
             for kind, need in (("voice", wants_voice), ("avatar", wants_face)):
                 if need and out[kind] is None and not (sel.mode == "manual" and out["candidates"][kind]):
@@ -230,7 +240,7 @@ class Studio:
                 "The selection is manual: a person picks one of the proposals." if sel.mode == "manual"
                 else "Nothing open to this client can be used for real generation now."))
         out["engine"] = self._engine(ask, sel, avatar, usual) if wants_face else None
-        out |= {"narration": sel.narration, "presenter": sel.presenter, "speech_model": sel.speech_model,
+        out |= {"narration": narrator, "presenter": sel.presenter, "speech_model": sel.speech_model,
                 "quality": sel.quality, "notes": notes, "ask": ask.view(), "tenant_id": t, "brand_id": b,
                 "needed_for_real": list({(n["code"]): n for x in ready.values() if x for n in x["needed_for_real"]}.values()),
                 "uses_simulated": ask.simulated}
@@ -313,7 +323,7 @@ class Studio:
             if old["brand_id"] != brand_id:
                 raise ClientError(404, "NOT_FOUND", "selection not found")
             keep = ("mode", "status", "avatar", "voice", "engine", "candidates", "passed_over", "notes", "needed_for_real",
-                    "speech_model")
+                    "speech_model", "narration")
             plan |= {k: old["result"].get(k, plan.get(k)) for k in keep}
             plan["status"] = "CHOSEN" if old["status"] == "OVERRIDDEN" else old["status"]
         return self.store(p, plan, execution_id=execution_id, based_on=selection_id)
@@ -342,6 +352,8 @@ class Studio:
             if not j["selectable"]:
                 raise ClientError(403, "NOT_SELECTABLE", j["blocked_by"][0]["message"], {"blocked_by": j["blocked_by"]})
             res[kind] = _entry(x, j, 0, [f"chosen by a person: {reason}"])
+            if prov == "elevenlabs":
+                res["narration"] = "elevenlabs"
         engine = presenter_engine or (res.get("engine") or {}).get("engine")
         face = res.get("avatar") or {}
         if presenter_engine:
@@ -405,6 +417,17 @@ def _entry(x: Mapping[str, Any], j: Mapping[str, Any], points: int, why: list[st
             "rights": j["rights"]["status"], "needed_for_real": list(j["needed_for_real"])}
 
 
+_OWN_VOICE = {"none": "narration is switched off.",
+              "openai": "the settings say that OpenAI narrates, with its own voice.",
+              "heygen": "the settings say that HeyGen narrates, with the voice recorded with the right to the presenter."}
+_SAME_LABEL = {"woman": "female", "man": "male"}  # HeyGen's words beside ElevenLabs'
+
+
+def _alike(a: str | None, b: str | None) -> bool | None:
+    """Do two providers' own gender labels say the same? ``None``: one of them says nothing."""
+    return None if not a or not b else _SAME_LABEL.get(a, a) == _SAME_LABEL.get(b, b)
+
+
 def _placeholder(kind: str) -> dict[str, Any]:
     x = next(m for m in MOCK if m["kind"] == kind)
     return {"provider_id": "mock", "person_id": x["person_id"], "name": x["name"], "gender": None, "engines": [], "points": 0,
@@ -446,11 +469,10 @@ class _Ctx:
                 n += 4
         elif self.ask.language in (x.get("languages") or ()):
             n, why = n + 6, [*why, f"the provider lists it for {self.ask.language}"]
-        if said and x.get("gender"):
-            same = said == x["gender"]
+        if (same := _alike(said, x.get("gender"))) is not None:
             n += 8 if same else -8
             if same:
-                why.append(f"the provider labels voice and presenter alike ({said})")
+                why.append(f"voice and presenter carry the same label of their providers ({x['gender']})")
         if (x["provider_id"], kind, x["person_id"]) in self.st.favourites:
             n, why = n + 3, [*why, "a favourite of this client"]
         if got := self.results.get((kind, x["person_id"])):
@@ -497,7 +519,12 @@ def choices_for(db: Any, settings: Any, tenant: str, brand: str, execution_id: s
     lang = str(s["ask"].get("language") or "en")
     return {"status": s["status"], "avatar_id": s["avatar_id"] if s["avatar_provider"] == "heygen" else None,
             "voices": {lang: s["voice_id"]} if s["voice_provider"] == "elevenlabs" else {},
-            "engine": s["presenter_engine"], "selection_id": s["selection_id"]}
+            "engine": s["presenter_engine"], "selection_id": s["selection_id"], "narration": s["result"].get("narration")}
 
 
-__all__ = ["Ask", "FORMS", "Studio", "choices_for", "results_so_far", "selection_of"]
+def narrated(sel: pp.ProviderPipeline, narration: str | None) -> pp.ProviderPipeline:
+    """The settings with the narrator the run's choice brought along."""
+    return sel.model_copy(update={"narration": "elevenlabs"}) if narration == "elevenlabs" and sel.narration == "openai" else sel
+
+
+__all__ = ["Ask", "FORMS", "Studio", "choices_for", "narrated", "results_so_far", "selection_of"]
