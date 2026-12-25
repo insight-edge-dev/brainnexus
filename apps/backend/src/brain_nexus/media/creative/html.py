@@ -97,6 +97,10 @@ class PageSpec:
     headline_spoken: bool = False  # the speech begins with the headline: the captions already show it
     presenter_framed: bool = False  # a wide clip fills the top of a tall frame, the words stand under it
     cut: bool = False  # the unit's picture takes over from the presenter for a while: the longer words belong there
+    shot: Any = None  # ``direct.Shot``: one shot of a video, drawn by ``shots`` instead of a layout family
+    area: Any = None  # ``shots.Area``
+    under_tones: tuple[str, ...] = ()  # measured colours of a clip where words stand on it
+    quiet_note: str = ""  # a source that is named in the line of fine print
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
 
 
@@ -514,17 +518,19 @@ def page_html(s: PageSpec) -> str:
 
     s.placed.clear()
     s.backdrop = False
-    if s.family not in L.FAMILY:
+    if s.shot is None and s.family not in L.FAMILY:
         raise ValueError(f"unknown layout family {s.family}")
     u = _u(s)
     p = s.palette
     css_vars = ";".join(f"{k}:{v}" for k, v in p.css_vars().items())
     z = _zones(s)
+    if s.shot is not None:
+        from brain_nexus.media.creative import shots as SH
     family = (PH.presenter_full if s.presenter_full else PH.presenter_framed if s.presenter_framed else L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
               else L.thumbnail if s.thumb else L.FAMILY[s.family])
-    body = family(s, z) + (_video_extras(s) if s.video else "")
+    body = f'<div class="shot">{SH.page(s)}</div>' if s.shot is not None else family(s, z) + (_video_extras(s) if s.video else "")
     covers = s.backdrop or any(q["box"]["y"] + q["box"]["h"] > s.height * 0.95 for q in s.placed)
-    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and not covers and not s.presenter_full:
+    if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and not covers and not s.presenter_full and s.shot is None:
         # the platform's own controls cover this strip (and a video's captions sit in it): a quiet colour, no content
         body = L.base_strip(s, s.safe["bottom_px"] - 22 * u) + body
     radius = 26 * u
@@ -602,7 +608,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
  border-radius:{_px(18 * u)};padding:{_px(18 * u)} {_px(26 * u)}}}
 .ltbar{{width:{_px(8 * u)};background:var(--accent);border-radius:{_px(4 * u)}}}
 .ltin{{display:flex;flex-direction:column;gap:{_px(4 * u)}}} .lt .subhead,.lt .caption{{color:var(--surface-ink)}}
-{L.css(s)}{PH.css(s)}
+{L.css(s)}{PH.css(s)}{SH.css(s) if s.shot is not None else ""}
 {_type_css(s)}
 """
     return (f"<!DOCTYPE html><html lang=\"{'hi' if s.language == 'hi' else 'en'}\"><head><meta charset=\"utf-8\">"

@@ -307,8 +307,13 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
         missing = sorted({str(t["text"]).strip() for _t, _k, m, _v, _r in _surf(production) for t in m.get("texts") or []
                           if t["id"] in ("disclaimer", "source") and str(t.get("text") or "").strip()
                           and not lang.matches(str(t["text"]), brief.audience.language)})
-        add("C-WORDING", "compliance", not missing, "blocker", "compliance",
-            "required sentences in their approved wording" if not missing else
+        draft = lang.drafts(brief.audience.language)
+        used = sorted({draft[w] for _t, _k, m, _v, _r in _surf(production) for t in m.get("texts") or [] for w in draft
+                       if t["id"] in ("disclaimer", "source") and w in str(t.get("text") or "")})
+        # a draft is no defect of the design, but it holds the piece (a failing compliance check always does)
+        add("C-WORDING", "compliance", not missing and not used, "blocker" if missing else "minor", "compliance",
+            "required sentences in their approved wording" if not missing and not used else
+            f"{lang.DRAFT_NOTE}: " + " | ".join(used) if not missing else
             "WORDING_MISSING: the owner has to approve a wording in the language of the piece for: " + " | ".join(missing))
     if production.get("provider_inputs") and not is_fixture_piece(production):
         told = str((production.get("ai_disclosure") or {}).get("caption") or "")
