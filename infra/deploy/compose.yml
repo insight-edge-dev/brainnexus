@@ -163,6 +163,9 @@ services:
       - pgdata:/var/lib/postgresql/data
     networks: [data]
     shm_size: 256m
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
     stop_grace_period: 60s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -171,7 +174,7 @@ services:
       retries: 10
     deploy:
       resources:
-        limits: { cpus: "2.0", memory: 4g }
+        limits: { cpus: "2.0", memory: 4g, pids: 512 }
 
   temporal:
     profiles: [bundled-temporal]
@@ -183,6 +186,9 @@ services:
       - ${BN_TEMPORAL_SECRETS_FILE:?path to the Temporal persistence settings (outside the repo)}
     networks: [data]
     stop_grace_period: 60s
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
 
 networks:
   # The proxy-facing network: frontend, backend, watchdog.
