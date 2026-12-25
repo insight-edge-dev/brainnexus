@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import text
@@ -26,7 +27,8 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import ClientError, ClientStore, target_tenant
+from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
+from brain_nexus.core.contracts import Scope
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import routing as R
 
@@ -65,11 +67,14 @@ def start(store: Any, coordinator: Any, p: Principal, tenant_id: str | None, bod
     """``body``: ``brand_id`` and either ``definition`` or ``automation_id`` with ``version``; optional ``topic``.
     Returns (created, answer). The same key with the same input returns the same test."""
     from brain_nexus.agents.central_brain.production_b9c import ProductionError
+    from brain_nexus.core.client_read import own_brand
     from brain_nexus.workflows.automation.execution import run_create
 
     tid, brand, aid = target_tenant(p, tenant_id), body["brand_id"], body.get("automation_id")
     store._author(p, tid, brand)
-    store._require_brand_principal(p, coordinator)
+    if store._who_executes(p, tid, brand, coordinator)[1]:  # owner or manager: accepted here, done by the worker
+        p = (replace(p, scope=Scope(tenant_id=tid, brand_id=brand, property_id=None)) if is_platform_admin(p)
+             else own_brand(store.db, p, brand))
     topic = _topic(body.get("topic"))
     asked = D.sha256({k: body.get(k) for k in ("brand_id", "definition", "automation_id", "version")} | {"topic": topic})
     with store.db.scoped(tid, brand) as conn:

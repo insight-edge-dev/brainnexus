@@ -51,7 +51,8 @@ export function TrendsPanel({ mode, brandId, rev }: { mode: ApiMode; brandId: st
         <div className="card-head">
           <div>
             <h2>Topic trends {t?.topics.some((x) => x.synthetic) && <SyntheticLabel />}</h2>
-            <p>Current {days} days vs the previous {days} days; a topic needs {t?.min_items ?? 3} items in a window. {t?.formula}</p>
+            <p>Current {days} days vs the previous {days} days; a topic needs {t?.min_items ?? 3} items in a window.</p>
+            {t?.formula && <details className="small muted"><summary>How is this calculated?</summary><code>{t.formula}</code></details>}
           </div>
           <Window value={days} onChange={setDays} options={[7, 14, 30]} label="Trend window" />
         </div>
@@ -135,7 +136,8 @@ export function OpportunitiesPanel({ mode, brandId, rev }: { mode: ApiMode; bran
       <div className="card-head">
         <div>
           <h2>Content opportunities {o?.opportunities.some((x) => x.synthetic) && <SyntheticLabel />}</h2>
-          <p>{o?.formula ?? "Topics covered by third parties, scored by evidence, competitor coverage, recency and the brand's own gap."}</p>
+          <p>Topics others cover, scored by how much evidence there is, how many competitors cover it, how recent it is, and what your brand has not covered yet.</p>
+          {o?.formula && <details className="small muted"><summary>How is this calculated?</summary><code>{o.formula}</code></details>}
         </div>
         <Window value={days} onChange={setDays} options={[7, 14, 30, 60]} label="Opportunity window" />
       </div>

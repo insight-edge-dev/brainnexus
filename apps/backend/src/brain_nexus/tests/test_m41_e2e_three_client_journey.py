@@ -635,6 +635,14 @@ def test_09_each_client_automation_fires_on_its_own_and_renders_on_the_media_wor
 
 
 # ---- 8/9/10. the Central Brain production run: knowledge references, brief, media worker, store ----------------------
+def _ended(c, co, accepted):
+    """A run is accepted at once and carried out by the core worker (Mission 44): its answer once it has ended or waits."""
+    def look():
+        v = _ok(c.get(f"/sandbox/v1/production/runs/{accepted['run_id']}", headers=h(f"{co.brand}:editor")))
+        return v if v["run_status"] not in ("QUEUED", "RUNNING") else None
+    return _wait(look, f"the production run of {co.cid} to end", 600)
+
+
 def test_10_the_central_brain_uses_the_knowledge_and_records_its_references(c, workers, admin_engine, env):
     need("knowledge")
     media = workers["media"]
@@ -646,7 +654,7 @@ def test_10_the_central_brain_uses_the_knowledge_and_records_its_references(c, w
             "brand_id": co.brand, "pipeline": PIPELINE, "topic": co.topic,
             "planned_date": (date.today() + timedelta(days=230 + i)).isoformat()})
         assert r.status_code == 202, r.text
-        v = r.json()
+        v = _ended(c, co, r.json())
         assert v["run_status"] == "AWAITING_APPROVAL", (co.cid, _bad_stages(v))
         st = _stages(v)
         assert st[2]["status"] == "PASS" and st[4]["status"] == "PASS", (st[2]["reason"], st[4]["reason"])
@@ -704,7 +712,7 @@ def test_10_the_central_brain_uses_the_knowledge_and_records_its_references(c, w
             "brand_id": co.brand, "pipeline": "whatsapp", "topic": co.topic,
             "planned_date": (date.today() + timedelta(days=260 + i)).isoformat()})
         assert r6.status_code == 202, r6.text
-        v6 = r6.json()
+        v6 = _ended(c, co, r6.json())
         assert v6["run_status"] == "AWAITING_APPROVAL", (co.cid, _bad_stages(v6))
         e6 = (_stages(v6)[5].get("provenance") or {}).get("execution_id")
         w6 = _ok(c.get(f"{K}/executions/{e6}/why", headers=h(f"{co.brand}:editor"), params={"brand_id": co.brand}))

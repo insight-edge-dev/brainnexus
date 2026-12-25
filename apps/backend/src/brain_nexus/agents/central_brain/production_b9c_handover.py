@@ -32,6 +32,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal, Scope
+from brain_nexus.core.clients import CLIENT_ADMIN_ROLE, PLATFORM_ADMIN_ROLE
 
 DELEGABLE = frozenset({"brand_editor", "publisher"})
 RELAY_EVERY_S = 30.0
@@ -46,6 +47,8 @@ def delegation(p: Principal) -> dict[str, Any] | None:
     from brain_nexus.workflows.automation.runner_identity import RUNNER_ROLE
 
     roles = p.roles & DELEGABLE
+    if not roles and p.human and p.scope.brand_id is not None and p.roles & {CLIENT_ADMIN_ROLE, PLATFORM_ADMIN_ROLE}:
+        roles = frozenset({"brand_editor"})  # the client's owner and the Super Admin, as in Automation Studio
     return {"roles": sorted(roles | {RUNNER_ROLE}), "property_id": p.scope.property_id,
             "human": bool(p.human)} if roles else None
 

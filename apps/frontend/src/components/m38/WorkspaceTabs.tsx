@@ -329,8 +329,8 @@ function bytesText(n: number | null | undefined): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function Preview({ m }: { m: MediaRow }) {
-  const url = m.brand_id ? assetPreviewUrl(m.brand_id, m.sha256) : null;
+function Preview({ m, tenantId }: { m: MediaRow; tenantId: string }) {
+  const url = m.brand_id ? assetPreviewUrl(m.brand_id, m.sha256, tenantId) : null;
   const mime = (m.mime ?? "").toLowerCase();
   if (!url) return <div className="media-thumb">no preview</div>;
   if (INLINE_IMAGE_TYPES.has(mime))
@@ -404,7 +404,7 @@ export function MediaTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope
               <ul className="media-grid" data-testid="media-grid" style={{ listStyle: "none", margin: 0 }}>
                 {d.items.map((m) => (
                   <li key={m.sha256} className="media-tile" data-testid="media-tile" data-kind={m.kind ?? ""} data-sha={m.sha256}>
-                    <Preview m={m} />
+                    <Preview m={m} tenantId={tid} />
                     <div className="media-meta">
                       <div>
                         <strong>{m.kind ? humanize(m.kind) : NOT_REPORTED}</strong> {m.synthetic === true ? <span className="badge badge-neutral">synthetic</span> : null}

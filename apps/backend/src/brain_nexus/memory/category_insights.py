@@ -89,7 +89,7 @@ def rows_for(db: Database, p: Principal, tenant_id: str | None, brand_id: str | 
             if node_id and node_id not in index:
                 raise ClientError(404, "NOT_FOUND", "taxonomy node not found")
             return _load(conn, "shared_knowledge_items", op, since, now, nodes, "shared"), index
-    if brand_id is not None:
+    if brand_id is not None and not is_platform_admin(p):  # who reads the whole client also reads one brand of it
         brand_principal(p, tenant_id, brand_id)
     else:
         tenant_reader(p, tenant_id)
