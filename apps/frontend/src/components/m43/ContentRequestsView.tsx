@@ -115,7 +115,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               <>
                 <ul className="stack" style={{ listStyle: "none", margin: 0, padding: "0 1.25rem 1rem" }} data-testid="requests-list">
                   {d.items.map((r) => (
-                    <Row key={r.request_id} r={r} admin={scope.admin} automations={d.can_accept_with_automation} onChanged={list.refresh} />
+                    <Row key={r.request_id} r={r} admin={scope.admin} automations={d.can_accept_with_automation} onChanged={list.refresh} onFollow={list.poll} />
                   ))}
                 </ul>
                 <div style={{ padding: "0.75rem 1.25rem" }}>
@@ -224,14 +224,14 @@ function RequestForm({ scope, onSent }: { scope: WorkspaceScope; onSent: () => v
   );
 }
 
-function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; admin: boolean; automations: boolean; onChanged: () => void }) {
+function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentRequest; admin: boolean; automations: boolean; onChanged: () => void; onFollow: () => void }) {
   const a = useAction();
   const [ask, setAsk] = useState<"accept" | "decline" | "cancel" | null>(null);
   const [progress, setProgress] = useState(false);
   const [starting, setStarting] = useState(false);
   const busyStart = r.starting || starting;
   const producing = isProducing(r.content_status);
-  usePoll(onChanged, 5_000, r.starting || producing);
+  usePoll(onFollow, 5_000, r.starting || producing);
   // a production takes minutes: it is queued at once and the request itself says what happens
   const accept = async (automationId: string | null) => {
     setAsk(null);

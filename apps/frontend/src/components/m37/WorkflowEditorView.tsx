@@ -34,6 +34,7 @@ import { ResourceGate } from "../ui/resource";
 import { SettingsFields, useBrandAccounts } from "../m38/AutomationSettings";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
 import { NodePanel, Palette } from "../m43/EditorPanels";
+import { RunPicker, StepOfRun, runLayer, useRunOnDrawing } from "../m44/RunOnDrawing";
 import { TestProgress, type StartedTest } from "../m44/TestProgress";
 import { Schedules } from "./AutomationDetailView";
 import "../avatar-studio/studio.css";
@@ -139,6 +140,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
   const extra = useAction();
   const [copying, setCopying] = useState(false);
   const [tested, setTested] = useState<StartedTest | null>(null);
+  const shown = useRunOnDrawing(mode, tp, { id: a.automation_id, brand: a.brand_id }, tested?.kind === "automation" ? tested.id : null);
   const testKey = useRef(intentKey("test-version")); // one key per saved version: a second click starts nothing twice
   const draftKey = useRef<{ of: Definition; key: string } | null>(null); // the same for one state of the unsaved draft
   const wrap = useRef<HTMLDivElement | null>(null);
@@ -294,6 +296,8 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
     });
   }, [d, catalog, byNode]);
   const flowEdges = useMemo<FlowEdgeData[]>(() => d.edges.map((e) => ({ source: e.from, target: e.to })), [d.edges]);
+  const drawn = shown.g ? flowNodes.map((n) => ({ ...n, ...runLayer(shown, n.id) })) : flowNodes;
+  const wires = shown.g ? flowEdges.map((e) => ({ ...e, state: shown.g?.edges.find((x) => x.source === e.source && x.target === e.target)?.state })) : flowEdges;
 
   // The canvas' own keys work on a selected element; these work on the focused one and say why something is refused.
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -428,6 +432,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
           .
         </Notice>
       ) : null}
+      <RunPicker r={shown} />
       <div className={`editor-wide${sel ? " has-node" : ""}`}>
         <Palette catalog={catalog} d={d} disabled={readOnly} onAdd={add} />
         <div
@@ -441,8 +446,8 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
         >
           <FlowCanvas
             label={`Workflow of ${a.name}`}
-            nodes={flowNodes}
-            edges={flowEdges}
+            nodes={drawn}
+            edges={wires}
             editable={!readOnly}
             selected={selected}
             onSelect={(id) => (id && linkFrom && id !== linkFrom ? link(linkFrom, id) : setSelected(id))}
@@ -485,6 +490,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
               onRemove={() => tryRemove(sel.id)}
               onConnect={link}
               onDisconnect={removeEdge}
+              record={<StepOfRun key={`${shown.shown}/${sel.id}`} r={shown} node={sel.id} onSelect={setSelected} />}
               studio={{ desk: { ...deskOf(mode, scope), at: { tenant: scope.tenantParam, brand: a.brand_id } }, automation: a.automation_id, language: typeof d.settings.language === "string" ? d.settings.language : null }}
               automations={(siblings.state.data?.items ?? null)?.filter((x) => x.automation_id !== a.automation_id && x.status !== "archived") ?? null}
             />

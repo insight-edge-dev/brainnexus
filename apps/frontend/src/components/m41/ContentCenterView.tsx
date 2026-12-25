@@ -103,8 +103,8 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
   const [view, setView] = useState<ItemsView>("list");
   const [quick, setQuick] = useState<ContentItemSummary | null>(null);
   // New deliverables appear by themselves.
-  usePoll(list.refresh, pollMs(admin), !!list.state.data && !quick);
-  usePoll(overview.refresh, pollMs(admin), !!overview.state.data && !quick);
+  usePoll(list.poll, pollMs(admin), !!list.state.data && !quick);
+  usePoll(overview.poll, pollMs(admin), !!overview.state.data && !quick);
 
   // Filter options stay available while a filter narrows the result (facets are unioned per client scope).
   const data = list.state.data;

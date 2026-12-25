@@ -53,8 +53,8 @@ export function ClientActivity() {
   const published = useSandbox(LIVE, loadPublished);
   const [quick, setQuick] = useState<ContentItemSummary | null>(null);
   const reloads = [review, scheduled, runs, requests, published].map((x) => x.refresh);
-  usePoll(reloads[0], pollMs(false), !!review.state.data && !quick);
-  usePoll(reloads[2], pollMs(false), !!runs.state.data && !quick);
+  usePoll(review.poll, pollMs(false), !!review.state.data && !quick);
+  usePoll(runs.poll, pollMs(false), !!runs.state.data && !quick);
   return (
     <div className="stack" data-testid="client-activity">
       <Section id="activity-review" title="Waiting for your review" href="/content?status=awaiting_approval" link="All">

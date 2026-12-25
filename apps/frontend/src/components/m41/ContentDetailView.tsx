@@ -107,7 +107,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
   }, []);
 
   const router = useRouter();
-  usePoll(detail.refresh, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
+  usePoll(detail.poll, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
   if (missingScope(detail.state.error) === "client") {
     const use = (t: string) => {

@@ -20,7 +20,7 @@ export function TestProgress({ mode, test, tenant }: { mode: ApiMode; test: Star
   const load = useCallback(() => executionsApi.graph(tenant, test.kind, test.id, "workflow"), [test, tenant]);
   const run = useSandbox<ExecutionGraphOut>(mode, load);
   const s = run.state.data;
-  usePoll(run.refresh, 2500, !s || s.moving);
+  usePoll(run.poll, 2500, !s || s.moving);
   const of = s?.nodes.filter((n) => n.state !== "skipped").length ?? 0;
   const done = s?.nodes.filter((n) => n.state === "completed").length ?? 0;
   const now = s?.nodes.filter((n) => n.state === "running" || n.state === "retrying").map((n) => n.label) ?? [];

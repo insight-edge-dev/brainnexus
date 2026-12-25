@@ -4,13 +4,14 @@
  * Mission 43 (PROPOSED beyond RC4; sandbox, pre-T00): the palette and the settings panel of the workflow editor. Every
  * text about what a node does comes from the backend's catalogue (``executes``, ``execution``, ``when``).
  */
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { fieldIssue, issueText, sideBySide } from "../../lib/editor-issues";
 import type { Desk } from "../avatar-studio/parts";
 import { hasStepSettings, StepSettings } from "../avatar-studio/StepSettings";
 import { cleanConfig, configFields, connectError, fieldError, groupByCategory, removeError, spec, type ConfigField } from "../../lib/automation-graph";
 import { CONTENT_FORMATS, type AutomationRow, type Catalog, type Definition, type Issue } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
+import { STEP_DATA } from "../../lib/step-data";
 import Link from "next/link";
 import { FLOW_DRAG_TYPE } from "../flow/FlowCanvas";
 import "./editor.css";
@@ -184,6 +185,7 @@ export function NodePanel({
   onDisconnect,
   automations,
   studio,
+  record,
 }: {
   catalog: Catalog;
   d: Definition;
@@ -199,6 +201,8 @@ export function NodePanel({
   automations: AutomationRow[] | null;
   /** Mission 44: the steps that choose a person or an engine have their own panel (Avatar & Voice Studio). */
   studio?: { desk: Desk; automation: string; language: string | null };
+  /** What this step did in the run that is shown on the drawing. */
+  record?: ReactNode;
 }) {
   const n = d.nodes.find((x) => x.id === nodeId)!;
   const s = spec(catalog, n.type);
@@ -226,6 +230,7 @@ export function NodePanel({
           {s.executes} <span className="muted">Runs as: {s.execution}.</span>
         </p>
       ) : null}
+      {record}
       {issues.length ? (
         <ul className="small" data-testid="node-issues" style={{ margin: 0, paddingLeft: "1.1rem" }}>
           {issues.map((i, k) => (
@@ -323,6 +328,14 @@ export function NodePanel({
         );
       })}
       <div className="small">
+        {STEP_DATA[n.type] ? (
+          <dl className="kv" data-testid="node-data">
+            <dt>It gets</dt>
+            <dd>{STEP_DATA[n.type].gets}</dd>
+            <dt>It gives</dt>
+            <dd>{STEP_DATA[n.type].gives}</dd>
+          </dl>
+        ) : null}
         <strong>Inputs</strong>
         {edgesIn.length === 0 ? <span className="muted"> none</span> : null}
         <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>

@@ -9,7 +9,7 @@
  * deferrals) and "started N min late". Runs are synthetic (mock providers); publication is always held.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import {
   CANCELLABLE_RUN_STATUSES,
@@ -27,6 +27,7 @@ import { executionHref } from "../../lib/executions-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -77,12 +78,7 @@ function Connected({ mode, automationId, runId }: { mode: ApiMode; automationId:
   const load = useCallback(() => automationsApi.run(tp, runId), [tp, runId]);
   const run = useSandbox<RunDetail>(ready ? mode : "offline-demo", load);
   const moving = isMoving(run.state.data);
-  const { refresh } = run;
-  useEffect(() => {
-    if (!moving) return;
-    const t = window.setInterval(refresh, RUN_POLL_MS);
-    return () => window.clearInterval(t);
-  }, [moving, refresh]);
+  usePoll(run.poll, RUN_POLL_MS, moving);
   return (
     <ResourceGate
       resources={[scope.ctx, run]}
@@ -95,7 +91,7 @@ function Connected({ mode, automationId, runId }: { mode: ApiMode; automationId:
       loadingLabel="Loading the run…"
       rows={2}
     >
-      {() => <Body scope={scope} automationId={automationId} r={run.state.data as RunDetail} moving={moving} onChanged={refresh} />}
+      {() => <Body scope={scope} automationId={automationId} r={run.state.data as RunDetail} moving={moving} onChanged={run.refresh} />}
     </ResourceGate>
   );
 }
