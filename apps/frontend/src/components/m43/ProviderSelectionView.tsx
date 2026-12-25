@@ -6,6 +6,7 @@
  * pre-T00). The most specific selection wins; "Check a piece" shows which one decides. Choosing a provider activates
  * nothing and approves no spending.
  */
+import Link from "next/link";
 import { Fragment, useCallback, useId, useState } from "react";
 import type { ProviderChoice, ProviderSelectionList, ProviderSelectionOut, ProviderSelectionPreview } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
@@ -29,6 +30,11 @@ function Header() {
       eyebrow="Platform · Super Admin"
       title="Provider selection"
       subtitle="Choose who writes, narrates and presents each piece, and what each client may choose itself. Set it for everyone, one client, one brand, or only for a language, content type or length. The most specific choice wins."
+      actions={
+        <Link className="btn btn-sm" href="/avatar-studio/preferences" data-testid="open-studio">
+          Open the Avatar &amp; Voice Studio
+        </Link>
+      }
     />
   );
 }

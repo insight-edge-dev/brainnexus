@@ -11,8 +11,17 @@ import { hasStepSettings, StepSettings } from "../avatar-studio/StepSettings";
 import { cleanConfig, configFields, connectError, fieldError, groupByCategory, removeError, spec, type ConfigField } from "../../lib/automation-graph";
 import { CONTENT_FORMATS, type AutomationRow, type Catalog, type Definition, type Issue } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
+import Link from "next/link";
 import { FLOW_DRAG_TYPE } from "../flow/FlowCanvas";
 import "./editor.css";
+
+/** Where the files or the goal of a step without settings of its own are found. */
+const STEP_LINKS: Record<string, { text: string; label: string; href: string }> = {
+  compose_video: { text: "No size chosen: the size of the platform format is used. Presenter layout and quality goal come from", label: "the studio preferences", href: "/avatar-studio/preferences" },
+  quality_review: { text: "A piece below this score is improved or held, never passed on. The quality goal itself is in", label: "the studio preferences", href: "/avatar-studio/preferences" },
+  store_media: { text: "Every file goes to the brand's own library:", label: "Media library", href: "/media/library" },
+  preview_output: { text: "Watch, listen and download in the run itself, and in the", label: "Content Command Center", href: "/content" },
+};
 
 export function Palette({ catalog, d, disabled, onAdd }: { catalog: Catalog; d: Definition; disabled: boolean; onAdd: (type: string) => void }) {
   const id = useId();
@@ -231,7 +240,12 @@ export function NodePanel({
           Side by side with {beside.map((x) => spec(catalog, d.nodes.find((y) => y.id === x)?.type ?? "")?.label ?? x).join(", ")}: neither waits for the other. The live view of a run shows what really worked at the same time.
         </p>
       ) : null}
-      {all.length === 0 ? <p className="small muted">This node has no configuration.</p> : null}
+      {all.length === 0 ? <p className="small muted">This step has nothing to set.</p> : null}
+      {STEP_LINKS[n.type] ? (
+        <p className="small" data-testid="node-link">
+          {STEP_LINKS[n.type].text} <Link href={STEP_LINKS[n.type].href}>{STEP_LINKS[n.type].label}</Link>
+        </p>
+      ) : null}
       {n.type === "conditional_branch" ? <RulesEditor rules={asRules(n.config.rules)} readOnly={readOnly} onChange={(rules) => onConfig({ rules })} /> : null}
       {n.type === "sub_workflow" ? (
         <div className="field">
@@ -262,7 +276,7 @@ export function NodePanel({
             )}
             {f.kind === "enum" ? (
               <select id={fid} className="select" data-testid={`cfg-${f.key}`} value={v === undefined || v === null ? "" : String(v)} disabled={readOnly} onChange={(e) => setField(f, e.target.value || undefined)}>
-                <option value="">{f.default !== undefined && f.default !== null ? `Default (${String(f.default)})` : f.nullable ? "None" : "Choose…"}</option>
+                <option value="">{f.default !== undefined && f.default !== null ? `Default (${humanize(String(f.default))})` : f.nullable ? "None" : "Choose…"}</option>
                 {f.options.map((o) => (
                   <option key={o} value={o}>
                     {humanize(o)}

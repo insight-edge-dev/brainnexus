@@ -123,6 +123,10 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
+const STEP_WORDS: Record<string, string> = {
+  openai_image: "Picture", avatar_6: "Presenter video, Avatar VI", avatar_5: "Presenter video, Avatar V", avatar_4: "Presenter video, Avatar IV", avatar_3: "Presenter video, Avatar III", elevenlabs: "Voice",
+};
+
 function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
   const rows = costRows(plan);
   const uploads = storeUploadsText(plan);
@@ -156,7 +160,7 @@ function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
               {rows.map((r) => (
                 <tr key={`${r.item}-${r.step}`} data-testid="benchmark-cost-row" data-label={r.label}>
                   <th scope="row">{r.item}</th>
-                  <td>{r.step}</td>
+                  <td>{STEP_WORDS[r.step] ?? r.step}</td>
                   <td>
                     <code>{r.providerId}</code>
                   </td>
