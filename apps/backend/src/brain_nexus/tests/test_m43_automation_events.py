@@ -342,6 +342,14 @@ def test_a_run_whose_worker_died_goes_on_and_makes_nothing_twice(c, store, db, m
         with pytest.raises(ApplicationError) as e:
             work(2)
         assert e.value.type == "RUN_BUSY"
+    M.set_client(c, W, A, "suspended")  # it may not go on, and it does not stay "running" either
+    try:
+        stopped = work(2)
+        assert (stopped.status, stopped.error_code) == ("held", "CLIENT_SUSPENDED")
+    finally:
+        M.set_client(c, W, A, "active")
+    with db.scoped(A) as conn:
+        conn.execute(text("UPDATE automation_runs SET status='running', error_code=NULL WHERE run_id::text=:r"), {"r": rid})
     done = work(2)
     assert (done.status, done.error_code) == ("awaiting_approval", None)
     assert work(3).status == "awaiting_approval"

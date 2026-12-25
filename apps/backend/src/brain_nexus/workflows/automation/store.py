@@ -1371,7 +1371,17 @@ class AutomationStore:
                 return row(r)  # stays queued; the next tick takes it
             if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
-            ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
+            try:
+                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
+            except ClientError as e:
+                if not resumed:
+                    raise
+                conn.execute(text("UPDATE automation_runs SET status='held', error_code=:e, finished_at=now()"
+                                  " WHERE run_id=:r"), {"e": e.code, "r": r["run_id"]})  # half done and not allowed to go on
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_held", str(r["run_id"]),
+                            {"at": "resume", "code": e.code})
+                return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                        {"r": r["run_id"]}).mappings().one())
             if TK.is_stale(conn, tid, r["brand_id"], dict(r), lock="share"):  # queued before a takeover: never runs
                 conn.execute(text("UPDATE automation_runs SET status='held', error_code=:e, finished_at=now()"
                                   " WHERE run_id=:r"), {"e": TK.FENCED, "r": r["run_id"]})

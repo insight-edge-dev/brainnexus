@@ -246,7 +246,7 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
                                                        "opportunity (PLANNED) or a rejected draft (REJECTED)")
     if not again:
         brain.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="W06 pipeline requested",
-                                  expected_version=entry["version"], correlation_id=correlation_id)
+                                  expected_version=entry["version"], correlation_id=correlation_id, request=key)
     views: list[dict[str, Any]] = []
     redraft: dict[str, Any] = {"rounds_used": 0, "max_rounds": MAX_REDRAFT_ROUNDS, "reason": None,
                                "excluded_item_ids": []}
