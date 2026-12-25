@@ -192,7 +192,7 @@ export function ContactSheet({ items, current, onPick }: { items: readonly Viewe
  * items, executions, approvals and the library show their files with it.
  */
 export function MediaDeck({ items, index, onIndex, title, note, sheet = true, children }: { items: readonly ViewerItem[]; index: number; onIndex: (i: number) => void; title: string; note?: ReactNode; sheet?: boolean; children?: ReactNode }) {
-  const [large, setLarge] = useState(false);
+  const [large, setLarge] = useState<"window" | "screen" | null>(null);
   const at = Math.max(0, Math.min(items.length - 1, index));
   const item = items[at];
   const many = items.length > 1;
@@ -210,7 +210,7 @@ export function MediaDeck({ items, index, onIndex, title, note, sheet = true, ch
   return (
     <section className="media-deck stack" role="group" aria-roledescription={many ? "carousel" : undefined} aria-label={title} onKeyDown={keys} data-testid="media-deck" data-index={at} data-item={item.id}>
       <div {...swipe}>
-        <FileView key={item.id} item={item} onOpen={() => setLarge(true)} />
+        <FileView key={item.id} item={item} onOpen={() => setLarge("window")} />
       </div>
       <div className="media-deck-bar">
         {many ? (
@@ -229,9 +229,14 @@ export function MediaDeck({ items, index, onIndex, title, note, sheet = true, ch
         ) : null}
         <span className="btn-row">
           {item.url ? (
-            <button type="button" className="btn btn-sm" onClick={() => setLarge(true)} data-testid="deck-large">
-              Larger
-            </button>
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => setLarge("window")} data-testid="deck-large">
+                Larger
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setLarge("screen")} data-testid="deck-full">
+                Full screen
+              </button>
+            </>
           ) : null}
           {item.downloadUrl ? (
             <a className="btn btn-sm" href={item.downloadUrl} download data-testid="deck-download">
@@ -243,13 +248,13 @@ export function MediaDeck({ items, index, onIndex, title, note, sheet = true, ch
       </div>
       {note}
       {sheet && many && visual ? <ContactSheet items={items} current={item.id} onPick={onIndex} /> : null}
-      {large ? <Lightbox items={items} index={at} onIndex={onIndex} onClose={() => setLarge(false)} /> : null}
+      {large ? <Lightbox items={items} index={at} onIndex={onIndex} onClose={() => setLarge(null)} full={large === "screen"} /> : null}
     </section>
   );
 }
 
-/** Files over the whole window: arrow keys move, Esc closes, and the browser's full screen is one button. */
-export function Lightbox({ items, index, onIndex, onClose }: { items: readonly ViewerItem[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+/** Files over the whole window: arrow keys move, Esc closes. `full` opens it in the browser's full screen at once. */
+export function Lightbox({ items, index, onIndex, onClose, full: startFull = false }: { items: readonly ViewerItem[]; index: number; onIndex: (i: number) => void; onClose: () => void; full?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const item = items[Math.max(0, Math.min(items.length - 1, index))];
   const go = useCallback((by: number) => onIndex((index + by + items.length) % items.length), [index, items.length, onIndex]);
@@ -257,10 +262,12 @@ export function Lightbox({ items, index, onIndex, onClose }: { items: readonly V
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
+    // The press that opened this viewer still counts for the browser. Refused or not supported: the window view stays.
+    if (d && startFull && !document.fullscreenElement) void d.requestFullscreen?.().catch(() => undefined);
     return () => {
       if (d?.open) d.close();
     };
-  }, []);
+  }, [startFull]);
   if (!item) return null;
   const many = items.length > 1;
   const full = () => {

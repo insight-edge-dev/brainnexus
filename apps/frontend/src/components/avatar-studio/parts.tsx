@@ -19,6 +19,8 @@ export interface Desk {
   clientAdmin: boolean;
   /** Stores and overrides choices. */
   chooser: boolean;
+  /** Starts production runs of the client. */
+  author: boolean;
   /** Bound to one brand: rights, consents and the client's settings are not theirs to see. */
   brandOnly: boolean;
   actorId: string | null;
@@ -58,13 +60,18 @@ export function WideDialog({ title, onClose, children, foot, testId }: { title: 
   );
 }
 
+const LANGS: Record<string, string> = { en: "English", hi: "Hindi" };
+const plain = (s: string) => {
+  const t = s.replace(/\bfor (en|hi)\b/g, (_, l: string) => `for ${LANGS[l]}`);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 export function Reasons({ items, testId }: { items: readonly (StudioNote | string)[]; testId?: string }) {
   if (items.length === 0) return null;
   return (
     <ul className="as-reasons" data-testid={testId}>
       {items.map((n, i) => (
         <li key={i} data-code={typeof n === "string" ? undefined : n.code}>
-          {typeof n === "string" ? n : n.message}
+          {plain(typeof n === "string" ? n : n.message)}
         </li>
       ))}
     </ul>

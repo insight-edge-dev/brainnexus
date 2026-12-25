@@ -11,6 +11,7 @@ export function deskOf(mode: ApiMode, scope: WorkspaceScope): Desk {
   return {
     mode, at: { tenant: scope.tenantParam, brand: scope.brandId }, admin: scope.admin, viewer, brandOnly: !scope.admin && !clientAdmin, actorId: scope.actorId,
     clientAdmin,
+    author: !scope.admin && !viewer && (roles.includes("brand_editor") || roles.includes("publisher")),
     chooser: !viewer && ["tenant_admin", "publisher", "brand_editor", "platform_admin"].some((r) => roles.includes(r)),
   };
 }

@@ -31,7 +31,7 @@ const FORMATS: { v: string; t: string; pipeline: ProductionRunCreate["pipeline"]
   { v: "static", t: "Picture", pipeline: "static" },
   { v: "carousel", t: "Carousel", pipeline: "carousel" },
 ];
-export const formatText = (v: unknown): string => FORMATS.find((f) => f.v === v)?.t ?? (typeof v === "string" && v ? v.replace(/_/g, " ") : "Not stated");
+export const formatText = (v: unknown): string => FORMATS.find((f) => f.v === v)?.t ?? ({ shorts: "Short video", longform: "Long video" } as Record<string, string>)[String(v)] ?? (typeof v === "string" && v ? v.replace(/_/g, " ") : "Not stated");
 const WHO: Record<Kind, string> = { avatar: "Presenter", voice: "Voice" };
 
 function Candidate({ kind, c, chosen, onOpen, onUse, busy }: { kind: Kind; c: StudioCandidate; chosen: boolean; onOpen?: () => void; onUse?: () => void; busy: boolean }) {
@@ -216,7 +216,7 @@ function History({ desk, turn }: { desk: Desk; turn: number }) {
                 {d.items.map((s) => (
                   <li key={s.selection_id} className="as-row" data-testid="selection" data-status={s.status} data-run={!!s.execution_id}>
                     <div className="as-grow">
-                      <strong>{s.result.avatar?.name ?? "No presenter"}</strong> with <strong>{s.result.voice?.name ?? "no separate voice"}</strong>
+                      <span><strong>{s.result.avatar?.name ?? "No presenter"}</strong> with <strong>{s.result.voice?.name ?? "no separate voice"}</strong></span>
                       <span className="chip-row">
                         {s.simulated ? <span className="badge badge-info">Simulated</span> : <span className="badge badge-ok">Real</span>}
                         {s.status === "OVERRIDDEN" ? <span className="badge badge-accent">Chosen by a person</span> : s.status === "PROPOSED" ? <span className="badge badge-warn">Not decided</span> : null}
@@ -227,7 +227,7 @@ function History({ desk, turn }: { desk: Desk; turn: number }) {
                     <span className="btn-row">
                       <button type="button" className="btn btn-sm" onClick={() => setOpen(s)} data-testid="selection-open">Why</button>
                       {desk.chooser && !replaced.has(s.selection_id) ? <button type="button" className="btn btn-sm" onClick={() => setEdit(s)} data-testid="selection-override">Change</button> : null}
-                      {s.execution_id ? <Link className="btn btn-sm" href={executionHref(s.automation_id ? "automation" : "production", s.execution_id, tenant)} data-testid="selection-run">Open the run</Link> : null}
+                      {s.execution_id ? <Link className="btn btn-sm" href={executionHref("production", s.execution_id, tenant)} data-testid="selection-run">Open the run</Link> : null}
                     </span>
                   </li>
                 ))}
@@ -314,8 +314,7 @@ export function PlanSection({ desk }: { desk: Desk }) {
             {people.length ? <p className="small">Named for this piece: {people.map((k) => (k === "avatar" ? "presenter" : "voice")).join(" and ")}. <button type="button" className="btn btn-sm btn-ghost" onClick={() => work({})} data-testid="plan-automatic">Back to the settings</button></p> : null}
             <span className="btn-row"><button type="submit" className="btn btn-primary" disabled={a.busy || bad} data-testid="plan-work">{a.busy ? "Working it out…" : result ? "Work it out again" : "Show choice and cost"}</button></span>
           </form>
-          <ActionStatus a={a} testId="plan" />
-          {started ? <Link className="btn btn-primary" href={executionHref("production", started, tenant)} data-testid="plan-open-run">Follow the run</Link> : null}
+          {result && !a.error ? null : <ActionStatus a={a} testId="plan" />}
         </div>
       </section>
       {result ? (
@@ -334,12 +333,14 @@ export function PlanSection({ desk }: { desk: Desk }) {
             <section className="card" aria-label="Use this choice">
               <div className="card-head"><h2>Use this choice</h2></div>
               <div className="card-body stack">
-                {!desk.admin ? <div className="field"><label htmlFor={`${id}-t`}>Topic for a simulated run</label><input id={`${id}-t`} className="input" maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} data-testid="plan-topic" /></div> : null}
+                {desk.author ? <div className="field"><label htmlFor={`${id}-t`}>Topic for a simulated run</label><input id={`${id}-t`} className="input" maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} data-testid="plan-topic" /></div> : null}
                 <span className="btn-row">
-                  {!desk.admin ? <button type="button" className="btn btn-primary" disabled={a.busy || topic.trim().length < 3} onClick={() => void start()} data-testid="plan-start">Start a simulated run</button> : null}
+                  {desk.author ? <button type="button" className="btn btn-primary" disabled={a.busy || topic.trim().length < 3} onClick={() => void start()} data-testid="plan-start">Start a simulated run</button> : null}
                   <button type="button" className="btn" disabled={a.busy} onClick={() => void keep()} data-testid="plan-keep">Keep this choice</button>
                 </span>
-                <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs nothing.{desk.admin ? " A run is started by the client's team." : ""}</p>
+                <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs nothing.{desk.author ? "" : " An editor or publisher of the client starts it."}</p>
+                {started ? <span><Link className="btn btn-primary" href={executionHref("production", started, tenant)} data-testid="plan-open-run">Follow the run</Link></span> : null}
+                <ActionStatus a={a} testId="plan-use" />
               </div>
             </section>
           ) : (

@@ -16,6 +16,9 @@ import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { fileKind, libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
 import { useSandbox } from "../../lib/use-sandbox";
+import { deskOf } from "../avatar-studio/desk";
+import type { Desk } from "../avatar-studio/parts";
+import { RunCast } from "../avatar-studio/RunCast";
 import { FlowCanvas, FlowLegend } from "../flow/FlowCanvas";
 import { OutputLabel } from "../m44/OutputLabel";
 import { ProviderOrders } from "../m44/ProviderOrders";
@@ -62,12 +65,12 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       loadingLabel="Loading the execution…"
       rows={3}
     >
-      {() => <Body mode={mode} tenant={t} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} />}
+      {() => <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} />}
     </ResourceGate>
   );
 }
 
-function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: string | null; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean }) {
+function Body({ mode, tenant, desk, g, view, onView, live }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -175,7 +178,7 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
         selected={chosen}
         onSelect={choose}
         height="min(72vh, 720px)"
-        aside={chosen ? <Inspector mode={mode} tenant={tenant} g={g} view={view} node={chosen} onSelect={setSel} /> : null}
+        aside={chosen ? <Inspector mode={mode} tenant={tenant} g={g} view={view} node={chosen} onSelect={setSel} desk={desk} /> : null}
         toolbar={
           <>
           {groups.length ? (
@@ -196,6 +199,7 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
           </>
         }
       />
+      {productionRun(g) ? <RunCast desk={desk} run={productionRun(g)!} moving={g.moving} /> : null}
       <FlowLegend states={[...new Set(nodes.map((n) => n.state ?? "not_started"))]} />
       {total ? (
         <section className="card ex-replay" aria-label="Replay" data-testid="ex-replay">
@@ -386,7 +390,10 @@ function Timeline({ g, name, onSelect }: { g: ExecutionGraphOut; name: (n: strin
   );
 }
 
-function Inspector({ mode, tenant, g, view, node, onSelect }: { mode: ApiMode; tenant: string | null; g: ExecutionGraphOut; view: GraphView; node: string; onSelect: (n: string | null) => void }) {
+/** The production run whose stored choice of presenter and voice counts here. */
+const productionRun = (g: ExecutionGraphOut): string | null => (g.kind === "production" ? g.id : (g.production_run_id ?? null));
+
+function Inspector({ mode, tenant, g, view, node, onSelect, desk }: { mode: ApiMode; tenant: string | null; g: ExecutionGraphOut; view: GraphView; node: string; onSelect: (n: string | null) => void; desk: Desk }) {
   // `revision` changes when a stored state changed: the inspector follows the run without its own timer
   const load = useCallback(() => {
     void g.revision;
@@ -407,7 +414,7 @@ function Inspector({ mode, tenant, g, view, node, onSelect }: { mode: ApiMode; t
       <div className="card-body stack">
         {state.error ? <p role="alert">{state.error.message}</p> : null}
         {!d && !state.error ? <p className="muted">Loading the step…</p> : null}
-        {d ? <Details d={d} g={g} tenant={tenant} /> : null}
+        {d ? <Details d={d} g={g} tenant={tenant} desk={desk} /> : null}
       </div>
     </section>
   );
@@ -424,8 +431,10 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 
 const ORIGIN = { real: "A real provider answered this step", simulated: "Simulated provider", none: "No provider: done by this system" } as const;
 
-function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; tenant: string | null }) {
+function Details({ d, g, tenant, desk }: { d: NodeInspector; g: ExecutionGraphOut; tenant: string | null; desk: Desk }) {
   const ops = !g.client_view;
+  const casting = d.id.startsWith("select_avatar") || d.kind === "select_avatar" ? "avatar" : d.id.startsWith("select_voice") || d.kind === "select_voice" ? "voice" : null;
+  const run = productionRun(g);
   const together = ranTogether(g.nodes, d.id).map((x) => g.nodes.find((n) => n.id === x)?.label ?? x);
   return (
     <>
@@ -520,7 +529,8 @@ function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; ten
           </ul>
         </Block>
       ) : null}
-      {d.decision && (d.decision.selected_because.length || d.decision.rejected.length) ? (
+      {casting && run ? <RunCast desk={desk} run={run} moving={g.moving} only={casting} /> : null}
+      {!casting && d.decision && (d.decision.selected_because.length || d.decision.rejected.length) ? (
         <Block title="Why this agent">
           <ul className="ex-events">
             {d.decision.selected_because.map((x, i) => (

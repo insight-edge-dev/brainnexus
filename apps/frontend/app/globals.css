@@ -471,3 +471,8 @@ dialog.quick-view { width: min(980px, calc(100vw - 2rem)); max-height: calc(100v
 .decision-facts { margin: 0; display: grid; gap: 0.5rem 1.2rem; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); font-size: 0.84rem; }
 .decision-facts dt { color: var(--text-3); font-size: 0.74rem; } .decision-facts dd { margin: 0; }
 .decision-record { padding: 0.55rem 0.75rem; border-left: 3px solid var(--primary); background: var(--surface-2); border-radius: 0 8px 8px 0; font-size: 0.86rem; }
+
+/* /benchmark: what a run made */
+.benchmark-made { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.benchmark-made > li { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; padding: 0.8rem; margin: 0; }
+.benchmark-made figure { width: 100%; }

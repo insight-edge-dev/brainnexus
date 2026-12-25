@@ -276,6 +276,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
   const [current, setCurrent] = useState<string | null>(() => (deck.length > 1 && deck.some((a) => a.sha256 === initial) ? null : initial));
   const [slide, setSlide] = useState(() => Math.max(0, deck.findIndex((a) => a.sha256 === initial)));
   const [large, setLarge] = useState<number | null>(null);
+  const [screen, setScreen] = useState(false);
   const t = tenant;
   const items = useMemo(() => new Map(assets.map((a) => [a.sha256, viewerItem(d, a, t, assets)])), [assets, d, t]);
   const gallery = useMemo(() => assets.filter((a) => a.previewable && a.kind !== "subtitle").map((a) => items.get(a.sha256) as ViewerItem), [assets, items]);
@@ -299,6 +300,11 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
   const carousel = deck.length > 1;
   const picked = current ? (assets.find((a) => a.sha256 === current) ?? null) : null;
   const shown = picked ?? (carousel ? deck[Math.min(slide, deck.length - 1)] : (assets.find((a) => a.role === "video") ?? assets.find((a) => a.previewable) ?? assets[0]));
+  const inGallery = gallery.findIndex((g) => g.id === shown.sha256);
+  const openLarge = (whole: boolean) => {
+    setScreen(whole);
+    setLarge(inGallery);
+  };
   const keys = (e: KeyboardEvent) => {
     if (!carousel || (e.target as HTMLElement).closest("video, audio, pre, dialog") || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
     e.preventDefault();
@@ -317,9 +323,19 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
       </div>
       <div className="card-body stack">
         <div {...(carousel ? swipe : {})} onKeyDown={keys}>
-          <FileView key={shown.sha256} item={items.get(shown.sha256) as ViewerItem} onOpen={() => setLarge(gallery.findIndex((g) => g.id === shown.sha256))} />
+          <FileView key={shown.sha256} item={items.get(shown.sha256) as ViewerItem} onOpen={() => openLarge(false)} />
         </div>
-        {large !== null && large >= 0 ? <Lightbox items={gallery} index={large} onIndex={setLarge} onClose={() => setLarge(null)} /> : null}
+        {inGallery >= 0 ? (
+          <div className="btn-row">
+            <button type="button" className="btn btn-sm" onClick={() => openLarge(false)} data-testid="content-larger">
+              Larger
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => openLarge(true)} data-testid="content-full-screen">
+              Full screen
+            </button>
+          </div>
+        ) : null}
+        {large !== null && large >= 0 ? <Lightbox items={gallery} index={large} onIndex={setLarge} onClose={() => setLarge(null)} full={screen} /> : null}
         {carousel ? (
           <div className="row" style={{ justifyContent: "space-between" }} role="group" aria-label="Slides" onKeyDown={keys} data-testid="content-carousel">
             <button type="button" className="btn btn-sm" disabled={!picked && slide <= 0} onClick={() => toSlide(picked ? slide : slide - 1)} data-testid="content-slide-prev">
@@ -858,6 +874,47 @@ function ApprovalCard({ d }: { d: ContentItemDetail }) {
   );
 }
 
+const JOB_WORDS: Record<string, string> = {
+  PENDING: "Waiting to be delivered",
+  DELIVERING: "Being delivered",
+  PUBLISHED: "Delivered",
+  FAILED_RETRYABLE: "Failed, will be tried again",
+  FAILED_TERMINAL: "Failed",
+  RECONCILE_REQUIRED: "Result not known: checked with the platform before anything is sent again",
+  DENIED: "Refused by a safety check",
+  HELD: "On hold",
+  CANCELLED: "Cancelled",
+};
+
+/** Every attempt to deliver this version, newest first. A simulated delivery never counts as a publication. */
+function PublicationHistory({ jobs }: { jobs: ContentItemDetail["publication"]["jobs"] }) {
+  const rows = [...jobs].sort((x, y) => (y.updated_at ?? "").localeCompare(x.updated_at ?? ""));
+  return (
+    <div data-testid="content-publication-history" data-count={rows.length}>
+      <strong className="small">Publication history</strong>
+      {rows.length ? (
+        <ol className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+          {rows.map((j) => (
+            <li key={j.job_id} data-testid="content-publication-job" data-state={j.state} data-synthetic={j.synthetic}>
+              {humanize(j.platform)}: {JOB_WORDS[j.state] ?? humanize(j.state)}
+              {j.synthetic ? " (simulated, not a publication)" : ""}
+              <span className="muted">
+                {" "}
+                · {j.updated_at ? formatUtc(j.updated_at) : "time not reported"} · {j.attempts} attempt{j.attempts === 1 ? "" : "s"}
+                {j.last_code ? ` · ${humanize(j.last_code)}` : ""}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="small muted" style={{ margin: 0 }}>
+          Nothing was sent to a platform for this version.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ScheduleCard({ d }: { d: ContentItemDetail }) {
   const s = d.schedule;
   const p = d.publication;
@@ -898,6 +955,7 @@ function ScheduleCard({ d }: { d: ContentItemDetail }) {
             </Notice>
           )}
         </div>
+        <PublicationHistory jobs={p.jobs} />
         <div data-testid="content-performance">
           <strong className="small">Performance</strong>
           <p className="small muted" style={{ margin: 0 }}>
@@ -1073,7 +1131,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
     { k: "approve", label: "Approve", state: acts.approve, tone: "btn-success" },
     { k: "reject", label: "Reject", state: acts.reject, tone: "btn-danger" },
     { k: "revision", label: "Request revision", state: acts.request_revision, tone: "" },
-    { k: "regenerate", label: "Regenerate", state: acts.regenerate, tone: "" },
+    { k: "regenerate", label: "Request a regeneration", state: acts.regenerate, tone: "" },
     { k: "resume", label: "Resume the run", state: acts.resume, tone: "" },
     { k: "retry", label: "Retry the automation run", state: acts.retry_automation, tone: "" },
   ];

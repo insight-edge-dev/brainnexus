@@ -73,3 +73,4 @@ dialog.modal.as-wide[open] { display: flex; flex-direction: column; }
 }
 .as-setting [hidden], .check-row[hidden] { display: none; }
 .as-step-person { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); } .as-step-person .as-face { width: 72px; aspect-ratio: 1; border-radius: var(--radius-sm); flex: none; } .as-step-person .as-noface .small { display: none; } .as-step-person .as-grow { flex: 1 1 80px; display: grid; overflow-wrap: anywhere; }
+.as-step-person.as-bare { padding: 0; border: 0; }
