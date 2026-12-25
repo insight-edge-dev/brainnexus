@@ -158,8 +158,13 @@ def caption_band(frame: tuple[int, int], safe: dict[str, int], *, burn_in: bool)
 
 
 def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path, *, cues: list[subtitles.Cue],
-                 band: captions.Band | None, brand_id: str | None = None, timeout_s: int = 900) -> tuple[Path, bool]:
-    """``band``: where the captions are burned in (``caption_band``, kept free by the layout); None burns none."""
+                 band: captions.Band | None, brand_id: str | None = None, timeout_s: int = 900,
+                 language: str = "en", timed_words: list[tuple[str, int, int]] | None = None,
+                 chapters: list[dict[str, Any]] | None = None, comment: str | None = None) -> tuple[Path, bool]:
+    """``band``: where the captions are burned in (``caption_band``, kept free by the layout); None burns none.
+    ``timed_words``: measured speech, so that every burned-in part appears with its first word. ``chapters``
+    (``start_ms``, ``end_ms``, ``title``): written into the MP4, for players that show them.
+    ``comment``: the file's comment tag (the disclosure of AI-generated media travels with the video)."""
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
     w, h = sb.frame
@@ -167,10 +172,10 @@ def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path,
     burn = bool(cues and band is not None and engine.capabilities().subtitle_burn_in)
     vf = "format=yuv420p"
     if burn and band is not None:
-        font = captions.font_for(brand_id)
+        font = captions.font_for(brand_id, language)
         (work / "fonts").mkdir(parents=True, exist_ok=True)
         (work / "fonts" / font.file).write_bytes(font.data)
-        (work / "subs.ass").write_text(captions.ass(captions.split(cues, band, font), band, (w, h), font),
+        (work / "subs.ass").write_text(captions.ass(captions.split(cues, band, font, timed=timed_words), band, (w, h), font),
                                        encoding="utf-8")
         vf = "subtitles=subs.ass:fontsdir=fonts,format=yuv420p"
     dur = f"{sb.duration_ms / 1000:.3f}"
@@ -178,12 +183,22 @@ def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path,
     if video.parent != work:
         (work / "video_in.mp4").write_bytes(video.read_bytes())
         video = work / "video_in.mp4"
-    args = ["-y", "-i", video.name, "-i", audio.name, "-map", "0:v", "-map", "1:a", "-vf", vf,
+    meta: list[str] = []
+    if chapters:
+        esc = str.maketrans({c: "\\" + c for c in "=;#\\"})
+        (work / "chapters.txt").write_text(";FFMETADATA1\n" + "".join(
+            f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={c['start_ms']}\nEND={c['end_ms']}\n"
+            f"title={str(c['title']).translate(esc)}\n" for c in chapters), encoding="utf-8")
+        meta = ["-f", "ffmetadata", "-i", "chapters.txt"]
+    args = ["-y", "-i", video.name, "-i", audio.name, *meta, "-map", "0:v", "-map", "1:a", "-vf", vf,
             "-frames:v", str(frames), "-t", dur,
             *encoder_args(enc, width=w, height=h, fps=sb.fps, crf=23, preset="veryfast", still=False),
             "-pix_fmt", "yuv420p", "-r", str(sb.fps), "-g", str(sb.fps * 2), "-threads", "2",
             "-c:a", "aac", "-b:a", "128k", "-ar", str(SAMPLE_RATE), "-ac", "2", "-movflags", "+faststart",
-            "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact",
+            # a global "-map_metadata -1" would drop the chapter titles too
+            *(["-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1", "-map_chapters", "2"]
+              if chapters else ["-map_metadata", "-1", "-map_chapters", "-1"]),
+            *(["-metadata", f"comment={comment}"] if comment else []), "-fflags", "+bitexact", "-flags:v", "+bitexact",
             "-flags:a", "+bitexact", "final.mp4"]
     engine.run_ffmpeg(args, cwd=work, timeout_s=timeout_s)
     out = work / "final.mp4"

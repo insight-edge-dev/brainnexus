@@ -91,7 +91,7 @@ def test_only_real_provider_media_of_this_brand_and_unit_is_loaded(tmp_path):
         ("PROVIDER_MEDIA_DUPLICATE", ctx, br, [good, good]),
         ("INPUT_ASSET_NOT_FOUND", other, br, [good]),
         ("PROVIDER_RECEIPT_MISMATCH", ctx, br, [good.model_copy(update={"provider_request_id": "req-9"})]),
-        ("PROVIDER_MEDIA_UNIT", ctx, br, [good.model_copy(update={"unit_id": "u01"})]),
+        ("PROVIDER_MEDIA_UNIT", ctx, br, [good.model_copy(update={"unit_id": "u09"})]),  # one of its units, or none
         ("PROVIDER_MEDIA_FORMAT", ctx, br, [good.model_copy(update={"role": "narration", "unit_id": "u01"})]),
         ("PROVIDER_MEDIA_TYPE", ctx, video, [good.model_copy(update={"role": "narration", "unit_id": "u01"})]),
         ("PROVIDER_MEDIA_UNIT", ctx, video, [good.model_copy(update={"role": "narration", "unit_id": "u09"})]),
@@ -157,7 +157,8 @@ def test_a_voiced_short_follows_the_real_speech_and_a_remix_keeps_it(tmp_path):
     v = res["video"]
     assert res["synthetic"] is False and v["validation"]["verdict"] in ("PASS", "PASS_WITH_FLAGS"), v["validation"]
     au = v["audio"]
-    assert (au["voice"], au["voice_synthetic"], au["music"]) == ("provider speech", False, None)
+    assert (au["voice"], au["voice_synthetic"], au["ducked"]) == ("provider speech", False, True)
+    assert "own" in au["music"].lower() and au["music_gain_db"] <= -15  # Mission 44: a quiet, disclosed own bed
     src = au["provider_voice"]["sources"]
     assert [s["asset_sha256"] for s in src] == [n.asset_sha256 for n in narr]
     for sc, s in zip(v["scenes"], src, strict=True):  # a scene is as long as its speech, not as the estimate
@@ -280,6 +281,19 @@ def test_the_api_uses_only_media_with_a_recorded_provider_request(db, settings, 
         assert produce(artwork_sha256=art, receipt="mine").status_code == 422  # a client never supplies a receipt
         assert produce("view", artwork_sha256=art).status_code == 403
         assert produce("bot", artwork_sha256=art).json()["error_code"] == "HUMAN_OPERATOR_REQUIRED"
+        # Mission 44: a picture of its own for a unit, defects apart from the open rights, and Hindi needs its own copy
+        assert produce(artwork={"u09": art}).json()["error_code"] == "PROVIDER_MEDIA_UNIT"
+        assert produce(artwork={"one": art}).status_code == 422
+        unit = produce(artwork={"u01": art})
+        assert unit.status_code == 200, unit.text
+        shown = unit.json()["production"]["artwork"]["units"]
+        assert [(x["unit_id"], x["asset_sha256"], x["source"]) for x in shown] == [("u01", art, "own")]
+        report = unit.json()["qc"]
+        assert {d["check_id"] for d in report["awaiting_decision"]} == {"R-MANIFEST", "R-ARTWORK"}
+        assert "T-SCALE" in {d["check_id"] for d in report["blocking_defects"]} and report["score"] <= 49
+        assert report["rubric_score"] >= report["score"] and isinstance(unit.json()["asset_requests"], list)
+        hindi = api.post(f"{L}/briefs", headers=h["ed"], json={"seed": "hi", "items": [{**items[0], "language": "hi"}]})
+        assert (hindi.status_code, hindi.json()["error_code"]) == (422, "COPY_REQUIRED")
         ok = produce(artwork_sha256=art)
         assert ok.status_code == 200, ok.text
         body = ok.json()

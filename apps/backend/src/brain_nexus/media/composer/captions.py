@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from brain_nexus.media.subtitles import joined_to_next
+from brain_nexus.media.subtitles import CLAUSE_END, PASSAGE_GAP_MS, SENTENCE_END, joined_to_next
 
 MIN_PART_MS = 1000
 PANEL, INK = "0B1B2B", "FFFFFF"  # contrast 17:1, independent of the picture or the brand palette behind it
@@ -63,11 +63,14 @@ def band(frame: tuple[int, int], safe: dict[str, Any]) -> Band:
 
 
 @lru_cache(maxsize=8)
-def font_for(brand_id: str | None = None) -> CaptionFont:
-    """The brand's verified font, else the pinned Geist, else the bundled font (the order the page layouts use)."""
+def font_for(brand_id: str | None = None, language: str = "en") -> CaptionFont:
+    """The brand's verified font, else the pinned Geist, else the bundled font (the order the page layouts use). Hindi
+    captions use the bundled Devanagari font, which also has the Latin letters and figures."""
     from brain_nexus.media.creative import fonts as fnt
     from brain_nexus.media.render import engine
 
+    if language == "hi" and (deva := fnt.devanagari()) is not None:
+        return CaptionFont(_family(deva), deva, "caption.ttf", "noto_devanagari")
     fs = fnt.resolve(brand_id or "sandbox")
     if fs.source == "brand_font":
         return CaptionFont(_family(fs.faces[0].data), fs.faces[0].data, "caption.ttf", fs.source)
@@ -128,24 +131,43 @@ def _runs(cues: list[Any]) -> list[tuple[int, int, list[str]]]:
 def _break_cost(word: str, last: bool, following: str = "") -> float:
     if following and joined_to_next(word, following):
         return 3.0  # a figure stays with its unit
-    if last or word.endswith((".", "?", "!")):
+    if last or word.endswith(SENTENCE_END):
         return 0.0
-    return 0.4 if word.endswith((",", ";", ":")) else 1.6
+    return 0.4 if word.endswith(CLAUSE_END) else 1.6
 
 
-def split(cues: list[Any], b: Band, font: CaptionFont) -> list[Part]:
-    """Parts of at most ``b.lines`` lines that end at a sentence or clause where possible. Time inside a passage is
-    shared by text length, as in ``subtitles.cues_from_script``."""
+def _passages(cues: list[Any], timed: list[tuple[str, int, int]] | None) -> list[tuple[list[str], list[int]]]:
+    """Per spoken passage: its words and the time of every word boundary (one more than the words). Measured words keep
+    their own times; without them the passage's time is shared by text length, as in ``subtitles.cues_from_script``."""
+    out: list[tuple[list[str], list[int]]] = []
+    if timed:
+        for text, s, e in timed:
+            if out and s - out[-1][1][-1] < PASSAGE_GAP_MS:
+                out[-1][0].append(text)
+                out[-1][1][-1] = s
+                out[-1][1].append(max(s + 1, e))
+            else:
+                out.append(([text], [s, max(s + 1, e)]))
+        return out
+    for start, end, words in _runs(cues):
+        chars = [0]
+        for w in words:
+            chars.append(chars[-1] + len(w) + 1)
+        out.append((words, [start + round((end - start) * c / chars[-1]) for c in chars]))
+    return out
+
+
+def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str, int, int]] | None = None
+          ) -> list[Part]:
+    """Parts of at most ``b.lines`` lines that end at a sentence or clause where possible. ``timed``: the measured
+    words; a part then appears with its first word."""
     from PIL import ImageFont
 
     f = ImageFont.truetype(io.BytesIO(font.data), b.font_px)
     width = b.w - 2 * round(b.font_px * 0.7)
     out: list[Part] = []
-    for start, end, words in _runs(cues):
-        chars = [0]
-        for w in words:
-            chars.append(chars[-1] + len(w) + 1)
-        span, n = end - start, len(words)
+    for words, at in _passages(cues, timed):
+        n = len(words)
         best: list[tuple[float, int, list[str]]] = [(0.0, 0, [])]  # per prefix: cost, start of its last part, lines
         for i in range(1, n + 1):
             opts = []
@@ -153,16 +175,22 @@ def split(cues: list[Any], b: Band, font: CaptionFont) -> list[Part]:
                 ls = _even_lines(words[k:i], f, width)
                 if len(ls) > b.lines and k < i - 1:  # one word always stands alone rather than being dropped
                     break
-                short = span * (chars[i] - chars[k]) / chars[n] < MIN_PART_MS and (k, i) != (0, n)
-                opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n, words[i] if i < n else "") + (2.0 if short else 0.0), k, ls))
+                short = at[i] - at[k] < MIN_PART_MS and (k, i) != (0, n)
+                # measured speech: a new sentence (and so a new scene) starts a new part
+                joined = 1.4 * sum(w.endswith(SENTENCE_END) for w in words[k:i - 1]) if timed else 0.0
+                opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n, words[i] if i < n else "")
+                             + (2.0 if short else 0.0) + joined, k, ls))
             best.append(min(opts, key=lambda o: o[0]))
         cuts, i = [], n
         while i:
             cuts.append((best[i][1], i, best[i][2]))
             i = best[i][1]
         for k, i, ls in reversed(cuts):
-            a, z = (start + round(span * chars[x] / chars[n]) for x in (k, i))
-            out.append(Part(a, z, tuple(ls), round(max(f.getlength(x) for x in ls))))
+            out.append(Part(at[k], at[i] + (250 if timed and i == n else 0), tuple(ls),
+                            round(max(f.getlength(x) for x in ls))))
+    for i, p in enumerate(out[:-1]):  # the short hold after a passage never runs into the next one
+        if p.end_ms > out[i + 1].start_ms:
+            out[i] = Part(p.start_ms, out[i + 1].start_ms, p.lines, p.width_px)
     return out
 
 
