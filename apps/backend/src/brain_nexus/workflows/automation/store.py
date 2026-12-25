@@ -1799,6 +1799,11 @@ class AutomationStore:
                                      " LIMIT 1"), {"t": tid, "r": r["run_id"]}).mappings().first()
         result = (run.get("detail") or {}).get("result") or {}
         prod_id = result.get("run_id")
+        if prod_id is None:  # the result names the production run once it has ended; while it works, its key names this run
+            with self.db.scoped(tid, run["brand_id"]) as conn:
+                prod_id = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND"
+                                            " idempotency_key=:k"),
+                                       {"t": tid, "k": f"production-b9c:automation:{run['run_id']}"}).scalar()
         progress: dict[str, Any] = {"production_run_id": prod_id, "stages": [], "counts": {}, "run_status": None,
                                     "waiting_for": result.get("waiting_for")}
         if prod_id:
@@ -1821,7 +1826,7 @@ class AutomationStore:
         failure = None if not code else {"error_code": code, "explanation": EXPLAIN.get(code, "see the stage"
                                                                                        " detail of the production run"),
                                          "message": result.get("error")}
-        human_author = not is_client(p) and p.human and bool(p.roles & AUTHOR_ROLES)
+        human_author = not is_client(p) and p.human and (bool(p.roles & AUTHOR_ROLES) or is_platform_admin(p))
         retry_ok = run["status"] in ("failed", "held") and run["attempt"] < MAX_ATTEMPTS
         controls = {
             "retry": {"allowed": retry_ok and human_author, "attempt": run["attempt"], "max_attempts": MAX_ATTEMPTS,
