@@ -133,7 +133,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await page.goto("/content");
     await expect(page.getByTestId("content-row")).toHaveCount(2);
     const sched = page.locator(`[data-testid=content-row][data-content-id="${CID2}"]`);
-    await expect(sched.getByTestId("content-row-status")).toHaveText("Scheduled");
+    await expect(sched.getByTestId("content-row-status")).toHaveText("SCHEDULED");
     await expect(sched.getByTestId("content-row-status")).not.toHaveClass(/badge-ok/);
     await expect(sched).toContainText("not published");
     await expect(page.getByTestId("content-status-awaiting_approval")).toContainText("1");

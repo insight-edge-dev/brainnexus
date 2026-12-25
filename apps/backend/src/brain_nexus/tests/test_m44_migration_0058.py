@@ -39,7 +39,7 @@ def test_the_backfill_reaches_every_client_and_row_security_is_restored(settings
                     " 'synthetic', true))).*"), {"r": run, "t": t})
                 c.execute(text(
                     "INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, trigger,"
-                    " idempotency_key, status, created_by) VALUES (CAST(:a AS uuid), :t, 'b', CAST(:a AS uuid), 1, 'schedule', CAST(:a AS text), 'completed', 'x')"),
+                    " idempotency_key, status, created_by) VALUES (CAST(:a AS uuid), :t, 'b', CAST(:a AS uuid), 1, 'schedule', CAST(:a AS text), 'succeeded', 'x')"),
                     {"a": auto, "t": t})
             c.execute(text("DELETE FROM content_index_dirty WHERE tenant_id = ANY(:t)"), {"t": list(TS)})
         _alembic("upgrade", "0058_media_status")

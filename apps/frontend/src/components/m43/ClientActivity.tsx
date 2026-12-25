@@ -8,7 +8,8 @@
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
 import type { ContentItemList, ContentItemSummary } from "../../contracts/generated";
-import { contentApi, contentHref, statusBadgeClass, type ContentStatus } from "../../lib/content-client";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
+import { contentApi, contentHref, type ContentStatus } from "../../lib/content-client";
 import { contentRequestsApi, REQUEST_STATE_LABEL, type ClientContentRequestList } from "../../lib/content-requests-client";
 import { formatUtc, humanize, relativeTime } from "../../lib/format";
 import { automationsApi } from "../../lib/multiclient-client";
@@ -96,7 +97,7 @@ export function ClientActivity() {
                         {r.content_id ? <Link href={contentHref(r.content_id, null)}>{r.topic}</Link> : <span className="cell-title">{r.topic}</span>}
                         <span className="cell-sub">asked by {r.requested_by}</span>
                       </span>
-                      {r.content_status ? <span className={`badge ${statusBadgeClass(r.content_status)}`}>{r.content_status_label}</span> : <span className="badge badge-neutral">{REQUEST_STATE_LABEL[r.state]}</span>}
+                      {r.content_status ? <LifecycleBadge status={r.content_status} label={r.content_status_label} /> : <span className="badge badge-neutral">{REQUEST_STATE_LABEL[r.state]}</span>}
                     </li>
                   ))}
                 </ul>

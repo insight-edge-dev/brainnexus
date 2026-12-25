@@ -3,7 +3,7 @@ RC4; sandbox, pre-T00).
 
 ``content_index`` gets ``origin`` and ``release`` as ``media.media_status`` derives them, so the list can be filtered by both
 and the home pages can say how many pieces are test fixtures. Both columns are derived like the rest of the index: every
-known piece is queued once to be computed again, nothing authoritative changes, and a downgrade only drops the columns.
+known piece that is not waiting already is queued to be computed again, nothing authoritative changes, and a downgrade only drops the columns.
 
 Revision ID: 0058_media_status
 Revises: 0057_final_directive
@@ -22,10 +22,13 @@ FORCED = ("brain_executions", "automation_runs", "content_index_dirty")
 def _queue() -> None:
     for t in FORCED:  # the owner role reads no client under forced row security
         op.execute(f"ALTER TABLE {t} NO FORCE ROW LEVEL SECURITY")
-    op.execute("INSERT INTO content_index_dirty (tenant_id, kind, ref) SELECT tenant_id, 'automation_run', run_id::text"
-               " FROM automation_runs ORDER BY created_at")
-    op.execute("INSERT INTO content_index_dirty (tenant_id, kind, ref) SELECT tenant_id, 'run', execution_id::text"
-               " FROM brain_executions WHERE objective->>'kind' = 'production_run_b9c' ORDER BY created_at")
+    new = ("NOT EXISTS (SELECT 1 FROM content_index_dirty d WHERE d.tenant_id = r.tenant_id AND d.kind = '{}'"
+           " AND d.ref = r.{}::text) ORDER BY r.created_at")
+    op.execute("INSERT INTO content_index_dirty (tenant_id, kind, ref) SELECT r.tenant_id, 'automation_run', r.run_id::text"
+               " FROM automation_runs r WHERE " + new.format("automation_run", "run_id"))
+    op.execute("INSERT INTO content_index_dirty (tenant_id, kind, ref) SELECT r.tenant_id, 'run', r.execution_id::text"
+               " FROM brain_executions r WHERE r.objective->>'kind' = 'production_run_b9c' AND "
+               + new.format("run", "execution_id"))
     for t in FORCED:
         op.execute(f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY")
 

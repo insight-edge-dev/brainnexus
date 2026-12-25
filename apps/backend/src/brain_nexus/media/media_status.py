@@ -203,19 +203,23 @@ def overall(found: Iterable[Mapping[str, Any] | None]) -> dict[str, Any] | None:
 
 
 def of_approval(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> dict[str, Any] | None:
-    """The status of the version an approval is about: all files of its production run. ``None``: it has no files."""
+    """The status of the version an approval is about: all files of its production run. ``None``: it has no files. A run
+    that recorded itself as a test fixture (its design's ``media_origin``) is one whatever its files say; its word that it
+    is real never outweighs them."""
     if brand is None or approval_id is None:
         return None
     r = conn.execute(text(
         "SELECT execution_id, result->'state'->'draft_wording' AS draft, (SELECT jsonb_object_agg(sha, syn) FROM ("
         " SELECT x->>'asset_sha256' AS sha, bool_or(coalesce(x->>'synthetic', 'true') = 'true') AS syn"
         "  FROM jsonb_path_query(result, '$.stages[*].media[*]') x WHERE x->>'asset_sha256' IS NOT NULL GROUP BY 1) y)"
-        " AS files FROM brain_executions WHERE tenant_id = :t AND brand_id = :b AND objective->>'kind' ="
+        " AS files, jsonb_path_exists(result, '$.stages[*].evidence.design.media_origin ? (@ == \"TEST_FIXTURE\")') AS stand_in"
+        " FROM brain_executions WHERE tenant_id = :t AND brand_id = :b AND objective->>'kind' ="
         " 'production_run_b9c' AND result->'state'->>'approval_id' = :a ORDER BY created_at DESC LIMIT 1"),
         {"t": tenant, "b": brand, "a": str(approval_id)}).mappings().first()
     if r is None or not r["files"]:
         return None
-    return overall(of(conn, tenant, brand, r["files"], recorded=r["files"], run_id=str(r["execution_id"])).values())
+    found = overall(of(conn, tenant, brand, r["files"], recorded=r["files"], run_id=str(r["execution_id"])).values())
+    return {**found, **make("TEST_FIXTURE"), "rehearsed": found["rehearsed"]} if found and r["stand_in"] else found
 
 
 def of_entries(conn: Any, tenant: str, brand: str, entry_ids: Iterable[str]) -> dict[str, dict[str, Any]]:

@@ -2,7 +2,7 @@
 import { expect, test } from "@playwright/test";
 import { madeOf } from "../src/components/m41/ContentOverviewPanel";
 import { deliverableRows, sampleRows } from "../src/lib/benchmark-client";
-import { downloadName, isFixture, ORIGIN, ORIGIN_OPTIONS, releaseText, statusOf } from "../src/lib/media-status";
+import { downloadName, isFixture, lifecycleText, ORIGIN, ORIGIN_OPTIONS, releaseText, statusOf } from "../src/lib/media-status";
 import { CLEARED, mediaStatus, REAL } from "./fixtures/m41-backend";
 
 const st = (x: unknown) => x as NonNullable<Parameters<typeof statusOf>[0]["media_status"]>;
@@ -42,4 +42,9 @@ test("benchmark rows take the status of their own file", () => {
   const def = { deliverables: [{ deliverable_id: "D01", stages: ["smoke"] }] } as unknown as Parameters<typeof deliverableRows>[0];
   expect(deliverableRows(def, run)[0].files[0].media_status?.origin).toBe("REAL_AI_GENERATED");
   expect(statusOf(sampleRows({ ...run, asset_statuses: null })[0].origin).origin).toBe("UNKNOWN");
+});
+
+test("the lifecycle has the owner's words, and the steps in between keep theirs", () => {
+  expect(["awaiting_approval", "approved", "scheduled", "published", "failed", "held"].map((x) => lifecycleText(x))).toEqual(["REVIEW REQUIRED", "APPROVED", "SCHEDULED", "PUBLISHED", "FAILED", "HELD"]);
+  expect(lifecycleText("rendering", "Rendering")).toBe("Rendering");
 });

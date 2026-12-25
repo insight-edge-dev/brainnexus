@@ -31,6 +31,8 @@ test("content list and home: every card has its status, both filters ask the bac
   const row = (id: string) => page.locator(`[data-testid=content-row][data-content-id="${id}"]`);
   await says(badge(row(CID)), "TEST_FIXTURE");
   await expect(badge(row(CID))).toContainText("TEST FIXTURE");
+  await expect(row(CID).getByTestId("content-row-status")).toHaveText("REVIEW REQUIRED"); // its place in the workflow is a badge of its own
+  await expect(row(CID3).getByTestId("content-row-status")).toHaveText("APPROVED");
   await says(badge(row(CID2)), "REAL_AI_GENERATED");
   await expect(badge(row(CID2))).toContainText("REAL AI GENERATED");
   await says(badge(row(CID3)), "REAL_AI_GENERATED", "APPROVED_FOR_PUBLICATION");

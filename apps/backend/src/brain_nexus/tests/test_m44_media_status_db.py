@@ -87,12 +87,23 @@ def files_of(c, run) -> list[str]:
         " WHERE execution_id = :r AND x->>'asset_sha256' IS NOT NULL"), {"r": run})]
 
 
+def says(c, run, origin):
+    """What the run's own design record says its finished files are."""
+    c.execute(text(
+        "UPDATE brain_executions SET result = jsonb_set(result, '{stages}', (SELECT jsonb_agg(CASE WHEN s ? 'evidence'"
+        " AND n = 1 THEN jsonb_set(s, '{evidence,design}', jsonb_build_object('media_origin', CAST(:o AS text)))"
+        " ELSE s #- '{evidence,design,media_origin}' END ORDER BY n) FROM jsonb_array_elements(result->'stages')"
+        " WITH ORDINALITY x(s, n))) WHERE execution_id = :r"), {"r": run, "o": origin})
+
+
 def store(engine, run, brand, *, tenant=T1, provenance=None, synthetic=False, source="provider_generated", only=None):
     """Write the run's files as a provider would leave them."""
     prov = {"provider_id": "openai", "request_id": "req-1"} if provenance is None else provenance
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         shas = only or files_of(c, run)
+        if not synthetic and not only:
+            says(c, run, "REAL_AI_GENERATED")
         assert shas
         for sha in shas:
             c.execute(text("DELETE FROM media_assets WHERE tenant_id=:t AND brand_id=:b AND sha256=:s"),
@@ -180,6 +191,25 @@ def test_one_stand_in_part_makes_the_whole_piece_a_fixture(env, runs, admin_engi
     assert status_of(env, "real", runs["real"])["origin"] == "REAL_AI_GENERATED"
 
 
+def test_a_run_that_calls_itself_a_fixture_is_one_and_its_word_never_makes_a_file_real(env, runs, admin_engine):
+    store(admin_engine, runs["real"], REAL)
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        ask = lambda: ms.of_approval(c, T1, REAL, c.execute(text(  # noqa: E731
+            "SELECT result->'state'->>'approval_id' FROM brain_executions WHERE execution_id = :r"),
+            {"r": runs["real"]}).scalar())
+        assert ask()["origin"] == "REAL_AI_GENERATED"
+        says(c, runs["real"], "TEST_FIXTURE")
+        s = ask()
+        assert (s["origin"], s["release"], s["code"]) == ("TEST_FIXTURE", "NOT_APPROVED", ms.FIXTURE)
+    store(admin_engine, runs["real"], REAL, provenance={"provider_id": "mock"}, synthetic=True, source="synthetic")
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        says(c, runs["real"], "REAL_AI_GENERATED")
+        assert ask()["origin"] == "TEST_FIXTURE"
+    store(admin_engine, runs["real"], REAL)
+
+
 def test_an_internal_test_clients_real_output_is_a_development_test(env, runs, admin_engine):
     store(admin_engine, runs["real"], REAL)
     with admin_engine.begin() as c:
@@ -230,7 +260,8 @@ def test_a_real_piece_needs_a_person_with_their_own_account_and_then_is_approved
     with admin_engine.connect() as c:
         words = c.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=:a"), {"a": aid}).scalar()
     assert publish(gate, REAL, words, aid, "ok").reason == "LIVE_PUBLISHING_OFF"  # cleared, and real publishing is off for all
-    assert publish(gate, REAL, shas[0], aid, "file").decision is Decision.DENY
+    out = publish(gate, REAL, shas[0], aid, "file")  # an approval names its words; the gate takes nothing else under it
+    assert (out.decision, out.reason) == (Decision.HOLD, "ASSET_HASH_MISMATCH")
     with admin_engine.connect() as c:
         fixed = c.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=:a"), {"a": runs["fix_approval"]}).scalar()
     out = publish(gate, FIX, fixed, runs["fix_approval"], "fixture")

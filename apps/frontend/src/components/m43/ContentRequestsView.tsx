@@ -9,7 +9,8 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useRef, useState, type FormEvent } from "react";
-import { contentHref, isProducing, statusBadgeClass } from "../../lib/content-client";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
+import { contentHref, isProducing } from "../../lib/content-client";
 import {
   REQUEST_ERROR_TEXT,
   REQUEST_FORMATS,
@@ -270,7 +271,7 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
         {r.content_id ? (
           <p className="small" style={{ margin: 0 }} data-testid="request-content">
             <Link href={contentHref(r.content_id, admin ? r.tenant_id : null)}>Open the content</Link>{" "}
-            {r.content_status ? <span className={`badge ${statusBadgeClass(r.content_status)}`}>{r.content_status_label}</span> : <span className="muted">status not reported</span>}{" "}
+            {r.content_status ? <LifecycleBadge status={r.content_status} label={r.content_status_label} /> : <span className="muted">status not reported</span>}{" "}
             {r.content_status_reason ? <span className="muted">{r.content_status_reason}</span> : null}
           </p>
         ) : null}

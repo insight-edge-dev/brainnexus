@@ -60,3 +60,10 @@ export function releaseText(s: MediaStatus): string {
 export function downloadName(name: string, x: HasStatus): string {
   return isFixture(x) && !name.startsWith("TEST-FIXTURE_") ? `TEST-FIXTURE_${name}` : name;
 }
+
+const LIFECYCLE: Record<string, string> = { awaiting_approval: "REVIEW REQUIRED", approved: "APPROVED", scheduled: "SCHEDULED", published: "PUBLISHED", failed: "FAILED", held: "HELD" };
+
+/** The owner's words for where a piece stands; the steps in between keep the backend's own label. */
+export function lifecycleText(status: string, label?: string | null): string {
+  return LIFECYCLE[status] ?? label ?? status;
+}

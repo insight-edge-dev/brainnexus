@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput } from "../../contracts/generated";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
 import {
   CONTENT_ERROR_TEXT,
   contentApi,
@@ -25,7 +26,6 @@ import {
   isProducing,
   slides as slidesOf,
   stageBadgeClass,
-  statusBadgeClass,
   versionAssets,
 } from "../../lib/content-client";
 import { captionFile } from "../../lib/captions";
@@ -183,9 +183,7 @@ function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: st
       <div className="row" style={{ justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
         <div className="stack" style={{ gap: "0.35rem", minWidth: 0 }}>
           <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
-            <span className={`badge ${statusBadgeClass(d.selected_status)}`} data-testid="content-status-badge" data-status={d.selected_status}>
-              {d.selected_status_label}
-            </span>
+            <LifecycleBadge status={d.selected_status} label={d.selected_status_label} testId="content-status-badge" />
             {d.stalled && latest ? <span className="badge badge-warn">stalled</span> : null}
             <MediaBadge of={d} long />
             <span className="small muted">
@@ -665,7 +663,7 @@ function VersionsPanel({ mode, d, tenant, onVersion }: { mode: ApiMode; d: Conte
                     </div>
                   </td>
                   <td style={{ maxWidth: 280 }}>
-                    <span className={`badge ${statusBadgeClass(v.status)}`}>{v.status_label}</span>
+                    <LifecycleBadge status={v.status} label={v.status_label} />
                     <div className="cell-sub">{v.status_reason}</div>
                   </td>
                   <td className="nowrap" title={formatUtc(v.created_at)}>
@@ -749,7 +747,7 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
     return (
       <div className="stack" data-testid="content-compare-side" data-version={d.selected_version}>
         <strong>
-          v{d.selected_version} · <span className={`badge ${statusBadgeClass(d.selected_status)}`}>{d.selected_status_label}</span>
+          v{d.selected_version} · <LifecycleBadge status={d.selected_status} label={d.selected_status_label} />
         </strong>
         <span className="small muted">{d.selected_status_reason}</span>
         {media ? (

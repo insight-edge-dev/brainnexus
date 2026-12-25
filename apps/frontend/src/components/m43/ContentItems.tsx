@@ -4,7 +4,8 @@
  * operations page and the client dashboard. */
 import Link from "next/link";
 import type { ContentItemSummary } from "../../contracts/generated";
-import { contentHref, contentMediaUrl, statusBadgeClass } from "../../lib/content-client";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
+import { contentHref, contentMediaUrl } from "../../lib/content-client";
 import { formatUtc, relativeTime, shortId } from "../../lib/format";
 import { MediaBadge } from "../m44/MediaBadge";
 import { Icon } from "../ui/Icon";
@@ -32,9 +33,7 @@ function Thumb({ it, tenant }: { it: ContentItemSummary; tenant: string | null }
 function Status({ it }: { it: ContentItemSummary }) {
   return (
     <>
-      <span className={`badge ${statusBadgeClass(it.status)}`} data-testid="content-row-status">
-        {it.status_label}
-      </span>
+      <LifecycleBadge status={it.status} label={it.status_label} testId="content-row-status" />
       {it.stalled ? (
         <span className="badge badge-warn" style={{ marginLeft: 4 }}>
           stalled
