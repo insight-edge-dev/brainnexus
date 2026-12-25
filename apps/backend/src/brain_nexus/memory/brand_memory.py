@@ -42,19 +42,17 @@ def _stems(t: str) -> set[str]:
     return {w[:5] for w in re.sub(r"[^\w ]", " ", t.lower()).split() if len(w) > 3 and w not in _COMMON}
 
 
-def rank_by_topic(rows: list[dict[str, Any]], topic: str, *, enough: int = 3) -> list[dict[str, Any]]:
+def rank_by_topic(rows: list[dict[str, Any]], topic: str) -> list[dict[str, Any]]:
     """Mission 43: the items that speak about ``topic`` first (title words count three times), oldest first among
-    equals. With at least ``enough`` related items the unrelated ones are left out, so a growing knowledge base gives
-    focused and different pieces instead of the same oldest items. No related item: the order stays as it was."""
+    equals, so a growing knowledge base gives pieces about their own topic instead of the same oldest items. Nothing is
+    left out: a long piece still needs the others."""
     want = _stems(topic)
     if not want:
         return rows
     def score(r: dict[str, Any]) -> int:
         return 3 * len(want & _stems(str(r.get("title") or ""))) + len(want & _stems(str(r.get("content") or "")))
-    scored = [(score(r), r) for r in rows]
-    ranked = [r for _s, r in sorted(scored, key=lambda x: -x[0])]
-    related = sum(1 for s, _r in scored if s)
-    return ranked[:related] if related >= enough else ranked
+
+    return sorted(rows, key=lambda r: -score(r))
 
 
 def embed(content: str) -> str:

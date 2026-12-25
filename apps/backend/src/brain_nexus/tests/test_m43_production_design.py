@@ -135,7 +135,6 @@ def test_a_run_reads_what_is_known_about_its_topic_not_what_was_stored_first():
         ("Feed the starter", "Use equal weights."), ("Cooling a loaf", "Cool it on a rack."),
         ("Shaping a round loaf", "Fold the edges of the loaf."), ("Storing bread", "Keep the loaf in paper."))]
     assert [r["title"] for r in rank_by_topic(rows, "Shaping a round loaf")] == [
-        "Shaping a round loaf", "Cooling a loaf", "Storing bread"]  # related ones only: there are enough
-    assert [r["title"] for r in rank_by_topic(rows, "feeding a starter")][0] == "Feed the starter"
-    assert len(rank_by_topic(rows, "feeding a starter")) == 4  # too few related: the others fill up
+        "Shaping a round loaf", "Cooling a loaf", "Storing bread", "Feed the starter"]
+    assert [r["title"] for r in rank_by_topic(rows[::-1], "feeding a starter")][0] == "Feed the starter"
     assert rank_by_topic(rows, "the basics") == rows
