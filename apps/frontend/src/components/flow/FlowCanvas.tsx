@@ -58,16 +58,23 @@ type GroupNode = Node<{ label: string }, "frame">;
 
 function Step({ data, selected }: NodeProps<StepNode>) {
   const s = data.state !== undefined ? flowState(data.state) : null;
+  const [broken, setBroken] = useState<string | null>(null);
+  const picture = data.picture && data.picture !== broken ? data.picture : null;
   return (
     <div
-      className={`flow-node kind-${data.kind}${s ? ` tone-${s.tone}` : ""}${selected ? " is-selected" : ""}${data.dimmed ? " is-dimmed" : ""}${data.current ? " is-current" : ""}`}
+      className={`flow-node kind-${data.kind}${s ? ` tone-${s.tone}` : ""}${selected ? " is-selected" : ""}${data.dimmed ? " is-dimmed" : ""}${data.current ? " is-current" : ""}${data.real ? " is-real" : ""}`}
       data-testid="flow-node"
       data-node={data.id}
       data-state={data.state ?? ""}
     >
       <Handle type="target" position={Position.Left} isConnectable={data.editable} aria-hidden="true" />
-      <span className="flow-node-icon">
-        <Icon name={KIND_ICON[data.kind] ?? "box"} size={17} />
+      <span className={`flow-node-icon${picture ? " has-picture" : ""}`}>
+        {picture ? (
+          // eslint-disable-next-line @next/next/no-img-element -- private bytes through the authenticated proxy
+          <img src={picture} alt="" loading="lazy" onError={() => setBroken(picture)} />
+        ) : (
+          <Icon name={KIND_ICON[data.kind] ?? "box"} size={17} />
+        )}
       </span>
       <span className="flow-node-text">
         <span className="flow-node-label" title={data.label}>
@@ -76,6 +83,7 @@ function Step({ data, selected }: NodeProps<StepNode>) {
         {s ? (
           <span className="flow-node-state">
             <span aria-hidden="true">{s.mark}</span> {s.label}
+            {data.time ? <span className="flow-node-time"> · {data.time}</span> : null}
           </span>
         ) : null}
         {data.sub ? (

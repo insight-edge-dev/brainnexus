@@ -6,6 +6,7 @@
  * Connected Sandbox Mode instead of sample data, so nothing here can be mistaken for backend output.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import type { ContextResponse } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi, explainError, platformApi, type ClientOut } from "../../lib/multiclient-client";
@@ -246,7 +247,11 @@ export function useWorkspaceScope(mode: ApiMode) {
   const loadClients = useCallback(() => (admin ? platformApi.clients({ limit: 100 }) : Promise.resolve(null)), [admin]);
   const adminClients = useSandbox(mode, loadClients);
   // Read once on mount (client only); nothing renders from it before the context has loaded, so SSR output matches.
+  // A link that names a client (`?tenant=…&brand=…`) opens the page on it; the backend still decides what may be read.
+  const asked = useSearchParams();
   const [chosen, setChosen] = useState<{ tenant_id: string; brand_id: string | null } | null>(() => {
+    const t = asked?.get("tenant");
+    if (t) return { tenant_id: t, brand_id: asked?.get("brand") ?? null };
     if (typeof window === "undefined") return null;
     try {
       const raw = window.sessionStorage.getItem(STORE);
@@ -295,6 +300,13 @@ export function useWorkspaceScope(mode: ApiMode) {
   }, []);
   const select = useCallback((t: string, b: string | null) => {
     window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { tenant_id: t, brand_id: b } }));
+    const u = new URL(window.location.href);
+    if (u.searchParams.has("tenant")) {  // a reload keeps the choice, not the client the link named
+      u.searchParams.set("tenant", t);
+      if (b) u.searchParams.set("brand", b);
+      else u.searchParams.delete("brand");
+      window.history.replaceState(null, "", u);
+    }
     try {
       window.sessionStorage.setItem(STORE, JSON.stringify({ tenant_id: t, brand_id: b }));
     } catch {

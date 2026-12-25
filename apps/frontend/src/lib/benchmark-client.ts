@@ -44,7 +44,7 @@ export type {
 export const LANE_E_LABEL = "Benchmark";
 export const NOT_REPORTED_MOCK = "not reported (mock provider)";
 export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const STAGES = ["first", "full"] as const;
+export const STAGES = ["smoke", "full"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** What the console may send: a MOCK run (no live fields at all; the backend re-validates every field). */

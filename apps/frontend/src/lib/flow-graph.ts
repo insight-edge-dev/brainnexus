@@ -31,6 +31,12 @@ export interface FlowNodeData {
   sub?: string;
   /** Execution state; undefined in the editor. */
   state?: string;
+  /** How long the step took, or has been working so far. */
+  time?: string;
+  /** Address of the first picture this step made, shown instead of the icon. */
+  picture?: string;
+  /** A real provider made the result. */
+  real?: boolean;
   tags?: string[];
   /** Validation problems (editor). */
   issues?: number;

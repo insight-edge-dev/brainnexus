@@ -9,6 +9,7 @@
  * role of every change); a Super Admin reads it, and each read is recorded.
  */
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useId, useState, type FormEvent, type ReactNode } from "react";
 import { creativeApi } from "../../lib/creative-client";
 import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
@@ -34,7 +35,10 @@ import type { ApiMode } from "../../lib/mode";
 import { intentKey, registerErrorText } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope } from "../m37/common";
+import { contentHref } from "../../lib/content-client";
+import { executionHref } from "../../lib/executions-client";
 import { Kv, SectionGate } from "../m41/common";
+import { OutputLabel } from "../m44/OutputLabel";
 import { ScopeRequired } from "../ScopeRequired";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, PageHeader } from "../ui/primitives";
@@ -190,7 +194,16 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
   const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "finished", q: "", final: "", held: "" });
   const [draft, setDraft] = useState("");
   const [offset, setOffset] = useState(0);
-  const [open, setOpen] = useState<string | null>(null);
+  const asked = useSearchParams().get("file");
+  const [open, setFile] = useState<string | null>(asked && /^[0-9a-f]{64}$/.test(asked) ? asked : null);
+  /** The address follows the open file, so a link to it can be copied. */
+  const setOpen = (sha: string | null) => {
+    const u = new URL(window.location.href);
+    if (sha) u.searchParams.set("file", sha);
+    else u.searchParams.delete("file");
+    window.history.replaceState(null, "", u);
+    setFile(sha);
+  };
   const [view, setView] = useState<ItemsView>("list");
   const [large, setLarge] = useState<string | null>(null);
   const { tenant, brand } = at;
@@ -266,6 +279,9 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                         <span className="muted">
                           {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]}
                         </span>
+                        <span>
+                          <OutputLabel of={a} />
+                        </span>
                         {a.on_hold ? <span className="badge badge-hold">Legal hold</span> : null}
                       </div>
                     </li>
@@ -296,8 +312,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                               </button>
                               <span className="cell-sub" style={{ display: "block" }}>
                                 {humanize(a.kind)}
-                                {a.final_deliverable ? " · finished file" : ""}
-                                {a.synthetic ? " · synthetic" : ""}
+                                {a.final_deliverable ? " · finished file" : ""} <OutputLabel of={a} />
                               </span>
                             </span>
                           </span>
@@ -341,6 +356,8 @@ function libraryItem(a: LibraryAsset, at: LibraryScope): ViewerItem {
     mime: a.mime_type,
     url: playable(a) ? libraryFileUrl(at, a.sha256, "preview") : null,
     downloadUrl: a.state === "ACTIVE" ? libraryFileUrl(at, a.sha256, "download") : null,
+    output: a.output,
+    synthetic: a.synthetic,
   };
 }
 
@@ -443,9 +460,11 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                   <dl className="kv">
                     <Kv
                       label="Made for"
-                      value={d.content?.content_id ? <Link href={`/content/${d.content.content_id}`}>{d.content.title ?? "Open the content"}</Link> : (d.content?.title ?? "No content is recorded for this file")}
+                      value={d.content?.content_id ? <Link href={contentHref(d.content.content_id, tenant)}>{d.content.title ?? "Open the content"}</Link> : (d.content?.title ?? "No content is recorded for this file")}
                       testId="library-detail-content"
                     />
+                    <Kv label="Made by" value={d.made_by ? <Link href={executionHref(d.made_by.kind, d.made_by.id, tenant)}>Open the run that made it</Link> : null} testId="library-detail-run" />
+                    <Kv label="Output" value={<OutputLabel of={d} long />} testId="library-detail-output" />
                     <Kv label="Stored as" value={d.label || null} />
                     <Kv label="Stored in" value={tierText(d)} testId="library-detail-tier" />
                     <Kv label="Purpose" value={d.asset_role ? roleName(d.asset_role) : null} />
@@ -475,7 +494,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                   <ActionStatus a={a} testId="library-action" />
                 </div>
               </section>
-              <Versions d={d} current={sha} onOpen={onOpen} />
+              <Versions mode={mode} at={at} d={d} current={sha} onOpen={onOpen} />
               <section className="card" aria-label="History">
                 <div className="card-head">
                   <h2>History</h2>
@@ -542,7 +561,39 @@ function Preview({ d, at }: { d: LibraryAssetDetail; at: LibraryScope }) {
   );
 }
 
-function Versions({ d, current, onOpen }: { d: LibraryAssetDetail; current: string; onOpen: (sha: string) => void }) {
+/** Another version of the same file beside this one. */
+function CompareFiles({ mode, at, d, sha }: { mode: ApiMode; at: LibraryScope; d: LibraryAssetDetail; sha: string }) {
+  const { tenant, brand } = at;
+  const load = useCallback(() => mediaLibraryApi.detail({ tenant, brand }, sha), [tenant, brand, sha]);
+  const other = useSandbox<LibraryAssetDetail>(mode, load);
+  const version = (x: LibraryAssetDetail) => d.versions.find((v) => v.sha256 === x.sha256)?.version;
+  const side = (x: LibraryAssetDetail, name: string) => (
+    <div className="stack" data-testid="library-compare-side">
+      <strong>
+        {name}
+        {version(x) ? ` · version ${version(x)}` : ""}
+      </strong>
+      {x.state === "ACTIVE" ? <FileView item={libraryItem(x, at)} /> : <p className="muted">The file cannot be opened: {STATE_LABEL[x.state].toLowerCase()}.</p>}
+      <span className="small muted">
+        {formatUtc(x.created_at)} · {bytesText(x.byte_size)}
+        {x.width && x.height ? ` · ${x.width}×${x.height}` : ""} <OutputLabel of={x} />
+      </span>
+    </div>
+  );
+  return (
+    <SectionGate state={other.state} retry={other.retry} what="The other version" testId="library-compare-state" rows={1}>
+      {(o) => (
+        <div className="compare-files" data-testid="library-compare">
+          {side(d, "This file")}
+          {side(o, "Compared with")}
+        </div>
+      )}
+    </SectionGate>
+  );
+}
+
+function Versions({ mode, at, d, current, onOpen }: { mode: ApiMode; at: LibraryScope; d: LibraryAssetDetail; current: string; onOpen: (sha: string) => void }) {
+  const [compare, setCompare] = useState<string | null>(null);
   const link = (sha: string, text: string) =>
     sha === current ? (
       <strong>{text} (this file)</strong>
@@ -577,11 +628,17 @@ function Versions({ d, current, onOpen }: { d: LibraryAssetDetail; current: stri
             {d.versions.map((v) => (
               <li key={`${v.production_run_id}/${v.sha256}`} data-testid="library-version">
                 Version {v.version}: {link(v.sha256, shortId(v.sha256, 12))}
-                {v.current ? " · current" : ""} · {formatUtc(v.created_at)}
+                {v.current ? " · current" : ""} · {formatUtc(v.created_at)}{" "}
+                {v.sha256 !== current ? (
+                  <button type="button" className="btn btn-sm" aria-pressed={compare === v.sha256} onClick={() => setCompare(compare === v.sha256 ? null : v.sha256)} data-testid="library-compare-open">
+                    Compare
+                  </button>
+                ) : null}
               </li>
             ))}
           </ol>
         ) : null}
+        {compare ? <CompareFiles key={compare} mode={mode} at={at} d={d} sha={compare} /> : null}
         {related("Made from", d.made_from)}
         {d.made_from_unregistered.length ? <p className="small muted">{d.made_from_unregistered.length} source file(s) are not in the library.</p> : null}
         {related("Used to make", d.made_into)}
