@@ -62,16 +62,16 @@
     }
   ],
   "counts": {
-    "HELD": 5,
-    "IMPLEMENTED": 24,
-    "MISSING": 9,
+    "HELD": 2,
+    "IMPLEMENTED": 26,
+    "MISSING": 10,
     "NOT_APPLICABLE": 12,
     "PENDING_OWNER": 19,
     "READY": 6
   },
   "definition": {
-    "definition_sha256": "e88898be8d7bdc915a5b8f37e5dc785a934b882b6fcc6d1dd864c5bc6cc49ef5",
-    "version": "2026-12-24.3"
+    "definition_sha256": "f4e8536e2df85cb25b5903c8e449c01c1af3be8e792d409dd2d5e4ee7b554bfa",
+    "version": "2026-12-25.1"
   },
   "first_stage_blocking": [
     "openai:endpoints",
@@ -88,7 +88,6 @@
     "elevenlabs:account_limits",
     "elevenlabs:permissions",
     "elevenlabs:avatar_voice_consent",
-    "elevenlabs:external_audio_compatibility",
     "elevenlabs:budget_configuration",
     "elevenlabs:maximum_possible_charge",
     "heygen:models",
@@ -96,7 +95,6 @@
     "heygen:account_limits",
     "heygen:permissions",
     "heygen:avatar_voice_consent",
-    "heygen:external_audio_compatibility",
     "heygen:budget_configuration",
     "heygen:maximum_possible_charge",
     "cloudinary:current_pricing",
@@ -106,69 +104,18 @@
     "cloudinary:maximum_possible_charge"
   ],
   "first_stage_plan": {
-    "conflicts": [
-      {
-        "code": "ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT",
-        "detail": "L3 presenter: worst case USD 6.0000 > the proposed per-request limit USD 0.0500",
-        "item": "L3",
-        "limit_microcredits": 50000,
-        "max_microcredits": 6000000,
-        "provider_id": "heygen",
-        "step": "presenter"
-      },
-      {
-        "code": "ESTIMATE_ABOVE_PROPOSED_PER_RUN_LIMIT",
-        "detail": "heygen: stage worst case USD 6.0000 > the proposed per-run limit USD 0.5000",
-        "item": "stage",
-        "limit_microcredits": 500000,
-        "max_microcredits": 6000000,
-        "provider_id": "heygen",
-        "step": "sum"
-      },
-      {
-        "code": "ESTIMATE_ABOVE_PROPOSED_DAILY_LIMIT",
-        "detail": "heygen: stage worst case USD 6.0000 > the proposed daily limit USD 1.0000",
-        "item": "stage",
-        "limit_microcredits": 1000000,
-        "max_microcredits": 6000000,
-        "provider_id": "heygen",
-        "step": "sum"
-      },
-      {
-        "code": "ESTIMATE_ABOVE_PROPOSED_TOTAL_LIMIT",
-        "detail": "heygen: stage worst case USD 6.0000 > the proposed total limit USD 5.0000 (also above the provider_activation_records CHECK of 5,000,000 microcredits: needs a reviewed migration)",
-        "item": "stage",
-        "limit_microcredits": 5000000,
-        "max_microcredits": 6000000,
-        "provider_id": "heygen",
-        "step": "sum"
-      },
-      {
-        "code": "ESTIMATE_ABOVE_M40_PLAN_CAP",
-        "detail": "heygen: worst case per clip USD 6.0000 > the Mission 40 plan's avatar video cap USD 5.00",
-        "item": "stage",
-        "provider_id": "heygen",
-        "step": "heygen"
-      }
-    ],
-    "estimated_known_usd_high": "6.0480",
-    "estimated_known_usd_low": "3.0480",
+    "conflicts": [],
+    "max_usd": "3.4134",
     "pending_owner": [
-      "L1:artwork:openai",
-      "L1:store:cloudinary",
-      "L2:store:cloudinary",
-      "L3:store:cloudinary",
-      "L4:store:cloudinary"
+      "price:avatar_6",
+      "price:elevenlabs",
+      "price:openai_image"
     ],
-    "stage_maximum": "PENDING_OWNER (incomplete: L1 artwork, L1 store, L2 store, L3 store, L4 store)"
+    "stage_maximum": "at most USD 3.4134 (the owner still confirms the price of: avatar_6, elevenlabs, openai_image)"
   },
   "generated_on": "2026-12-24",
   "generator": "apps/backend/scripts/m41_provider_readiness.py (offline: tools without --db)",
   "held": [
-    "elevenlabs:external_audio_compatibility",
-    "heygen:external_audio_compatibility",
-    "heygen:budget_configuration",
-    "cloudinary:budget_configuration",
     "youtube:permissions",
     "youtube:kill_switch"
   ],
@@ -199,109 +146,75 @@
   ],
   "plan_lines": [
     {
-      "derivation": "image requests are admitted only for an explicit (size, quality) with an OWNER_VERIFIED per-image ceiling; none exists, and AI-read prices are not admissible",
-      "item": "L1",
-      "label": "PENDING_OWNER",
-      "max_microcredits": null,
-      "max_usd_high": null,
-      "max_usd_low": null,
+      "deliverable_id": "D01",
+      "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
+      "item": "A1",
+      "label": "ESTIMATED",
+      "max_microcredits": 75000,
+      "max_usd": "0.0750",
+      "model_id": "gpt-image-2.6-sunburst",
       "provider_id": "openai",
-      "step": "artwork",
+      "requests": 1,
+      "stage": "smoke",
+      "step": "openai_image",
+      "title": "Picture for D01",
       "units": {
-        "images": 1,
-        "quality": "low",
-        "size": "1024x1024"
+        "kind": "image",
+        "maximum": 1
       }
     },
     {
-      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
-      "item": "L1",
-      "label": "PENDING_OWNER",
-      "max_microcredits": null,
-      "max_usd_high": null,
-      "max_usd_low": null,
-      "provider_id": "cloudinary",
-      "step": "store",
-      "units": {
-        "uploads": 0
-      }
-    },
-    {
-      "derivation": "600 chars (definition bound) x USD 0.08 / 1K chars = USD 0.0480 (AI-read planning price (./dev.sh elevenlabs estimate --usd-per-1k 0.08); owner verification pending, not admissible to the gateway)",
-      "item": "L2",
+      "deliverable_id": "D10",
+      "derivation": "owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
+      "item": "H1",
       "label": "ESTIMATED",
-      "max_microcredits": 48000,
-      "max_usd_high": "0.0480",
-      "max_usd_low": "0.0480",
-      "provider_id": "elevenlabs",
-      "step": "narration",
-      "units": {
-        "chars_max": 600
-      }
-    },
-    {
-      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
-      "item": "L2",
-      "label": "PENDING_OWNER",
-      "max_microcredits": null,
-      "max_usd_high": null,
-      "max_usd_low": null,
-      "provider_id": "cloudinary",
-      "step": "store",
-      "units": {
-        "uploads": 0
-      }
-    },
-    {
-      "derivation": "bound ceil(456 / 8) + 3 s rounded up to the 60 s increment = 60 s; 60 s x USD 3-6 / min = USD 3.0000-6.0000 (planning range USD 3-6 per minute, billed in 60 s increments (docs/sandbox/HEYGEN_INTEGRATION.md section 9; AI-read, owner verification pending))",
-      "item": "L3",
-      "label": "ESTIMATED",
-      "max_microcredits": 6000000,
-      "max_usd_high": "6.0000",
-      "max_usd_low": "3.0000",
+      "max_microcredits": 3300000,
+      "max_usd": "3.3000",
+      "model_id": "heygen-avatar-6",
       "provider_id": "heygen",
-      "step": "presenter",
+      "requests": 1,
+      "stage": "smoke",
+      "step": "avatar_6",
+      "title": "30 second English presenter, Avatar 6",
       "units": {
-        "billing_increment_s": 60,
-        "bound_seconds": 60,
-        "chars_max": 456
+        "kind": "second",
+        "maximum": 33
       }
     },
     {
-      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
-      "item": "L3",
-      "label": "PENDING_OWNER",
-      "max_microcredits": null,
-      "max_usd_high": null,
-      "max_usd_low": null,
-      "provider_id": "cloudinary",
-      "step": "store",
+      "deliverable_id": "D09",
+      "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
+      "item": "N1",
+      "label": "ESTIMATED",
+      "max_microcredits": 6880,
+      "max_usd": "0.0069",
+      "model_id": "eleven_multilingual_v2",
+      "provider_id": "elevenlabs",
+      "requests": 1,
+      "stage": "smoke",
+      "step": "elevenlabs",
+      "title": "Narration for D09, part 1",
       "units": {
-        "uploads": 0
+        "kind": "character",
+        "maximum": 86
       }
     },
     {
-      "derivation": "composer presenter_short (local FFmpeg)",
-      "item": "L4",
-      "label": "NONE",
-      "max_microcredits": null,
-      "max_usd_high": null,
-      "max_usd_low": null,
-      "provider_id": null,
-      "step": "composition",
-      "units": {}
-    },
-    {
-      "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
-      "item": "L4",
-      "label": "PENDING_OWNER",
-      "max_microcredits": null,
-      "max_usd_high": null,
-      "max_usd_low": null,
-      "provider_id": "cloudinary",
-      "step": "store",
+      "deliverable_id": "D10",
+      "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
+      "item": "H1+voice",
+      "label": "ESTIMATED",
+      "max_microcredits": 31520,
+      "max_usd": "0.0316",
+      "model_id": "eleven_multilingual_v2",
+      "provider_id": "elevenlabs",
+      "requests": 1,
+      "stage": "smoke",
+      "step": "elevenlabs",
+      "title": "Speech for H1",
       "units": {
-        "uploads": 2
+        "kind": "character",
+        "maximum": 394
       }
     }
   ],
@@ -402,23 +315,22 @@
           "codes": [
             "BILLING_APPROVAL_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record; proposed initial cap USD 5.00 (per request 0.05, per run 0.50, daily 1.00)",
+          "detail": "no BILLING_APPROVE record; proposed limits: USD 15.0000 in total, USD 0.1000 per request (a proposal, not an approval)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
           "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
-          "detail": "L1 artwork image: PENDING_OWNER (no OWNER_VERIFIED per-image ceiling)",
+          "detail": "one picture; the owner still verifies the per-image ceiling",
           "label": "Maximum possible charge",
           "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "image requests are admitted only for an explicit (size, quality) with an OWNER_VERIFIED per-image ceiling; none exists, and AI-read prices are not admissible",
-            "label": "PENDING_OWNER",
-            "max_microcredits": null,
-            "max_usd_high": null,
-            "max_usd_low": null
+            "derivation": "developers.openai.com/api/docs/pricing (read 2026-12-25): high quality, up to USD 0.0527 a picture plus at most 4,000 characters of prompt",
+            "label": "ESTIMATED",
+            "max_microcredits": 75000,
+            "max_usd": "0.0750"
           }
         },
         {
@@ -548,33 +460,32 @@
         },
         {
           "check": "external_audio_compatibility",
-          "detail": "ElevenLabs narration -> HeyGen audio_asset_id lip-sync (external_audio_lipsync) is MOCK ONLY until owner verification; the benchmark preflight refuses it (EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED)",
+          "detail": "ElevenLabs speech is stored first, then sent to HeyGen as the voice of the presenter clip (documented; first real proof is the smoke stage)",
           "label": "External-audio compatibility",
           "source": "apps/backend/src/brain_nexus/media/provider_pipeline.py",
-          "status": "HELD"
+          "status": "IMPLEMENTED"
         },
         {
           "check": "budget_configuration",
           "codes": [
             "BILLING_APPROVAL_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record; the 600-char sample (USD 0.048, ESTIMATED) fits the proposed per-request limit USD 0.05",
+          "detail": "no BILLING_APPROVE record; proposed limits: USD 15.0000 in total, USD 0.1000 per request (a proposal, not an approval)",
           "label": "Budget configuration",
           "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
           "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
-          "detail": "L2 narration: ESTIMATED only (the owner-verified rate is pending)",
+          "detail": "one narration; the owner still verifies the rate",
           "label": "Maximum possible charge",
           "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "600 chars (definition bound) x USD 0.08 / 1K chars = USD 0.0480 (AI-read planning price (./dev.sh elevenlabs estimate --usd-per-1k 0.08); owner verification pending, not admissible to the gateway)",
+            "derivation": "elevenlabs.io/pricing/api (read 2026-12-25): USD 0.08 per 1,000 characters on every plan",
             "label": "ESTIMATED",
-            "max_microcredits": 48000,
-            "max_usd_high": "0.0480",
-            "max_usd_low": "0.0480"
+            "max_microcredits": 6880,
+            "max_usd": "0.0069"
           }
         },
         {
@@ -661,7 +572,7 @@
           "codes": [
             "RATE_PENDING_OWNER"
           ],
-          "detail": "planning range USD 3-6 per minute, billed in 60 s increments (AI-read, ESTIMATED; ./dev.sh heygen estimate)",
+          "detail": "starting prices read by the owner in the signed-in account on 2026-12-25 (Avatar 6 from USD 0.05 a second); the price of the 1080p standard model still has to be confirmed",
           "label": "Current pricing (AI-read = ESTIMATED)",
           "status": "PENDING_OWNER",
           "tool": "./dev.sh heygen readiness (apps/backend/scripts/heygen_tool.py readiness)"
@@ -698,34 +609,32 @@
         },
         {
           "check": "external_audio_compatibility",
-          "detail": "audio_asset_id lip-sync with ElevenLabs narration is MOCK ONLY until owner verification; provider_tts (HeyGen voice) is the live route of the benchmark",
+          "detail": "a presenter clip speaks the stored ElevenLabs audio (audio_asset_id, documented; first real proof is the smoke stage)",
           "label": "External-audio compatibility",
           "source": "docs/sandbox/HEYGEN_INTEGRATION.md",
-          "status": "HELD"
+          "status": "IMPLEMENTED"
         },
         {
           "check": "budget_configuration",
           "codes": [
-            "BILLING_APPROVAL_MISSING",
-            "ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT"
+            "BILLING_APPROVAL_MISSING"
           ],
-          "detail": "CONFLICT: one 60 s increment costs USD 3-6 (ESTIMATED), above the proposed per-request USD 0.05, per-run USD 0.50 and daily USD 1.00 limits (USD 6 is also above the USD 5.00 total and the provider_activation_records CHECK of 5,000,000 microcredits): no HeyGen clip can be billing-approved under the proposal; a provider-specific proposal is a reviewed code change (plus a migration for a worst case above 5,000,000 microcredits)",
+          "detail": "no BILLING_APPROVE record; proposed limits: USD 15.0000 in total, USD 6.5000 per request (a proposal, not an approval)",
           "label": "Budget configuration",
-          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET; apps/backend/migrations/versions/0019_billing_approval.py",
-          "status": "HELD"
+          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py PROPOSED_BUDGET",
+          "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
-          "detail": "L3 presenter: script bounded to 456 chars = ONE 60 s increment: ESTIMATED USD 3.00-6.00",
+          "detail": "one 30 second Avatar 6 clip at the planned upper bound (twice the starting price)",
           "label": "Maximum possible charge",
-          "source": "apps/backend/src/brain_nexus/media/video_tasks.py duration_bound_s",
+          "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "bound ceil(456 / 8) + 3 s rounded up to the 60 s increment = 60 s; 60 s x USD 3-6 / min = USD 3.0000-6.0000 (planning range USD 3-6 per minute, billed in 60 s increments (docs/sandbox/HEYGEN_INTEGRATION.md section 9; AI-read, owner verification pending))",
+            "derivation": "owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
             "label": "ESTIMATED",
-            "max_microcredits": 6000000,
-            "max_usd_high": "6.0000",
-            "max_usd_low": "3.0000"
+            "max_microcredits": 3300000,
+            "max_usd": "3.3000"
           }
         },
         {
@@ -852,23 +761,17 @@
             "BILLING_APPROVAL_MISSING",
             "HUMAN_GO_MISSING"
           ],
-          "detail": "no BILLING_APPROVE record and no GO. Each upload reserves one GO request and one GO allows at most 10 (24 h); the live first stage uploads up to 5 finished files (ESTIMATED upper bound; working files stay on local storage)",
+          "detail": "no BILLING_APPROVE record and no GO. Each upload reserves one GO request and one GO allows at most 60 (24 h); the smoke stage uploads up to 3 finished files (ESTIMATED upper bound; working files stay on local storage)",
           "label": "Budget configuration",
-          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py GO_MAX_REQUESTS; apps/backend/src/brain_nexus/media/cloudinary_ops.py; apps/backend/src/brain_nexus/media/benchmark/costs.py STAGE_STORE_UPLOADS",
+          "source": "apps/backend/src/brain_nexus/connectors/activation_b91.py GO_MAX_REQUESTS; apps/backend/src/brain_nexus/media/cloudinary_ops.py; apps/backend/src/brain_nexus/media/benchmark/costs.py store_uploads",
           "status": "MISSING"
         },
         {
           "check": "maximum_possible_charge",
           "detail": "cost basis PENDING_OWNER",
           "label": "Maximum possible charge",
-          "status": "PENDING_OWNER",
-          "value": {
-            "derivation": "Cloudinary cost basis PENDING_OWNER (owner attestation of the free plan or a rate card); each upload is one GO request (GO_MAX_REQUESTS = 10 per GO)",
-            "label": "PENDING_OWNER",
-            "max_microcredits": null,
-            "max_usd_high": null,
-            "max_usd_low": null
-          }
+          "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
+          "status": "PENDING_OWNER"
         },
         {
           "check": "idempotency",

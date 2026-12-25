@@ -124,6 +124,8 @@ class ScenarioRunner:
         self.topic = topic or "Risk management basics for forex beginners"
         self._actors: dict[str, str] = {}
         self._category_cache: dict[str, Any] | None = None
+        self.language: str | None = None  # Mission 44: set by a production run that names one
+        self.test_run = False  # Mission 44: the sandbox test of a workflow definition
 
     # ---- identities -----------------------------------------------------------------------------------------
     def _actor(self, who: Identity) -> dict[str, Any]:
@@ -358,6 +360,7 @@ class ScenarioRunner:
             body["property_id"] = self.property_id
         if spec.fmt:
             body["format"] = spec.fmt
+        body.update({k: v for k, v in (("language", self.language), ("test_run", self.test_run)) if v})  # Mission 44
         code, entry = self.api.post("/sandbox/v1/calendar/entries", self.author, body)
         entry = self.api.ok(code, entry, 201)
         st["entry"] = entry

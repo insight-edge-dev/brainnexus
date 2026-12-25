@@ -105,6 +105,10 @@ def effective(conn: Any, tenant: str, brand: str, sha: str, *, as_of: str | None
         listed.append({"sha256": r["sha256"], "source": r["source"], "decision": c.decision if c else None,
                        "decision_id": c.decision_id if c else None, "uses": sorted(ok),
                        "expires_at": c.expires_at if c else None})
+    from brain_nexus.connectors import development_mode as dev
+
+    if dev.is_test_output(conn, tenant, brand, sha):  # PROPOSED ADR-0072: whatever a person cleared
+        reasons.insert(0, dev.LABEL)
     if not reasons and not uses:
         reasons.append("the sources are not cleared for a common platform")
     exp = [x["expires_at"] for x in listed if x["expires_at"]]

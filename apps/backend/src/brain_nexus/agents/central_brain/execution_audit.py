@@ -20,6 +20,7 @@ from brain_nexus.agents.central_brain import planner as P
 from brain_nexus.agents.central_brain.proposed_annex import BY_TRIPLE
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.runtime_paths import entry_points, workflow_platforms
+from brain_nexus.config.routing_proposals import enabled_proposals
 
 DISABLED_PLATFORMS = frozenset({"Instagram", "Facebook", "X", "Telegram"})
 REAL_KINDS = frozenset({"plan_step", "format_variant", "typed_endpoint"})
@@ -90,7 +91,18 @@ def workflow_steps(reg: CentralRegistry) -> dict[str, dict[int, tuple[str, str]]
 
 
 def audit(reg: CentralRegistry) -> dict[str, dict[str, dict[str, Any]]]:
-    """``{"agents"|"capabilities"|"workflows": {id: {"state", "why", ...}}}`` for every registered id."""
+    """``{"agents"|"capabilities"|"workflows": {id: {"state", "why", ...}}}`` for every registered id. Mission 44:
+    computed once per registry and set of switched-on proposals and disabled roles, because the brain monitor asks at
+    every refresh. Callers read it and never change it."""
+    key = (enabled_proposals(), reg.disabled_roles)
+    kept = getattr(reg, "_audit_kept", None)
+    if kept is None or kept[0] != key:
+        kept = (key, _audit(reg))
+        reg._audit_kept = kept  # type: ignore[attr-defined]
+    return kept[1]
+
+
+def _audit(reg: CentralRegistry) -> dict[str, dict[str, dict[str, Any]]]:
     tr = triples(reg)
     out: dict[str, dict[str, dict[str, Any]]] = {"agents": {}, "capabilities": {}, "workflows": {}}
     for a in sorted(reg.agents):

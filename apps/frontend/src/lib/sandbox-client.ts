@@ -213,11 +213,15 @@ const WA_DETAIL_OPAQUE = /^\$\.items\[\d+\]\.detail$/;
  * (e.g. "sig-cricket-trend-001"), wherever a W03 result/report is returned (brain/executions, research runs,
  * readiness). Its keys are data, not wire field names; only that map is exempt. */
 const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
+/** Mission 44: a voice's `characteristics` is a map keyed by the provider's own label names ("use case", "age"); its keys are
+ * data. Only that map is exempt. */
+const STUDIO_OPAQUE = /\.voice\.characteristics$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   const own = pathOpaque(path);
   return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
 }
 function pathOpaque(path: string): ((p: string) => boolean) | undefined {
+  if (path.startsWith("studio/people")) return (p) => STUDIO_OPAQUE.test(p);
   if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);
@@ -313,6 +317,11 @@ export const sandboxApi = {
   brands: () => sandboxGet<BrandList>("brands?limit=100"),
   channels: () => sandboxGet<ChannelList>("channels?limit=100"),
   approvals: () => sandboxGet<ApprovalList>("approvals?limit=100"),
+  /** One page of the queue, newest first; working steps of the Central Brain only when asked for. */
+  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null }) =>
+    sandboxGet<ApprovalList>(
+      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined }))}`,
+    ),
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),
   agents: () => sandboxGet<AgentList>("agents?limit=100"),

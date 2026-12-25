@@ -64,5 +64,24 @@ def files_of_title(conn: Any, tenant_id: str, brand_id: str, q: str) -> list[str
                   " WHERE position(lower(:q) IN lower(r.title)) > 0 AND h.sha IS NOT NULL"
     return list(conn.execute(text(sql), {"t": tenant_id, "b": brand_id, "q": q}).scalars())
 
+def execution_of(conn: Any, tenant_id: str, brand_id: str, sha: str, content: dict[str, Any] | None
+                 ) -> dict[str, str] | None:
+    """The execution that made the file (Mission 44): the run its content names, the run whose render job stored it, or
+    the run that ordered it from a provider. ``None`` when no record says so."""
+    if content:
+        return {"kind": "production", "id": content["production_run_id"]}
+    found = conn.execute(text(
+        "SELECT execution_id FROM provider_request_links WHERE tenant_id = :t AND brand_id = :b AND asset_sha256 = :s"
+        " AND execution_id <> '' ORDER BY seq DESC LIMIT 1"), {"t": tenant_id, "b": brand_id, "s": sha}).scalar()
+    if found is None:  # a job carries ``prod-<first 8 of the run id>-...`` as its correlation id
+        found = conn.execute(text(
+            "SELECT e.execution_id::text FROM media_jobs j JOIN brain_executions e ON e.tenant_id = j.tenant_id"
+            " AND e.brand_id = j.brand_id AND e.objective->>'kind' = 'production_run_b9c' AND e.created_at <= j.created_at"
+            " AND left(e.execution_id::text, 8) = substr(j.correlation_id, 6, 8)"
+            " WHERE j.tenant_id = :t AND j.brand_id = :b AND j.correlation_id LIKE 'prod-________-%'"
+            " AND jsonb_exists(to_jsonb(j.output_assets), :s) ORDER BY j.created_at DESC LIMIT 1"),
+            {"t": tenant_id, "b": brand_id, "s": sha}).scalar()
+    return {"kind": "production", "id": str(found)} if found else None
 
-__all__ = ["content_of", "files_of_title"]
+
+__all__ = ["execution_of", "content_of", "files_of_title"]

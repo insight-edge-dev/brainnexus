@@ -66,13 +66,14 @@ test("palette: search, drag onto the canvas, connect by dragging, and a refusal 
 
   const drag = async (from: string, to: string) => {
     // choosing a step opens its settings beside the canvas, which then fits the graph again: aim when it stands still
-    let before = "";
+    // (for four looks in a row: on a busy computer the fit may start late)
+    let before = "", still = 0;
     await expect.poll(async () => {
       const now = JSON.stringify([await node(page, from).boundingBox(), await node(page, to).boundingBox()]);
-      const still = now === before;
+      still = now === before ? still + 1 : 0;
       before = now;
       return still;
-    }, { intervals: [150] }).toBe(true);
+    }, { intervals: [150] }).toBeGreaterThanOrEqual(4);
     const a = (await node(page, from).locator(".react-flow__handle-right").boundingBox())!;
     const b = (await node(page, to).locator(".react-flow__handle-left").boundingBox())!;
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -112,7 +113,7 @@ test("a conditional branch is edited as rules and saved with the graph; groups a
   expect(d.edges).toContainEqual({ from: "conditional_branch_1", to: "research_1" });
 });
 
-test("test, duplicate, compare and restore reach the backend; a test needs a saved draft", async ({ page }) => {
+test("test, duplicate, compare and restore reach the backend", async ({ page }) => {
   const log = await open(page, CTX_EDITOR, (c) => {
     if (c.path === "automations/fx-auto-1/versions/2/test-run") return { status: 202, body: { ...run("fx-run-t", "awaiting_approval"), trigger: "test" } };
     if (c.path === "automations/fx-auto-1/versions/1/restore") return { status: 201, body: automation({ latest_version: 3 }) };
@@ -120,12 +121,13 @@ test("test, duplicate, compare and restore reach the backend; a test needs a sav
     return undefined;
   });
   await page.getByTestId("editor-test").click();
-  await expect(page.getByTestId("editor-test-run").getByRole("link")).toHaveAttribute("href", "/automations/fx-auto-1/runs/fx-run-t");
+  await expect(page.getByTestId("editor-test-run").getByRole("link", { name: "Open the test run" })).toHaveAttribute("href", "/automations/fx-auto-1/runs/fx-run-t");
   expect(posts(log.calls, "automations/fx-auto-1/versions/2/test-run")[0].headers["idempotency-key"]).toMatch(/^test-version-/);
+  await expect(page.getByTestId("editor-test-watch")).toHaveAttribute("href", "/executions/automation/fx-run-t");
   await page.getByTestId("ver-diff-compare").click();
   await expect(page.getByTestId("ver-diff-nodes-changed")).toContainText("config.tone: friendly → educational");
   await page.getByTestId("set-budget").fill("30000");
-  await expect(page.getByTestId("editor-test")).toBeDisabled();
+  await expect(page.getByTestId("editor-test")).toHaveText("Test this draft");
   await expect(page.getByTestId("ver-restore")).toBeDisabled(); // unsaved changes would be lost
   await page.reload();
   await page.getByTestId("ver-restore").click();
@@ -142,4 +144,69 @@ test("a client viewer sees the workflow but cannot test, duplicate, restore or s
   const log = await open(page, CTX_VIEWER);
   for (const id of ["editor-test", "editor-duplicate", "ver-restore", "editor-save"]) await expect(page.getByTestId(id)).toBeDisabled();
   expect(log.calls.filter((c) => c.method === "POST" && c.path !== "automations/validate")).toEqual([]);
+});
+
+/** Mission 44: the stored state of a test, as GET /executions/production/{id}/graph reports it. */
+const step = (id: string, state: string) => ({ id, label: id, state });
+test("an unsaved draft is tested as drawn: it starts at once, the editor stays usable and the progress is followed", async ({ page }) => {
+  let asked = 0;
+  const graph = () => ({ state: ++asked < 2 ? "running" : "waiting_approval", moving: asked < 2, nodes: [step("Research", "completed"), step("Script", asked < 2 ? "running" : "completed"), step("Voice", "skipped")] });
+  const log = await installM37(page, gets(CTX_EDITOR), (c) =>
+    c.path === "executions/production/fx-draft-1/graph" ? { body: graph() } : c.path === "automations/validate" ? { body: VALID } : c.path === "automations/test-definition" ? { status: 202, body: { run_id: "fx-draft-1", run_status: "QUEUED" } } : undefined,
+  );
+  await page.goto("/automations/fx-auto-1/editor");
+  await expect(edges(page)).toHaveCount(6);
+  await page.getByTestId("set-budget").fill("30000");
+  await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid");
+  await page.getByTestId("editor-test").click();
+  const line = page.getByTestId("editor-test-run");
+  await expect(line).toContainText("1 of 2 steps done"); // a skipped step is not counted
+  await expect(line).toContainText("now at “Script”");
+  await expect(page.getByTestId("editor-test")).toBeEnabled();
+  await expect(page.getByTestId("editor-test-watch")).toHaveAttribute("href", "/executions/production/fx-draft-1");
+  await expect(line).toContainText("2 of 2 steps done", { timeout: 8000 });
+  await expect(page.getByTestId("editor-test-watch")).toHaveText("See every step");
+  const sent = posts(log.calls, "automations/test-definition");
+  expect(sent).toHaveLength(1);
+  expect((sent[0].body as { definition: { settings: { budget_microcredits: number } } }).definition.settings.budget_microcredits).toBe(30000);
+  expect(posts(log.calls, "automations/fx-auto-1/versions")).toHaveLength(0); // nothing was saved
+  await page.waitForTimeout(3000);
+  const now = asked;
+  await page.waitForTimeout(3000);
+  expect(asked).toBe(now); // it stops asking when the test ended
+});
+
+test("undo and redo by button and keyboard; going back to the saved drawing has no unsaved changes", async ({ page }) => {
+  await open(page, CTX_EDITOR);
+  await expect(page.getByTestId("editor-undo")).toBeDisabled();
+  await page.getByTestId("palette-add-conditional_branch").click();
+  await expect(page.getByTestId("flow-node")).toHaveCount(8);
+  await page.getByTestId("rule-add").click();
+  await page.getByTestId("rule-name").pressSequentially("weekend");
+  await page.getByTestId("rule-name").press("Control+z"); // inside a field the browser's own undo works
+  await expect(page.getByTestId("flow-node")).toHaveCount(8);
+  await page.getByTestId("editor-undo").focus();
+  while (await page.getByTestId("editor-undo").isEnabled()) await page.getByTestId("editor-undo").click();
+  await expect(page.getByTestId("flow-node")).toHaveCount(7);
+  await expect(page.getByTestId("editor-dirty")).toHaveCount(0);
+  await expect(page.getByTestId("editor-save")).toBeDisabled();
+  await node(page, "research_1").focus();
+  await page.keyboard.press("Control+y");
+  await expect(page.getByTestId("flow-node")).toHaveCount(8);
+  await page.keyboard.press("Control+z");
+  await expect(page.getByTestId("flow-node")).toHaveCount(7);
+  await page.keyboard.press("Control+Shift+Z");
+  await expect(page.getByTestId("flow-node")).toHaveCount(8);
+});
+
+test("a problem is written on the step in plain words and stops the test", async ({ page }) => {
+  await installM37(page, gets(CTX_EDITOR), (c) =>
+    c.path === "automations/validate" ? { body: { ...VALID, valid: false, issues: [{ code: "UNREACHABLE_NODE", message: "every non-trigger node needs an input", node: "research_1" }] } } : undefined,
+  );
+  await page.goto("/automations/fx-auto-1/editor");
+  await expect(node(page, "research_1")).toContainText("Nothing leads into this step");
+  await expect(node(page, "research_1")).toHaveAttribute("aria-label", /1 problem: Nothing leads into this step/);
+  await expect(page.getByTestId("editor-issue")).toContainText("Connect an earlier step");
+  await page.getByTestId("set-budget").fill("30000");
+  await expect(page.getByTestId("editor-test")).toBeDisabled();
 });

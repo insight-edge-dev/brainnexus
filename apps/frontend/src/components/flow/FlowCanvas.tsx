@@ -58,16 +58,23 @@ type GroupNode = Node<{ label: string }, "frame">;
 
 function Step({ data, selected }: NodeProps<StepNode>) {
   const s = data.state !== undefined ? flowState(data.state) : null;
+  const [broken, setBroken] = useState<string | null>(null);
+  const picture = data.picture && data.picture !== broken ? data.picture : null;
   return (
     <div
-      className={`flow-node kind-${data.kind}${s ? ` tone-${s.tone}` : ""}${selected ? " is-selected" : ""}${data.dimmed ? " is-dimmed" : ""}${data.current ? " is-current" : ""}`}
+      className={`flow-node kind-${data.kind}${s ? ` tone-${s.tone}` : ""}${selected ? " is-selected" : ""}${data.dimmed ? " is-dimmed" : ""}${data.current ? " is-current" : ""}${data.real ? " is-real" : ""}`}
       data-testid="flow-node"
       data-node={data.id}
       data-state={data.state ?? ""}
     >
       <Handle type="target" position={Position.Left} isConnectable={data.editable} aria-hidden="true" />
-      <span className="flow-node-icon">
-        <Icon name={KIND_ICON[data.kind] ?? "box"} size={17} />
+      <span className={`flow-node-icon${picture ? " has-picture" : ""}`}>
+        {picture ? (
+          // eslint-disable-next-line @next/next/no-img-element -- private bytes through the authenticated proxy
+          <img src={picture} alt="" loading="lazy" onError={() => setBroken(picture)} />
+        ) : (
+          <Icon name={KIND_ICON[data.kind] ?? "box"} size={17} />
+        )}
       </span>
       <span className="flow-node-text">
         <span className="flow-node-label" title={data.label}>
@@ -76,21 +83,31 @@ function Step({ data, selected }: NodeProps<StepNode>) {
         {s ? (
           <span className="flow-node-state">
             <span aria-hidden="true">{s.mark}</span> {s.label}
+            {data.time ? <span className="flow-node-time"> · {data.time}</span> : null}
           </span>
         ) : null}
-        {data.sub ? (
+        {data.problem ? (
+          <span className="flow-node-problem" title={data.problem}>
+            {data.problem.split("\n")[0]}
+          </span>
+        ) : data.sub ? (
           <span className="flow-node-sub" title={data.sub}>
             {data.sub}
           </span>
         ) : null}
       </span>
       {data.issues ? (
-        <span className="flow-node-issues" title={`${data.issues} problem${data.issues > 1 ? "s" : ""}`}>
+        <span className="flow-node-issues" title={data.problem ?? `${data.issues} problem${data.issues > 1 ? "s" : ""}`}>
           {data.issues}
         </span>
       ) : data.locked ? (
         <span className="flow-node-lock" title="Mandatory control: cannot be removed">
           <Icon name="lock" size={12} />
+        </span>
+      ) : null}
+      {data.beside ? (
+        <span className="flow-node-beside" title={`Neither waits for the other: ${data.beside.names}`}>
+          ∥ side by side
         </span>
       ) : null}
       <Handle type="source" position={Position.Right} isConnectable={data.editable} aria-hidden="true" />
@@ -192,7 +209,7 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
           selected: selected === n.id,
           draggable: editable,
           connectable: editable,
-          ariaLabel: `${n.label}${n.state !== undefined ? `: ${flowState(n.state).label}` : ""}${n.issues ? `, ${n.issues} problems` : ""}`,
+          ariaLabel: `${n.label}${n.state !== undefined ? `: ${flowState(n.state).label}` : ""}${n.issues ? `, ${n.issues} problem${n.issues > 1 ? "s" : ""}: ${n.problem ?? ""}` : ""}${n.beside ? `, side by side with ${n.beside.names}` : ""}`,
         }),
       ),
     ],

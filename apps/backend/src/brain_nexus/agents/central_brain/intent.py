@@ -17,6 +17,7 @@ import hashlib
 import re
 import unicodedata
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.contracts import (
     IntentClassification,
     IntentKind,
@@ -113,13 +114,16 @@ def classify(text: str, property_regulated: bool = False, topic_hint: str | None
             domain = dom
             rules.append(f"finance_term:{term}")
             break
+    if domain == "general" and wording.financial_hi(text):  # Mission 44: a Hindi topic gets the same care
+        domain = "finance.investing"
+        rules.append("finance_term:hi")
     keywords = _keywords(low)
     topic = topic_hint.strip().rstrip(".")[:120].lower() if topic_hint and topic_hint.strip() else _topic(low, keywords)
     if any(re.search(p, low) for p in SIGNAL_PATTERNS):
         rules.append("actionable_signal_request")
         return IntentClassification(intent=IntentKind.TRADING_SIGNAL, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))
-    if promotion_hit(low):
+    if promotion_hit(low) or wording.prohibited_hi(text):
         rules.append("guaranteed_outcome_or_regulated_promotion")
         return IntentClassification(intent=IntentKind.PROMOTION, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))

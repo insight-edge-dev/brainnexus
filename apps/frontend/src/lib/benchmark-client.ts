@@ -44,7 +44,7 @@ export type {
 export const LANE_E_LABEL = "Benchmark";
 export const NOT_REPORTED_MOCK = "not reported (mock provider)";
 export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const STAGES = ["first", "full"] as const;
+export const STAGES = ["smoke", "full"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** What the console may send: a MOCK run (no live fields at all; the backend re-validates every field). */
@@ -236,6 +236,9 @@ export interface DeliverableRow {
   criteria: Criterion[];
   failedChecks: { checkId: string; severity: string; detail: string }[];
   mandatoryHolds: string[];
+  /** Every file the run recorded for it, finished files and layers. */
+  files: { role: string | null; sha256: string; mime_type: string | null; synthetic: boolean }[];
+  productionRunId: string | null;
   contentId: string | null;
   contentStatus: string | null;
   heldStages: string[];
@@ -292,6 +295,11 @@ export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> |
         detail: str(c.detail) ?? "",
       })),
       mandatoryHolds: s && Array.isArray(s.mandatory_holds) ? s.mandatory_holds.map((x) => (typeof x === "string" ? x : JSON.stringify(x))) : [],
+      files: (s && Array.isArray(s.assets) ? s.assets.filter(isObj) : []).flatMap((a) => {
+        const sha = str(a.sha256);
+        return sha && SHA.test(sha) ? [{ role: str(a.role), sha256: sha, mime_type: str(a.mime_type), synthetic: a.synthetic !== false }] : [];
+      }),
+      productionRunId: content ? str(content.production_run_id) : null,
       contentId: content ? str(content.content_id) : null,
       contentStatus: content ? (str(content.run_status) ?? str(content.status)) : null,
       heldStages: held.map((h) => `${String(h.index ?? "?")}: ${str(h.status) ?? NOT_REPORTED}${str(h.reason) ? ` (${str(h.reason)})` : ""}`),
@@ -373,7 +381,7 @@ export function costRows(plan: Pick<BenchmarkPlanOut, "lines"> | null | undefine
     step: str(l.step) ?? NOT_REPORTED,
     providerId: str(l.provider_id) ?? "local",
     label: str(l.label) ?? NOT_REPORTED,
-    maxUsd: str(l.label) === "PENDING_OWNER" ? "PENDING_OWNER" : str(l.label) === "NONE" ? "none (local work)" : usdRange(l.max_usd_low, l.max_usd_high),
+    maxUsd: str(l.label) === "PENDING_OWNER" ? "PENDING_OWNER" : str(l.label) === "NONE" ? "none (local work)" : usdRange(l.max_usd_low ?? null, l.max_usd_high ?? l.max_usd),
     derivation: str(l.derivation) ?? NOT_REPORTED,
   }));
 }

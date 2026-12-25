@@ -275,6 +275,8 @@ TASK_QUEUE_PREFIX = "proto-"
 # ---- distributed workers (Mission 37 lane A2: I-2 / I-3) ------------------------------------------------------
 DISPATCH_MODES = frozenset({"inprocess", "queue"})
 DEFAULT_CORE_QUEUE = "proto-core"
+DEFAULT_PUBLISHER_QUEUE = "proto-publisher"
+DEFAULT_GENERATION_QUEUE = "proto-generation"
 DEFAULT_MEDIA_QUEUE = "proto-media"
 
 
@@ -290,6 +292,14 @@ class WorkerConfig:
 
     core_queue: str = DEFAULT_CORE_QUEUE
     media_queue: str = DEFAULT_MEDIA_QUEUE
+    # Mission 44: publications run on a worker of their own, the only worker that may hold the token vault key. It is
+    # off until an operator sets BN_PUBLISHER_WORKER_ENABLED=1 (sandbox deliveries only, live publishing stays OFF).
+    publisher_queue: str = DEFAULT_PUBLISHER_QUEUE
+    publisher_enabled: bool = False
+    # Mission 44 (PROPOSED ADR-0073, development only): real orders run on a worker of their own, the only worker that may
+    # hold the provider keys. Off until an operator sets BN_GENERATION_WORKER_ENABLED=1.
+    generation_queue: str = DEFAULT_GENERATION_QUEUE
+    generation_enabled: bool = False
     dispatch: str = "inprocess"
     dispatch_timeout_s: float = 120.0  # API wait for a queue-dispatched result; the workflow keeps running after
     max_concurrent_activities: int = 4
@@ -326,11 +336,18 @@ def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool =
     env = canonical_env(env_name if env_name is not None else get("BN_ENV"))
     core = (get("BN_TEMPORAL_CORE_QUEUE") or DEFAULT_CORE_QUEUE).strip()
     media = (get("BN_TEMPORAL_MEDIA_QUEUE") or DEFAULT_MEDIA_QUEUE).strip()
-    for key, q in (("BN_TEMPORAL_CORE_QUEUE", core), ("BN_TEMPORAL_MEDIA_QUEUE", media)):
+    publisher = (get("BN_TEMPORAL_PUBLISHER_QUEUE") or DEFAULT_PUBLISHER_QUEUE).strip()
+    generation = (get("BN_TEMPORAL_GENERATION_QUEUE") or DEFAULT_GENERATION_QUEUE).strip()
+    for key, q in (("BN_TEMPORAL_CORE_QUEUE", core), ("BN_TEMPORAL_MEDIA_QUEUE", media),
+                   ("BN_TEMPORAL_PUBLISHER_QUEUE", publisher), ("BN_TEMPORAL_GENERATION_QUEUE", generation)):
         if not q.startswith(TASK_QUEUE_PREFIX) or len(q) > 200 or any(c.isspace() for c in q):
             raise SettingsError(f"{key} must start with {TASK_QUEUE_PREFIX!r} and contain no whitespace")
     if core == media:
         raise SettingsError("BN_TEMPORAL_CORE_QUEUE and BN_TEMPORAL_MEDIA_QUEUE must differ")
+    if publisher in (core, media):
+        raise SettingsError("BN_TEMPORAL_PUBLISHER_QUEUE must differ from the core and media queues")
+    if generation in (core, media, publisher):
+        raise SettingsError("BN_TEMPORAL_GENERATION_QUEUE must differ from the core, media and publisher queues")
     dispatch = (get("BN_TEMPORAL_DISPATCH") or ("queue" if env in DEPLOYED else "inprocess")).strip().lower()
     if dispatch not in DISPATCH_MODES:
         raise SettingsError(f"BN_TEMPORAL_DISPATCH must be one of {sorted(DISPATCH_MODES)}")
@@ -338,7 +355,9 @@ def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool =
         raise SettingsError(f"{env} requires BN_TEMPORAL_DISPATCH=queue (no in-process workers in the API)")
     acts = int(_bounded(get, "BN_WORKER_MAX_ACTIVITIES", 4, 1, 64, integer=True))
     return WorkerConfig(
-        core_queue=core, media_queue=media, dispatch=dispatch,
+        core_queue=core, media_queue=media, dispatch=dispatch, publisher_queue=publisher,
+        publisher_enabled=(get("BN_PUBLISHER_WORKER_ENABLED") or "0").strip() == "1", generation_queue=generation,
+        generation_enabled=(get("BN_GENERATION_WORKER_ENABLED") or "0").strip() == "1",
         dispatch_timeout_s=_bounded(get, "BN_TEMPORAL_DISPATCH_TIMEOUT_S", 120.0, 1, 3600),
         max_concurrent_activities=acts,
         max_concurrent_workflow_tasks=int(_bounded(get, "BN_WORKER_MAX_WORKFLOW_TASKS", 8, 2, 256, integer=True)),

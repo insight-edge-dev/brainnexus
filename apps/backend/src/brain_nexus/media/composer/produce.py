@@ -31,7 +31,7 @@ from typing import Any
 from brain_nexus.media.composer import checks, compose, motion
 from brain_nexus.media.composer import package as pkg
 from brain_nexus.media.composer.brand import BrandStyle, resolve_style
-from brain_nexus.media.composer.request import NarrationRef, PresenterRef, PresenterRoute, ProductionRequest
+from brain_nexus.media.composer.request import NarrationRef, PresenterRef, PresenterRoute, ProductionRequest, SceneMediaRef
 from brain_nexus.media.composer.spec import FormatRefused, FormatSpec, spec_for
 from brain_nexus.media.composer.storyboard import (
     ProductionScript,
@@ -244,7 +244,13 @@ def produce(ctx: Any, req: ProductionRequest | dict[str, Any]) -> dict[str, Any]
     safe_areas = resolve_template(ctx.brand_id, r.template_id).safe_areas
     narr = {n.section_index: n for n in r.narration}
     pres = {p.section_index: p for p in r.presenter_clips}
-    for k in list(narr) + list(pres):
+    media = {m.section_index: m for m in r.scene_media}
+    if media and spec.kind != "video":
+        raise ProductionError("INPUT_INVALID", f"{spec.key} is not a video: it takes no scene media")
+    for k in media:
+        if k < len(r.script.sections) and r.script.sections[k].kind in ("presenter", "chart"):
+            raise ProductionError("INPUT_INVALID", f"section {k} is a {r.script.sections[k].kind}: it takes no scene media")
+    for k in list(narr) + list(pres) + list(media):
         if k >= len(r.script.sections):
             raise ProductionError("INPUT_INVALID", f"section index {k} is outside the script")
     for k, p in pres.items():
@@ -259,7 +265,8 @@ def produce(ctx: Any, req: ProductionRequest | dict[str, Any]) -> dict[str, Any]
     # inputs: read through the scope-checked store (another tenant/brand's hash is never found)
     loaded: dict[str, bytes] = {}
     in_recs: list[tuple[str, str, Any, dict[str, Any]]] = []
-    for role, refs in (("narration", list(narr.values())), ("presenter_clip", list(pres.values()))):
+    for role, refs in (("narration", list(narr.values())), ("presenter_clip", list(pres.values())),
+                       ("scene_media", list(media.values()))):
         for ref in refs:
             try:
                 data = ctx.store.get(ctx.tenant_id, ctx.brand_id, ref.asset_sha256)
@@ -274,6 +281,10 @@ def produce(ctx: Any, req: ProductionRequest | dict[str, Any]) -> dict[str, Any]
                 consent = ({"status": "NOT_APPLICABLE_SYNTHETIC"} if synthetic_in else
                            {"status": "CHECKED_AT_GENERATION_BY_GATEWAY", "voice_id": ref.voice_id,
                             "consent_ref": ref.consent_ref})
+            elif role == "scene_media":
+                consent = {"status": "NOT_APPLICABLE_NO_PERSON"}
+                if not (rec.info.mime_type or "").startswith(("image/png", "image/jpeg", "video/mp4")):
+                    raise ProductionError("INPUT_INVALID", f"{rec.info.mime_type} cannot be shown behind a section")
             else:
                 consent = ({"status": "NOT_APPLICABLE_SYNTHETIC"} if synthetic_in else
                            {"status": "CHECKED_AT_SUBMISSION_BY_GATEWAY", "avatar_id": ref.avatar_id,
@@ -462,8 +473,17 @@ def _produce_video(ctx: Any, r: ProductionRequest, spec: FormatSpec, style: Bran
     # scenes -> clips -> transitions
     counts = compose.clip_frames(sb)
     scene_clips = []
+    behind: dict[int, Any] = {}
+    for m in r.scene_media:
+        data = loaded[m.asset_sha256]
+        ext = "mp4" if data[4:8] == b"ftyp" else "png" if data[:4] == b"\x89PNG" else "jpg"
+        behind[m.section_index] = work / f"scene_{m.section_index:02d}.{ext}"
+        behind[m.section_index].write_bytes(data)
     for sc, nf in zip(sb.scenes, counts, strict=True):
         clip = clips.get(sc.section_index)[0] if sc.kind == "presenter" and sc.section_index in clips else None
+        if sc.kind != "presenter" and sc.section_index in behind:  # the heading stays readable in the lower third
+            clip = behind[sc.section_index]
+            sc = sc.model_copy(update={"kind": "presenter", "speaker": sc.heading, "speaker_title": ""})
         scene_clips.append(motion.render_scene_clip(sc, style, frame=frame, fps=fps, frames=nf, safe=safe,
                                                     work=work, presenter_clip=clip))
     joined, transitions = compose.join_clips(sb, scene_clips, work)
@@ -499,6 +519,7 @@ def _produce_video(ctx: Any, r: ProductionRequest, spec: FormatSpec, style: Bran
                                 windows=windows)
     pi = engine.probe(final)
     in_shas = tuple(n.asset_sha256 for n in narr.values()) + tuple(p.asset_sha256 for p in pres.values())
+    in_shas += tuple(dict.fromkeys(m.asset_sha256 for m in r.scene_media))
     vid = out.put("video", final.read_bytes(), derived=(sb_asset["asset_sha256"], *in_shas),
                   label=f"{spec.key} {frame[0]}x{frame[1]}@{fps} ({spec.status})",
                   extra={"fps": pi.fps, "pix_fmt": pi.pix_fmt})
@@ -544,6 +565,7 @@ def produce_dispatch(ctx: Any, req: ProductionRequest | dict[str, Any], *,
         return produce(ctx, r)
     params = r.model_dump(mode="json")
     shas = [n.asset_sha256 for n in r.narration] + [p.asset_sha256 for p in r.presenter_clips]
+    shas += [m.asset_sha256 for m in r.scene_media]
     res = remote.run_job(ctx, "production_render", params, input_shas=shas, idempotency_key=idempotency_key)
     return res
 
@@ -552,7 +574,7 @@ def storyboard_digest(sb: ProductionStoryboard) -> str:
     return hashlib.sha256(json.dumps(sb.body(), sort_keys=True).encode()).hexdigest()
 
 
-__all__ = ["NarrationRef", "PresenterRef", "PresenterRoute", "ProductionError", "ProductionRequest", "missing_rights",
+__all__ = ["NarrationRef", "PresenterRef", "PresenterRoute", "ProductionError", "ProductionRequest", "SceneMediaRef", "missing_rights",
            "presenter_route_for", "produce", "produce_dispatch", "rights_manifest", "thumbnail"]
 
 

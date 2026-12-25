@@ -45,8 +45,8 @@ function recorder(status: number, body: unknown) {
 test("mock run body: always mode mock, scale clamped, no live field can be sent from the console", () => {
   const b = mockRunBody({ brand_id: "brand-1", stage: "full", scale: 9 });
   expect(b).toEqual({ brand_id: "brand-1", stage: "full", mode: "mock", scale: 4 });
-  expect(mockRunBody({ brand_id: "b", stage: "first", scale: 0 }).scale).toBe(1);
-  expect(mockRunBody({ brand_id: "b", stage: "first", scale: Number.NaN }).scale).toBe(1);
+  expect(mockRunBody({ brand_id: "b", stage: "smoke", scale: 0 }).scale).toBe(1);
+  expect(mockRunBody({ brand_id: "b", stage: "smoke", scale: Number.NaN }).scale).toBe(1);
   const sub = mockRunBody({ brand_id: "b", stage: "full", scale: 2, deliverables: ["D02"], samples: false, repair: false, property_id: "p1" });
   expect(sub).toEqual({ brand_id: "b", stage: "full", mode: "mock", scale: 2, deliverables: ["D02"], samples: false, repair: false, property_id: "p1" });
   for (const k of ["confirm_spend", "max_microcredits", "avatar_id", "presenter_voice_id", "narration_voice_id"]) expect(k in sub).toBe(false);
@@ -54,25 +54,25 @@ test("mock run body: always mode mock, scale clamped, no live field can be sent 
 
 test("client: paths, the idempotency key, ids validated before any request, wire contract enforced", async () => {
   const post = recorder(202, { run_id: RUN, status: "PREPARED", synthetic: true });
-  await benchmarkApi.startMock({ brand_id: "brand-1", stage: "first", scale: 1 }, "key-1", post.f);
+  await benchmarkApi.startMock({ brand_id: "brand-1", stage: "smoke", scale: 1 }, "key-1", post.f);
   expect(post.calls[0].url).toBe("/api/sandbox/benchmark/runs");
   expect(post.calls[0].init?.method).toBe("POST");
   expect((post.calls[0].init?.headers as Record<string, string>)["idempotency-key"]).toBe("key-1");
-  expect(JSON.parse(String(post.calls[0].init?.body))).toEqual({ brand_id: "brand-1", stage: "first", mode: "mock", scale: 1 });
+  expect(JSON.parse(String(post.calls[0].init?.body))).toEqual({ brand_id: "brand-1", stage: "smoke", mode: "mock", scale: 1 });
   const none = recorder(200, {});
-  await expect(benchmarkApi.startMock({ brand_id: "", stage: "first", scale: 1 }, "k", none.f)).rejects.toMatchObject({ errorCode: "VALIDATION_FAILED" });
+  await expect(benchmarkApi.startMock({ brand_id: "", stage: "smoke", scale: 1 }, "k", none.f)).rejects.toMatchObject({ errorCode: "VALIDATION_FAILED" });
   await expect(benchmarkApi.run("../etc", none.f)).rejects.toMatchObject({ errorCode: "VALIDATION_FAILED" });
   await expect(benchmarkApi.evidence("not-a-run", none.f)).rejects.toMatchObject({ errorCode: "VALIDATION_FAILED" });
   expect(none.calls).toHaveLength(0);
   const get = recorder(200, { run_id: RUN });
   await benchmarkApi.run(RUN, get.f);
   await benchmarkApi.evidence(RUN, get.f);
-  await benchmarkApi.plan("first", "live", get.f);
+  await benchmarkApi.plan("smoke", "live", get.f);
   await benchmarkApi.readiness(get.f);
   expect(get.calls.map((c) => c.url)).toEqual([
     `/api/sandbox/benchmark/runs/${RUN}`,
     `/api/sandbox/benchmark/runs/${RUN}/evidence`,
-    "/api/sandbox/benchmark/plan?stage=first&mode=live",
+    "/api/sandbox/benchmark/plan?stage=smoke&mode=live",
     "/api/sandbox/benchmark/readiness",
   ]);
   // a response that breaks the snake_case wire rule is refused, never rendered
@@ -112,7 +112,7 @@ test("not reported: an absent value is never shown as zero", () => {
 
 const RUN_VIEW = {
   mode: "mock",
-  stage: "first",
+  stage: "smoke",
   samples: [
     { sample_id: "L1", op: "artwork_image", provider_id: "mock", status: "SUCCEEDED", synthetic: true, assets: [] },
     { sample_id: "L2", op: "narration", provider_id: "mock", status: "SUCCEEDED", synthetic: true, assets: [{ role: "narration_placeholder", sha256: A, mime_type: "audio/wav" }] },
@@ -161,7 +161,7 @@ test("deliverables: all twelve rows from the definition, merged with the run; hu
       format_key: "social_static",
       platform: "whatsapp",
       aspect: "1:1",
-      stages: id === "D02" ? ["full"] : ["first", "full"],
+      stages: id === "D02" ? ["full"] : ["smoke", "full"],
     })),
   } as unknown as Parameters<typeof deliverableRows>[0];
   const rows = deliverableRows(def, RUN_VIEW);

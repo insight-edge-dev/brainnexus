@@ -45,9 +45,23 @@ export function dayAfter(day: string): string | null {
   return Number.isNaN(t) ? null : new Date(t + 86_400_000).toISOString();
 }
 
-export const executionHref = (kind: string, id: string, view?: GraphView) =>
-  `/executions/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${view === "steps" ? "?view=steps" : ""}`;
-export const contentHref = (id: string) => `/content/${encodeURIComponent(id)}`;
+/** `tenant`: only for a platform administrator, who reads another client. */
+const DESIGN: Record<string, string> = {
+  "V-CONTRAST": "text is hard to read on its background",
+  "V-BLANK": "a picture is empty",
+  "V-DUPLICATE": "two pictures are the same",
+  "V-REUSE": "a picture was used before",
+  "V-SUBJECT": "a picture does not show its subject",
+};
+/** Why a step stopped, in words: the codes of the design check become sentences, every other text stays as it is. */
+export function reasonText(reason: string): string {
+  const m = /^DESIGN_QUALITY_HELD: (.*)$/s.exec(reason);
+  if (!m) return reason;
+  const found = [...new Set(m[1].match(/[A-Z]+-[A-Z]+/g) ?? [])].map((c) => DESIGN[c]).filter(Boolean);
+  return `The design check stopped this piece${found.length ? `: ${found.join("; ")}` : ""}. Request a regeneration or a revision on its content page. (${m[1]})`;
+}
+
+export const executionHref = (kind: string, id: string, tenant: string | null = null) => `/executions/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`;
 
 /** How often the page asks again (ms): quickly while work runs, slowly while a person decides, never once finished. */
 export function pollEvery(state: string, moving: boolean): number | null {
@@ -93,4 +107,28 @@ const FINISHED = new Set(["completed", "failed", "held", "skipped", "cancelled"]
 export function replayEdge(source: string | undefined, target: string | undefined): "idle" | "active" | "taken" {
   if ((target === "running" || target === "retrying") && source && FINISHED.has(source)) return "active";
   return source === "completed" && target && target !== "cancelled" && (FINISHED.has(target) || target === "waiting_approval") ? "taken" : "idle";
+}
+
+/** What the time beside a step says: how long it took, or how long it has been working. `now` is null before the first tick. */
+export function stepTime(n: { state: string; started_at: string | null; duration_ms: number | null }, now: number | null): string | null {
+  if (n.duration_ms !== null) return durationText(n.duration_ms);
+  if ((n.state !== "running" && n.state !== "retrying") || !n.started_at || now === null) return null;
+  const ms = now - Date.parse(n.started_at);
+  return ms >= 0 ? durationText(Math.floor(ms / 1000) * 1000) : null;
+}
+
+/** Steps whose recorded times overlap with this one: they really ran at the same time. */
+export function ranTogether(nodes: readonly { id: string; started_at: string | null; finished_at: string | null; state: string }[], id: string): string[] {
+  const span = (n: { started_at: string | null; finished_at: string | null; state: string }) => {
+    const a = Date.parse(n.started_at ?? "");
+    const b = n.finished_at ? Date.parse(n.finished_at) : n.state === "running" || n.state === "retrying" ? Number.POSITIVE_INFINITY : Number.NaN;
+    return Number.isNaN(a) || Number.isNaN(b) || b <= a ? null : ([a, b] as const);
+  };
+  const me = nodes.find((n) => n.id === id);
+  const x = me ? span(me) : null;
+  if (!x) return [];
+  return nodes.filter((n) => {
+    const y = n.id === id ? null : span(n);
+    return !!y && y[0] < x[1] && x[0] < y[1];
+  }).map((n) => n.id);
 }

@@ -13,6 +13,8 @@ export interface NavEntry {
 
 export interface NavGroup {
   label: string;
+  /** Shown closed under its name until opened, or until one of its pages is the open one. */
+  folded?: boolean;
   items: NavEntry[];
 }
 
@@ -59,8 +61,11 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/clients", label: "Clients", icon: "users" },
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
+      { href: "/platform/decisions", label: "Owner Decisions", icon: "approvals" },
       { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
+      { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
+      { href: "/settings/content", label: "Content Settings", icon: "settings" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
       { href: "/executions", label: "Executions", icon: "activity" },
     ],

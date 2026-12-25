@@ -191,7 +191,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                     {data.items.map((r) => (
                       <tr key={`${r.kind}-${r.id}`} data-testid="ex-row" data-id={r.id}>
                         <td>
-                          <Link href={executionHref(r.kind, r.id)} className="ex-title">
+                          <Link href={executionHref(r.kind, r.id, scope.tenantParam)} className="ex-title">
                             {r.title}
                           </Link>
                           <div className="small muted">
@@ -203,7 +203,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                             {r.parent ? (
                               <>
                                 {" · part of "}
-                                <Link href={executionHref(r.parent.kind, r.parent.id)}>{KIND_LABEL[r.parent.kind].toLowerCase()}</Link>
+                                <Link href={executionHref(r.parent.kind, r.parent.id, scope.tenantParam)}>{KIND_LABEL[r.parent.kind].toLowerCase()}</Link>
                               </>
                             ) : null}
                           </div>

@@ -17,9 +17,9 @@ step (never an LLM); first failure wins:
      ``REJECT_DUPLICATE`` + ``USE_EXISTING``): a duplicate request attaches to the same run; the engine adds its
      billable key, the per-attempt gate key and the sticky gate ALLOW, so nothing is ever uploaded twice
 
-The workflow runs on the **core** queue (``BN_TEMPORAL_DISPATCH=queue``: the long-lived core worker; it refuses
-publish credentials, so an attempt there ends ``CREDENTIALS_NOT_IN_WORKER`` until a dedicated publisher worker exists,
-PROPOSED) or, in development/test (``inprocess``), on a throwaway in-process worker bound to the API's publishing
+The workflow runs on the **publisher** queue (``BN_TEMPORAL_DISPATCH=queue``: ``worker_main --role publisher``, the only
+worker with the token vault key; Mission 44). That worker is off by default: without ``BN_PUBLISHER_WORKER_ENABLED=1`` a
+start answers 409 ``PUBLISHER_WORKER_DISABLED`` and the job stays as it was. In development/test (``inprocess``) it runs on a throwaway in-process worker bound to the API's publishing
 services. Every attempt still goes through the sole delivery gateway (``publishing.gate``) as the workload principal
 ``system:publication-worker``, so the gate re-checks the approval at delivery time. Sandbox deliveries only: receipts
 are ``synthetic: true``; live publishing stays OFF.
@@ -114,6 +114,9 @@ def start_publication(services: Any, p: Principal, job_id: str, *, worker_config
         held = engine.preflight_hold(p, job_id, why)
         return {**base, "status": "HELD", "reason": why, "job": held}
     wc = worker_config or load_worker_config()
+    if wc.dispatch == "queue" and not wc.publisher_enabled:
+        raise EngineError(409, "PUBLISHER_WORKER_DISABLED", "the publishing worker is switched off "
+                          "(BN_PUBLISHER_WORKER_ENABLED): nothing was started")
     now = now or datetime.now(timezone.utc)
     wait_s = min(float(wc.dispatch_timeout_s), MAX_INPROCESS_WAIT_S)
     nb = job.get("not_before")
@@ -147,9 +150,9 @@ async def _run(services: Any, wc: Any, inp: Any, wid: str, sha: str, wait_s: flo
         from brain_nexus.workflows.worker import connect
     client = await connect()
     if wc.dispatch == "queue":
-        await start_or_attach(client, PublicationWorkflow.run, inp, workflow_id=wid, task_queue=wc.core_queue,
+        await start_or_attach(client, PublicationWorkflow.run, inp, workflow_id=wid, task_queue=wc.publisher_queue,
                               request_sha256=sha, execution_timeout=timedelta(days=400))
-        return {"status": "STARTED", "workflow_id": wid, "task_queue": wc.core_queue, "dispatch": "queue"}
+        return {"status": "STARTED", "workflow_id": wid, "task_queue": wc.publisher_queue, "dispatch": "queue"}
     queue = inprocess_queue_for(wid)
     acts = PublicationActivities(services)
     with ThreadPoolExecutor(max_workers=2) as ex:

@@ -34,6 +34,16 @@ class PresenterRef(BaseModel):
     video_job_id: str | None = Field(default=None, max_length=64)
 
 
+class SceneMediaRef(BaseModel):
+    """Mission 44: a stored picture (PNG/JPEG) or silent clip (MP4) behind a section that has no presenter and no chart."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    section_index: int = Field(ge=0, le=59)
+    asset_sha256: str = Field(pattern=_SHA)
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+
+
 class ProductionRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,6 +52,7 @@ class ProductionRequest(BaseModel):
     template_id: str | None = Field(default=None, max_length=64)
     narration: tuple[NarrationRef, ...] = Field(default=(), max_length=60)
     presenter_clips: tuple[PresenterRef, ...] = Field(default=(), max_length=16)
+    scene_media: tuple[SceneMediaRef, ...] = Field(default=(), max_length=30)
     presenter_route: PresenterRoute = "assembly"
     music: Literal["none", "synthetic_bed"] = "none"
     scale: int = Field(default=1, ge=1, le=16)  # render at 1/scale of the profile frame (previews / tests)
@@ -50,4 +61,4 @@ class ProductionRequest(BaseModel):
     preview_package: bool = True
 
 
-__all__ = ["NarrationRef", "PresenterRef", "PresenterRoute", "ProductionRequest"]
+__all__ = ["NarrationRef", "PresenterRef", "PresenterRoute", "ProductionRequest", "SceneMediaRef"]

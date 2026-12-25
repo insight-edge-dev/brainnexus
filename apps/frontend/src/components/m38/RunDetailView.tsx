@@ -35,7 +35,7 @@ import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, u
 /** Poll interval while a run is moving (ms). Exported for the tests. */
 export const RUN_POLL_MS = 1500;
 
-function Header({ automationId, run }: { automationId: string; run?: RunDetail }) {
+function Header({ automationId, run, tenant = null }: { automationId: string; run?: RunDetail; tenant?: string | null }) {
   return (
     <PageHeader
       eyebrow="Automation Studio · Run"
@@ -44,7 +44,7 @@ function Header({ automationId, run }: { automationId: string; run?: RunDetail }
       actions={
         <>
           {run ? (
-            <Link href={executionHref("automation", run.run_id)} className="btn" data-testid="run-canvas">
+            <Link href={executionHref("automation", run.run_id, tenant)} className="btn" data-testid="run-canvas">
               View as workflow
             </Link>
           ) : null}
@@ -180,7 +180,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const wrongAutomation = r.automation_id !== automationId;
   return (
     <>
-      <Header automationId={automationId} run={r} />
+      <Header automationId={automationId} run={r} tenant={scope.tenantParam} />
       {wrongAutomation ? (
         <div className="notice warn" data-testid="run-other-automation">
           <div>

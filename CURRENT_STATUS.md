@@ -1,6 +1,12 @@
-# Current Status — updated 2026-12-25 (Mission 43 integrated; Production HOLD)
+# Current Status — updated 2026-12-25 (Mission 44 PAUSED, not completed; Mission 43 integrated; Production HOLD)
 
-> **START HERE.** Current work: `docs/sandbox/M43_PROGRESS.md`. How to try it: `docs/sandbox/PRODUCT_TESTING_GUIDE.md`,
+> **START HERE: `docs/sandbox/M44_PAUSE_AND_RESUME.md`.** Mission 44 was paused by the owner on 2026-12-25. Its work is committed on
+> `m44/real-generation` (`420ccce`, WIP), `m44/dashboards` (`9f09e66`, WIP), `m44/rc4` (`a840468`, finished) and
+> `m44/studio-ui` (`f655936`, not started); nothing is merged here yet. Database unchanged at `0049_provider_selection`,
+> backup `.local/backups/20261225T120123Z`. Application and containers are stopped.
+> 0 real provider requests, USD 0 spent, nothing published or pushed. The owner keeps the existing provider keys (no rotation).
+>
+> Mission 43, the state of this branch: `docs/sandbox/M43_PROGRESS.md`. How to try it: `docs/sandbox/PRODUCT_TESTING_GUIDE.md`,
 > section 14. Machine and restore: `docs/operations/WORKSTATION_MIGRATION_2026-12-24.md`.
 >
 > - Branch `development/dec21-home`, not pushed. Database at `0049_provider_selection`; backup before the migration:
@@ -19,7 +25,7 @@
 >   recorded.
 > - RC4: 627 requirements: 301 implemented and tested in the sandbox, 84 partial, 126 waiting for governance, 69 disabled by
 >   scope, 34 not live-validated, 13 externally blocked, 0 missing (`docs/sandbox/RC4_REQUIREMENTS_STATUS_M38.csv`).
-> - **Owner:** `docs/approvals/M43_OWNER_APPROVAL_REQUEST.md`; rotate the exposed credentials
+> - **Owner:** `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`; rotate the exposed credentials
 >   (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`); name the reviewers and approvers; copy the backups to another disk.
 >
 > Everything below is history.

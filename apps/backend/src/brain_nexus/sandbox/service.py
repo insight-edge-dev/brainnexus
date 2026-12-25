@@ -22,6 +22,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
+from brain_nexus.core import approval_subjects
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
 from brain_nexus.core.clients import BRAND_REQUIRED
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
@@ -463,7 +464,13 @@ class SandboxService:
                 item = self._approval_row_to_item(conn, dict(r))
                 item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
                 out.append(item)
+            approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
         return out
+
+    def approval_previews(self, p: Principal, items: list[dict[str, Any]]) -> None:
+        from brain_nexus.core.content_items import ContentCenter
+
+        approval_subjects.previews(ContentCenter(self.db, self.settings), p, p.scope.tenant_id, p.scope.brand_id, items)
 
     def decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest,
                         correlation_id: str | None = None) -> dict[str, Any]:

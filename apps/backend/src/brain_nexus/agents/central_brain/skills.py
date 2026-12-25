@@ -31,6 +31,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.compliance import (
     FINANCE_DISCLAIMER,
     brand_policy_findings,
@@ -146,8 +147,9 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     rt.use_tool("claim registry")
     ideas: list[Idea] = []
     kw = set(inp.keywords)
-    for i, (tmpl, angle, util, chan, risk) in enumerate(IDEA_TEMPLATES[: inp.max_ideas], start=1):
-        title = _cap(tmpl.format(T=inp.topic))
+    # Mission 44: the title templates exist in English only; a Hindi piece carries the requested topic as its title
+    for i, (tmpl, angle, util, chan, risk) in enumerate(IDEA_TEMPLATES[: 1 if wording.hindi() else inp.max_ideas], start=1):
+        title = _cap(wording.line(tmpl, "{T}").format(T=inp.topic))
         words = set(re.findall(r"[a-z0-9-]+", title.lower()))
         fit = round(min(1.0, len(words & kw) / max(1, min(len(kw), 4))), 3)
         novelty = round(1.0 - max((similarity(title, h) for h in inp.history_titles), default=0.0), 3)
@@ -170,7 +172,7 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
         task_kind="editorial_brief", role_id="A14", capability_id="C018", output_model=BriefModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
-                                          "financial": inp.financial},
+                                          "financial": inp.financial, **wording.parameters()},
         # Mission 38 lane C: owner-authorized bounded repair; the brief feeds the draft, so an answer still invalid
         # after the repairs HOLDs (never the template); financial briefs get the financial claim gate.
         on_invalid="hold", claim_gate="financial" if inp.financial else "standard",
@@ -257,7 +259,8 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     task = ModelTask(
         task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
-        max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points)},
+        max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points),
+                                          **wording.parameters()},
         on_invalid="hold", claim_gate="standard",  # Mission 38 lane C: the copy feeds adaptation/review
         style_ids=_style_ids(inp.tone, "brand.tone"),
         evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + _style_evidence(
@@ -266,9 +269,9 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
             for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
                                    ("request.topic", inp.topic, "request:objective topic")) if txt))
     mt = run_model_task(rt, task, fallback=lambda: DraftModelOutput(
-        intro=f"A short learning note on {inp.topic}.",
+        intro=wording.line(f"A short learning note on {inp.topic}.", inp.topic),
         points=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in inp.key_points),
-        closing="Save this note and review it before your next session."))
+        closing=wording.line("Save this note and review it before your next session.", wording.closing(inp.topic))))
     copy: DraftModelOutput = mt.output  # type: ignore[assignment]
     intro, closing = copy.intro, copy.closing
 
@@ -280,7 +283,10 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     def compose(state: _DraftState) -> dict:
         r = rt.generate(f"Compose: {inp.title}")
         bullets = "\n".join(f"• {p.text}" for p in copy.points)
-        body = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+        parts = [f"*{inp.title}*", intro, bullets, closing]
+        if wording.hindi():  # no Hindi line for it: the topic is not said twice
+            parts = [x for x in parts if x.lower() != inp.title.lower()]
+        body = "\n\n".join(parts)
         return {"body": body, "steps": state["steps"] + 1,
                 "refs": state["refs"] + ["mock:" + hashlib.sha256(r.output.encode()).hexdigest()[:16]]}
 

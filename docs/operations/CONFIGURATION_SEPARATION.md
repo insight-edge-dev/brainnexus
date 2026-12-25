@@ -41,7 +41,7 @@ Not independent review. Names only; no value appears here. Companion of `CONFIGU
 | LangSmith/LangChain tracing flags or keys | ✗ | ✗ | ✗ | ✗ | `refuse_external_tracing` (API, workers), compose pins off |
 | `BN_TEMPORAL_DISPATCH` | default `inprocess`; `queue` opt-in (`./dev.sh workers`) | default `inprocess` | must be `queue` | must be `queue` | `load_worker_config(for_api=True)` |
 | Temporal mTLS (`BN_TEMPORAL_TLS_*`) | optional | optional | all three or none | required for workers | worker guard |
-| worker credentials (provider/publish keys, DB admin; media: any DB/audit setting) | ✗ | ✗ | ✗ | ✗ | `worker_main.guard`; `./dev.sh workers` starts them with `env -i` + allowlist |
+| worker credentials (provider/publish keys, DB admin; media: any DB/audit setting) | ✗ | ✗ | ✗ | ✗ | `worker_main.guard` (exception: the publisher worker alone holds the token vault key, Mission 44); `./dev.sh workers` starts them with `env -i` + allowlist |
 | OIDC `http://` loopback issuer/redirects | ✓ (dev IdP) | ✓ | ✗ (https only) | ✗ | `core/oidc.py` `_https_url(allow_http_loopback=not deployed)` |
 | no IdP configured | dev tokens | dev tokens | ✗ `IDP_DECISION_PENDING` | ✗ | `core/oidc.py` |
 | MFA privileged-role list reduced | ✓ | ✓ | ✗ | ✗ | identity readiness (FM-7) |

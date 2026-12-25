@@ -43,7 +43,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0049_provider_selection"
+SCHEMA_REVISION = "0056_speech_models_and_credits"
 
 
 def run_root(key: str) -> str:
@@ -291,7 +291,8 @@ _PROD_SQL = (
     "    'cost', s->'cost')), '[]'::jsonb)"
     "  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(result->'stages') = 'array' THEN result->'stages'"
     "                                 ELSE '[]'::jsonb END) s) AS stages"
-    " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'")
+    " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
+    " AND (:tests OR NOT (objective ? 'test'))")  # Mission 44: a draft test is not content (only its files are readable)
 _AUTO_SQL = (
     "SELECT r.run_id, r.brand_id, r.automation_id, r.automation_version, r.schedule_id, r.account_id, r.trigger,"
     " r.scheduled_for, r.idempotency_key, r.status, r.attempt, r.error_code, r.detail->'result' AS result,"
@@ -408,11 +409,12 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "brand not found")
         return name, brands
 
-    def _load(self, tid: str, brand: str | None, content_ids: list[str]) -> _Tenant:
+    def _load(self, tid: str, brand: str | None, content_ids: list[str], *, tests: bool = False) -> _Tenant:
         """The records the named content items consist of (and no others): only these ids can be read from it."""
         roots = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("ar-")]
         runs = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("pr-")]
         args: dict[str, Any] = {"t": tid, "b": brand}
+        pargs = {**args, "tests": tests}
         bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
         auto: dict[str, dict[str, Any]] = {}
         prod: dict[str, dict[str, Any]] = {}
@@ -428,7 +430,7 @@ class ContentCenter:
             linked = [u for u in (_uuid((a["result"] or {}).get("run_id")) for a in auto.values()) if u]
             for r in conn.execute(text(_PROD_SQL + bsql + " AND (execution_id = ANY(:ids) OR"
                                        " idempotency_key = ANY(:keys)) ORDER BY created_at DESC"),
-                                  {**args, "ids": runs + linked, "keys": [AUTOMATION_PREFIX + k for k in auto]}
+                                  {**pargs, "ids": runs + linked, "keys": [AUTOMATION_PREFIX + k for k in auto]}
                                   ).mappings():
                 prod[str(r["execution_id"])] = dict(r)
         revisions: list[dict[str, Any]] = []
@@ -443,7 +445,7 @@ class ContentCenter:
         with self.db.scoped(tid) as conn:
             if regen_runs:
                 for r in conn.execute(text(_PROD_SQL + bsql + " AND execution_id = ANY(:rr)"),
-                                      {**args, "rr": regen_runs}).mappings():
+                                      {**pargs, "rr": regen_runs}).mappings():
                     prod[str(r["execution_id"])] = dict(r)
             aids = list({u for u in (_uuid((r["state"] or {}).get("approval_id")) for r in prod.values()) if u})
             iids = list({u for u in (_uuid(((r["state"] or {}).get("schedule") or {}).get("intent_id"))
@@ -475,7 +477,25 @@ class ContentCenter:
         """The current view of the named items, computed from their records; an id that is not an item is left out."""
         d = self._load(tid, brand, content_ids)
         items = self._assemble(d)
-        return {c: self._summary(p, d, c, items[c]) for c in content_ids if c in items}
+        rows = [self._summary(p, d, c, items[c]) for c in content_ids if c in items]
+        self._mark_outputs(tid, rows)
+        return {r["content_id"]: r for r in rows}
+
+    def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> dict[str, str]:
+        """Real AI, development test, own file or sandbox (Mission 44): from the recorded source of each file."""
+        from brain_nexus.media import output_class
+
+        found: dict[str, str] = {}
+        want: dict[str, set[str]] = {}
+        for r in rows:
+            if r["brand_id"] and r["_files"]:
+                want.setdefault(r["brand_id"], set()).update(r["_files"])
+        for brand, shas in want.items():
+            with self.db.scoped(tid, brand) as conn:
+                found.update(output_class.classes(conn, tid, brand, shas))
+        for r in rows:
+            r["output"] = output_class.overall(found.get(x) for x in r.pop("_files"))
+        return found
 
     # ---- assembly ----------------------------------------------------------------------------------------------
     @staticmethod
@@ -642,7 +662,7 @@ class ContentCenter:
             "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
             "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
             "synthetic": not assets or any(x["synthetic"] for x in assets),
-            "holds": holds, "created_at": _ts(first.created_at),
+            "_files": [x["sha256"] for x in assets], "holds": holds, "created_at": _ts(first.created_at),
             "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
                 "finished_at"), cur.created_at] if _dt(x))),
         }
@@ -737,22 +757,25 @@ class ContentCenter:
         return not (p.scope.property_id is not None and it["property_id"] not in (None, p.scope.property_id))
 
     # ---- one item ----------------------------------------------------------------------------------------------
-    def _resolve(self, p: Principal, tenant_id: str | None, content_id: str
+    def _resolve(self, p: Principal, tenant_id: str | None, content_id: str, *, tests: bool = False
                  ) -> tuple[_Tenant, str, list[_Version], dict[str, Any]]:
         if not CONTENT_ID.match(content_id or ""):
             raise ContentError(404, "NOT_FOUND", "content item not found")
         (tid, scope_brand), = self.scopes(p, tenant_id)
-        d = self._load(tid, scope_brand, [content_id])
+        d = self._load(tid, scope_brand, [content_id], tests=tests)
         versions = self._assemble(d).get(content_id)
         if not versions:
             raise ContentError(404, "NOT_FOUND", "content item not found")
-        summary = self._summary(p, d, content_id, versions)
+        summary = {**self._summary(p, d, content_id, versions), "output": None}
+        summary.pop("_files")
         if not self._visible(p, summary):
             raise ContentError(404, "NOT_FOUND", "content item not found")
         return d, content_id, versions, summary
 
     def get(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
             ) -> dict[str, Any]:
+        from brain_nexus.media import output_class
+
         d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
         self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid})
         n = len(versions) if version is None else version
@@ -769,7 +792,10 @@ class ContentCenter:
             if v.prun is not None:
                 vs = stages if i == n else _norm_stages(v.prun["stages"])
                 assets += self._assets(vs, state if i == n else (v.prun["state"] or {}), i)
-        out = {**summary,
+        shown = {"brand_id": summary["brand_id"], "_files": [a["sha256"] for a in assets]}
+        kinds = self._mark_outputs(d.tid, [shown])
+        assets = [{**a, "output": kinds.get(a["sha256"])} for a in assets]
+        out = {**summary, "output": output_class.overall(a["output"] for a in assets if a["version"] == n),
                "selected_version": n, "selected_status": status, "selected_status_label": STATUS_LABELS[status],
                "selected_status_reason": reason[:400], "selected_required_action": action,
                "versions": [self._version_view(d, cid, v, i) for i, v in enumerate(versions, 1)],
@@ -786,7 +812,8 @@ class ContentCenter:
                "revisions": [self._revision_view(rv, versions) for rv in d.revisions if rv["content_id"] == cid],
                "retry": self._retry_view(sel),
                "actions": self._actions(p, d, cid, versions, summary),
-               "costs": self._costs(stages, sel) if _costs_visible(p) else None,
+               "costs": {**self._costs(stages, sel), "media": self._media_requests(d.tid, summary["brand_id"], sel, full)}
+               if _costs_visible(p) else None,
                "costs_visible": _costs_visible(p),
                "about": content_about.about(
                    self.db, p, d.tid, summary["brand_id"],
@@ -1067,6 +1094,15 @@ class ContentCenter:
                 "error": _explain(a["error_code"]) if a else None,
                 "retryable": bool(a and a["status"] in ("failed", "held") and int(a["attempt"]) < MAX_ATTEMPTS)}
 
+    def _media_requests(self, tid: str, brand: str | None, v: _Version, full: dict[str, Any] | None
+                        ) -> list[dict[str, Any]]:
+        from brain_nexus.media import run_requests
+
+        if v.prun is None or not brand:
+            return []
+        with self.db.scoped(tid, brand) as conn:
+            return run_requests.of_run(conn, tid, brand, str(v.prun["execution_id"]), (full or {}).get("result"))
+
     @staticmethod
     def _costs(stages: list[dict[str, Any]], v: _Version) -> dict[str, Any]:
         cs = [s["cost"] for s in stages if s["cost"]]
@@ -1201,10 +1237,11 @@ class ContentCenter:
                     audit: bool = True) -> dict[str, Any]:
         """One asset of one item in the caller's scope (404 for anything else) and where its bytes may be read:
         the configured media store, else the production run's own artifact file (named by the run record in RLS
-        scope; the router verifies the bytes hash to ``sha`` before serving)."""
+        scope; the router verifies the bytes hash to ``sha`` before serving). The files of a draft test are readable
+        by the team that can open the test, never by the client; the test itself stays out of the content."""
         if not SHA.match(sha or ""):
             raise ContentError(404, "NOT_FOUND", "asset not found")
-        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id, tests=not is_client(p))
         for i, v in enumerate(versions, 1):
             if v.prun is None:
                 continue

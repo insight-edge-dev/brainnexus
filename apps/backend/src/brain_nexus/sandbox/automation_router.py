@@ -9,6 +9,7 @@ Mounted next to ``multiclient_router`` under the same prefix ``/sandbox/v1/autom
 | ``GET /{automation_id}/compare?base=&other=`` | nodes, connections and settings that differ (Mission 43) | brand scope |
 | ``POST /{automation_id}/versions/{version}/restore`` | an old version as a new draft; history is kept | human author |
 | ``POST /{automation_id}/versions/{version}/test-run`` | sandbox test of exactly this version, drafts included (mock) | human author, brand-scoped |
+| ``POST /test-definition`` | sandbox test of a definition that is not saved or published (Mission 44; mock) | human author, brand-scoped |
 | ``GET /runs/{run_id}`` | run + stage-level production progress, failure explanation, retry/cancel controls | brand scope (client viewers: stage status only) |
 | ``GET /schedules/{schedule_id}`` | DB state + Temporal state (present/paused/absent, next action times, recent actions) + recent fires | brand scope |
 | ``PATCH /schedules/{schedule_id}`` | versioned update (``expected_version``), re-synced to Temporal | human author |
@@ -26,7 +27,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.clients import ClientError
 from brain_nexus.sandbox.service import SandboxError
@@ -49,6 +50,45 @@ class SchedulePatch(_In):
     account_id: str | None = Field(default=None, max_length=64)
     missed_policy: Literal["skip", "run_once"] | None = None
     overlap_policy: Literal["skip", "buffer_one", "cancel_other"] | None = None
+
+
+class DraftTestIn(_In):
+    """Mission 44: what to test: the definition in the editor, or a saved version of any state."""
+    brand_id: str = Field(min_length=1, max_length=128)
+    definition: dict[str, Any] | None = None
+    automation_id: str | None = Field(default=None, max_length=64)  # with ``definition``: finds a sub-workflow loop
+    version: int | None = Field(default=None, ge=1)
+    topic: str | None = Field(default=None, min_length=3, max_length=200)
+
+    @model_validator(mode="after")
+    def _one(self) -> "DraftTestIn":
+        if (self.definition is None) == (self.version is None) or (self.version and not self.automation_id):
+            raise ValueError("give either definition, or automation_id with version")
+        return self
+
+
+class DraftTestOut(BaseModel):
+    """The test is a production run: follow it with ``GET /sandbox/v1/production/runs/{run_id}`` or in the executions."""
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    run_status: str
+    trigger: Literal["test"]
+    test_run: Literal[True]
+    brand_id: str
+    pipeline: str
+    topic: str
+    language: str | None
+    definition_sha256: str
+    automation_id: str | None
+    version: int | None
+    routing: dict[str, Any] | None
+    ceiling_microcredits: int
+    warnings: list[dict[str, Any]]
+    providers: Literal["mock"]
+    scheduled: Literal[False]
+    published: Literal[False]
+    synthetic: Literal[True]
 
 
 class RunDetailOut(_Out):
@@ -183,6 +223,23 @@ def build_automation_router(svc: Any) -> APIRouter:
 
         return make_production_executor(svc, request.app, forwarded_headers(request.headers),
                                         getattr(request.state, "correlation_id", None))
+
+    @r.post("/test-definition", status_code=202, response_model=DraftTestOut)
+    def test_definition(body: DraftTestIn, request: Request, tenant_id: str | None = None,
+                        authorization: str | None = Header(default=None)):
+        """One test run with mock providers: validated like a real run, never scheduled, approved or published."""
+        from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator
+        from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+        from brain_nexus.workflows.automation import draft_test
+
+        key = (request.headers.get("Idempotency-Key") or "").strip()
+        if not key or len(key) > 120:
+            raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
+        co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
+        created, out = call(draft_test.start, autos, co, svc.principal(authorization), tenant_id, body.model_dump(), key,
+                            getattr(request.state, "correlation_id", None) or key)
+        return JSONResponse(status_code=202 if created else 200,
+                            content=DraftTestOut.model_validate(out).model_dump(mode="json"))
 
     @r.get("/runs/{run_id}", response_model=RunDetailOut)
     def run_detail(run_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)):

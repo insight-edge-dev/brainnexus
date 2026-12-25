@@ -26,6 +26,7 @@ import io
 import json
 import re
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
@@ -52,10 +53,14 @@ def _increment(environ: Any = None) -> int:
         return 60
 
 
-def _consents() -> dict[str, video_tasks.AvatarConsent]:
+def consents_path() -> Path:
     from brain_nexus.config.environment import REPO_ROOT
 
-    return video_tasks.load_consents(REPO_ROOT / ".local" / "heygen_avatars.json")
+    return REPO_ROOT / ".local" / "heygen_avatars.json"
+
+
+def _consents() -> dict[str, video_tasks.AvatarConsent]:
+    return video_tasks.load_consents(consents_path())
 
 
 def load_consents_safe(provider_id: str, consents: dict[str, video_tasks.AvatarConsent] | None
@@ -326,7 +331,8 @@ def job_out(job: dict[str, Any] | None, brand_id: str) -> dict[str, Any] | None:
 
 def submit_job(ctx: RenderContext, db: Any, task: video_tasks.AvatarVideoTask, *, provider_id: str,
                workflow_id: str | None, consents: dict[str, video_tasks.AvatarConsent], increment: int,
-               retry: bool, actor_id: str, as_of: date | None = None, run_id: str | None = None) -> dict[str, Any]:
+               retry: bool, actor_id: str, as_of: date | None = None, run_id: str | None = None,
+               voice_consents: Any = None) -> dict[str, Any]:
     """Durable, idempotent submission. Returns ``{"job", "gateway", "duplicate", "duplicate_reason", "prep"}``.
 
     Order: (1) the billable key chain decides duplicate / retry / re-claim BEFORE anything else; (2) consent is
@@ -354,7 +360,7 @@ def submit_job(ctx: RenderContext, db: Any, task: video_tasks.AvatarVideoTask, *
     prep = video_tasks.prepare_avatar_video(task, tenant_id=ctx.tenant_id, brand_id=ctx.brand_id,
                                             correlation_id=ctx.correlation_id, provider_id=provider_id,
                                             consents=consents, billing_increment_s=increment, as_of=as_of,
-                                            run_id=run_id, attempt=attempt)
+                                            run_id=run_id, attempt=attempt, voice_consents=voice_consents)
     bound = prep.request.options["max_duration_s"] if prep.request is not None else \
         video_tasks.duration_bound_s(task.script, speed=task.speed, billing_increment_s=increment)
     cost = cost_bound(ctx.gateway, ctx.tenant_id, ctx.brand_id, provider_id, bound)
@@ -396,8 +402,9 @@ def submit_job(ctx: RenderContext, db: Any, task: video_tasks.AvatarVideoTask, *
         cols["provider_video_id"] = res["video_id"]
     cause = f"gateway {res['decision']} {res['reason']}"
     if state == "COMPLETED":
-        if provider_id != "mock" and (prob := video_tasks.consent_problem(task, ctx.brand_id, consents, as_of=as_of)):
-            state, cols["hold_reason"] = "HELD", f"MIDFLIGHT_{prob[0]}"[:300]
+        if provider_id != "mock" and (prob := video_tasks.clip_consent_problem(
+                task, ctx.brand_id, consents, voice_consents=voice_consents, as_of=as_of)):
+            state, cols["hold_reason"] = "HELD", f"MIDFLIGHT_{prob}"[:300]
             cause = "consent no longer in force when the render finished (render recorded, never used)"
         else:
             got = mock_assets(ctx, task, res["asset"].get("duration_ms")) if res["synthetic"] else \
@@ -435,7 +442,7 @@ def generate_presenter_video(ctx: RenderContext, task: video_tasks.AvatarVideoTa
                              workflow_id: str | None = None,
                              consents: dict[str, video_tasks.AvatarConsent] | None = None, db: Any = None,
                              retry: bool = False, actor_id: str | None = None,
-                             run_id: str | None = None) -> dict[str, Any]:
+                             run_id: str | None = None, voice_consents: Any = None) -> dict[str, Any]:
     if workflow_id is not None and workflow_id not in PRESENTER_WORKFLOWS:
         raise ValueError(f"presenter segments are offered for {', '.join(PRESENTER_WORKFLOWS)} only")
     increment = _increment()
@@ -461,7 +468,8 @@ def generate_presenter_video(ctx: RenderContext, task: video_tasks.AvatarVideoTa
                 "presented_as": "no asset (request prepared only; nothing sent)"}
 
     r = submit_job(ctx, db, task, provider_id=provider_id, workflow_id=workflow_id, consents=cons,
-                   increment=increment, retry=retry, actor_id=actor_id or ctx.recorded_by, run_id=run_id)
+                   increment=increment, retry=retry, actor_id=actor_id or ctx.recorded_by, run_id=run_id,
+                   voice_consents=voice_consents)
     jo = job_out(r["job"], ctx.brand_id) or {}
     gw = r.get("gateway") or {}
     prep = r.get("prep")

@@ -27,7 +27,7 @@ BATCH = 400       # changed records brought up to date per transaction
 MAX_BATCHES = 10  # transactions per read; what is left is reported and continued by the next read
 _REFRESHING = threading.Lock()  # a refresh reads on a second pooled connection: one per process at a time
 
-_RUN = "tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
+_RUN = "tenant_id = :t AND objective->>'kind' = 'production_run_b9c' AND NOT (objective ? 'test')"
 _ROOT = "split_part(split_part(idempotency_key, ':retry:', 1), ':auto:', 1)"
 
 

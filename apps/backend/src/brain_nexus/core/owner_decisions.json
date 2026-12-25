@@ -1,0 +1,394 @@
+{
+ "schema": "brain-nexus.owner-decisions.v1",
+ "classification": "sandbox, pre-T00, beyond RC4. Prepared by AI: nothing here is decided or approved.",
+ "groups": [
+  {
+   "key": "real_content",
+   "title": "Real content from the providers"
+  },
+  {
+   "key": "brand",
+   "title": "Brand and design"
+  },
+  {
+   "key": "placements",
+   "title": "Open places in the RC4 plan"
+  },
+  {
+   "key": "governance",
+   "title": "People, approvals and publishing"
+  }
+ ],
+ "items": [
+  {
+   "item_id": "M44-DEV-TEST",
+   "group": "real_content",
+   "title": "Paid development tests",
+   "question": "May paid tests run on this computer with OpenAI, ElevenLabs and HeyGen, for at most USD 15 each and USD 45 together?",
+   "recommendation": "Start with the first small stage: 4 orders, at most USD 3.42. Look at the results before you allow the full stage: at most USD 16.81.",
+   "effect": "Only the internal demo clients may order. Nothing can be published. The test stops by itself at a limit or when a charge is unclear.",
+   "where": "You type this decision in a terminal. It cannot be given on this page.",
+   "link": null,
+   "refs": [
+    "ADR-0072"
+   ],
+   "recordable": false
+  },
+  {
+   "item_id": "M44-PRESENTER",
+   "group": "real_content",
+   "title": "Presenter and voices",
+   "question": "Which presenter speaks for the brand, and do you hold the rights to use this presenter and the two voices commercially?",
+   "recommendation": "Pick one of the three presenters the account check recommends. Keep the English and Hindi voices that are set up.",
+   "effect": "Presenter videos can be ordered once the choice and the consent are recorded. Without them, only pieces without a presenter are made.",
+   "where": "Provider Selection, for each client or brand",
+   "link": "/platform/provider-selection",
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "M44-HEYGEN-PLAN",
+   "group": "real_content",
+   "title": "Commercial use at HeyGen",
+   "question": "Does bought API credit count as a paid plan for commercial use? HeyGen's terms do not say.",
+   "recommendation": "Ask HeyGen in writing and record the answer here before a presenter video is used outside this sandbox.",
+   "effect": "Decides whether presenter videos may be published later. Tests are not affected.",
+   "where": "HeyGen support",
+   "link": null,
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "M44-PRICE-CHECK",
+   "group": "real_content",
+   "title": "Second check of the prices",
+   "question": "Who checks the provider prices as a second, independent person?",
+   "recommendation": "Name someone who is neither you nor the person who starts the tests.",
+   "effect": "Without this check, test results are no evidence for an acceptance or for production.",
+   "where": "Acceptance and production, not the development test",
+   "link": null,
+   "refs": [
+    "ADR-0028",
+    "ADR-0045"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "BRAND-KIT",
+   "group": "brand",
+   "title": "Brand kits",
+   "question": "Which logo, colours, fonts and tone does each brand use?",
+   "recommendation": "Approve one kit for each brand. Until then our neutral sandbox style is used.",
+   "effect": "Every new picture and video follows the approved kit. Finished pieces do not change.",
+   "where": "Each brand, under Clients",
+   "link": "/platform/clients",
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "TRADING-DIAGRAMS",
+   "group": "brand",
+   "title": "Diagrams in trading lessons",
+   "question": "May lessons show schematic diagrams, such as a price candle or a risk share?",
+   "recommendation": "Yes, if each one says that it is a schematic and not market data. No real prices, no profit promises.",
+   "effect": "Lessons about charts become easier to understand. The ban on profit pictures stays.",
+   "where": "Pictures and videos of finance brands",
+   "link": null,
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "CATEGORY-NOTICES",
+   "group": "brand",
+   "title": "Notices for each subject",
+   "question": "Which notice must appear for each subject, for example a risk notice for trading or an allergy notice for food?",
+   "recommendation": "Keep the present trading notice. Let a qualified person check the wording for each country and each subject.",
+   "effect": "The approved wording appears on every piece of that subject.",
+   "where": "All pictures, videos and captions",
+   "link": null,
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-CHANNEL-REPORTS",
+   "group": "placements",
+   "title": "YouTube numbers in performance reports",
+   "question": "May the performance reports also look at YouTube channels?",
+   "recommendation": "Wait until YouTube access is authorized. Then allow it.",
+   "effect": "Four planned checks can run. Today the reports accept only data from your own website.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A35/C060/W18",
+    "A38/C062/W16",
+    "A38/C062/W17",
+    "A38/C062/W18"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-WHATSAPP-REPORTS",
+   "group": "placements",
+   "title": "WhatsApp Channel numbers in performance reports",
+   "question": "May the performance reports also look at WhatsApp Channels?",
+   "recommendation": "Wait until channel numbers can be entered or read. Then allow it.",
+   "effect": "Three planned checks can run.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A38/C103/W16",
+    "A38/C103/W17",
+    "A38/C103/W18"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-SEARCH-REVIEW",
+   "group": "placements",
+   "title": "Other channels in the search review",
+   "question": "Should the search review also read YouTube, WhatsApp and website visitor data?",
+   "recommendation": "Rule it out of scope. The search review works with Google Search data, and the other channels have their own reports.",
+   "effect": "Three planned checks are closed as not applicable, or the search review gets new inputs.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A38/C062/W13",
+    "A38/C103/W13",
+    "A38/C127/W13"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-COCKPIT-NUMBERS",
+   "group": "placements",
+   "title": "Channel numbers in the decision cockpit",
+   "question": "May the decision cockpit use reach and engagement from the channels?",
+   "recommendation": "Wait for authorized channel data. Without it the cockpit would have nothing true to show.",
+   "effect": "Three planned checks can run once the data exists.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A38/C062/W19",
+    "A38/C103/W19",
+    "A38/C127/W19"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-WEBSITE-SCOPE",
+   "group": "placements",
+   "title": "Your own website as a channel",
+   "question": "Is your own website part of this product, with its own numbers?",
+   "recommendation": "Decide this together with the website project. Leave it out for now.",
+   "effect": "One planned check can run, and website numbers get definitions.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A38/C127/W04"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-RIGHTS-REVIEW",
+   "group": "placements",
+   "title": "Rights review where no file exists",
+   "question": "What should the rights review look at in three workflows that handle no file and no approval?",
+   "recommendation": "Rule it out of scope there. Permissions are already checked at the first step.",
+   "effect": "Three planned checks are closed as not applicable, or get a definition.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A42/C037/W04",
+    "A42/C037/W16",
+    "A42/C037/W26"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-PLAN-PERMISSIONS",
+   "group": "placements",
+   "title": "Permission check in the format plan",
+   "question": "Which permission facts should the format plan check?",
+   "recommendation": "Add a field for the source permission to the request, so that the check has something to read.",
+   "effect": "One planned check can run. The request form of this workflow changes.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A42/C046/W14"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-CAROUSEL-STEPS",
+   "group": "placements",
+   "title": "Steps of the WhatsApp carousel",
+   "question": "May two steps of the WhatsApp carousel workflow be given to other skills than today?",
+   "recommendation": "Keep the present steps. They work and were chosen on purpose.",
+   "effect": "Changing them would change today's carousel plans.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A16/C019/W06",
+    "A18/C022/W06"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-THINK-TANK",
+   "group": "placements",
+   "title": "A second Think Tank format",
+   "question": "Should the Think Tank offer another format besides the decision paper?",
+   "recommendation": "Allow one more format as a choice in the form.",
+   "effect": "One planned step can run. The form gets a new field.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A18/C023/W07"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-LONG-CUT",
+   "group": "placements",
+   "title": "Long version inside the Shorts workflow",
+   "question": "What should a long version mean in a workflow for videos of at most 60 seconds?",
+   "recommendation": "Rule it out of scope. Long videos have their own workflow.",
+   "effect": "One planned step is closed as not applicable.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A19/C052/W09"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-RESEARCH-REUSE",
+   "group": "placements",
+   "title": "Research roles in planning and learning",
+   "question": "May the planning and learning workflows use the research result that already exists, instead of repeating the research?",
+   "recommendation": "Yes. It avoids doing the same work twice.",
+   "effect": "Five planned steps count as served by the research workflow.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A11/C007/W05",
+    "A08/C008/W05",
+    "A08/C009/W05",
+    "A11/C015/W05",
+    "A11/C007/W18"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-VIDEO-UPKEEP",
+   "group": "placements",
+   "title": "Care for published videos",
+   "question": "Should the video workflow also look after published videos?",
+   "recommendation": "No. Keep this in the workflow for published videos, which already does it.",
+   "effect": "One planned step counts as served there.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A33/C059/W08"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "RC4-CALL-TO-ACTION",
+   "group": "placements",
+   "title": "Call to action in the learning report",
+   "question": "Should the learning report judge where a call to action leads?",
+   "recommendation": "Wait. The report has no such input today.",
+   "effect": "One planned check needs a new field, or is closed as not applicable.",
+   "where": "Workflow plans of the Central Brain",
+   "link": null,
+   "refs": [
+    "A35/C121/W18"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "GOV-PEOPLE",
+   "group": "governance",
+   "title": "People who check independently",
+   "question": "Who are the independent tester, the release approver and the deputy?",
+   "recommendation": "Name at least one person who does not build the product, and one approver.",
+   "effect": "Nothing can go to production without them.",
+   "where": "Acceptance and production",
+   "link": null,
+   "refs": [
+    "B-03",
+    "B-04",
+    "B-05"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "GOV-START",
+   "group": "governance",
+   "title": "Formal start and scope",
+   "question": "Do you confirm the formal start and the list of requirements that apply?",
+   "recommendation": "Sign the prepared package together with the lead developer and the independent tester.",
+   "effect": "Formal acceptance can begin. Production stays on hold.",
+   "where": "Acceptance and production",
+   "link": null,
+   "refs": [
+    "T00",
+    "B-01",
+    "B-12"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "GOV-PUBLISHING",
+   "group": "governance",
+   "title": "First real channel",
+   "question": "Which YouTube or WhatsApp channel is used for the first real publication?",
+   "recommendation": "Choose one test channel, after the acceptance tests.",
+   "effect": "Publishing stays off until the separate production gates are passed.",
+   "where": "Platforms & Channels",
+   "link": "/platforms",
+   "refs": [
+    "T50",
+    "T51"
+   ],
+   "recordable": true
+  },
+  {
+   "item_id": "GOV-VIDEO-LICENCE",
+   "group": "governance",
+   "title": "Licence for the video format",
+   "question": "Which licence covers our video tool and the H.264 format in production?",
+   "recommendation": "Ask a legal adviser before the first commercial delivery.",
+   "effect": "Needed before videos are delivered commercially. The sandbox is not affected.",
+   "where": "Every video",
+   "link": null,
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "GOV-SCHEDULING",
+   "group": "governance",
+   "title": "Who plans approved content",
+   "question": "Who may move an approved piece into the calendar?",
+   "recommendation": "Let the person who approved the brand's calendar do it, not only the person who started the piece.",
+   "effect": "Today only the person or automation that started the piece can do it.",
+   "where": "Content Calendar",
+   "link": "/calendar",
+   "refs": [],
+   "recordable": true
+  },
+  {
+   "item_id": "GOV-TEAM-TOOLS",
+   "group": "governance",
+   "title": "Internal tools for client teams",
+   "question": "Should client teams see the pages under “Team tools”?",
+   "recommendation": "Hide them from clients and keep them for your own team.",
+   "effect": "Client menus become shorter. No access right changes until this is built.",
+   "where": "Client dashboards",
+   "link": null,
+   "refs": [],
+   "recordable": true
+  }
+ ]
+}

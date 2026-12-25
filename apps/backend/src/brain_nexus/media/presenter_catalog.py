@@ -27,11 +27,13 @@ from typing import Any
 from brain_nexus.media.video_tasks import MOCK_AVATAR, MOCK_VOICE, AvatarConsent, recorder_is_ai
 
 SCHEMA = "bn.heygen_catalog.v1"
-MAX_ITEMS = 2000
+MAX_ITEMS = 20_000  # 400 pages of 50 looks (heygen_adapter.MAX_LOOK_PAGES)
+MAX_VIEW = 500      # what one answer of the selection view carries
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_LINK = re.compile(r"^https://([a-z0-9-]+\.)*heygen\.(ai|com)/[^\s\"'<>]*$")
 _TOKEN = re.compile(r"^[A-Za-z0-9 _.:/()+-]{0,64}$")
 AVATAR_FIELDS = ("avatar_id", "name", "avatar_type", "gender", "default_voice_id", "supported_api_engines",
-                 "preferred_orientation", "status")
+                 "preferred_orientation", "status", "group_id", "tags", "preview_image_url", "preview_video_url")
 VOICE_FIELDS = ("voice_id", "name", "language", "gender", "mode", "status", "locale")
 USES = ("presenter_segment", "long_form_intro", "short_presenter")
 
@@ -80,7 +82,23 @@ def validate_avatar(row: Mapping[str, Any]) -> dict[str, Any]:
             "gender": _opt(row.get("gender"), "gender"), "default_voice_id": dv,
             "supported_api_engines": list(eng)[:10],
             "preferred_orientation": _opt(row.get("preferred_orientation"), "orientation"),
-            "status": _opt(row.get("status"), "status")}
+            "status": _opt(row.get("status"), "status"), "group_id": _opt(row.get("group_id"), "group_id"),
+            "tags": _tags(row.get("tags")), "preview_image_url": _link(row.get("preview_image_url")),
+            "preview_video_url": _link(row.get("preview_video_url"))}
+
+
+def _tags(v: Any) -> list[str]:
+    """HeyGen's own words; one that is not short plain text is left out, the look stays."""
+    clean = [" ".join(t.split()) for t in (v if isinstance(v, (list, tuple)) else ()) if isinstance(t, str)]
+    return [t for t in clean if 0 < len(t) <= 60 and t.isprintable()][:40]
+
+
+def _link(v: Any) -> str | None:
+    if v is None:
+        return None
+    if not isinstance(v, str) or len(v) > 2000 or not _LINK.match(v):
+        raise CatalogError("preview address shape")
+    return v
 
 
 def validate_voice(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -94,20 +112,34 @@ def validate_voice(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def validate_wallet(row: Mapping[str, Any]) -> dict[str, Any]:
-    if not isinstance(row, Mapping) or set(row) - {"billing_type", "remaining_balance", "currency"}:
+    if not isinstance(row, Mapping) or set(row) - {"billing_type", "remaining_balance", "currency", "plan"}:
         raise CatalogError("wallet has unexpected fields")
     bal = row.get("remaining_balance")
     if bal is not None and (isinstance(bal, bool) or not isinstance(bal, (int, float)) or bal < 0):
         raise CatalogError("remaining_balance shape")
     return {"billing_type": _opt(row.get("billing_type"), "billing_type"), "remaining_balance": bal,
-            "currency": _opt(row.get("currency"), "currency")}
+            "currency": _opt(row.get("currency"), "currency"), "plan": _opt(row.get("plan"), "plan")}
+
+
+def keep_valid(kind: str, rows: list[Any]) -> tuple[list[dict[str, Any]], int]:
+    """(usable rows, how many were skipped): one malformed or repeated row never costs the whole list."""
+    fn, key = {"avatars": (validate_avatar, "avatar_id"), "voices": (validate_voice, "voice_id")}[kind]
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        try:
+            v = fn(r)
+        except CatalogError:
+            continue
+        if len(out) < MAX_ITEMS:
+            out.setdefault(v[key], v)
+    return list(out.values()), len(rows) - len(out)
 
 
 def validate_rows(kind: str, rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     if kind not in ("avatars", "voices", "wallet"):
         raise CatalogError("unknown catalog kind")
     if not isinstance(rows, list) or len(rows) > MAX_ITEMS:
-        raise CatalogError("catalog must be a list of at most 2000 rows")
+        raise CatalogError(f"catalog must be a list of at most {MAX_ITEMS} rows")
     fn = {"avatars": validate_avatar, "voices": validate_voice, "wallet": validate_wallet}[kind]
     out = [fn(r) for r in rows]
     key = {"avatars": "avatar_id", "voices": "voice_id"}.get(kind)
@@ -137,14 +169,17 @@ def load_cache(path: Path | None = None) -> dict[str, Any] | None:
         if not isinstance(sec, dict) or not isinstance(sec.get("fetched_at"), str):
             raise CatalogError(f"{kind} section shape")
         out[kind] = {"fetched_at": sec["fetched_at"][:40], "scope": _opt(sec.get("scope"), "scope"),
+                     "complete": sec["complete"] if isinstance(sec.get("complete"), bool) else None,
                      "items": validate_rows(kind, sec.get("items"))}
     return out
 
 
 def write_cache(kind: str, rows: list[Mapping[str, Any]], *, scope: str | None, path: Path | None = None,
-                now: datetime | None = None) -> dict[str, Any]:
+                now: datetime | None = None, complete: bool | None = None) -> dict[str, Any]:
     """Validate ``rows`` and merge them into the git-ignored cache (atomic replace). Called only by the human-run
-    ``heygen catalog`` command after a real read; returns a summary without the items."""
+    ``heygen catalog`` command after a real read; returns a summary without the items. An avatar list that was not read to
+    its end (or came back empty, or with less than half of what was known) never replaces a longer one: its rows are laid
+    over the stored list, which keeps its own date."""
     items = validate_rows(kind, rows)
     p = path or catalog_path()
     try:
@@ -158,13 +193,25 @@ def write_cache(kind: str, rows: list[Mapping[str, Any]], *, scope: str | None, 
             body[k] = cur[k]
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body[kind] = {"fetched_at": stamp, "scope": scope, "items": items}
+    if complete is not None:  # whether HeyGen has more than this list
+        body[kind]["complete"] = complete
+    old = cur.get(kind) if kind == "avatars" else None
+    kept = 0
+    if old and old["scope"] == scope and len(old["items"]) > len(items) and (
+            complete is False or complete and 2 * len(items) < len(old["items"])):
+        new = {r["avatar_id"]: r for r in items}
+        kept = sum(1 for r in old["items"] if r["avatar_id"] not in new)
+        merged = [new.pop(r["avatar_id"], r) for r in old["items"]] + list(new.values())
+        body[kind] = {**old, "items": merged[:MAX_ITEMS]}
+        stamp = old["fetched_at"]
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".catalog-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(body, f, indent=2)
         f.write("\n")
     os.replace(tmp, p)
-    return {"kind": kind, "count": len(items), "fetched_at": stamp, "cached_to": p.name}
+    return {"kind": kind, "count": len(items), "fetched_at": stamp, "cached_to": p.name,
+            **({"kept_from_earlier": kept} if kept else {})}
 
 
 def consent_state(avatar_id: str, voice_ids: list[str], consents: Mapping[str, AvatarConsent], brand_id: str,
@@ -202,13 +249,18 @@ def catalog_view(cache: dict[str, Any] | None, consents: Mapping[str, AvatarCons
     for a in (cache.get("avatars") or {}).get("items") or []:
         cs = consent_state(a["avatar_id"], [], consents, brand_id, use, today)
         approved = cs["voice_ids"] if cs["status"] == "IN_FORCE" else []
+        if cs["status"] == "MISSING" and len(avatars) >= MAX_VIEW:
+            continue
         avatars.append({**a, "consent": cs, "selectable": cs["status"] == "IN_FORCE", "approved_voice_ids": approved,
                         "blocked_reason": cs["reason"]})
+    total = len((cache.get("avatars") or {}).get("items") or [])
     wallet = ((cache.get("wallet") or {}).get("items") or [None])[0]
     fetched = {k: (cache.get(k) or {}).get("fetched_at") for k in ("avatars", "voices", "wallet")}
     return {"source": "heygen", "state": "CACHED", "synthetic": False, "use": use, "avatars": avatars,
             "voices": voices, "wallet": wallet, "fetched_at": fetched,
-            "note": "cached by a human-run read; selection still requires an in-force consent naming this use"}
+            "note": "cached by a human-run read; selection still requires an in-force consent naming this use"
+                    + (f"; {len(avatars)} of {total} avatars are shown, every one with a consent among them"
+                       if len(avatars) < total else "")}
 
 
 def mock_catalog(*, use: str) -> dict[str, Any]:
@@ -226,5 +278,5 @@ def mock_catalog(*, use: str) -> dict[str, Any]:
             "note": "MOCK CATALOG (synthetic): the mock provider's placeholder avatar/voice only; not HeyGen data"}
 
 
-__all__ = ["CatalogError", "catalog_path", "catalog_view", "consent_state", "load_cache", "mock_catalog",
+__all__ = ["CatalogError", "catalog_path", "catalog_view", "consent_state", "keep_valid", "load_cache", "mock_catalog",
            "validate_rows", "write_cache", "SCHEMA"]

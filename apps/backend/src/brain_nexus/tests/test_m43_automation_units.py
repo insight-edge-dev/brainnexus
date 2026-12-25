@@ -46,7 +46,7 @@ def test_a_mandatory_control_cannot_be_removed(gone):
     """Removing the node and joining its neighbours, as an editor would, never validates (every template)."""
     for tid in D.TEMPLATES:
         d = copy.deepcopy(D.template_definition(tid))
-        ids = {n["id"] for n in d["nodes"] if n["type"] == gone}
+        ids = {n["id"] for n in d["nodes"] if D.work_of(n["type"]) == gone}  # quality_review does the same work
         for i in ids:
             before = [e["from"] for e in d["edges"] if e["to"] == i]
             after = [e["to"] for e in d["edges"] if e["from"] == i]

@@ -42,6 +42,7 @@ import json
 import uuid
 from dataclasses import dataclass
 
+from brain_nexus.agents.central_brain import step_dependencies
 from brain_nexus.agents.central_brain.compliance import disabled_platforms
 from brain_nexus.agents.central_brain.contracts import (
     ApprovalRequirement,
@@ -476,6 +477,12 @@ class Planner:
             ))
             if disp is StepDisposition.EXECUTE:
                 prev_exec = sid
+        # Mission 44: a step waits for the steps whose results it reads, not simply for the one before it.
+        executed = [(s.workflow_step_index, s.role_id, s.capability_id) for s in steps
+                    if s.disposition is StepDisposition.EXECUTE]
+        waits = step_dependencies.dependencies(wf_id, executed)
+        steps = [s.model_copy(update={"depends_on": tuple(f"s{d}" for d in waits[s.workflow_step_index])})
+                 if s.disposition is StepDisposition.EXECUTE else s for s in steps]
         n_exec = sum(1 for s in steps if s.disposition is StepDisposition.EXECUTE)
         lim = self.limits
         if n_exec and n_exec * lim.max_attempts_per_step * lim.step_timeout_s > lim.total_timeout_s:

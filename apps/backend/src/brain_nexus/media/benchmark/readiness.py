@@ -21,9 +21,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from brain_nexus.connectors.activation_b91 import GO_MAX_REQUESTS
+from brain_nexus.connectors.activation_b91 import GO_MAX_REQUESTS, proposed_budget
 from brain_nexus.media.benchmark import LABEL
-from brain_nexus.media.benchmark.costs import STAGE_STORE_UPLOADS
+from brain_nexus.media.benchmark.costs import store_uploads, usd
 
 SCHEMA_ID = "bn.benchmark.m41.provider_readiness.v1"
 PROVIDERS = ("openai", "elevenlabs", "heygen", "cloudinary", "youtube")
@@ -73,6 +73,7 @@ SU = "apps/backend/src/brain_nexus/connectors/staging_usage.py"
 PA = "apps/backend/src/brain_nexus/media/provider_assets.py"
 CS = "apps/backend/src/brain_nexus/media/cloudinary_store.py"
 CO = "apps/backend/src/brain_nexus/media/cloudinary_ops.py"
+COSTS = "apps/backend/src/brain_nexus/media/benchmark/costs.py"
 
 
 def _cell(status: str, detail: str, *, source: str | None = None, codes: list[str] | tuple[str, ...] = (),
@@ -111,6 +112,13 @@ def _activation(prov: str, live: dict[str, Any] | None) -> dict[str, Any]:
     return _cell("MISSING", "no live activation record (owner-verify, authorize, billing-approve, go)",
                  codes=["OWNER_VERIFICATION_PENDING", "PROVIDER_APPROVAL_MISSING", "BILLING_APPROVAL_MISSING",
                         "HUMAN_GO_MISSING"], source=ACTIVATION_STATUS_SOURCE)
+
+
+def _budget(prov: str) -> dict[str, Any]:
+    lim = proposed_budget(prov)
+    return _cell("MISSING", f"no BILLING_APPROVE record; proposed limits: USD {usd(lim.max_microcredits)} in total, USD "
+                 f"{usd(lim.per_request_max_microcredits)} per request (a proposal, not an approval)",
+                 codes=["BILLING_APPROVAL_MISSING"], source=f"{ACT} PROPOSED_BUDGET")
 
 
 def _common(prov: str) -> dict[str, dict[str, Any]]:
@@ -153,12 +161,9 @@ def _openai(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | None
                                       "is empty): an OpenAI narration is HELD VOICE_PENDING_OWNER",
                                       source="apps/backend/src/brain_nexus/media/provider_tasks.py"),
         "external_audio_compatibility": _cell("NOT_APPLICABLE", "OpenAI audio is not used for presenter lip-sync"),
-        "budget_configuration": _cell("MISSING", "no BILLING_APPROVE record; proposed initial cap USD 5.00 "
-                                      "(per request 0.05, per run 0.50, daily 1.00)",
-                                      codes=["BILLING_APPROVAL_MISSING"], source=f"{ACT} PROPOSED_BUDGET"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "L1 artwork image: PENDING_OWNER (no OWNER_VERIFIED "
-                                         "per-image ceiling)", value=_line(plan, "L1", "artwork"),
-                                         source="apps/backend/src/brain_nexus/media/benchmark/costs.py"),
+        "budget_configuration": _budget("openai"),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "one picture; the owner still verifies the per-image ceiling",
+                                         value=_line(plan, "A1", "openai_image"), source=COSTS),
         "output_validation": _cell("IMPLEMENTED", "image bytes ingested with hash + size + type re-verified, "
                                    "provider provenance, rights UNKNOWN, publish BLOCKED",
                                    source=f"{PA} ingest_gateway_asset"),
@@ -188,16 +193,13 @@ def _elevenlabs(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | 
                                            "voice consent per voice + brand (.local/elevenlabs_voices.json) and the "
                                            "human voice check", missing_status="PENDING_OWNER",
                                            source="apps/backend/config/elevenlabs_voices.example.json"),
-        "external_audio_compatibility": _cell("HELD", "ElevenLabs narration -> HeyGen audio_asset_id lip-sync "
-                                              "(external_audio_lipsync) is MOCK ONLY until owner verification; the "
-                                              "benchmark preflight refuses it (EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED)",
+        "external_audio_compatibility": _cell("IMPLEMENTED", "ElevenLabs speech is stored first, then sent to HeyGen as "
+                                              "the voice of the presenter clip (documented; first real proof is the "
+                                              "smoke stage)",
                                               source="apps/backend/src/brain_nexus/media/provider_pipeline.py"),
-        "budget_configuration": _cell("MISSING", "no BILLING_APPROVE record; the 600-char sample (USD 0.048, "
-                                      "ESTIMATED) fits the proposed per-request limit USD 0.05",
-                                      codes=["BILLING_APPROVAL_MISSING"], source=f"{ACT} PROPOSED_BUDGET"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "L2 narration: ESTIMATED only (the owner-verified rate is "
-                                         "pending)", value=_line(plan, "L2", "narration"),
-                                         source="apps/backend/src/brain_nexus/media/benchmark/costs.py"),
+        "budget_configuration": _budget("elevenlabs"),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "one narration; the owner still verifies the rate",
+                                         value=_line(plan, "N1", "elevenlabs"), source=COSTS),
         "output_validation": _cell("IMPLEMENTED", "audio type and size checked by the adapter; ingest re-verifies "
                                    "hash + size",
                                    source=f"{PA} ingest_gateway_asset; test_m39_elevenlabs_gateway_db.py"),
@@ -219,8 +221,9 @@ def _heygen(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | None
                                 source="apps/backend/src/brain_nexus/connectors/adapters/heygen_adapter.py"),
         "models": _from_tool(t, "heygen", ("engine",), "READY", "one engine with a pinned resolution, chosen and "
                              "verified by the owner", missing_status="PENDING_OWNER"),
-        "current_pricing": _from_tool(t, "heygen", ("rate",), "READY", "planning range USD 3-6 per minute, billed in "
-                                      "60 s increments (AI-read, ESTIMATED; ./dev.sh heygen estimate)",
+        "current_pricing": _from_tool(t, "heygen", ("rate",), "READY", "starting prices read by the owner in the signed-in "
+                                      "account on 2026-12-25 (Avatar 6 from USD 0.05 a second); the price of the 1080p "
+                                      "standard model still has to be confirmed",
                                       missing_status="PENDING_OWNER"),
         "account_limits": _cell("PENDING_OWNER", "prepaid wallet balance and plan limits (wallet check is HUMAN "
                                 "ONLY: ./dev.sh heygen catalog wallet)", codes=["PURCHASE_PENDING"] if
@@ -229,21 +232,13 @@ def _heygen(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | None
         "avatar_voice_consent": _from_tool(t, "heygen", ("consent",), "READY", "avatar consent (+ approved voices) in "
                                            ".local/heygen_avatars.json", missing_status="PENDING_OWNER",
                                            source="apps/backend/config/heygen_avatars.example.json"),
-        "external_audio_compatibility": _cell("HELD", "audio_asset_id lip-sync with ElevenLabs narration is MOCK ONLY "
-                                              "until owner verification; provider_tts (HeyGen voice) is the live "
-                                              "route of the benchmark", source="docs/sandbox/HEYGEN_INTEGRATION.md"),
-        "budget_configuration": _cell("HELD", "CONFLICT: one 60 s increment costs USD 3-6 (ESTIMATED), above the "
-                                      "proposed per-request USD 0.05, per-run USD 0.50 and daily USD 1.00 limits "
-                                      "(USD 6 is also above the USD 5.00 total and the provider_activation_records "
-                                      "CHECK of 5,000,000 microcredits): no HeyGen clip can be billing-approved "
-                                      "under the proposal; a provider-specific proposal is a reviewed code change "
-                                      "(plus a migration for a worst case above 5,000,000 microcredits)",
-                                      codes=["BILLING_APPROVAL_MISSING", "ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT"],
-                                      source=f"{ACT} PROPOSED_BUDGET; apps/backend/migrations/versions/"
-                                             "0019_billing_approval.py"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "L3 presenter: script bounded to 456 chars = ONE 60 s "
-                                         "increment: ESTIMATED USD 3.00-6.00", value=_line(plan, "L3", "presenter"),
-                                         source="apps/backend/src/brain_nexus/media/video_tasks.py duration_bound_s"),
+        "external_audio_compatibility": _cell("IMPLEMENTED", "a presenter clip speaks the stored ElevenLabs audio "
+                                              "(audio_asset_id, documented; first real proof is the smoke stage)",
+                                              source="docs/sandbox/HEYGEN_INTEGRATION.md"),
+        "budget_configuration": _budget("heygen"),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "one 30 second Avatar 6 clip at the planned upper bound "
+                                         "(twice the starting price)", value=_line(plan, "H1", "avatar_6"),
+                                         source=COSTS),
         "output_validation": _cell("IMPLEMENTED", "the clip is ingested with hash + size re-verified and probed "
                                    "(MP4, duration)", source="apps/backend/src/brain_nexus/media/render/"
                                                              "presenter_video.py ingest_real"),
@@ -281,14 +276,13 @@ def _cloudinary(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | 
                                       "before generation)"),
         "external_audio_compatibility": _cell("NOT_APPLICABLE", "a store does not process audio"),
         "budget_configuration": _cell("MISSING", f"no BILLING_APPROVE record and no GO. Each upload reserves one GO "
-                                      f"request and one GO allows at most {GO_MAX_REQUESTS} (24 h); the live first "
-                                      f"stage uploads up to {STAGE_STORE_UPLOADS['first']} finished files (ESTIMATED "
+                                      f"request and one GO allows at most {GO_MAX_REQUESTS} (24 h); the smoke "
+                                      f"stage uploads up to {(store_uploads('smoke', 'cloudinary') or {})['planned_uploads']} finished files (ESTIMATED "
                                       "upper bound; working files stay on local storage)",
                                       codes=["BILLING_APPROVAL_MISSING", "HUMAN_GO_MISSING"],
                                       source=f"{ACT} GO_MAX_REQUESTS; {CO}; apps/backend/src/brain_nexus/media/"
-                                             "benchmark/costs.py STAGE_STORE_UPLOADS"),
-        "maximum_possible_charge": _cell("PENDING_OWNER", "cost basis PENDING_OWNER", value=_line(plan, "L1",
-                                                                                                    "store")),
+                                             "benchmark/costs.py store_uploads"),
+        "maximum_possible_charge": _cell("PENDING_OWNER", "cost basis PENDING_OWNER", source=COSTS),
         "idempotency": _cell("IMPLEMENTED", "public id derived from the content hash; one object per (tenant, "
                              "brand, provider, sha256)",
                              source="apps/backend/migrations/versions/0041_cloudinary_media_store.py; "
@@ -346,7 +340,7 @@ def _youtube(t: dict[str, Any], plan: dict[str, Any], live: dict[str, Any] | Non
 def _line(plan: dict[str, Any] | None, item: str, step: str) -> dict[str, Any] | None:
     for x in (plan or {}).get("lines") or []:
         if x.get("item") == item and x.get("step") == step:
-            return {k: x.get(k) for k in ("label", "max_usd_low", "max_usd_high", "max_microcredits", "derivation")}
+            return {k: x.get(k) for k in ("label", "max_usd", "max_microcredits", "derivation")}
     return None
 
 

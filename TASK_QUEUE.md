@@ -2,6 +2,23 @@
 
 The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_STARTED, and all owners and reviewers are PENDING.
 
+## Mission 44 (PAUSED 2026-12-25; resume with `docs/sandbox/M44_PAUSE_AND_RESUME.md`)
+Done on lane branches, not merged:
+- [x] Parallel workflow steps, tests of drafts without publishing, fast acceptance, separate publisher worker (publishing off)
+- [x] Dashboards: previews, playback, downloads, navigation, owner decisions, Automation Studio
+- [x] Category intelligence that steers the next piece, brand isolation, remaining independent RC4 behaviours
+- [x] Avatar & Voice Studio backend, speech models, credits, resilient catalogue, capped development mode
+
+Open, in order:
+- [ ] Lane A: test the WIP commit (one approval for both stages), remaining tests, ADRs, approval request
+- [ ] Lane C: 16:9 cover with a very long topic, complete test group, look at new renders
+- [ ] Review the changed RC4 counting rule (T019, T027, T062)
+- [ ] Avatar & Voice Studio pages in both dashboards, node panels, Content Command Center gaps
+- [ ] Merge all lanes, one migration chain to `0056`, contracts, backup, migration, restart
+- [ ] Browser check of both dashboards; whole chain with several clients
+- [ ] Owner: rights to voices and presenter, accounts, typed authorization; then small and full real stage
+- [ ] One final regression, RC4 matrix, guides, reports
+
 ## Mission 43 (sandbox, 2026-12-25; details in `docs/sandbox/M43_PROGRESS.md`)
 - [x] Visual workflow editor, live execution graphs with inspector and replay, Central Brain monitor
 - [x] Media library, content workspace, requests and operations in both dashboards; private client dashboard
@@ -9,7 +26,7 @@ The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_ST
 - [x] Category intelligence, learning events, three isolated synthetic clients on real Temporal schedules
 - [x] Provider selection per client, brand and role; one approval request for the owner
 - [x] RC4 interface map (1,002 rows) and requirement status
-- [ ] Owner: `docs/approvals/M43_OWNER_APPROVAL_REQUEST.md`; then the first single real provider run
+- [ ] Owner: `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`; then the first single real provider run
 - [ ] Owner / L00: the 29 RC4 placement decisions (most of the 84 partial requirements depend on them)
 - [ ] Publisher worker with vault access; YouTube upload outside the gate's transaction (before any real upload)
 - [ ] Mix the real narration into the run's video once a real voice is authorized

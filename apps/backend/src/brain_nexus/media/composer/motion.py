@@ -318,7 +318,8 @@ def render_scene_clip(sc: StoryScene, style: BrandStyle, *, frame: tuple[int, in
                       safe: dict[str, int], work: Path, presenter_clip: Path | None = None,
                       timeout_s: int = 600) -> Path:
     """Encode ``frames`` frames of ``sc`` (video only, H.264 yuv420p). A presenter scene with a clip composites the
-    animated lower third over the clip (scaled + cropped to the frame, last frame held if the clip is shorter)."""
+    animated lower third over the clip (scaled + cropped to the frame, last frame held if the clip is shorter). A still
+    picture in its place moves in slowly."""
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -335,12 +336,18 @@ def render_scene_clip(sc: StoryScene, style: BrandStyle, *, frame: tuple[int, in
               "-pix_fmt", "yuv420p", "-r", str(fps), "-threads", "2", "-an", "-map_metadata", "-1",
               "-fflags", "+bitexact", "-flags:v", "+bitexact"]
     if overlay:
-        (d / "presenter.mp4").write_bytes(presenter_clip.read_bytes())  # type: ignore[union-attr]
+        src = "presenter" + presenter_clip.suffix  # type: ignore[union-attr]
+        still = src != "presenter.mp4"
+        (d / src).write_bytes(presenter_clip.read_bytes())  # type: ignore[union-attr]
         hold = f"{frames / fps + 1:.3f}"
-        fg = (f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps},"
-              f"tpad=stop_mode=clone:stop_duration={hold},trim=end_frame={frames},setpts=PTS-STARTPTS[bg];"
+        fit = (f"[0:v]scale={2 * w}:{2 * h}:force_original_aspect_ratio=increase,crop={2 * w}:{2 * h},setsar=1,"
+               f"zoompan=z='min(1+0.1*on/{frames},1.1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={w}x{h}"
+               f":fps={fps}," if still else
+               f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps},"
+               f"tpad=stop_mode=clone:stop_duration={hold},")
+        fg = (f"{fit}trim=end_frame={frames},setpts=PTS-STARTPTS[bg];"
               f"[1:v]format=rgba[lt];[bg][lt]overlay=0:0:format=auto,format=yuv420p[v]")
-        args = ["-y", "-i", "presenter.mp4", "-framerate", str(fps), "-i", "f_%05d.png", "-filter_complex", fg,
+        args = ["-y", "-i", src, "-framerate", str(fps), "-i", "f_%05d.png", "-filter_complex", fg,
                 "-map", "[v]", "-frames:v", str(frames), *common, "clip.mp4"]
     else:
         args = ["-y", "-framerate", str(fps), "-i", "f_%05d.png", "-vf", "format=yuv420p", "-frames:v", str(frames),

@@ -332,9 +332,11 @@ def cmd_catalog(args: argparse.Namespace) -> int:  # pragma: no cover - real net
     if not client.configured:
         emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "network_calls": 0})
         return EXIT_MISSING
+    more = None
     try:
         if args.what == "avatars":
-            rows = [vars(a) for a in client.list_avatar_looks(ownership=None if args.public else "private")]
+            looks, _bad, more = client.read_avatar_looks(ownership="public" if args.public else "private")
+            rows = [vars(a) for a in looks]
         elif args.what == "voices":
             rows = [vars(v) for v in client.list_voices(voice_type="public" if args.public else "private")]
         else:
@@ -342,25 +344,28 @@ def cmd_catalog(args: argparse.Namespace) -> int:  # pragma: no cover - real net
     except ProviderError as e:
         emit({"event": "error", "kind": e.kind.value, "message": e.message})
         return EXIT_MISSING
-    return finish_catalog(args.what, rows, scope="public" if args.public else "private", cache=not args.no_cache)
+    return finish_catalog(args.what, rows, scope="public" if args.public else "private", cache=not args.no_cache,
+                          complete=None if more is None else not more)
 
 
 def finish_catalog(what: str, rows: list[dict[str, Any]], *, scope: str, cache: bool,
-                   path: Path | None = None) -> int:
+                   path: Path | None = None, complete: bool | None = None) -> int:
     """Validate the response shapes; cache them (git-ignored ``.local/heygen_catalog.json``) unless ``--no-cache``.
     Runs after a HUMAN-run read only; also used by the tests with fake rows (no network)."""
     from brain_nexus.media import presenter_catalog as pc
 
     try:
-        items = pc.validate_rows(what, rows)
+        items, skipped = pc.keep_valid(what, rows) if what != "wallet" else (pc.validate_rows(what, rows), 0)
+        if rows and not items:
+            raise pc.CatalogError("no usable row")
     except pc.CatalogError as e:
         emit({"event": "refused", "codes": ["CATALOG_SHAPE_INVALID"], "reasons": [str(e)[:200]],
               "note": "the response did not match the expected shape; nothing was cached"})
         return EXIT_MISSING
-    out: dict[str, Any] = {"event": f"heygen-catalog-{what}", "count": len(items), "items": items,
+    out: dict[str, Any] = {"event": f"heygen-catalog-{what}", "count": len(items), "skipped": skipped, "items": items,
                            "note": "free read-only API call; choosing an avatar still requires recorded consent"}
     if cache:
-        out["cache"] = pc.write_cache(what, items, scope=scope, path=path)
+        out["cache"] = pc.write_cache(what, items, scope=scope, path=path, complete=complete)
     emit(out)
     return EXIT_OK
 

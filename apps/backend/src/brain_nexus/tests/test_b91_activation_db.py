@@ -159,7 +159,7 @@ def test_table_is_append_only_rls_forced_and_db_checks_hold(db, settings, admin_
             " expires_at, synthetic) VALUES (:t, 'openai', 'BILLING_APPROVE', 'staging_evaluation', 'b', 'B B',"
             " 'billing_approver', true, 'TTY_TYPED_PHRASE', 'op', :m, 1, 1, 1, '0.000001', 's', 'e',"
             " now() + :x * interval '1 day', :syn)")
-    for m, x, syn in ((5_000_001, 1, False), (1000, 8, False), (1000, 1, True)):
+    for m, x, syn in ((15_000_001, 1, False), (1000, 8, False), (1000, 1, True)):
         with pytest.raises(DBAPIError):
             with db.scoped(T1) as conn:
                 conn.execute(text(base), {"t": T1, "m": m, "x": x, "syn": syn})

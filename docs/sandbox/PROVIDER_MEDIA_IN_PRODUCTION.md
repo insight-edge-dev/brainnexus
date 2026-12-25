@@ -34,11 +34,48 @@ Provider media starts as **not decided**, and every design made from it is held.
 API: `GET` and `POST /sandbox/v1/creative/assets/{sha256}/rights`. Screen: "Stored AI media and rights" on
 `/creative/briefs`.
 
-## Benchmark
+## Making new media for a piece (Mission 44, migration `0050_benchmark_limits`)
 
-The first-stage picture (sample L1) is used in graphic D01, which now has the large-picture layout, so the paid image
-is visible in the result. No second image is requested for D01. Narration (L2) and the presenter clip (L3) are used in
-the composed video (L4); their text differs from the D10 creative, so they are not used there.
+`media/generation.py` buys what a creative brief needs: pictures, narration, a presenter clip, background scenes and motion
+graphics. API: `/sandbox/v1/media/generations` (`/plan`, order, `/usage`, `/origins`).
+
+- A person has to start it, with a spending limit. Every activation record, approved limit, consent, price and account fact is
+  checked first; one problem refuses the whole order with the full list, and nothing is sent.
+- The same need always has the same request key, so it is bought once. A request with an unclear charge is never sent again.
+- Optional parts are dropped first when the limit is short.
+- Each request stores its execution, brief, engine and the reason for that engine. `/origins` finds the execution for an asset.
+- A piece with an artificial voice or presenter has to say that it was made with AI (`AI_DISCLOSURE_MISSING`).
+- A production run uses this only in `ai_mode: real` and when a person started it. Otherwise nothing changes.
+
+## Which engine makes a clip
+
+`media/provider_routing.py` decides with fixed rules, never with a language model. It looks at the brand's and client's
+settings, format, language, quality, length, remaining money, and whether the engine is verified and priced.
+
+| Need | Preferred | Alternative |
+|---|---|---|
+| Presenter | Avatar 6 | Avatar 3 for economy quality or little money |
+| Narration | ElevenLabs | HeyGen's own voice, when selected |
+| Background scene | our moving picture | HeyGen Video 1, when selected |
+| Motion graphics | our own engine | HyperFrames, when selected; figures only from approved evidence |
+
+Not used, although documented: Video Agent, translation, lipsync and clipping. The reasons are in `heygen_studio.CAPABILITIES`.
+
+## Presenters and voices in the settings pages
+
+`./dev.sh activate-benchmark --read-accounts` (a person, free reads) stores HeyGen's stock looks and what the accounts say
+about plan, voices and prices. The backend only reads these files.
+
+- Super Admin: `GET /sandbox/v1/platform/provider-selections/presenters` shows every look and voice with preview and consent
+  state. A selection sets `avatar` and `voices`, and opens options for the client in `client_may`
+  (`avatar`, `voice_en`, `voice_hi`).
+- Client: `GET /sandbox/v1/provider-options/presenters` shows only the opened ones; `PUT /sandbox/v1/provider-options` chooses.
+- A choice is no consent. Without an owner's record for the brand, the order is held.
+
+## Real benchmark
+
+Twelve pieces in two stages, `smoke` and `full` (`media/benchmark/orders.py`). The cost table, the open questions and the
+commands are in `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`.
 
 ## Which provider makes what (Mission 43, migration `0049_provider_selection`)
 
@@ -69,5 +106,7 @@ Reverting the code without the downgrade leaves the table unused.
 
 ## Tests
 
+`test_m44_generation_db.py`, `test_m44_real_benchmark_db.py`, `test_m44_heygen_studio.py`, `test_m44_accounts.py`,
+`test_m44_activate_benchmark.py`, `test_m44_provider_choices_db.py`, `test_m44_provider_people_db.py`,
 `test_m42_provider_media.py`, `test_m42_0046_media_rights.py`, `e2e/connected-m41-lane-c.spec.ts`,
 `e2e/m41-lane-c-units.spec.ts`.

@@ -32,6 +32,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.compliance import (
     CTA_PATTERNS,
     FINANCE_DISCLAIMER,
@@ -429,12 +430,14 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
             support = (p.item_id,)
             body = p.text
         elif item.role == "cover":
-            headline, body, support = inp.title, COVER_BODY.format(n=n), ("template:cover",)
+            headline, body, support = inp.title, wording.line(COVER_BODY.format(n=n), inp.topic), ("template:cover",)
         else:
-            headline, body, support = CLOSING_HEADLINE, CLOSING_BODY, ("template:closing",)
+            headline, body, support = (wording.line(CLOSING_HEADLINE, wording.label("recap") or inp.title),
+                                       wording.line(CLOSING_BODY, wording.closing(inp.topic)), ("template:closing",))
         gen = rt.generate(f"Copy for slide {item.slide_no}/{n}: {headline}")
         refs.append("mock:" + hashlib.sha256(gen.output.encode()).hexdigest()[:16])
-        alt = f"Image {item.slide_no} of {n}. Text: {headline}. {body} Simple flat illustration, no people."
+        alt = wording.line(f"Image {item.slide_no} of {n}. Text: {headline}. {body} Simple flat illustration, no people.",
+                           f"{headline}। {body}")
         slides.append(SlideCopy(slide_no=item.slide_no, role=item.role, index_label=label, headline=headline,
                                 body=body, footer=footer, support=support, alt_text=alt[:LEGIBILITY["max_alt_chars"]]))
         h_support = ("template:title",) if item.role in ("single", "cover") else support
@@ -445,15 +448,16 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
     # renumber after drops so the sequence stays contiguous
     total = len(slides)
     slides = [s.model_copy(update={"slide_no": i, "index_label": f"{i}/{total}" if total > 1 else None,
-                                   "body": COVER_BODY.format(n=total) if s.role == "cover" else s.body,
+                                   "body": wording.line(COVER_BODY.format(n=total), inp.topic) if s.role == "cover" else s.body,
                                    "alt_text": s.alt_text.replace(f"Image {s.slide_no} of {n}.",
                                                                   f"Image {i} of {total}.")})
               for i, s in enumerate(slides, start=1)]
     if inp.format == "carousel" and slides and slides[0].role == "cover":
-        sentences = [DraftSentence(text=COVER_BODY.format(n=total), support=("template:cover",))
+        sentences = [DraftSentence(text=wording.line(COVER_BODY.format(n=total), inp.topic), support=("template:cover",))
                      if d.support == ("template:cover",) else d for d in sentences]
-    intro = f"A short learning note on {inp.topic}."
-    closing = CLOSING_BODY if inp.format == "carousel" else "Save this note and review it before your next session."
+    intro = wording.line(f"A short learning note on {inp.topic}.", inp.topic)
+    closing = wording.line(CLOSING_BODY if inp.format == "carousel" else "Save this note and review it before your next session.",
+                           wording.closing(inp.topic))
     if inp.format == "static_post":
         tail = len(f"\n\n_{FINANCE_DISCLAIMER}_") if inp.financial else 0
         on_image = {s.support[0] for s in slides if s.role in ("single", "point")}
@@ -469,7 +473,7 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
             if p.item_id not in dropped:
                 sentences.append(DraftSentence(text=p.text, support=(p.item_id,)))
     else:
-        seq = f"A visual guide to {inp.topic} in a short sequence of images. View them in order."
+        seq = wording.line(f"A visual guide to {inp.topic} in a short sequence of images. View them in order.", inp.topic)
         caption = f"*{inp.title}*\n\n{seq}\n\n{closing}"
         sentences.append(DraftSentence(text=seq, support=("template:sequence",)))
     sentences.append(DraftSentence(text=intro, support=("template:intro",)))

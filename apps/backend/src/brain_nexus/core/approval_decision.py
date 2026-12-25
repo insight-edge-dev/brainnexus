@@ -202,6 +202,10 @@ def forbidden_keys(conn: Connection, row: dict[str, Any], run: dict[str, Any] | 
             ids.add(req)
     if run is not None and run.get("created_by"):
         ids.add(run["created_by"])
+    # Mission 44: a worker carries out an accepted production run; the person who asked for it is still its requester
+    ids |= {str(a) for a in conn.execute(text(
+        "SELECT actor_id FROM brain_executions WHERE tenant_id=:t AND objective->>'kind'='production_run_b9c'"
+        " AND result->'state'->>'approval_id'=:a"), {"t": tid, "a": str(row["approval_id"])}).scalars() if a}
     keys = {k for k in (human_key(conn, tid, a) for a in ids) if k}
     return keys | {f"actor:{a}" for a in ids}
 
