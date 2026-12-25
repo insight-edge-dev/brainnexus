@@ -96,7 +96,7 @@ def test_a_stopped_run_is_ended_with_a_reason_and_only_by_those_who_may(c, db, s
     assert scheduler_state(eid) == "TERMINATED"
     with db.scoped(ONE, f"{ONE}-one") as conn:
         fail = conn.execute(text("SELECT failure FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"), {"e": eid}).scalar()
-        audit = conn.execute(text("SELECT count(*) FROM audit_events WHERE event_type = 'brain.execution.person_ended'")).scalar()
+        audit = conn.execute(text("SELECT count(*) FROM audit_log WHERE event::text LIKE '%brain.execution.person_ended%'")).scalar()
     assert "left over from an old session" in fail["message"] and audit >= 1
 
 

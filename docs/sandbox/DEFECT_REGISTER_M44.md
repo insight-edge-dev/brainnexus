@@ -30,5 +30,10 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-23 | S2 | The preferences page offered an option the server refused to store | found by using the live app | FIXED (`5b5beda`) |
 | D-24 | S3 | The voice list says choosable, the preferences say not open | studio lane | OPEN |
 | D-25 | S3 | A Super Admin got "brand not found" for the origin and usage of a client's media | found by using the live app | FIXED (`5b5beda`) |
+| D-26 | S2 | The knowledge base is refused for the client's owner and the Super Admin | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
+| D-27 | S3 | Thumbnails of the admin workspace answer 404: the client is missing in the address | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
+| D-28 | S2 | A Super Admin gets 403 on the `/learning` proposals and on category insights | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
+| D-29 | S3 | `/platform/readiness`: the presenter readiness answers 422 | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
+| D-30 | S2 | A client's managers were refused like the owner in D-22 | found by using the live app; the fix comes with the next commit of the coordinator on development/dec21-home | OPEN |
 
 New findings of the browser walks and the final regression are added here and nowhere else.
