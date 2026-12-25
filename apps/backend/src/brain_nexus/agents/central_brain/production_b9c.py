@@ -60,6 +60,8 @@ from brain_nexus.scenarios.records import StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
 from brain_nexus.workflows import step_slots
 
+log = logging.getLogger(__name__)
+
 KIND = "production_run_b9c"
 VERSION = "b9c-1"
 STAGES: tuple[tuple[int, str, str], ...] = (

@@ -418,6 +418,10 @@ class Executions:
         # the key links the production run while it is still going; the stored result only does once it has returned
         prow = conn.execute(text(f"SELECT {_BRAIN} FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
                             {"t": tid, "k": f"production-b9c:automation:{rid}"}).mappings().first()
+        if prow is not None:
+            from brain_nexus.media.studio_choice import selection_of
+
+            run["studio"] = selection_of(conn, tid, run["brand_id"], str(prow["execution_id"]))
         cancelled = run["status"] == "cancelled"
         prod = self._production(conn, tid, dict(prow), client, explain, cancelled) if prow else None
         state = {"queued": "queued", "running": "retrying" if run["attempt"] > 1 else "running",

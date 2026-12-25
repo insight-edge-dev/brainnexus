@@ -25,7 +25,7 @@ import json
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from brain_nexus.workflows.automation.routing import FailurePolicy, RoutingRule, rule_issues
 
@@ -116,6 +116,55 @@ class SubWorkflowCfg(_Cfg):
     topic: Literal["same", "own"] = "same"  # same: this run's topic; own: the other automation chooses
 
 
+# ---- Avatar & Voice Studio (operator-approved 2026-12-25, PROPOSED ADR-0074) ----------------------------------------
+# "inherit" leaves a setting to the studio preferences (platform < client < brand < channel < automation). Another value is
+# a choice of this workflow; it has an effect only where the Super Admin opened the setting to the client.
+_PERSON = r"^[A-Za-z0-9_-]{1,128}$"
+
+
+class SelectAvatarCfg(_Cfg):
+    mode: Literal["inherit", "automatic", "manual"] = Field(default="inherit", description="manual: exactly the named avatar")
+    avatar_id: str | None = Field(default=None, pattern=_PERSON, description="from the avatar library")
+
+    @model_validator(mode="after")
+    def _named(self) -> "SelectAvatarCfg":
+        if self.mode == "manual" and not self.avatar_id:
+            raise ValueError("a manual selection names an avatar")
+        return self
+
+
+class SelectVoiceCfg(_Cfg):
+    mode: Literal["inherit", "automatic", "manual"] = Field(default="inherit", description="manual: exactly the named voice")
+    voice_id: str | None = Field(default=None, pattern=_PERSON, description="for the language of this automation")
+    speech_model: Literal["inherit", "eleven_multilingual_v2", "eleven_v3", "eleven_flash_v2_5"] = "inherit"
+
+    @model_validator(mode="after")
+    def _named(self) -> "SelectVoiceCfg":
+        if self.mode == "manual" and not self.voice_id:
+            raise ValueError("a manual selection names a voice")
+        return self
+
+
+class NarrationStepCfg(_Cfg):
+    engine: Literal["inherit", "elevenlabs", "heygen", "none"] = "inherit"
+    max_microcredits: int = Field(default=2_000, ge=0, le=5_000_000)
+
+
+class PresenterStepCfg(_Cfg):
+    engine: Literal["inherit", "auto", "avatar_6", "avatar_3"] = "inherit"
+    max_microcredits: int = Field(default=50_000, ge=0, le=5_000_000)
+
+
+class BrollStepCfg(_Cfg):
+    engine: Literal["inherit", "picture", "auto", "video_1"] = "inherit"
+    max_microcredits: int = Field(default=2_000, ge=0, le=5_000_000)
+
+
+class MotionStepCfg(_Cfg):
+    engine: Literal["inherit", "own", "auto", "hyperframes"] = "inherit"
+    max_microcredits: int = Field(default=2_000, ge=0, le=5_000_000)
+
+
 class NodeSpec(BaseModel):
     model_config = ConfigDict(frozen=True)
     type: str
@@ -134,7 +183,10 @@ def _n(t, cat, label, cfg=NoConfig, op=None, accepts=(), provider=False, most=No
 
 
 TRIGGERS = ("schedule_trigger", "manual_trigger", "event_trigger")
-GEN = ("script_generation", "image_generation", "voice_generation", "presenter_generation")
+GEN = ("script_generation", "image_generation", "voice_generation", "presenter_generation", "generate_b_roll",
+       "generate_motion_graphics")
+_BEFORE_STUDIO = ("central_brain", "script_generation", "financial_claim_validation", "select_avatar", "select_voice",
+                  "voice_generation", "presenter_generation", "image_generation")
 CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
     _n("schedule_trigger", "trigger", "Schedule trigger", ScheduleTriggerCfg),
     _n("manual_trigger", "trigger", "Manual trigger"),
@@ -162,7 +214,7 @@ CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
     _n("quality_assurance", "control", "Quality assurance", QaCfg,
        accepts=("financial_claim_validation", "media_rendering", "subtitle_generation")),
     _n("human_approval", "control", "Independent human approval", ApprovalCfg,
-       accepts=("quality_assurance", "human_approval")),
+       accepts=("quality_assurance", "human_approval", "store_media", "preview_output")),
     _n("scheduling_preparation", "delivery", "Scheduling preparation", accepts=("human_approval",)),
     _n("authorized_publication", "delivery", "Authorized publication (held: live OFF)", PublicationCfg,
        accepts=("scheduling_preparation",)),
@@ -173,7 +225,36 @@ CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
        accepts=("central_brain", "script_generation", "media_rendering", "quality_assurance"), most=1),
     _n("brand_memory_storage", "delivery", "Store in brand memory", accepts=("quality_assurance",), most=1),
     _n("sub_workflow", "delivery", "Start another automation", SubWorkflowCfg, accepts=("quality_assurance",), most=3),
+    _n("select_avatar", "intelligence", "Select avatar", SelectAvatarCfg, accepts=_BEFORE_STUDIO, most=1),
+    _n("select_voice", "intelligence", "Select voice", SelectVoiceCfg, accepts=_BEFORE_STUDIO, most=1),
+    _n("generate_narration", "generation", "Generate narration", NarrationStepCfg, op="speech", accepts=_BEFORE_STUDIO,
+       provider=True, most=1),
+    _n("generate_presenter_video", "media", "Generate presenter video", PresenterStepCfg, op="video", accepts=_BEFORE_STUDIO,
+       provider=True, most=1),
+    _n("generate_b_roll", "media", "Generate B-roll", BrollStepCfg, op="video", accepts=_BEFORE_STUDIO, provider=True, most=1),
+    _n("generate_motion_graphics", "media", "Generate motion graphics", MotionStepCfg, op="video", accepts=_BEFORE_STUDIO,
+       provider=True, most=1),
+    _n("compose_video", "media", "Compose video", RenderCfg, accepts=(*_BEFORE_STUDIO, "image_generation"), most=1),
+    _n("quality_review", "control", "Quality review", QaCfg,
+       accepts=("financial_claim_validation", "media_rendering", "subtitle_generation"), most=1),
+    _n("store_media", "delivery", "Store media", accepts=("media_rendering", "subtitle_generation", "quality_assurance"), most=1),
+    _n("preview_output", "delivery", "Preview output", accepts=("media_rendering", "subtitle_generation", "quality_assurance",
+                                                                 "store_media"), most=1),
 )}
+# A studio step does the work of an older one: it satisfies the same controls and may stand wherever that one may.
+SAME_WORK = {"generate_narration": "voice_generation", "generate_presenter_video": "presenter_generation",
+             "compose_video": "media_rendering", "quality_review": "quality_assurance"}
+STUDIO = ("select_avatar", "select_voice", "generate_narration", "generate_presenter_video", "generate_b_roll",
+          "generate_motion_graphics", "compose_video", "quality_review", "store_media", "preview_output")
+_FEEDS_AS = {**SAME_WORK, "generate_b_roll": "image_generation", "generate_motion_graphics": "image_generation"}
+CATALOG = {t: s.model_copy(update={"accepts": s.accepts | {n for n, old in _FEEDS_AS.items() if old in s.accepts and n != t}})
+           for t, s in CATALOG.items()}
+
+
+def work_of(node_type: str) -> str:
+    return SAME_WORK.get(node_type, node_type)
+
+
 MANDATORY = ("financial_claim_validation", "quality_assurance", "human_approval")
 DELIVERY = ("scheduling_preparation", "authorized_publication")
 
@@ -364,9 +445,9 @@ def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
     for i in order:
         a: set[str] = set()
         for p in preds[i]:
-            a |= ancestors.get(p, set()) | {nodes[p].type}
+            a |= ancestors.get(p, set()) | {work_of(nodes[p].type)}
         ancestors[i] = a
-    present = {n.type for n in nodes.values()}
+    present = {n.type for n in nodes.values()} | {work_of(n.type) for n in nodes.values()}
     has_gen = bool(present & set(GEN))
     for c in MANDATORY:
         if has_gen and c not in present:
@@ -378,7 +459,7 @@ def validate(raw: dict[str, Any], *, ceiling_microcredits: int | None = None,
             for c in need:
                 if has_gen and c not in ancestors.get(i, set()):
                     issues.append(_issue("CONTROL_BYPASSED", f"every path into {n.type} must pass {c}", i))
-        if n.type in GEN or n.type in ("media_rendering",):
+        if work_of(n.type) in (*GEN, "media_rendering"):
             downstream = _descendants(i, succs)
             if not any(nodes[x].type == "human_approval" for x in downstream):
                 issues.append(_issue("APPROVAL_GATE_MISSING", f"{n.type} output must reach a human approval", i))
@@ -492,7 +573,40 @@ def _node_policy_issues(d: Definition, configs: dict[str, _Cfg], present: set[st
             if cfg.automation_id in targets:
                 out.append(_issue("SUB_WORKFLOW_REPEATED", "the same automation is started twice", n.id))
             targets.append(cfg.automation_id)
+    kinds = [n.type for n in d.nodes]
+    out += [_issue("DEFINED_TWICE", f"{new} and {old} do the same work; keep one of them",
+                   next(n.id for n in d.nodes if n.type == old))
+            for new, old in SAME_WORK.items() if new in kinds and old in kinds]
+    face, said = (next((configs[n.id] for n in d.nodes if n.type == t and n.id in configs), None)
+                  for t in ("select_avatar", "select_voice"))
+    if face and said and "inherit" not in (face.mode, said.mode) and face.mode != said.mode:  # type: ignore[attr-defined]
+        out.append(_issue("SELECTION_MODES_DIFFER", "presenter and voice are both chosen manually or both automatically",
+                          next(n.id for n in d.nodes if n.type == "select_voice")))
+    narration = next((configs[n.id] for n in d.nodes if n.type == "generate_narration" and n.id in configs), None)
+    if narration and "generate_presenter_video" in kinds and getattr(narration, "engine", None) == "none":
+        out.append(_issue("PRESENTER_WITHOUT_SPEECH", "a presenter video needs its narration",
+                          next(n.id for n in d.nodes if n.type == "generate_narration")))
     return out
+
+
+def studio_plan(d: Definition) -> dict[str, Any] | None:
+    """What the studio steps of a workflow say about presenter, voice and engines (``production_b9c.StudioRun``)."""
+    by = {n.type: n for n in d.nodes if n.type in STUDIO}
+    if not by:
+        return None
+    cfg = {t: CATALOG[t].config.model_validate(n.config).model_dump() for t, n in by.items()}
+    pref: dict[str, Any] = {}
+    for node, field, setting in (("select_avatar", "mode", "mode"), ("select_voice", "mode", "mode"),
+                                 ("select_avatar", "avatar_id", "avatar"), ("select_voice", "speech_model", "speech_model"),
+                                 ("generate_narration", "engine", "narration"),
+                                 ("generate_presenter_video", "engine", "presenter_engine"),
+                                 ("generate_b_roll", "engine", "broll"), ("generate_motion_graphics", "engine", "motion")):
+        if (v := cfg.get(node, {}).get(field)) not in (None, "inherit"):
+            pref[setting] = v
+    if voice := cfg.get("select_voice", {}).get("voice_id"):
+        pref["voices"] = {d.settings.language.split("-")[0]: voice}
+    return {"preferences": pref or None,
+            "presenter": None if {"generate_presenter_video", "presenter_generation"} & {n.type for n in d.nodes} else False}
 
 
 def sub_workflows(raw: dict[str, Any]) -> list[tuple[str, str]]:
@@ -608,12 +722,14 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
              for i in validation["order"] if nodes[i].type in AFTER_RUN]
     if after:
         m43["after_run"] = after
+    if (studio := studio_plan(d)) is not None:
+        m43["studio"] = studio
     event = next((n.config.get("event") for n in d.nodes if n.type == "event_trigger"), None)
     if event:
         m43["event"] = event
     return {**m43, "engine": "production_run", "pipeline": FORMAT_PIPELINE[st.content_format],
             "ai_mode": "mock", "topic_hint": st.topic_hint, "budget_microcredits": st.budget_microcredits,
-            "presenter": any(n.type == "presenter_generation" for n in d.nodes), "steps": steps,
+            "presenter": any(work_of(n.type) == "presenter_generation" for n in d.nodes), "steps": steps,
             "publication": "PREPARED_HELD", "definition_sha256": sha256(raw),
             # Mission 38: what the pipeline consumes vs what is recorded as context only (honest about support)
             "pipeline_inputs": {"pipeline": FORMAT_PIPELINE[st.content_format], "ai_mode": "mock",
@@ -652,10 +768,18 @@ def _binding(t: str) -> str:
         "error_handling": "automation.failure_policy (Temporal timers)",
         "brand_memory_storage": "memory.content_history (quarantined, pending approval)",
         "sub_workflow": "automation.child_run (Temporal)",
+        "select_avatar": "studio.selection (stored with the run)", "select_voice": "studio.selection (stored with the run)",
+        "generate_narration": "production.stage.voice", "generate_presenter_video": "production.stage.presenter (video_jobs)",
+        "generate_b_roll": "production.stage.composition (scene clips)",
+        "generate_motion_graphics": "production.stage.composition (motion graphics)",
+        "compose_video": "media.render (media worker)", "quality_review": "production.stage.qa",
+        "store_media": "media.store (brand library)", "preview_output": "media.library (dashboard preview)",
     }[t]
 
 
 AFTER_RUN = ("brand_memory_storage", "sub_workflow")
+_SIMULATED = (" An automation always uses the simulated provider in development mode: a schedule cannot place a paid order."
+              " Real media are ordered in a run that a named person starts in real mode.")
 # What each node really does, in words a person reads in the editor. "when": create = as the run is created; run =
 # a stage of the production run; after = after the run ended without a failure; approved = only after a person
 # approved the content, outside the run; later = nothing during the run.
@@ -689,6 +813,19 @@ EXECUTES: dict[str, tuple[str, str]] = {
                                       " It never becomes knowledge by itself."),
     "sub_workflow": ("after", "Starts one run of another active, approved automation of this brand. That run has its own"
                               " checks, budget and approval."),
+    "select_avatar": ("run", "Chooses the presenter from the studio preferences: the named one, or the best match with its"
+                             " reasons. The choice is stored with the run and can be replaced until something is ordered."),
+    "select_voice": ("run", "Chooses the voice for the language of the automation, to fit the presenter. The choice is stored"
+                            " with the run and can be replaced until something is ordered."),
+    "generate_narration": ("run", "Creates the spoken narration." + _SIMULATED),
+    "generate_presenter_video": ("run", "Creates the presenter video with the chosen avatar and engine." + _SIMULATED),
+    "generate_b_roll": ("run", "Creates moving background scenes, or animates the pictures." + _SIMULATED),
+    "generate_motion_graphics": ("run", "Creates charts and motion graphics. Our own engine draws financial figures."
+                                        + _SIMULATED),
+    "compose_video": ("run", "Puts words, pictures, clips and sound together on the media worker."),
+    "quality_review": ("run", "Checks quality. Always runs."),
+    "store_media": ("run", "Keeps the files in the brand's media library, each with its fingerprint and origin."),
+    "preview_output": ("run", "Shows the finished files here and in the Content Command Center."),
 }
 
 
@@ -767,6 +904,10 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     "static_graphic": {"label": "Static graphic", "format": "static_graphic",
                        "chain": _CORE + [("image_generation", {}), ("media_rendering", {"profile": "static_1080x1080"})]
                        + _TAIL},
+    "youtube_short_studio": {"label": "YouTube Short with Avatar & Voice Studio", "format": "youtube_short",
+                             "chain": _CORE + [(t, {}) for t in STUDIO[:6]] + [
+                                 ("compose_video", {"profile": "shorts_1080x1920"}), ("financial_claim_validation", {}),
+                                 ("quality_review", {}), ("store_media", {}), ("preview_output", {})] + _TAIL[2:]},
     "carousel": {"label": "Carousel", "format": "carousel",
                  "chain": _CORE + [("image_generation", {}), ("media_rendering", {"profile": "carousel_1080x1350"})]
                  + _TAIL},

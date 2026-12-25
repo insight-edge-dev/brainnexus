@@ -61,7 +61,18 @@ NODE_STAGES: dict[str, tuple[str, ...]] = {
     "financial_claim_validation": ("claim_extraction", "evidence_matching", "compliance"),
     "quality_assurance": ("evaluation",), "human_approval": ("approval",), "scheduling_preparation": ("scheduling",),
     "analytics": ("performance",), "optimization_proposals": ("optimization",),
+    "generate_narration": ("voiceover",), "generate_presenter_video": ("video_composition",),
+    "generate_b_roll": ("video_composition",), "generate_motion_graphics": ("video_composition",),
+    "compose_video": ("video_composition",), "quality_review": ("evaluation",),
 }
+# a studio step that shows only its own part of a stage: its request role and the words in the roles of its files
+PART_OF_STAGE = {"generate_narration": ("narration", ("narration", "voice", "audio", "speech")),
+                 "generate_presenter_video": ("presenter", ("presenter",)), "generate_b_roll": ("b_roll", ("scene_video", "b_roll")),
+                 "generate_motion_graphics": ("motion", ("motion",))}
+NOT_MADE = {"generate_b_roll": "This piece has no moving scenes; its pictures are animated instead.",
+            "generate_motion_graphics": "No separate motion graphic was made; charts and texts are part of the composition.",
+            "generate_presenter_video": "Nobody presents in this piece."}
+STUDIO_STEPS = ("select_avatar", "select_voice", "store_media", "preview_output")
 JOB_STAGE = {"audio_voiceover": "voiceover", "image_static": "image_generation", "subtitles": "voiceover"}
 JOB_NAME = {"audio_voiceover": "Narration audio", "image_static": "Picture render", "subtitles": "Subtitles",
             "carousel": "Carousel render", "video_render": "Video render", "voiced_video": "Voiced video",
@@ -598,6 +609,72 @@ def own_step(n: Node, kind: str, run: dict[str, Any], live: bool, client: bool, 
         n.detail["facts"] = [{"name": "stored as", "value": "pending approval, not used as knowledge yet"}]
 
 
+def only_part(n: Node, kind: str) -> None:
+    """Narrow a step that shares its stage with others to its own files and orders."""
+    role, words = PART_OF_STAGE[kind]
+    d = n.detail
+    asked = [r for r in d.get("requests") or [] if r.get("role") == role]
+    shas = {r.get("asset_sha256") for r in asked}
+    d["assets"] = [a for a in d.get("assets") or [] if a["sha256"] in shas or any(w in str(a.get("role") or "") for w in words)]
+    n.assets = len(d["assets"])
+    if "requests" in d:
+        d["requests"] = asked
+        uses = [{"provider": r["provider"], "model": r["model"], "real": r["real"]} for r in asked]
+        if kind != "generate_narration":  # the stage's own cost belongs to the composition
+            d["cost"] = None
+            mode = "real" if any(u["real"] for u in uses) else "simulated" if d["assets"] else "none"
+            d["provider"] = {"mode": mode, "uses": uses[:10]}
+    if n.state == "completed" and not d["assets"] and not asked and kind in NOT_MADE:
+        n.state, n.reason = "skipped", NOT_MADE[kind]
+
+
+def studio_step(n: Node, kind: str, run: dict[str, Any], prod: Graph | None, live: bool, client: bool) -> None:
+    """Selection of presenter and voice, storing and previewing: from the stored selection and the stored files."""
+    from brain_nexus.media import asset_roles
+    from brain_nexus.workflows.automation.definition import EXECUTES
+
+    n.detail, pick = {"purpose": EXECUTES[kind][1], "facts": []}, run.get("studio")
+    waiting = "cancelled" if run["status"] == "cancelled" else "waiting_dependency" if live else "not_started"
+    if kind in ("store_media", "preview_output"):
+        made = [a for p in (prod.nodes if prod else []) if p.id in STAGE_INFO for a in p.detail.get("assets") or []]
+        have = list({a["sha256"]: a for a in made if kind == "store_media" or asset_roles.is_final(a.get("role"))}.values())
+        end = (prod.by_id().get("video_composition") if prod else None)
+        if end is None or end.state not in FINAL:
+            n.state = waiting
+            return
+        n.state, n.started_at, n.finished_at = "completed" if have else "skipped", end.finished_at, end.finished_at
+        n.reason = None if have else "The run delivered no file to store." if kind == "store_media" else "There is no finished file."
+        n.assets, n.detail["assets"] = len(have), have
+        n.detail["facts"] = [{"name": "files", "value": str(len(have))}, {"name": "simulated files", "value": str(
+            sum(1 for a in have if a.get("synthetic")))}]
+        return
+    if not pick:
+        n.state = waiting
+        return
+    res, part = pick["result"], "avatar" if kind == "select_avatar" else "voice"
+    who = res.get(part)
+    n.started_at = n.finished_at = iso(pick["created_at"])
+    if who is None:
+        open_ = bool((res.get("candidates") or {}).get(part))
+        n.state = "skipped" if not open_ else "completed" if pick["simulated"] else "held"
+        n.sub = "proposals only" if open_ else None
+        n.reason = ("The simulated one stands in until a person picks one of the proposals." if pick["simulated"] else
+                    "A person picks one of the proposals first.") if open_ else "Not needed for this piece."
+    else:
+        n.state, n.sub = "completed", _text(who["name"], 60)
+    n.detail["facts"] = [{"name": "selection", "value": pick["mode"]}, *([] if who is None else [
+        {"name": "chosen", "value": _text(who["name"], 120)}, {"name": "provider", "value": who["provider_id"]}]),
+        {"name": "proposals", "value": str(len((res.get("candidates") or {}).get(part) or []))},
+        {"name": "changed by a person", "value": "yes" if pick["status"] == "OVERRIDDEN" else "no"}]
+    if kind == "select_avatar" and res.get("engine"):
+        n.detail["facts"].append({"name": "engine", "value": _text(res["engine"].get("engine") or "none", 60)})
+    n.detail["decision"] = {
+        "selected_because": [_text(x) for x in (who or {}).get("reasons") or []][:6],
+        "restrictions": [_text("Needed for real generation: " + x["message"]) for x in (who or {}).get("needed_for_real") or []][:6],
+        "rejected": [{"role_id": None, "capability_id": None, "reason": _text(f"{x['name']}: {x['reason']}", 200)}
+                     for x in res.get("passed_over") or [] if x["kind"] == part][:10]}
+
+
 # ---- automation run -------------------------------------------------------------------------------------------------
 def automation_graph(run: dict[str, Any], definition: dict[str, Any], prod: Graph | None, *,
                      fire: dict[str, Any] | None = None, publications: list[dict[str, Any]] = (), client: bool = False,
@@ -661,8 +738,14 @@ def automation_graph(run: dict[str, Any], definition: dict[str, Any], prod: Grap
                 n.detail["requests"] = [x for p in parts for x in p.detail.get("requests") or []]
                 n.detail["cost"] = add_costs([p.detail["cost"] for p in parts if p.detail.get("cost")])
                 n.detail["error_code"] = next((p.detail["error_code"] for p in parts if p.detail.get("error_code")), None)
+            if d["type"] in PART_OF_STAGE:
+                only_part(n, d["type"])
             for k in owned[d["id"]]:
                 g.timeline += [{**e, "node": n.id} for e in (prod.timeline if prod else []) if e["node"] == k]
+        elif d["type"] in STUDIO_STEPS:
+            studio_step(n, d["type"], run, prod, live, client)
+            if n.state in FINAL:
+                g.mark(n.finished_at, n.id, n.state, n.reason)
         elif d["type"] in OWN_RECORD:
             own_step(n, d["type"], run, live, client, explain or {})
             if n.state in FINAL:

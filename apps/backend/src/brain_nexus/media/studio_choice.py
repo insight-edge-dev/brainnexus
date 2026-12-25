@@ -182,10 +182,15 @@ class Studio:
         except ValueError:
             sel, full = pp.merge(admin), admin
         origin = {k: v[-1][0] for k, v in pp.trace(full).items()}
+        notes: list[str] = []
+        if steps is not None:  # a step's choice that the Super Admin has not opened has no effect: say so
+            wished = pp.trace([("steps", steps)])
+            closed = [k for k in wished if not any(n.endswith(":steps") for n, _v in pp.trace(full).get(k, ()))]
+            notes += [f"The workflow sets {k.replace('_', ' ')}, but this is not open to the client; the inherited value counts."
+                      for k in closed]
         st = replace(sl.standing(self.db, p, t, b), all_open=True)
         words, results = self._about(t, b, ask)
         people = self._people(p, st, sel, ask.language)
-        notes: list[str] = []
         out: dict[str, Any] = {"mode": sel.mode, "simulated": ask.simulated, "passed_over": [], "candidates": {}}
         voice = avatar = None
         said: str | None = None
@@ -283,11 +288,7 @@ class Studio:
     def of_run(self, t: str, b: str, execution_id: str) -> dict[str, Any] | None:
         """The choice in force for a run: the first one or the last replacement."""
         with self.db.scoped(t, b) as conn:
-            r = conn.execute(text(
-                "SELECT * FROM studio_selections s WHERE tenant_id=:t AND brand_id=:b AND execution_id=:e AND NOT EXISTS (SELECT 1"
-                " FROM studio_selections n WHERE n.supersedes=s.selection_id) ORDER BY created_at DESC LIMIT 1"),
-                {"t": t, "b": b, "e": execution_id}).mappings().first()
-        return _view(r) if r else None
+            return selection_of(conn, t, b, execution_id)
 
     def history(self, p: Principal, *, tenant_id: str | None, brand_id: str | None, execution_id: str | None = None,
                 limit: int = 50, offset: int = 0) -> dict[str, Any]:
@@ -376,6 +377,14 @@ class Studio:
             raise ClientError(409, "ALREADY_ORDERED", "media were already ordered for this run; start a new one")
         if st not in (None, "PLANNED", "RUNNING", "RECEIVED"):
             raise ClientError(409, "RUN_FINISHED", f"the run is {str(st).lower()}; start a new one")
+
+
+def selection_of(conn: Connection, t: str, b: str, execution_id: str) -> dict[str, Any] | None:
+    r = conn.execute(text(
+        "SELECT * FROM studio_selections s WHERE tenant_id=:t AND brand_id=:b AND execution_id=:e AND NOT EXISTS (SELECT 1"
+        " FROM studio_selections n WHERE n.supersedes=s.selection_id) ORDER BY created_at DESC LIMIT 1"),
+        {"t": t, "b": b, "e": execution_id}).mappings().first()
+    return _view(r) if r else None
 
 
 def sl_open(conn: Connection, t: str, may: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
@@ -491,4 +500,4 @@ def choices_for(db: Any, settings: Any, tenant: str, brand: str, execution_id: s
             "engine": s["presenter_engine"], "selection_id": s["selection_id"]}
 
 
-__all__ = ["Ask", "FORMS", "Studio", "choices_for", "results_so_far"]
+__all__ = ["Ask", "FORMS", "Studio", "choices_for", "results_so_far", "selection_of"]
