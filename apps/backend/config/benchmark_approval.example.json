@@ -1,10 +1,11 @@
 {
-  "_comment": "TEMPLATE. ./dev.sh activate-benchmark --new copies it to .local/benchmark_approval.json (never committed). Fill in the empty fields, then run ./dev.sh activate-benchmark --check. This file approves nothing: a person types a sentence for every decision when ./dev.sh activate-benchmark runs. Never put a key or password here.",
+  "_comment": "TEMPLATE. ./dev.sh activate-benchmark --new copies it to .local/benchmark_approval.json (never committed). Fill in the empty fields, then run ./dev.sh activate-benchmark --check. mode: development = a capped paid test on this computer for an internal test client, decided by the owner alone; staging = with an independent billing approver. This file approves nothing: a person types the decision when ./dev.sh activate-benchmark runs. Never put a key or password here.",
+  "mode": "development",
   "stage": "smoke",
   "client_id": "",
   "brand_id": "",
   "people": {
-    "_comment": "Three different people. actor_id is the person's id in the identity directory.",
+    "_comment": "actor_id is the person's id in the identity directory. mode development: owner and operator, who may be the same person; billing_approver stays empty. mode staging: three different people.",
     "owner": {"full_name": "", "actor_id": ""},
     "billing_approver": {"full_name": "", "actor_id": ""},
     "operator": {"full_name": "", "actor_id": ""}

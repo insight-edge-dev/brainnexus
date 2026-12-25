@@ -6,6 +6,7 @@
                    person whose name is on the live GO. Without every activation record: 409 with the full list, never a
                    mock. The same call again returns what was already bought.
 * ``GET /usage``   the requests of a brief or a production run with their cost, engine choice, execution and asset.
+* ``GET /test-mode``, ``POST /test-mode/stop``: development testing (PROPOSED ADR-0072), its limits, and the stop button.
 * ``GET /origins`` where stored provider media came from: by execution, or for one asset.
 
 Internal principals only, brand scoped, publisher or brand_editor to order. Publishing stays BLOCKED.
@@ -24,6 +25,7 @@ from brain_nexus.connectors.activation_b91 import PROPOSED_BUDGET
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope, format_utc
 from brain_nexus.media import generation as gen
+from brain_nexus.sandbox.provider_selection_router import TestModeOut, TestModeStop, test_mode_stop
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -152,6 +154,7 @@ class GenerationUsageOut(BaseModel):
     cost_microcredits: int | None = None
     unsettled: int
     note: str
+    label: str | None = Field(default=None, description="set for an internal test client: its media cannot be published")
 
 
 class GenerationOrigin(BaseModel):
@@ -169,6 +172,7 @@ class GenerationOrigin(BaseModel):
 
 class GenerationOrigins(BaseModel):
     items: list[GenerationOrigin]
+    label: str | None = Field(default=None, description="set for an internal test client: its media cannot be published")
 
 
 def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str], Any] | None = None,
@@ -191,78 +195,61 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return p, b
 
-    def store() -> Any:
-        from brain_nexus.media import media_jobs as mj
-        from brain_nexus.media.store import MediaStoreError
-
-        try:
-            st = mj.job_store(db=svc.db)
-        except (MediaStoreError, ValueError) as e:
-            raise SandboxError(503, getattr(e, "code", None) or "MEDIA_STORE_NOT_CONFIGURED", str(e)[:300]) from e
-        if st is None:
-            raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "the media store is not configured")
-        return st
-
-    def gw(t: str, b: str) -> Any:
-        if gateway is not None:
-            return gateway(t, b)
-        from brain_nexus.connectors.provider_gateway import ProviderGateway
-        from brain_nexus.connectors.provider_setup import configure_gateway
-
-        def speech(sha: str) -> tuple[bytes, str]:
-            st = store()
-            return st.get(t, b, sha), st.head(t, b, sha).info.mime_type
-
-        return configure_gateway(ProviderGateway(svc.db, svc.settings), audio_source=speech)
-
-    def planned(body: GenerationBody, p: Principal, b: str, *, confirmed: bool, cid: str
-                ) -> tuple[Any, Principal, gen.Plan, gen.Choices]:
-        from brain_nexus.media.creative.brief import StructuredCreativeBrief, brief_digest
-
-        t = p.scope.tenant_id
-        with svc.db.scoped(t, b) as conn:
-            row = conn.execute(text("SELECT brief, brief_sha256 FROM creative_briefs WHERE tenant_id=:t AND brand_id=:b"
-                                    " AND brief_id=:i"), {"t": t, "b": b, "i": body.brief_id}).first()
-        if row is None:
-            raise SandboxError(404, "NOT_FOUND", "creative brief not found")
-        brief = StructuredCreativeBrief.model_validate(row[0])
-        if brief_digest(brief) != row[1] or (brief.tenant_id, brief.brand_id) != (t, b):
-            raise SandboxError(409, "BRIEF_INTEGRITY_FAILED", "the stored brief's digest or scope does not match")
+    def asked(body: GenerationBody, p: Principal, b: str, cid: str) -> tuple[Principal, dict[str, Any]]:
         op = Principal(actor_id=p.actor_id, roles=p.roles, human=p.human,
-                       scope=Scope(tenant_id=t, brand_id=b, property_id=p.scope.property_id))
+                       scope=Scope(tenant_id=p.scope.tenant_id, brand_id=b, property_id=p.scope.property_id))
         ch = choices(body) if choices is not None else gen.Choices(
             avatar_id=body.avatar_id, presenter_voice_id=body.presenter_voice_id, voices=body.voice_ids)
-        g = gw(t, b)
-        try:
-            return g, op, gen.plan(g, op, gen.needs_of(brief, max_images=body.max_images), brief_id=body.brief_id,
-                                   max_microcredits=body.max_microcredits, confirm_spend=confirmed, choices=ch,
-                                   automation_id=body.automation_id, content_type=brief.format_key, correlation_id=cid,
-                                   retakes=body.retakes, disclosure=" ".join(x.text for x in brief.disclaimers)), ch
-        except gen.GenerationRefused as e:
-            raise _refused(e) from e
+        return op, {"brief_id": body.brief_id, "max_images": body.max_images, "max_microcredits": body.max_microcredits,
+                    "choices": ch, "automation_id": body.automation_id, "retakes": body.retakes, "correlation_id": cid,
+                    "gateway": gateway(p.scope.tenant_id, b) if gateway is not None else None}
+
+    def label(tenant: str) -> str | None:
+        from brain_nexus.connectors import development_mode as dev
+
+        with svc.db.scoped(tenant) as conn:
+            return dev.LABEL if dev.is_internal(conn, tenant) else None
 
     def _refused(e: gen.GenerationRefused) -> SandboxError:
-        return SandboxError(409, e.code, e.message, details={"problems": e.problems[:60], "network_calls": 0})
+        status = 404 if e.code == "NOT_FOUND" else 503 if e.code.startswith(("MEDIA_STORE", "CLOUDINARY")) else 409
+        return SandboxError(status, e.code, e.message, details={"problems": e.problems[:60], "network_calls": 0})
 
     @r.post("/plan", response_model=GenerationPlanOut)
     def plan(body: GenerationBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
-        _g, _op, pl, _ch = planned(body, p, b, confirmed=True,
-                                   cid=getattr(request.state, "correlation_id", "missing-correlation-id"))
+        op, ask = asked(body, p, b, getattr(request.state, "correlation_id", "missing-correlation-id"))
+        try:
+            _g, pl = gen.open_order(svc.db, svc.settings, op, confirm_spend=True, **ask)
+        except gen.GenerationRefused as e:
+            raise _refused(e) from e
         return {"brief_id": body.brief_id, **pl.view()}
 
     @r.post("", response_model=GenerationOut)
     def order(body: GenerationBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
         svc.require_client_executable(p.scope.tenant_id)  # suspended clients start nothing
-        cid = getattr(request.state, "correlation_id", "missing-correlation-id")
-        g, op, pl, ch = planned(body, p, b, confirmed=body.confirm_spend, cid=cid)
+        op, ask = asked(body, p, b, getattr(request.state, "correlation_id", "missing-correlation-id"))
         try:
-            res = gen.generate(g, op, store(), pl, brief_id=body.brief_id, correlation_id=cid, choices=ch,
-                               execution_id=body.execution_id or "")
+            return gen.order(svc.db, svc.settings, op, confirm_spend=body.confirm_spend,
+                             execution_id=body.execution_id or "", **ask)
         except gen.GenerationRefused as e:
             raise _refused(e) from e
-        return {"brief_id": body.brief_id, **res.view()}
+
+    @r.get("/test-mode", response_model=TestModeOut)
+    def test_mode(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Development testing of this client: mode, limits, spent, reserved, left, and why it stopped."""
+        from brain_nexus.connectors import development_mode as dev
+
+        return dev.status(svc.db, svc.settings, svc.principal(authorization).scope.tenant_id)
+
+    @r.post("/test-mode/stop", response_model=TestModeOut)
+    def stop_test(body: TestModeStop, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Any signed-in member of the client's team may stop. Starting again is the owner's typed decision."""
+        from brain_nexus.connectors import development_mode as dev
+
+        p = svc.principal(authorization)
+        test_mode_stop(svc, p, body.reason)
+        return dev.status(svc.db, svc.settings, p.scope.tenant_id)
 
     @r.get("/usage", response_model=GenerationUsageOut)
     def usage(brief_id: str | None = Query(default=None, pattern=BRIEF_ID),
@@ -275,7 +262,7 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         t = p.scope.tenant_id
         ids = [brief_id] if brief_id else gen.briefs_of_run(svc.db, t, b, str(production_run_id))
         out = gen.usage(svc.db, t, b, ids)
-        return {**out, "items": [{**x, "created_at": format_utc(x["created_at"])} for x in out["items"]]}
+        return {**out, "label": label(t), "items": [{**x, "created_at": format_utc(x["created_at"])} for x in out["items"]]}
 
     @r.get("/origins", response_model=GenerationOrigins)
     def origins(execution_id: str | None = Query(default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"),
@@ -286,7 +273,8 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         if (execution_id is None) == (asset_sha256 is None):
             raise SandboxError(422, "VALIDATION_FAILED", "give execution_id or asset_sha256")
         rows = gen.links(svc.db, p.scope.tenant_id, b, execution_id=execution_id, asset_sha256=asset_sha256)
-        return {"items": [{**x, "ordered_at": format_utc(x["ordered_at"]), "execution_id": x["execution_id"] or None}
+        return {"label": label(p.scope.tenant_id), "items": [{**x, "ordered_at": format_utc(x["ordered_at"]),
+                                                               "execution_id": x["execution_id"] or None}
                           for x in rows]}
 
     return r

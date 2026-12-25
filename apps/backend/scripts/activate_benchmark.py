@@ -7,9 +7,17 @@
   ./dev.sh activate-benchmark --stop     anyone: stop all paid orders of this client now
   ./dev.sh activate-benchmark            HUMAN ONLY: record every decision, in order, each with a typed sentence
 
+``mode`` in the approval file (PROPOSED ADR-0072):
+
+* ``development``  paid tests on this computer for an internal test client. The owner alone decides, with ONE typed
+                 sentence, after the rights, prices, models and limits are shown; the owner may also be the operator. At
+                 most USD 15 per provider and USD 45 together over all development tests ever made here. It stops by itself.
+                 The prices are verified by the owner only (independent verification PENDING): no result is gate evidence.
+* ``staging``      the independent three-person walk below, unchanged.
+
 The approval file holds the answers (no key, no password) and approves nothing by itself. The command refuses with ONE
-full list while an answer is missing. Then it writes the local configuration once and records, with the same functions as
-``./dev.sh openai|elevenlabs|heygen|cloudinary owner-verify|authorize|billing-approve|go``:
+full list while an answer is missing. In ``staging`` mode it then writes the local configuration once and records, with the
+same functions as ``./dev.sh openai|elevenlabs|heygen|cloudinary owner-verify|authorize|billing-approve|go``:
 
   1. the owner: the right to use the voices and the avatar;
   2. the owner: the prices are checked, the four providers may be used for this test;
@@ -48,6 +56,7 @@ HEYGEN = {"avatar_6": ("heygen-avatar-6", "1080p", "presenter_premium", "avatar_
           "video_1": ("heygen-video-1", "768p", "generated_clip", "video_1_per_second", 1),
           "hyperframes": ("hyperframes-render", "1080p", "motion_graphics", "hyperframes_per_minute", 60)}
 NEEDED = {"smoke": ("avatar_6",), "full": ("avatar_6", "video_1", "hyperframes")}
+MODES = ("development", "staging")
 KEPT_KEYS = "existing keys kept, owner decision 2026-12-25; exposure risk known"
 NO_MONEY = 1  # Cloudinary's free plan costs nothing; a limit has to be positive, so it is one millionth of a dollar
 
@@ -112,6 +121,10 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
     today = today or datetime.now(timezone.utc).date()
     out: list[str] = []
     stage = a.get("stage")
+    if a.get("mode") not in MODES:
+        out.append('mode: write "development" (the owner alone, internal test client) or "staging" (independent billing '
+                   'approver)')
+    dev_mode = a.get("mode") != "staging"
     if stage not in NEEDED:
         out.append('stage: write "smoke" (first) or "full"')
     for k in ("client_id", "brand_id", "decision_reference"):
@@ -123,14 +136,14 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
         out.append(f'existing_keys: keep the sentence "{KEPT_KEYS}"')
     who = a.get("people") or {}
     seen: list[tuple[str, str, str]] = []
-    for role in ("owner", "billing_approver", "operator"):
+    for role in ("owner", "operator") if dev_mode else ("owner", "billing_approver", "operator"):
         x = who.get(role) or {}
         name, aid = " ".join(str(x.get("full_name") or "").split()), str(x.get("actor_id") or "").strip()
         if not act.valid_full_name(name) or recorder_is_ai(name):
             out.append(f"people.{role}.full_name: the first and last name of a person")
         if not aid:
             out.append(f"people.{role}.actor_id: empty")
-        if name and aid:
+        if name and aid and not dev_mode:  # in a development test the owner may also be the operator
             out += [f"people.{role}: must be another person than the {r}" for r, i, n in seen if act.same_person(aid, name, i, n)]
             seen.append((role, aid, name))
     p = a.get("prices") or {}
@@ -190,6 +203,12 @@ def account_problems(a: dict[str, Any], environ: Any, prices: dict[str, int]) ->
         if got and engine in prices and prices[engine] < int(got[0] * 1_000_000 * 0.999):
             out.append(f"prices.{HEYGEN[engine][3]}: HeyGen calculated USD {got[0]:.4g} a second in your account, which is more "
                        "than the price in the file")
+    h = facts.heygen
+    if h is not None and h.balance is not None and a.get("stage") in NEEDED:
+        most = next((x["max_microcredits"] for x in plan_of(a)["by_provider"] if x["provider_id"] == "heygen"), 0)
+        if h.balance * 1_000_000 < most:
+            out.append(f"accounts (heygen): the balance of {h.balance:g} {(h.currency or 'usd').upper()} does not cover this "
+                       f"stage (at most USD {most / 1_000_000:.2f})")
     return out
 
 
@@ -371,6 +390,25 @@ def limits_of(a: dict[str, Any], plan: dict[str, Any]) -> dict[str, dict[str, in
     return out
 
 
+def development_limits(conn: Any, a: dict[str, Any], plan: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """What the owner authorizes: this stage on top of what development tests have already used, never above the owner's own
+    limit in the file. The database refuses more than USD 15 per provider and USD 45 together whatever is written here."""
+    from brain_nexus.connectors import development_mode as dev
+    from brain_nexus.media.benchmark import costs
+
+    lim, out = limits_of(a, plan), {}
+    for x in plan["by_provider"]:
+        prov, most = x["provider_id"], max(1, x["max_microcredits"])
+        total = min(lim[prov]["total"], dev.PROVIDER_CAP, dev.committed(conn, prov) + most)
+        out[prov] = {"total": total, "per_request": min(x["max_per_request_microcredits"] or most, most, total),
+                     "per_run": min(most, total), "daily": min(total, dev.committed(conn, prov, today=True) + most),
+                     "requests": max(1, x["max_requests"])}
+    up = costs.store_uploads(plan["stage"], "cloudinary") or {}
+    out["cloudinary"] = {"total": 0, "per_request": 0, "per_run": 0, "daily": 0, "requests": up["planned_uploads"],
+                         "bytes": min(dev.STORAGE_CAP, dev.stored_bytes(conn) + up["max_bytes"])}
+    return out
+
+
 def table(a: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     from brain_nexus.media.benchmark import costs
 
@@ -384,16 +422,96 @@ def table(a: dict[str, Any], plan: dict[str, Any]) -> list[str]:
                "   no charge on the free plan")
     out.append(f"  Together: at most USD {plan['max_usd']}")
     out += [f"  Left out: {x['title']} ({x['reason']})" for x in plan["left_out"]]
+    if a.get("mode") != "staging":
+        return out
     out.append("Spending limits for the billing approver (both stages together): " + ", ".join(
         f"{p} USD {costs.usd(lim[p]['total'])}" for p in ("openai", "elevenlabs", "heygen")))
     return out
+
+
+def allowed_models(a: dict[str, Any]) -> dict[str, list[str]]:
+    from brain_nexus.media import cloudinary_store as cs
+
+    return {"openai": [next(p["model_id"] for p in _generated()["purpose_routes"] if p["purpose"] == "image_generation")],
+            "elevenlabs": ["eleven_multilingual_v2"], "cloudinary": [cs.CAPABILITY],
+            "heygen": [HEYGEN[e][0] for e in HEYGEN if e in prices_of(a)[0]]}
+
+
+def price_lines(a: dict[str, Any], models: dict[str, list[str]]) -> list[str]:
+    from brain_nexus.media.benchmark import costs
+
+    prices, step = prices_of(a)
+    return [*(f"   {e:<13} USD {Decimal(v) / MICRO} per {costs.PRICES[e]['unit']}" for e, v in sorted(prices.items())),
+            f"   HeyGen bills in steps of {step} second(s). Allowed models: "
+            + "; ".join(f"{p}: {', '.join(models[p])}" for p in PROVIDERS)]
+
+
+def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
+    """The owner's one decision for a development test (``connectors.development_mode``)."""
+    import openai_activation as cli
+
+    from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.connectors import development_mode as dev
+    from brain_nexus.connectors import staging_usage as su
+    from brain_nexus.media import provider_accounts as pa
+    from brain_nexus.media.benchmark import costs
+
+    say = lambda *x: print(*x, file=io["stdout"], flush=True)  # noqa: E731
+    if (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
+        return cli._refused(why)
+    plan, ppl, tenant = plan_of(a), a["people"], a["client_id"]
+    owner, operator = (" ".join(ppl[k]["full_name"].split()) for k in ("owner", "operator"))
+    db, settings = io["db_factory"]()
+    if (why := dev.environment_problem(io["environ"], settings)) is not None:
+        raise act.ActivationError("DEVELOPMENT_ENVIRONMENT_REQUIRED", f"development testing is closed here: {why}")
+    with db.scoped(tenant) as conn:
+        if not dev.is_internal(conn, tenant):
+            raise act.ActivationError("DEVELOPMENT_CLIENT_NOT_INTERNAL", dev.TEXTS["DEVELOPMENT_CLIENT_NOT_INTERNAL"])
+        if other := [p for p in PROVIDERS if act.billing_limit(conn, tenant, p) is not None]:
+            raise act.ActivationError("STAGING_APPROVAL_IN_FORCE", f"{', '.join(other)}: a staging billing approval is in "
+                                      "force for this client and decides; let it end or revoke it first")
+        lim = development_limits(conn, a, plan)
+        used = {p: dev.committed(conn, p) for p in ("openai", "elevenlabs", "heygen")}
+        stopped = su.shutdown_active(conn, tenant, io["environ"])
+    models, days = allowed_models(a), a["approval_valid_days"]
+    say("DEVELOPMENT TEST: on this computer only, for the internal test client " + tenant + ".")
+    say("\n".join(table(a, plan)))
+    say("Already used by earlier development tests: " + ", ".join(f"{p} USD {costs.usd(v)}" for p, v in used.items())
+        + f". Fixed limit for all of them together: USD {costs.usd(dev.PROVIDER_CAP)} per provider, USD "
+        f"{costs.usd(dev.TOTAL_CAP)} in total.")
+    say(f"\nPrices you checked on {a['prices']['checked_on']} (nobody else has verified them yet):")
+    say("\n".join(price_lines(a, models)))
+    r = a["rights"]
+    say(f"\nVoices and avatar: licence reference {r['licence_reference']}, valid until {r['valid_until']}, for the brand "
+        f"{a['brand_id']} only. Avatar {r['avatar_id']}.")
+    say(f"Keys: {KEPT_KEYS}.")
+    say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the stage is finished, a limit is reached, a "
+        "charge is unclear,\na provider fails three times, an order costs more than planned, or the prices, the models or the "
+        "account change.\nThe results are test material: they cannot be published and are no evidence for an acceptance.")
+    if (why := cli.confirm(f"CONFIRM THE RIGHTS AND PRICES ABOVE AND AUTHORIZE A DEVELOPMENT TEST UP TO USD {plan['max_usd']}",
+                           owner, **{k: io[k] for k in ("stdin", "stdout", "environ", "input_fn")})) is not None:
+        return cli._refused(why)
+    shas = write_files(a, io["environ"])
+    p = cli._principal(ppl["owner"]["actor_id"], "account_owner", tenant)
+    human = act.Human(ppl["owner"]["actor_id"], owner, "account_owner", "TTY_TYPED_PHRASE")
+    seqs = dev.authorize(db, settings, p, human, environ=io["environ"], operator_actor_id=ppl["operator"]["actor_id"],
+                         operator_name=operator, limits=lim, models=models, config_sha256=shas,
+                         expires_at=cli._expires(days=days), evidence_ref=a["decision_reference"],
+                         facts=pa.load(pa.path_of(io["environ"])))
+    if stopped == "tenant":  # stopped earlier with --stop: the owner has just decided again
+        su.resume(db, settings, p, reason="the owner authorized a development test")
+    say("\nRecorded. Nothing was sent and nothing was paid.\nThe operator starts the stage, in a new terminal that is closed "
+        "afterwards.\n\nPowerShell:\n    " + powershell(start_command(a, plan)) + "\n\nGit Bash:\n    "
+        + start_command(a, plan) + "\n")
+    cli.emit({"event": "development-test-authorized", "stage": plan["stage"], "providers": sorted(seqs),
+              "max_usd": plan["max_usd"], "rate_verification": dev.RATES, "network_calls": 0})
+    return EXIT_OK
 
 
 def run(a: dict[str, Any], io: dict[str, Any]) -> int:
     import openai_activation as cli
 
     from brain_nexus.connectors import activation_b91 as act
-    from brain_nexus.media import cloudinary_store as cs
     from brain_nexus.media.benchmark import costs
 
     say = lambda *x: print(*x, file=io["stdout"], flush=True)  # noqa: E731
@@ -409,9 +527,7 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
     db, settings = io["db_factory"]()
     owner = cli._principal(ppl["owner"]["actor_id"], "account_owner", tenant)
     h_owner = act.Human(ppl["owner"]["actor_id"], names["owner"], "account_owner", "TTY_TYPED_PHRASE")
-    models = {"openai": [next(p["model_id"] for p in _generated()["purpose_routes"] if p["purpose"] == "image_generation")],
-              "elevenlabs": ["eleven_multilingual_v2"], "cloudinary": [cs.CAPABILITY],
-              "heygen": [HEYGEN[e][0] for e in HEYGEN if e in prices_of(a)[0]]}
+    models = allowed_models(a)
     done: list[str] = []
 
     def live() -> dict[str, dict[str, Any]]:
@@ -436,11 +552,7 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
     from brain_nexus.media.cloudinary_store import StoreSettings  # noqa: F401 - the loader refuses a broken file early
 
     say(f"\n2. {names['owner']}, the owner: the prices you checked on {a['prices']['checked_on']}, and the four providers.")
-    prices, step = prices_of(a)
-    for e, v in sorted(prices.items()):
-        say(f"   {e:<13} USD {Decimal(v) / MICRO} per {costs.PRICES[e]['unit']}")
-    say(f"   HeyGen bills in steps of {step} second(s). Allowed models: "
-        + "; ".join(f"{p}: {', '.join(models[p])}" for p in PROVIDERS))
+    say("\n".join(price_lines(a, models)))
     stale = _stale(a, io["environ"], st, models)
     if stale:
         if (why := cli.confirm("CONFIRM THESE PRICES AND APPROVE THESE PROVIDERS FOR THE TEST", names["owner"], **ask)) is not None:
@@ -644,6 +756,12 @@ def show_presenters(io: dict[str, Any]) -> int:
     return EXIT_OK
 
 
+def powershell(command: str) -> str:
+    """The same command for Windows PowerShell, which has no ``NAME=value command`` form."""
+    env, rest = command.split("./dev.sh ", 1)
+    return "".join(f"$env:{k}='{v}'; " for k, v in (x.split("=", 1) for x in env.split())) + r".\dev.ps1 " + rest
+
+
 def start_command(a: dict[str, Any], plan: dict[str, Any]) -> str:
     eco = f" --economy-avatar-id {a['rights']['avatar_3_avatar_id']}" if a["rights"].get("avatar_3_avatar_id") else ""
     return ("BN_PROVIDER_REAL_ENABLED=1 BN_MEDIA_STORE_BACKEND=cloudinary ./dev.sh benchmark run --mode live --stage "
@@ -724,11 +842,14 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
                   "network_calls": 0})
         return EXIT_REFUSED
     if args.stop:
+        from brain_nexus.connectors import development_mode as dev
         from brain_nexus.connectors import staging_usage as su
 
         db, settings = io["db_factory"]()
-        su.shutdown(db, settings, cli._principal("operator-cli", "operator", a["client_id"], human=False),
-                    reason="stopped with activate-benchmark --stop")
+        who = cli._principal("operator-cli", "operator", a["client_id"], human=False)
+        su.shutdown(db, settings, who, reason="stopped with activate-benchmark --stop")
+        dev.stop_now(db, settings, who, "STOPPED_BY_PERSON", detail="activate-benchmark --stop")
+        dev.revoke(db, settings, who, reason="stopped with activate-benchmark --stop")
         print(f"All paid orders of {a['client_id']} are stopped. An authorised person can allow them again in the dashboard.",
               file=io["stdout"])
         return EXIT_OK
@@ -754,7 +875,7 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     from brain_nexus.connectors.staging_usage import StagingUsageError
 
     try:
-        return run(a, io)
+        return run(a, io) if a["mode"] == "staging" else run_development(a, io)
     except (ActivationError, StagingUsageError) as e:
         cli.emit({"event": "refused", "codes": [e.code], "reasons": [e.message], "network_calls": 0})
     except Incomplete as e:

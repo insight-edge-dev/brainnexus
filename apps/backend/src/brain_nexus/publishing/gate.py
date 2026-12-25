@@ -32,6 +32,7 @@ from typing import Protocol
 from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
+from brain_nexus.connectors import development_mode as dev
 from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
@@ -175,6 +176,8 @@ class PublishGate:
         regulated = self._regulated(conn, req.route.scope.property_id)
         if regulated is None:
             return PublishOutcome(Decision.DENY, "PROPERTY_NOT_FOUND")
+        if dev.publication_blocked(conn, p.scope.tenant_id, req.route.scope.brand_id, req.asset_sha256, req.approval_id):
+            return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
         if regulated and (why := self._approval_reason(conn, p, req)):
             return PublishOutcome(Decision.HOLD, why)
         if not regulated and (req.approval_id is not None or _is_workload(p)):  # Mission 39 lane H

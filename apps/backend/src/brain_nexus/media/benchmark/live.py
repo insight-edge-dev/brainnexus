@@ -11,7 +11,9 @@ hash, provider approval with the routed model, independent billing approval, a l
 registry decision, routing, an admissible owner-verified rate (the gateway's own read-only estimate), the adapter,
 kill switches and the staging shutdown, the consents, the media store selection, the Cloudinary GO's upload requests
 left against the objects the stage stores, and the stage maximum against the approved per-request, per-run, daily,
-total and GO limits (what is LEFT of each, from the authoritative ledgers). Any problem refuses the whole stage with
+total and GO limits (what is LEFT of each, from the authoritative ledgers). When the owner's development authorization
+decides (PROPOSED ADR-0072), its limits and its installation-wide ledger replace the activation records and the GO. Any
+problem refuses the whole stage with
 every code and ``network_calls: 0``; nothing is reserved. When everything holds, the stage maximum is recorded as
 the stage reservation and each provider gets a ``RunExecuteHandle`` whose client-side ceiling is that provider's
 share (never more than approved, never raised later).
@@ -199,11 +201,19 @@ def _route(gw: Any, request: Any) -> tuple[Any | None, str | None]:
         return None, str(e.message)[:200]
 
 
-def _store_capacity(conn: Any, tenant_id: str, uploads: int, miss: Any) -> dict[str, Any]:
+def _store_capacity(gw: Any, conn: Any, tenant_id: str, uploads: int, miss: Any) -> dict[str, Any]:
     """The Cloudinary GO must cover every upload of the stage BEFORE any provider is paid: an output that cannot be
     stored would halt the run after the spend (INGEST_FAILED). One upload = one GO request (``_go_usage``)."""
     from brain_nexus.connectors import activation_b91 as act
 
+    if (a := gw.development(conn, tenant_id, "cloudinary")) is not None:  # the owner's development authorization
+        from brain_nexus.connectors import development_mode as dev
+
+        left = int(a["max_requests"]) - dev.used_requests(conn, a)
+        if left < uploads:
+            miss("CLOUDINARY_GO_UPLOADS_INSUFFICIENT", f"the development authorization has {left} uploads left; the stage "
+                 f"uploads up to {uploads} finished files", "cloudinary")
+        return {"planned_uploads": uploads, "go_max_requests": int(a["max_requests"]), "go_requests_left": left}
     go = act.latest(conn, tenant_id, "cloudinary", "GO")
     if go is None:
         miss("CLOUDINARY_GO_MISSING", f"no live Cloudinary GO: the stage stores up to {uploads} objects and each "
@@ -236,6 +246,7 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
     """The request part of a live check: route, admissible rate, earlier outcome, every activation record and what is
     left of every approved limit. Returns (per provider items, new spend, handle ceilings, limits seen)."""
     from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.connectors import development_mode as dev
     from brain_nexus.connectors.provider_gateway import APPROVED_DECISIONS, estimate_request
 
     t, b = principal.scope.tenant_id, principal.scope.brand_id
@@ -282,8 +293,10 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
     reservation: dict[str, int] = {}
     ceilings: dict[str, int] = {}
     limits_seen: dict[str, Any] = {}
+    with gw.db.scoped(t) as conn:
+        tests = {prov: a for prov in per_provider if (a := gw.development(conn, t, prov)) is not None}
     for prov, items in sorted(per_provider.items()):  # the gateway's own staging readiness (records, allow-lists)
-        for m in gw.staging_readiness(t, prov, [r.model_id for _s, _e, r, _rp in items]):
+        for m in [] if prov in tests else gw.staging_readiness(t, prov, [r.model_id for _s, _e, r, _rp in items]):
             miss(m["code"], m["detail"], prov)
     with gw.db.scoped(t) as conn:
         for prov, items in sorted(per_provider.items()):
@@ -300,7 +313,14 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             new = [(s, e) for s, e, _r, rp in items if not rp]
             known = None if any(e is None for _s, e, _r, _rp in items) else sum(int(e) for _s, e in new)
             models = [r.model_id for _s, _e, r, _rp in items]
-            if gw.activation_required:
+            a = tests.get(prov)
+            if a is not None:  # the owner's development authorization decides; what is left of it is checked below
+                for m in dev.problems(conn, a, config_sha256=gw.provider_config_sha256, model_ids=models,
+                                      actor_id=principal.actor_id, human=bool(getattr(principal, "human", False)),
+                                      facts=dev.facts_of(gw)):
+                    if m["code"] != "DEVELOPMENT_REQUESTS_USED" or new:
+                        miss(m["code"], m["detail"], prov)
+            elif gw.activation_required:
                 for m in act.activation_problems(conn, t, prov, config_sha256=gw.provider_config_sha256,
                                                  model_ids=models, estimate_microcredits=known or 0,
                                                  actor_id=principal.actor_id):
@@ -310,8 +330,8 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             else:
                 miss("ACTIVATION_NOT_REQUIRED_BY_GATEWAY", "the gateway is not configured with the activation records "
                                                            "(no owner provider config): refused", prov)
-            lim = act.billing_limit(conn, t, prov)
-            go = act.latest(conn, t, prov, "GO")
+            lim = act.billing_limit(conn, t, prov) if a is None else dev.limit_of(a)
+            go = act.latest(conn, t, prov, "GO") if a is None else a
             limits_seen[prov] = {"billing": lim, "go": None if go is None else {
                 "max_requests": int(go["max_requests"]), "max_microcredits": int(go["max_microcredits"])}}
             if known is None or lim is None:
@@ -321,20 +341,21 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
                     miss("STAGE_ABOVE_PER_REQUEST_LIMIT", f"{s}: estimate {e} > approved per-request "
                          f"{lim['per_request_max_microcredits']} microcredits", prov, s)
             gw_run = items[0][2].run_id
-            run_used = _spent(conn, t, prov, run_id=gw_run)
+            run_used = _spent(conn, t, prov, run_id=gw_run) if a is None else \
+                dev.committed(conn, prov, tenant_id=t, run_id=gw_run)
             if run_used + known > int(lim["per_run_max_microcredits"]):
                 miss("STAGE_ABOVE_PER_RUN_LIMIT", f"run {run_used} + stage {known} > approved per-run "
                      f"{lim['per_run_max_microcredits']}", prov)
-            day_used = _spent(conn, t, prov, day=True)
+            day_used = _spent(conn, t, prov, day=True) if a is None else dev.committed(conn, prov, today=True)
             if day_used + known > int(lim["daily_max_microcredits"]):
                 miss("DAILY_BUDGET_EXHAUSTED", f"today {day_used} + stage {known} > approved daily "
                      f"{lim['daily_max_microcredits']}", prov)
-            total_used = _spent(conn, t, prov)
+            total_used = _spent(conn, t, prov) if a is None else dev.committed(conn, prov)
             if total_used + known > int(lim["max_microcredits"]):
                 miss("TOTAL_BUDGET_EXHAUSTED", f"used {total_used} + stage {known} > approved total "
                      f"{lim['max_microcredits']}", prov)
             if go is not None and new:  # the GO's microcredit ceiling is checked by activation_problems
-                n, _go_spent = act._go_usage(conn, t, prov, go["created_at"])
+                n = act._go_usage(conn, t, prov, go["created_at"])[0] if a is None else dev.used_requests(conn, a)
                 if n + len(new) > int(go["max_requests"]):
                     miss("GO_REQUESTS_INSUFFICIENT", f"GO requests left {int(go['max_requests']) - n} < "
                          f"{len(new)} needed", prov)
@@ -342,6 +363,9 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             # the run handle counts a replayed answer at its recorded cost: its ceiling covers every request of the
             # provider in this stage (new spend stays bounded by the reservation above: a replay spends nothing)
             ceilings[prov] = sum(int(e) for _s, e, _r, _rp in items if e is not None)
+        if tests and (total := dev.committed(conn) + sum(v for k, v in reservation.items() if k in tests)) > dev.TOTAL_CAP:
+            miss("TOTAL_BUDGET_EXHAUSTED", f"development tests of all providers together would reach {total} of "
+                 f"{dev.TOTAL_CAP} microcredits")
     return per_provider, reservation, ceilings, limits_seen
 
 
@@ -369,7 +393,7 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
     store_seen = None
     if store_uploads:
         with gw.db.scoped(t) as conn:
-            store_seen = _store_capacity(conn, t, int(store_uploads), miss)
+            store_seen = _store_capacity(gw, conn, t, int(store_uploads), miss)
     total = sum(reservation.values())
     if max_microcredits is None:
         miss("MAX_MICROCREDITS_REQUIRED", "give the ceiling (max_microcredits) the operator accepts")

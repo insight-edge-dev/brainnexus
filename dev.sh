@@ -1199,7 +1199,9 @@ cmd_benchmark() {
 # ./dev.sh activate-benchmark --read-accounts   HUMAN ONLY, free reads: plans, voices, stock avatars, HeyGen's prices
 # ./dev.sh activate-benchmark --presenters      offline: the three recommended presenters from the last reading
 # ./dev.sh activate-benchmark --check           offline, read-only: everything that is missing, and the highest cost
-# ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: records every decision, each with a typed sentence
+# ./dev.sh activate-benchmark --stop            anyone, at any time: stop all paid orders of the client now
+# ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: one typed sentence of the owner (mode development), or
+#                                               every decision of the three people (mode staging)
 cmd_activate_benchmark() {
   local p; p="$(py)"
   case " $* " in

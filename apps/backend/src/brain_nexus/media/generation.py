@@ -698,6 +698,106 @@ def briefs_of_run(db: Any, tenant: str, brand: str, run_id: str) -> list[str]:
             {"t": tenant, "b": brand, "c": f"script:production-run:{run_id}"}).scalars()]
 
 
+# ---- one order, for the route and for a worker --------------------------------------------------------------------------
+def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_images: int, max_microcredits: int,
+               confirm_spend: bool, choices: Choices = Choices(), automation_id: str | None = None,
+               retakes: Mapping[str, int] | None = None, correlation_id: str = "generation", gateway: Any = None,
+               store: Any = None) -> tuple[Any, Plan]:
+    """``(gateway, checked plan)`` for a stored brief of the principal's brand. Read-only: nothing is sent or reserved."""
+    from sqlalchemy import text
+
+    from brain_nexus.media.creative.brief import StructuredCreativeBrief, brief_digest
+
+    t, b = principal.scope.tenant_id, principal.scope.brand_id
+    with db.scoped(t, b) as conn:
+        row = conn.execute(text("SELECT brief, brief_sha256 FROM creative_briefs WHERE tenant_id=:t AND brand_id=:b AND"
+                                " brief_id=:i"), {"t": t, "b": b, "i": brief_id}).first()
+    if row is None:
+        raise GenerationRefused("NOT_FOUND", "creative brief not found")
+    brief = StructuredCreativeBrief.model_validate(row[0])
+    if brief_digest(brief) != row[1] or (brief.tenant_id, brief.brand_id) != (t, b):
+        raise GenerationRefused("BRIEF_INTEGRITY_FAILED", "the stored brief's digest or scope does not match")
+    gw = gateway if gateway is not None else _gateway(db, settings, t, b, store)
+    return gw, plan(gw, principal, needs_of(brief, max_images=max_images), brief_id=brief_id,
+                    max_microcredits=max_microcredits, confirm_spend=confirm_spend, choices=choices,
+                    automation_id=automation_id, content_type=brief.format_key, correlation_id=correlation_id,
+                    retakes=retakes, disclosure=" ".join(x.text for x in brief.disclaimers))
+
+
+def _gateway(db: Any, settings: Any, tenant: str, brand: str, store: Any) -> Any:
+    from brain_nexus.connectors.provider_gateway import ProviderGateway
+    from brain_nexus.connectors.provider_setup import configure_gateway
+
+    def speech(sha: str) -> tuple[bytes, str]:
+        st = store or open_store(db)
+        return st.get(tenant, brand, sha), st.head(tenant, brand, sha).info.mime_type
+
+    return configure_gateway(ProviderGateway(db, settings), audio_source=speech)
+
+
+def open_store(db: Any) -> Any:
+    from brain_nexus.media import media_jobs as mj
+    from brain_nexus.media.store import MediaStoreError
+
+    try:
+        st = mj.job_store(db=db)
+    except (MediaStoreError, ValueError) as e:
+        raise GenerationRefused(getattr(e, "code", None) or "MEDIA_STORE_NOT_CONFIGURED", str(e)[:300]) from e
+    if st is None:
+        raise GenerationRefused("MEDIA_STORE_NOT_CONFIGURED", "the media store is not configured")
+    return st
+
+
+def order(db: Any, settings: Any, principal: Any, *, brief_id: str, execution_id: str = "",
+          choices: Choices = Choices(), correlation_id: str = "generation", store: Any = None, **ask: Any) -> dict[str, Any]:
+    """Plan, check and make the real media of one stored brief (``ask``: the other arguments of ``open_order``)."""
+    from brain_nexus.connectors.development_mode import started_by
+
+    with started_by(principal.actor_id, bool(getattr(principal, "human", False))):
+        gw, pl = open_order(db, settings, principal, brief_id=brief_id, choices=choices, correlation_id=correlation_id,
+                            store=store, **ask)
+        if not pl.check["ok"]:  # before the store is opened
+            raise GenerationRefused("GENERATION_NOT_AUTHORIZED", "real media cannot be made now; nothing was sent",
+                                    pl.check["problems"])
+        res = generate(gw, principal, store or open_store(db), pl, brief_id=brief_id, correlation_id=correlation_id,
+                       choices=choices, execution_id=execution_id)
+    return {"brief_id": brief_id, **res.view()}
+
+
+def starter_of_run(db: Any, settings: Any, tenant: str, brand: str, run_id: str) -> Any:
+    """The person who started a running production run in ``real`` mode, read from the run's own record; the caller names
+    nobody. A run of a schedule, an event or a workload has no such person and is refused."""
+    from brain_nexus.agents.central_brain.production_b9c import KIND
+    from brain_nexus.agents.central_brain.store import BrainStore
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
+
+    row = BrainStore(db, settings).get(tenant, brand, run_id)
+    ob = (row or {}).get("objective") or {}
+    if row is None or ob.get("kind") != KIND:
+        raise GenerationRefused("NOT_FOUND", "production run not found")
+    given = (((row.get("result") or {}).get("state")) or {}).get("delegation") or {}
+    roles = frozenset(given.get("roles") or ()) & {"publisher", "brand_editor"}
+    if row["status"] != "RUNNING" or ob.get("ai_mode") != "real" or given.get("human") is not True or not roles:
+        raise GenerationRefused("HUMAN_OPERATOR_REQUIRED", "real media are made only for a running production run that a "
+                                "named person started in real mode")
+    return Principal(actor_id=row["actor_id"], roles=roles, human=True,
+                     scope=Scope(tenant_id=tenant, brand_id=brand, property_id=row.get("property_id")))
+
+
+def order_for_run(db: Any, settings: Any, *, tenant_id: str, brand_id: str, run_id: str, brief_id: str, max_images: int,
+                  max_microcredits: int, automation_id: str | None = None, correlation_id: str = "generation",
+                  gateway: Any = None, store: Any = None) -> dict[str, Any]:
+    """The order of a production run that a worker carries out, in the name of the person who started the run. Calling it
+    again after a crash buys nothing twice: finished orders are replayed from the record, a clip that is still rendering
+    is read by its id, and an order whose outcome is unknown refuses the call until a person has looked at it."""
+    who = starter_of_run(db, settings, tenant_id, brand_id, run_id)
+    return order(db, settings, who, brief_id=brief_id, execution_id=run_id, correlation_id=correlation_id, store=store,
+                 max_images=max_images, max_microcredits=max_microcredits, confirm_spend=True, automation_id=automation_id,
+                 gateway=gateway)
+
+
 __all__ = ["ASSET_ROLE", "Choices", "Generation", "GenerationRefused", "Item", "MAX_IMAGES", "MAX_RETAKES", "Plan",
-           "briefs_of_run", "generate", "link", "links", "needs_of", "plan", "prepare", "provider_media_body", "run_id_for", "select",
-           "usage"]
+           "briefs_of_run", "generate", "link", "links", "needs_of",
+           "open_order", "order", "order_for_run", "plan", "prepare", "provider_media_body", "run_id_for", "select",
+           "starter_of_run", "usage"]

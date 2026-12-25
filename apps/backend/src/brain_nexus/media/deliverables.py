@@ -159,6 +159,7 @@ def run(db: Any, store: Any, tenant_id: str, brand_id: str, *, actor_id: str, ac
         limit: int = MAX_RUN, shas: list[str] | None = None) -> dict[str, Any]:
     """Upload open tasks, oldest first. One worker per brand at a time (advisory lock); stops at a refusal that every
     further upload would meet as well (no authorization, GO used up)."""
+    from brain_nexus.connectors.development_mode import started_by
     from brain_nexus.media.cloudinary_ops import storage_identity
     from brain_nexus.media.cloudinary_store import CloudinaryNotAuthorized
     from brain_nexus.media.lifecycle import LifecycleError, MediaAssetRegistry
@@ -185,7 +186,8 @@ def run(db: Any, store: Any, tenant_id: str, brand_id: str, *, actor_id: str, ac
                 a = reg.get(tenant_id, brand_id, sha)
                 if a is None or a["state"] != "ACTIVE":
                     raise LifecycleError(409, "ASSET_NOT_ACTIVE", "only an active asset is uploaded")
-                rec = store.promote(tenant_id, brand_id, sha)
+                with started_by(actor_id, actor_human):  # a development test is a named person's work
+                    rec = store.promote(tenant_id, brand_id, sha)
                 be, key, obj = storage_identity(store, tenant_id, brand_id, sha)
                 reg.register(tenant_id, brand_id, rec, backend=be, storage_key=key, actor_id=actor_id,
                              actor_human=actor_human, storage_object=obj)

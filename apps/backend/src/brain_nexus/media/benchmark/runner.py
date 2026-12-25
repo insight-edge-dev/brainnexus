@@ -252,7 +252,10 @@ class BenchmarkRunner:
         from brain_nexus.media import provider_pipeline as pp
 
         if body.mode == "live":
-            return self._run_live(p, t, b, eid, body, objective, correlation_id)
+            from brain_nexus.connectors.development_mode import started_by
+
+            with started_by(p.actor_id, bool(p.human)):
+                return self._run_live(p, t, b, eid, body, objective, correlation_id)
         pipeline, pipe_problem = pp.resolve_safe(b, tenant_id=t, db=self.svc.db)
         providers = L.providers_for(pipeline, body.mode)
         st, backend, store_problem = self._media_store()
@@ -297,6 +300,7 @@ class BenchmarkRunner:
     def _run_live(self, p: Any, t: str, b: str, eid: str, body: BenchmarkRunCreate, objective: dict[str, Any],
                   correlation_id: str) -> dict[str, Any]:
         from brain_nexus.agents.central_brain.contracts import ExecutionStatus
+        from brain_nexus.connectors import development_mode as dev
         from brain_nexus.core.authz import Principal
         from brain_nexus.core.contracts import Scope
         from brain_nexus.media import generation as gen
@@ -370,6 +374,9 @@ class BenchmarkRunner:
         api = _Caller(self.app, self.forward, correlation_id)
         self._deliverables(api, t, b, eid, body, objective["deliverables"], {"got": res["orders"], "prepared": prepared})
         res["managed_store"] = self._store_finals(p, t, b, eid, st)
+        # a development test ends with its stage: the next one needs a new decision of the owner (ADR-0072)
+        if dev.finish(self.svc.db, self.svc.settings, op, environ=gw.environ, detail=f"{body.stage} stage, run {eid}"):
+            res["test_mode"] = dev.LABEL
         return self._finish(t, b, eid, res, ExecutionStatus.PREPARED,
                             "benchmark outputs prepared; human acceptance PENDING (never recorded by code)")
 
@@ -416,7 +423,8 @@ class BenchmarkRunner:
                   "calls_by_provider": sample_view.get("calls_by_provider", {}),
                   "spent_microcredits": sample_view.get("spent_microcredits", {}),
                   "halted": sample_view.get("halted"), "managed_store": sample_view.get("managed_store"),
-                  "left_out": sample_view.get("left_out", []), "real_outputs": len(real), "human_acceptance": "PENDING",
+                  "left_out": sample_view.get("left_out", []),
+                  "test_mode": sample_view.get("test_mode"), "real_outputs": len(real), "human_acceptance": "PENDING",
                   "publish": "BLOCKED"}
         fields: dict[str, Any] = {"result": result}
         if sample_view.get("halted"):

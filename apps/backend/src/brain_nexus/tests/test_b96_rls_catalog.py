@@ -49,6 +49,12 @@ POLICY_EXCEPTIONS = {
     # niche-selection policy walks it with taxonomy_lineage); insert and update stay tenant-predicated (operator
     # tenant) AND need the platform-admin claim. Rows are never deleted (trigger + no grant).
     ("taxonomy_nodes", "taxonomy_nodes_read"): ("SELECT", "{public}", "true"),
+    # Mission 44 (0050; PROPOSED ADR-0072): the spending limits of the development testing mode count the whole
+    # installation. Owner-role only SELECT used solely inside SECURITY DEFINER functions that return sums or refusal
+    # codes, never rows; the application role sees its own client only (same pattern as youtube_quota_ledger above).
+    ("development_ledger", "development_ledger_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total"),
+    ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                      "app.development_total"),
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}

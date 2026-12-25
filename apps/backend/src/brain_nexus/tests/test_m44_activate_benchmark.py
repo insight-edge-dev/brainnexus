@@ -23,6 +23,8 @@ from brain_nexus.tests.test_m41_le_benchmark_live_db import _no_network, scope  
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import activate_benchmark as cmd  # noqa: E402
 
+from brain_nexus.tests.m44_support import drop_m44_rows  # noqa: E402
+
 TODAY = datetime.now(timezone.utc).date()
 KEYS = {k: "test-" + "x7" * 12 for ks in cmd.KEYS.values() for k in ks}
 
@@ -34,7 +36,7 @@ class _Tty(io.StringIO):
 
 def answers(tenant="tenant-x", brand="brand-x", **over):
     a = json.loads(cmd.TEMPLATE.read_text(encoding="utf-8"))
-    a |= {"client_id": tenant, "brand_id": brand, "decision_reference": "test decision 1"}
+    a |= {"client_id": tenant, "brand_id": brand, "mode": "staging", "decision_reference": "test decision 1"}
     for role, name in (("owner", "Olga Owner"), ("billing_approver", "Bela Biller"), ("operator", "Oskar Operator")):
         a["people"][role] = {"full_name": name, "actor_id": f"{role}-{tenant}"}
     a["prices"] |= {"checked_on": TODAY.isoformat(), "elevenlabs_per_1000_characters": 0.08, "avatar_6_per_second": 0.05,
@@ -94,7 +96,7 @@ def test_an_ai_session_and_a_pipe_are_refused_before_anything_is_written(desk, c
 
 
 def test_one_full_list_and_a_check_that_writes_nothing(desk, capsys):
-    rc, out, asked = desk(json.loads(cmd.TEMPLATE.read_text(encoding="utf-8")), "--check",
+    rc, out, asked = desk({**json.loads(cmd.TEMPLATE.read_text(encoding="utf-8")), "mode": "staging"}, "--check",
                           environ={k: v for k, v in desk.env.items() if k != "HEYGEN_API_KEY"} | {"CLAUDECODE": "1"})
     for part in ("client_id", "people.billing_approver", "prices.avatar_6_per_second", "rights.avatar_id", "free_plan",
                  "HEYGEN_API_KEY", "heygen_api_credit_counts_as_a_paid_plan"):
@@ -214,3 +216,81 @@ def test_wrong_words_record_nothing(desk, scope, db, settings, admin_engine):
         rc, _out, asked = desk(answers(tenant, brand), db=db, settings=settings, stop_at=n)
         assert rc == 2 and len(asked) == n and records(admin_engine, tenant) == []
     assert not (desk.dir / "providers.json").exists() and not (desk.dir / "voices.json").exists()
+
+
+# ---- development testing mode (PROPOSED ADR-0072) ---------------------------------------------------------------------
+@pytest.fixture
+def internal(scope, admin_engine):
+    drop_m44_rows(admin_engine)
+    tenant, brand = scope("devwalk")
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'test')"), {"t": tenant})
+    yield tenant, brand
+    drop_m44_rows(admin_engine)
+
+
+def dev_answers(tenant, brand, **over):
+    a = answers(tenant, brand, **{"mode": "development", **over})
+    a["people"] = {k: {"full_name": "Olga Owner", "actor_id": f"owner-{tenant}"} for k in ("owner", "operator")}
+    return a
+
+
+def test_the_template_asks_for_the_development_mode_and_needs_no_approver(desk):
+    assert json.loads(cmd.TEMPLATE.read_text(encoding="utf-8"))["mode"] == "development"
+    a = dev_answers("t", "b")
+    assert cmd.problems(a, desk.env) == []
+    assert "mode:" in missing({**a, "mode": "production"}, desk.env)
+    a["limits_usd"]["heygen"] = 16
+    assert "limits_usd.heygen: more than 0 and at most 15" in missing(a, desk.env)
+
+
+def test_one_sentence_of_the_owner_opens_a_development_test_and_stop_ends_it(desk, internal, db, settings, admin_engine):
+    from brain_nexus.connectors import development_mode as dev
+
+    tenant, brand = internal
+    env = {**desk.env, "BN_ENV": "dev"}
+    a = dev_answers(tenant, brand)
+
+    def made():
+        with admin_engine.connect() as c:
+            return c.execute(text("SELECT provider_id, kind, max_microcredits, human_name, operator_actor_id, rate_verification"
+                                  " FROM development_authorizations WHERE tenant_id=:t ORDER BY seq"), {"t": tenant}).all()
+
+    rc, out, asked = desk(a, db=db, settings=settings, environ=env, stop_at=1)  # other words: nothing is recorded
+    assert rc == 2 and len(asked) == 1 and made() == [] and not (desk.dir / "providers.json").exists()
+    rc, out, asked = desk(a, db=db, settings=settings, environ=env)
+    assert rc == 0 and len(asked) == 1 and asked[0].startswith("I Olga Owner CONFIRM THE RIGHTS AND PRICES ABOVE AND"), out
+    assert "$env:BN_PROVIDER_REAL_ENABLED='1'; $env:BN_MEDIA_STORE_BACKEND='cloudinary'; .\\dev.ps1 benchmark run" in out
+    assert "nobody else has verified them yet" in out and "cannot be published" in out and "test-x7" not in out
+    got = made()
+    assert {r.provider_id for r in got} == {"openai", "elevenlabs", "heygen", "cloudinary"} and len(got) == 4
+    assert all(r.max_microcredits <= 15_000_000 and r.operator_actor_id == f"owner-{tenant}"
+               and r.rate_verification == "OWNER_VERIFIED_INDEPENDENT_PENDING" for r in got)
+    assert records(admin_engine, tenant) == []  # no staging record, so nothing of staging is open
+    assert dev.status(db, settings, tenant, environ=env)["ready"] is True
+    rc, out, _ = desk(a, "--stop", db=db, settings=settings, environ={**env, "CI": "1"})
+    v = dev.status(db, settings, tenant, environ=env)
+    assert rc == 0 and v["ready"] is False and v["stopped"]["code"] == "STOPPED_BY_PERSON"
+
+
+def test_who_and_where_a_development_test_is_refused(desk, internal, scope, db, settings, admin_engine, capsys):
+    tenant, brand = internal
+    env, a = {**desk.env, "BN_ENV": "dev"}, dev_answers(tenant, brand)
+
+    def refused(code, a=a, **kw):
+        rc, out, asked = desk(a, db=db, settings=settings, **{"environ": env, **kw})
+        assert rc != 0 and asked == [] and code in out + capsys.readouterr().out, code
+
+    for marker in ("CLAUDECODE", "CI"):
+        refused("AGENT_OR_CI_SESSION", environ={**env, marker: "1"})
+    refused("INTERACTIVE_TERMINAL_REQUIRED", tty=False)
+    for name in ("staging", "production"):
+        refused("DEVELOPMENT_ENVIRONMENT_REQUIRED", environ={**env, "BN_ENV": name})
+    refused("DEVELOPMENT_ENVIRONMENT_REQUIRED", environ=desk.env)
+    refused("DEVELOPMENT_CLIENT_NOT_INTERNAL", a=dev_answers(*scope("client")))
+    from brain_nexus.tests.test_m41_le_benchmark_live_db import activate
+
+    activate(db, settings, tenant, "openai")
+    refused("STAGING_APPROVAL_IN_FORCE")
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM development_authorizations")).scalar() == 0

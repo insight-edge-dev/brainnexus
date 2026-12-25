@@ -239,6 +239,75 @@ def _caller(fn, *a, **kw):
                            retryable=True) from None
 
 
+class TestModeReason(BaseModel):
+    __test__ = False
+    code: str
+    message: str
+
+
+class TestModeProvider(BaseModel):
+    __test__ = False
+    provider_id: str
+    ready: bool
+    reasons: list[TestModeReason]
+    limit_microcredits: int
+    spent_microcredits: int
+    reserved_microcredits: int
+    remaining_microcredits: int
+    per_request_microcredits: int | None = None
+    per_run_microcredits: int | None = None
+    daily_microcredits: int | None = None
+    requests_used: int
+    max_requests: int | None = None
+    expires_at: datetime | None = None
+    operator: str | None = None
+    authorized_by: str | None = None
+
+
+class TestModeStopped(BaseModel):
+    __test__ = False
+    code: str
+    reason: str
+    provider_id: str | None = None
+    detail: str
+    stopped_at: datetime
+
+
+class TestModeOut(BaseModel):
+    """Development testing (PROPOSED ADR-0072): the money is that of the whole installation, over all authorizations."""
+    __test__ = False
+    mode: Literal["none", "development", "staging"]
+    ready: bool
+    available_here: bool
+    closed_because: str | None = None
+    providers: list[TestModeProvider]
+    total_limit_microcredits: int
+    total_spent_microcredits: int
+    total_reserved_microcredits: int
+    total_remaining_microcredits: int
+    stopped: TestModeStopped | None = None
+    label: str
+    rate_verification: str
+    counts_as_gate_evidence: Literal[False] = False
+    read_at: datetime
+
+
+class TestModeStop(BaseModel):
+    __test__ = False
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(default="stopped in the dashboard", min_length=3, max_length=200)
+
+
+def test_mode_stop(svc: Any, p: Any, reason: str) -> None:
+    """Stop at once, also between two orders. Starting again needs a new typed decision of the owner at a terminal."""
+    from brain_nexus.connectors import development_mode as dev
+
+    dev.stop_now(svc.db, svc.settings, p, "STOPPED_BY_PERSON", detail=reason)
+
+
+test_mode_stop.__test__ = False  # type: ignore[attr-defined]
+
+
 def build_provider_options_router(svc: Any) -> APIRouter:
     """``/sandbox/v1/provider-options``: a client's limited settings. It names no price, account or activation."""
     r = APIRouter(prefix="/sandbox/v1/provider-options", tags=["clients"], responses=STANDARD_ERRORS)
@@ -327,6 +396,28 @@ def build_provider_selection_router(svc: Any) -> APIRouter:
         call(require_platform_admin, p)
         return call(who.for_admin, svc.db, tenant_id=tenant_id, brand_id=brand_id, q=q, avatar_3=avatar_3, limit=limit,
                     offset=offset)
+
+    @r.get("/test-mode", response_model=TestModeOut)
+    def test_mode(tenant_id: str = Query(min_length=1, max_length=128),
+                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mode, limits, spent, reserved and left for one client, and why development testing stopped."""
+        from brain_nexus.connectors import development_mode as dev
+
+        call(require_platform_admin, svc.principal(authorization))
+        return dev.status(svc.db, svc.settings, tenant_id)
+
+    @r.post("/test-mode/stop", response_model=TestModeOut)
+    def test_mode_stop_now(body: TestModeStop, tenant_id: str = Query(min_length=1, max_length=128),
+                           authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        from brain_nexus.connectors import development_mode as dev
+        from brain_nexus.core.authz import Principal
+        from brain_nexus.core.contracts import Scope
+
+        p = svc.principal(authorization)
+        call(require_platform_admin, p)
+        test_mode_stop(svc, Principal(actor_id=p.actor_id, roles=p.roles, human=p.human, scope=Scope(
+            tenant_id=tenant_id, brand_id=None, property_id=None)), body.reason)
+        return dev.status(svc.db, svc.settings, tenant_id)
 
     @r.post("", response_model=ProviderSelectionOut, status_code=201)
     def create(body: ProviderSelectionCreate, authorization: str | None = Header(default=None)) -> dict[str, Any]:

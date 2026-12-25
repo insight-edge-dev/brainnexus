@@ -35,7 +35,8 @@ def test_round_trip_guards_and_the_only_changed_rule(settings, admin_engine):
         assert "max_microcredits <= 5000000" in old
         assert sorted(old.replace("5000000", "N").split("\n")) == sorted(up.replace("15000000", "N").split("\n"))
         with admin_engine.connect() as c:
-            for t in ("client_provider_choices", "provider_request_links"):
+            for t in ("client_provider_choices", "provider_request_links", "development_authorizations", "development_ledger",
+                      "development_shutdowns", "internal_test_clients"):
                 assert c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is None
         _alembic("upgrade", "0050_benchmark_limits")
         assert checks(admin_engine) == up
@@ -48,6 +49,13 @@ def test_round_trip_guards_and_the_only_changed_rule(settings, admin_engine):
         with admin_engine.connect() as c:  # the refusal changed nothing
             assert c.execute(text("SELECT count(*) FROM client_provider_choices WHERE tenant_id=:t"), {"t": TN}).scalar() == 1
             assert c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname='client_provider_choices'")).scalar()
+        drop_m44_rows(admin_engine)
+        with admin_engine.begin() as c:
+            marked = set(c.execute(text("SELECT tenant_id FROM internal_test_clients")).scalars())
+            assert marked <= {"tenant-synthetic-1", "tenant-synthetic-2", "demo-forex", "demo-bakery", "demo-fitness"}
+            c.execute(text("INSERT INTO development_shutdowns (tenant_id, code) VALUES (:t, 'STOPPED_BY_PERSON')"), {"t": TN})
+        with pytest.raises(DBAPIError, match="development testing records exist"):
+            _alembic("downgrade", PREV)
     finally:
         drop_m44_rows(admin_engine)
         bootstrap.migrate(settings)
