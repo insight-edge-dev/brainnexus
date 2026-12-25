@@ -196,8 +196,8 @@ def test_earlier_requests_keep_their_ids():
     req = B.BriefRequest(topic="SIP basics", format_key="carousel", platform="whatsapp",
                          copy_override=_copy(), calc_kind="sip_growth", calc_inputs={"monthly_amount": 5000})
     doc = req.identity()
-    assert not any(k in doc for k in ('"category"', '"dataset"', '"sources"', '"artwork_led"'))
-    old = req.model_dump_json(exclude={"artwork_led": True, "category": True, "dataset": True,
+    assert not any(k in doc for k in ('"category"', '"dataset"', '"sources"', '"artwork_led"', '"language"'))
+    old = req.model_dump_json(exclude={"artwork_led": True, "category": True, "dataset": True, "language": True,
                                        "copy_override": {"sources"}})
     assert hashlib.sha256(doc.encode()).digest() == hashlib.sha256(old.encode()).digest()
 
