@@ -19,6 +19,7 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel
 
 from brain_nexus.core.clients import ClientError
+from brain_nexus.sandbox.media_views import Output, StepRequest
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.executions import Executions
 
@@ -85,6 +86,11 @@ class GraphNode(BaseModel):
     position: GraphPosition | None
     child: RunLink | None
     assets: int
+    origin: Literal["real", "simulated", "none"]  # Mission 44: who made the result, at a glance
+    preview_sha256: str | None = None                       # the first picture of this step, in the content item
+    made_with: str | None = None                            # operators only, like the two below
+    cost_microcredits: int | None = None
+    attempts: int | None = None
 
 
 class GraphEdge(BaseModel):
@@ -98,6 +104,22 @@ class TimelineEntry(BaseModel):
     node: str
     state: State
     text: str | None
+
+
+class ProviderTotal(BaseModel):
+    provider: str
+    requests: int
+    cost_microcredits: int | None
+
+
+class RunTotals(BaseModel):
+    """Requests and recorded spend of the run. ``None`` is "not reported"; it is never shown as zero."""
+    provider_requests: int
+    real_requests: int
+    cost_microcredits: int | None
+    reserved_microcredits: int | None
+    without_cost: int
+    by_provider: list[ProviderTotal]
 
 
 class ExecutionHead(BaseModel):
@@ -122,6 +144,19 @@ class ExecutionHead(BaseModel):
     client_view: bool
 
 
+class StepAsset(BaseModel):
+    sha256: str
+    mime_type: str | None
+    role: str | None
+    synthetic: bool
+    output: Output | None = None
+    in_content: bool = True  # else a working file: read through the media library
+
+
+class RunFile(StepAsset):
+    node: str  # the step that made it
+
+
 class ExecutionGraphOut(ExecutionHead):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
@@ -132,6 +167,11 @@ class ExecutionGraphOut(ExecutionHead):
     stalled: bool
     origin: Origin
     revision: str
+    duration_ms: int | None
+    files: list[RunFile]
+    totals: RunTotals | None  # operators only
+    costs_visible: bool       # amounts are for the platform and the client's owner, as on the content page
+    output: Output | None     # the strictest true label of the files of this run
 
 
 class Fact(BaseModel):
@@ -142,13 +182,6 @@ class Fact(BaseModel):
 class Check(BaseModel):
     name: str
     ok: bool
-
-
-class StepAsset(BaseModel):
-    sha256: str
-    mime_type: str | None
-    role: str | None
-    synthetic: bool
 
 
 class StageOfStep(BaseModel):
@@ -191,7 +224,7 @@ class StepCost(BaseModel):
     real_requests: int
     used_units: float | None
     reserved_units: float | None
-    actual_microcredits: int
+    actual_microcredits: int | None
     estimated_bound_microcredits: int | None
     basis: str | None
 
@@ -225,7 +258,6 @@ class NodeInspector(GraphNode):
     stages: list[StageOfStep]
     approval: StepApproval | None
     content_id: str | None
-    origin: Literal["real", "simulated", "none"]
     history: list[TimelineEntry]
     # operator information: never filled for a client
     component: str | None = None
@@ -233,8 +265,8 @@ class NodeInspector(GraphNode):
     outputs: list[str] | None = None
     agents: list[StepAgent] | None = None
     provider: StepProvider | None = None
+    requests: list[StepRequest] | None = None
     cost: StepCost | None = None
-    attempts: int | None = None
     error_code: str | None = None
     recovery: str | None = None
     sources: list[StepSource] | None = None

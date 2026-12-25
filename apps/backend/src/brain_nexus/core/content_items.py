@@ -43,7 +43,7 @@ from brain_nexus.infra.db import Database
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0050_benchmark_limits"
+SCHEMA_REVISION = "0051_parallel_steps"
 
 
 def run_root(key: str) -> str:
@@ -476,7 +476,25 @@ class ContentCenter:
         """The current view of the named items, computed from their records; an id that is not an item is left out."""
         d = self._load(tid, brand, content_ids)
         items = self._assemble(d)
-        return {c: self._summary(p, d, c, items[c]) for c in content_ids if c in items}
+        rows = [self._summary(p, d, c, items[c]) for c in content_ids if c in items]
+        self._mark_outputs(tid, rows)
+        return {r["content_id"]: r for r in rows}
+
+    def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> dict[str, str]:
+        """Real AI, development test, own file or sandbox (Mission 44): from the recorded source of each file."""
+        from brain_nexus.media import output_class
+
+        found: dict[str, str] = {}
+        want: dict[str, set[str]] = {}
+        for r in rows:
+            if r["brand_id"] and r["_files"]:
+                want.setdefault(r["brand_id"], set()).update(r["_files"])
+        for brand, shas in want.items():
+            with self.db.scoped(tid, brand) as conn:
+                found.update(output_class.classes(conn, tid, brand, shas))
+        for r in rows:
+            r["output"] = output_class.overall(found.get(x) for x in r.pop("_files"))
+        return found
 
     # ---- assembly ----------------------------------------------------------------------------------------------
     @staticmethod
@@ -643,7 +661,7 @@ class ContentCenter:
             "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
             "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
             "synthetic": not assets or any(x["synthetic"] for x in assets),
-            "holds": holds, "created_at": _ts(first.created_at),
+            "_files": [x["sha256"] for x in assets], "holds": holds, "created_at": _ts(first.created_at),
             "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
                 "finished_at"), cur.created_at] if _dt(x))),
         }
@@ -747,13 +765,16 @@ class ContentCenter:
         versions = self._assemble(d).get(content_id)
         if not versions:
             raise ContentError(404, "NOT_FOUND", "content item not found")
-        summary = self._summary(p, d, content_id, versions)
+        summary = {**self._summary(p, d, content_id, versions), "output": None}
+        summary.pop("_files")
         if not self._visible(p, summary):
             raise ContentError(404, "NOT_FOUND", "content item not found")
         return d, content_id, versions, summary
 
     def get(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
             ) -> dict[str, Any]:
+        from brain_nexus.media import output_class
+
         d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
         self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid})
         n = len(versions) if version is None else version
@@ -770,7 +791,10 @@ class ContentCenter:
             if v.prun is not None:
                 vs = stages if i == n else _norm_stages(v.prun["stages"])
                 assets += self._assets(vs, state if i == n else (v.prun["state"] or {}), i)
-        out = {**summary,
+        shown = {"brand_id": summary["brand_id"], "_files": [a["sha256"] for a in assets]}
+        kinds = self._mark_outputs(d.tid, [shown])
+        assets = [{**a, "output": kinds.get(a["sha256"])} for a in assets]
+        out = {**summary, "output": output_class.overall(a["output"] for a in assets if a["version"] == n),
                "selected_version": n, "selected_status": status, "selected_status_label": STATUS_LABELS[status],
                "selected_status_reason": reason[:400], "selected_required_action": action,
                "versions": [self._version_view(d, cid, v, i) for i, v in enumerate(versions, 1)],
@@ -787,7 +811,8 @@ class ContentCenter:
                "revisions": [self._revision_view(rv, versions) for rv in d.revisions if rv["content_id"] == cid],
                "retry": self._retry_view(sel),
                "actions": self._actions(p, d, cid, versions, summary),
-               "costs": self._costs(stages, sel) if _costs_visible(p) else None,
+               "costs": {**self._costs(stages, sel), "media": self._media_requests(d.tid, summary["brand_id"], sel, full)}
+               if _costs_visible(p) else None,
                "costs_visible": _costs_visible(p),
                "about": content_about.about(
                    self.db, p, d.tid, summary["brand_id"],
@@ -1067,6 +1092,15 @@ class ContentCenter:
                 "automation_status": a["status"] if a else None, "error_code": a["error_code"] if a else None,
                 "error": _explain(a["error_code"]) if a else None,
                 "retryable": bool(a and a["status"] in ("failed", "held") and int(a["attempt"]) < MAX_ATTEMPTS)}
+
+    def _media_requests(self, tid: str, brand: str | None, v: _Version, full: dict[str, Any] | None
+                        ) -> list[dict[str, Any]]:
+        from brain_nexus.media import run_requests
+
+        if v.prun is None or not brand:
+            return []
+        with self.db.scoped(tid, brand) as conn:
+            return run_requests.of_run(conn, tid, brand, str(v.prun["execution_id"]), (full or {}).get("result"))
 
     @staticmethod
     def _costs(stages: list[dict[str, Any]], v: _Version) -> dict[str, Any]:

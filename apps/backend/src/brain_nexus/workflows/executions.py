@@ -20,7 +20,9 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
+from brain_nexus.media import output_class
 from brain_nexus.workflows import execution_graph as eg
+from brain_nexus.workflows import execution_media as em
 
 PRODUCTION = "production_run_b9c"
 KINDS = ("automation", "production", "workflow")
@@ -65,6 +67,20 @@ SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' E
        coalesce(e.objective ? 'test' OR e.objective->>'test_run' = 'true', false) AS test_run
   FROM brain_executions e
  WHERE e.tenant_id = :t"""
+
+
+MONEY = ("cost_microcredits", "reserved_microcredits", "actual_microcredits", "estimated_bound_microcredits")
+
+
+def _sees_costs(p: Principal) -> bool:
+    """The same people who see the supplier costs of a content item."""
+    return is_platform_admin(p) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p))
+
+
+def _without_money(v: Any) -> Any:
+    if isinstance(v, dict):
+        return {k: None if k in MONEY else _without_money(x) for k, x in v.items()}
+    return [_without_money(x) for x in v] if isinstance(v, list) else v
 
 
 def _uuid(v: Any) -> uuid.UUID:
@@ -244,10 +260,14 @@ class Executions:
         idle = eg.duration_ms(head["updated_at"], eg.iso(datetime.now(timezone.utc)))
         stalled = moving and idle is not None and idle > eg.STALL_AFTER.total_seconds() * 1000
         now = [n.id for n in g.nodes if n.state in ("running", "retrying")]
-        return {**head, "nodes": [n.brief() for n in g.nodes], "edges": g.edge_views(),
+        out = {**head, "costs_visible": _sees_costs(p), "files": em.files(g), "nodes": [n.brief() for n in g.nodes], "edges": g.edge_views(),
                 "timeline": g.ordered_timeline(), "current": now,
                 "next": [n.id for n in g.nodes if n.state == "queued"][:3],
-                "moving": moving, "stalled": stalled, "origin": eg.origin(g), "revision": eg.revision(head["state"], g)}
+                "moving": moving, "stalled": stalled, "origin": eg.origin(g), "revision": eg.revision(head["state"], g),
+                "duration_ms": None if moving else eg.duration_ms(head["created_at"], head["updated_at"]),
+                "totals": g.totals,
+                "output": output_class.overall(a.get("output") for n in g.nodes for a in n.detail.get("assets") or [])}
+        return out if out["costs_visible"] else _without_money(out)
 
     def node(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, node_id: str, view: str = "steps"
              ) -> dict[str, Any]:
@@ -265,8 +285,9 @@ class Executions:
         if not client:
             out.update({k: d.get(k) for k in ("component", "inputs", "outputs", "agents", "provider", "cost", "attempts",
                                               "error_code", "recovery", "sources", "decision", "evidence_ids", "tools",
+                                              "requests",
                                               "gate", "confidence")})
-        return out
+        return out if _sees_costs(p) else _without_money(out)
 
     # ---- rows --------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -334,10 +355,14 @@ class Executions:
                 " worker_identity, reused_output, started_at, finished_at, created_at FROM media_jobs WHERE tenant_id=:t"
                 " AND brand_id=:b AND correlation_id LIKE :c AND created_at >= :at ORDER BY created_at LIMIT 60"),
                 a).mappings()]
-        return eg.production_graph(row, children=children, jobs=jobs, approvals=approvals, registry=self.registry,
-                                   publications=self._publications(conn, tid, aid, state.get("payload_sha256")),
-                                   client=client, cancelled=cancelled, explain=explain,
-                                   events=self._events(conn, row["execution_id"]))
+        g = eg.production_graph(row, children=children, jobs=jobs, approvals=approvals, registry=self.registry,
+                                publications=self._publications(conn, tid, aid, state.get("payload_sha256")),
+                                client=client, cancelled=cancelled, explain=explain,
+                                events=self._events(conn, row["execution_id"]))
+        em.enrich(g, em.load(self.db, tid, row["brand_id"], row, [c["execution_id"] for c in children], g,
+                             client=client), client=client)
+        g.totals = None if client else eg.totals(g)
+        return g
 
     @staticmethod
     def _publications(conn: Connection, tid: str, approval_id: Any, sha: Any) -> list[dict[str, Any]]:
@@ -406,8 +431,10 @@ class Executions:
             return head, prod
         pubs = self._publications(conn, tid, (((prow["result"] or {}).get("state") or {}).get("approval_id")
                                               if prow else None), None)
-        return head, eg.automation_graph(run, run["definition"] or {}, prod, fire=dict(fire) if fire else None,
-                                         publications=pubs, client=client, explain=explain)
+        g = eg.automation_graph(run, run["definition"] or {}, prod, fire=dict(fire) if fire else None,
+                                publications=pubs, client=client, explain=explain)
+        g.totals = prod.totals if prod else None
+        return head, g
 
 
 __all__ = ["Executions", "KINDS"]

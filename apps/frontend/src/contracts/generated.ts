@@ -331,6 +331,30 @@ export interface AnalyticsRunResult {
   "workflow"?: string | null;
 }
 
+export interface ApprovalAbout {
+  "content_id": string | null;
+  "execution": ApprovalAboutExecution | null;
+  "format_label": string | null;
+  "output": "real_ai" | "development_test" | "own_file" | "sandbox" | null;
+  "status_label": string | null;
+  "thumbnail_sha256": string | null;
+  "words": string | null;
+  "workflow": string | null;
+}
+
+export interface ApprovalAboutExecution {
+  "id": string;
+  "kind": "production" | "workflow";
+}
+
+export interface ApprovalCounts {
+  "GO": number;
+  "PENDING": number;
+  "REJECTED": number;
+  "REVOKED": number;
+  "working_steps": number;
+}
+
 export interface ApprovalDecisionRequest {
   "asset_hash": string;
   "content_version"?: number | null;
@@ -351,6 +375,7 @@ export interface ApprovalDecisionResponse {
 }
 
 export interface ApprovalItem {
+  "about"?: ApprovalAbout | null;
   "approval_id": string;
   "approver_id": string | null;
   "approver_kind": string | null;
@@ -358,6 +383,8 @@ export interface ApprovalItem {
   "brand_id": string | null;
   "content_version"?: number | null;
   "decision": "PENDING" | "GO" | "REJECTED" | "REVOKED";
+  "display_title"?: string | null;
+  "group"?: "content" | "draft" | "working_step" | null;
   "hold_reason": string | null;
   "kind": "content" | "regulated" | "signal";
   "note": string | null;
@@ -373,6 +400,7 @@ export interface ApprovalItem {
 }
 
 export interface ApprovalList {
+  "counts"?: ApprovalCounts | null;
   "items": ApprovalItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
@@ -2187,6 +2215,7 @@ export interface ContentAsset {
   "height": number | null;
   "kind": "image" | "video" | "audio" | "subtitle" | "manifest" | "document";
   "mime_type": string | null;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "previewable": boolean;
   "role": string | null;
   "sha256": string;
@@ -2223,6 +2252,7 @@ export interface ContentCosts {
   "automation_actual_microcredits": number | null;
   "automation_estimated_microcredits": number | null;
   "estimated_upper_bound_units": number | null;
+  "media"?: StepRequest[];
   "mock_requests": number | null;
   "provider_requests": number | null;
   "real_requests": number | null;
@@ -2303,6 +2333,7 @@ export interface ContentItemDetail {
   "links": ContentLinks;
   "live_publishing": "OFF";
   "origin": "automation" | "retry" | "manual" | "regeneration";
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "performance": ContentPerformance;
   "platform": string | null;
   "production_run_id": string | null;
@@ -2366,6 +2397,7 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "origin": "automation" | "retry" | "manual" | "regeneration";
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
@@ -3848,16 +3880,20 @@ export interface ExecutionGraphOut {
   "client_view": boolean;
   "content_id": string | null;
   "correlation_id": string | null;
+  "costs_visible": boolean;
   "created_at": string;
   "current": string[];
+  "duration_ms": number | null;
   "edges": GraphEdge[];
   "error_code": string | null;
+  "files": RunFile[];
   "id": string;
   "kind": "automation" | "production" | "workflow";
   "moving": boolean;
   "next": string[];
   "nodes": GraphNode[];
   "origin": "simulated" | "real_provider";
+  "output": "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "parent": RunLink | null;
   "production_run_id"?: string | null;
   "revision": string;
@@ -3868,6 +3904,7 @@ export interface ExecutionGraphOut {
   "test_run"?: boolean;
   "timeline": TimelineEntry[];
   "title": string;
+  "totals": RunTotals | null;
   "updated_at": string;
   "workflow": string | null;
 }
@@ -4242,14 +4279,19 @@ export interface GraphEdge {
 
 export interface GraphNode {
   "assets": number;
+  "attempts"?: number | null;
   "child": RunLink | null;
+  "cost_microcredits"?: number | null;
   "duration_ms": number | null;
   "finished_at": string | null;
   "group": string | null;
   "id": string;
   "kind": string;
   "label": string;
+  "made_with"?: string | null;
+  "origin": "real" | "simulated" | "none";
   "position": GraphPosition | null;
+  "preview_sha256"?: string | null;
   "reason": string | null;
   "started_at": string | null;
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
@@ -5108,6 +5150,7 @@ export interface LibraryAsset {
   "license_status": string;
   "mime_type": string | null;
   "on_hold": boolean;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "registered_by": string;
   "retention_days": number;
   "rights_status": string;
@@ -5139,11 +5182,13 @@ export interface LibraryAssetDetail {
   "kind": "image" | "video" | "audio" | "document";
   "label": string;
   "license_status": string;
+  "made_by"?: LibraryMadeBy | null;
   "made_from": LibraryRelated[];
   "made_from_unregistered": string[];
   "made_into": LibraryRelated[];
   "mime_type": string | null;
   "on_hold": boolean;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "provenance": Record<string, unknown>;
   "registered_by": string;
   "retention_days": number;
@@ -5241,6 +5286,11 @@ export interface LibraryList {
   "limit": number;
   "offset": number;
   "total": number;
+}
+
+export interface LibraryMadeBy {
+  "id": string;
+  "kind": "production";
 }
 
 export interface LibraryPurgeIn {
@@ -6135,6 +6185,7 @@ export interface NodeInspector {
   "confidence"?: number | string | null;
   "content_id": string | null;
   "cost"?: StepCost | null;
+  "cost_microcredits"?: number | null;
   "decision"?: StepDecision | null;
   "duration_ms": number | null;
   "error_code"?: string | null;
@@ -6148,14 +6199,17 @@ export interface NodeInspector {
   "inputs"?: string[] | null;
   "kind": string;
   "label": string;
+  "made_with"?: string | null;
   "media": StepAsset[];
   "origin": "real" | "simulated" | "none";
   "outputs"?: string[] | null;
   "position": GraphPosition | null;
+  "preview_sha256"?: string | null;
   "provider"?: StepProvider | null;
   "purpose": string | null;
   "reason": string | null;
   "recovery"?: string | null;
+  "requests"?: StepRequest[] | null;
   "sources"?: StepSource[] | null;
   "stages": StageOfStep[];
   "started_at": string | null;
@@ -6471,6 +6525,11 @@ export interface PageLinks {
   "updated_at"?: string | null;
   "url": string;
   "video"?: VideoRef | null;
+}
+
+export interface PassedOver {
+  "engine": string;
+  "reason": string;
 }
 
 export interface PatternCount {
@@ -8117,6 +8176,12 @@ export interface ProviderSelectionVersion {
   "version": number;
 }
 
+export interface ProviderTotal {
+  "cost_microcredits": number | null;
+  "provider": string;
+  "requests": number;
+}
+
 export interface ProviderUse {
   "model": string | null;
   "provider": string;
@@ -9025,6 +9090,16 @@ export interface RunDetailOut {
   "timing"?: Record<string, unknown> | null;
 }
 
+export interface RunFile {
+  "in_content"?: boolean;
+  "mime_type": string | null;
+  "node": string;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
+  "role": string | null;
+  "sha256": string;
+  "synthetic": boolean;
+}
+
 export interface RunIn {
   "account_id"?: string | null;
   "trigger"?: "manual" | "test";
@@ -9054,6 +9129,15 @@ export interface RunOut {
   "synthetic": true;
   "timing"?: Record<string, unknown> | null;
   "trigger": string;
+}
+
+export interface RunTotals {
+  "by_provider": ProviderTotal[];
+  "cost_microcredits": number | null;
+  "provider_requests": number;
+  "real_requests": number;
+  "reserved_microcredits": number | null;
+  "without_cost": number;
 }
 
 export interface Scene {
@@ -9717,14 +9801,16 @@ export interface StepApproval {
 }
 
 export interface StepAsset {
+  "in_content"?: boolean;
   "mime_type": string | null;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "role": string | null;
   "sha256": string;
   "synthetic": boolean;
 }
 
 export interface StepCost {
-  "actual_microcredits": number;
+  "actual_microcredits": number | null;
   "basis": string | null;
   "estimated_bound_microcredits": number | null;
   "provider_requests": number;
@@ -9751,6 +9837,26 @@ export interface StepItem {
 export interface StepProvider {
   "mode": "real" | "simulated" | "none";
   "uses"?: ProviderUse[];
+}
+
+export interface StepRequest {
+  "asset_sha256": string | null;
+  "cost_microcredits": number | null;
+  "cost_status": string | null;
+  "engine": string | null;
+  "finished_at": string | null;
+  "model": string | null;
+  "need_id": string;
+  "note": string | null;
+  "passed_over": PassedOver[];
+  "provider": string;
+  "real": boolean;
+  "reasons": string[];
+  "reserved_microcredits": number | null;
+  "role": string;
+  "started_at": string | null;
+  "state": "queued" | "running" | "completed" | "held" | "failed" | "skipped";
+  "units": number | null;
 }
 
 export interface StepSource {

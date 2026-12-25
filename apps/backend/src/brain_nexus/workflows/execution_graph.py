@@ -117,7 +117,18 @@ class Node:
         return {"id": self.id, "label": self.label, "kind": self.kind, "state": self.state, "sub": self.sub,
                 "group": self.group, "started_at": self.started_at, "finished_at": self.finished_at,
                 "duration_ms": duration_ms(self.started_at, self.finished_at), "reason": self.reason,
-                "position": self.position, "child": self.child, "assets": self.assets}
+                "position": self.position, "child": self.child, "assets": self.assets, **self.glance()}
+
+    def glance(self) -> dict[str, Any]:
+        """What the box itself shows besides its state: who made the result, what it cost, and its first picture."""
+        prov, files = self.detail.get("provider") or {}, self.detail.get("assets") or []
+        uses = [u for u in prov.get("uses") or [] if u.get("real")]
+        shown = next((a for a in files if str(a.get("mime_type") or "").startswith("image/") and a.get("in_content", True)), None)
+        return {"origin": prov.get("mode") or "none",
+                "made_with": ", ".join(dict.fromkeys(" · ".join(x for x in (u["provider"], u.get("model")) if x)
+                                                    for u in uses)) or None,
+                "cost_microcredits": real_cost(self.detail), "attempts": self.detail.get("attempts"),
+                "preview_sha256": shown["sha256"] if shown else None}
 
 
 @dataclass
@@ -125,6 +136,7 @@ class Graph:
     nodes: list[Node] = field(default_factory=list)
     edges: list[tuple[str, str]] = field(default_factory=list)
     timeline: list[dict[str, Any]] = field(default_factory=list)
+    totals: dict[str, Any] | None = None  # requests and money of the run; operator information
 
     def by_id(self) -> dict[str, Node]:
         return {n.id: n for n in self.nodes}
@@ -153,6 +165,52 @@ class Graph:
 def duration_ms(a: Any, b: Any) -> int | None:
     x, y = _dt(a), _dt(b)
     return None if x is None or y is None or y < x else int((y - x).total_seconds() * 1000)
+
+
+def real_cost(detail: dict[str, Any]) -> int | None:
+    """Recorded real spend of a step: its text requests plus the media it ordered. ``None``: no real request, or a
+    request whose cost nobody has confirmed."""
+    cost, asked = detail.get("cost") or {}, [r for r in detail.get("requests") or [] if r["real"]]
+    if any(r["cost_microcredits"] is None for r in asked) or not (asked or cost.get("real_requests")):
+        return None
+    return sum(int(r["cost_microcredits"]) for r in asked) + int(cost.get("actual_microcredits") or 0
+                                                                 if cost.get("real_requests") else 0)
+
+
+def totals(g: Graph) -> dict[str, Any]:
+    """Requests and money of a whole run, from its stages. Costs without a figure are counted, not hidden."""
+    by: dict[str, dict[str, Any]] = {}
+    out = {"provider_requests": 0, "real_requests": 0, "cost_microcredits": None, "reserved_microcredits": None,
+           "without_cost": 0}
+
+    def add(provider: str, n: int, cost: int | None) -> None:
+        x = by.setdefault(provider, {"provider": provider, "requests": 0, "cost_microcredits": None})
+        x["requests"] += n
+        if cost is not None:
+            x["cost_microcredits"] = (x["cost_microcredits"] or 0) + cost
+            out["cost_microcredits"] = (out["cost_microcredits"] or 0) + cost
+
+    for n in g.nodes:
+        c = n.detail.get("cost") or {}
+        real = int(c.get("real_requests") or 0)
+        out["provider_requests"] += int(c.get("provider_requests") or 0)
+        if real:
+            out["real_requests"] += real
+            add(next((u["provider"] for u in (n.detail.get("provider") or {}).get("uses") or [] if u.get("real")),
+                     "not reported"), real, int(c.get("actual_microcredits") or 0))
+        if n.kind != "provider":
+            continue
+        for r in n.detail.get("requests") or []:
+            out["provider_requests"] += 1
+            if not r["real"]:
+                continue
+            out["real_requests"] += 1
+            add(r["provider"], 1, r["cost_microcredits"])
+            if r["cost_microcredits"] is None:
+                out["without_cost"] += 1
+                if r["reserved_microcredits"] is not None:
+                    out["reserved_microcredits"] = (out["reserved_microcredits"] or 0) + r["reserved_microcredits"]
+    return {**out, "by_provider": [by[k] for k in sorted(by)]}
 
 
 def _text(v: Any, n: int = 300) -> str:
@@ -380,7 +438,8 @@ def _attach_children(g: Graph, row: dict[str, Any], children: Any, jobs: Any, re
         shas = [a for a in j.get("output_assets") or [] if isinstance(a, str) and _SHA.match(a)]
         n.assets = len(shas)
         n.detail = {"purpose": "A render job on the separate media worker.", "error_code": j.get("error_code"),
-                    "assets": [{"sha256": s, "mime_type": None, "role": None, "synthetic": True} for s in shas],
+                    "assets": [{"sha256": s, "mime_type": None, "role": None, "synthetic": True, "in_content": False}
+                               for s in shas],
                     "attempts": int(j.get("activity_attempts") or 0) or None,
                     "facts": [{"name": "stage", "value": _text(j.get("stage"))},
                               {"name": "worker", "value": _text(j.get("worker_identity") or "not assigned yet")},
@@ -400,6 +459,21 @@ def cost_view(c: Any) -> dict[str, Any] | None:
             # actual = recorded real spend; the bound is unknown (None) without an owner-verified rate
             "actual_microcredits": int(c.get("real_spent_microcredits") or 0),
             "estimated_bound_microcredits": c.get("estimated_upper_bound_microcredits"), "basis": c.get("basis")}
+
+
+def add_costs(costs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The cost of a step that several stages carry out. A bound that one of them does not know is not known."""
+    if not costs:
+        return None
+
+    def total(k: str) -> Any:
+        have = [c[k] for c in costs]
+        return None if any(x is None for x in have) else sum(have)
+
+    bases = list(dict.fromkeys(c["basis"] for c in costs if c["basis"]))
+    return {**{k: total(k) for k in ("provider_requests", "real_requests", "used_units", "reserved_units",
+                                     "actual_microcredits", "estimated_bound_microcredits")},
+            "basis": "; ".join(bases) or None}
 
 
 def approval_view(a: dict[str, Any], client: bool) -> dict[str, Any]:
@@ -583,6 +657,9 @@ def automation_graph(run: dict[str, Any], definition: dict[str, Any], prod: Grap
             if not client:
                 n.detail["agents"] = [a for p in parts for a in p.detail.get("agents") or []][:20]
                 n.detail["checks"] = [c for p in parts for c in p.detail.get("checks") or []][:40]
+                n.detail["sources"] = [x for p in parts for x in p.detail.get("sources") or []][:50]
+                n.detail["requests"] = [x for p in parts for x in p.detail.get("requests") or []]
+                n.detail["cost"] = add_costs([p.detail["cost"] for p in parts if p.detail.get("cost")])
                 n.detail["error_code"] = next((p.detail["error_code"] for p in parts if p.detail.get("error_code")), None)
             for k in owned[d["id"]]:
                 g.timeline += [{**e, "node": n.id} for e in (prod.timeline if prod else []) if e["node"] == k]
@@ -747,7 +824,7 @@ def origin(g: Graph) -> str:
 
 
 def revision(state: str, g: Graph) -> str:
-    raw = json.dumps([state, [(n.id, n.state, n.assets, n.finished_at) for n in g.nodes]], sort_keys=True)
+    raw = json.dumps([state, [(n.id, n.state, n.assets, n.finished_at, real_cost(n.detail)) for n in g.nodes]], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 

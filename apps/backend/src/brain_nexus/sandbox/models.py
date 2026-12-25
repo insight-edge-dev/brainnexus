@@ -183,6 +183,31 @@ class AgentList(Page):
     synthetic: Literal[True] = True
 
 
+class ApprovalAboutExecution(ResponseModel):
+    kind: Literal["production", "workflow"]
+    id: str
+
+
+class ApprovalAbout(ResponseModel):
+    """What a person is asked about (Mission 44); every part that no record carries is absent."""
+    content_id: str | None
+    execution: ApprovalAboutExecution | None
+    workflow: str | None
+    format_label: str | None
+    status_label: str | None
+    thumbnail_sha256: str | None
+    output: Literal["real_ai", "development_test", "own_file", "sandbox"] | None
+    words: str | None  # the first part of a draft's text
+
+
+class ApprovalCounts(ResponseModel):
+    PENDING: int
+    GO: int
+    REJECTED: int
+    REVOKED: int
+    working_steps: int
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -203,11 +228,15 @@ class ApprovalItem(ResponseModel):
     separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
     viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
     content_version: int | None = None  # Mission 39 lane H: bumped on every content revision (sign-offs bind to it)
+    group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
+    display_title: str | None = None
+    about: ApprovalAbout | None = None
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
+    counts: ApprovalCounts | None = None
     synthetic: Literal[True] = True
 
 

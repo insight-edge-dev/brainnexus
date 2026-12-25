@@ -2205,6 +2205,174 @@
         "title": "AnalyticsRunResult",
         "type": "object"
       },
+      "ApprovalAbout": {
+        "additionalProperties": false,
+        "description": "What a person is asked about (Mission 44); every part that no record carries is absent.",
+        "properties": {
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalAboutExecution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format Label"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Label"
+          },
+          "thumbnail_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Sha256"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          }
+        },
+        "required": [
+          "content_id",
+          "execution",
+          "workflow",
+          "format_label",
+          "status_label",
+          "thumbnail_sha256",
+          "output",
+          "words"
+        ],
+        "title": "ApprovalAbout",
+        "type": "object"
+      },
+      "ApprovalAboutExecution": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "production",
+              "workflow"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "ApprovalAboutExecution",
+        "type": "object"
+      },
+      "ApprovalCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "GO": {
+            "title": "Go",
+            "type": "integer"
+          },
+          "PENDING": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "REJECTED": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "REVOKED": {
+            "title": "Revoked",
+            "type": "integer"
+          },
+          "working_steps": {
+            "title": "Working Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "PENDING",
+          "GO",
+          "REJECTED",
+          "REVOKED",
+          "working_steps"
+        ],
+        "title": "ApprovalCounts",
+        "type": "object"
+      },
       "ApprovalDecisionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2349,6 +2517,16 @@
       "ApprovalItem": {
         "additionalProperties": false,
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalAbout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "approval_id": {
             "title": "Approval Id",
             "type": "string"
@@ -2417,6 +2595,33 @@
             ],
             "title": "Decision",
             "type": "string"
+          },
+          "display_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Title"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "enum": [
+                  "content",
+                  "draft",
+                  "working_step"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "hold_reason": {
             "anyOf": [
@@ -2545,6 +2750,16 @@
       "ApprovalList": {
         "additionalProperties": false,
         "properties": {
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ApprovalItem"
@@ -14511,6 +14726,23 @@
             ],
             "title": "Mime Type"
           },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
           "previewable": {
             "title": "Previewable",
             "type": "boolean"
@@ -14723,6 +14955,14 @@
               }
             ],
             "title": "Estimated Upper Bound Units"
+          },
+          "media": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StepRequest"
+            },
+            "title": "Media",
+            "type": "array"
           },
           "mock_requests": {
             "anyOf": [
@@ -15290,6 +15530,23 @@
             "title": "Origin",
             "type": "string"
           },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
           "performance": {
             "$ref": "#/components/schemas/ContentPerformance"
           },
@@ -15801,6 +16058,23 @@
             ],
             "title": "Origin",
             "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
           },
           "platform": {
             "anyOf": [
@@ -25412,6 +25686,10 @@
             ],
             "title": "Correlation Id"
           },
+          "costs_visible": {
+            "title": "Costs Visible",
+            "type": "boolean"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -25422,6 +25700,17 @@
             },
             "title": "Current",
             "type": "array"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
           },
           "edges": {
             "items": {
@@ -25440,6 +25729,13 @@
               }
             ],
             "title": "Error Code"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RunFile"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "id": {
             "title": "Id",
@@ -25479,6 +25775,23 @@
             ],
             "title": "Origin",
             "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
           },
           "parent": {
             "anyOf": [
@@ -25557,6 +25870,16 @@
             "title": "Title",
             "type": "string"
           },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updated_at": {
             "title": "Updated At",
             "type": "string"
@@ -25599,7 +25922,12 @@
           "moving",
           "stalled",
           "origin",
-          "revision"
+          "revision",
+          "duration_ms",
+          "files",
+          "totals",
+          "costs_visible",
+          "output"
         ],
         "title": "ExecutionGraphOut",
         "type": "object"
@@ -27849,6 +28177,17 @@
             "title": "Assets",
             "type": "integer"
           },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
           "child": {
             "anyOf": [
               {
@@ -27858,6 +28197,17 @@
                 "type": "null"
               }
             ]
+          },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
           },
           "duration_ms": {
             "anyOf": [
@@ -27904,6 +28254,26 @@
             "title": "Label",
             "type": "string"
           },
+          "made_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Made With"
+          },
+          "origin": {
+            "enum": [
+              "real",
+              "simulated",
+              "none"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
           "position": {
             "anyOf": [
               {
@@ -27913,6 +28283,17 @@
                 "type": "null"
               }
             ]
+          },
+          "preview_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Sha256"
           },
           "reason": {
             "anyOf": [
@@ -27978,7 +28359,8 @@
           "reason",
           "position",
           "child",
-          "assets"
+          "assets",
+          "origin"
         ],
         "title": "GraphNode",
         "type": "object"
@@ -33589,6 +33971,23 @@
             "title": "On Hold",
             "type": "boolean"
           },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
           "registered_by": {
             "title": "Registered By",
             "type": "string"
@@ -33822,6 +34221,16 @@
             "title": "License Status",
             "type": "string"
           },
+          "made_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryMadeBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "made_from": {
             "items": {
               "$ref": "#/components/schemas/LibraryRelated"
@@ -33857,6 +34266,23 @@
           "on_hold": {
             "title": "On Hold",
             "type": "boolean"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
           },
           "provenance": {
             "additionalProperties": true,
@@ -34447,6 +34873,26 @@
           "offset"
         ],
         "title": "LibraryList",
+        "type": "object"
+      },
+      "LibraryMadeBy": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "production",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "LibraryMadeBy",
         "type": "object"
       },
       "LibraryPurgeIn": {
@@ -40309,6 +40755,17 @@
               }
             ]
           },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
           "decision": {
             "anyOf": [
               {
@@ -40428,6 +40885,17 @@
             "title": "Label",
             "type": "string"
           },
+          "made_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Made With"
+          },
           "media": {
             "items": {
               "$ref": "#/components/schemas/StepAsset"
@@ -40467,6 +40935,17 @@
                 "type": "null"
               }
             ]
+          },
+          "preview_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Sha256"
           },
           "provider": {
             "anyOf": [
@@ -40510,6 +40989,20 @@
               }
             ],
             "title": "Recovery"
+          },
+          "requests": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepRequest"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requests"
           },
           "sources": {
             "anyOf": [
@@ -40600,6 +41093,7 @@
           "position",
           "child",
           "assets",
+          "origin",
           "purpose",
           "facts",
           "checks",
@@ -40607,7 +41101,6 @@
           "stages",
           "approval",
           "content_id",
-          "origin",
           "history"
         ],
         "title": "NodeInspector",
@@ -42705,6 +43198,24 @@
           "breadcrumb"
         ],
         "title": "PageLinks",
+        "type": "object"
+      },
+      "PassedOver": {
+        "properties": {
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "reason"
+        ],
+        "title": "PassedOver",
         "type": "object"
       },
       "PatternCount": {
@@ -53297,6 +53808,36 @@
         "title": "ProviderSelectionVersion",
         "type": "object"
       },
+      "ProviderTotal": {
+        "properties": {
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "requests",
+          "cost_microcredits"
+        ],
+        "title": "ProviderTotal",
+        "type": "object"
+      },
       "ProviderUse": {
         "properties": {
           "model": {
@@ -59158,6 +59699,75 @@
         "title": "RunDetailOut",
         "type": "object"
       },
+      "RunFile": {
+        "properties": {
+          "in_content": {
+            "default": true,
+            "title": "In Content",
+            "type": "boolean"
+          },
+          "mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime Type"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sha256",
+          "mime_type",
+          "role",
+          "synthetic",
+          "node"
+        ],
+        "title": "RunFile",
+        "type": "object"
+      },
       "RunIn": {
         "additionalProperties": false,
         "properties": {
@@ -59331,6 +59941,62 @@
           "error_code"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "RunTotals": {
+        "description": "Requests and recorded spend of the run. ``None`` is \"not reported\"; it is never shown as zero.",
+        "properties": {
+          "by_provider": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderTotal"
+            },
+            "title": "By Provider",
+            "type": "array"
+          },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "provider_requests": {
+            "title": "Provider Requests",
+            "type": "integer"
+          },
+          "real_requests": {
+            "title": "Real Requests",
+            "type": "integer"
+          },
+          "reserved_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved Microcredits"
+          },
+          "without_cost": {
+            "title": "Without Cost",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider_requests",
+          "real_requests",
+          "cost_microcredits",
+          "reserved_microcredits",
+          "without_cost",
+          "by_provider"
+        ],
+        "title": "RunTotals",
         "type": "object"
       },
       "Scene": {
@@ -63490,6 +64156,11 @@
       },
       "StepAsset": {
         "properties": {
+          "in_content": {
+            "default": true,
+            "title": "In Content",
+            "type": "boolean"
+          },
           "mime_type": {
             "anyOf": [
               {
@@ -63500,6 +64171,23 @@
               }
             ],
             "title": "Mime Type"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "enum": [
+                  "real_ai",
+                  "development_test",
+                  "own_file",
+                  "sandbox"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
           },
           "role": {
             "anyOf": [
@@ -63533,8 +64221,15 @@
       "StepCost": {
         "properties": {
           "actual_microcredits": {
-            "title": "Actual Microcredits",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Microcredits"
           },
           "basis": {
             "anyOf": [
@@ -63718,6 +64413,184 @@
           "mode"
         ],
         "title": "StepProvider",
+        "type": "object"
+      },
+      "StepRequest": {
+        "description": "One order to a provider, with the recorded reason for the engine and the metered cost.",
+        "properties": {
+          "asset_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Sha256"
+          },
+          "cost_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Microcredits"
+          },
+          "cost_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Status"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "need_id": {
+            "title": "Need Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "passed_over": {
+            "items": {
+              "$ref": "#/components/schemas/PassedOver"
+            },
+            "title": "Passed Over",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "real": {
+            "title": "Real",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "reserved_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reserved Microcredits"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "held",
+              "failed",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          }
+        },
+        "required": [
+          "need_id",
+          "role",
+          "provider",
+          "model",
+          "engine",
+          "state",
+          "reasons",
+          "passed_over",
+          "note",
+          "reserved_microcredits",
+          "cost_microcredits",
+          "cost_status",
+          "units",
+          "real",
+          "asset_sha256",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "StepRequest",
         "type": "object"
       },
       "StepSource": {
@@ -75187,6 +76060,7 @@
     },
     "/sandbox/v1/approvals": {
       "get": {
+        "description": "``counts`` covers every approval of the scope that passes the group filters, not only this page.",
         "operationId": "approvals_sandbox_v1_approvals_get",
         "parameters": [
           {
@@ -75219,6 +76093,73 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "content",
+                    "draft",
+                    "working_step"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PENDING",
+                    "GO",
+                    "REJECTED",
+                    "REVOKED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "oldest",
+              "enum": [
+                "oldest",
+                "newest"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hide_working_steps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Hide Working Steps",
+              "type": "boolean"
             }
           },
           {

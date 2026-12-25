@@ -15,12 +15,13 @@ from fastapi import APIRouter, Header, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (BRAND_REQUIRED, CLIENT_REQUIRED, ClientStore, is_platform_admin, operator_tenant)
 from brain_nexus.media import deliverables
 from brain_nexus.media.api_models import LifecycleEvent, MediaStorageObject, MediaStorageUsage
 from brain_nexus.media.library import MediaLibrary, store_health
 from brain_nexus.media.lifecycle import LifecycleError
+from brain_nexus.sandbox.media_views import Output
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 HOLD_ROLES = frozenset({"tenant_admin", "sandbox_approver"})
@@ -90,6 +91,7 @@ class LibraryAsset(_Out):
     in_use: bool
     in_use_reason: str | None
     upload: LibraryUpload | None
+    output: Output | None = None    # Mission 44: real AI, development test, own file or sandbox
     content: LibraryContent | None  # the content the file was made for, when a run records it
 
 
@@ -138,7 +140,13 @@ class LibraryRights(_Out):
     reasons: list[str]
 
 
+class LibraryMadeBy(_Out):
+    kind: Literal["production"]
+    id: str
+
+
 class LibraryAssetDetail(LibraryAsset):
+    made_by: LibraryMadeBy | None = None  # the execution that made it; absent for a client viewer's draft test
     provenance: dict[str, Any]
     storage_object: MediaStorageObject | None
     used_by: list[LibraryUse]
@@ -418,8 +426,11 @@ def build_media_library_router(svc: Any) -> APIRouter:
     @r.get("/assets/{sha}", response_model=LibraryAssetDetail)
     def asset(sha: str = Sha, tenant_id: str | None = None, brand_id: str | None = None,
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        _, tid, b = one(authorization, tenant_id, brand_id, f"asset {sha[:12]}")
-        return call(lib.detail, tid, b, sha)
+        p, tid, b = one(authorization, tenant_id, brand_id, f"asset {sha[:12]}")
+        out = call(lib.detail, tid, b, sha)
+        if is_client(p) and out["made_by"] and not lib.shown_to_clients(tid, b, out["made_by"]["id"]):
+            out["made_by"] = None
+        return out
 
     # ---- changes -------------------------------------------------------------------------------------------------
     NEED_WRITE = "media writes need the publisher or brand_editor role"
