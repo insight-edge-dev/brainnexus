@@ -271,6 +271,14 @@ class PublishingEngine:
         if pol:
             raise EngineError(422, "POLICY_REJECTED", "content fails the publishing policy",
                               {"issues": [i.__dict__ for i in pol]})
+        if content.get("contains_synthetic_media") is False:
+            from brain_nexus.media import media_status
+
+            with self.db.scoped(tenant, brand) as conn:
+                made = media_status.of(conn, tenant, brand, [asset_sha256]).get(asset_sha256)
+            if made and made["origin"] == "REAL_AI_GENERATED":  # Mission 44: the declaration may never contradict the record
+                raise EngineError(422, "SYNTHETIC_MEDIA_NOT_DECLARED", "this file contains AI-generated media: declare "
+                                  "altered or synthetic content")
         aid = None
         if approval_id is not None:
             try:
@@ -392,12 +400,22 @@ class PublishingEngine:
 
         return exclusive(self.db.engine.url, f"publication:{job_id}")
 
+    @staticmethod
+    def _released(conn: Connection, job: dict[str, Any]) -> bool:
+        if job["platform"] != "whatsapp":
+            return False
+        from brain_nexus.publishing.manual_release import open_release
+
+        return open_release(conn, job["tenant_id"], job["job_id"]) is not None
+
     def _hold_reason(self, conn: Connection, job: dict[str, Any], p: Principal) -> str | None:
         """What holds a due job, read from the database: takeover, account status, approval of the exact asset."""
         if job["automated"] or not p.human:
             tk = takeover.state(conn, job["tenant_id"], job["brand_id"], lock="share")
             if tk["active"] or int(tk["fence"]) != int(job["takeover_fence"]):
                 return takeover.ACTIVE if tk["active"] else takeover.FENCED
+        if self._released(conn, job):
+            return "MANUAL_RELEASE_OPEN"  # Mission 44: a person is about to post this by hand; the engine keeps off
         acct = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                             {"t": job["tenant_id"], "a": job["account_id"]}).scalar()
         if acct in ("suspended", "disabled", "archived"):
@@ -630,6 +648,10 @@ class PublishingEngine:
         self._visible(p, job)
         if job["state"] != "RECONCILE_REQUIRED":
             raise EngineError(409, "NOT_RECONCILABLE", f"publication job is {job['state']}")
+        with self.db.scoped(tenant, job["brand_id"]) as conn:
+            if self._released(conn, job):
+                raise EngineError(409, "MANUAL_RELEASE_OPEN", "a person holds the work order of this update: record its "
+                                  "receipt, or that it was not posted")
         ad = self.adapter(job["platform"])
         ctx = self._ctx(job, p.actor_id, max(1, job["attempts"]))
         extra: dict[str, Any] = {}

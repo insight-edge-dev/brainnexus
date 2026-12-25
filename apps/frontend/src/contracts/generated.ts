@@ -6672,6 +6672,14 @@ export interface PacingRules {
   "source"?: string;
 }
 
+export interface PackageFile {
+  "bytes": number | null;
+  "in_library": boolean;
+  "mime": string | null;
+  "name": string;
+  "sha256": string;
+}
+
 export interface PageAudit {
   "blocked_resources"?: number | null;
   "canonical"?: string | null;
@@ -8847,8 +8855,48 @@ export interface RejectedRoute {
   "role_id": string | null;
 }
 
+export interface ReleaseDecision {
+  "actor_id": string;
+  "created_at": string;
+  "evidence_ref": string | null;
+  "evidence_sha256": string | null;
+  "kind": string;
+  "reason": string;
+}
+
 export interface ReleaseIn {
   "expected_fence": number;
+}
+
+export interface ReleasePlaceBody {
+  "asset_sha256": string;
+  "content_sha256": string;
+  "reason": string;
+}
+
+export interface ReleaseReason {
+  "code": string;
+  "message": string;
+}
+
+export interface ReleaseReceiptBody {
+  "asset_sha256": string;
+  "note": string;
+  "observed_at": UtcTimestamp;
+  "placement_url": string;
+}
+
+export interface ReleaseRequestBody {
+  "channel_url": string;
+  "reason": string;
+}
+
+export interface ReleaseSignBody {
+  "asset_sha256": string;
+  "content_sha256": string;
+  "evidence_ref": string;
+  "evidence_sha256": string;
+  "reason": string;
 }
 
 export interface ReleaseState {
@@ -8857,6 +8905,36 @@ export interface ReleaseState {
   "signed_at": UtcTimestamp | null;
   "state": "NO_MANIFEST" | "UNSIGNED" | "VALID" | "INVALID" | "CHANGED" | "UNKNOWN_KEY" | "REVOKED_KEY";
   "text": string;
+}
+
+export interface ReleaseStatus {
+  "open": boolean;
+  "reasons": ReleaseReason[];
+  "release": ReleaseView | null;
+  "roles": Record<string, string>;
+}
+
+export interface ReleaseView {
+  "account_id": string;
+  "approval_id": string;
+  "asset_sha256": string;
+  "brand_id": string;
+  "channel_url": string;
+  "content_sha256": string;
+  "created_at": string;
+  "decisions": ReleaseDecision[];
+  "environment": string;
+  "expires_at": string;
+  "go_by": string | null;
+  "job_id": string;
+  "outcome": "PUBLISHED" | "NOT_PLACED" | null;
+  "placed_by": string | null;
+  "placement_url": string | null;
+  "release_id": string;
+  "requested_by": string;
+  "reviewed_by": string | null;
+  "state": "REQUESTED" | "REVIEWED" | "GO" | "PLACED" | "CLOSED" | "REVOKED" | "EXPIRED";
+  "updated_at": string;
 }
 
 export interface RenderBody {
@@ -12139,6 +12217,25 @@ export interface WhatsAppManualReceiptBody {
   "observed_at": UtcTimestamp;
   "placement_url": string;
   "synthetic": boolean;
+}
+
+export interface WhatsAppPackage {
+  "approval_id": string | null;
+  "asset_sha256": string;
+  "channel_name": string | null;
+  "channel_url": string | null;
+  "characters": number;
+  "content_sha256": string;
+  "file": PackageFile | null;
+  "job_id": string;
+  "may_post": boolean;
+  "notes": string[];
+  "poll_options": string[];
+  "poll_question": string | null;
+  "steps": string[];
+  "test_material": boolean;
+  "text": string;
+  "text_sha256": string;
 }
 
 export interface WhatsAppReasonBody {

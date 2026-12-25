@@ -64,7 +64,7 @@ services:
     networks: [db, temporal-rpc]
     deploy:
       resources:
-        limits: { cpus: "${BN_WORKER_CORE_CPUS:-2.0}", memory: "${BN_WORKER_CORE_MEMORY:-2g}" }
+        limits: { cpus: "${BN_WORKER_CORE_CPUS:-2.0}", memory: "${BN_WORKER_CORE_MEMORY:-2g}", pids: 512 }
 
   worker-media:
     <<: *worker
@@ -96,7 +96,7 @@ services:
     # compose.yml sets no limits for the bundled Temporal (A7: orchestration budget 2 GB on SV01).
     deploy:
       resources:
-        limits: { cpus: "${BN_TEMPORAL_CPUS:-1.0}", memory: "${BN_TEMPORAL_MEMORY:-2g}" }
+        limits: { cpus: "${BN_TEMPORAL_CPUS:-1.0}", memory: "${BN_TEMPORAL_MEMORY:-2g}", pids: 512 }
 
   # The bundled PostgreSQL also joins `db`, the network of the core worker (no backend, no Temporal RPC there).
   postgres:

@@ -29,7 +29,6 @@ See the table in `apps/backend/src/brain_nexus/sandbox/publishing_router.py`. Pu
 `GET /youtube/accounts/{account_id}/health`; `POST /youtube/accounts/{account_id}/refresh|revoke`;
 `POST /youtube/accounts/{account_id}/analytics/ingest|reach`;
 `GET /youtube/accounts/{account_id}/analytics/snapshots|compare|proposals|w16-observations`.
-`packages/contracts/openapi.json` has **not** been regenerated in this lane. The central owner regenerates it.
 
 ## 2. Redirect URI
 
@@ -43,8 +42,8 @@ OAuth *Web application* client and set as `GOOGLE_REDIRECT_URI`. The backend all
 | Local development (frontend on port 3100) | `http://127.0.0.1:3100/oauth/youtube/callback` | Google allows `http` only for loopback addresses. This is also the built-in mock-only fallback when no URI is configured. |
 | Staging / production | `https://<your-host>/oauth/youtube/callback` | HTTPS required. Choose the host at T19. **PENDING** |
 
-The frontend page `/oauth/youtube/callback` is **not** implemented in this lane (no frontend changes). Until it
-exists, the sandbox flow is driven through `POST /youtube/oauth/mock-consent` (mock transport only).
+The page `/oauth/youtube/callback` receives Google's answer and posts it to the backend. In the sandbox, where no Google
+client exists, `POST /youtube/oauth/mock-consent` plays Google's part (mock transport only).
 
 ## 3. Google Cloud Console steps (owner)
 
@@ -128,17 +127,21 @@ exact canary.
 
 ## 7. Known gaps
 
-- The upload runs inside the gate's database transaction, so a long upload holds that transaction. Splitting it into
-  claim → deliver → settle phases is a follow-up.
+- After a real connection the account stays pending until a person confirms the channel. Nothing real has been connected
+  or uploaded yet: the real transport is tested against a local HTTP server only (`tests/test_m44_youtube_wire.py`).
+- The state of the Google consent screen, its test users and the registered redirect URI is unknown until the owner
+  reads it in the Google console.
 - Mission 39 lane J: `POST /sandbox/v1/publishing/jobs/{job_id}/start` (human `publisher`/`tenant_admin`,
   Idempotency-Key) runs a preflight (destination, adapter capability, approval decision) and then starts
   `PublicationWorkflow` on the core queue (`BN_TEMPORAL_DISPATCH=queue`) or on a short-lived in-process worker
   (default). Without an independent approval the job is HELD and no workflow starts. `/execute` still runs one attempt
   synchronously. See `docs/sandbox/RC4_GAPS_M39.md`.
-- The WhatsApp adapter is not implemented. An enabled platform without an adapter returns `NO_ADAPTER`. The
-  `PlatformAdapter` protocol in `publishing/engine/contracts.py` is the plug-in point; register an adapter in
-  `publishing/engine/factory.py`.
-- The frontend OAuth callback page and the contract/frontend type regeneration are left to the central owner.
+- An enabled platform without an adapter returns `NO_ADAPTER`. WhatsApp has one: `docs/sandbox/WHATSAPP_GATEWAY.md`.
+
+**What the real transport does on the wire (Mission 44).** It never follows a redirect, because the request carries the
+account's token. A broken answer counts as an unknown outcome, so the job waits for reconciliation and is never sent
+twice. `uploadLimitExceeded` stops the job as a used-up quota. A file made with AI, or made in a development test, cannot
+be submitted with the declaration "contains synthetic media: no" (`SYNTHETIC_MEDIA_NOT_DECLARED`).
 
 ## 8. Rollback
 
