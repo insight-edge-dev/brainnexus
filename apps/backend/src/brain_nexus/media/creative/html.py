@@ -93,6 +93,11 @@ class PageSpec:
     variant: int = 0  # 0: the picture as it is; more: another view of a picture the piece already showed
     placed: list[dict[str, Any]] = field(default_factory=list)  # filled by the page: where the picture stands, its crop
     presenter_full: bool = False  # the presenter's clip fills the (tall) frame under the words
+    top_safe: float = 0.0  # the platform's own safe top, where the AI line of a full-frame presenter stands
+    headline_spoken: bool = False  # the speech begins with the headline: the captions already show it
+    presenter_framed: bool = False  # a wide clip fills the top of a tall frame, the words stand under it
+    cut: bool = False  # the unit's picture takes over from the presenter for a while: the longer words belong there
+    backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
 
 
 # ---- page API ---------------------------------------------------------------------------------------------------
@@ -104,6 +109,10 @@ function lines(n){const r=n.getBoundingClientRect();return Math.max(1,Math.round
 function fallback(text,weight){const out=new Set();for(const ch of new Set(Array.from(text))){if(/\s/.test(ch))continue;
  cnv.font=weight+" 48px 'BN Sans', monospace";const a=cnv.measureText(ch).width;
  cnv.font=weight+" 48px 'BN Sans', serif";const b=cnv.measureText(ch).width;if(Math.abs(a-b)>0.01)out.add(ch);}return Array.from(out);}
+function ink(n){const g=document.createRange();g.selectNodeContents(n);const q=Array.from(g.getClientRects()).filter(r=>r.width>0&&r.height>0);
+ if(!q.length)return null;const x=Math.min(...q.map(r=>r.left)),y=Math.min(...q.map(r=>r.top));
+ return {x:x,y:y,w:Math.max(...q.map(r=>r.right))-x,h:Math.max(...q.map(r=>r.bottom))-y};}
+function struck(n){return [n,...n.querySelectorAll('*')].some(e=>getComputedStyle(e).textDecorationLine.includes('line-through'));}
 function extent(box){const b=box.getBoundingClientRect();let top=b.top,bot=b.top,right=b.left;
  for(const c of box.children){const r=c.getBoundingClientRect();if(r.width===0&&r.height===0)continue;top=Math.min(top,r.top);bot=Math.max(bot,r.bottom);right=Math.max(right,r.right);}
  return {over:(top<b.top-1)||(bot>b.bottom+1)||(right>b.right+1)};}
@@ -137,17 +146,20 @@ window.__bn={
   box:{x:r.x,y:r.y,w:r.width,h:r.height},font_px:parseFloat(cs.fontSize),weight:cs.fontWeight,lines:t?lines(n):0,
   max_lines:parseInt(n.dataset.maxLines||'0'),overflow:t?(n.scrollWidth>n.clientWidth+1):false,
   fit_scale:parseFloat(n.dataset.fitScale||'1'),fit_ok:n.dataset.fitOk!=='0',chars:t.length,text:t.slice(0,600),
-  fallback:t?fallback(t,cs.fontWeight):[],color:cs.color});});
+  fallback:t?fallback(t,cs.fontWeight):[],color:cs.color,ink:t?ink(n):null,struck:t?struck(n):false});});
   const st=Array.from(document.querySelectorAll('svg text')).map(n=>n.textContent).join(' ');
   out.push({id:'svg_text',layer:'chart',role:'svg_text',box:null,font_px:0,weight:'400',lines:0,max_lines:0,overflow:false,fit_scale:1,fit_ok:true,chars:st.length,text:st.slice(0,600),fallback:st?fallback(st,'400'):[],color:''});
   const boxes=Array.from(document.querySelectorAll('[data-fit-box]')).map(b=>({id:b.dataset.fitBox,fit_ok:b.dataset.fitOk!=='0',scale:parseFloat(b.dataset.fitScale||'1')}));
   const tn=Array.from(document.querySelectorAll('[data-text="1"]')).filter(n=>n.innerText.trim().length>0);const coll=[];
   for(let i=0;i<tn.length;i++)for(let j=i+1;j<tn.length;j++){const a=tn[i],b=tn[j];if(a.contains(b)||b.contains(a))continue;
+   const v=a.closest('[data-alt]'),w=b.closest('[data-alt]');if(v&&w&&v!==w)continue;  // never on screen together
    const p=a.getBoundingClientRect(),q=b.getBoundingClientRect();const ox=Math.min(p.right,q.right)-Math.max(p.left,q.left);
    const oy=Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top);if(ox>4&&oy>4)coll.push({a:a.dataset.el,b:b.dataset.el,w:ox,h:oy});}
   const ct=Array.from(document.querySelectorAll('[data-layer="chart"] svg text')).map(n=>({t:n.textContent,r:n.getBoundingClientRect()}));const cc=[];
   for(let i=0;i<ct.length;i++)for(let j=i+1;j<ct.length;j++){const p=ct[i].r,q=ct[j].r,h=Math.min(p.height,q.height);
    if(Math.min(p.right,q.right)-Math.max(p.left,q.left)>2&&Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>h*0.3)cc.push([ct[i].t,ct[j].t]);}
+  document.querySelectorAll('[data-layer="chart"] svg').forEach(v=>{const b=v.getBoundingClientRect();v.querySelectorAll('text').forEach(n=>{const r=n.getBoundingClientRect();
+   if(r.width&&(r.right>b.right+3||r.left<b.left-3||r.bottom>b.bottom+3||r.top<b.top-3))cc.push([n.textContent,'the edge of the chart']);});});
   const clipped=tn.filter(n=>{const r=n.getBoundingClientRect();let a=n.parentElement;
    while(a&&a!==document.body){const cs=getComputedStyle(a);if(cs.overflow!=='visible'||cs.overflowY!=='visible'){const q=a.getBoundingClientRect();
     return r.bottom>q.bottom+1||r.top<q.top-1||r.right>q.right+1||r.left<q.left-1;}a=a.parentElement;}return false;}).map(n=>n.dataset.el);
@@ -175,6 +187,10 @@ window.__bn={
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------------
+FINE_VIDEO_PX = 27.0  # fine print of a video at the 1080 reference: 9 px on a phone that shows the frame 360 px wide
+SMALL_VIDEO_PX = 30.0  # any other word of a video: 10 px there
+
+
 def _u(s: PageSpec) -> float:
     return min(s.width, s.height) / 1080.0
 
@@ -188,16 +204,24 @@ def _px(v: float) -> str:
     return f"{round(v, 1)}px"
 
 
+def _phone(s: PageSpec) -> bool:
+    """A frame seen full-screen on a phone: a video, or the upright cover of one."""
+    return s.video or (s.thumb and _aspect(s) == "9:16")
+
+
 def _size(s: PageSpec, lv: Any) -> float:
     k = {"9:16": 1.12, "4:5": 1.04, "1:1": 1.0, "16:9": 0.96}[_aspect(s)] if lv.role in (
         "display", "headline", "figure") else 1.0
     if s.thumb and lv.role in ("display", "headline", "figure"):
         k *= 1.5  # read at thumbnail size in a feed
     if s.video and lv.role in ("body", "caption"):
-        k *= 1.12  # video text is read at speed: bigger supporting copy
+        k *= 1.12 if _aspect(s) != "9:16" else 1.22  # video text is read at speed: bigger supporting copy
     elif lv.role == "caption":
         k *= 1.14  # support copy on cards
-    return lv.size_px * _u(s) * k
+    size = lv.size_px * k
+    if _phone(s):  # a phone shows the short side at about 360 px
+        size = max(size, FINE_VIDEO_PX if lv.role == "disclaimer" else SMALL_VIDEO_PX)
+    return size * _u(s)
 
 
 def _lh(s: PageSpec, lv: Any) -> float:
@@ -288,9 +312,6 @@ def _chart(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
 
 def _footer(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
     u = _u(s)
-    parts = []
-    if s.disclaimer:
-        parts.append(_t("disclaimer", "disclaimer", s.disclaimer, max_lines=3, style="flex:1 1 auto;min-width:0"))
     side = []
     if s.counter:
         side.append(f'<div class="label counter" data-layer="furniture" data-el="counter" data-text="1">'
@@ -298,12 +319,17 @@ def _footer(s: PageSpec, x: float, y: float, w: float, h: float) -> str:
     if s.badge:
         side.append(f'<div class="badge" data-layer="furniture" data-el="badge" data-text="1"'
                     f'{"" if s.badge_px == 17 else f' style="font-size:{_px(s.badge_px * u)}"'}>{E(s.badge)}</div>')
+    fine = f' style="font-size:{_px(FINE_VIDEO_PX * u)};line-height:1.3"' if _phone(s) else ""
     src = (f'<div class="caption source" data-layer="furniture" data-el="source" data-text="1" data-fit '
-           f'data-max-lines="2">{E(s.source_line)}</div>') if s.source_line else ""
+           f'data-max-lines="{3 if _phone(s) else 2}"{fine}>{E(s.source_line)}</div>') if s.source_line else ""
+    dis = _t("disclaimer", "disclaimer", s.disclaimer, max_lines=3, style="flex:1 1 auto;min-width:0" + (";line-height:1.3" if _phone(s) else "")) if s.disclaimer else ""
+    row = f'<div class="footside" style="gap:{_px(14 * u)}">{"".join(side)}</div>'
+    if _phone(s):  # large enough for a phone: the lines stand one above the other, each over the full width
+        body = f'{row if side else ""}{src}{dis}'
+    else:
+        body = f'{src}<div class="footrow">{dis}{row}</div>'
     return (f'<div class="footer" data-fit-box="footer" style="{_box(x, y, w, h)}">'
-            f'<div class="rule" data-layer="surface" data-el="footer_rule"></div>{src}'
-            f'<div class="footrow">{"".join(parts)}<div class="footside" style="gap:{_px(14 * u)}">'
-            f'{"".join(side)}</div></div></div>')
+            f'<div class="rule" data-layer="surface" data-el="footer_rule"></div>{body}</div>')
 
 
 TIGHT = ' style="line-height:1.15"'  # one line: its box needs no room for signs of a next line
@@ -342,6 +368,8 @@ def _zones(s: PageSpec) -> dict[str, float]:
     x0, y0 = float(sf["left_px"]), float(sf["top_px"])
     x1, y1 = float(s.width - sf["right_px"]), float(s.height - sf["bottom_px"])
     fh = (146 if s.disclaimer and s.source_line else 104 if s.disclaimer else 60) * u * (1.1 if s.video else 1)
+    if _phone(s):
+        fh = _foot_height(s, {}, (x1 - x0) * (0.5 if _aspect(s) == "16:9" else 1.0))
     return {"x0": x0, "y0": y0, "x1": x1, "y1": y1, "w": x1 - x0, "h": y1 - y0, "fh": fh, "gap": 36 * u,
             "cy1": y1 - fh - 28 * u}
 
@@ -357,6 +385,11 @@ def _foot_top(s: PageSpec, z: dict[str, float], w: float) -> float:
 
 
 def _foot_height(s: PageSpec, z: dict[str, float], w: float) -> float:
+    if _phone(s):
+        u, line = _u(s), FINE_VIDEO_PX * _u(s) * 1.3
+        rows = sum(min(3, _est_lines(t, FINE_VIDEO_PX * u, w, em=0.53)) * line + 8 * u
+                   for t in (s.source_line, s.disclaimer) if t)
+        return rows + ((s.badge_px * 1.3 + 21) * u if s.badge or s.counter else 0) + 12 * u
     if w >= s.width * 0.62:
         return z["fh"]
     u, most = _u(s), z["fh"] * 1.5  # a narrow column wraps the fine print more: estimate it, never above the old rule
@@ -415,7 +448,7 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
     elif s.myth or s.fact:
         parts.append(f'<div class="pcard" data-layer="surface" data-el="mf_box"><div class="grp" '
                      f'style="gap:{_px(10 * u)}">{_t("myth_label", "label", lang.label(s.language, "myth"), max_lines=1)}'
-                     f'{_t("myth", "body", s.myth, cls="struck sinkc", max_lines=3)}'
+                     f'{_t("myth", "body", s.myth, cls="sinkc", max_lines=3)}'
                      f'{_t("fact_label", "label", lang.label(s.language, "fact"), max_lines=1, style=f"margin-top:{_px(12 * u)}")}'
                      f'{_t("fact", "subhead", s.fact, cls="sinkh", max_lines=4)}</div></div>')
     elif s.milestones:
@@ -450,20 +483,18 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
 def _video_extras(s: PageSpec) -> str:
     out = []
     u = _u(s)
-    if s.presenter and not s.presenter_full:
+    if s.presenter and not (s.presenter_full or s.presenter_framed):
         p = s.presenter
         out.append(f'<div class="pslot" data-layer="surface" data-el="presenter_frame" '
                    f'style="{_box(p["x"] - 6 * u, p["y"] - 6 * u, p["w"] + 12 * u, p["h"] + 12 * u)}"></div>')
     if s.lower_third:
         name, role = s.lower_third
-        if s.presenter_full:  # at the shoulder, just above the words: clear of the face
-            x, y, mw = s.safe["left_px"], s.safe["top_px"] - 84 * u, s.width * 0.6
-        elif s.presenter:  # inside the presenter window, bottom left (never over the layout's own text)
+        if s.presenter:  # inside the presenter window, bottom left (never over the layout's own text)
             p = s.presenter
             x, y, mw = p["x"] + 24 * u, p["y"] + p["h"] - 140 * u, p["w"] - 48 * u
         else:
             x, y, mw = s.safe["left_px"], s.height - s.safe["bottom_px"] - 300 * u, s.width * 0.7
-        out.append(f'<div class="lt{" small" if s.presenter_full else ""}" data-layer="typography" data-el="lower_third" data-text="1" '
+        out.append(f'<div class="lt" data-layer="typography" data-el="lower_third" data-text="1" '
                    f'style="left:{_px(x)};top:{_px(y)};max-width:{_px(mw)}">'
                    f'<span class="ltbar" data-layer="surface"></span><span class="ltin">'
                    f'<span class="subhead">{E(name)}</span><span class="caption">{E(role)}</span></span></div>')
@@ -475,16 +506,17 @@ def page_html(s: PageSpec) -> str:
     from brain_nexus.media.creative import photo as PH
 
     s.placed.clear()
+    s.backdrop = False
     if s.family not in L.FAMILY:
         raise ValueError(f"unknown layout family {s.family}")
     u = _u(s)
     p = s.palette
     css_vars = ";".join(f"{k}:{v}" for k, v in p.css_vars().items())
     z = _zones(s)
-    family = (PH.presenter_full if s.presenter_full else L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
+    family = (PH.presenter_full if s.presenter_full else PH.presenter_framed if s.presenter_framed else L.presenter_card if (s.video and s.presenter and _aspect(s) != "16:9")
               else L.thumbnail if s.thumb else L.FAMILY[s.family])
     body = family(s, z) + (_video_extras(s) if s.video else "")
-    covers = any(q["box"]["y"] + q["box"]["h"] > s.height * 0.95 for q in s.placed)
+    covers = s.backdrop or any(q["box"]["y"] + q["box"]["h"] > s.height * 0.95 for q in s.placed)
     if _aspect(s) == "9:16" and s.safe["bottom_px"] > 0.15 * s.height and not covers and not s.presenter_full:
         # the platform's own controls cover this strip (and a video's captions sit in it): a quiet colour, no content
         body = L.base_strip(s, s.safe["bottom_px"] - 22 * u) + body
@@ -540,8 +572,7 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
 .sidept{{padding-left:{_px(14 * u)};border-left:{_px(3 * u)} solid var(--rule)}}
 .vs{{position:absolute;border-radius:50%;background:var(--accent);display:flex;align-items:center;
  justify-content:center}} .vs .label{{color:var(--on-accent);font-size:{_px(28 * u)}}}
-.myth{{opacity:1}} .myth .subhead{{color:var(--surface-ink);opacity:0.9}}
-.struck{{text-decoration:line-through;text-decoration-thickness:{_px(3 * u)};text-decoration-color:var(--accent)}}
+.myth{{opacity:1;border:{_px(3 * u)} dashed var(--rule)}} .myth .subhead{{color:var(--surface-ink);opacity:0.9}}
 .fact{{border-left:{_px(10 * u)} solid var(--accent)}}
 .clist{{display:flex;flex-direction:column;gap:{_px(26 * u)}}}
 .crow{{display:flex;gap:{_px(20 * u)};align-items:center}}
@@ -562,8 +593,6 @@ mark{{background:linear-gradient(transparent 74%,color-mix(in srgb,var(--accent)
 .pslot{{position:absolute;border-radius:{_px(8 * u)};background:var(--surface);border:{_px(4 * u)} solid var(--accent)}}
 .lt{{position:absolute;display:flex;align-items:stretch;gap:{_px(16 * u)};background:var(--surface);
  border-radius:{_px(18 * u)};padding:{_px(18 * u)} {_px(26 * u)}}}
-.lt.small{{padding:{_px(10 * u)} {_px(20 * u)};border-radius:{_px(14 * u)}}} .lt.small .subhead{{font-size:{_px(32 * u)}}}
-.lt.small .caption{{font-size:{_px(24 * u)}}}
 .ltbar{{width:{_px(8 * u)};background:var(--accent);border-radius:{_px(4 * u)}}}
 .ltin{{display:flex;flex-direction:column;gap:{_px(4 * u)}}} .lt .subhead,.lt .caption{{color:var(--surface-ink)}}
 {L.css(s)}{PH.css(s)}

@@ -155,3 +155,20 @@ def test_captions_are_drawn_at_the_size_that_was_measured(tmp_path, language, li
     assert -want * (0.1 if language == "hi" else 0.04) <= (x1 - x0) - want <= want * 0.02
     assert b.y <= y0 and y1 <= b.y + b.h  # both lines stay inside the strip ...
     assert abs((y0 + y1) / 2 - (b.y + b.h / 2)) <= 8  # ... and stand in its middle
+
+
+@pytest.mark.parametrize("at", [0.25, 0.5, 0.72])
+def test_a_wide_presenter_clip_is_cut_around_the_face(tmp_path, at):
+    """A 16:9 clip shown in a vertical frame: the part that is kept has the face in its middle third."""
+    from brain_nexus.media.creative import motion as MO
+    from brain_nexus.media.render import engine, video
+
+    if engine.ffmpeg_path() is None:
+        pytest.skip("FFmpeg is needed")
+    p = tmp_path / "wide.mp4"
+    p.write_bytes(M.head(None, tmp_path, size=(1280, 720), seconds=0.6, close=False, at=at))
+    frame = video.poster_frame(p, at_ms=200, out_name="wide.png").read_bytes()
+    assert abs(MO.face_centre(frame) - at) < 0.05
+    x, y, w, h = MO.wide_view(frame, 1080, 1920)
+    assert x >= 0 and y >= 0 and x + w <= 1.0001 and y + h <= 1.0001
+    assert 1 / 3 < (at - x) / w < 2 / 3

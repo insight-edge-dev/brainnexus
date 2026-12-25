@@ -17,6 +17,8 @@ from brain_nexus.media.creative.palette import hls
 
 KINDS = ("push_in", "drift_right", "pull_out", "rise", "drift_left")
 ZOOM = 1.09
+CUT_FADE_S = 0.08  # picture and presenter change places with a cut: a slower dissolve shows a ghost of the face
+TITLE_S = 3.2  # how long a headline may stand on the presenter
 CUT_MIN_S = 6.0  # a shorter talking scene keeps the presenter
 
 
@@ -104,6 +106,57 @@ HAIR = 0.07  # the share of a tall frame between the forehead and the top of the
 HEAD_TOP = 0.1  # where the top of the head should stand in a tall frame
 
 
+def _is_skin(p: tuple[int, int, int]) -> bool:
+    red, green, blue = p
+    hue, light, sat = hls("#%02X%02X%02X" % (red, green, blue))
+    return red > green > blue and 0.01 <= hue <= 0.11 and 0.15 < light < 0.9 and sat > 0.15
+
+
+def face_centre(frame_png: bytes) -> float:
+    """Where the presenter's face stands across a wide frame (share of its width; the middle when none is found): the
+    densest group of skin-coloured columns in the upper two thirds. A room in the same tones gives the middle."""
+    import io
+
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(frame_png)).convert("RGB").resize((64, 36), Image.Resampling.BOX)
+    px = im.load()
+    cols = [sum(_is_skin(px[c, r]) for r in range(2, 24)) for c in range(64)]
+    if sum(1 for n in cols if n >= 3) > 26 or max(cols) < 4:  # the wall, or nobody
+        return 0.5
+    best = max(range(64 - 8), key=lambda c: sum(cols[c:c + 9]))
+    part = cols[best:best + 9]
+    return round(sum((best + i + 0.5) * n for i, n in enumerate(part)) / max(1, sum(part)) / 64, 3)
+
+
+def wide_view(frame_png: bytes, box_w: float, box_h: float, *, zoom: float = 1.0) -> tuple[float, float, float, float]:
+    """The part (x, y, w, h as shares) of a wide presenter clip that fills a box: around the face, from near the top."""
+    import io
+
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(frame_png))
+    ratio = (box_w / box_h) / (im.width / im.height)
+    w, h = (1.0, 1.0 / ratio) if ratio >= 1 else (ratio, 1.0)
+    w, h = w / zoom, h / zoom
+    x = min(1 - w, max(0.0, face_centre(frame_png) - w / 2))
+    return round(x, 4), round((1 - h) * 0.2, 4), round(w, 4), round(h, 4)
+
+
+def lifted(frame_png: bytes, view: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """The same view of a wide clip a little closer, so that a head low in it starts near the top (``head_lift``)."""
+    import io
+
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(frame_png)).convert("RGB")
+    x, y, w, h = view
+    out = io.BytesIO()
+    im.crop((round(x * im.width), round(y * im.height), round((x + w) * im.width), round((y + h) * im.height))).save(out, "PNG")
+    k = 1 + head_lift(out.getvalue())
+    return round(x + (w - w / k) / 2, 4), round(y + h - h / k, 4), round(w / k, 4), round(h / k, 4)
+
+
 def head_lift(frame_png: bytes) -> float:
     """How much (share of the frame) a tall presenter clip grows upwards so that the head starts near the top and the
     chin stays above the words."""
@@ -121,9 +174,7 @@ def head_lift(frame_png: bytes) -> float:
         return [sum(px[c, r][i] for c in cols) / len(cols) for i in range(3)]
 
     def skin(c: int, r: int) -> bool:
-        red, green, blue = px[c, r]
-        hue, light, sat = hls("#%02X%02X%02X" % (red, green, blue))
-        return red > green > blue and 0.01 <= hue <= 0.11 and 0.15 < light < 0.9 and sat > 0.15
+        return _is_skin(px[c, r])
 
     top = None  # the face is found first: hair can be as dark as the room behind it
     rows = [sum(skin(c, r) for c in range(11, 19)) >= 5 and not any(skin(c, r) for c in (0, 1, 28, 29))
@@ -159,4 +210,4 @@ def cutaway(dur_s: float) -> tuple[float, float] | None:
     return round(a, 2), round(min(dur_s * 0.8, a + 5.0), 2)
 
 
-__all__ = ["CUT_MIN_S", "KINDS", "PictureMotion", "cutaway", "head_lift", "key_filter", "picture_motion", "screen_colour"]
+__all__ = ["CUT_MIN_S", "KINDS", "PictureMotion", "cutaway", "face_centre", "head_lift", "key_filter", "lifted", "picture_motion", "screen_colour", "wide_view"]

@@ -115,13 +115,14 @@ def _idea(unit: ContentUnit, language: str) -> str:
 def picture_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, scene: str | None, aspect: str, *,
                    thumb: bool = False, video: bool = False) -> str:
     language = brief.audience.language
-    arr: PH.Arrangement = "presenter" if unit.presenter and video else PH.arrangement(unit.layout_family, unit.composition, aspect,
-                                                                            thumb=thumb)
+    arr: PH.Arrangement = "presenter" if unit.presenter and video else PH.arrangement(
+        unit.layout_family, unit.composition, aspect, thumb=thumb, video=video)
     medium, light, lens = SERIES.get(brief.visual.design.artwork_style, _REAL)
     free = PH.free_area(arr, aspect)
     if free:
         where = {"the left half": "the right third", "the upper half": "the lower half", "the lower half":
-                 "the upper half", "the left two thirds": "the right third"}[free]
+                 "the upper half", "the left two thirds": "the right third",
+                 "the lower two thirds": "the upper third"}[free]
         room = (f"The subject stands in {where} of the frame, complete and not cut off; {free} must stay calm, evenly toned "
                 "and empty, because words will be placed there.")
     else:
@@ -171,7 +172,7 @@ def plan_assets(brief: StructuredCreativeBrief, *, max_images: int) -> tuple[Ass
     def picture(u: ContentUnit, need_id: str, unit_id: str | None) -> AssetNeed:
         scene = scenes[u.index] if u.index < len(scenes) else None
         arr: PH.Arrangement = "presenter" if u.presenter and video else PH.arrangement(
-            u.layout_family, u.composition, aspect, thumb=thumb)
+            u.layout_family, u.composition, aspect, thumb=thumb, video=video)
         _x, _y, w, h = PH.picture_box(arr, aspect, video=video)
         purpose = ("thumbnail" if thumb else "b_roll" if u.presenter and video else "infographic"
                    if u.layout_family == "data_hero" else "hero" if u.index == 0 else "scene")

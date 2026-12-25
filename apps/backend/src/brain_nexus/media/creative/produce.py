@@ -68,7 +68,7 @@ MOTION = {"measured": {"in_s": 0.5, "slide": 36}, "kinetic": {"in_s": 0.3, "slid
 PRESENTER = {"name": "Synthetic presenter", "role": "Mock provider placeholder: no avatar, no AI video"}
 AI_PRESENTER = {"name": "AI presenter", "role": "AI-generated avatar"}  # disclosed on screen
 AI_BADGE = "Includes AI-generated media"
-BADGE_SPOKEN_PX = 21.0  # the AI voice or presenter line, readable on a phone
+BADGE_SPOKEN_PX = H.FINE_VIDEO_PX  # the AI voice or presenter line, readable on a phone
 
 
 class CreativeProductionError(Exception):
@@ -170,11 +170,19 @@ def thumb_line(brief: StructuredCreativeBrief) -> str:
     return next(iter(fits), None) or (brief.topic if len(brief.topic) < len(lead) else lead)
 
 
+def _begins_with(speech: str, line: str) -> bool:
+    """The speech opens with this line (small words and signs aside)."""
+    a, b = ([t for t in re.split(r"[^\w\u0900-\u097f]+", x.casefold()) if t] for x in (speech, line))
+    return bool(b) and a[:len(b)] == b
+
+
 def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, frame: tuple[int, int], *,
               video: bool = False, thumbnail: bool = False, counter: str = "", overrides: dict[str, Any] | None = None,
-              media: PM.ProviderMedia | None = None, reserve_bottom_px: int = 0) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
+              media: PM.ProviderMedia | None = None, reserve_bottom_px: int = 0, wide_clip: bool = False,
+              cut: bool = False) -> tuple[H.PageSpec, ch.ChartRender | None, dict[str, int] | None]:
     """The page of one unit at one frame (``overrides``: repair adjustments, e.g. ``type_scale``, ``art_seed``,
-    ``max_lines``; ``reserve_bottom_px``: the caption strip a video page keeps free)."""
+    ``max_lines``; ``reserve_bottom_px``: the caption strip a video page keeps free; ``wide_clip``: the presenter was
+    filmed wider than tall; ``cut``: the unit's picture takes over from the presenter for a while)."""
     ov = overrides or {}
     w, h = frame
     safe = _safe(brief, aspect, (w, h), thumbnail=thumbnail)
@@ -182,11 +190,18 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     window = None
     tongue = brief.audience.language
     real_clip = media is not None and unit.unit_id in media.of("presenter")
-    full = video and unit.presenter and real_clip and aspect != "16:9"
+    tall = video and unit.presenter and real_clip and aspect != "16:9"
+    # a wide clip fills a tall frame only at half its sharpness: it gets the upper part, unless a person wants it cropped
+    framed = tall and wide_clip and ov.get("presenter_look") != "full"
+    full = tall and not framed
+    top_safe = safe["top_px"]
     if full:  # the clip fills the frame; the window is the part its face needs
         a, b = PH.FACE_ZONE
         window = {"x": round(w * 0.14), "y": round(h * (a + 0.12)), "w": round(w * 0.72), "h": round(h * (b - a - 0.12))}
         safe = {**safe, "top_px": round(h * b)}
+    elif framed:
+        window = {"x": 0, "y": 0, "w": w, "h": 2 * round(h * PH.FRAMED_TOP / 2)}
+        safe = {**safe, "top_px": window["h"] + round(0.018 * h)}
     elif video and unit.presenter:
         window = presenter_window(aspect, (w, h), safe)
         if aspect == "16:9":
@@ -202,8 +217,10 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     u = min(w, h) / 1080.0
     if unit.chart and calc is not None and not pres_v:  # beside a presenter the figure is the hero, not a chart
         chart = ch.chart_for(calc, pal, int(936 * u) or 2, int(520 * u) or 2, unit_px=u)
+        big = u * (1.37 if video else 1.0)  # the axis has to be read on a phone
+
         def draw(bw: int, bh: int) -> str:
-            return ch.chart_for(calc, pal, max(bw, 2), max(bh, 2), unit_px=u).svg
+            return ch.chart_for(calc, pal, max(bw, 2), max(bh, 2), unit_px=big, hero=unit.figure).svg
     seed = f"{brief.brief_id}|{unit.unit_id}|{aspect}|{ov.get('art_seed', 0)}"
     shown = media.artwork_for(brief, unit.index, int(ov.get("art_seed", 0))) if media is not None else None
     image = shown.art if shown is not None else None
@@ -227,6 +244,8 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         disclosure = next((d.text for d in brief.disclaimers if d.kind == "source"), "")
     if not disclosure and not thumbnail and scene in ill.DIAGRAMS:
         disclosure = ill.DIAGRAM_NOTE
+    # required sentences in the approved wording of the piece's language; without one the check holds the piece
+    disclosure, finance_d = lang.approved(tongue, disclosure) or disclosure, lang.approved(tongue, finance_d) or finance_d
     thin = thumbnail  # a thumbnail carries one message: kicker, headline, the hero figure and step titles only
     # a presenter scene in a vertical frame: the presenter speaks the explanation, so the card below the window keeps
     # the headline and ONE supporting element (no kicker or body copy, three items, four milestones, cell titles)
@@ -238,7 +257,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         highlight = unit.highlight
     if thin:
         cells = [H.Cell(c.title, "") for c in cells]
-    if full:
+    if tall:
         body = unit.body if unit.role == "takeaway" else ""
         if len(miles) > 4:
             miles = [miles[0], miles[-1]]
@@ -258,16 +277,17 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         figure_caption="" if (thin or pres_v) else unit.figure_caption, sides=sides,
         myth=unit.myth, fact=unit.fact, milestones=[tuple(m) for m in miles],  # type: ignore[misc]
         chart_svg=chart.svg if chart else "", chart_draw=draw, artwork_svg=svg, scene=scene, language=tongue,
-        image=image, variant=shown.variant if shown is not None else 0, presenter_full=full,
+        image=image, variant=shown.variant if shown is not None else 0, presenter_full=full, presenter_framed=framed, cut=cut,
+        top_safe=top_safe, headline_spoken=_begins_with(unit.narration, headline),
         cell_scenes=ill.spots_for([f"{a}. {b}" for a, b in unit.cells], topic_key=brief.topic_key) if scene else [],
         side_scenes=[ill.match_scene(f"{sd.label}. {' '.join(sd.points)}") for sd in unit.sides] if scene else [],
         milestone_ratio=[ratios[tuple(m)] for m in miles] if all(tuple(m) in ratios for m in miles) else [],
         flip=(unit.index + int(ov.get("art_seed", 0)) + int(brief.brief_sha256[:2] or "0", 16)) % 2 == 1, artwork_tones=image.tones if image is not None
         else (), badge=H.PageSpec.badge if told is None else told["on_screen"] if spoken else ai_badge(tongue),
-        badge_px=BADGE_SPOKEN_PX if spoken else 17.0, disclaimer=finance_d,
+        badge_px=BADGE_SPOKEN_PX if spoken or video or (thumbnail and aspect == "9:16") else 17.0, disclaimer=finance_d,
         source_line=disclosure,
         counter=counter, video=video, presenter=window,
-        lower_third=(who["name"], who["role"]) if window else None,
+        lower_third=(who["name"], who["role"]) if window and not tall else None,  # the AI line above the fine print says it
         max_lines=dict(ov.get("max_lines") or {}), thumb=thumbnail)
     return spec, chart, window
 
@@ -368,6 +388,17 @@ def _css_colour(c: str) -> str | None:
     return "#%02X%02X%02X" % tuple(min(255, round(float(x))) for x in v[:3]) if len(v) >= 3 else None
 
 
+def grounds_contrast(m: dict[str, Any], grounds: list[tuple[bytes, frozenset[str] | None]]) -> list[dict[str, Any]]:
+    """``text_contrast`` when some words stand on another picture than the rest: the first ground is for all words that
+    no later one names."""
+    named = frozenset().union(*(g[1] for g in grounds if g[1] is not None))
+    out: list[dict[str, Any]] = []
+    for png, ids in grounds:
+        els = [e for e in m.get("elements", []) if (e["id"] in ids if ids is not None else e["id"] not in named)]
+        out += text_contrast({"elements": els}, png)
+    return out
+
+
 def text_contrast(m: dict[str, Any], under: bytes) -> list[dict[str, Any]]:
     """The contrast every text really has: its colour against the lighter and darker pixels under its box in the
     finished picture without the words (``under``). The name tag carries its own field and is left out."""
@@ -395,14 +426,54 @@ def text_contrast(m: dict[str, Any], under: bytes) -> list[dict[str, Any]]:
     return out
 
 
+def _on_subject(text_els: list[dict[str, Any]], placed: list[dict[str, Any]],
+                only: frozenset[str] | None = None) -> list[dict[str, Any]]:
+    """The words that run over the subject of the picture, with the share of the subject they cover."""
+    out = []
+    for q in placed:
+        f = q.get("subject") if q.get("el") == "artwork" else None
+        if not f or f["w"] <= 0 or f["h"] <= 0:
+            continue
+        for e in text_els:
+            b = e.get("ink")
+            if not b or e["id"] in ("disclaimer", "source", "badge", "counter", "lower_third") or (
+                    only is not None and e["id"] not in only):
+                continue
+            ox = min(f["x"] + f["w"], b["x"] + b["w"]) - max(f["x"], b["x"])
+            oy = min(f["y"] + f["h"], b["y"] + b["h"]) - max(f["y"], b["y"])
+            if ox > 0 and oy > 0:
+                out.append({"id": e["id"], "share": round(ox * oy / (f["w"] * f["h"]), 3)})
+    return out
+
+
+def _beside_picture(m: dict[str, Any], text_els: list[dict[str, Any]], placed: list[dict[str, Any]]) -> float | None:
+    """How much of the height beside an upright picture the words take; None: no words stand beside one."""
+    words = [e["ink"] for e in text_els if e.get("ink") and e["id"] not in ("disclaimer", "source", "badge", "counter")]
+    boxes = [e["box"] for e in m.get("elements", []) if e.get("layer") in ("surface", "chart") and e.get("box")
+             and e["box"]["h"] > 60 and e["id"] not in ("split_bar", "footer_rule")]
+    q = next((q["box"] for q in placed if q.get("el") == "artwork"), None)
+    if q is None or not words or q["h"] < 1.2 * q["w"]:
+        return None
+    if any(min(b["x"] + b["w"], q["x"] + q["w"]) - max(b["x"], q["x"]) > 4 for b in words):
+        return None
+    spans = sorted((max(b["y"], q["y"]), min(b["y"] + b["h"], q["y"] + q["h"])) for b in (*words, *boxes))
+    total, end = 0.0, q["y"]
+    for a, b in spans:
+        total, end = total + max(0.0, b - max(a, end)), max(end, b)
+    return round(total / q["h"], 3)
+
+
 def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict[str, int],
-                     frame: tuple[int, int], window: dict[str, int] | None = None, *, under: bytes | None = None,
-                     placed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                     frame: tuple[int, int], window: dict[str, int] | None = None, *,
+                     under: bytes | list[tuple[bytes, frozenset[str] | None]] | None = None,
+                     placed: list[dict[str, Any]] | None = None,
+                     on_picture: frozenset[str] | None = None) -> dict[str, Any]:
     """``safe``: the PLATFORM safe zone (UI overlays) every text must stay inside; ``window``: a presenter window no
     layout text may cover (its own lower third excepted)."""
     els = m.get("elements", [])
     text_els = [e for e in els if e.get("chars") and e.get("role") != "svg_text"]
     over = [e["id"] for e in text_els if window and e.get("box") and e["id"] != "lower_third"
+            and e["id"] not in (on_picture or ())
             and _overlaps(e["box"], {"x": window["x"], "y": window["y"], "w": window["w"], "h": window["h"]})]
     x0, y0 = safe["left_px"], safe["top_px"]
     x1, y1 = frame[0] - safe["right_px"], frame[1] - safe["bottom_px"]
@@ -423,7 +494,10 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
         "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
         "artwork": m.get("artwork", []), "photo": placed or [],
-        "contrast": text_contrast(m, under) if under is not None else [],
+        "contrast": [] if under is None else grounds_contrast(m, under if isinstance(under, list) else [(under, None)]),
+        "beside_picture": _beside_picture(m, text_els, placed or []),
+        "struck": [e["id"] for e in text_els if e.get("struck")],
+        "on_subject": _on_subject(text_els, placed or [], on_picture),
         "fonts_ready": m.get("fonts_ready"), "safe": safe, "frame": list(frame),
         "chart": None if chart is None else {"kind": chart.kind, "series": chart.series,
                                              "axis_labels": chart.axis_labels, "end_labels": chart.end_labels,
@@ -696,6 +770,25 @@ class Step:
     x: int
     y: int
     at_s: float
+    until_s: float | None = None  # it leaves again
+    slide: bool = True
+    fade_s: float = 0.3
+
+
+def _wide(frame_png: bytes | None) -> bool:
+    from PIL import Image
+
+    if frame_png is None:
+        return False
+    w, h = Image.open(io.BytesIO(frame_png)).size
+    return bool(w > h)
+
+
+def presenter_steps(dur_s: float, cut: tuple[float, float] | None) -> dict[int, tuple[float, float]]:
+    """From when to when the words of a full-frame presenter scene are shown: the headline first, the longer words while
+    the picture has taken over."""
+    last = min(0.2 + MO.TITLE_S, dur_s * 0.7) if cut is None else min(0.2 + MO.TITLE_S, cut[0] - 0.25)
+    return {1: (0.2, round(max(1.2, last), 2)), **({2: cut} if cut else {})}
 
 
 def step_times(n: int, dur_s: float, first_s: float) -> list[float]:
@@ -707,18 +800,23 @@ def step_times(n: int, dur_s: float, first_s: float) -> list[float]:
     return [round(first + gap * i, 3) for i in range(n)]
 
 
-def _steps(pr: Any, n: int, folder: Path, dur_s: float, motion: str) -> list[Step]:
+def _steps(pr: Any, n: int, folder: Path, dur_s: float, motion: str,
+           spans: dict[int, tuple[float, float]] | None = None) -> list[Step]:
     from PIL import Image
 
     out = []
-    for i, at in enumerate(step_times(n, dur_s, 0.45 + MOTION.get(motion, MOTION["measured"])["in_s"])):
+    times = step_times(n, dur_s, 0.45 + MOTION.get(motion, MOTION["measured"])["in_s"]) if spans is None else [
+        spans[i + 1][0] for i in range(n)]
+    for i, at in enumerate(times):
         im = Image.open(io.BytesIO(pr.png(f"s_{i + 1:02d}"))).convert("RGBA")
         box = im.getchannel("A").getbbox()
         if box is None:
             continue
         p = folder / f"step_{i + 1:02d}.png"
         im.crop(box).save(p)
-        out.append(Step(path=p, x=box[0], y=box[1], at_s=at))
+        out.append(Step(path=p, x=box[0], y=box[1], at_s=at) if spans is None else
+                   Step(path=p, x=box[0], y=box[1], at_s=at, until_s=spans[i + 1][1], slide=False,
+                        fade_s=0.2 if i == 0 else MO.CUT_FADE_S))
     return out
 
 
@@ -733,14 +831,15 @@ class Talker:
     real: bool
     under_text: bool = False  # the clip fills the frame, the page's surface and words stand on it
     key: str | None = None  # the colour of its plain screen
+    view: tuple[float, float, float, float] | None = None  # the part of a wide clip that is shown
 
 
 def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path, surface: Path, typo: Path, *,
                 chart_dir: Path | None, talker: Talker | None, motion: str, work: Path, build_dir: Path | None = None,
                 steps: list[Step] | None = None, picture: MO.PictureMotion | None = None,
-                cut: tuple[float, float] | None = None) -> Path:
+                cut: tuple[float, float] | None = None, card: Path | None = None) -> Path:
     """One scene: the plate, the moving picture, the presenter, then surfaces, chart and words. ``cut``: from when to
-    when the picture covers a presenter who fills the frame."""
+    when the picture covers the presenter; ``card``: what fills the frame behind it (alone: the brand field)."""
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -793,9 +892,11 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
             lead = max(0, (sc.narration_start_ms or sc.start_ms) - sc.start_ms) / 1000
             args.extend(["-i", talker.path.name])
             key = f"{MO.key_filter(talker.key)}," if talker.key else ""
+            v = talker.view
+            part = (f"scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph}:(iw-ow)/2:(ih-oh)*0.12,"
+                    if v is None else f"crop=iw*{v[2]}:ih*{v[3]}:iw*{v[0]}:ih*{v[1]},scale={pw}:{ph}:flags=lanczos,")
             fg.append(f"[{k}:v]fps={fps},setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={lead:.3f}:"
-                      f"stop_mode=clone:stop_duration={dur:.3f},scale={pw}:{ph}:force_original_aspect_ratio=increase,"
-                      f"crop={pw}:{ph}:(iw-ow)/2:(ih-oh)*0.12,setsar=1,{key}format=rgba[pv]")
+                      f"stop_mode=clone:stop_duration={dur:.3f},{part}setsar=1,{key}format=rgba[pv]")
         else:
             args.extend(["-stream_loop", "-1", "-i", talker.path.name])
             fg.append(f"[{k}:v]scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},setsar=1,"
@@ -804,13 +905,26 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
         over("pv", talker.x, talker.y)
     behind = talker is not None and talker.under_text
     if picture is not None and (not behind or talker.key):  # type: ignore[union-attr]
-        moving("pic", f",gblur=sigma={16 * u:.1f}" if behind else "")  # behind a keyed presenter it is out of focus
+        moving("pic", f",gblur=sigma={16 * u:.1f}" if talker is not None and talker.key else "")  # behind a keyed presenter it is out of focus
         over("pic", picture.x, picture.y)
-    if behind:
+
+    def talk_and_cut() -> None:
+        nonlocal k
         talk()
-        if picture is not None and cut is not None:
-            moving("cut", f",fade=t=in:st={cut[0]}:d=0.4:alpha=1,fade=t=out:st={cut[1] - 0.4:.2f}:d=0.4:alpha=1")
+        if cut is None:
+            return
+        d = MO.CUT_FADE_S
+        shown = f",fade=t=in:st={cut[0]}:d={d}:alpha=1,fade=t=out:st={cut[1] - d:.2f}:d={d}:alpha=1"
+        if card is not None:
+            args.extend(still(card))
+            fg.append(f"[{k}:v]format=rgba{shown}[card]")
+            k += 1
+            over("card")
+        if picture is not None:
+            moving("cut", shown)
             over("cut", picture.x, picture.y)
+    if behind:
+        talk_and_cut()
     fg.append("[1:v]format=rgba" + ("" if behind else ",fade=t=in:st=0:d=0.35:alpha=1") + "[sf]")
     over("sf")
     if chart_dir is not None:
@@ -819,15 +933,16 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
         k += 1
         over("ch")
     if talker is not None and not behind:
-        talk()
+        talk_and_cut()
     t0, ins, sl = 0.15, m["in_s"], m["slide"] * u
     fg.append(f"[2:v]format=rgba,fade=t=in:st={t0}:d={ins}:alpha=1[ty]")
     over("ty", 0, f"'{sl:.1f}*max(0,1-(t-{t0})/{ins})*gte(t,0)'")
     for i, st in enumerate(steps or [], 1):  # the parts of a list, one after another
         args += still(st.path)
-        fg.append(f"[{k}:v]format=rgba,fade=t=in:st={st.at_s}:d=0.3:alpha=1[p{i}]")
+        out_ = f",fade=t=out:st={st.until_s - st.fade_s:.2f}:d={st.fade_s}:alpha=1" if st.until_s is not None else ""
+        fg.append(f"[{k}:v]format=rgba,fade=t=in:st={st.at_s}:d={st.fade_s}:alpha=1{out_}[p{i}]")
         k += 1
-        over(f"p{i}", st.x, f"'{st.y}+{22 * u:.1f}*max(0,1-max(0,t-{st.at_s})/0.35)'")
+        over(f"p{i}", st.x, f"'{st.y}+{22 * u:.1f}*max(0,1-max(0,t-{st.at_s})/0.35)'" if st.slide else st.y)
     fg.append(f"{cur}trim=end_frame={nf},setpts=PTS-STARTPTS,format=yuv420p[v]")
     name = f"{sc.scene_id}.mp4"
     args += ["-filter_complex", ";".join(fg), "-map", "[v]", "-frames:v", str(nf),
@@ -839,27 +954,50 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
     return work / name
 
 
+def _field(colours: tuple[str, str], frame: tuple[int, int]) -> bytes:
+    """A calm field in the brand's colours, a little lighter at the top."""
+    from PIL import Image
+
+    w, h = frame
+    mask = Image.linear_gradient("L").resize((w, h))
+    out = io.BytesIO()
+    Image.composite(Image.new("RGB", (w, h), colours[1]), Image.new("RGB", (w, h), colours[0]), mask).save(out, "PNG")
+    return out.getvalue()
+
+
+CUT_WORDS = frozenset({"source", "cut_headline", "figure", "figure_label", "fact", "body", "side1_label", "side1_figure",
+                       "side2_label", "side2_figure", "item_1", "item_2", "item_3", "item_4"})
+
+
 def _under_text(pr: Any, spec: H.PageSpec, fr: tuple[int, int], talker: Talker | None, seen: bytes | None,
-                has_chart: bool, stepped: bool = False) -> bytes:
+                has_chart: bool, surfaces: tuple[str, ...] = ("surface",), picture_on_top: bool = False,
+                card: bytes | None = None) -> bytes:
     """What the words of a scene stand on: picture, presenter, surfaces and the finished chart."""
     from PIL import Image
 
     def rgba(name: str) -> Any:
         return Image.open(io.BytesIO(pr.png(name))).convert("RGBA")
-    base = rgba("plate")
-    for q in spec.placed:
-        if q["el"] == "artwork" and spec.image is not None:
-            b = q["box"]
-            size = (max(1, round(b["w"])), max(1, round(b["h"])))
-            base.paste(spec.image.part(tuple(q["crop"]), size), (round(b["x"]), round(b["y"])))
-    if talker is not None and talker.under_text and seen is not None:
+    base = rgba("plate") if card is None else Image.open(io.BytesIO(card)).convert("RGBA")
+
+    def pictures() -> None:
+        shape = rgba("shape").getchannel("A") if any(q["el"] == "artwork" for q in spec.placed) else None
+        for q in spec.placed:
+            if q["el"] == "artwork" and spec.image is not None:
+                b = q["box"]
+                size = (max(1, round(b["w"])), max(1, round(b["h"])))
+                at = (round(b["x"]), round(b["y"]))
+                base.paste(spec.image.part(tuple(q["crop"]), size), at, shape.crop((*at, at[0] + size[0], at[1] + size[1])))
+    pictures()
+    if talker is not None and talker.under_text and seen is not None and not picture_on_top:
         c = Image.open(io.BytesIO(seen)).convert("RGB")
+        if talker.view is not None:
+            vx, vy, vw, vh = talker.view
+            c = c.crop((round(vx * c.width), round(vy * c.height), round((vx + vw) * c.width), round((vy + vh) * c.height)))
         k = max(talker.w / c.width, talker.h / c.height)
         c = c.resize((round(c.width * k), round(c.height * k)))
         x, y = (c.width - talker.w) // 2, round((c.height - talker.h) * 0.12)
         base.paste(c.crop((x, y, x + talker.w, y + talker.h)), (talker.x, talker.y))
-    base = Image.alpha_composite(base, rgba("ground" if stepped else "surface"))
-    for name in ([f"c_{CHART_FRAMES - 1:03d}"] if has_chart else []):
+    for name in (*surfaces, *([f"c_{CHART_FRAMES - 1:03d}"] if has_chart else [])):
         base = Image.alpha_composite(base, rgba(name))
     out = io.BytesIO()
     base.convert("RGB").save(out, "PNG")
@@ -896,10 +1034,32 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     page_safe = {**platform_safe, "bottom_px": platform_safe["bottom_px"] + reserve}
     # layers per unit: plate (background + artwork), surface, typography, chart progress frames
     pages, meta = [], {}
+    counts = compose.clip_frames(sb)
+    length = {brief.units[sc.section_index].unit_id: nf / fps for sc, nf in zip(sb.scenes, counts, strict=True)}
+    real_clips = {unit_id: media.data[i.asset_sha256] for unit_id, i in media.of("presenter").items()}
+    looks: dict[str, bytes] = {}  # a frame of every real presenter clip
+    (work / "clips").mkdir(exist_ok=True)
+    for uid, data in real_clips.items():
+        p = work / "clips" / f"{uid}.mp4"
+        p.write_bytes(data)
+        looks[uid] = rvideo.poster_frame(p, at_ms=400, out_name=f"{uid}.png").read_bytes()
+
+    def cut_of(u: ContentUnit) -> tuple[float, float] | None:
+        if not (u.presenter and u.unit_id in real_clips and aspect != "16:9"):
+            return None
+        shown = media.artwork_for(brief, u.index)
+        if shown is None:  # the brand field takes over instead when there is more to show than the headline
+            wide = _wide(looks.get(u.unit_id)) and ((overrides or {}).get(u.unit_id) or {}).get("presenter_look") != "full"
+            if wide or not (u.figure or u.fact or u.cells or u.points or u.milestones or u.sides):
+                return None
+        elif not (shown.source == "own" or brief.format_key == "hybrid_short"):
+            return None
+        return MO.cutaway(length.get(u.unit_id, 0.0))
     for unit in brief.units:
         part = f"{unit.index + 1}/{len(brief.units)}" if brief.format_key == "longform_education" else ""
         spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media, reserve_bottom_px=reserve,
-                                          counter=part, overrides=(overrides or {}).get(unit.unit_id))
+                                          counter=part, overrides=(overrides or {}).get(unit.unit_id),
+                                          wide_clip=_wide(looks.get(unit.unit_id)), cut=cut_of(unit) is not None)
         html = H.page_html(spec_p)
         photo = next((q for q in spec_p.placed if q["el"] == "artwork"), None)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"], hide="artwork" if photo else None),
@@ -907,9 +1067,12 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                  R.Shot(id="typography", layers=["typography", "furniture"], transparent=True, step=0)]
         if photo:
             shots.append(R.Shot(id="shape", layers=["artwork"], transparent=True))
-        n_steps = len(set(re.findall(r'data-step="(\d+)"', html)))
+        n_steps = max((int(k) for k in re.findall(r'data-step="(\d+)"', html)), default=0)
         if n_steps:
             shots.append(R.Shot(id="ground", layers=["surface"], transparent=True))  # every part of a list shown
+        if spec_p.presenter_full:  # two groups of words (either may be empty), never at the same time, each with its ground
+            n_steps = max(1, n_steps)
+            shots += [R.Shot(id=f"g_{k + 1}", layers=["surface"], transparent=True, step=k + 1) for k in range(n_steps)]
         shots += [R.Shot(id=f"s_{k + 1:02d}", layers=["surface", "typography", "furniture"], transparent=True, step=k + 1)
                   for k in range(n_steps)]
         has_chart = 'data-layer="chart"' in html  # a chart, or bars in true proportion
@@ -926,7 +1089,6 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     res = R.render_pages(pages, work / "pages")
     presenter_clip = None
     route = None
-    real_clips = {unit_id: media.data[i.asset_sha256] for unit_id, i in media.of("presenter").items()}
     if real_clips:
         route = presenter_route_for({"presenter_audio": "provider_tts", "presenter": media.of("presenter")[
             next(iter(real_clips))].provider_id})
@@ -938,7 +1100,6 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
         presenter_clip.write_bytes(clip)
         p_asset = out.put("presenter_mock_clip", clip, label="mock provider presenter placeholder (SYNTHETIC: no "
                           "avatar, no AI video)", kind="mp4")
-    counts = compose.clip_frames(sb)
     clips, units_out = [], []
     for sc, nf in zip(sb.scenes, counts, strict=True):
         unit = brief.units[sc.section_index]
@@ -969,22 +1130,38 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             box = {"x": 0, "y": 0, "w": fr[0], "h": fr[1]} if spec_p.presenter_full else window
             key = None
             if real is not None:
-                seen = rvideo.poster_frame(pc, at_ms=400, out_name="presenter_frame.png").read_bytes()
-                key = MO.screen_colour(seen) if spec_p.presenter_full and photo else None
+                seen = looks[unit.unit_id]
+                key = MO.screen_colour(seen) if spec_p.presenter_full or spec_p.presenter_framed else None
             # a head low in its clip is moved up above the words; the clip grows as much, so it still ends at the edge
-            lift = MO.head_lift(seen) if seen is not None and spec_p.presenter_full else 0.0
+            wide = _wide(seen)
+            lift = MO.head_lift(seen) if not wide and seen is not None and spec_p.presenter_full else 0.0
+            view = None
+            if wide and seen is not None:
+                view = MO.wide_view(seen, box["w"], box["h"], zoom=1.25 if spec_p.presenter_framed else 1.0)
+                if spec_p.presenter_full:
+                    view = MO.lifted(seen, view)
             tw, th = _even(box["w"] * (1 + lift)), _even(box["h"] * (1 + lift))
             talker = Talker(pc, box["x"] - (tw - _even(box["w"])) // 2, box["y"] - (th - _even(box["h"])), tw, th,
-                            real is not None, spec_p.presenter_full, key)
+                            real is not None, spec_p.presenter_full, key, view)
         pic = MO.picture_motion(spec_p.image, photo, pr.png("shape"), d, unit.index) if photo else None
-        shown = media.artwork_for(brief, unit.index)
-        cut = MO.cutaway(nf / fps) if pic is not None and talker is not None and talker.under_text and (
-            shown is not None and (shown.source == "own" or brief.format_key == "hybrid_short")) else None
+        cut = cut_of(unit) if talker is not None else None
+        card = None
+        if cut is not None and spec_p.presenter_full:  # what stands behind the cut picture, or the brand field
+            card = d / "card.png"
+            card.write_bytes(pr.png("plate") if pic is not None else _field(PH.card_colours(spec_p), fr))
+        spans = presenter_steps(nf / fps, cut) if spec_p.presenter_full else None
         clips.append(_scene_clip(sc, nf, fps, fr, d / "plate.png", d / "surface.png", d / "typography.png",
                                  chart_dir=chart_dir, talker=talker, motion=brief.visual.design.motion_language, work=d,
-                                 build_dir=build_dir, picture=pic, cut=cut,
-                                 steps=_steps(pr, n_steps, d, nf / fps, brief.visual.design.motion_language)))
-        under = _under_text(pr, spec_p, fr, talker, seen, has_chart, n_steps > 0)
+                                 build_dir=build_dir, picture=pic, cut=cut, card=card,
+                                 steps=_steps(pr, n_steps, d, nf / fps, brief.visual.design.motion_language, spans)))
+        if spans is not None:  # the headline stands on the presenter, the longer words on the picture
+            under: list[tuple[bytes, frozenset[str] | None]] = [
+                (_under_text(pr, spec_p, fr, talker, seen, has_chart, ("surface", "g_1")), None)]
+            if cut is not None:
+                under.append((_under_text(pr, spec_p, fr, talker, seen, has_chart, ("surface", "g_2"), True,
+                                          None if card is None or pic is not None else card.read_bytes()), CUT_WORDS))
+        else:
+            under = [(_under_text(pr, spec_p, fr, talker, seen, has_chart, ("ground",) if n_steps else ("surface",)), None)]
         at = int(nf / fps * 1000 * 0.7)
         key_png = rvideo.poster_frame(clips[-1], at_ms=at, out_name=f"{sc.scene_id}_key.png").read_bytes()
         key = out.put("scene_keyframe", key_png, label=f"{brief.brief_id} {sc.scene_id} key frame at {at} ms "
@@ -1000,10 +1177,16 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                           "picture_motion": pic.kind if pic is not None else None,
                           "cutaway_ms": [round(x * 1000) for x in cut] if cut else None,
                           "presenter_shown": None if talker is None or not talker.real else
-                          "keyed" if talker.key else "full_frame" if talker.under_text else "window",
+                          "keyed" if talker.key else "framed" if spec_p.presenter_framed else "full_frame"
+                          if talker.under_text else "window",
+                          "words_on_presenter_ms": None if spans is None else 0 if
+                          PH.words_alone(spec_p) else round((spans[1][1] - spans[1][0]) * 1000),
+                          "cut_fade_ms": round(MO.CUT_FADE_S * 1000) if cut else None,
                           "keyframe_at_ms": at, "metrics": {
                               **_metrics_summary(pr.metrics, chart, safe, fr, window if unit.presenter else None,
-                                                 under=under, placed=spec_p.placed),
+                                                 under=under, placed=spec_p.placed,
+                                                 on_picture=None if spans is None else CUT_WORDS if cut else frozenset()),
+                              "fills_frame": spec_p.backdrop or aspect != "9:16",
                               "empty_share": empty_share(pr.png("full"), fr, safe)
                               if talker is None or not talker.under_text else 0.0}})
     joined, transitions = compose.join_clips(sb, clips, work)

@@ -3,12 +3,16 @@
 Nothing here translates. A Hindi piece is made from Hindi words the client approved; this module only knows the fixed
 labels the layouts add themselves, which script a text is written in, and the few Hindi phrases that must never appear
 in educational finance content. The Hindi labels and phrases are SANDBOX TEXT pending the compliance owner. The
-approved disclaimer exists in English only and stays in English until a Hindi version is approved.
+required sentences (disclaimer, calculation note) exist in English only: ``wording.json`` takes an approved Hindi version
+with the name of the approver and the date. Until then a Hindi piece shows the English sentence in its draft and is held.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from brain_nexus.media.subtitles import visible_len
@@ -85,6 +89,20 @@ def gloss(text: str) -> str:
     return " ".join(v for k, v in _GLOSS.items() if k in text)
 
 
+@lru_cache(maxsize=1)
+def _wording() -> dict[str, dict[str, dict[str, str]]]:
+    doc = json.loads((Path(__file__).parent / "wording.json").read_text(encoding="utf-8"))
+    return {k: v for k, v in doc.items() if isinstance(v, dict)}
+
+
+def approved(language: str, sentence: str) -> str | None:
+    """The approved wording of a required English sentence in ``language``; None: a person has to decide on one."""
+    if language == "en" or not sentence:
+        return sentence
+    e = _wording().get(language, {}).get(sentence) or {}
+    return e["text"] if e.get("text") and e.get("approved_by") and e.get("approved_at") else None
+
+
 def label(language: str, key: str, **kw: object) -> str:
     return LABELS.get(language, LABELS["en"])[key].format(**kw)
 
@@ -93,5 +111,5 @@ def sentences(text: str) -> list[str]:
     return [x.strip() for x in re.split(r"(?<=[.?!।॥])\s+", text) if x.strip()]
 
 
-__all__ = ["LABELS", "Language", "PROHIBITED_HI", "ascii_digits", "devanagari_share", "gloss", "is_financial_hi",
+__all__ = ["LABELS", "Language", "PROHIBITED_HI", "approved", "ascii_digits", "devanagari_share", "gloss", "is_financial_hi",
            "label", "matches", "prohibited", "sentences", "visible_len"]
