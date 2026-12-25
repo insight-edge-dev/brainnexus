@@ -43889,6 +43889,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -54083,6 +54084,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -54426,6 +54428,7 @@
           },
           "created_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Created At",
             "type": "string"
           },
@@ -54510,6 +54513,7 @@
           },
           "updated_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Updated At",
             "type": "string"
           },
@@ -54740,6 +54744,7 @@
           },
           "recorded_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Recorded At",
             "type": "string"
           },
@@ -65933,6 +65938,7 @@
           },
           "read_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Read At",
             "type": "string"
           },
@@ -66252,6 +66258,7 @@
           },
           "updated_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Updated At",
             "type": "string"
           },
@@ -67123,6 +67130,7 @@
           },
           "started_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Started At",
             "type": "string"
           },
@@ -67337,6 +67345,7 @@
           },
           "read_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Read At",
             "type": "string"
           },
@@ -67460,6 +67469,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -67477,6 +67487,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -67516,6 +67527,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -67552,6 +67564,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -67928,6 +67941,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -68520,6 +68534,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -68558,6 +68573,7 @@
           },
           "started_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Started At",
             "type": "string"
           },
@@ -68633,6 +68649,7 @@
         "properties": {
           "last_used_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Last Used At",
             "type": "string"
           },
@@ -68686,6 +68703,7 @@
           },
           "created_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Created At",
             "type": "string"
           },
@@ -68697,6 +68715,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -69147,6 +69166,7 @@
           },
           "created_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Created At",
             "type": "string"
           },
@@ -69557,6 +69577,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -69581,6 +69602,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -72339,6 +72361,7 @@
           },
           "read_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Read At",
             "type": "string"
           },
@@ -72417,6 +72440,7 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -72577,6 +72601,7 @@
           },
           "stopped_at": {
             "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Stopped At",
             "type": "string"
           }

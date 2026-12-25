@@ -8,15 +8,15 @@ activates a provider, approves spending or records a consent.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError, require_platform_admin
+from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.taxonomy import db_message
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media.provider_selection import ClientChoices, ProviderSelections
@@ -25,6 +25,10 @@ from brain_nexus.sandbox.service import SandboxError
 
 PERSON = r"^[A-Za-z0-9_-]{1,128}$"
 NAME = r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$"
+_TIME = TypeAdapter(AnswerTimestamp | None)
+# the database writes the row as JSON into the history, its times included
+StoredRow = Annotated[dict[str, Any], BeforeValidator(lambda v: {k: _TIME.dump_python(_TIME.validate_python(x), mode="json")
+                                                                 if k.endswith("_at") else x for k, x in dict(v).items()})]
 Level = Literal["platform", "client", "brand", "rule", "channel", "automation"]
 
 
@@ -97,8 +101,8 @@ class ProviderSelectionOut(BaseModel):
     version: int
     reason: str
     updated_by: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: AnswerTimestamp
+    updated_at: AnswerTimestamp
 
 
 class ProviderCapability(BaseModel):
@@ -118,8 +122,8 @@ class ProviderSelectionList(BaseModel):
 
 class ProviderSelectionVersion(BaseModel):
     version: int
-    recorded_at: datetime
-    record: dict[str, Any]
+    recorded_at: AnswerTimestamp
+    record: StoredRow
 
 
 class ProviderSelectionHistory(BaseModel):
@@ -185,7 +189,7 @@ class ProviderOptionsOut(BaseModel):
     settings: list[ProviderOption]
     version: int
     updated_by: str | None
-    updated_at: datetime | None
+    updated_at: AnswerTimestamp | None
 
 
 class PersonConsent(BaseModel):
@@ -229,7 +233,7 @@ class RecommendedPresenter(BaseModel):
 class PeopleOut(BaseModel):
     tenant_id: str
     brand_id: str | None
-    accounts_read_at: datetime | None
+    accounts_read_at: AnswerTimestamp | None
     presenters: list[PresenterChoice]
     total_presenters: int
     voices: list[VoiceChoice]
@@ -267,7 +271,7 @@ class TestModeProvider(BaseModel):
     daily_microcredits: int | None = None
     requests_used: int
     max_requests: int | None = None
-    expires_at: datetime | None = None
+    expires_at: AnswerTimestamp | None = None
     operator: str | None = None
     authorized_by: str | None = None
 
@@ -278,7 +282,7 @@ class TestModeStopped(BaseModel):
     reason: str
     provider_id: str | None = None
     detail: str
-    stopped_at: datetime
+    stopped_at: AnswerTimestamp
 
 
 class TestModeOut(BaseModel):
@@ -297,7 +301,7 @@ class TestModeOut(BaseModel):
     label: str
     rate_verification: str
     counts_as_gate_evidence: Literal[False] = False
-    read_at: datetime
+    read_at: AnswerTimestamp
 
 
 class TestModeStop(BaseModel):
