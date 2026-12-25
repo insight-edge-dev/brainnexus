@@ -27,60 +27,92 @@ from brain_nexus.infra.db import Database
 from brain_nexus.connectors.adapters.heygen_studio import CAPABILITIES
 from brain_nexus.media import provider_pipeline as pp
 
-SCOPE = ("tenant_id", "brand_id", "automation_id")
+SCOPE = ("tenant_id", "brand_id", "account_id", "automation_id")  # account_id: one channel (migration 0055)
 WHEN = ("language", "content_type", "min_seconds", "max_seconds")
-COLS = ("rule_id, name, tenant_id, brand_id, automation_id, language, content_type, min_seconds, max_seconds, selection,"
+COLS = ("rule_id, name, tenant_id, brand_id, account_id, automation_id, language, content_type, min_seconds, max_seconds, selection,"
         " status, version, reason, updated_by, created_at, updated_at")
-LEVELS = ("platform", "client", "brand", "rule", "automation")
+LEVELS = ("platform", "client", "brand", "rule", "channel", "automation")
 
 
 def level(r: dict[str, Any]) -> str:
     if r["automation_id"]:
         return "automation"
+    if r["account_id"]:
+        return "channel"
     if any(r[k] is not None for k in WHEN):
         return "rule"
     return "brand" if r["brand_id"] else "client" if r["tenant_id"] else "platform"
 
 
 def layers(conn: Connection, *, tenant_id: str, brand_id: str, automation_id: str | None, language: str | None,
-           content_type: str | None, seconds: float | None) -> list[tuple[str, pp.PipelineOverride]]:
+           content_type: str | None, seconds: float | None, account_id: str | None = None) -> list[tuple[str, pp.PipelineOverride]]:
     """The database selections that apply to one piece, weakest first (row-level security hides other clients')."""
     rows = [dict(r) for r in conn.execute(text(
         f"SELECT {COLS} FROM provider_selection_rules WHERE status='active' AND (tenant_id IS NULL OR tenant_id=:t)"
-        " AND (brand_id IS NULL OR brand_id=:b) AND (automation_id IS NULL OR automation_id=:a) LIMIT 2000"),
-        {"t": tenant_id, "b": brand_id, "a": automation_id or ""}).mappings()]
+        " AND (brand_id IS NULL OR brand_id=:b) AND (automation_id IS NULL OR automation_id=:a)"
+        " AND (account_id IS NULL OR account_id=:c) LIMIT 2000"),
+        {"t": tenant_id, "b": brand_id, "a": automation_id or "", "c": account_id or ""}).mappings()]
     hit = []
     for r in rows:
         w = {k: r[k] for k in WHEN if r[k] is not None}
         if w and not pp.PipelineWhen(**w).matches(client=tenant_id, brand=brand_id, language=language,
                                                   content_type=content_type, seconds=seconds):
             continue
-        weight = len(w) + (r["tenant_id"] is not None) + (r["brand_id"] is not None)
+        weight = len(w) + (r["tenant_id"] is not None) + (r["brand_id"] is not None) + (r["account_id"] is not None)
         hit.append((LEVELS.index(level(r)), weight, r["updated_at"], r))
     hit.sort(key=lambda x: x[:3])
     return [(f"db:{level(r)}:{r['name']}", pp.PipelineOverride.model_validate(r["selection"])) for *_x, r in hit]
 
 
-def client_layers(conn: Connection, tenant_id: str, brand_id: str, may: dict[str, tuple[str, ...]]
-                  ) -> list[tuple[str, pp.PipelineOverride]]:
-    """The client's own choices (for all its brands, then for this one), cut down to what it may choose NOW: an option
-    the Super Admin took away stops counting at once, without touching the client's record."""
-    if not may:
+def client_layers(conn: Connection, tenant_id: str, brand_id: str, may: dict[str, tuple[str, ...]], *,
+                  account_id: str | None = None, automation_id: str | None = None,
+                  steps: pp.PipelineOverride | None = None) -> list[tuple[str, pp.PipelineOverride]]:
+    """The client's own choices (all its brands, one brand, one channel, one automation, the steps of a workflow), cut down
+    to what it may choose NOW: an option the Super Admin took away stops counting at once, without touching the record."""
+    found = [(choice_level(r), dict(r["choice"])) for r in conn.execute(text(
+        "SELECT brand_id, account_id, automation_id, choice FROM client_provider_choices WHERE tenant_id=:t AND"
+        " (brand_id IS NULL OR brand_id=:b) AND (account_id IS NULL OR account_id=:c) AND (automation_id IS NULL OR"
+        " automation_id=:a) ORDER BY brand_id NULLS FIRST, automation_id NULLS FIRST, account_id NULLS FIRST"),
+        {"t": tenant_id, "b": brand_id, "c": account_id or "", "a": automation_id or ""}).mappings()]
+    if steps is not None:
+        found.append(("automation:steps", choice_of(steps)))
+    if not found:
         return []
-    out = []
-    for r in conn.execute(text("SELECT brand_id, choice FROM client_provider_choices WHERE tenant_id=:t AND"
-                               " (brand_id IS NULL OR brand_id=:b) ORDER BY brand_id NULLS FIRST"),
-                          {"t": tenant_id, "b": brand_id}).mappings():
-        use = {k: v for k, v in dict(r["choice"]).items() if v in may.get(k, ())}
-        if use:
-            out.append((f"client-choice:{'brand' if r['brand_id'] else 'client'}", _override(use)))
-    return out
+    may = open_options(conn, tenant_id, may)
+    return [(f"client-choice:{lvl}", _override(use)) for lvl, c in found if (use := {
+        k: v for k, v in c.items() if v in may.get(k, ())})]
+
+
+def choice_level(r: Any) -> str:
+    return "automation" if r["automation_id"] else "channel" if r["account_id"] else "brand" if r["brand_id"] else "client"
+
+
+def choice_of(o: pp.PipelineOverride) -> dict[str, str]:
+    return {**{k: v for k in pp.FIELDS if (v := getattr(o, k)) is not None}, **{f"voice_{k}": v for k, v in o.voices.items()}}
+
+
+def open_options(conn: Connection, tenant_id: str, may: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    """What a client may choose: the settings opened in a selection, the people of its collections and its own recorded
+    ones, and always whether the choice is manual or automatic."""
+    from brain_nexus.media.studio_library import open_ids
+
+    ids = open_ids(conn, tenant_id)
+    out = {**may, "mode": pp.OPTIONS["mode"]}
+    for k in pp.PEOPLE:
+        out[k] = tuple(dict.fromkeys((*may.get(k, ()), *sorted(ids["avatar" if k == "avatar" else "voice"]))))
+    return {k: v for k, v in out.items() if v}
 
 
 def _override(choice: dict[str, str]) -> pp.PipelineOverride:
     voices = {k[6:]: v for k, v in choice.items() if k.startswith("voice_")}
     return pp.PipelineOverride.model_validate({**{k: v for k, v in choice.items() if not k.startswith("voice_")},
                                                "voices": voices})
+
+
+def check_channel(conn: Connection, tenant_id: str, brand_id: str | None, account_id: str) -> None:
+    if conn.execute(text("SELECT 1 FROM social_accounts WHERE account_id=:a AND tenant_id=:t AND brand_id=:b"),
+                    {"a": account_id, "t": tenant_id, "b": brand_id}).first() is None:
+        raise ClientError(404, "CHANNEL_NOT_FOUND", "channel not found for this brand")
 
 
 def in_use(sel: pp.ProviderPipeline, key: str) -> str | None:
@@ -98,8 +130,7 @@ class ClientChoices:
         t, b = self._scope(p, tenant_id, brand_id)
         sel, problem = pp.resolve_safe(b or "", tenant_id=t, db=self.db)
         with self.db.scoped(t, b) as conn:
-            r = conn.execute(text("SELECT choice, version, updated_by, updated_at FROM client_provider_choices WHERE"
-                                  " tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b"), {"t": t, "b": b}).mappings().first()
+            r = self.stored(conn, t, b)
         may = sel.client_may
         return {"tenant_id": t, "brand_id": b, "problem": "SETTINGS_UNREADABLE" if problem else None,
                 "settings": [{"key": k, "options": list(may[k]), "chosen": (r["choice"].get(k) if r else None),
@@ -107,34 +138,46 @@ class ClientChoices:
                 "version": r["version"] if r else 0, "updated_by": r["updated_by"] if r else None,
                 "updated_at": r["updated_at"] if r else None}
 
+    @staticmethod
+    def stored(conn: Connection, t: str, b: str | None, c: str | None = None, a: str | None = None, *, lock: bool = False
+               ) -> Any:
+        """The client's record of one level: all brands, a brand, a channel or an automation."""
+        return conn.execute(text(
+            "SELECT * FROM client_provider_choices WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM :b AND"
+            " account_id IS NOT DISTINCT FROM :c AND automation_id IS NOT DISTINCT FROM :a" + (" FOR UPDATE" if lock else "")),
+            {"t": t, "b": b, "c": c, "a": a}).mappings().first()
+
     def put(self, p: Principal, *, tenant_id: str | None, brand_id: str | None, choice: dict[str, str | None],
-            expected_version: int) -> dict[str, Any]:
+            expected_version: int, account_id: str | None = None, automation_id: str | None = None) -> dict[str, Any]:
         t, b = self._scope(p, tenant_id, brand_id)
         require_client_admin(p, t)
-        may = pp.resolve_safe(b or "", tenant_id=t, db=self.db)[0].client_may
+        at = {"account_id": account_id, "automation_id": automation_id}
+        may = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=self.db, account_id=account_id)[0].client_may
+        with self.db.scoped(t, b) as conn:
+            may = open_options(conn, t, may)
         new = {k: v for k, v in choice.items() if v is not None}
         bad = sorted(k for k, v in new.items() if v not in may.get(k, ()))
         if bad:
             raise ClientError(403, "OPTION_NOT_ALLOWED", "this option is not open to your organisation",
                               {"settings": bad})
         with self.db.scoped(t, b) as conn:
-            r = conn.execute(text("SELECT choice_id, version FROM client_provider_choices WHERE tenant_id=:t AND"
-                                  " brand_id IS NOT DISTINCT FROM :b FOR UPDATE"), {"t": t, "b": b}).mappings().first()
+            r = self.stored(conn, t, b, account_id, automation_id, lock=True)
             if (r["version"] if r else 0) != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "the settings changed since you opened them",
                                   {"current_version": r["version"] if r else 0})
             cid = str(r["choice_id"]) if r else str(uuid.uuid4())
             conn.execute(text(
                 "UPDATE client_provider_choices SET choice=CAST(:c AS jsonb), updated_by=:w WHERE choice_id=CAST(:i AS uuid)"
-                if r else "INSERT INTO client_provider_choices (choice_id, tenant_id, brand_id, choice, updated_by)"
-                          " VALUES (CAST(:i AS uuid), :t, :b, CAST(:c AS jsonb), :w)"),
-                {"i": cid, "c": json.dumps(new, sort_keys=True), "w": p.actor_id, "t": t, "b": b})
+                if r else "INSERT INTO client_provider_choices (choice_id, tenant_id, brand_id, account_id, automation_id,"
+                          " choice, updated_by) VALUES (CAST(:i AS uuid), :t, :b, :account_id, :automation_id,"
+                          " CAST(:c AS jsonb), :w)"),
+                {"i": cid, "c": json.dumps(new, sort_keys=True), "w": p.actor_id, "t": t, "b": b, **at})
             same = SimpleNamespace(scoped=lambda *_a: nullcontext(conn))  # reads what this transaction wrote
-            now = pp.resolve_safe(b or "", tenant_id=t, db=same)[0]
+            now = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=same, account_id=account_id)[0]
             if any(in_use(now, k) != v for k, v in new.items()):
                 raise ClientError(422, "SELECTION_INCOHERENT", "these options do not work together")
             audit_event(conn, self.settings, tenant=t, actor=p.actor_id, event_type="provider_choice.updated", ref=cid,
-                        detail={"brand_id": b, "choice": new, "from_version": expected_version})
+                        detail={"brand_id": b, **at, "choice": new, "from_version": expected_version})
         return self.get(p, tenant_id=t, brand_id=b)
 
     def _scope(self, p: Principal, tenant_id: str | None, brand_id: str | None) -> tuple[str, str | None]:
@@ -191,8 +234,15 @@ class ProviderSelections:
         return {"rule_id": rid, "items": rows}
 
     # ---- writing -----------------------------------------------------------------------------------------------
-    @staticmethod
-    def _check(selection: dict[str, Any], when: dict[str, Any]) -> dict[str, Any]:
+    def _not_listed(self, ids: list[str]) -> list[str]:
+        if not ids:
+            return []
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            have = set(conn.execute(text("SELECT person_id FROM provider_people WHERE person_id = ANY(:i)"), {"i": ids}).scalars())
+        return [x for x in ids if x not in have]
+
+    def _check(self, selection: dict[str, Any], when: dict[str, Any]) -> dict[str, Any]:
         try:
             o = pp.PipelineOverride.model_validate(selection)
             if when:
@@ -208,7 +258,7 @@ class ProviderSelections:
             raise ClientError(422, "SELECTION_INVALID", str(msg)[:300]) from None
         from brain_nexus.media import provider_people as who
 
-        if unknown := who.unknown(o):  # a typing mistake would otherwise show up as a refused order much later
+        if unknown := self._not_listed(who.unknown(o)):  # a typing mistake would otherwise show up much later
             raise ClientError(422, "PERSON_UNKNOWN", "an avatar or voice is neither in the last reading of the provider "
                               "accounts nor on record with a consent", {"unknown": unknown[:20]})
         return out
@@ -216,7 +266,8 @@ class ProviderSelections:
     def _coherent(self, conn: Connection, r: dict[str, Any]) -> None:
         """The selection as this scope would resolve it; an impossible combination is refused when it is written."""
         found = layers(conn, tenant_id=r["tenant_id"] or "", brand_id=r["brand_id"] or "",
-                       automation_id=r["automation_id"], language=r["language"], content_type=r["content_type"],
+                       automation_id=r["automation_id"], account_id=r["account_id"], language=r["language"],
+                       content_type=r["content_type"],
                        seconds=r["min_seconds"] or r["max_seconds"])
         try:
             pp.merge([("default", pp.load_registry().default), *found])
@@ -228,14 +279,17 @@ class ProviderSelections:
         require_platform_admin(p)
         vals = {k: scope.get(k) for k in (*SCOPE, *WHEN)}
         sel = self._check(selection, {k: vals[k] for k in WHEN if vals[k] is not None})
-        if vals["brand_id"] and not vals["tenant_id"] or vals["automation_id"] and not vals["brand_id"]:
-            raise ClientError(422, "SCOPE_INCOMPLETE", "a brand needs its client, an automation needs its brand")
+        if vals["brand_id"] and not vals["tenant_id"] or not vals["brand_id"] and (vals["automation_id"] or
+                                                                                   vals["account_id"]):
+            raise ClientError(422, "SCOPE_INCOMPLETE", "a brand needs its client; an automation and a channel need their brand")
         rid = str(uuid.uuid4())
         with self.db.scoped(operator_tenant()) as conn:
             if vals["tenant_id"]:  # read the client's own brand list under the client's claim
                 claim(conn, vals["tenant_id"])
                 if conn.execute(text("SELECT 1 FROM tenants WHERE tenant_id=:t"), {"t": vals["tenant_id"]}).first() is None:
                     raise ClientError(404, "CLIENT_NOT_FOUND", "client not found")
+                if vals["account_id"]:
+                    check_channel(conn, vals["tenant_id"], vals["brand_id"], vals["account_id"])
             claim(conn, vals["tenant_id"] or operator_tenant(), platform=True)
             conn.execute(text(
                 f"INSERT INTO provider_selection_rules (rule_id, name, {', '.join((*SCOPE, *WHEN))}, selection, reason,"
@@ -280,4 +334,5 @@ class ProviderSelections:
         return {**r, "level": level(r)}
 
 
-__all__ = ["ClientChoices", "ProviderSelections", "client_layers", "in_use", "layers", "level", "LEVELS"]
+__all__ = ["ClientChoices", "ProviderSelections", "choice_level", "choice_of", "client_layers", "in_use", "layers", "level",
+           "LEVELS", "open_options"]

@@ -19,13 +19,16 @@ from typing import Any
 from brain_nexus.core.authz import Principal
 
 
-def run_create(plan: dict[str, Any], *, brand_id: str, property_id: str | None, automation_id: str | None = None) -> Any:
+def run_create(plan: dict[str, Any], *, brand_id: str, property_id: str | None, automation_id: str | None = None,
+               account_id: str | None = None) -> Any:
     """The production run one compiled plan asks for. ``ValueError`` when its language cannot be produced: the run is
     refused, never made in another language (Mission 44)."""
     from brain_nexus.agents.central_brain import wording
     from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
 
-    ts = plan.get("topic_selection")
+    ts, about = plan.get("topic_selection"), plan.get("context_only") or {}
+    studio = {"account_id": account_id, "category": ", ".join(about.get("content_categories") or ())[:120] or None,
+              "audience": (about.get("audience") or "")[:300] or None, **(plan.get("studio") or {})}
     return ProductionRunCreate(brand_id=brand_id, property_id=property_id, pipeline=plan["pipeline"], ai_mode="mock",
                                max_microcredits=max(1, int(plan.get("budget_microcredits") or 1)),
                                # Mission 39 lane E: the automation's provider pipeline selection
@@ -34,6 +37,7 @@ def run_create(plan: dict[str, Any], *, brand_id: str, property_id: str | None, 
                                # Mission 39 lane J: the automation's EN/HI narration voice (consent re-checked)
                                narration_language=(plan.get("narration") or {}).get("language"),
                                narration_voice_id=(plan.get("narration") or {}).get("voice_id"),
+                               studio=studio if any(v is not None for v in studio.values()) else None,
                                # Mission 43: the topic from the brand's approved knowledge, when configured
                                **({"topic_source": "knowledge", "on_no_topic": ts["on_no_topic"],
                                    "min_topic_score": ts["min_score"]} if ts else {}),
@@ -51,7 +55,8 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
         except ValueError as e:
             return {"run_status": "FAILED", "error_code": "LANGUAGE_UNSUPPORTED", "error": str(e)}
         body = run_create(plan, brand_id=run_row["brand_id"], property_id=run_row.get("property_id"),
-                          automation_id=str(run_row["automation_id"]) if run_row.get("automation_id") else None)
+                          automation_id=str(run_row["automation_id"]) if run_row.get("automation_id") else None,
+                          account_id=run_row.get("account_id"))
         coord = ProductionCoordinator(svc, app, forward)
         try:
             _, view = coord.start(p, body, f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"]))

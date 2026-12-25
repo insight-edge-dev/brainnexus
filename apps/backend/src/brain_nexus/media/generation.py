@@ -114,12 +114,12 @@ def needs_of(brief: Any, *, max_images: int) -> tuple[AssetNeed, ...]:
 
 # ---- who makes what -----------------------------------------------------------------------------------------------
 def select(db: Any, tenant: str, brand: str, *, automation_id: str | None = None, language: str | None = None,
-           content_type: str | None = None) -> Any:
+           content_type: str | None = None, account_id: str | None = None, steps: Any = None) -> Any:
     """The configured providers. An unreadable selection refuses: another paid provider is never chosen instead."""
     from brain_nexus.media import provider_pipeline as pp
 
     sel, problem = pp.resolve_safe(brand, automation_id, tenant_id=tenant, db=db, language=language,
-                                   content_type=content_type)
+                                   content_type=content_type, account_id=account_id, steps=steps)
     if problem:
         raise GenerationRefused("PROVIDER_SELECTION_UNREADABLE", problem[:300])
     return sel.for_mode("real")
@@ -203,7 +203,8 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
         return vo.prepare_narration(
             vo.NarrationTask(task_id=_task(brief_id, n), script=n.text, language=lang,
                              voice_id=choices.voices.get(lang), use=use, variant=variant),
-            consents=voices, brand_voices=selection.voices, as_of=choices.as_of, run_id=run, **about)
+            consents=voices, brand_voices=selection.voices, as_of=choices.as_of, run_id=run,
+            model_id=getattr(selection, "speech_model", None), **about)
 
     for n in needs:
         variant = int((retakes or {}).get(n.need_id, 0))
@@ -719,11 +720,49 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
     if brief_digest(brief) != row[1] or (brief.tenant_id, brief.brand_id) != (t, b):
         raise GenerationRefused("BRIEF_INTEGRITY_FAILED", "the stored brief's digest or scope does not match")
     gw = gateway if gateway is not None else _gateway(db, settings, t, b, store)
-    return gw, plan(gw, principal, needs_of(brief, max_images=max_images), brief_id=brief_id,
+    needs = needs_of(brief, max_images=max_images)
+    choices, sel = _studio(db, settings, t, b, brief, choices, automation_id, any(n.role == "presenter" for n in needs))
+    return gw, plan(gw, principal, needs, brief_id=brief_id, selection=sel,
                     max_microcredits=max_microcredits, confirm_spend=confirm_spend, choices=choices,
                     automation_id=automation_id, content_type=brief.format_key, correlation_id=correlation_id,
                     retakes=retakes, disclosure=" ".join([  # the engine adds its own line wherever a voice is generated
                         *(x.text for x in brief.disclaimers), label(brief.audience.language, "tell_ai_voice")]))
+
+
+def _studio(db: Any, settings: Any, tenant: str, brand: str, brief: Any, choices: Choices, automation_id: str | None,
+            presenter: bool) -> tuple[Choices, Any]:
+    """The order with the run's stored choice (``studio_choice``), the client's approved rights beside the owner's files, and
+    the channel's and workflow's preferences. What the order itself names comes first."""
+    from sqlalchemy import text
+
+    from brain_nexus.media import provider_pipeline as pp
+    from brain_nexus.media import studio_choice as sc
+    from brain_nexus.media.studio_library import in_force
+
+    if choices.avatar_consents is None or choices.voice_consents is None:
+        faces, sounds = in_force(db, tenant, brand)
+        choices = replace(choices, avatar_consents=choices.avatar_consents if choices.avatar_consents is not None else faces,
+                          voice_consents=choices.voice_consents if choices.voice_consents is not None else sounds)
+    ref = str(getattr(brief.messaging, "copy_ref", None) or "")
+    run = ref.removeprefix("script:production-run:")
+    if run == ref:
+        return choices, None
+    with db.scoped(tenant, brand) as conn:
+        ob = conn.execute(text("SELECT objective FROM brain_executions WHERE CAST(execution_id AS text)=:e AND tenant_id=:t"),
+                          {"e": run, "t": tenant}).scalar() or {}
+    s = ob.get("studio") or {}
+    sel = select(db, tenant, brand, automation_id=automation_id or ob.get("automation_id"), language=brief.audience.language,
+                 content_type=brief.format_key, account_id=s.get("account_id"),
+                 steps=pp.PipelineOverride.model_validate(s["preferences"]) if s.get("preferences") else None)
+    who = sc.choices_for(db, settings, tenant, brand, run)
+    if who is None:
+        return choices, sel
+    if presenter and sel.presenter != "none" and not (choices.avatar_id or who["avatar_id"]):
+        raise GenerationRefused("PRESENTER_NOT_CHOSEN", "nobody is chosen to present this piece yet; choose one of the "
+                                "proposals stored with the run (nothing was sent)")
+    if who["engine"] in ("avatar_6", "avatar_3"):
+        sel = sel.model_copy(update={"presenter_engine": who["engine"]})
+    return replace(choices, avatar_id=choices.avatar_id or who["avatar_id"], voices={**who["voices"], **choices.voices}), sel
 
 
 def _gateway(db: Any, settings: Any, tenant: str, brand: str, store: Any) -> Any:

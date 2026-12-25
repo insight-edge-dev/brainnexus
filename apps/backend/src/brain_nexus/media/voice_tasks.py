@@ -27,6 +27,7 @@ import os
 import re
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -206,9 +207,13 @@ def _config(environ: Mapping[str, str] | None = None) -> Any:
 def prepare_narration(task: NarrationTask, *, tenant_id: str, brand_id: str, correlation_id: str,
                       config: Any = None, consents: Mapping[str, VoiceConsent] | None = None,
                       brand_voices: Mapping[str, str] | None = None, as_of: date | None = None,
-                      run_id: str | None = None) -> list[PreparedTask]:
-    """One PREPARED request per segment, or a single HELD task with a reason code. Deterministic."""
+                      run_id: str | None = None, model_id: str | None = None) -> list[PreparedTask]:
+    """One PREPARED request per segment, or a single HELD task with a reason code. Deterministic. ``model_id``: the speech
+    model of the preferences; the gateway asks for its own activation and rate."""
     cfg = config if config is not None else _config()
+    other = model_id if cfg is not None and model_id and model_id != cfg.model_id else None
+    if other:
+        cfg = replace(cfg, model_id=other)
     if cfg is None:
         return [PreparedTask(task_id=task.task_id, status="HELD",
                              reason="PROVIDER_CONFIG_INVALID: providers.elevenlabs could not be read (fail closed)")]
@@ -239,7 +244,7 @@ def prepare_narration(task: NarrationTask, *, tenant_id: str, brand_id: str, cor
         if task.voice_settings:
             opts["voice_settings"] = dict(task.voice_settings)
         req = ProviderRequest(idempotency_key=key, correlation_id=correlation_id, tenant_id=tenant_id,
-                              brand_id=brand_id, provider_id=PROVIDER_ID, operation=Operation.SPEECH,
+                              brand_id=brand_id, provider_id=PROVIDER_ID, operation=Operation.SPEECH, model_id=other,
                               input_texts=(text,), max_output_units=max(1, len(text)), options=opts, run_id=run_id)
         tid = task.task_id if len(texts) == 1 else f"{task.task_id[:58]}-s{i:02d}"
         out.append(PreparedTask(task_id=tid, status="PREPARED",

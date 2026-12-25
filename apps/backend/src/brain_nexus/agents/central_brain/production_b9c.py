@@ -31,6 +31,7 @@ import contextvars
 import dataclasses
 import hashlib
 import json
+import logging
 import os
 import re
 import tempfile
@@ -53,6 +54,7 @@ from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, Mod
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
+from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, ScenarioRunner, ScenarioSpec, _Held, is_financial
@@ -121,6 +123,18 @@ class Observation(_In):
     missing_reason: str | None = None
 
 
+class StudioRun(_In):
+    """Avatar & Voice Studio (PROPOSED ADR-0074): what the steps of the workflow or the person who starts the run say about
+    presenter and voice. Only what the client may choose has an effect."""
+
+    selection_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$", description="a choice stored beforehand")
+    account_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", description="the channel")
+    category: str | None = Field(default=None, max_length=120)
+    audience: str | None = Field(default=None, max_length=300)
+    presenter: bool | None = None  # False: no step of the workflow makes a presenter video
+    preferences: PipelineOverride | None = None
+
+
 class ProductionRunCreate(_In):
     brand_id: str = Field(min_length=1, max_length=128)
     property_id: str | None = Field(default=None, max_length=128)
@@ -145,6 +159,7 @@ class ProductionRunCreate(_In):
     # that cannot be made in it HOLDs with the reason; it never returns another language instead.
     language: Literal["en", "hi"] | None = None
     narration_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    studio: StudioRun | None = None
 
 
 class ProductionAdvance(_In):
@@ -682,6 +697,8 @@ class ProductionCoordinator:
             raise ProductionError(409, "TEST_IS_MOCK_ONLY", "a test run uses mock providers only")
         if not body.language:  # Mission 44: likewise
             drop |= {"language"}
+        if body.studio is None:
+            drop |= {"studio"}
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
         objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
@@ -702,6 +719,7 @@ class ProductionCoordinator:
                 HO.hand_over(row)  # asked again: the first hand-over may not have reached Temporal
             return False, self.view(row)
         eid = str(row["execution_id"])
+        studio_choice(self.svc, p, eid, objective)  # early, so that a person can still replace it
         planned = f"production run planned: {len(STAGES)} stages, pipeline {body.pipeline}"
         real = body.ai_mode == "real"
         if durable and HO.wanted(p, body.ai_mode):
@@ -1653,6 +1671,9 @@ class _Ctx:
     # 11 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_creative_direction(self, rec: StageRecord) -> dict[str, Any]:
+        if (who := studio_choice(self.co.svc, self.p, self.runner.out_dir.name, self.req)) is not None:
+            rec.evidence["presenter_and_voice"] = {k: who[k] for k in (
+                "selection_id", "status", "mode", "avatar_id", "voice_id", "presenter_engine", "simulated")}
         self.runner._s7_creative(self.spec, self.st, rec)
         medium = {"short_video": "video", "long_video": "video"}.get(self.spec.render_kind, "image")
         if self.spec.key == "carousel":
@@ -1730,7 +1751,7 @@ class _Ctx:
         sel, sel_problem = provider_pipeline.resolve_safe(
             self.runner.brand_id, self.req.get("automation_id"), tenant_id=self.p.scope.tenant_id, db=self.co.svc.db,
             language=self.req.get("narration_language") or self.req.get("language"), content_type=self.spec.key,
-            seconds=sb.get("duration_s"))
+            seconds=sb.get("duration_s"), **_studio_layers(self.req))
         if real and sel_problem:  # never fall back to another paid provider than the one configured
             raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {sel_problem[:120]}")
         sel = sel.for_mode("real" if real else "mock")
@@ -1745,6 +1766,9 @@ class _Ctx:
             body["language"] = voice
         if self.req.get("narration_voice_id"):
             body["voice_id"] = self.req["narration_voice_id"]
+        elif real and (who := studio_choice(self.co.svc, self.p, self.runner.out_dir.name, self.req)) is not None \
+                and who["voice_provider"] == narrator:
+            body["voice_id"] = who["voice_id"]
         code, r = self.api.post("/sandbox/v1/creative/voiceover/prepare", self.who, body)
         _hold_on_unavailable(code, r)
         r = self.api.ok(code, r, 200)
@@ -2155,6 +2179,36 @@ def presenter_segment_b(ctx: Any, evidence: dict[str, Any]) -> None:
         out["status"], out["reason"] = "ERROR", f"{type(e).__name__}"[:120]
 
 
+def _studio_layers(req: dict[str, Any]) -> dict[str, Any]:
+    """The channel and the workflow's own choices for ``provider_pipeline.resolve``."""
+    s = req.get("studio") or {}
+    return {"account_id": s.get("account_id"),
+            "steps": PipelineOverride.model_validate(s["preferences"]) if s.get("preferences") else None}
+
+
+def studio_choice(svc: Any, p: Any, run_id: str, req: dict[str, Any]) -> dict[str, Any] | None:
+    """Presenter and voice of the run, chosen once and stored with it (``media.studio_choice``). ``None``: the format has
+    neither, or the choice could not be made; that never stops a simulated run, and a real order checks it again."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from brain_nexus.core.audit import AuditUnavailable
+    from brain_nexus.core.clients import ClientError
+    from brain_nexus.media.studio_choice import Ask, Studio
+
+    s, key = req.get("studio") or {}, str(req["pipeline"])
+    ask = Ask(content_format=key, category=s.get("category"), language=req.get("narration_language") or req.get("language")
+              or "en", audience=s.get("audience"), account_id=s.get("account_id"), automation_id=req.get("automation_id"),
+              presenter=s.get("presenter"), simulated=req.get("ai_mode") != "real", test=True if req.get("test") else None)
+    if not ask.form()[2]:
+        return None
+    try:
+        return Studio(svc.db, svc.settings).for_run(p, brand_id=str(req["brand_id"]), execution_id=run_id, ask=ask,
+                                                    steps=_studio_layers(req)["steps"], selection_id=s.get("selection_id"))
+    except (ClientError, SQLAlchemyError, AuditUnavailable, ValueError) as e:
+        log.warning("no presenter and voice stored for run %s: %s", run_id, getattr(e, "code", type(e).__name__))
+        return None
+
+
 def _presenter_identity(ctx: Any) -> tuple[str, str, str]:
     """(provider, avatar, voice). A ``real`` run asks for HeyGen with an owner-consented avatar (deterministic: the
     first consent covering this brand and use); every gate still applies. Otherwise the mock."""
@@ -2165,6 +2219,10 @@ def _presenter_identity(ctx: Any) -> tuple[str, str, str]:
         return "mock", video_tasks.MOCK_AVATAR, video_tasks.MOCK_VOICE
     use = "short_presenter" if ctx.spec.key == "shorts" else "long_form_intro"
     cons = pv.load_consents_safe("heygen", None)
+    who = studio_choice(ctx.co.svc, ctx.p, ctx.runner.out_dir.name, ctx.req)
+    if who is not None and who["avatar_provider"] == "heygen":
+        c = cons.get(who["avatar_id"])
+        return "heygen", who["avatar_id"], sorted(c.voice_ids)[0] if c and c.voice_ids else "no-approved-voice"
     for aid in sorted(cons):
         c = cons[aid]
         if ctx.runner.brand_id in c.brands and use in c.allowed_uses and c.voice_ids:

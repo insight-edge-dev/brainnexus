@@ -173,7 +173,7 @@ def _elevenlabs_voiceover(ctx: RenderContext, *, segments: list[subtitles.Script
             consents=consents, brand_voices=sel.voices, as_of=as_of,
             # per-run budget key: the real path refuses a request without one (RUN_ID_REQUIRED); the render's
             # correlation id identifies the production run that asked for this narration
-            run_id=getattr(ctx, "run_id", None) or ctx.correlation_id)
+            run_id=getattr(ctx, "run_id", None) or ctx.correlation_id, model_id=sel.speech_model)
         prep = preps[0]  # chunk text <= the segment limit: exactly one request (or one HELD task)
         if ctx.gateway is None or ctx.principal is None:
             reqs.append({"operation": "speech", "task_id": prep.task_id, "prepared": prep.status,

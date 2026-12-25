@@ -1,7 +1,9 @@
 """Configurable production provider pipeline: OpenAI -> ElevenLabs -> HeyGen (Mission 39 lane E, sandbox, pre-T00).
 
 Which provider does which production step is configuration, resolved deterministically. Precedence, weakest first:
-default < client < brand < rules < automation. A rule (Mission 43) applies to the language, content type and length of
+default (platform) < client < brand < rules < channel < automation < the single request; at one level a client's own choice
+comes after the Super Admin's. Channel, request and the client's channel and automation levels: Avatar & Voice Studio
+(migration 0055). A rule (Mission 43) applies to the language, content type and length of
 one piece ("Hindi narration", "presenter videos", "longer than ten minutes"), optionally for one client or brand; among
 matching rules the one with more conditions wins, then the later one. It never authorizes anything: every request still goes through the single
 provider gateway with its own gates, and a production run in ``mock`` mode always uses the mock provider.
@@ -41,13 +43,16 @@ PresenterEngine = Literal["auto", "avatar_6", "avatar_3"]
 Broll = Literal["picture", "auto", "video_1"]      # moving background scenes: our animated picture, or HeyGen Video 1
 Motion = Literal["own", "auto", "hyperframes"]     # motion graphics: our own engine, or HyperFrames
 Quality = Literal["economy", "standard", "premium"]
+Mode = Literal["manual", "automatic"]  # who picks avatar and voice: the named ones, or ``studio_choice`` with its reasons
 OPTIONS: dict[str, tuple[str, ...]] = {
     "narration": ("elevenlabs", "heygen", "openai", "none"), "presenter": ("heygen", "none"),
     "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
     "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
+    "mode": ("automatic", "manual"), "speech_model": ("eleven_multilingual_v2", "eleven_v3", "eleven_flash_v2_5"),
 }  # what a Super Admin may let a client choose from
 PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
-FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar")
+FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar",
+          "mode", "speech_model")
 _PERSON = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
@@ -63,12 +68,16 @@ class PipelineOverride(BaseModel):
     broll: Broll | None = None
     motion: Motion | None = None
     quality: Quality | None = None
+    mode: Mode | None = None
+    speech_model: str | None = Field(default=None, pattern=_PERSON.pattern)  # ElevenLabs model id
     avatar: str | None = Field(default=None, pattern=_PERSON.pattern)  # who presents
     voices: dict[str, str] = Field(default_factory=dict)   # two-letter language -> voice id
     client_may: dict[str, tuple[str, ...]] | None = None  # field -> values this client may choose itself
 
     @model_validator(mode="after")
     def _known(self) -> "PipelineOverride":
+        if self.speech_model is not None and self.speech_model not in OPTIONS["speech_model"]:
+            raise ValueError("this speech model is not one the product can use")
         for k, v in (self.client_may or {}).items():
             if k in PEOPLE:
                 if len(v) > 50 or not all(_PERSON.match(x) for x in v):
@@ -91,6 +100,8 @@ class ProviderPipeline(BaseModel):
     broll: Broll = "picture"
     motion: Motion = "own"
     quality: Quality = "premium"
+    mode: Mode = "automatic"
+    speech_model: str | None = None   # None: the model of the provider settings
     avatar: str | None = None
     client_may: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     voices: dict[str, str] = Field(default_factory=dict)
@@ -188,11 +199,13 @@ def load_registry(path: Path | None = None) -> PipelineRegistry:
     return PipelineRegistry.model_validate(data)
 
 
-def resolve(brand_id: str, automation_id: str | None = None, *, registry: PipelineRegistry | None = None,
+def collect(brand_id: str, automation_id: str | None = None, *, registry: PipelineRegistry | None = None,
             tenant_id: str | None = None, language: str | None = None, content_type: str | None = None,
-            seconds: float | None = None, db: Any = None) -> ProviderPipeline:
-    """Deterministic merge default < client < brand < rules < automation (field by field; voices per language).
-    With ``db`` and ``tenant_id`` the Super Admin's selections (``provider_selection``) come after the file's."""
+            seconds: float | None = None, db: Any = None, account_id: str | None = None,
+            steps: PipelineOverride | None = None, request: PipelineOverride | None = None
+            ) -> tuple[list[tuple[str, PipelineOverride]], list[tuple[str, PipelineOverride]]]:
+    """``(every layer in its order, the same without the client's own choices)``. ``steps``: what the steps of a workflow
+    choose; they count as the client's own choice for that automation, so only what it may choose has an effect."""
     reg = registry if registry is not None else load_registry()
     layers: list[tuple[str, PipelineOverride]] = [("default", reg.default)]
     if tenant_id and tenant_id in reg.clients:
@@ -204,19 +217,46 @@ def resolve(brand_id: str, automation_id: str | None = None, *, registry: Pipeli
     layers += [(f"rule:{r.name}", r.use) for r in sorted(hits, key=lambda r: r.when.weight())]  # stable: later wins
     if automation_id and automation_id in reg.automations.get(brand_id, {}):
         layers.append((f"automation:{automation_id}", reg.automations[brand_id][automation_id]))
+    full = list(layers)
     if db is not None and tenant_id:
-        from brain_nexus.media import provider_selection
+        from brain_nexus.media import provider_selection as ps
 
         with db.scoped(tenant_id, brand_id or None) as conn:
-            layers += provider_selection.layers(conn, tenant_id=tenant_id, brand_id=brand_id, language=language,
-                                                automation_id=automation_id, content_type=content_type, seconds=seconds)
-            own = provider_selection.client_layers(conn, tenant_id, brand_id, allowed(layers))
-        if own:
-            try:
-                return merge(layers + own)
-            except ValueError:  # the client's choice no longer fits the administrator's selection: it does not count
-                pass
-    return merge(layers)
+            admin = ps.layers(conn, tenant_id=tenant_id, brand_id=brand_id, language=language, automation_id=automation_id,
+                              content_type=content_type, seconds=seconds, account_id=account_id)
+            own = ps.client_layers(conn, tenant_id, brand_id, allowed(layers + admin), account_id=account_id,
+                                   automation_id=automation_id, steps=steps)
+        both = [(ps.LEVELS.index(n.split(":")[1]), i, n, o) for i, part in enumerate((admin, own)) for n, o in part]
+        full += [(n, o) for _l, _i, n, o in sorted(both, key=lambda x: x[:2])]  # stable inside one level
+        layers += admin
+    elif steps is not None:
+        full.append(("client-choice:automation:steps", steps))
+    if request is not None:
+        full.append(("request", request))
+        layers.append(("request", request))
+    return full, layers
+
+
+def resolve(brand_id: str, automation_id: str | None = None, **about: Any) -> ProviderPipeline:
+    """Deterministic merge of ``collect``, field by field; voices per language. With ``db`` and ``tenant_id`` the Super
+    Admin's selections (``provider_selection``) come after the file's."""
+    full, admin = collect(brand_id, automation_id, **about)
+    try:
+        return merge(full)
+    except ValueError:  # the client's choice no longer fits the administrator's selection: it does not count
+        return merge(admin)
+
+
+def trace(layers: list[tuple[str, PipelineOverride]]) -> dict[str, list[tuple[str, str]]]:
+    """setting (``voice_<language>`` for a voice) -> every layer that sets it with its value, the deciding one last."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for name, o in layers:
+        for k in FIELDS:
+            if (v := getattr(o, k)) is not None:
+                out.setdefault(k, []).append((name, v))
+        for lang, v in o.voices.items():
+            out.setdefault(f"voice_{lang}", []).append((name, v))
+    return out
 
 
 def allowed(layers: list[tuple[str, PipelineOverride]]) -> dict[str, tuple[str, ...]]:
@@ -248,4 +288,4 @@ def resolve_safe(brand_id: str, automation_id: str | None = None, **about: Any) 
 
 
 __all__ = ["FIELDS", "OPTIONS", "PipelineOverride", "PipelineRegistry", "PipelineRule", "PipelineWhen", "ProviderPipeline",
-           "allowed", "load_registry", "merge", "registry_path", "resolve", "resolve_safe"]
+           "allowed", "collect", "load_registry", "merge", "trace", "registry_path", "resolve", "resolve_safe"]

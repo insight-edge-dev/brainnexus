@@ -25,7 +25,7 @@ from brain_nexus.sandbox.service import SandboxError
 
 PERSON = r"^[A-Za-z0-9_-]{1,128}$"
 NAME = r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$"
-Level = Literal["platform", "client", "brand", "rule", "automation"]
+Level = Literal["platform", "client", "brand", "rule", "channel", "automation"]
 
 
 class ProviderChoice(BaseModel):
@@ -39,6 +39,8 @@ class ProviderChoice(BaseModel):
     broll: pp.Broll | None = None
     motion: pp.Motion | None = None
     quality: pp.Quality | None = None
+    mode: pp.Mode | None = Field(default=None, description="who picks avatar and voice: manual or automatic")
+    speech_model: str | None = Field(default=None, pattern=PERSON, description="ElevenLabs model id")
     avatar: str | None = Field(default=None, pattern=PERSON, description="HeyGen avatar id that presents")
     voices: dict[str, str] = Field(default_factory=dict, max_length=20)
     client_may: dict[str, list[str]] | None = Field(default=None, max_length=10, description="setting -> options the client "
@@ -52,6 +54,7 @@ class ProviderSelectionCreate(BaseModel):
     name: str = Field(pattern=NAME)
     tenant_id: str | None = Field(default=None, min_length=1, max_length=128)
     brand_id: str | None = Field(default=None, min_length=1, max_length=128)
+    account_id: str | None = Field(default=None, min_length=1, max_length=128, description="one channel of the brand")
     automation_id: str | None = Field(default=None, min_length=1, max_length=128)
     language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
     content_type: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{1,39}$")
@@ -83,6 +86,7 @@ class ProviderSelectionOut(BaseModel):
     level: Level
     tenant_id: str | None
     brand_id: str | None
+    account_id: str | None = None
     automation_id: str | None
     language: str | None
     content_type: str | None
@@ -132,6 +136,8 @@ class ProviderSelectionPreview(BaseModel):
     broll: str
     motion: str
     quality: str
+    mode: str
+    speech_model: str | None
     avatar: str | None
     client_may: dict[str, list[str]]
     voices: dict[str, str]
@@ -151,6 +157,8 @@ class ProviderOptionsChoice(BaseModel):
     broll: str | None = Field(default=None, max_length=40)
     motion: str | None = Field(default=None, max_length=40)
     quality: str | None = Field(default=None, max_length=40)
+    mode: str | None = Field(default=None, max_length=40)
+    speech_model: str | None = Field(default=None, max_length=40)
     avatar: str | None = Field(default=None, pattern=PERSON)
     voice_en: str | None = Field(default=None, pattern=PERSON)
     voice_hi: str | None = Field(default=None, pattern=PERSON)
