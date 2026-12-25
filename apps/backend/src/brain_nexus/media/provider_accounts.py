@@ -10,8 +10,8 @@ Usage rights (public terms, read 2026-12-25):
   the end of its notice period stays usable. Use policy 11: no personalised financial advice without a qualified
   professional and an AI disclosure.
 * HeyGen: stock avatars are cleared for commercial use on eligible paid plans, free-plan output is not commercial; terms
-  section 2: say that the output was made with AI. Whether bought API credit counts as a paid plan is not stated: the
-  owner confirms it.
+  section 2: say that the output was made with AI. HeyGen's help page of 2026-12-07 says that pay-as-you-go API output may
+  be used commercially; the terms do not name the API balance, so the owner confirms it (docs/approvals/M44_RIGHTS_EVIDENCE.md).
 
 ``problems`` is asked before anything is paid. A plan that is free, unknown or read too long ago refuses real speech and
 presenter requests, because the pieces are commercial.
@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.connectors.adapters.elevenlabs_adapter import Plan, model_check
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
+from brain_nexus.media import voice_ends as ve
 
 ENV = "BN_PROVIDER_ACCOUNTS"
 MAX_AGE = timedelta(days=7)
@@ -53,6 +54,7 @@ class VoiceFacts(_M):
     ends_at_unix: int | None = None
     tiers: tuple[str, ...] = ()
     preview_url: str | None = None
+    rate: float | None = Field(default=None, gt=0)    # factor on the usual price of speech, as the account named it
 
 
 class SpeechAccount(_M):
@@ -234,7 +236,7 @@ def read(speech: Any, video: Any, *, voices: Mapping[str, str], clips: Sequence[
         if v is not None:
             got[lang] = VoiceFacts(voice_id=v.voice_id, name=v.name, category=v.category, shared=v.shared,
                                    notice_days=v.notice_days, ends_at_unix=v.ends_at_unix, tiers=v.tiers,
-                                   preview_url=v.preview_url)
+                                   preview_url=v.preview_url, rate=getattr(v, "rate", None))
     out["asked"] = asked
     if listed.get("ids") is not None:
         out["account_voices"] = len(listed["ids"])
@@ -295,6 +297,17 @@ def per_second(facts: AccountFacts | None, engine: str) -> tuple[float, bool] | 
     return max(rates), len(rows) > 1 and max(rates) - min(rates) <= 0.002 * max(rates)
 
 
+def end_of(v: VoiceFacts, facts: AccountFacts | None) -> ve.End | None:
+    """When this voice stops, as far as the account or an announcement says."""
+    return ve.end_of("elevenlabs", v.category, v.ends_at_unix, seen_at=facts.read_at if facts else None)
+
+
+def warnings(facts: AccountFacts | None, voice_ids: Sequence[str]) -> list[str]:
+    """Voices of a plan that are going to end: said before anybody pays, no reason to refuse yet."""
+    rows = {v.voice_id: v for v in (facts.elevenlabs.voices.values() if facts and facts.elevenlabs else ())}
+    return [f"{rows[x].name or x}: {end.note}" for x in dict.fromkeys(voice_ids) if x in rows and (end := end_of(rows[x], facts))]
+
+
 def problems(facts: AccountFacts | None, providers: Sequence[str], *, voice_ids: Sequence[str] = (),
              now: datetime | None = None) -> list[tuple[str, str, str]]:
     """(code, provider, plain reason) for speech and presenter requests of commercial pieces. Empty: nothing against it."""
@@ -326,6 +339,9 @@ def problems(facts: AccountFacts | None, providers: Sequence[str], *, voice_ids:
                             "read, so nothing is known about it; read the account again"))
             elif v.ends_at_unix is not None and v.ends_at_unix <= now.timestamp():
                 out.append(("VOICE_WITHDRAWN", "elevenlabs", f"the voice {v.name or vid!r} was withdrawn by its owner"))
+            elif ve.over(end := end_of(v, facts), now):
+                out.append(("VOICE_ENDED", "elevenlabs", f"{v.name or vid!r}: {end.note} That day has passed; read the account "
+                            "again to see whether the voice still exists, or choose another one"))
         if voice_ids and facts.model is not None and facts.model.problems:
             out.append(("SPEECH_MODEL_NOT_READY", "elevenlabs", "; ".join(facts.model.problems)))
     if "heygen" in want:
@@ -348,5 +364,5 @@ def names_ai(text: str) -> bool:
 
 
 __all__ = ["AccountFacts", "AskedVoice", "Estimate", "Failure", "ModelFacts", "SpeechAccount", "VideoAccount",
-           "VoiceFacts", "explain", "line", "load", "names_ai", "path_of",
-           "per_second", "problems", "read", "save"]
+           "VoiceFacts", "end_of", "explain", "line", "load", "names_ai", "path_of",
+           "per_second", "problems", "read", "save", "warnings"]

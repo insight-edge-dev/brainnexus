@@ -2,6 +2,7 @@
 
 /** Who presents and speaks in one run, why, and the way to choose somebody else while nothing was ordered. Shown inside the
  * execution; a run without a stored choice (an older one, or a silent format) shows nothing. */
+import { MediaBadge } from "../m44/MediaBadge";
 import { useCallback, useState } from "react";
 import type { StudioCandidate, StudioPerson, StudioSelection } from "../../contracts/generated";
 import { previewPath, providerName, studioApi, type Kind } from "../../lib/studio-client";
@@ -52,7 +53,7 @@ export function RunCast({ desk, run, moving, only }: { desk: Desk; run: string; 
       {only ? null : (
         <div className="card-head">
           <h2>Who presents and speaks</h2>
-          {s.simulated ? <span className="badge badge-info">Simulated: they do not appear in the test file</span> : null}
+          {s.simulated ? <span className="small muted"><MediaBadge of={{ synthetic: true }} /> They do not appear in the test file.</span> : null}
         </div>
       )}
       <div className={only ? "stack" : "card-body stack"}>

@@ -37,5 +37,9 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-30 | S2 | A client's managers were refused like the owner in D-22 | found by using the live app | FIXED (`c6b2e28`) |
 | D-31 | S2 | A client's owner or manager could configure an automation but not run it | found by using the live app | FIXED (`c6b2e28`) |
 | D-32 | S2 | The Super Admin could not set up a client's automation | found by using the live app | FIXED (`c6b2e28`) |
+| D-33 | S3 | The page of a run started by a schedule could not be read (time format) | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-34 | S3 | A held run did not say why at the top of its page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-35 | S3 | A daily schedule with one fixed topic gave no warning | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
+| D-36 | S3 | A running automation showed no stages on its own page | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.

@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 
 from brain_nexus.media import run_requests as rr
-from brain_nexus.media.output_class import overall
+from brain_nexus.media.media_status import make
 from brain_nexus.workflows import execution_graph as eg
 from brain_nexus.workflows import execution_media as em
 
@@ -32,8 +32,8 @@ def graph(requests):
          "provenance": {"provider_id": "mock"}, "cost": {"provider_requests": 1, "real_requests": 0}}
         for k in eg.STAGE_INFO]}}
     g = eg.production_graph(row)
-    em.enrich(g, {"files": {SHA: {"mime_type": "image/png", "asset_role": "provider_artwork_image", "synthetic": False,
-                                  "output": "development_test"}},
+    em.enrich(g, {"files": {SHA: {"mime_type": "image/png", "asset_role": "provider_artwork_image", "synthetic": False}},
+                  "statuses": {SHA: make("REAL_AI_GENERATED", development_test=True)},
                   "requests": requests, "research": [{"title": "Chart basics", "item_id": "i", "source_label": "Handbook",
                                                       "level": "shared", "usage": "cited", "freshness": "current",
                                                       "synthetic": True}]}, client=False)
@@ -71,7 +71,7 @@ def test_orders_are_steps_of_their_own_and_the_total_counts_them_once():
                                 {"provider": "openai", "requests": 1, "cost_microcredits": 38_000}]
     assert by["research"].detail["sources"][0]["key"] == "Chart basics"
     file = by["image_generation"].detail["assets"][0]
-    assert file["output"] == "development_test" and file["synthetic"] is False
+    assert file["media_status"]["code"] == "DEVELOPMENT_TEST_OUTPUT" and file["synthetic"] is False
 
 
 def test_a_run_without_a_real_order_reports_no_cost_instead_of_zero():
@@ -86,12 +86,7 @@ def test_a_client_never_gets_providers_reasons_or_costs():
         {"key": "image_generation", "status": "PASS", "provenance": {"provider_id": "openai", "model_id": "m9", "kind": "real"},
          "cost": {"real_requests": 1, "real_spent_microcredits": 777}, "media": [{"asset_sha256": SHA}]}]}}
     g = eg.production_graph(row, client=True)
-    em.enrich(g, {"files": {}, "requests": [], "research": []}, client=True)
+    em.enrich(g, {"files": {}, "statuses": {}, "requests": [], "research": []}, client=True)
     text = json.dumps([[n.brief(), n.detail] for n in g.nodes], default=str)
     assert "openai" not in text and "m9" not in text and "777" not in text
     assert g.by_id()["image_generation"].brief()["origin"] == "real"
-
-
-def test_the_strictest_true_label_counts_for_several_files():
-    assert overall(["sandbox", "development_test", "real_ai"]) == "development_test"
-    assert overall(["sandbox", "real_ai", None]) == "real_ai" and overall([None]) is None

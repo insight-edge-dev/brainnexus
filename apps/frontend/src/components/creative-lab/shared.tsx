@@ -14,6 +14,7 @@ import { NOT_REPORTED } from "../../lib/reported";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { shortId } from "../../lib/format";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon, type IconName } from "../ui/Icon";
 import { PageHeader } from "../ui/primitives";
@@ -143,10 +144,10 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
     );
   return (
     <figure className="media-tile" style={{ margin: 0 }} data-testid="creative-asset" data-role={asset.role} data-kind={asset.kind}>
-      <div style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.5rem", minHeight: 80 }}>{media}</div>
+      <div className="with-badge" style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.5rem", minHeight: 80 }}><MediaBadge of={asset} corner />{media}</div>
       <figcaption className="media-meta">
         <span>
-          <strong>{label}</strong> {asset.synthetic ? <SyntheticLabel /> : <span className="badge badge-accent">AI provider media</span>}
+          <strong>{label}</strong> <MediaBadge of={asset} />
           {asset.reused ? <span className="badge badge-neutral" style={{ marginLeft: 4 }}>reused</span> : null}
         </span>
         <span className="muted">

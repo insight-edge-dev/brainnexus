@@ -104,7 +104,7 @@ test("shell: primary navigation, planned modules are not links, live health indi
   }
   await expect(page.getByTestId("health-indicator")).toContainText("All systems operational", { timeout: 15_000 });
   await expect(page.getByTestId("operator-profile")).toContainText("sandbox-operator");
-  for (const t of ["Production HOLD", "Live publishing OFF", "Paid usage OFF", "Spend cap ₹0", "Synthetic data", "Sandbox prototype"]) {
+  for (const t of ["Production HOLD", "Live publishing OFF", "Paid usage OFF", "Spend cap ₹0", "Test files marked TEST FIXTURE", "Sandbox prototype"]) {
     await expect(page.getByTestId("safety-banner")).toContainText(t);
   }
 });

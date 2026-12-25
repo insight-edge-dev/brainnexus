@@ -15,6 +15,14 @@ import { KpiCard } from "../ui/primitives";
 import { SectionGate } from "./common";
 import { ContentTruncated } from "./ContentTruncated";
 
+/** A test fixture is not produced content: the number of pieces always says how many of them are. */
+export function madeOf(b: ContentOverview["by_origin"]): string {
+  const say: [number, string][] = [
+    [b.real_ai_generated, "real AI"], [b.own_render, "own render"], [b.uploaded, "uploaded"], [b.test_fixture, "TEST FIXTURE"], [b.unknown, "of unknown origin"], [b.no_media, "without media"],
+  ];
+  return say.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ") || "in this scope";
+}
+
 /** `quickLinks`: links into the Content Command Center filtered by lifecycle status (the overview page). */
 export function ContentOverviewPanel({
   state,
@@ -40,7 +48,7 @@ export function ContentOverviewPanel({
             <div className="stack">
               {o.truncated ? <ContentTruncated testId="content-overview-truncated" /> : null}
               <div className="grid grid-kpi" data-testid="content-kpis">
-                <KpiCard label="Content items" value={o.items} icon="inbox" note="in this scope" testId="content-kpi-items" />
+                <KpiCard label="Content items" value={o.items} icon="inbox" note={madeOf(o.by_origin)} testId="content-kpi-items" />
                 <KpiCard label="In production" value={o.in_production} icon="activity" tone="cyan" note="researching → quality review" testId="content-kpi-production" />
                 <KpiCard
                   label="Awaiting approval"

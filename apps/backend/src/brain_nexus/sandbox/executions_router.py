@@ -22,7 +22,8 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, Field
 
 from brain_nexus.core.clients import ClientError
-from brain_nexus.sandbox.media_views import Output, StepRequest
+from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.sandbox.media_views import StepRequest
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.executions import Executions
 
@@ -173,7 +174,7 @@ class StepAsset(BaseModel):
     mime_type: str | None
     role: str | None
     synthetic: bool
-    output: Output | None = None
+    media_status: MediaStatus | None = None
     in_content: bool = True  # else a working file: read through the media library
 
 
@@ -195,7 +196,7 @@ class ExecutionGraphOut(ExecutionHead):
     files: list[RunFile]
     totals: RunTotals | None  # operators only
     costs_visible: bool       # amounts are for the platform and the client's owner, as on the content page
-    output: Output | None     # the strictest true label of the files of this run
+    media_status: MediaStatus | None  # the strictest true answer for the files of this run
 
 
 class Fact(BaseModel):

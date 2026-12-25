@@ -26,7 +26,7 @@ from brain_nexus.media import voice_tasks as vo
 
 FAKE_KEY = "el-" + "Zq9" * 12  # key-shaped, not a real key
 ENV = {"ELEVENLABS_API_KEY": FAKE_KEY}
-EN, HI = el.DEFAULT_VOICE_IDS["en"], el.DEFAULT_VOICE_IDS["hi"]
+EN, HI = "testVoiceEn", "testVoiceHi"
 TODAY = date(2026, 12, 22)
 
 
@@ -74,7 +74,7 @@ class MockElevenLabsTransport:
 
 
 def cfg(**kw):
-    base = {"enabled": True, "output_format": "wav_22050"}
+    base = {"enabled": True, "output_format": "wav_22050", "voice_ids": {"en": EN, "hi": HI}}
     base.update(kw)
     return el.elevenlabs_config_from({"providers": {"elevenlabs": base}}, environ={})
 
@@ -102,7 +102,7 @@ def consent(voice=EN, **kw):
 # ---- configuration ---------------------------------------------------------------------------------------------------
 def test_defaults_env_overrides_and_fail_closed_config():
     d = el.elevenlabs_config_from(None, environ={})
-    assert (d.enabled, d.model_id, d.voice_ids["en"], d.voice_ids["hi"]) == (False, "eleven_multilingual_v2", EN, HI)
+    assert (d.enabled, d.model_id, dict(d.voice_ids)) == (False, "eleven_multilingual_v2", {})  # no voice is built in
     assert d.char_limit() == 5000 and d.languages_for() == {"en", "hi"}
     o = el.elevenlabs_config_from(None, environ={"ELEVENLABS_VOICE_ID_EN": "voiceEnX", "ELEVENLABS_VOICE_ID_HI":
                                                  "voiceHiY", "ELEVENLABS_MODEL_ID": "eleven_flash_v2_5"})
@@ -454,7 +454,8 @@ def _tool():
 
 def test_readiness_is_not_ready_without_key_and_lists_owner_steps():
     tool = _tool()
-    out = tool.readiness({}, data=None, consents={}, voice_check_done=False, db_codes=None)
+    out = tool.readiness({"ELEVENLABS_VOICE_ID_EN": EN, "ELEVENLABS_VOICE_ID_HI": HI}, data=None, consents={},
+                         voice_check_done=False, db_codes=None)
     assert out["ready"] is False and out["network_calls"] == 0
     for code in ("CREDENTIAL_ABSENT", "PURCHASE_PENDING", "VOICE_CONSENT_MISSING", "RATE_PENDING_OWNER",
                  "ROUTE_PENDING_OWNER", "VOICE_CHECK_PENDING", "REAL_EXECUTION_DISABLED"):

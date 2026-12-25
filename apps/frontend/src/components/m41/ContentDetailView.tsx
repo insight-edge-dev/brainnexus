@@ -12,10 +12,12 @@
  * duties, asset hash, content version), regenerate (a new production run, version n+1), resume (the run requester's
  * production advance) and retry (the automation retry path). The backend re-checks everything.
  */
+import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput } from "../../contracts/generated";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
 import {
   CONTENT_ERROR_TEXT,
   contentApi,
@@ -25,7 +27,6 @@ import {
   isProducing,
   slides as slidesOf,
   stageBadgeClass,
-  statusBadgeClass,
   versionAssets,
 } from "../../lib/content-client";
 import { captionFile } from "../../lib/captions";
@@ -37,10 +38,11 @@ import { productionApi } from "../../lib/production-client";
 import { libraryHref } from "../../lib/run-files";
 import { missingScope } from "../../lib/scope-required";
 import { usePoll } from "../../lib/use-poll";
+import { statusOf } from "../../lib/media-status";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
-import { OutputLabel } from "../m44/OutputLabel";
+import { MediaBadge } from "../m44/MediaBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { LifecycleStrip } from "../m43/Lifecycle";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
@@ -106,7 +108,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
   }, []);
 
   const router = useRouter();
-  usePoll(detail.refresh, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
+  usePoll(detail.poll, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
   if (missingScope(detail.state.error) === "client") {
     const use = (t: string) => {
@@ -182,11 +184,9 @@ function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: st
       <div className="row" style={{ justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
         <div className="stack" style={{ gap: "0.35rem", minWidth: 0 }}>
           <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
-            <span className={`badge ${statusBadgeClass(d.selected_status)}`} data-testid="content-status-badge" data-status={d.selected_status}>
-              {d.selected_status_label}
-            </span>
+            <LifecycleBadge status={d.selected_status} label={d.selected_status_label} testId="content-status-badge" />
             {d.stalled && latest ? <span className="badge badge-warn">stalled</span> : null}
-            <OutputLabel of={d} long />
+            <MediaBadge of={d} long />
             <span className="small muted">
               Version {d.selected_version} of {d.versions_count}
               {latest ? " (current)" : ""}
@@ -264,7 +264,7 @@ function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null
     poster: still ? contentMediaUrl(d.content_id, still.sha256, "preview", tenant) : null,
     loadText: () => contentApi.text(d.content_id, a.sha256, tenant),
     captions: words ? { label: "Captions", load: () => contentApi.text(d.content_id, words.sha256, tenant) } : null,
-    output: a.output,
+    media_status: a.media_status,
     synthetic: a.synthetic,
   };
 }
@@ -315,7 +315,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
       <div className="card-head">
         <h2>{carousel ? "Carousel" : "Preview"}</h2>
         <span className="small muted">
-          {assets.length} file{assets.length === 1 ? "" : "s"} · <OutputLabel of={d} long />
+          {assets.length} file{assets.length === 1 ? "" : "s"} · <MediaBadge of={d} long />
         </span>
         <a className="btn btn-sm" href={contentPackageUrl(d.content_id, t, d.selected_version) ?? undefined} download data-testid="content-package-download">
           Download all (zip)
@@ -370,7 +370,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
                     <td>
                       <div className="cell-title">{assetLabel(a)}</div>
                       <div className="cell-sub">
-                        {humanize(a.stage_key)} <OutputLabel of={a} />
+                        {humanize(a.stage_key)} <MediaBadge of={a} />
                       </div>
                     </td>
                     <td>
@@ -664,7 +664,7 @@ function VersionsPanel({ mode, d, tenant, onVersion }: { mode: ApiMode; d: Conte
                     </div>
                   </td>
                   <td style={{ maxWidth: 280 }}>
-                    <span className={`badge ${statusBadgeClass(v.status)}`}>{v.status_label}</span>
+                    <LifecycleBadge status={v.status} label={v.status_label} />
                     <div className="cell-sub">{v.status_reason}</div>
                   </td>
                   <td className="nowrap" title={formatUtc(v.created_at)}>
@@ -748,14 +748,14 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
     return (
       <div className="stack" data-testid="content-compare-side" data-version={d.selected_version}>
         <strong>
-          v{d.selected_version} · <span className={`badge ${statusBadgeClass(d.selected_status)}`}>{d.selected_status_label}</span>
+          v{d.selected_version} · <LifecycleBadge status={d.selected_status} label={d.selected_status_label} />
         </strong>
         <span className="small muted">{d.selected_status_reason}</span>
         {media ? (
           <>
             <FileView key={media.sha256} item={{ ...viewerItem(d, media, tenant, versionAssets(d.assets, d.selected_version)), label: `${assetLabel(media)}, version ${d.selected_version}` }} />
             <span className="small">
-              <OutputLabel of={media} /> {media.width && media.height ? `${media.width}×${media.height}` : ""} {media.duration_ms !== null ? durationText(media.duration_ms) : ""}
+              <MediaBadge of={media} /> {media.width && media.height ? `${media.width}×${media.height}` : ""} {media.duration_ms !== null ? durationText(media.duration_ms) : ""}
             </span>
           </>
         ) : (
@@ -1020,7 +1020,7 @@ function DetailsCard({ d, tenant }: { d: ContentItemDetail; tenant: string | nul
               <Kv label="Provider requests" value={c.provider_requests} />
               <Kv label="Mock requests" value={c.mock_requests} />
               <Kv label="Real requests" value={c.real_requests} />
-              <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : microcredits(c.real_spent_microcredits)} />
+              <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : usdText(c.real_spent_microcredits)} />
               <Kv label="Automation estimate" value={c.automation_estimated_microcredits === null ? null : microcredits(c.automation_estimated_microcredits)} />
               <Kv label="Automation actual" value={c.automation_actual_microcredits === null ? null : microcredits(c.automation_actual_microcredits)} />
               <Kv label="Real spend authorized" value="no" />
@@ -1110,12 +1110,15 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [key, setKey] = useState("");
   const [note, setNote] = useState("");
+  const [forPublication, setForPublication] = useState(false);
   const noteId = useId();
   const acts = d.actions;
+  const media = statusOf(d);
   const latest = d.selected_version === d.versions_count;
   const open = (k: Dialog) => {
     a.reset();
     setNote("");
+    setForPublication(false);
     setKey(intentKey(`content-${k}`));
     setDialog(k);
   };
@@ -1174,8 +1177,8 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           testId="content-approve-dialog"
           onConfirm={() =>
             void a.run(async () => {
-              const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null }, key);
-              return finish(`Approved (${r.approval_decision ?? r.outcome}). ${r.item.required_action ?? ""}`.trim());
+              const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null, for_publication: forPublication }, key);
+              return finish(`${forPublication ? "Approved for publication" : "Approved in the rehearsal"} (${r.approval_decision ?? r.outcome}). ${r.item.required_action ?? ""}`.trim());
             })
           }
         >
@@ -1183,6 +1186,20 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
             You approve exactly the reviewed bytes (asset hash <code>{shortId(acts.asset_hash, 12)}</code>, content version {acts.content_version ?? "not reported"}). The backend refuses
             self-approval and a changed item. Approval never publishes anything.
           </p>
+          <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: "0.35rem" }} data-testid="content-approve-kind">
+            <legend className="small">What does this approval mean?</legend>
+            <label className="row small" style={{ gap: "0.4rem" }}>
+              <input type="radio" name="approve-kind" checked={!forPublication} onChange={() => setForPublication(false)} data-testid="content-approve-rehearsal" /> Approve in the rehearsal: the workflow goes on, nothing may be published
+            </label>
+            <label className="row small" style={{ gap: "0.4rem" }}>
+              <input type="radio" name="approve-kind" checked={forPublication} disabled={!!media.code || !d.media_status} onChange={() => setForPublication(true)} data-testid="content-approve-publication" /> Approve for publication: exactly these words and files
+            </label>
+            {media.code || !d.media_status ? (
+              <span className="small muted" data-testid="content-approve-publication-why">
+                Not possible for this version: {media.reason ?? "it has no media"}
+              </span>
+            ) : null}
+          </fieldset>
           <div className="field">
             <label htmlFor={noteId}>Note (optional, recorded with the decision)</label>
             <textarea id={noteId} className="textarea" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="content-approve-note" />

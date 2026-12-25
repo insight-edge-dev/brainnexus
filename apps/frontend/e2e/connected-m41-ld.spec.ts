@@ -115,6 +115,7 @@ const COMPOSED = {
       },
     },
   ],
+  search: { mode: "words", reason: null, test_vectors: false },
   quarantined: [], weights: W, weights_source: "default", embedding_space: "synthetic-hash-v1", synthetic_embeddings: true, label: LABEL,
 };
 

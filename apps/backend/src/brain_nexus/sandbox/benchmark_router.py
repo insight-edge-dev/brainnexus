@@ -17,6 +17,7 @@ before anything is submitted unless every activation record, approved cap and re
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -24,6 +25,8 @@ from fastapi import APIRouter, Header, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from brain_nexus.media import media_status
+from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.media.benchmark import LABEL
 from brain_nexus.media.benchmark.definition import BenchmarkDefinition
 from brain_nexus.media.benchmark.runner import BenchmarkError, BenchmarkRunCreate, BenchmarkRunner
@@ -58,6 +61,12 @@ class BenchmarkPlanOut(_Open):
     synthetic: bool = True
 
 
+class BenchmarkAssetStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sha256: str
+    media_status: MediaStatus
+
+
 class BenchmarkRunOut(_Open):
     label: str
     run_id: str
@@ -79,6 +88,7 @@ class BenchmarkRunOut(_Open):
     publish: Literal["BLOCKED"] = "BLOCKED"
     approval_effect: Literal["NONE"] = "NONE"
     synthetic: bool
+    asset_statuses: list[BenchmarkAssetStatus] | None = None  # answered for one run only
     created_at: str
     updated_at: str
 
@@ -197,6 +207,25 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         v["created_at"], v["updated_at"] = _ts(v.get("created_at")), _ts(v.get("updated_at"))
         return BenchmarkRunOut.model_validate(v).model_dump(mode="json")
 
+    def statuses(p: Any, view: dict[str, Any]) -> list[dict[str, Any]]:
+        """What every file of the run is (the one derivation of ``media.media_status``)."""
+        files: dict[str, bool] = {}
+
+        def walk(x: Any, syn: bool) -> None:
+            if isinstance(x, dict):
+                syn = bool(x.get("synthetic", syn))
+                for k in ("sha256", "primary_sha256", "asset_sha256"):
+                    v = x.get(k)
+                    if isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v):
+                        files[v] = files.get(v, False) or syn
+            for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else ():
+                walk(v, syn)
+
+        walk([view["samples"], view["deliverables"]], bool(view["synthetic"]))
+        with svc.db.scoped(p.scope.tenant_id, view["brand_id"]) as conn:
+            found = media_status.of(conn, p.scope.tenant_id, view["brand_id"], files, recorded=files)
+        return [{"sha256": k, "media_status": v} for k, v in found.items()]
+
     @r.get("/definition", response_model=BenchmarkDefinition)
     def definition_view(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         from brain_nexus.media.benchmark.definition import definition
@@ -266,7 +295,8 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
     def get(request: Request, run_id: str = Path(pattern=RUN_ID),
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return out(guarded(lambda: runner(request).get(p, run_id)))
+        v = out(guarded(lambda: runner(request).get(p, run_id)))
+        return {**v, "asset_statuses": statuses(p, v)}
 
     @r.get("/runs/{run_id}/evidence", response_model=BenchmarkEvidenceOut)
     def evidence(request: Request, run_id: str = Path(pattern=RUN_ID),

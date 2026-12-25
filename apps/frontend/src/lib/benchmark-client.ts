@@ -24,6 +24,7 @@ import type {
   BenchmarkRunList,
   BenchmarkRunOut,
   BenchmarkRunSummary,
+  MediaStatus,
 } from "../contracts/generated";
 import { mediaKind, type MediaKind } from "./creative-lab-client";
 import { NOT_REPORTED } from "./reported";
@@ -111,23 +112,31 @@ export interface OriginView {
   synthetic: boolean;
   label: string;
   detail: string;
+  media_status?: MediaStatus | null;
+}
+
+/** What the backend's one derivation says about each file of the run. */
+function statusesOf(run: Pick<BenchmarkRunOut, "asset_statuses"> | null | undefined): Map<string, MediaStatus> {
+  return new Map((run?.asset_statuses ?? []).map((a) => [a.sha256, a.media_status]));
 }
 
 /** Output origin. Only an explicit synthetic=false is real; an absent flag is never read as real. */
-export function originView(synthetic: unknown, mode?: string | null): OriginView {
+export function originView(synthetic: unknown, mode?: string | null, media_status?: MediaStatus | null): OriginView {
   if (synthetic === false)
     return {
+      media_status,
       synthetic: false,
       label: "REAL provider output",
       detail: "Reported as real provider output: pending reconciliation review and independent human acceptance; never published from here.",
     };
   if (synthetic === true)
     return {
+      media_status,
       synthetic: true,
       label: "SYNTHETIC",
       detail: mode === "live" ? "Synthetic output inside a live run (a local step or a stand-in): never real evidence." : "Mock provider and local renderer: never real evidence, never publishable.",
     };
-  return { synthetic: true, label: "SYNTHETIC", detail: `Origin ${NOT_REPORTED}: treated as SYNTHETIC (never as real output).` };
+  return { media_status, synthetic: true, label: "SYNTHETIC", detail: `Origin ${NOT_REPORTED}: treated as SYNTHETIC (never as real output).` };
 }
 
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
@@ -186,8 +195,9 @@ function previewOf(sha: unknown, assets: unknown): Preview | null {
   return { sha: s, mime, kind: mediaKind(mime) };
 }
 
-export function sampleRows(run: Pick<BenchmarkRunOut, "samples" | "mode"> | null | undefined): SampleRow[] {
+export function sampleRows(run: Pick<BenchmarkRunOut, "samples" | "mode" | "asset_statuses"> | null | undefined): SampleRow[] {
   const raw = run && Array.isArray(run.samples) ? run.samples.filter(isObj) : [];
+  const statuses = statusesOf(run);
   return raw.map((s) => {
     const assets = Array.isArray(s.assets) ? s.assets.filter(isObj) : null;
     const primary = str(s.primary_sha256) ?? (assets && assets.length ? str(assets[0].sha256) : null);
@@ -198,7 +208,7 @@ export function sampleRows(run: Pick<BenchmarkRunOut, "samples" | "mode"> | null
       providerId: str(s.provider_id) ?? NOT_REPORTED,
       status: str(s.status) ?? NOT_REPORTED,
       reason: str(s.reason),
-      origin: originView(s.status === "SUCCEEDED" || s.status === "PRODUCED" || s.status === "PRODUCED_WITH_FLAGS" ? s.synthetic : true, run?.mode),
+      origin: originView(s.status === "SUCCEEDED" || s.status === "PRODUCED" || s.status === "PRODUCED_WITH_FLAGS" ? s.synthetic : true, run?.mode, statuses.get(primary ?? "")),
       preview: previewOf(primary, assets),
       assets: assets ? assets.length : null,
       durationMs: num(s.duration_ms),
@@ -237,7 +247,7 @@ export interface DeliverableRow {
   failedChecks: { checkId: string; severity: string; detail: string }[];
   mandatoryHolds: string[];
   /** Every file the run recorded for it, finished files and layers. */
-  files: { role: string | null; sha256: string; mime_type: string | null; synthetic: boolean }[];
+  files: { role: string | null; sha256: string; mime_type: string | null; synthetic: boolean; media_status?: MediaStatus | null }[];
   productionRunId: string | null;
   contentId: string | null;
   contentStatus: string | null;
@@ -260,9 +270,10 @@ function criteriaOf(v: unknown): Criterion[] {
  * One row per deliverable of the definition (all twelve), merged with the run's recorded step when the run produced
  * it. A deliverable outside the run reads "not in this run"; a missing field reads "not reported".
  */
-export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> | null | undefined, run: Pick<BenchmarkRunOut, "deliverables" | "mode" | "stage"> | null | undefined): DeliverableRow[] {
+export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> | null | undefined, run: Pick<BenchmarkRunOut, "deliverables" | "mode" | "stage" | "asset_statuses"> | null | undefined): DeliverableRow[] {
   const defs: BenchmarkDeliverable[] = def && Array.isArray(def.deliverables) ? def.deliverables : [];
   const steps = new Map<string, Obj>();
+  const statuses = statusesOf(run);
   for (const s of run && Array.isArray(run.deliverables) ? run.deliverables.filter(isObj) : []) {
     const id = str(s.deliverable_id);
     if (id) steps.set(id, s);
@@ -286,7 +297,7 @@ export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> |
       score: s ? num(s.score) : null,
       passScore: s ? num(s.pass_score) : null,
       reportId: s ? str(s.report_id) : null,
-      origin: originView(s ? s.synthetic : true, run?.mode),
+      origin: originView(s ? s.synthetic : true, run?.mode, statuses.get(str(s?.primary_sha256) ?? "")),
       preview: s ? previewOf(s.primary_sha256, s.assets) : null,
       criteria: s ? criteriaOf(s.criteria) : [],
       failedChecks: (s && Array.isArray(s.failed_checks) ? s.failed_checks.filter(isObj) : []).map((c) => ({
@@ -297,7 +308,7 @@ export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> |
       mandatoryHolds: s && Array.isArray(s.mandatory_holds) ? s.mandatory_holds.map((x) => (typeof x === "string" ? x : JSON.stringify(x))) : [],
       files: (s && Array.isArray(s.assets) ? s.assets.filter(isObj) : []).flatMap((a) => {
         const sha = str(a.sha256);
-        return sha && SHA.test(sha) ? [{ role: str(a.role), sha256: sha, mime_type: str(a.mime_type), synthetic: a.synthetic !== false }] : [];
+        return sha && SHA.test(sha) ? [{ role: str(a.role), sha256: sha, mime_type: str(a.mime_type), synthetic: a.synthetic !== false, media_status: statuses.get(sha) ?? null }] : [];
       }),
       productionRunId: content ? str(content.production_run_id) : null,
       contentId: content ? str(content.content_id) : null,

@@ -27,6 +27,8 @@ export interface HistoryQuery {
   q: string;
   include_children: boolean;
   cursor: string | null;
+  /** only the runs of one automation */
+  automation_id?: string | null;
 }
 
 export const executionsApi = {

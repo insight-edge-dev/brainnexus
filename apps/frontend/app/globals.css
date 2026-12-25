@@ -485,3 +485,20 @@ dialog.quick-view { width: min(980px, calc(100vw - 2rem)); max-height: calc(100v
 .benchmark-made { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .benchmark-made > li { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; padding: 0.8rem; margin: 0; }
 .benchmark-made figure { width: 100%; }
+
+/* Mission 44: what a file is and whether it may be published, the same badge on every page (components/m44/MediaBadge) */
+.media-badge { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; vertical-align: middle; max-width: 100%; }
+.mb { display: inline-block; padding: 0.12rem 0.45rem; border-radius: 5px; border: 1px solid transparent; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; line-height: 1.35; }
+.mb-test_fixture { color: #1a1200; border-color: #1a1200; background: repeating-linear-gradient(135deg, #fbbf24 0 9px, #fcd34d 9px 18px); box-shadow: 0 0 0 1px #fbbf24; }
+.mb-real_ai_generated { color: #bfdbfe; background: #172e54; border-color: #3b6fb8; }
+.mb-own_render, .mb-uploaded { color: var(--text-2); background: var(--neutral-soft); border-color: var(--border); }
+.mb-unknown { color: #fecaca; background: #451a1a; border-color: #b45353; }
+.mb-approved { color: #052e1b; background: #6ee7b7; border-color: #34d399; letter-spacing: 0.02em; }
+.mb-open { color: var(--text-2); background: transparent; border-color: var(--border); font-weight: 500; letter-spacing: 0; }
+.media-badge-why { flex-basis: 100%; }
+.with-badge { position: relative; }
+.media-badge-corner { position: absolute; top: 0.5rem; left: 0.5rem; z-index: 2; pointer-events: none; max-width: calc(100% - 1rem); }
+.media-thumb.with-badge .media-badge-corner { top: 0.3rem; left: 0.3rem; }
+.contact-sheet .with-badge { width: 100%; display: block; }
+.contact-sheet .mb, .thumb-button .mb, .compact-badge .mb { font-size: 0.55rem; padding: 0 0.2rem; letter-spacing: 0; }
+.thumb-button .media-badge-corner { display: none; } /* too small to read: the row carries the badge */

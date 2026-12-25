@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -76,8 +77,22 @@ def env(db, settings, admin_engine, tmp_path_factory):
     drop_selections(admin_engine)
 
 
+def wire(v, at="$"):
+    """The rule of the dashboards (``apps/frontend/src/lib/contract.ts``): snake_case keys, times in UTC milliseconds."""
+    if isinstance(v, list):
+        for i, x in enumerate(v):
+            wire(x, f"{at}[{i}]")
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            assert re.fullmatch(r"[a-z][a-z0-9]*(_[a-z0-9]+)*", k), f"{at}.{k}"
+            if k.endswith(("_at", "_until")) and x is not None:
+                assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", str(x)), f"{at}.{k}: {x}"
+            wire(x, f"{at}.{k}")
+    return v
+
+
 def get(c, w, who, path, code=200, **q):
-    return ok(c.get(URL + path, headers=w.h(who), params=q), code)
+    return wire(ok(c.get(URL + path, headers=w.h(who), params=q), code))
 
 
 def collection(c, w, name, ids, clients):
@@ -149,6 +164,32 @@ def test_favourites_belong_to_one_client(env):
     assert c.put(f"{URL}/favourites", headers=w.h(f"{b}:admin1"), params={"tenant_id": a}, json=body).status_code == 403
     ok(c.put(f"{URL}/favourites", headers=w.h(f"{a}:admin1"), json={**body, "favourite": False}), 200)
     assert get(c, w, f"{a}:viewer", "/people", kind="avatar", only="favourites")["total"] == 0
+
+
+def test_the_voice_list_and_the_preferences_agree_on_what_a_client_may_choose(env):
+    """D-24: what the library calls selectable can be stored, and a setting with such a choice is open."""
+    c, w = env
+    a, b = w.clients
+    admin = f"{a}:admin1"
+    voices = get(c, w, "padmin1", "/people", kind="voice", tenant_id=a, limit=100)["items"]
+    real = next(v["person_id"] for v in voices if v["provider_id"] == "elevenlabs")
+    pref(c, w, "padmin1", {"voice_en": real}, tenant_id=a)
+    try:
+        mine = get(c, w, admin, "/people", kind="voice", limit=100)["items"]
+        assert next(v for v in mine if v["person_id"] == real)["selectable"]
+        for key in ("voice_en", "voice_hi"):
+            assert setting(get(c, w, admin, "/preferences"), key)["may_change"], key
+            for v in mine:
+                out = pref(c, w, admin, {key: v["person_id"]}, 200 if v["selectable"] else 403)
+                assert not v["selectable"] or setting(out, key)["value"] == v["person_id"]
+            pref(c, w, admin, {key: None})
+        assert not setting(get(c, w, f"{a}:viewer", "/preferences"), "voice_en")["may_change"]  # reading only
+        other = next(v for v in get(c, w, f"{b}:admin1", "/people", kind="voice", limit=100)["items"] if v["person_id"] == real)
+        pref(c, w, f"{b}:admin1", {"voice_en": real}, 200 if other["selectable"] else 403)
+        if other["selectable"]:
+            pref(c, w, f"{b}:admin1", {"voice_en": None})
+    finally:
+        pref(c, w, "padmin1", {"voice_en": None}, tenant_id=a)
 
 
 def test_every_level_inherits_and_says_where_the_value_comes_from(env, db, monkeypatch):

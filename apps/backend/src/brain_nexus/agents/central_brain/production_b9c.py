@@ -45,10 +45,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import production_script, wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
@@ -138,6 +138,18 @@ class StudioRun(_In):
     preferences: PipelineOverride | None = None
 
 
+DesignFormat = Literal["faceless_short", "presenter_short", "hybrid_short", "motion_graphic", "longform_education", "carousel",
+                       "educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail"]
+
+
+class DesignAsk(_In):
+    """Mission 44: which kind of piece of the pipeline is made, and the calculation its figures come from."""
+
+    format: DesignFormat | None = None
+    calc_kind: str | None = Field(default=None, max_length=40)
+    calc_inputs: dict[str, float] | None = Field(default=None, max_length=8)
+
+
 class ProductionRunCreate(_In):
     brand_id: str = Field(min_length=1, max_length=128)
     property_id: str | None = Field(default=None, max_length=128)
@@ -163,6 +175,18 @@ class ProductionRunCreate(_In):
     language: Literal["en", "hi"] | None = None
     narration_voice_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
     studio: StudioRun | None = None
+    design: DesignAsk | None = None
+    # what a real run asks the language model for: everything it can answer, or only the words of the piece
+    ai_scope: Literal["all", "script"] = "all"
+
+    @model_validator(mode="after")
+    def _made_by_pipeline(self) -> "ProductionRunCreate":
+        from brain_nexus.agents.central_brain.production_design import FORMAT, MAKES
+
+        want = self.design.format if self.design else None
+        if want and want != FORMAT[self.pipeline][0] and want not in MAKES.get(self.pipeline, ()):
+            raise ValueError(f"the pipeline {self.pipeline} does not make a {want}")
+        return self
 
 
 class ProductionAdvance(_In):
@@ -524,7 +548,9 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
                "delegation", "pass", "planned_on", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
+               "draft_wording",  # sentences no named person has approved: such a piece can never be published
                "design",  # Mission 43: brief, quality report and score of the designed media
+               "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
 
@@ -558,6 +584,9 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
     if ctx.req.get("test") and s.key in AFTER_TEST:  # Mission 44
         s.status, s.reason = "NOT_APPLICABLE", "TEST_RUN: a draft test is never approved, scheduled or measured"
         s.provenance = dict(DETERMINISTIC)
+    elif st.get("real_hold") and {"full", "approval_id"} & set(getattr(fn, "needs", ())):  # no stand-in: it ends here
+        s.status, s.reason = "BLOCKED", st["real_hold"]
+        s.provenance = dict(DETERMINISTIC)
     elif hold and {"full", "approval_id"} & set(getattr(fn, "needs", ())):
         s.status, s.reason = "HELD", hold
         s.provenance = dict(DETERMINISTIC)
@@ -574,8 +603,8 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
             s.status, s.reason, waiting = "WAITING", w.reason, {"stage": s.key, **w.waiting_for}
         except _NotApplicable as n:
             s.status, s.reason = "NOT_APPLICABLE", str(n)
-        except _Held as h:
-            s.status, s.reason = "HELD", h.reason
+        except _Held as h:  # a real piece that lacks something real is BLOCKED, not only held for a look
+            s.status, s.reason = "BLOCKED" if st.get("real_hold") == h.reason else "HELD", h.reason
             rec.evidence.update(h.evidence)
         except ModelTaskHeld as e:  # M38 lane C hook: a hold-policy model task HOLDs the stage (not FAILED)
             cancelled = isinstance(e, ModelTaskCancelled)
@@ -702,6 +731,7 @@ class ProductionCoordinator:
             drop |= {"language"}
         if body.studio is None:
             drop |= {"studio"}
+        drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
         objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
@@ -842,9 +872,15 @@ class ProductionCoordinator:
             code, full = api.get(f"/sandbox/v1/brain/executions/{st['run']['execution_id']}", who)
             if code == 200:
                 st["full"] = full
-        ai = self.ai_factory(self.svc.brain.gateway, p, _scope(p, row), run_id=rid, mode=req.get("ai_mode", "mock"),
-                             max_microcredits=req.get("max_microcredits"),
-                             registry=getattr(self.svc.brain, "registry", None))
+        from brain_nexus.media.piece_limits import SCRIPTS
+
+        asks: dict[str, Any] = {}
+        most = req.get("max_microcredits")
+        if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
+            asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
+        ai = self.ai_factory(self.svc.brain.gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
+                             mode=req.get("ai_mode", "mock"), **asks,
+                             max_microcredits=most, registry=getattr(self.svc.brain, "registry", None))
         ctx = _Ctx(self, p, api, who, runner, spec, st, ai, adv, req)
 
         def checkpoint(pipeline_state: dict[str, Any]) -> None:
@@ -878,6 +914,18 @@ class ProductionCoordinator:
         self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]), target,
                               reason=f"production run {res['run_status']}", fields={"result": res})
         return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
+
+    def _orders_as(self, p: Any, row: dict[str, Any], req: dict[str, Any]) -> Any:
+        """A worker orders the words of a real run in the name of the person who started it, as it does the media."""
+        from brain_nexus.core.approval_decision import is_workload
+        from brain_nexus.media import generation as gen
+
+        if req.get("ai_mode") != "real" or not is_workload(p):
+            return p
+        try:
+            return gen.starter_of_run(self.svc.db, self.svc.settings, row["tenant_id"], row["brand_id"], str(row["execution_id"]))
+        except gen.GenerationRefused:
+            return p  # the gate refuses a workload: the run says so
 
     def _run_stages(self, row: dict[str, Any], res: dict[str, Any], stages: list[_Stage], st: dict[str, Any], ai: StageAI,
                     ctx: "_Ctx", reuse_hold: str | None, waits: dict[str, tuple[str, ...]]) -> dict[str, Any] | None:
@@ -1291,7 +1339,24 @@ class _Ctx:
             return True
 
     def _payload(self) -> str:
-        return str(((self.st.get("full") or {}).get("result") or {}).get("payload") or "")
+        return str(((self._full().get("result")) or {}).get("payload") or "")
+
+    def _full(self) -> dict[str, Any]:
+        """The generation run with the words of this piece (Mission 44: those of the real script, once written)."""
+        return production_script.overlay(self.st.get("full") or {}, self.st.get("script"))
+
+    def _checked(self, fn: Any, rec: StageRecord) -> None:
+        """A check of the scenario runner on the words of this piece."""
+        st = {**self.st, "full": self._full()}
+        fn(self.spec, st, rec)
+        self.st.update({k: v for k, v in st.items() if k != "full"})
+
+    def _facts(self) -> list[dict[str, str]]:
+        """What a real script may say: approved knowledge on the topic; for a Hindi piece the English facts as well."""
+        got = self._kn_full()
+        if not got and self.req.get("language") == "hi":  # there is no English topic to rank by: the writer picks
+            got = _knowledge(self.co.svc, self.p, self.runner.brand_id, "", "en")
+        return [{"item_id": k["item_id"], "text": k["text"]} for k in got]
 
     def _kn_full(self) -> list[dict[str, str]]:
         if "knowledge" not in self.st:
@@ -1300,6 +1365,9 @@ class _Ctx:
                 "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
                 else str(self.req["topic"]), self.req.get("language"))
         return self.st["knowledge"]
+
+    def _is_real(self) -> bool:
+        return getattr(self.ai, "requested_mode", "mock") == "real"
 
     # Mission 44: the language of the run
     def _wording_exists(self, rec: StageRecord) -> None:
@@ -1312,7 +1380,7 @@ class _Ctx:
         if not wording.matches(topic, lang):
             raise _Held(f"WORDING_MISSING: the piece is asked for in {name} but its topic '{topic[:80]}' is not written in "
                         f"{name}; give the topic in {name} (nothing was translated or planned)", rec.evidence)
-        if lang == "hi" and not self._kn_full():
+        if lang == "hi" and not (self._facts() if self._is_real() else self._kn_full()):
             raise _Held(f"WORDING_MISSING: no approved Hindi knowledge about '{topic[:80]}'; add and approve Hindi "
                         "knowledge on it (nothing was translated or planned)", rec.evidence)
 
@@ -1326,17 +1394,25 @@ class _Ctx:
             said += [{"text": s.get(k)} for s in out.get("slides") or [] for k in ("headline", "body", "alt_text")]
         return wording.problems(said, lang)
 
-    def _refuse_language(self, rec: StageRecord, bad: list[str]) -> None:
-        """A text in the wrong language is no draft for anyone: its approval is withdrawn and its slot given back."""
+    def _withdraw(self, rec: StageRecord, by: str, why: str) -> None:
+        """No draft for anyone: its approval is withdrawn, its slot and topic are given back."""
         from brain_nexus.core import takeover
 
-        why = f"LANGUAGE_NOT_HONOURED: {len(bad)} text(s) are not in the requested language, e.g. '{bad[0][:80]}'"
         with self.co.svc.db.scoped(self.p.scope.tenant_id, self.runner.brand_id) as conn:
-            takeover.revoke_pending(conn, self.st.get("approval_id"), "system:language-check", why[:500])
+            takeover.revoke_pending(conn, self.st.get("approval_id"), by, why[:500])
         eid = (self.st.get("entry") or {}).get("entry_id")
         if eid:
             code, _ = self.api.post(f"/sandbox/v1/calendar/entries/{eid}/cancel", self.who, {"reason": why[:300]})
             rec.evidence["calendar_entry_released"] = code == 200
+
+    def _end_real(self, rec: StageRecord, why: str) -> None:
+        """Mission 44: a real piece that lacks something real ends here; the same topic can be asked for again."""
+        self.remember(production_script.HOLD, why)
+        self._withdraw(rec, "system:real-run", why)
+
+    def _refuse_language(self, rec: StageRecord, bad: list[str]) -> None:
+        why = f"LANGUAGE_NOT_HONOURED: {len(bad)} text(s) are not in the requested language, e.g. '{bad[0][:80]}'"
+        self._withdraw(rec, "system:language-check", why)
         self.st["language_hold"] = why
         raise _Held(why, {**rec.evidence, "language": self.req.get("language"), "texts": bad[:5]})
 
@@ -1588,6 +1664,8 @@ class _Ctx:
     # 6 ------------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_script_generation(self, rec: StageRecord) -> dict[str, Any]:
+        if self._is_real():
+            return self._real_script(rec)
         self.runner._s4_content(self.spec, self.st, rec)
         res = self.st["full"]["result"]
         self.st["title"] = res.get("title")
@@ -1599,6 +1677,24 @@ class _Ctx:
                 "synthetic": kind != "real", "ai_generated": False if kind != "real" else None,
                 "note": "the Central Brain run's draft steps (mock provider: synthetic, not AI output)"
                 if kind == "mock" else "see the run's step records"}
+
+    def _real_script(self, rec: StageRecord) -> dict[str, Any]:
+        """Mission 44: a real piece says what the language model wrote from approved facts, or it is not made."""
+        from brain_nexus.agents.central_brain import production_design as pd
+
+        try:
+            if (s := self.st.get("script")) is None:
+                fmt, platform, _aspect = pd.format_of(self)
+                prov = production_script.write(self, rec, format_key=fmt, platform=platform,
+                                               language=self.req.get("language") or "en")
+                self.st["title"] = self.st["script"]["title"]
+                return prov
+        except _Held as h:
+            self._end_real(rec, h.reason)
+            raise
+        rec.evidence["script"], rec.reason = s, "script written before"
+        return {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False,
+                "ai_generated": True, "note": "written in an earlier pass of this run; not ordered again"}
 
     # 7 ------------------------------------------------------------------------------------------------------------
     @_needs("full")
@@ -1628,7 +1724,7 @@ class _Ctx:
     # 8 ------------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_claim_extraction(self, rec: StageRecord) -> dict[str, Any]:
-        self.runner._s5_claims(self.spec, self.st, rec)
+        self._checked(self.runner._s5_claims, rec)
         out, prov = self._task(rec, "claim_extraction", {"text": self._payload()[:20_000]}, "claims_model")
         if not out.get("all_unverified") or any(c.get("verification_status") != "UNVERIFIED"
                                                 for c in out.get("claims", [])):
@@ -1640,7 +1736,8 @@ class _Ctx:
     @_needs("full")
     def s_evidence_matching(self, rec: StageRecord) -> dict[str, Any]:
         reports = [(s["capability_id"], (s.get("output") or {}).get("claims_pipeline"))
-                   for s in self.st["full"].get("steps", []) if (s.get("output") or {}).get("claims_pipeline")]
+                   for s in self.st["full"].get("steps", []) if (s.get("output") or {}).get("claims_pipeline")
+                   and not self.st.get("script")]  # those steps read other words than the real script's
         origin = "run step"
         if reports:
             cap, rep = reports[-1]
@@ -1674,7 +1771,7 @@ class _Ctx:
     # 10 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_compliance(self, rec: StageRecord) -> dict[str, Any]:
-        self.runner._s6_compliance(self.spec, self.st, rec)
+        self._checked(self.runner._s6_compliance, rec)
         # Mission 41 Lane G (finding 11): the advisory assist sees the run's own classification too (unknown: financial)
         out, prov = self._task(rec, "compliance", {"text": self._payload()[:20_000],
                                                    "financial": is_financial(self.st.get("full"))},
@@ -1872,12 +1969,21 @@ class _Ctx:
         try:
             design = pd.render(self, rec)
             if design is not None:
-                self.st["design"] = design
+                self.st["design"], self.st["draft_wording"] = design, design["draft_wording"]
                 if design["holds"]:
                     raise _Held("DESIGN_QUALITY_HELD: " + "; ".join(design["holds"])[:400], rec.evidence)
                 return
+        except pd.Blocked as e:
+            self._end_real(rec, e.reason)
+            raise _Held(e.reason, {**rec.evidence, **e.evidence}) from e
         except pd.Declined as e:
+            if self._is_real():  # plain cards are a stand-in as well
+                self._end_real(rec, why := f"REAL_PIECE_NOT_MADE: {e.code}: {e.message[:300]}")
+                raise _Held(why, {**rec.evidence, "design": {"status": "NOT_MADE", "code": e.code, "reason": e.message}}) from e
             declined = {"status": "NOT_MADE", "code": e.code, "reason": e.message}
+        if self._is_real():  # the creative engine is switched off: the plain cards are no real piece
+            self._end_real(rec, why := "REAL_PIECE_NOT_MADE: the creative engine is switched off here")
+            raise _Held(why, rec.evidence)
         if self.req.get("language") == "hi":  # the plain cards' font has no Devanagari: empty boxes are no media
             raise _Held("HINDI_LAYOUT_UNAVAILABLE: only the creative engine can draw Hindi text and it made nothing"
                         + (f" ({declined['code']}: {declined['reason'][:160]})" if declined else " (it is switched off)"),
@@ -1967,7 +2073,11 @@ class _Ctx:
 
                 meta = {**meta, "description": with_chapters(str(meta.get("description") or ""),
                                                              [(int(a), str(t)) for a, t in made["chapters"]])}
-            text = caption if self.spec.key in ("static", "carousel") and caption else self._payload()
+            script = self.st.get("script")
+            if script:  # a real piece is described with its own words, never with those of the simulated text
+                meta = {**(meta or {}), "title": script["title"], "description": production_script.description(
+                    script, [(int(a), str(t)) for a, t in made.get("chapters") or []])}
+            text = caption if self.spec.key in ("static", "carousel") and caption and not script else self._payload()
             return build_package(self.spec.key, title=str(self.st.get("title") or ""), text=text, files=files,
                                  metadata=meta, design=design, palette=palette,
                                  alt_texts=made.get("alt_texts") or [a.get("alt_text", "") for a in
@@ -1996,6 +2106,8 @@ class _Ctx:
     # 16 -----------------------------------------------------------------------------------------------------------
     @_needs("approval_id")
     def s_approval(self, rec: StageRecord) -> dict[str, Any]:
+        if self.st.get("script"):
+            return self._real_approval(rec)
         aid = self.st["approval_id"]
         item = next((i for i in self._all_items("/sandbox/v1/approvals") if i["approval_id"] == aid), None)
         if item is None:
@@ -2019,6 +2131,17 @@ class _Ctx:
                       "SANDBOX_SYNTHETIC approvals never satisfy the release_human gate")
         return {**DETERMINISTIC, "decided_by": "independent approver (existing approval service)",
                 "origin": "human_decision"}
+
+    def _real_approval(self, rec: StageRecord) -> dict[str, Any]:
+        """The approval of the generation run is bound to its sample words, so it says nothing about this piece."""
+        design = self.st.get("design") or {}
+        rec.evidence = {"script_sha256": self.st["script"]["sha256"], "files": design.get("main_sha256") or [],
+                        "report_id": design.get("report_id"), "decided_by_this_run": False}
+        if not design.get("main_sha256"):
+            raise _Held("NOTHING_TO_REVIEW: no finished file was made", rec.evidence)
+        raise _Waiting("READY_FOR_REVIEW: a person looks at the finished file; an approval of the sample words of this run "
+                       "does not count for it. Publishing stays off", {"script_sha256": self.st["script"]["sha256"],
+                                                                        "files": design["main_sha256"]})
 
     def co_actor(self) -> str:
         return self.runner._actors["author"]

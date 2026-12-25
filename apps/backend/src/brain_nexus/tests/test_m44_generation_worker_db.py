@@ -30,12 +30,13 @@ from brain_nexus.tests.test_m38_e2e_three_clients import _wait
 from brain_nexus.tests.test_m41_lc_0044_migration import drop_creative_rows
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     AVATAR, NVOICE, PVOICE, _no_network, calls, fakes, live_gw, people, rows, scope)
-from brain_nexus.tests.test_m44_real_benchmark_db import owner_allows, playable
+from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
+from brain_nexus.tests.test_m44_real_benchmark_db import owner  # noqa: F401 - fixture
 from brain_nexus.workflows import generation as G
 from brain_nexus.workflows import worker_main as wm
 
 RUNS = "/sandbox/v1/production/runs"
-DAY = iter(range(40, 200, 3))
+DAY = iter(range(1, 29))
 needs_renderer = pytest.mark.skipif(not R.available() or engine.ffmpeg_path() is None,
                                     reason="Chromium or FFmpeg is not installed")
 KEYS = {"OPENAI_API_KEY": "x", "ELEVENLABS_API_KEY": "x", "HEYGEN_API_KEY": "x"}
@@ -112,70 +113,33 @@ class GenerationWorker:
 
 
 @pytest.fixture
-def client(db, settings, admin_engine, scope, monkeypatch, tmp_path):  # noqa: F811
-    """A brand with approved knowledge, consents and (unless ``allowed=False``) the owner's development authorization."""
+def client(owner, db, settings, admin_engine, monkeypatch):  # noqa: F811
+    """The internal test client whose owner typed the sentence, with the generation worker switched on."""
     from brain_nexus.config import settings as cfg
-    from brain_nexus.connectors import provider_setup
-    from brain_nexus.media.render import presenter_video as pv
 
     monkeypatch.setattr(cfg, "load_settings", lambda *_a, **_k: settings)  # the worker's own service: the test database
 
-    made: list[str] = []
-
-    def make(tag: str, *, allowed=True, human=True, **scripts):
-        tn, b = scope(tag)
-        made.append(tn)
+    def make(tag: str, *, allowed=True):
         tagq = secrets.token_hex(3)
-        for k, v in {"BN_ENV": "dev", "BN_PRODUCTION_DESIGN": "engine", "BN_GENERATION_WORKER_ENABLED": "1",
-                     "BN_AUTOMATION_TEMPORAL_SYNC": "1", "BN_TEMPORAL_GENERATION_QUEUE": f"proto-gen-{tagq}",
-                     "BN_TEMPORAL_CORE_QUEUE": f"proto-core-{tagq}", "BN_MEDIA_STORE_DIR": str(tmp_path / "store"),
-                     "BN_MEDIA_SCRATCH_DIR": str(tmp_path / "s"), "BN_PRODUCTION_RUNS_DIR": str(tmp_path / "runs"),
-                     "BN_PROVIDER_PIPELINES": str(tmp_path / "pipelines.json")}.items():
+        x = owner(tag)
+        for k, v in {"BN_GENERATION_WORKER_ENABLED": "1", "BN_AUTOMATION_TEMPORAL_SYNC": "1",
+                     "BN_TEMPORAL_GENERATION_QUEUE": f"proto-gen-{tagq}", "BN_TEMPORAL_CORE_QUEUE": f"proto-core-{tagq}"}.items():
             monkeypatch.setenv(k, v)
-        (tmp_path / "pipelines.json").write_text(json.dumps({"brands": {b: {
-            "text": "openai", "narration": "elevenlabs", "presenter": "heygen",
-            "voices": {"en": NVOICE, "hi": NVOICE}}}}), encoding="utf-8")
-        drop_m44_rows(admin_engine)
-        if allowed:
-            owner_allows(db, settings, admin_engine, tn)
-        ad = fakes(**scripts)
-        playable(ad, tmp_path)
-        gw = live_gw(db, settings, ad)
-        monkeypatch.setattr(provider_setup, "configure_gateway", lambda _g, **_k: gw)
-        exp = date.today() + timedelta(days=30)
-        monkeypatch.setattr(vo, "load_consents_safe", lambda *_a: {NVOICE: vo.VoiceConsent(
-            voice_id=NVOICE, consent_ref="consent:m44-voice", subject="provider_library", recorded_by="Olga Owner",
-            brands=(b,), languages=("en", "hi"), expires_on=exp,
-            allowed_uses=("narration", "short_narration", "presenter_audio"))})
-        monkeypatch.setattr(pv, "load_consents_safe", lambda *_a: {AVATAR: vt.AvatarConsent(
-            avatar_id=AVATAR, consent_ref="consent:m44-avatar", subject="stock", recorded_by="Olga Owner", brands=(b,),
-            voice_ids=(PVOICE,), expires_on=exp, allowed_uses=("short_presenter", "presenter_segment"))})
-        prop, tok = f"prop-{tagq}", secrets.token_urlsafe(32)
-        inprocess.seed_brand(settings, db, tenant_id=tn, brand_id=b, property_id=prop)
-        c = inprocess.build_client(settings, db, {tok: {
-            "actor_id": people(tn)["op_id"], "roles": ["publisher", "brand_editor"], "tenant_id": tn, "brand_id": b,
-            "property_id": prop, "human": human}})
-        head = {"Authorization": f"Bearer {tok}"}
+        if not allowed:
+            with admin_engine.begin() as c:
+                c.execute(text("SET LOCAL session_replication_role = replica"))
+                for t in ("development_authorizations", "internal_test_clients"):
+                    c.execute(text(f"DELETE FROM {t}"))
+        app = x.client.app
+        x.app, x.svc = app, app.state.sandbox
+        x.start = lambda piece="D01", **kw: x.run(piece, **{"planned_date": f"2027-04-{next(DAY):02d}", **kw})
+        x.view = lambda rid: x.get(f"{RUNS}/{rid}")
+        x.work = lambda rid, generation=True: HO.execute(x.svc, app, x.tn, x.b, rid, generation=generation)
+        x.op = Principal(actor_id=f"owner-{x.tn}", roles=frozenset({"publisher", "brand_editor"}), human=True,
+                         scope=Scope(tenant_id=x.tn, brand_id=x.b, property_id=None))
+        return x
 
-        def start(pipeline="static", **kw):
-            r = c.post(RUNS, headers={**head, "Idempotency-Key": uuid.uuid4().hex}, json={
-                "brand_id": b, "property_id": prop, "pipeline": pipeline, "ai_mode": "real", "max_microcredits": 3_000_000,
-                "topic": "Risk management basics for forex beginners",
-                "planned_date": (date.today() + timedelta(days=next(DAY))).isoformat(), **kw})
-            assert r.status_code == 202, r.text
-            return r.json()
-
-        def get(rid):
-            r = c.get(f"{RUNS}/{rid}", headers=head)
-            assert r.status_code == 200, r.text
-            return r.json()
-
-        return SimpleNamespace(tn=tn, b=b, ad=ad, start=start, get=get, app=c.app, svc=c.app.state.sandbox,
-                               work=lambda rid, generation=True: HO.execute(c.app.state.sandbox, c.app, tn, b, rid,
-                                                                            generation=generation))
-    yield make
-    drop_m44_rows(admin_engine)
-    drop_creative_rows(admin_engine, made)
+    return make
 
 
 def stage(v, n):
@@ -184,30 +148,24 @@ def stage(v, n):
 
 def real_media(v):
     s = stage(v, 14)
-    assert (s["evidence"].get("design") or {}).get("real_media"), (s["status"], s["reason"], s["evidence"])
-    return s["evidence"]["design"]["real_media"]
-
-
-def allow(db, settings, admin_engine, tn):
-    with admin_engine.begin() as c:
-        c.execute(text("SET LOCAL session_replication_role = replica"))
-        c.execute(text("DELETE FROM internal_test_clients WHERE tenant_id=:t"), {"t": tn})
-    owner_allows(db, settings, admin_engine, tn)
+    got = (s["evidence"].get("design") or {}).get("real_media") or s["evidence"].get("real_media")
+    assert got, (s["status"], s["reason"], s["evidence"])
+    return got
 
 
 @needs_renderer
 def test_a_persons_request_becomes_a_finished_piece_on_the_worker(client, admin_engine, monkeypatch):
     x = client("dur")
-    v = x.start("shorts")
-    assert (v["status"], v["run_status"]) == ("PLANNED", "QUEUED") and not any(calls(x.ad).values())
+    v = x.start("D09")
+    assert (v["status"], v["run_status"]) == ("PLANNED", "QUEUED") and not x.fake.calls
     with GenerationWorker():
-        done = _wait(lambda: (y := x.get(v["run_id"]))["run_status"] not in ("QUEUED", "RUNNING") and y, "real run", 500,
-                     lambda: x.get(v["run_id"])["run_status"])
+        done = _wait(lambda: (y := x.view(v["run_id"]))["run_status"] not in ("QUEUED", "RUNNING") and y, "real run", 500,
+                     lambda: x.view(v["run_id"])["run_status"])
     s14 = stage(done, 14)
     real = real_media(done)
     assert real["status"] == "COMPLETE", (s14["reason"], real)
-    n = calls(x.ad)
-    assert n["elevenlabs"] >= 1 and sum(n.values()) == sum(1 for i in real["items"] if i["status"] == "READY")
+    n = x.fake.calls  # one script, and one order for every asset of the piece
+    assert n["elevenlabs"] >= 1 and sum(n.values()) - 1 == sum(1 for i in real["items"] if i["status"] == "READY")
     # nothing was ordered a second time by the older stages
     assert {stage(done, i)["status"] for i in (12, 13)} == {"NOT_APPLICABLE"}, [stage(done, i) for i in (12, 13)]
     # every order names this run, and the finished files are in the media library
@@ -218,38 +176,31 @@ def test_a_persons_request_becomes_a_finished_piece_on_the_worker(client, admin_
     assert rows(admin_engine, "SELECT count(*) FROM media_assets WHERE tenant_id=:t AND sha256 = ANY(:s)", t=x.tn,
                 s=[f["sha256"] for f in files])[0][0] == len(files)
     assert done["run_status"] == "AWAITING_APPROVAL" and done["published"] is False, done["stages"][13:17]
-    assert done["requested_by"] == people(x.tn)["op_id"]
+    assert done["requested_by"] == x.op.actor_id
 
 
 @needs_renderer
-def test_a_worker_that_dies_after_an_order_buys_nothing_twice(client, admin_engine, monkeypatch):
+def test_a_worker_that_dies_after_an_order_buys_nothing_twice(client, monkeypatch):
     x = client("die")
     monkeypatch.setattr(HO, "hand_over", lambda _row: "recorded")
-    rid = x.start("carousel")["run_id"]
+    rid = x.start()["run_id"]
 
     class Died(BaseException):
         pass
 
-    run, seen = x.ad["openai"].execute, []
-
-    def execute(request, *, timeout_s, cancel):
-        if len(seen) == 1:
+    def dies(_prov, r, _n):
+        if r.operation is Operation.IMAGE:
             raise Died
-        seen.append(request.idempotency_key)
-        return run(request, timeout_s=timeout_s, cancel=cancel)
 
-    x.ad["openai"].execute = execute
+    x.fake.rule = dies
     with pytest.raises(Died):
         x.work(rid)
-    assert x.get(rid)["run_status"] == "RUNNING" and calls(x.ad)["openai"] == 1
-    x.ad["openai"].execute = run
+    assert x.view(rid)["run_status"] == "RUNNING" and x.fake.calls == {"openai": 2}
+    x.fake.rule = None
     out = x.work(rid)
-    real = real_media(x.get(rid))
-    keys = x.ad["openai"].calls
-    assert len(keys) == len(set(keys)), "a finished order was sent again"
     # the order that was cut off has no answer: its charge is unclear, so it is not sent again and the run waits for a person
-    assert real["status"] in ("REFUSED", "INCOMPLETE") and out["run_status"] != "RUNNING", real
-    assert len(keys) == 1
+    assert x.fake.calls == {"openai": 2} and out["run_status"] != "RUNNING", x.view(rid)["stages"][13]
+    assert stage(x.view(rid), 14)["reason"].startswith("REAL_ASSET_MISSING")
 
 
 @needs_renderer
@@ -258,43 +209,46 @@ def test_a_restart_between_two_orders_replays_the_first(client, monkeypatch):
 
     x = client("mid")
     monkeypatch.setattr(HO, "hand_over", lambda _row: "recorded")
-    rid = x.start("carousel")["run_id"]
+    rid = x.start()["run_id"]
     link, n = gen.link, []
 
-    def dies(*a, **kw):  # the first order is answered, stored and linked; then the process ends
+    def stops(*a, **kw):  # the picture is answered, stored and linked; then the process ends
         out = link(*a, **kw)
-        n.extend([1] if a[3].asset_sha256 else [])
-        if len(n) == 1 and a[3].asset_sha256:
+        if a[3].asset_sha256 and not n:
+            n.append(1)
             raise KeyboardInterrupt
         return out
 
     with monkeypatch.context() as m:
-        m.setattr(gen, "link", dies)
+        m.setattr(gen, "link", stops)
         with pytest.raises(KeyboardInterrupt):
             x.work(rid)
-    first = list(x.ad["openai"].calls)
+    first = [r.idempotency_key for _p, r in x.fake.seen]
     x.work(rid)
-    v = x.get(rid)
-    real = real_media(v)
-    assert real["status"] == "COMPLETE", real
-    keys = x.ad["openai"].calls
-    assert first and keys[:len(first)] == first and len(keys) == len(set(keys)) == len(real["items"])
-    assert v["run_status"] == "AWAITING_APPROVAL", stage(v, 14)["reason"]
+    v = x.view(rid)
+    assert real_media(v)["status"] == "COMPLETE", real_media(v)
+    assert first and [r.idempotency_key for _p, r in x.fake.seen] == first  # script and picture, each bought once
 
 
 @needs_renderer
 def test_an_unclear_charge_stops_the_run_and_is_never_repeated(client, monkeypatch):
-    x = client("unc", openai=[ProviderError(ErrorKind.READ_TIMEOUT, "no answer", charge=ChargeStatus.UNKNOWN)])
+    x = client("unc")
+
+    def unclear(_prov, r, _n):
+        if r.operation is Operation.IMAGE:
+            raise ProviderError(ErrorKind.READ_TIMEOUT, "no answer", charge=ChargeStatus.UNKNOWN)
+
+    x.fake.rule = unclear
     monkeypatch.setattr(HO, "hand_over", lambda _row: "recorded")
     rid = x.start()["run_id"]
     x.work(rid)
-    v = x.get(rid)
-    assert real_media(v)["status"] == "INCOMPLETE" and stage(v, 14)["status"] == "HELD"  # a person sees why
-    assert "REAL_MEDIA_INCOMPLETE" in stage(v, 14)["reason"]
-    assert calls(x.ad)["openai"] == 1
+    v = x.view(rid)
+    assert real_media(v)["status"] == "INCOMPLETE" and stage(v, 14)["status"] in ("HELD", "BLOCKED")  # a person sees why
+    assert stage(v, 14)["reason"].startswith("REAL_ASSET_MISSING")
+    assert x.fake.calls == {"openai": 2}
     x.work(rid)
-    x.work(x.start()["run_id"])  # another run of the client: the authorization has stopped itself
-    assert calls(x.ad)["openai"] == 1
+    x.work(x.start(topic="Keeping losses small")["run_id"])  # another run: the authorization has stopped itself
+    assert x.fake.calls == {"openai": 2}
 
 
 def test_what_the_generation_worker_refuses(client, db, settings, admin_engine, monkeypatch):
@@ -302,19 +256,19 @@ def test_what_the_generation_worker_refuses(client, db, settings, admin_engine, 
     monkeypatch.setattr(HO, "hand_over", lambda _row: "recorded")
     rid = x.start()["run_id"]
     # a worker without keys never takes a real run
-    assert x.work(rid, generation=False)["error_code"] == "OTHER_WORKER_REQUIRED" and x.get(rid)["run_status"] == "QUEUED"
+    assert x.work(rid, generation=False)["error_code"] == "OTHER_WORKER_REQUIRED" and x.view(rid)["run_status"] == "QUEUED"
     out = x.work(rid)
     assert (out["status"], out["error_code"]) == ("HELD", "DEVELOPMENT_AUTHORIZATION_REQUIRED")
     assert "not allowed paid development tests" in json.dumps(rows(
         admin_engine, "SELECT row_to_json(e)::text FROM brain_execution_events e WHERE execution_id=:r", r=uuid.UUID(rid)))
     # the authorization ends between the request and the worker
-    allow(db, settings, admin_engine, x.tn)
+    x = client("no2")
     assert set(dev.live_providers(db, settings, x.tn)) >= {"openai", "elevenlabs", "heygen"}
     rid = x.start()["run_id"]
-    dev.stop_now(db, settings, people(x.tn)["owner"], "STOPPED_BY_PERSON", detail="test")
+    dev.stop_now(db, settings, x.op, "STOPPED_BY_PERSON", detail="test")
     assert dev.live_providers(db, settings, x.tn) == [] and x.work(rid)["error_code"] == "DEVELOPMENT_AUTHORIZATION_REQUIRED"
     # a record that says that no person started it
-    allow(db, settings, admin_engine, x.tn)
+    x = client("no3")
     rid = x.start()["run_id"]
     with admin_engine.begin() as c:
         c.execute(text("UPDATE brain_executions SET result = jsonb_set(result, '{state,delegation,human}', 'false')"
@@ -324,7 +278,7 @@ def test_what_the_generation_worker_refuses(client, db, settings, admin_engine, 
     monkeypatch.setattr(HO, "wanted", lambda *_a: True)
     rid = x.start(ai_mode="mock")["run_id"]
     assert x.work(rid)["error_code"] == "OTHER_WORKER_REQUIRED"
-    assert calls(x.ad) == {"openai": 0, "elevenlabs": 0, "heygen": 0}
+    assert x.fake.calls == {}
 
 
 def test_who_is_handed_over_and_where_to(client, db, monkeypatch):

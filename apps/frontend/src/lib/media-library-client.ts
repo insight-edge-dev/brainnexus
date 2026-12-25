@@ -33,6 +33,8 @@ export interface LibraryFilters {
   tier?: string;
   final?: string;
   held?: string;
+  origin?: string;
+  release?: string;
   q?: string;
   sort?: string;
   limit: number;

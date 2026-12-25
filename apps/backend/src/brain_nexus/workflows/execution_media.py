@@ -1,6 +1,6 @@
 """What a production run ordered, retrieved and stored (Mission 44, beyond RC4; sandbox, pre-T00). Read-only.
 
-``load`` reads the records around a run: its files in the media library (type, purpose, class of output), the provider
+``load`` reads the records around a run: its files in the media library (type, purpose, origin and release), the provider
 requests it ordered with the recorded reason for each engine and the metered cost, and the knowledge it retrieved.
 ``enrich`` puts them on the steps of the graph. A figure nobody recorded stays ``None`` ("not reported"), never zero.
 Provider requests, reasons, costs and retrieved sources are operator information: they are not read for a client.
@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.media import asset_roles, output_class, run_requests
+from brain_nexus.media import asset_roles, media_status, run_requests
 from brain_nexus.workflows import execution_graph as eg
 
 ROLE_STAGE = {"artwork": "image_generation", "narration": "voiceover", "presenter": "video_composition",
@@ -24,6 +24,10 @@ MAX_NODES = 40
 
 def _shas(g: eg.Graph) -> list[str]:
     return sorted({a["sha256"] for n in g.nodes for a in n.detail.get("assets") or []})
+
+
+def _recorded(g: eg.Graph) -> dict[str, bool]:
+    return {a["sha256"]: bool(a.get("synthetic", True)) for n in g.nodes for a in n.detail.get("assets") or []}
 
 
 def load(db: Any, tenant: str, brand: str, row: dict[str, Any] | None, children: list[Any], g: eg.Graph, *,
@@ -40,8 +44,9 @@ def load(db: Any, tenant: str, brand: str, row: dict[str, Any] | None, children:
                 " ORDER BY item_ref, (usage = 'cited') DESC LIMIT 50"),
                 {"t": tenant, "b": brand, "e": [row["execution_id"], *children]}).mappings()]
         if shas:
-            kinds = output_class.classes(conn, tenant, brand, shas)
-            out["files"] = {r["sha256"]: {**dict(r), "output": kinds.get(r["sha256"])} for r in conn.execute(text(
+            kinds = media_status.of(conn, tenant, brand, shas, recorded=_recorded(g))
+            out["statuses"] = kinds
+            out["files"] = {r["sha256"]: dict(r) for r in conn.execute(text(
                 "SELECT sha256, mime_type, asset_role, synthetic, label FROM media_assets WHERE tenant_id = :t"
                 " AND brand_id = :b AND sha256 = ANY(:s)"), {"t": tenant, "b": brand, "s": shas}).mappings()}
     return out
@@ -74,7 +79,7 @@ def enrich(g: eg.Graph, extra: dict[str, Any], *, client: bool) -> None:
             if f:
                 a.update(mime_type=a.get("mime_type") or f["mime_type"], role=a.get("role") or f["asset_role"],
                          synthetic=bool(f["synthetic"]))
-            a["output"] = (f or {}).get("output")
+            a["media_status"] = extra.get("statuses", {}).get(a["sha256"])
 
 
 def _add_request(g: eg.Graph, by: dict[str, eg.Node], i: int, r: dict[str, Any]) -> None:

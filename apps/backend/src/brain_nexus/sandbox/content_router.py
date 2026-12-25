@@ -43,7 +43,10 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
-from brain_nexus.sandbox.media_views import Output, StepRequest
+from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
+from brain_nexus.media.media_status import Origin as MediaOrigin
+from brain_nexus.media.media_status import Release as MediaRelease
+from brain_nexus.sandbox.media_views import StepRequest
 
 log = logging.getLogger("brain_nexus.sandbox.content")
 MAX_TEXT = 200_000                 # bytes of one text preview
@@ -91,6 +94,8 @@ class ContentItemSummary(_Out):
     topic: str | None
     format: str | None
     format_label: str | None
+    language: str | None = None  # what the run was asked for; null: not recorded
+    providers: list[str] | None = None  # engines media was ordered from; null for a client (operators only)
     platform: str | None
     destination: ContentDestination | None
     automation: ContentAutomationRef | None
@@ -111,7 +116,7 @@ class ContentItemSummary(_Out):
     asset_count: int
     real_asset_count: int
     synthetic: bool
-    output: Output | None = None  # the strictest true label of its files (Mission 44)
+    media_status: MediaStatus | None = None  # origin and release of the version shown (Mission 44); null: no media yet
     holds: int
     created_at: str | None
     updated_at: str | None
@@ -135,6 +140,8 @@ class ContentFacets(_Out):
     formats: list[ContentFacet]
     destinations: list[ContentFacet]
     automations: list[ContentFacet]
+    languages: list[ContentFacet] = []
+    providers: list[ContentFacet] = []  # operators only: always empty for a client
 
 
 class ContentItemList(_Out):
@@ -220,7 +227,7 @@ class ContentAsset(_Out):
     slide_index: int | None
     previewable: bool
     version: int
-    output: Output | None = None  # Mission 44: real AI, development test, own file or sandbox
+    media_status: MediaStatus | None = None
 
 
 class ContentScript(_Out):
@@ -563,6 +570,7 @@ class PublishedItem(_Out):
     approval_id: str | None
     asset_sha256: str
     published_at: str | None
+    media_status: MediaStatus
 
 
 class NotPublications(_Out):
@@ -602,8 +610,19 @@ class OverviewPerformance(_Out):
     reason: str
 
 
+class ContentByOrigin(_Out):
+    """Pieces per origin of their media; a test fixture is never counted as produced content without saying so."""
+    test_fixture: int
+    real_ai_generated: int
+    own_render: int
+    uploaded: int
+    unknown: int
+    no_media: int
+
+
 class ContentOverview(_Out):
     items: int
+    by_origin: ContentByOrigin
     in_production: int
     status_counts: list[ContentStatusCount]
     scheduled_next_7_days: int
@@ -638,6 +657,7 @@ class ContentDecisionIn(_In):
     content_version: int | None = Field(default=None, ge=1)
     expected_version: int = Field(ge=1)
     note: str | None = Field(default=None, max_length=1000)
+    for_publication: bool = False  # approve only: say that exactly this version may be published
 
 
 class ContentRevisionIn(_In):
@@ -810,13 +830,16 @@ def build_content_router(svc: Any) -> APIRouter:
     @r.get("/content/items", response_model=ContentItemList)
     def items(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
               destination: str | None = None, format: str | None = None,
+              origin: MediaOrigin | None = None, release: MediaRelease | None = None,
+              language: str | None = Query(default=None, max_length=32), provider: str | None = Query(default=None, max_length=64),
               status: list[ContentStatus] | None = Query(default=None), automation_id: str | None = None,
               created_from: str | None = None, created_to: str | None = None,
               q: str | None = Query(default=None, max_length=200), limit: int = Query(default=25, ge=1, le=100),
               offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
         p = reader(authorization)
         return call(center.list, p, tenant_id=tenant_id, brand_id=brand_id, platform=platform,
-                    destination=destination, fmt=format, status=list(status or []), automation_id=automation_id,
+                    destination=destination, fmt=format, origin=origin, release=release,
+                    language=language, provider=provider, status=list(status or []), automation_id=automation_id,
                     created_from=_parse_day(created_from, "created_from"),
                     created_to=_parse_day(created_to, "created_to"), q=q, limit=limit, offset=offset)
 
@@ -911,8 +934,8 @@ def build_content_router(svc: Any) -> APIRouter:
             headers.update({"Content-Disposition": "inline",
                             "Content-Security-Policy": "default-src 'none'; sandbox"})
         else:
-            headers["Content-Disposition"] = (f'attachment; filename="{content_id[:11]}-{sha[:12]}.'
-                                              f'{_EXT.get(mime, "bin")}"')
+            headers["Content-Disposition"] = (f'attachment; filename="{NAME_PREFIX if synthetic else ""}{content_id[:11]}-'
+                                              f'{sha[:12]}.{_EXT.get(mime, "bin")}"')
         return _ranged(request, data, mime, sha, headers)
 
     def asset_previewable() -> frozenset[str]:
@@ -970,10 +993,10 @@ def build_content_router(svc: Any) -> APIRouter:
                     raise SandboxError(413, "PACKAGE_TOO_LARGE", f"the files of this version are larger than "
                                                                  f"{MAX_PACKAGE // 1024 ** 2} MB; download them one by one")
                 role = re.sub(r"[^A-Za-z0-9_-]+", "_", a["role"] or a["kind"])[:40]
-                name = f"{i:02d}-{role}-{a['sha256'][:8]}.{_EXT.get(mime, 'bin')}"
+                name = file_name(f"{i:02d}-{role}-{a['sha256'][:8]}.{_EXT.get(mime, 'bin')}", a["media_status"], synthetic=synthetic)
                 z.writestr(name, data)
                 files.append({"file": name, "sha256": a["sha256"], "role": a["role"], "mime_type": mime,
-                              "synthetic": synthetic})
+                              "synthetic": synthetic, "media_status": a["media_status"]})
             s = item["script"]
             if s:
                 z.writestr("script.txt", s["text"])
@@ -983,10 +1006,11 @@ def build_content_router(svc: Any) -> APIRouter:
                 raise SandboxError(404, "NOT_STORED", "this version has no file to download")
             z.writestr("contents.json", json.dumps(
                 {"content_id": content_id, "version": n, "title": item["title"], "status": item["selected_status"],
-                 "synthetic": item["synthetic"], "published": False if item["selected_status"] != "published" else True,
+                 "synthetic": item["synthetic"], "media_status": item["media_status"], "published": False if item["selected_status"] != "published" else True,
                  "files": files, "left_out": left_out}, ensure_ascii=False, indent=2))
         return Response(buf.getvalue(), media_type="application/zip", headers={
-            "Content-Disposition": f'attachment; filename="{content_id[:11]}-v{n}.zip"', "Cache-Control": "private, no-store",
+            "Content-Disposition": f'attachment; filename="{file_name(f"{content_id[:11]}-v{n}.zip", item["media_status"])}"',
+            "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff"})
 
     @r.get("/content/published", response_model=PublishedList)
@@ -1014,7 +1038,8 @@ def build_content_router(svc: Any) -> APIRouter:
         return d, versions, ctx, actions
 
     def _decide(p: Principal, request: Request, content_id: str, tenant_id: str | None, decision: str,
-                asset_hash: str, content_version: int | None, expected: int, note: str | None):
+                asset_hash: str, content_version: int | None, expected: int, note: str | None,
+                for_publication: bool = False):
         from brain_nexus.sandbox.models import ApprovalDecisionRequest
 
         d, versions, ctx, _ = _current(p, content_id, tenant_id, expected)
@@ -1022,7 +1047,8 @@ def build_content_router(svc: Any) -> APIRouter:
         if ap is None:
             raise SandboxError(409, "NO_APPROVAL_REQUEST", "this version has no approval request yet")
         out = svc.decide_approval(p, str(ap["approval_id"]), ApprovalDecisionRequest(
-            decision=decision, asset_hash=asset_hash, note=note, content_version=content_version),
+            decision=decision, asset_hash=asset_hash, note=note, content_version=content_version,
+            for_publication=for_publication),
             correlation_id=corr(request))
         return d, versions, ap, out
 
@@ -1041,7 +1067,7 @@ def build_content_router(svc: Any) -> APIRouter:
 
         def run() -> dict[str, Any]:
             d, _, ap, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
-                                    body.content_version, body.expected_version, body.note)
+                                    body.content_version, body.expected_version, body.note, body.for_publication)
             if out["decision"] == "GO":
                 done.append((d.tid, ap["brand_id"], str(ap["approval_id"])))
             return _result(p, content_id, tenant_id, "approve", out["decision"], out["decision"], None, None)

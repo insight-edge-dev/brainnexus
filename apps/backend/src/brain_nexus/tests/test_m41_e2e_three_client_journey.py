@@ -785,8 +785,10 @@ def test_12_preview_revision_and_independent_approval(c, workers):
         assert out["outcome"] == "REVISION_REQUESTED" and out["item"]["status"] == "revision_required"
         regen = _ok(_act(c, f"{co.brand}:editor", cid, "regenerate", {"expected_version": 1, "feedback": FEEDBACK}))
         assert regen["outcome"] == "REGENERATED" and regen["new_version"] == 2, regen
-        assert regen["item"]["status"] == "awaiting_approval", (regen["item"]["status"], regen["item"]["status_reason"])
         new_run = regen["production_run_id"]
+        _ended(c, co, {"run_id": new_run})
+        again = _item(c, f"{co.brand}:editor", cid)
+        assert again["status"] == "awaiting_approval", (again["status"], again["status_reason"])
         acts = _item(c, f"{co.brand}:approver", cid)["actions"]
         body = {"asset_hash": acts["asset_hash"], "content_version": acts["content_version"], "expected_version": 2,
                 "note": "M41 LF independent synthetic approver"}

@@ -23,6 +23,7 @@ import {
   msText,
   orderedChecks,
   originView,
+  pieceScore,
   pageViews,
   productionAssets,
   repairEntry,
@@ -43,6 +44,7 @@ import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
@@ -195,7 +197,7 @@ function ReportList({ items, current, onSelect }: { items: CreativeLabQcList["it
                   <td>
                     <VerdictBadge verdict={r.verdict} />
                   </td>
-                  <td className="num">{scoreText(r.score)}</td>
+                  <td className="num">{r.synthetic === false ? scoreText(r.score) : <span className="small muted">test fixture</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -249,7 +251,8 @@ function ReportDetail({
           <dl className="kv">
             <Field label="Score">
               <span data-testid="creative-qc-score">
-                {scoreText(qc.score)} (pass at {reported(qc.pass_score)})
+                {pieceScore(qc.score, origin.synthetic)}
+                {origin.synthetic ? null : ` (pass at ${reported(qc.pass_score)})`}
               </span>
             </Field>
             <Field label="Human acceptance">
@@ -324,7 +327,7 @@ function RepairResult({ r }: { r: CreativeLabRepairOut }) {
   return (
     <Notice tone={v === "QC_PASSED_PENDING_HUMAN_REVIEW" ? "ok" : v === "HELD" ? "bad" : "warn"}>
       <span data-testid="creative-qc-repair-result">
-        Repair finished with this report: {verdictView(v).label} ({scoreText(r.final.qc.score)}). Attempts used {r.attempts_used} of {r.max_attempts} for this item; reserved{" "}
+        Repair finished with this report: {verdictView(v).label} ({pieceScore(r.final.qc.score, originView(r.final.qc, r.final.production).synthetic)}). Attempts used {r.attempts_used} of {r.max_attempts} for this item; reserved{" "}
         {budgetText(r.prior_units + r.reserved_units, r.budget_units)}; {r.registered_assets} assets registered. Strategies:{" "}
         {r.history.map((h) => `${String(h.attempt ?? "?")}: ${String(h.strategy ?? h.verdict ?? NOT_REPORTED)}`).join(" · ") || NOT_REPORTED}.
       </span>
@@ -383,7 +386,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
     <Card
       title={
         <>
-          Rendered output {assets.every((a) => a.synthetic) ? <SyntheticLabel /> : null}
+          Rendered output {assets.some((a) => a.synthetic) ? <MediaBadge of={{ synthetic: true }} /> : null}
         </>
       }
       sub="Stored outputs of this production, loaded through the authorized preview route. Each is labelled with its origin; none is publishable yet."
@@ -588,6 +591,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
 
 function RubricPanel({ out }: { out: CreativeLabQcOut }) {
   const qc = out.qc;
+  const fixture = originView(qc, out.production).synthetic;
   return (
     <Card title="Rubric breakdown" sub="Weighted criteria (operator OP-16). Severity-weighted deterministic checks per criterion; the AI evaluation carries weight 0." testId="creative-qc-rubric">
       <div className="table-wrap">
@@ -624,10 +628,10 @@ function RubricPanel({ out }: { out: CreativeLabQcOut }) {
               <th>Total</th>
               <td className="num">{qc.criteria.reduce((n, c) => n + c.weight, 0)}</td>
               <td className="num" data-testid="creative-qc-total">
-                {qc.score}
+                {fixture ? "—" : qc.score}
               </td>
               <td colSpan={3} className="small muted">
-                Pass at {reported(qc.pass_score)} with no failing major check. Rights, compliance and authorization are gates, not weighted.
+                {fixture ? "Test fixture: these points judge the layout only, so there is no total." : `Pass at ${reported(qc.pass_score)} with no failing major check.`} Rights, compliance and authorization are gates, not weighted.
               </td>
             </tr>
           </tbody>
@@ -779,7 +783,7 @@ function HistoryPanel({ out, rep, onSelect }: { out: CreativeLabQcOut; rep: Retu
                 <td>
                   <VerdictBadge verdict={h.verdict} />
                 </td>
-                <td className="num">{scoreText(h.score)}</td>
+                <td className="num">{h.synthetic === false ? scoreText(h.score) : <span className="small muted">test fixture</span>}</td>
               </tr>
             ))}
           </tbody>

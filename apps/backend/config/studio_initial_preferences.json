@@ -1,6 +1,7 @@
 {
   "_comment": "First platform preferences of the Avatar & Voice Studio (owner, 2026-12-25). Stored in the database once, when a Super Admin imports the provider lists and no platform preference exists. After that this file has no effect: change preferences in the dashboard. Voices: Bella (English), Anjali (Hindi).",
   "mode": "automatic",
+  "narration": "elevenlabs",
   "voices": {"en": "hpp4J3VqNfWAUOO0d1Us", "hi": "Kfn3fYy8XcPyUvbTxn1H"},
   "speech_model": "eleven_multilingual_v2"
 }

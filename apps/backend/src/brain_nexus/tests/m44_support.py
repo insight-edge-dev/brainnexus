@@ -21,5 +21,9 @@ def drop_m44_rows(engine) -> None:
             c.execute(text("UPDATE provider_requests SET credits_reserved=NULL, credits_used=NULL WHERE credits_reserved IS NOT NULL"))
             for t in ("provider_credit_readings", "provider_speech_models", "provider_library_voices"):
                 c.execute(text(f"DELETE FROM {t}"))
+        if c.execute(text("SELECT to_regclass('provider_people')")).scalar() is not None:  # what ``desk`` took in
+            c.execute(text("DELETE FROM provider_people WHERE person_id IN ('look_1', 'v_en', 'v_hi')"))
+            for t in ("provider_selection_versions", "provider_selection_rules"):
+                c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND"
                        " max_microcredits > 5000000"))

@@ -43,9 +43,9 @@ test("strategy: a suggestion names its sources and leaves open what nobody told;
   await expect(page.getByTestId("strategy-form")).toContainText("the approved notes of this brand");
   await expect(page.getByTestId("strategy-form")).toContainText("nobody has written a goal for this brand");
   await expect(page.getByTestId("strategy-pillar")).toHaveCount(2);
-  await page.getByTestId("strategy-save").click();
+  await page.getByTestId("strategy-save").click(); // what is missing is said, nothing is sent
   await expect(page.getByTestId("strategy-errors")).toBeVisible();
-  expect(posts(log.calls, "content-strategy/draft", "PUT")).toHaveLength(0);
+  expect(posts(log.calls, "content-strategy/draft", "PUT")).toEqual([]);
   await page.getByTestId("strategy-goals").fill("More people bake at home");
   await page.getByTestId("strategy-audience").fill(PLAN.audience);
   await page.getByTestId("strategy-tone").fill("Plain words.");

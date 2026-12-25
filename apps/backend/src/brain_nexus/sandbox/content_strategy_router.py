@@ -27,6 +27,7 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.clients import ClientError, require_platform_admin, target_tenant
+from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.content_strategy import ContentStrategies, Strategy
 from brain_nexus.core.taxonomy import db_message
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
@@ -145,7 +146,7 @@ class ReleaseState(_Out):
     state: Literal["NO_MANIFEST", "UNSIGNED", "VALID", "INVALID", "CHANGED", "UNKNOWN_KEY", "REVOKED_KEY"]
     text: str
     manifest: dict[str, Any] | None
-    signed_at: str | None
+    signed_at: AnswerTimestamp | None
     key_id: str | None
 
 

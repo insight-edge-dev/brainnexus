@@ -199,7 +199,7 @@ function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
     <>
       <Hero>
         <span className="pill accent" data-testid="connected-mode-label">
-          <Icon name="plug" size={13} /> Connected Sandbox Mode — local FastAPI backend (synthetic data, mock AI providers)
+          <Icon name="plug" size={13} /> Connected Sandbox Mode — local FastAPI backend (test files are marked TEST FIXTURE)
         </span>
         <span className="pill" data-testid="actor-context">
           <Icon name="user" size={13} /> {c.actor_id} · roles: {c.roles.length ? c.roles.join(", ") : "none"}

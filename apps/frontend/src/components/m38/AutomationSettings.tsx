@@ -10,6 +10,7 @@
  * policy wording (single / dual independent), the backend bound of 1–3 approvers, and an honest note that narration
  * voice selection (EN/HI) is not an automation field in this build (provider pipeline config; reported as a gap).
  */
+import { CreditsInput } from "../m44/CreditsInput";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import Link from "next/link";
@@ -27,7 +28,6 @@ import {
   type Definition,
 } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
-import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, type Action, type WorkspaceScope } from "../m37/common";
@@ -37,6 +37,10 @@ export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: stri
   const load = useCallback(() => accountsApi.list(tp, { brand_id: brandId, limit: 100 }), [tp, brandId]);
   return useSandbox(mode, load);
 }
+
+/** An optional setting that nobody has set: said so, it is not a missing answer. */
+const NOT_SET = "not set";
+const PROVIDER: Record<string, string> = { mock: "simulated", openai: "OpenAI", heygen: "HeyGen" };
 
 function intOrUndef(v: string): number | undefined {
   if (v.trim() === "") return undefined;
@@ -226,25 +230,24 @@ export function SettingsFields({
       </div>
       <div className="notice info" data-testid={`${p}-voice-gap`}>
         <div className="small">
-          <strong>Narration voice and language.</strong> The language above drives the script. The narration voice (English or Hindi) is chosen by the backend&apos;s provider
-          pipeline for the brand or automation; it is not an automation setting in this build, so it cannot be chosen here. ElevenLabs is disabled: narration runs on the mock
-          provider.
+          <strong>Narration voice and language.</strong> The language above decides the language of the script. The voice comes from the voice preferences of the brand; the
+          step “Select voice” in the workflow editor can name another one for this automation.
         </div>
       </div>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} data-testid={`${p}-providers`}>
-        <legend className="field-label">Provider preferences</legend>
+        <legend className="field-label">Preferred providers</legend>
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-ps`}>Script</label>
             <select id={`${id}-ps`} className="select" data-testid={`${p}-provider-script`} disabled={readOnly} value={pp.script ?? "mock"} onChange={(e) => set({ provider_preferences: { ...pp, script: e.target.value as "mock" | "openai" } })}>
-              <option value="mock">Mock</option>
+              <option value="mock">Simulated</option>
               <option value="openai">OpenAI (held)</option>
             </select>
           </div>
           <div className="field">
             <label htmlFor={`${id}-pr`}>Presenter</label>
             <select id={`${id}-pr`} className="select" data-testid={`${p}-provider-presenter`} disabled={readOnly} value={pp.presenter ?? "mock"} onChange={(e) => set({ provider_preferences: { ...pp, presenter: e.target.value as "mock" | "heygen" } })}>
-              <option value="mock">Mock</option>
+              <option value="mock">Simulated</option>
               <option value="heygen">HeyGen (held)</option>
             </select>
           </div>
@@ -254,21 +257,19 @@ export function SettingsFields({
           <Link href="/platform/provider-selection">provider selection</Link> (platform administrators).
         </p>
         <p className="small" data-testid={`${p}-provider-effective`} data-real={prefersReal(pp) ? "true" : "false"}>
-          <span className="badge badge-hold">runs on mock: paid execution OFF</span>{" "}
-          {prefersReal(pp) ? "A real provider is preferred; it stays held until the activation gates pass, so the run uses the mock provider." : "Every step uses the mock provider."}
+          <span className="badge badge-hold">simulated: paid work is switched off</span>{" "}
+          {prefersReal(pp) ? "A real provider is preferred. It works only after it was approved and switched on; until then the run is simulated." : "Every step is simulated."}
         </p>
       </fieldset>
       <div className="form-grid">
         <div className="field">
-          <label htmlFor={`${id}-b`}>Per-run budget (µcr ceiling, not a price)</label>
-          <input
+          <label htmlFor={`${id}-b`}>Budget per run (credits; a limit, not a price)</label>
+          <CreditsInput
             id={`${id}-b`}
-            className="input"
-            inputMode="numeric"
             data-testid={`${p}-budget`}
             disabled={readOnly}
             value={Number.isFinite(s.budget_microcredits) ? String(s.budget_microcredits) : ""}
-            onChange={(e) => set({ budget_microcredits: intOrUndef(e.target.value) ?? NaN })}
+            onChange={(v) => set({ budget_microcredits: intOrUndef(v) ?? NaN })}
           />
         </div>
         <div className="field">
@@ -287,15 +288,13 @@ export function SettingsFields({
           />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-mb`}>Monthly budget (µcr, optional)</label>
-          <input
+          <label htmlFor={`${id}-mb`}>Monthly budget (credits, optional)</label>
+          <CreditsInput
             id={`${id}-mb`}
-            className="input"
-            inputMode="numeric"
             data-testid={`${p}-monthly`}
             disabled={readOnly}
-            value={s.monthly_budget_microcredits === undefined || s.monthly_budget_microcredits === null ? "" : String(s.monthly_budget_microcredits)}
-            onChange={(e) => set({ monthly_budget_microcredits: intOrUndef(e.target.value) })}
+            value={!Number.isFinite(s.monthly_budget_microcredits ?? NaN) ? "" : String(s.monthly_budget_microcredits)}
+            onChange={(v) => set({ monthly_budget_microcredits: intOrUndef(v) })}
           />
         </div>
       </div>
@@ -341,7 +340,7 @@ export function SettingsFields({
 
 /** Read-only summary of an automation's current settings (latest version). */
 export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
-  if (!s) return <p className="muted">Settings not reported.</p>;
+  if (!s) return <p className="muted">No settings yet.</p>;
   const pp = s.provider_preferences;
   const ar = s.approval_requirements;
   return (
@@ -349,20 +348,20 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
       <dt>Format</dt>
       <dd>{humanize(s.content_format)}</dd>
       <dt>Instructions</dt>
-      <dd data-testid="settings-summary-instructions">{s.content_instructions ? s.content_instructions : NOT_REPORTED}</dd>
+      <dd data-testid="settings-summary-instructions">{s.content_instructions || NOT_SET}</dd>
       <dt>Language · audience</dt>
       <dd>
-        {reported(s.language)} · {reported(s.audience)}
+        {s.language || `language ${NOT_SET}`} · {s.audience || `audience ${NOT_SET}`}
       </dd>
       <dt>Creative profile</dt>
-      <dd>{reported(s.creative_profile_id ?? s.creative_profile)}</dd>
+      <dd>{s.creative_profile_id || s.creative_profile || NOT_SET}</dd>
       <dt>Providers</dt>
       <dd data-testid="settings-providers">
-        script {pp?.script ?? "mock"} · presenter {pp?.presenter ?? "mock"} <span className="badge badge-hold">runs on mock: paid execution OFF</span>
+        script {PROVIDER[pp?.script ?? "mock"]} · presenter {PROVIDER[pp?.presenter ?? "mock"]} <span className="badge badge-hold">simulated: paid work is switched off</span>
       </dd>
       <dt>Budget</dt>
       <dd data-testid="settings-budget">
-        per run {microcredits(s.budget_microcredits)} · monthly {microcredits(s.monthly_budget_microcredits)}
+        per run {microcredits(s.budget_microcredits)} · monthly {typeof s.monthly_budget_microcredits === "number" ? microcredits(s.monthly_budget_microcredits) : NOT_SET}
       </dd>
       <dt>Approval</dt>
       <dd data-testid="settings-approval">
@@ -371,7 +370,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
       <dt>Topic rotation</dt>
       <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : "none (fixed topic)"}</dd>
       <dt>Runs per day</dt>
-      <dd data-testid="settings-runs-per-day">{typeof s.budget_limits?.max_runs_per_day === "number" ? s.budget_limits.max_runs_per_day : "no automation-level limit"}</dd>
+      <dd data-testid="settings-runs-per-day">{typeof s.budget_limits?.max_runs_per_day === "number" ? s.budget_limits.max_runs_per_day : NOT_SET}</dd>
       <dt>Accounts</dt>
       <dd>{s.account_ids?.length ? s.account_ids.join(", ") : "none selected"}</dd>
     </dl>

@@ -335,7 +335,7 @@ export interface ApprovalAbout {
   "content_id": string | null;
   "execution": ApprovalAboutExecution | null;
   "format_label": string | null;
-  "output": "real_ai" | "development_test" | "own_file" | "sandbox" | null;
+  "media_status": MediaStatus | null;
   "status_label": string | null;
   "thumbnail_sha256": string | null;
   "words": string | null;
@@ -359,13 +359,14 @@ export interface ApprovalDecisionRequest {
   "asset_hash": string;
   "content_version"?: number | null;
   "decision": "approve" | "reject";
+  "for_publication"?: boolean;
   "note"?: string | null;
 }
 
 export interface ApprovalDecisionResponse {
   "approval_id": string;
   "approver_id": string;
-  "approver_kind"?: "SANDBOX_SYNTHETIC";
+  "approver_kind"?: "SANDBOX_SYNTHETIC" | "HUMAN_PUBLICATION";
   "capacity"?: "content" | "financial" | null;
   "decision": "GO" | "REJECTED" | "PENDING";
   "receipt": Record<string, unknown> | null;
@@ -728,6 +729,11 @@ export interface BenchmarkActivationPresence {
   "provider_id": string;
 }
 
+export interface BenchmarkAssetStatus {
+  "media_status": MediaStatus;
+  "sha256": string;
+}
+
 export interface BenchmarkBriefInput {
   "artwork_led"?: boolean | null;
   "aspect": "1:1" | "4:5" | "9:16" | "16:9";
@@ -747,7 +753,7 @@ export interface BenchmarkDefinition {
   "deliverables": BenchmarkDeliverable[];
   "label"?: string;
   "niche": Record<string, string>;
-  "orders": BenchmarkOrder[];
+  "pieces": BenchmarkPiece[];
   "rules": string[];
   "samples": BenchmarkSample[];
   "schema_id"?: "bn.benchmark.m41.v1";
@@ -792,16 +798,31 @@ export interface BenchmarkEvidenceOut {
   "synthetic": boolean;
 }
 
-export interface BenchmarkOrder {
-  "art"?: AssetNeed | null;
-  "clip"?: ClipNeed | null;
-  "deliverable_id": string | null;
-  "engine": "openai_image" | "elevenlabs" | "avatar_6" | "avatar_3" | "video_1" | "hyperframes";
+export interface BenchmarkMost {
+  "clip_seconds": number;
+  "clips": number;
+  "longest_clip": number;
+  "motion": number;
+  "motion_seconds": number;
+  "pictures": number;
+  "scene_seconds": number;
+  "scenes": number;
+  "speech_characters": number;
+  "speeches": number;
+}
+
+export interface BenchmarkPiece {
+  "aspect": string;
+  "category": string;
+  "format": string;
+  "knowledge": string[];
   "language"?: "en" | "hi" | null;
-  "order_id": string;
-  "section_index"?: number | null;
+  "most": BenchmarkMost;
+  "piece_id": string;
+  "platform": string;
   "stage": "smoke" | "full";
   "title": string;
+  "topic": string;
 }
 
 export interface BenchmarkPlanOut {
@@ -850,8 +871,6 @@ export interface BenchmarkRunCreate {
   "confirm_spend"?: boolean;
   /** optional subset of the stage's deliverables (D01..D12) */
   "deliverables"?: string[] | null;
-  /** avatar of the Avatar 3 comparison (default: the same avatar) */
-  "economy_avatar_id"?: string | null;
   "hindi_voice_id"?: string | null;
   /** live: the most this run may cost; above the approved limits it is refused anyway */
   "max_microcredits"?: number | null;
@@ -862,7 +881,7 @@ export interface BenchmarkRunCreate {
   "property_id"?: string | null;
   /** one call of the creative lab's bounded component repair when the QC asks for it (at most 3 attempts per item) */
   "repair"?: boolean;
-  /** live: order id -> number of the paid replacement a person asks for */
+  /** live: piece id -> which paid remake of it a person asks for (1 = the first) */
   "retakes"?: Record<string, number>;
   /** run the stage's provider samples and the composed video */
   "samples"?: boolean;
@@ -879,6 +898,7 @@ export interface BenchmarkRunList {
 
 export interface BenchmarkRunOut {
   "approval_effect"?: "NONE";
+  "asset_statuses"?: BenchmarkAssetStatus[] | null;
   "brand_id": string;
   "created_at": string;
   "definition_sha256": string | null;
@@ -1220,6 +1240,7 @@ export interface CalendarEntryOut {
   "knowledge_item_ids": string[];
   "language"?: string | null;
   "last_error": string | null;
+  "media_status"?: MediaStatus | null;
   "plan_approval_id": string | null;
   "planned_date": string;
   "platform": string;
@@ -1732,19 +1753,6 @@ export interface ClientUpdate {
   "settings"?: Record<string, unknown> | null;
 }
 
-export interface ClipNeed {
-  "accent"?: string;
-  "aspect_ratio"?: "16:9" | "9:16" | "1:1";
-  "language"?: "en" | "hi" | null;
-  "need_id": string;
-  "required"?: boolean;
-  "role": "b_roll" | "motion";
-  "seconds": number;
-  "story"?: MotionStory | null;
-  "text": string;
-  "unit_id"?: string | null;
-}
-
 export interface CloneIn {
   "name": string;
 }
@@ -2227,8 +2235,8 @@ export interface ContentAsset {
   "duration_ms": number | null;
   "height": number | null;
   "kind": "image" | "video" | "audio" | "subtitle" | "manifest" | "document";
+  "media_status"?: MediaStatus | null;
   "mime_type": string | null;
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "previewable": boolean;
   "role": string | null;
   "sha256": string;
@@ -2245,6 +2253,15 @@ export interface ContentAutomationRef {
   "name": string | null;
   "run_id": string;
   "trigger": string;
+}
+
+export interface ContentByOrigin {
+  "no_media": number;
+  "own_render": number;
+  "real_ai_generated": number;
+  "test_fixture": number;
+  "unknown": number;
+  "uploaded": number;
 }
 
 export interface ContentCategory {
@@ -2277,6 +2294,7 @@ export interface ContentDecisionIn {
   "asset_hash": string;
   "content_version"?: number | null;
   "expected_version": number;
+  "for_publication"?: boolean;
   "note"?: string | null;
 }
 
@@ -2306,7 +2324,9 @@ export interface ContentFacets {
   "clients": ContentFacet[];
   "destinations": ContentFacet[];
   "formats": ContentFacet[];
+  "languages"?: ContentFacet[];
   "platforms": ContentFacet[];
+  "providers"?: ContentFacet[];
 }
 
 export interface ContentHold {
@@ -2343,14 +2363,16 @@ export interface ContentItemDetail {
   "format_label": string | null;
   "holds": number;
   "knowledge_references": number | null;
+  "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
+  "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration";
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "performance": ContentPerformance;
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
+  "providers"?: string[] | null;
   "publication": ContentPublication;
   "publication_note": string;
   "published_at": string | null;
@@ -2409,11 +2431,13 @@ export interface ContentItemSummary {
   "format": string | null;
   "format_label": string | null;
   "holds": number;
+  "language"?: string | null;
+  "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration";
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
+  "providers"?: string[] | null;
   "published_at": string | null;
   "real_asset_count": number;
   "required_action": string | null;
@@ -2472,6 +2496,7 @@ export interface ContentObservation {
 }
 
 export interface ContentOverview {
+  "by_origin": ContentByOrigin;
   "clients": OverviewClient[];
   "generated_at": string;
   "in_production": number;
@@ -2997,6 +3022,8 @@ export interface CreativeLabCopy {
   "hook"?: string;
   "key_message"?: string;
   "myth"?: string;
+  /** what each scene's picture shows: opening, one per point, closing */
+  "pictures"?: string[];
   "points"?: string[];
   "script_ref": string;
   /** names of the sources the script rests on (shown on the page) */
@@ -3072,6 +3099,8 @@ export interface CreativeLabProductionBody {
   "burn_in"?: boolean;
   "provider_media"?: CreativeLabProviderMedia | null;
   "request_artwork"?: boolean;
+  /** no stand-in: a missing picture, speech or clip refuses the piece with REAL_ASSET_MISSING and nothing is rendered */
+  "require_real"?: boolean;
   /** 1 = platform size; 2..4 = preview at 1/scale (QC holds a preview as not deliverable) */
   "scale"?: number;
 }
@@ -3612,6 +3641,12 @@ export interface DeliveryBody {
   "profile_id"?: "vp9_opus_webm" | "av1_opus_webm" | null;
 }
 
+export interface DesignAsk {
+  "calc_inputs"?: Record<string, number> | null;
+  "calc_kind"?: string | null;
+  "format"?: "faceless_short" | "presenter_short" | "hybrid_short" | "motion_graphic" | "longform_education" | "carousel" | "educational_graphic" | "social_static" | "financial_infographic" | "youtube_thumbnail" | null;
+}
+
 export interface DesignOutput {
   "assets": AssetSpec[];
   "checks": Record<string, boolean>;
@@ -3957,11 +3992,11 @@ export interface ExecutionGraphOut {
   "files": RunFile[];
   "id": string;
   "kind": "automation" | "production" | "workflow";
+  "media_status": MediaStatus | null;
   "moving": boolean;
   "next": string[];
   "nodes": GraphNode[];
   "origin": "simulated" | "real_provider";
-  "output": "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "parent": RunLink | null;
   "production_run_id"?: string | null;
   "revision": string;
@@ -5231,9 +5266,9 @@ export interface LibraryAsset {
   "kind": "image" | "video" | "audio" | "document";
   "label": string;
   "license_status": string;
+  "media_status"?: MediaStatus | null;
   "mime_type": string | null;
   "on_hold": boolean;
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "registered_by": string;
   "retention_days": number;
   "rights_status": string;
@@ -5269,9 +5304,9 @@ export interface LibraryAssetDetail {
   "made_from": LibraryRelated[];
   "made_from_unregistered": string[];
   "made_into": LibraryRelated[];
+  "media_status"?: MediaStatus | null;
   "mime_type": string | null;
   "on_hold": boolean;
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "provenance": Record<string, unknown>;
   "registered_by": string;
   "retention_days": number;
@@ -5857,6 +5892,17 @@ export interface MediaRightsResponse {
   "synthetic": boolean;
 }
 
+export interface MediaStatus {
+  "approved_at": string | null;
+  "approved_by": string | null;
+  "code": string | null;
+  "development_test": boolean;
+  "origin": "TEST_FIXTURE" | "REAL_AI_GENERATED" | "OWN_RENDER" | "UPLOADED" | "UNKNOWN";
+  "reason": string | null;
+  "rehearsed": boolean;
+  "release": "NOT_APPROVED" | "APPROVED_FOR_PUBLICATION";
+}
+
 export interface MediaStorageObject {
   "bytes": number;
   "delivery_type": "authenticated" | "private";
@@ -6220,20 +6266,6 @@ export interface MonitoringRunCreate {
   "note"?: string | null;
   "records"?: OpsRecord[];
   "viewer"?: "client" | "team";
-}
-
-export interface MotionScene {
-  "figure"?: string;
-  "heading": string;
-  "text"?: string;
-}
-
-export interface MotionStory {
-  "disclaimer"?: string;
-  "evidence"?: string[];
-  "scenes": MotionScene[];
-  "source"?: string;
-  "title": string;
 }
 
 export interface NewAssetRequest {
@@ -7810,8 +7842,10 @@ export interface ProductionRunActivity {
 
 export interface ProductionRunCreate {
   "ai_mode"?: "deterministic" | "mock" | "real";
+  "ai_scope"?: "all" | "script";
   "automation_id"?: string | null;
   "brand_id": string;
+  "design"?: DesignAsk | null;
   "language"?: "en" | "hi" | null;
   "max_microcredits"?: number | null;
   "min_topic_score"?: number;
@@ -8475,6 +8509,7 @@ export interface PublishedItem {
   "brand_id": string;
   "format": string;
   "job_id": string;
+  "media_status": MediaStatus;
   "platform": string;
   "platform_ref": string;
   "published_at": string | null;
@@ -8819,7 +8854,7 @@ export interface ReleaseIn {
 export interface ReleaseState {
   "key_id": string | null;
   "manifest": Record<string, unknown> | null;
-  "signed_at": string | null;
+  "signed_at": UtcTimestamp | null;
   "state": "NO_MANIFEST" | "UNSIGNED" | "VALID" | "INVALID" | "CHANGED" | "UNKNOWN_KEY" | "REVOKED_KEY";
   "text": string;
 }
@@ -9293,9 +9328,9 @@ export interface RunDetailOut {
 
 export interface RunFile {
   "in_content"?: boolean;
+  "media_status"?: MediaStatus | null;
   "mime_type": string | null;
   "node": string;
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "role": string | null;
   "sha256": string;
   "synthetic": boolean;
@@ -10073,8 +10108,8 @@ export interface StepApproval {
 
 export interface StepAsset {
   "in_content"?: boolean;
+  "media_status"?: MediaStatus | null;
   "mime_type": string | null;
-  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "role": string | null;
   "sha256": string;
   "synthetic": boolean;
@@ -10317,6 +10352,8 @@ export interface StudioCandidate {
   "provider_id": string;
   "reasons": string[];
   "rights": string;
+  /** a voice that its provider is going to end, with the day */
+  "warning"?: string | null;
 }
 
 export interface StudioCatalogueState {
