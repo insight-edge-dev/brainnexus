@@ -775,7 +775,7 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
 
 // ---- knowledge ------------------------------------------------------------------------------------------------
 function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
-  const load = useCallback(() => knowledgeApi.list(brandId).then((data) => ({ available: true as const, data })), [brandId]);
+  const load = useCallback(() => knowledgeApi.list(brandId, scope.tenantId).then((data) => ({ available: true as const, data })), [brandId, scope.tenantId]);
   const kb = useSandbox(mode, load);
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.knowledgeEditor);
   const [reviewing, setReviewing] = useState<{ c: KnowledgeChunk; decision: "APPROVED" | "REJECTED" } | null>(null);

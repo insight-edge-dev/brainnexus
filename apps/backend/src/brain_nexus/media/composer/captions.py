@@ -13,6 +13,7 @@ Captions used to be drawn at the platform-safe bottom, on top of the page's last
 from __future__ import annotations
 
 import io
+import struct
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -20,6 +21,11 @@ from typing import Any
 from brain_nexus.media.subtitles import CLAUSE_END, PASSAGE_GAP_MS, SENTENCE_END, joined_to_next
 
 MIN_PART_MS = 1000
+LEADS_ON = frozenset("a an the of to and or but in on at for with from by is are your its their this that than as not".split())
+WEIGHTLESS = frozenset("""through between because without against another however whether although towards include includes
+including actually usually instead yourself themselves something anything everything while during before after about"""
+                       .split())
+LINE_EM = 1.3  # from one caption line to the next
 PANEL, INK = "0B1B2B", "FFFFFF"  # contrast 17:1, independent of the picture or the brand palette behind it
 
 
@@ -40,26 +46,29 @@ class Band:
     font_px: int
     lines: int
     reserve_px: int  # what the layout adds to its bottom margin
+    accent: str = ""  # RRGGBB: heavier letters, and the word that matters in this colour
 
-    def record(self) -> dict[str, int]:
-        return {k: getattr(self, k) for k in ("x", "y", "w", "h", "font_px", "lines", "reserve_px")}
+    def record(self) -> dict[str, Any]:
+        return {k: getattr(self, k) for k in ("x", "y", "w", "h", "font_px", "lines", "reserve_px")} | (
+            {"accent": self.accent} if self.accent else {})
 
 
-def band(frame: tuple[int, int], safe: dict[str, Any]) -> Band:
+def band(frame: tuple[int, int], safe: dict[str, Any], *, foot_px: int = 0, font_px: float = 0, accent: str = "") -> Band:
     """The caption strip of a frame: two lines in a vertical or square frame, one long line in a wide one.
 
     A vertical player covers the platform's bottom margin all the time, so the strip lies above it. A wide player covers
     it only while its controls show: there the strip uses that margin down to the 5 % title-safe line, and the layout
-    gives up only what does not fit."""
+    gives up only what does not fit. ``foot_px``: room for a line of fine print below the captions; ``font_px``: another
+    size, at the 1080 reference."""
     w, h = frame
     u = min(w, h) / 1080.0
     wide = w > h
-    px, lines = max(8, round((40 if wide else 46) * u)), (1 if wide else 2)
-    inner = round(px * 1.3) * lines + 2 * round(16 * u)
+    px, lines = max(8, round((font_px or (40 if wide else 46)) * u)), (1 if wide else 2)
+    inner = round(px * LINE_EM) * lines + 2 * round(16 * u)
     left, right, margin = int(safe["left_px"]), int(safe["right_px"]), int(safe["bottom_px"])
-    bottom = min(margin, round(h * 0.05)) if wide else margin
+    bottom = (min(margin, round(h * 0.05)) if wide else margin) + foot_px
     return Band(x=left, y=h - bottom - inner, w=w - left - right, h=inner, font_px=px, lines=lines,
-                reserve_px=max(0, bottom + inner + round(20 * u) - margin))
+                reserve_px=max(0, bottom + inner + round(20 * u) - margin), accent=accent.lstrip("#"))
 
 
 @lru_cache(maxsize=8)
@@ -139,6 +148,8 @@ def _break_cost(word: str, last: bool, following: str = "") -> float:
         return 3.0  # a figure stays with its unit
     if last or word.endswith(SENTENCE_END):
         return 0.0
+    if word.lower() in LEADS_ON:
+        return 2.4  # "keep paying through a" waits for its next word
     return 0.4 if word.endswith(CLAUSE_END) else 1.6
 
 
@@ -158,12 +169,17 @@ def _passages(cues: list[Any], timed: list[tuple[str, int, int]] | None) -> list
     return _runs(cues)
 
 
-def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str, int, int]] | None = None
-          ) -> list[Part]:
+def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str, int, int]] | None = None,
+          without: list[tuple[int, int]] | None = None) -> list[Part]:
     """Parts of at most ``b.lines`` lines that end at a sentence or clause where possible. ``timed``: the measured
-    words; a part then appears with its first word."""
+    words; a part then appears with its first word. ``without``: windows in which the picture itself shows the spoken
+    line, large: no caption repeats it (the caption files keep every word)."""
     from PIL import ImageFont
 
+    if timed and without:
+        timed = [w for w in timed if not any(a - 40 <= w[1] < z - 40 for a, z in without)]
+        if not timed:
+            return []
     f = ImageFont.truetype(io.BytesIO(font.data), b.font_px)
     width = b.w - 2 * round(b.font_px * 0.7)
     out: list[Part] = []
@@ -195,6 +211,16 @@ def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str,
     return out
 
 
+def key_word(words: list[str]) -> int | None:
+    """The word of a caption that carries it: a figure, else the longest word of some weight."""
+    for i, w in enumerate(words):
+        if any(c.isdigit() for c in w):
+            return i
+    long = max((i for i, w in enumerate(words) if w.lower().strip(".,;:?!") not in WEIGHTLESS),
+               key=lambda i: len(words[i].strip(".,;:?!")), default=None)
+    return long if long is not None and len(words) > 2 and len(words[long].strip(".,;:?!")) >= 7 else None
+
+
 def _ts(ms: int) -> str:
     cs = ms // 10
     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
@@ -210,12 +236,27 @@ def _panel(w: int, h: int, r: int) -> str:
             f"l {r} {h} b {k} {h} 0 {h - k} 0 {h - r} l 0 {r} b 0 {k} {k} 0 {r} 0")
 
 
-def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -> str:
-    """An ASS document at frame resolution (libass sizes a font by ascent + descent, Pillow by the em)."""
+def _line_box(data: bytes) -> tuple[float, float]:
+    """Ascent and descent (in em) by which libass sizes a font: the OS/2 "win" values, else the ones Pillow reads. For
+    the Devanagari font they are half as large again as the others: its captions came out at two thirds of their size."""
+    n = struct.unpack(">H", data[4:6])[0]
+    at = {data[12 + 16 * i:16 + 16 * i]: struct.unpack(">I", data[20 + 16 * i:24 + 16 * i])[0] for i in range(n)}
+    if b"OS/2" in at and b"head" in at:
+        upm = struct.unpack(">H", data[at[b"head"] + 18:at[b"head"] + 20])[0]
+        asc, desc = struct.unpack(">HH", data[at[b"OS/2"] + 74:at[b"OS/2"] + 78])
+        if asc + desc and upm:
+            return asc / upm, desc / upm
     from PIL import ImageFont
 
-    asc, desc = ImageFont.truetype(io.BytesIO(font.data), 1000).getmetrics()
-    size = round(b.font_px * (asc + desc) / 1000, 1)
+    a, d = ImageFont.truetype(io.BytesIO(data), 1000).getmetrics()
+    return a / 1000, d / 1000
+
+
+def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -> str:
+    """An ASS document at frame resolution. Every line is placed by itself, ``LINE_EM`` apart, whatever the font says."""
+    asc, desc = _line_box(font.data)
+    size, pitch = round(b.font_px * (asc + desc), 1), b.font_px * LINE_EM
+    drop = round(b.font_px * (0.35 - (asc - desc) / 2))  # the letters, not the font's own box, stand in the middle
     pad_x, pad_y = round(b.font_px * 0.6), round(b.font_px * 0.28)
     cx, cy = b.x + b.w // 2, b.y + b.h // 2
     head = ("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
@@ -224,16 +265,23 @@ def ass(parts: list[Part], b: Band, frame: tuple[int, int], font: CaptionFont) -
             "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
             "MarginL, MarginR, MarginV, Encoding\n"
             f"Style: T,{font.family},{size},{_colour(INK)},{_colour(INK)},{_colour(PANEL)},{_colour(PANEL)},"
-            "0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\n[Events]\n"
+            f"{-1 if b.accent else 0},0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\n[Events]\n"
             "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
     rows = []
     for p in parts:
         t = f"{_ts(p.start_ms)},{_ts(p.end_ms)},T,,0,0,0,,"
         w = min(b.w, p.width_px + 2 * pad_x)
-        h = min(b.h, round(size * len(p.lines)) + 2 * pad_y)
+        h = min(b.h, round(pitch * len(p.lines)) + 2 * pad_y)
         rows.append(f"Dialogue: 0,{t}{{\\an7\\pos({cx - w // 2},{cy - h // 2})\\1c{_colour(PANEL)}\\1a&H14&\\p1}}"
                     + _panel(w, h, round(b.font_px * 0.3)))
-        rows.append(f"Dialogue: 1,{t}{{\\an5\\pos({cx},{cy})}}" + "\\N".join(_text(x) for x in p.lines))
+        hot = key_word(" ".join(p.lines).split()) if b.accent else None
+        n = 0
+        for i, line in enumerate(p.lines):
+            y = round(cy + (i - (len(p.lines) - 1) / 2) * pitch) + drop
+            text = " ".join(f"{{\\1c{_colour(b.accent)}}}{_text(w)}{{\\1c{_colour(INK)}}}" if n + k == hot else _text(w)
+                            for k, w in enumerate(line.split()))
+            n += len(line.split())
+            rows.append(f"Dialogue: 1,{t}{{\\an5\\pos({cx},{y})}}{text}")
     return head + "\n".join(rows) + "\n"
 
 

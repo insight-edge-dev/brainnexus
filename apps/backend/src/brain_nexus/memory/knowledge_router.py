@@ -19,12 +19,13 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import AuthError
-from brain_nexus.core.clients import row
+from brain_nexus.core.client_read import client_scope, own_brand
+from brain_nexus.core.clients import ClientError, row
 from brain_nexus.sandbox.service import SandboxError
 
 
@@ -98,7 +99,8 @@ def build_knowledge_router(svc: Any) -> APIRouter:
     from brain_nexus.memory.brand_memory import BrandMemory
     from brain_nexus.memory.intelligence import MemoryIntelligence
 
-    r = APIRouter(prefix="/sandbox/v1/knowledge", tags=["knowledge-base"])
+    # a Super Admin reads one client's brand here (GET only, audited: core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/knowledge", tags=["knowledge-base"], dependencies=[Depends(client_scope)])
 
     def run(fn, *a, **kw):
         try:
@@ -109,7 +111,10 @@ def build_knowledge_router(svc: Any) -> APIRouter:
             raise SandboxError(422, "VALIDATION_FAILED", str(e)[:300]) from None
 
     def brand_principal(authorization: str | None, brand_id: str):
-        p = svc.principal(authorization)
+        try:
+            p = own_brand(svc.db, svc.principal(authorization), brand_id)  # a person of the whole client
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
         if p.scope.brand_id != brand_id:
             raise SandboxError(403, "SCOPE_DENIED", "the knowledge base needs a principal scoped to this brand")
         return p

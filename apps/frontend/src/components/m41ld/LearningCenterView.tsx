@@ -547,7 +547,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
 }
 
 function FromMemory({ mode, tenant, brand, blocked, onCreated }: { mode: ApiMode; tenant: string; brand: string; blocked: string | null; onCreated: () => void }) {
-  const load = useCallback(() => memoryApi.proposals(brand), [brand]);
+  const load = useCallback(() => memoryApi.proposals(brand, tenant), [brand, tenant]);
   const mem = useSandbox<Optional<MemoryList<MemoryProposalItem>>>(mode, load);
   const a = useAction();
   const d = mem.state.data;

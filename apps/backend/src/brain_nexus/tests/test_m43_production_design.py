@@ -67,6 +67,32 @@ def test_only_the_sandbox_placeholders_are_not_a_hold():
     assert pd._holds(rep(verdict="QC_PASSED")) == []
 
 
+def test_stand_ins_hold_a_real_run_and_only_mark_a_simulated_one():
+    def rep(*bad, used=False, clip=None):
+        return {"qc": {"verdict": "HELD", "checks": [{"check_id": c, "passed": False, "severity": "blocker", "detail": "d"}
+                                                      for c in bad]},
+                "production": {"synthetic": True, "artwork": {"used_in_render": used}, "video": {"presenter": clip}}}
+    drawn = rep("V-PLACEHOLDER", "V-REPETITION:still", "V-CONTRAST")
+    assert pd.findings(drawn, simulated=False) == (["V-PLACEHOLDER: d", "V-REPETITION:still: d", "V-CONTRAST: d"], [])
+    holds, notes = pd.findings(drawn, simulated=True)
+    assert holds == ["V-CONTRAST: d"]  # a visible fault of the layout is a fault in every run
+    assert notes[0] == "test fixture, never publishable: d" and notes[1].startswith("advice") and len(notes) == 2
+    # with pictures or a real presenter in it, the repetition is not the stand-ins' fault
+    for seen in (rep("V-REPETITION:still", used=True), rep("V-REPETITION:still", clip={"synthetic": False})):
+        assert pd.findings(seen, simulated=True) == (["V-REPETITION:still: d"], [])
+    assert pd.media_origin({"synthetic": False}) == "REAL_AI_GENERATED"
+    for p in ({}, {"synthetic": True}, {"synthetic": False, "fixture": True}, {"synthetic": None}):
+        assert pd.media_origin(p) == "TEST_FIXTURE"
+
+
+def test_the_package_never_shows_a_score_of_a_test_fixture():
+    q = {"score": 93.0, "holds": [], "media_origin": "TEST_FIXTURE", "score_text": "not applicable (test fixture, never publishable)"}
+    p = build_package("static", design_quality=q)
+    item = next(i for i in p["items"] if i["key"] == "design_quality")
+    assert item["present"] and item["ok"] and "93" not in item["detail"] and "never publishable" in item["detail"]
+    assert p["checks"]["design_quality"]["score"] is None and p["checks"]["design_quality"]["media_origin"] == "TEST_FIXTURE"
+
+
 def test_chapters_take_the_times_of_the_rendered_video():
     brief = {"units": [{"unit_id": "u1", "headline": "Hook"}, {"unit_id": "u2", "headline": "Weigh the flour."},
                        {"unit_id": "u3", "headline": "Too soon"}, {"unit_id": "u4", "headline": "Rest the dough"}]}

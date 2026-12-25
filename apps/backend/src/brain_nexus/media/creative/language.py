@@ -3,12 +3,16 @@
 Nothing here translates. A Hindi piece is made from Hindi words the client approved; this module only knows the fixed
 labels the layouts add themselves, which script a text is written in, and the few Hindi phrases that must never appear
 in educational finance content. The Hindi labels and phrases are SANDBOX TEXT pending the compliance owner. The
-approved disclaimer exists in English only and stays in English until a Hindi version is approved.
+required sentences (disclaimer, calculation note) exist in English only: ``wording.json`` takes an approved Hindi version
+with the name of the approver and the date. Until then a Hindi piece shows the English sentence in its draft and is held.
 """
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from brain_nexus.media.subtitles import visible_len
@@ -26,6 +30,7 @@ LABELS: dict[str, dict[str, str]] = {
            "ai_badge": "Includes AI-generated media", "ai_presenter": "AI presenter", "ai_avatar": "AI-generated avatar",
            "ai_voice": "AI-generated voice", "ai_voice_visuals": "AI-generated voice and visuals",
            "ai_presenter_voice": "AI-generated presenter and voice",
+           "fixture": "Test fixture, not a real picture", "fixture_spoken": "Test fixture, not a real recording",
            "tell_artwork": "Made with AI: this post contains AI-generated images.",
            "tell_ai_voice": "Made with AI: the voice in this video is AI-generated.",
            "tell_ai_voice_visuals": "Made with AI: the voice and images in this video are AI-generated.",
@@ -37,6 +42,7 @@ LABELS: dict[str, dict[str, str]] = {
            "ai_badge": "AI से बनी सामग्री शामिल", "ai_presenter": "AI प्रस्तुतकर्ता", "ai_avatar": "AI से बना अवतार",
            "ai_voice": "AI से बनी आवाज़", "ai_voice_visuals": "आवाज़ और दृश्य AI से बने",
            "ai_presenter_voice": "प्रस्तुतकर्ता और आवाज़ AI से बने",
+           "fixture": "परीक्षण का नमूना, असली चित्र नहीं", "fixture_spoken": "परीक्षण का नमूना, असली आवाज़ नहीं",
            "tell_artwork": "AI की मदद से बना: इस पोस्ट के चित्र AI से बनाए गए हैं।",
            "tell_ai_voice": "AI की मदद से बना: इस वीडियो की आवाज़ AI से बनाई गई है।",
            "tell_ai_voice_visuals": "AI की मदद से बना: इस वीडियो की आवाज़ और चित्र AI से बनाए गए हैं।",
@@ -85,6 +91,45 @@ def gloss(text: str) -> str:
     return " ".join(v for k, v in _GLOSS.items() if k in text)
 
 
+@lru_cache(maxsize=1)
+def _wording() -> dict[str, dict[str, dict[str, str]]]:
+    doc = json.loads((Path(__file__).parent / "wording.json").read_text(encoding="utf-8"))
+    return {k: v for k, v in doc.items() if isinstance(v, dict)}
+
+
+def approved(language: str, sentence: str) -> str | None:
+    """The approved wording of a required English sentence in ``language``; None: a person has to decide on one."""
+    if language == "en" or not sentence:
+        return sentence
+    e = _wording().get(language, {}).get(sentence) or {}
+    return e["text"] if e.get("text") and _is_approved(e) else None
+
+
+DRAFT = "draft_testing"
+DRAFT_NOTE = "draft wording: a financial reviewer must approve it before publication"
+
+
+def _is_approved(e: dict[str, str]) -> bool:
+    return bool(e.get("approved_by") and e.get("approved_at"))
+
+
+def draft(language: str, sentence: str) -> str | None:
+    """A wording that may be shown in development and tests only, until a financial reviewer has approved it."""
+    e = _wording().get(language, {}).get(sentence) or {} if language != "en" else {}
+    return e["text"] if e.get("text") and e.get("status") == DRAFT and not _is_approved(e) else None
+
+
+def shown(language: str, sentence: str) -> str:
+    """What a piece shows for a required sentence: the approved wording, else the draft, else the English sentence (the
+    quality check then holds the piece). ``produce_brief`` refuses a draft in staging and production."""
+    return approved(language, sentence) or draft(language, sentence) or sentence
+
+
+def drafts(language: str) -> dict[str, str]:
+    """{draft wording: English sentence} of one language."""
+    return {t: s for s in _wording().get(language, {}) if (t := draft(language, s)) is not None}
+
+
 def label(language: str, key: str, **kw: object) -> str:
     return LABELS.get(language, LABELS["en"])[key].format(**kw)
 
@@ -93,5 +138,5 @@ def sentences(text: str) -> list[str]:
     return [x.strip() for x in re.split(r"(?<=[.?!।॥])\s+", text) if x.strip()]
 
 
-__all__ = ["LABELS", "Language", "PROHIBITED_HI", "ascii_digits", "devanagari_share", "gloss", "is_financial_hi",
-           "label", "matches", "prohibited", "sentences", "visible_len"]
+__all__ = ["DRAFT_NOTE", "LABELS", "Language", "PROHIBITED_HI", "approved", "ascii_digits", "devanagari_share", "draft", "drafts", "gloss", "is_financial_hi",
+           "label", "matches", "prohibited", "sentences", "shown", "visible_len"]

@@ -54,10 +54,36 @@ def test_the_run_is_designed_inspected_registered_and_then_waits_for_approval(en
     main = files["video" if key == "shorts" else "slide_1"]
     assert (main["width"], main["height"]) == ((1080, 1920) if key == "shorts" else (1080, 1080))
     assert v["run_status"] == "AWAITING_APPROVAL"
+    # finished and reviewable, but said to be a fixture everywhere, without a quality for publication
+    assert design["media_origin"] == "TEST_FIXTURE" and design["publication_score"] is None
+    assert any(n.startswith("test fixture, never publishable") for n in design["notes"])
+    assert "not applicable" in s14["reason"] and "/100" not in s14["reason"]
+    assert all(f["synthetic"] for f in files.values())
+    _never_publishable(env, db, main)
     with db.scoped(T1, B) as conn:  # the finished pieces are in the brand's media library
         n = conn.execute(text("SELECT count(*) FROM media_assets WHERE brand_id=:b AND sha256 = ANY(:s)"),
                          {"b": B, "s": [f["sha256"] for f in files.values()]}).scalar()
     assert n == len(files)
+
+
+def _never_publishable(env, db, file):
+    """The mark is in the picture, and both rights and lifecycle refuse the file, whatever a person decides."""
+    import io
+
+    from PIL import Image
+
+    from brain_nexus.media import lifecycle, rights_records
+    from brain_nexus.media.media_jobs import job_store
+
+    if file["mime_type"] == "image/png":
+        im = Image.open(io.BytesIO(job_store(db=db).get(T1, B, file["sha256"]))).convert("RGB")
+        assert all(p[0] > 150 and p[1] < 70 and p[2] < 70 for p in (im.getpixel((x, 2)) for x in (3, im.width // 2, im.width - 4)))
+    with db.scoped(T1, B) as conn:
+        rights = rights_records.effective(conn, T1, B, file["sha256"])
+    assert rights["status"] == "BLOCKED" and any("never publishable" in r for r in rights["reasons"])
+    asset = {"rights_status": "CLEARED_PENDING_HUMAN", "license_status": "CLEARED", "synthetic": file["synthetic"],
+             "state": "ACTIVE", "expired_by_date": False}
+    assert not lifecycle.publish_eligibility(asset, rights={"status": "CLEARED", "reasons": []})["eligible"]
 
 
 def test_nobody_approves_a_piece_whose_media_is_still_being_made(env, db):
