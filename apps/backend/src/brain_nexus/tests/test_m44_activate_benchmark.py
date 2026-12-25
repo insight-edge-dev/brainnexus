@@ -98,9 +98,12 @@ def test_an_ai_session_and_a_pipe_are_refused_before_anything_is_written(desk, c
 def test_one_full_list_and_a_check_that_writes_nothing(desk, capsys):
     rc, out, asked = desk({**json.loads(cmd.TEMPLATE.read_text(encoding="utf-8")), "mode": "staging"}, "--check",
                           environ={k: v for k, v in desk.env.items() if k != "HEYGEN_API_KEY"} | {"CLAUDECODE": "1"})
-    for part in ("client_id", "people.billing_approver", "prices.avatar_6_per_second", "rights.avatar_id", "free_plan",
+    for part in ("client_id", "people.billing_approver", "prices.avatar_6_per_second", "rights.licence_reference", "free_plan",
                  "HEYGEN_API_KEY", "heygen_api_credit_counts_as_a_paid_plan"):
         assert part in out, part
+    assert "rights.avatar_id" not in out  # the owner's benchmark presenter is filled in, and only there
+    src = cmd.TEMPLATE.parents[1] / "src" / "brain_nexus"
+    assert not [p.name for p in src.rglob("*.py") if "tests" not in p.parts and "Kavya" in p.read_text(encoding="utf-8")]
     assert rc == 2 and asked == [] and "test-x7" not in out + capsys.readouterr().out
     before = {p.name: p.read_bytes() for p in desk.dir.iterdir() if p.name != "approval.json"}
     rc, out, asked = desk(answers(), "--check", environ={**desk.env, "CLAUDECODE": "1"})

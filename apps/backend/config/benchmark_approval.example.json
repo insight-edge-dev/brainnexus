@@ -29,10 +29,10 @@
     "free_plan": null
   },
   "rights": {
-    "_comment": "English and Hindi voice: empty means the voices already configured in .env. avatar_id: a stock avatar from the HeyGen library. The four answers must be true before anything can run. HeyGen allows commercial use of stock avatars on paid plans and does not say whether bought API credit counts as one: ask HeyGen or check your contract.",
+    "_comment": "English and Hindi voice: empty means the voices already configured in .env. avatar_id: a stock avatar from the HeyGen library. Filled in with the owner's choice for this benchmark (2026-12-25), Kavya Indoor Front, which works with Avatar 6 and Avatar 3; replace it with any other id. It is not a default of the product, and naming it here records no right to use it. avatar_3_avatar_id: empty means the same avatar. The four answers must be true before anything can run. HeyGen allows commercial use of stock avatars on paid plans and does not say whether bought API credit counts as one: ask HeyGen or check your contract.",
     "english_voice_id": "",
     "hindi_voice_id": "",
-    "avatar_id": "",
+    "avatar_id": "Kavya_standing_indoor_front",
     "avatar_3_avatar_id": "",
     "we_may_use_the_voices_commercially": null,
     "we_may_use_the_voices_for_a_speaking_avatar": null,

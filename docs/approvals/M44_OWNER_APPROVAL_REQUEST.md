@@ -102,9 +102,12 @@ publish these files later.** You review everything in the dashboard at `/benchma
 
 ## Presenter and voices
 
-- **Presenter:** not chosen yet, because HeyGen's list can only be read with your key. Step 2 recommends three business
-  presenters with previews. It names a presenter as Indian only if HeyGen says so. You choose.
-- **Voices:** the English and Hindi ElevenLabs voices that are already set up.
+- **Presenter:** Kavya Indoor Front (`Kavya_standing_indoor_front`), your choice of 2026-12-25 for this benchmark. HeyGen lists
+  it for Avatar 6 and Avatar 3. The form is already filled in with it; you can enter another ID in `rights.avatar_id`. It is
+  used only for this benchmark and is not the presenter of any client. **You still have to confirm the right to use it**: the
+  form asks for that, and nothing runs before you answer.
+- **Voices:** Bella (English) and Anjali (Hindi, from the Voice Library), the ElevenLabs voices that are already set up. You can
+  change both in the form.
 
 | What the terms say (read 2026-12-25) | What the system does |
 |---|---|

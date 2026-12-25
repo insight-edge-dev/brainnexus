@@ -40,7 +40,8 @@ def states(g: eg.Graph) -> dict[str, str]:
 def test_every_stage_and_every_automation_node_type_has_a_plain_description():
     assert set(eg.STAGE_INFO) == set(KEYS)
     assert {s for v in eg.NODE_STAGES.values() for s in v} <= set(KEYS)
-    unmapped = {t for t in CATALOG if not t.endswith("_trigger")} - set(eg.NODE_STAGES) - {"authorized_publication"} - set(eg.OWN_RECORD)
+    unmapped = {t for t in CATALOG if not t.endswith("_trigger")} - set(eg.NODE_STAGES) - {"authorized_publication"} - set(
+        eg.OWN_RECORD) - set(eg.STUDIO_STEPS)
     assert not unmapped, f"automation steps without an execution mapping: {sorted(unmapped)}"
 
 
@@ -154,6 +155,25 @@ def test_a_stage_that_no_step_names_is_shown_on_the_step_before_it():
     assert n["script_generation"].state == "failed" and n["script_generation"].reason == "score below the limit"
     late = eg.production_graph(run([stage(k) for k in KEYS[:KEYS.index("scheduling")]]))
     assert states(eg.automation_graph(auto("running"), definition(), late))["human_approval"] == "completed"
+
+
+def test_the_studio_steps_show_the_stored_choice_or_that_a_person_has_to_choose():
+    d = definition()
+    d["nodes"] += [{"id": t, "type": t} for t in eg.STUDIO_STEPS]
+    face = {"name": "Mira", "provider_id": "heygen", "reasons": ["made for portrait pictures"],
+            "needed_for_real": [{"code": "RIGHTS_NOT_RECORDED", "message": "No documented right."}]}
+    pick = {"mode": "automatic", "status": "CHOSEN", "simulated": True, "created_at": T0, "result": {
+        "avatar": face, "voice": None, "candidates": {"avatar": [face], "voice": [face]}, "engine": {"engine": "avatar_6"},
+        "passed_over": [{"kind": "avatar", "name": "Leo", "reason": "Not offered."}]}}
+    n = eg.automation_graph(auto("running", studio=pick), d, None).by_id()
+    a = n["select_avatar"]
+    assert (a.state, a.sub, n["select_voice"].state) == ("completed", "Mira", "completed")  # simulated: proposals never stop it
+    assert a.detail["decision"]["restrictions"] == ["Needed for real generation: No documented right."] and a.reason is None
+    assert a.detail["decision"]["rejected"][0]["reason"] == "Leo: Not offered." and "simulated one stands in" in n["select_voice"].reason
+    n = eg.automation_graph(auto("running", studio={**pick, "simulated": False}), d, None).by_id()
+    assert n["select_voice"].state == "held" and "A person picks" in n["select_voice"].reason
+    n = eg.automation_graph(auto("running"), d, None).by_id()
+    assert {n[t].state for t in eg.STUDIO_STEPS} == {"waiting_dependency"}
 
 
 def test_steps_outside_the_production_show_what_was_recorded_with_the_run():
