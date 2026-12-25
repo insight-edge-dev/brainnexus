@@ -48,7 +48,8 @@ P04-05 | Manually submitted and licensed documents | knowledge-sources/\{source_
 P04-06 | Backfill, schedule, incremental collection | research/backfills;sources/\{source_id\}/schedule | /research | backfill;incremental;t006
 P04-07 | Provenance, deduplication, freshness, reliability | intelligence/freshness;source-health | /intelligence | freshness;dedup;provenance
 P04-08 | Extraction, facts, embeddings, semantic search | memory/search;intelligence/analysis | /memory;/intelligence | embedding;search
-P04-09 | Embeddings from a real model |  | /intelligence/knowledge | embedding | search compares words, not meaning: a hashing stand-in is used and the gateway refuses real embeddings; the real path is not written | PARTIALLY_IMPLEMENTED
+P04-09 | Embeddings from a real model: search by meaning | category-knowledge/semantic-index;category-knowledge/search-state | /intelligence/knowledge;/platform/knowledge | m44_search | built and tested with a stand-in; no real embedding was ever ordered: it needs the owner's authorization for an embedding model | BLOCKED_AUTHORIZATION
+P04-15 | Search by words in English and Hindi, editable word groups | category-knowledge/compose;platform/search-terms | /intelligence/knowledge;/platform/knowledge | m44_search
 P04-10 | Trends, opportunities, creative references | intelligence/trends;creative-references;creative/lab/dna | /intelligence;/creative/dna | trend;dna
 P04-11 | Retention, revocation, deletion | retention/apply;revoke;library/assets/\{sha\}/purge | /memory;/media/library | revocation;retention;purge
 P04-12 | Collected knowledge changes later content; feedback becomes proposals | category-knowledge;learning | /intelligence/why;/learning | learning_effect

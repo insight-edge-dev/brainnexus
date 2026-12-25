@@ -2079,6 +2079,7 @@ export interface ComposeOut {
   "niches": (Record<string, unknown>)[];
   "quarantined": string[];
   "query_sha256": string;
+  "search": SearchStateOut;
   "synthetic_embeddings": boolean;
   "tenant_id": string;
   "weights": Record<string, number>;
@@ -2089,9 +2090,11 @@ export interface ComposedItem {
   "claim_support": boolean;
   "content": string;
   "distance"?: number | null;
+  "found_by"?: string[];
   "item_id": string;
   "item_ref": string;
   "level": string;
+  "meaning"?: boolean;
   "provenance": ComposedProvenance;
   "relevance": number;
   "score": number;
@@ -9399,6 +9402,35 @@ export interface ScriptSegment {
   "text": string;
 }
 
+export interface SearchStateOut {
+  "code"?: string | null;
+  "mode": "words" | "meaning";
+  "reason"?: string | null;
+  "space_id"?: string | null;
+  "test_vectors"?: boolean;
+}
+
+export interface SearchTermGroup {
+  "active": boolean;
+  "en": string[];
+  "hi": string[];
+  "key": string;
+  "source": string;
+  "updated_at"?: string | null;
+  "updated_by"?: string | null;
+  "version"?: number | null;
+}
+
+export interface SearchTermIn {
+  "active"?: boolean;
+  "en"?: string[];
+  "hi"?: string[];
+}
+
+export interface SearchTermList {
+  "groups": SearchTermGroup[];
+}
+
 export interface SecurityControlsOut {
   "controls_kept": string[];
   "events": string[];
@@ -9424,6 +9456,47 @@ export interface SecurityTestIn {
   "ref"?: string | null;
   "result": "PASS" | "FAIL" | "NOT_RUN";
   "test_id": string;
+}
+
+export interface SemanticIndexIn {
+  "brand_id"?: string | null;
+  "levels": ("shared" | "client" | "brand")[];
+  "max_microcredits": number;
+}
+
+export interface SemanticJobOut {
+  "attempts": number;
+  "batches": number;
+  "done": number;
+  "estimated_microcredits"?: number | null;
+  "finished_at"?: string | null;
+  "job_id": string;
+  "levels": string[];
+  "passages": number;
+  "reason"?: string | null;
+  "reused": number;
+  "space_id": string;
+  "spent_microcredits": number;
+  "started_at"?: string | null;
+  "started_by": string;
+  "status": string;
+  "updated_at"?: string | null;
+}
+
+export interface SemanticStateOut {
+  "code"?: string | null;
+  "estimated_microcredits"?: number | null;
+  "items_left_out": number;
+  "job"?: SemanticJobOut | null;
+  "may_start": boolean;
+  "mode": "words" | "meaning";
+  "model_id"?: string | null;
+  "passages_missing": number;
+  "passages_ready": number;
+  "reason"?: string | null;
+  "space_id"?: string | null;
+  "start_refusal"?: string | null;
+  "test_vectors"?: boolean;
 }
 
 export interface SeoDiagnosticsRunCreate {
