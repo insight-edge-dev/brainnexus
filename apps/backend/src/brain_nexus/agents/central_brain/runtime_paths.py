@@ -86,34 +86,24 @@ def entry_points(registry: CentralRegistry) -> dict[tuple[str, str, str], list[E
     planner = P.Planner(registry)
     plats = workflow_platforms()
     fmts = sorted(known_formats())
-    env_off = {"BN_ENV": "test"}  # every proposal OFF for the plan sweep
-    import os
-
-    saved = {k: os.environ.get(k) for k in ("BN_ENV", rp.ENV_VAR)}
-    try:
-        os.environ.update(env_off)
-        os.environ.pop(rp.ENV_VAR, None)
-        for wid, wf in registry.workflows.items():
-            for st in wf.steps:
-                for plat in sorted(plats.get(wid, ())):
-                    default = planner.route(wid, st.index, st.owner_id, plat, None)
-                    if default.capability_id and default.authorized:
-                        t = (st.owner_id, default.capability_id, wid)
+    # every proposal OFF for the plan sweep: the route rules without the opt-in step (Mission 44: this used to switch
+    # the environment of the whole process for the time of the sweep, also under a running API)
+    route = P._b7d_route_before
+    for wid, wf in registry.workflows.items():
+        for st in wf.steps:
+            for plat in sorted(plats.get(wid, ())):
+                default = route(planner, wid, st.index, st.owner_id, plat, None)
+                if default.capability_id and default.authorized:
+                    t = (st.owner_id, default.capability_id, wid)
+                    if t in out:
+                        out[t].append(EntryPoint("plan_step", f"{wid} step {st.index} on {plat}"))
+                for f in fmts:
+                    r = route(planner, wid, st.index, st.owner_id, plat, f)
+                    if r.capability_id and r.authorized and r.capability_id != default.capability_id:
+                        t = (st.owner_id, r.capability_id, wid)
                         if t in out:
-                            out[t].append(EntryPoint("plan_step", f"{wid} step {st.index} on {plat}"))
-                    for f in fmts:
-                        r = planner.route(wid, st.index, st.owner_id, plat, f)
-                        if r.capability_id and r.authorized and r.capability_id != default.capability_id:
-                            t = (st.owner_id, r.capability_id, wid)
-                            if t in out:
-                                out[t].append(EntryPoint("format_variant",
-                                                         f"{wid} step {st.index} on {plat} format {f}"))
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+                            out[t].append(EntryPoint("format_variant",
+                                                     f"{wid} step {st.index} on {plat} format {f}"))
     for p in rp.PROPOSALS.values():
         for r_, c in p.supporting:
             for w in p.workflow_id.split("|"):
