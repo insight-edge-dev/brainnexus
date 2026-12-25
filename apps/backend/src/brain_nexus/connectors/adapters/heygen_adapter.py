@@ -73,6 +73,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode, urlsplit
 
+from brain_nexus.connectors.adapters import heygen_studio as studio
 from brain_nexus.connectors.adapters.mock_media import MockAssetStore
 from brain_nexus.connectors.provider_types import (
     CancelToken,
@@ -89,7 +90,7 @@ from brain_nexus.connectors.provider_types import (
 
 PROVIDER_ID = "heygen"
 API_VERSION = "v3"
-SUPPORTED = frozenset({Operation.VIDEO})
+SUPPORTED = frozenset({Operation.VIDEO, Operation.SPEECH})
 ENGINES = frozenset({"avatar_iii", "avatar_iv", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo"})
 RESOLUTIONS = frozenset({"720p", "1080p", "2k", "4k"})
 _AVATAR6 = frozenset({"heygen-avatar-6", "heygen-avatar-6-turbo"})
@@ -224,11 +225,12 @@ def heygen_config_from(data: Mapping[str, Any], *, provider_id: str = PROVIDER_I
                 raise ValueError(f"{k} must be within {lo}..{hi}")
             kw[k] = float(v)
     er = sec.get("engine_resolutions") or {}
-    if not isinstance(er, dict) or any(e not in ENGINES or r not in RESOLUTIONS for e, r in er.items()):
+    if not isinstance(er, dict) or any(r not in studio.CLIP_RESOLUTIONS.get(e, RESOLUTIONS if e in ENGINES else ())
+                                       for e, r in er.items()):
         raise ValueError("engine_resolutions maps documented engine ids to documented resolutions")
     if any(e in _AVATAR6 and r not in ("1080p", "2k") for e, r in er.items()):
         raise ValueError("Avatar 6 supports only 1080p or 2k")
-    if any(r == "4k" and e != "avatar_iii" for e, r in er.items()):
+    if any(r == "4k" and e not in ("avatar_iii", studio.HYPERFRAMES) for e, r in er.items()):
         raise ValueError("4k is documented only for Avatar III digital twins / studio avatars")  # [B-2026-12-21]
     rc = sec.get("request_captions", False)
     if not isinstance(rc, bool):
@@ -440,21 +442,29 @@ class HeyGenClient:
         return obj
 
     # -- charge-bearing (adapter only) --
-    def create_video(self, body: dict[str, Any], idempotency_key: str) -> str:
-        obj = self._call("POST", "/v3/videos", body=body, extra_headers={"Idempotency-Key": idempotency_key},
-                         submitted=False)
+    def create_video(self, body: dict[str, Any], idempotency_key: str, *, path: str = "/v3/videos",
+                     id_field: str = "video_id") -> str:
+        obj = self._call("POST", path, body=body, extra_headers={"Idempotency-Key": idempotency_key}, submitted=False)
         data = obj.get("data") if isinstance(obj.get("data"), dict) else {}
-        vid = data.get("video_id") or data.get("id")
+        vid = data.get(id_field) or data.get("id")
         if not isinstance(vid, str) or not _PROVIDER_ID_TOKEN.match(vid):
             raise ProviderError(ErrorKind.RESPONSE_INVALID, "heygen create response has no video id",
                                 charge=ChargeStatus.POSSIBLE)
         return vid
 
+    def create_speech(self, body: dict[str, Any]) -> tuple[str, float]:
+        """Mission 44: the finished speech as (presigned URL, seconds). Any unclear answer is a POSSIBLE charge."""
+        obj = self._call("POST", "/v3/models/audio/tts", body=body, submitted=False)
+        try:
+            return studio.speech_answer(obj)
+        except ProviderError as e:
+            raise ProviderError(e.kind, e.message, charge=ChargeStatus.POSSIBLE) from None
+
     # -- free reads --
-    def get_video(self, video_id: str) -> VideoStatus:
+    def get_video(self, video_id: str, *, path: str = "/v3/videos/{id}") -> VideoStatus:
         if not _PROVIDER_ID_TOKEN.match(video_id):
             raise ProviderError(ErrorKind.INVALID_REQUEST, "invalid video id")
-        obj = self._call("GET", f"/v3/videos/{quote(video_id, safe='')}", submitted=True, video_id=video_id)
+        obj = self._call("GET", path.replace("{id}", quote(video_id, safe="")), submitted=True, video_id=video_id)
         d = obj.get("data") if isinstance(obj.get("data"), dict) else obj
         status = str(d.get("status") or "").lower()
         dur = d.get("duration")
@@ -474,12 +484,12 @@ class HeyGenClient:
                            has_video_url=isinstance(url, str) and bool(url), failure_code=_safe(d.get("failure_code")),
                            video_url=url if isinstance(url, str) and url else None)
 
-    def download(self, url: str, *, video_id: str | None = None) -> bytes:
+    def download(self, url: str, *, video_id: str | None = None, accept: str = "video/mp4") -> bytes:
         if not host_allowed(url, self.config.download_host_suffixes):
             raise ProviderError(ErrorKind.RESPONSE_INVALID, "download host is not allow-listed",
                                 charge=ChargeStatus.CONFIRMED, provider_request_ref=video_id)
         try:
-            resp = self._transport.request("GET", url, headers={"Accept": "video/mp4"}, body=None,
+            resp = self._transport.request("GET", url, headers={"Accept": accept}, body=None,
                                            connect_timeout_s=self.config.connect_timeout_s,
                                            read_timeout_s=max(self.config.read_timeout_s, 60.0),
                                            max_bytes=self.config.max_video_bytes)
@@ -698,10 +708,12 @@ class HeyGenAdapter:
     def _execute(self, request: ProviderRequest, *, timeout_s: float, cancel: CancelToken) -> ProviderResponse:
         if not self.config.enabled:
             raise ProviderError(ErrorKind.PROVIDER_DISABLED, "heygen adapter is disabled")
-        if request.operation is not Operation.VIDEO:
+        if request.operation not in SUPPORTED:
             raise ProviderError(ErrorKind.UNSUPPORTED, f"heygen does not support {request.operation.value}")
         if not self.client.configured:
             raise ProviderError(ErrorKind.AUTHENTICATION, "heygen API key is not configured")
+        if request.operation is Operation.SPEECH:
+            return self._speech(request, cancel)
         bound = request.options.get("max_duration_s")
         if isinstance(bound, bool) or not isinstance(bound, int) or bound <= 0:
             raise ProviderError(ErrorKind.INVALID_REQUEST, "max_duration_s bound missing")
@@ -715,13 +727,21 @@ class HeyGenAdapter:
             opts = {k: v for k, v in request.options.items() if k != "audio_sha256"}
             opts["audio_asset_id"] = self.client.upload_asset(data, mime)
             request = request.model_copy(update={"options": opts})
-        body = build_create_body(request, self.config)
+        create, poll, id_field = "/v3/videos", "/v3/videos/{id}", "video_id"
+        if (kind := request.options.get("clip_kind")) is not None:  # Mission 44: generated clip or our own composition
+            if (why := studio.clip_problem(request)) is not None:
+                raise ProviderError(ErrorKind.INVALID_REQUEST, why)
+            create, poll, id_field = studio.clip_paths(kind)
+            body = studio.clip_body(request, self.config.engine_resolutions.get(request.model_id or ""),
+                                    project=self._project(request), title=self.config.title_prefix)
+        else:
+            body = build_create_body(request, self.config)
         key = idempotency_header(request.idempotency_key)
         if cancel.cancelled:
             raise ProviderError(ErrorKind.CANCELLED, "cancelled before submission")
         deadline = self._clock() + max(0.0, timeout_s)
         t0 = self._clock()
-        video_id = self.client.create_video(body, key)  # from here on every failure is a POSSIBLE charge
+        video_id = self.client.create_video(body, key, path=create, id_field=id_field)  # from here on every failure is a POSSIBLE charge
 
         def uncertain(kind: ErrorKind, msg: str, charge: ChargeStatus = ChargeStatus.POSSIBLE) -> ProviderError:
             return ProviderError(kind, msg, charge=charge, provider_request_ref=video_id)
@@ -735,7 +755,7 @@ class HeyGenAdapter:
                 raise uncertain(ErrorKind.READ_TIMEOUT, "render not finished within the bounded wait; retrieve later")
             self._sleep(min(self.config.poll_interval_s, remaining))
             try:
-                st = self.client.get_video(video_id)
+                st = self.client.get_video(video_id, path=poll)
             except ProviderError as e:
                 if e.kind in (ErrorKind.RATE_LIMITED, ErrorKind.SERVER_ERROR, ErrorKind.CONNECT_TIMEOUT,
                               ErrorKind.READ_TIMEOUT):
@@ -767,6 +787,38 @@ class HeyGenAdapter:
             operation=Operation.VIDEO, asset=asset, output_json=sidecars,
             usage=Usage(input_units=0, output_units=billed, cost_status="ESTIMATED"),
             provider_request_ref=video_id, latency_ms=int((self._clock() - t0) * 1000), synthetic=False)
+
+
+    def _project(self, request: ProviderRequest) -> bytes | None:
+        sha = request.options.get("project_sha256")
+        if sha is None:
+            return None
+        if self._audio_source is None:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "no source for the stored composition is configured")
+        data, _mime = self._audio_source(sha)
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise ProviderError(ErrorKind.INVALID_REQUEST, "composition bytes do not match project_sha256")
+        return data
+
+    def _speech(self, request: ProviderRequest, cancel: CancelToken) -> ProviderResponse:
+        body = studio.speech_body(request)
+        if cancel.cancelled:
+            raise ProviderError(ErrorKind.CANCELLED, "cancelled before submission")
+        t0 = self._clock()
+        url, seconds = self.client.create_speech(body)
+        data = self.client.download(url, accept="audio/wav, audio/*")
+        if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+            raise ProviderError(ErrorKind.RESPONSE_INVALID, "the speech file is not a WAV file",
+                                charge=ChargeStatus.CONFIRMED)
+        # the answer carries no request id: the file's own hash identifies it
+        ref = "speech-" + hashlib.sha256(data).hexdigest()[:32]
+        asset = self._sink(data, "audio/wav", {"duration_ms": int(round(seconds * 1000)), "provider_id": PROVIDER_ID,
+                                               "model_id": request.model_id, "request_id": ref, "synthetic": False})
+        return ProviderResponse(
+            idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=request.model_id,
+            operation=Operation.SPEECH, asset=asset, usage=Usage(input_units=len(request.input_texts[0]),
+                                                                 output_units=0, cost_status="ESTIMATED"),
+            provider_request_ref=ref, latency_ms=int((self._clock() - t0) * 1000), synthetic=False)
 
 
 def retrieve_video(client: HeyGenClient, video_id: str, sink: AssetSink, *, model_id: str | None) -> MediaAssetRef:

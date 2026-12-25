@@ -247,9 +247,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_benchmark_router(sandbox))
     # ---- end Mission 41 Lane E ----
-    from brain_nexus.sandbox.provider_selection_router import build_provider_selection_router  # Mission 43
+    from brain_nexus.sandbox.provider_selection_router import (  # Mission 43/44
+        build_provider_options_router,
+        build_provider_selection_router,
+    )
 
     app.include_router(build_provider_selection_router(sandbox))  # /sandbox/v1/platform/provider-selections
+    app.include_router(build_provider_options_router(sandbox))  # /sandbox/v1/provider-options (client settings)
     from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
 
     app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations

@@ -10,6 +10,8 @@ through the sole provider gateway, which checks activation, budget, consent, kil
 * **Never bought twice.** A request key follows from the brief, the need and the words, so a repeated call replays the
   recorded answer. A clip lives in ``video_jobs``: a render that is still running is read by its id, not ordered again.
 * **An uncertain charge stops the piece.** It waits for the billing approver and is never retried.
+* **Who makes a part is a rule, not a model** (``provider_routing``): the reason is stored with the request, together with
+  the execution, the brief and the asset that came back (``provider_request_links``).
 * **A short budget costs the optional needs first.** If the required ones do not fit, nothing is sent.
 
 Each piece is one gateway run (``run_id``), so its requests, their cost and their state can be read back (``usage``).
@@ -17,18 +19,22 @@ Each piece is one gateway run (``run_id``), so its requests, their cost and thei
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
+from brain_nexus.media.clip_tasks import ClipNeed
 from brain_nexus.media.creative.asset_need import AssetNeed
 
 QUALITY = "high"
 MAX_IMAGES = 12            # per piece
 MAX_RETAKES = 2            # paid replacements per need (a retake is a new purchase, chosen by a person)
 ASSET_ROLE = {"artwork": "provider_artwork_image", "narration": "provider_narration",
-              "presenter": "provider_presenter_video"}
+              "presenter": "provider_presenter_video", "b_roll": "provider_scene_video",
+              "motion": "provider_motion_video"}
+Need = AssetNeed | ClipNeed
 
 
 class GenerationRefused(Exception):
@@ -67,6 +73,7 @@ class Item:
     max_microcredits: int | None = None
     replayed: bool = False
     request_key: str | None = None
+    route: dict[str, Any] | None = None  # which engine and why (``provider_routing.Choice.record``)
 
     def view(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -84,6 +91,8 @@ class Generation:
 
     def view(self) -> dict[str, Any]:
         return {"run_id": self.run_id, "status": self.status, "items": [i.view() for i in self.items],
+                "clips": [{"need_id": i.need_id, "role": i.role, "unit_id": i.unit_id, "asset_sha256": i.asset_sha256}
+                          for i in self.items if i.role in ("b_roll", "motion") and i.status == "READY"],
                 "provider_media": provider_media_body(self.inputs), "max_microcredits": self.max_microcredits,
                 "selection": self.selection, "stopped_by": self.stopped_by}
 
@@ -114,6 +123,39 @@ def select(db: Any, tenant: str, brand: str, *, automation_id: str | None = None
     return sel.for_mode("real")
 
 
+def _pick(gw: Any, n: Need, sel: Any, content_type: str, left: int | None, build: Any) -> tuple[Any, Any]:
+    """The engine for this part and its prepared request. ``build(engine)`` prepares the request for one engine."""
+    from brain_nexus.connectors.provider_gateway import estimate_request
+    from brain_nexus.media import provider_routing as pr
+    from brain_nexus.media.benchmark import live as L
+
+    made: dict[str, Any] = {}
+
+    def task(e: Any) -> Any:
+        if e.key not in made:
+            made[e.key] = build(e)
+        return made[e.key]
+
+    def ready(e: Any) -> str | None:
+        p = task(e)
+        if gw is None or p.request is None:  # a missing consent is not the engine's fault: the check names it
+            return None
+        routed, why = L._route(gw, p.request)
+        if routed is None:
+            return why or "no verified route"
+        return None if estimate_request(gw, routed) is not None else "its price is not verified"
+
+    def cost(e: Any) -> int | None:
+        p = task(e)
+        return estimate_request(gw, p.request) if gw is not None and p.request is not None else None
+
+    story = getattr(n, "story", None)
+    c = pr.choose(pr.Ask(n.role, content_type, n.language, getattr(n, "seconds", None) or getattr(n, "max_seconds", None),
+                         figures=bool(story and any(s.figure for s in story.scenes)), left_microcredits=left),
+                  sel, ready=ready, cost=cost)
+    return c, task(c.engine) if c.engine is not None and c.engine.provider_id != "local" else None
+
+
 def _avatar(choices: Choices, consents: Mapping[str, Any], brand: str, use: str, *, own_voice: bool
             ) -> tuple[str | None, str | None]:
     if choices.avatar_id:
@@ -127,10 +169,13 @@ def _avatar(choices: Choices, consents: Mapping[str, Any], brand: str, use: str,
     return None, None
 
 
-def prepare(needs: Iterable[AssetNeed], *, tenant: str, brand: str, brief_id: str, selection: Any, choices: Choices,
-            correlation_id: str, retakes: Mapping[str, int] | None = None, long_form: bool = False
-            ) -> dict[str, Any]:
+def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, selection: Any, choices: Choices,
+            correlation_id: str, retakes: Mapping[str, int] | None = None, long_form: bool = False,
+            gw: Any = None, content_type: str = "", max_microcredits: int | None = None) -> dict[str, Any]:
     """One prepared request per need (``benchmark.live.PreparedSample``), or the reason it cannot be prepared."""
+    from brain_nexus.connectors.provider_gateway import estimate_request
+    from brain_nexus.media import clip_tasks as ct
+    from brain_nexus.media import provider_routing as pr
     from brain_nexus.media import provider_tasks as pt
     from brain_nexus.media import video_tasks as vt
     from brain_nexus.media import voice_tasks as vo
@@ -143,7 +188,12 @@ def prepare(needs: Iterable[AssetNeed], *, tenant: str, brand: str, brief_id: st
     avatars = choices.avatar_consents if choices.avatar_consents is not None else pv.load_consents_safe("heygen", None)
     out: dict[str, Any] = {}
 
-    def held(n: AssetNeed, prov: str, why: str) -> None:
+    def left() -> int | None:
+        if gw is None or max_microcredits is None:
+            return None
+        return max_microcredits - sum(estimate_request(gw, p.request) or 0 for p in out.values() if p.request)
+
+    def held(n: Need, prov: str, why: str) -> None:
         out[n.need_id] = PreparedSample(n.need_id, prov, None, "HELD", why)
 
     def narration(n: AssetNeed, use: str) -> list[Any]:
@@ -159,6 +209,20 @@ def prepare(needs: Iterable[AssetNeed], *, tenant: str, brand: str, brief_id: st
             raise GenerationRefused("TOO_MANY_RETAKES", f"{n.need_id}: at most {MAX_RETAKES} paid replacements")
         if n.need_id in out:
             raise GenerationRefused("NEED_REPEATED", f"{n.need_id} is asked for twice")
+        if isinstance(n, ClipNeed):
+            inc = pv._increment()
+
+            def clip(_e: Any, n: ClipNeed = n, variant: int = variant) -> Any:
+                p, comp = ct.prepare_clip(n, increment=inc, variant=variant, run_id=run, **about)
+                return PreparedSample(n.need_id, "heygen", p.request, p.status, p.reason, p.spec_sha256,
+                                      {"project": comp.data if comp else None})
+
+            c, p = _pick(gw, n, selection, content_type, left(), clip)
+            if p is None:
+                p = PreparedSample(n.need_id, "local", None, "NOT_APPLICABLE", "OWN_ENGINE: " + "; ".join(c.reasons))
+            p.detail["route"] = c.record()
+            out[n.need_id] = p
+            continue
         prov = {"artwork": selection.text, "narration": selection.narration, "presenter": selection.presenter}[n.role]
         if prov in ("none", "mock"):
             held(n, prov, f"PROVIDER_NOT_SELECTED: no real provider is selected for {n.role}")
@@ -173,8 +237,16 @@ def prepare(needs: Iterable[AssetNeed], *, tenant: str, brand: str, brief_id: st
                 quality=QUALITY, purpose="thumbnail" if n.purpose == "thumbnail" else
                 "scene_still" if n.purpose in ("scene", "b_roll") else "feed_visual"), provider_id=prov, run_id=run,
                 **about)
-            out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256)
+            out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, {
+                "route": pr.choose(pr.Ask("artwork", content_type), selection).record()})
         elif n.role == "narration":
+            why = {"route": pr.choose(pr.Ask("narration", content_type, n.language), selection).record()}
+            if prov == "heygen":
+                p = ct.heygen_speech(task_id=_task(brief_id, n), text=n.text, language=n.language or "en",
+                                     voice_id=choices.voices.get(n.language or "en"), avatars=avatars, run_id=run,
+                                     variant=variant, as_of=choices.as_of, **about)
+                out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, why)
+                continue
             if prov != "elevenlabs":
                 held(n, prov, f"NARRATOR_NOT_SUPPORTED: {prov} speech has no approved voice; select ElevenLabs")
                 continue
@@ -183,7 +255,7 @@ def prepare(needs: Iterable[AssetNeed], *, tenant: str, brand: str, brief_id: st
                 held(n, prov, "SEGMENTED: the text is longer than one speech request")
                 continue
             p = tasks[0]
-            out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256)
+            out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, why)
         else:
             use = "presenter_segment" if long_form else "short_presenter"
             lip = selection.presenter_audio == "external_audio_lipsync"
@@ -204,17 +276,28 @@ def prepare(needs: Iterable[AssetNeed], *, tenant: str, brand: str, brief_id: st
                                       aspect_ratio="9:16" if ratio < 0.9 else "1:1" if ratio < 1.2 else "16:9", use=use,
                                       language=n.language or "en", variant=variant)
             # with supplied speech its real length is known later; until then the text's bound is the cost
-            planned = task if not lip else task.model_copy(update={
-                "audio_sha256": "0" * 64, "audio_provider": "elevenlabs", "audio_duration_ms": 1000 * (
-                    vt.duration_bound_s(n.text, billing_increment_s=1) - vt.PADDING_S)})
-            p = vt.prepare_avatar_video(planned, provider_id=prov, consents=avatars, voice_consents=voices,
-                                        billing_increment_s=pv._increment(), as_of=choices.as_of, run_id=run, **about)
-            out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256,
-                                            {"task": task, "lip_sync": lip})
+            # the piece says how long the clip may be; the finished speech is measured against it before the clip is paid
+            secs = n.max_seconds or vt.duration_bound_s(n.text, billing_increment_s=1) - vt.PADDING_S
+
+            def presenter(e: Any, task: Any = task, lip: bool = lip, secs: int = secs, n: AssetNeed = n) -> Any:
+                t = task.model_copy(update={"engine": e.purpose})
+                planned = t if not lip else t.model_copy(update={
+                    "audio_sha256": "0" * 64, "audio_provider": "elevenlabs", "audio_duration_ms": 1000 * secs})
+                p = vt.prepare_avatar_video(planned, provider_id=prov, consents=avatars, voice_consents=voices,
+                                            billing_increment_s=pv._increment(), as_of=choices.as_of, run_id=run, **about)
+                return PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256,
+                                      {"task": t, "lip_sync": lip})
+
+            c, p = _pick(gw, n, selection, content_type, left(), presenter)
+            if p is None:
+                held(n, prov, "NO_PRESENTER_FITS: " + "; ".join(x["engine"] + " " + x["reason"] for x in c.passed_over))
+                p = out[n.need_id]
+            p.detail["route"] = c.record()
+            out[n.need_id] = p
     return out
 
 
-def _task(brief_id: str, n: AssetNeed) -> str:
+def _task(brief_id: str, n: Need) -> str:
     return f"{brief_id}-{n.need_id.replace(':', '-')}"[:58]
 
 
@@ -227,16 +310,19 @@ def _estimates(gw: Any, prepared: Mapping[str, Any], prior: Mapping[str, str]) -
             for k, p in prepared.items()}
 
 
-def _fit(needs: Sequence[AssetNeed], prepared: Mapping[str, Any], est: Mapping[str, int | None], ceiling: int,
-         prior: Mapping[str, str]) -> tuple[list[AssetNeed], list[Item]]:
+def _fit(needs: Sequence[Need], prepared: Mapping[str, Any], est: Mapping[str, int | None], ceiling: int,
+         prior: Mapping[str, str]) -> tuple[list[Need], list[Item]]:
     """Required needs first, then the optional ones in the engine's order while they fit."""
-    def cost(n: AssetNeed) -> int:
+    def cost(n: Need) -> int:
         return (est.get(n.need_id) or 0) + (est.get(n.need_id + "+voice") or 0)
 
-    keep, dropped = [n for n in needs if n.required], []
+    own = [n for n in needs if prepared[n.need_id].provider_id == "local"]  # our own engine makes it: no request
+    dropped = [Item(n.need_id, n.role, n.unit_id, False, "local", "DROPPED", prepared[n.need_id].reason,
+                    route=prepared[n.need_id].detail.get("route")) for n in own]
+    keep = [n for n in needs if n.required and n not in own]
     left = ceiling - sum(cost(n) for n in keep)
     for n in needs:
-        if n.required:
+        if n.required or n in own:
             continue
         p, why = prepared[n.need_id], ""
         if p.request is None:
@@ -259,7 +345,7 @@ def _fit(needs: Sequence[AssetNeed], prepared: Mapping[str, Any], est: Mapping[s
 class Plan:
     """What would be sent for one piece, and every reason it cannot be."""
 
-    needs: list[AssetNeed]
+    needs: list[Need]
     dropped: list[Item]
     prepared: dict[str, Any]
     estimates: dict[str, int | None]
@@ -273,14 +359,14 @@ class Plan:
     def view(self) -> dict[str, Any]:
         return {"ok": self.check["ok"], "problems": self.check["problems"], "max_microcredits": self.max_microcredits,
                 "requests": [{"need_id": k, "provider_id": p.provider_id, "max_microcredits": self.estimates.get(k),
-                              "prepared": p.status == "PREPARED", "reason": p.reason}
+                              "prepared": p.status == "PREPARED", "reason": p.reason, "route": p.detail.get("route")}
                              for k, p in self.prepared.items()],
                 "dropped": [i.view() for i in self.dropped],
                 "selection": {"artwork": self.selection.text, "narration": self.selection.narration,
                               "presenter": self.selection.presenter, "presenter_audio": self.selection.presenter_audio}}
 
 
-def plan(gw: Any, principal: Any, needs: Sequence[AssetNeed], *, brief_id: str, max_microcredits: int,
+def plan(gw: Any, principal: Any, needs: Sequence[Need], *, brief_id: str, max_microcredits: int,
          confirm_spend: bool, choices: Choices = Choices(), automation_id: str | None = None,
          content_type: str | None = None, correlation_id: str = "generation",
          retakes: Mapping[str, int] | None = None, selection: Any = None) -> Plan:
@@ -294,7 +380,8 @@ def plan(gw: Any, principal: Any, needs: Sequence[AssetNeed], *, brief_id: str, 
     sel = selection or select(gw.db, t, b, automation_id=automation_id, language=lang, content_type=content_type)
     prepared = prepare(needs, tenant=t, brand=b, brief_id=brief_id, selection=sel, choices=choices,
                        correlation_id=correlation_id, retakes=retakes,
-                       long_form=str(content_type or "").startswith("longform"))
+                       long_form=str(content_type or "").startswith("longform"), gw=gw,
+                       content_type=str(content_type or ""), max_microcredits=max_microcredits)
     prior = L._priors(gw, t, b, prepared)
     est = _estimates(gw, prepared, prior)
     kept, dropped = _fit(needs, prepared, est, max_microcredits, prior)
@@ -305,7 +392,7 @@ def plan(gw: Any, principal: Any, needs: Sequence[AssetNeed], *, brief_id: str, 
 
 
 def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, correlation_id: str = "generation",
-             choices: Choices = Choices()) -> Generation:
+             choices: Choices = Choices(), execution_id: str = "") -> Generation:
     """Send a checked plan. Raises ``GenerationRefused`` when the plan does not hold; nothing was sent then."""
     from brain_nexus.media import media_jobs as mj
     from brain_nexus.media.creative import provider_media as pm
@@ -319,16 +406,23 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
     for n in plan.needs:
         p = plan.prepared[n.need_id]
         it = Item(n.need_id, n.role, n.unit_id, n.required, p.provider_id, "NOT_SENT",
-                  max_microcredits=plan.estimates.get(n.need_id), request_key=p.request.idempotency_key)
+                  max_microcredits=plan.estimates.get(n.need_id), request_key=p.request.idempotency_key,
+                  route=p.detail.get("route"))
         items.append(it)
         if stopped:
             it.reason = f"STOPPED: {stopped}"
             continue
+        origin = {"execution_id": execution_id, "brief_id": brief_id, "ordered_by": principal.actor_id[:200]}
+        if n.role != "presenter":  # a clip's own key follows from the measured speech: linked when it is known
+            link(db, t, b, it, **origin)
         if n.role == "presenter":
-            _clip(gw, principal, store, plan, n, it, choices=choices, correlation_id=correlation_id)
+            _clip(gw, principal, store, plan, n, it, choices=choices, correlation_id=correlation_id, origin=origin)
         else:
+            if p.detail.get("project"):  # the page HyperFrames renders is kept with the piece
+                store.put(t, b, p.detail["project"], _own_work(), label="motion graphic project")
             _one(gw, principal, store, p, it, n.role)
         if it.asset_sha256:
+            link(db, t, b, it, **origin)
             mj.register_outputs(db, store, t, b, [it.asset_sha256], actor_id=principal.actor_id, actor_human=True,
                                 roles={it.asset_sha256: ASSET_ROLE[n.role]})
         # a charge nobody can confirm, or a required part that is missing: no more money goes into this piece
@@ -337,6 +431,8 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
     ready = [i for i in items if i.status == "READY"]
     inputs: list[Any] = []
     for i in ready:
+        if i.role not in pm.MIME:  # scenes and motion graphics are returned as ``clips`` (see ``view``)
+            continue
         try:
             inputs += pm.authorize(db, store, t, b, [(i.role, i.unit_id, i.asset_sha256)])
         except pm.ProviderMediaRefused as e:
@@ -346,6 +442,29 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
     return Generation(run_id_for(brief_id), "COMPLETE" if done else "INCOMPLETE", items + plan.dropped, inputs,
                       plan.max_microcredits, {"artwork": s.text, "narration": s.narration, "presenter": s.presenter,
                                               "presenter_audio": s.presenter_audio}, stopped)
+
+
+def _own_work() -> Any:
+    """The page of a motion graphic: made here, not bought. Its licence is cleared by a person like any other asset."""
+    from brain_nexus.media.rights import Provenance
+
+    return Provenance(source="sandbox_rendered", recorded_by="generation-service")
+
+
+def link(db: Any, tenant: str, brand: str, it: Item, *, execution_id: str, brief_id: str, ordered_by: str) -> None:
+    """Which execution, brief and need this request belongs to and why its engine was chosen (append-only)."""
+    from sqlalchemy import text
+
+    if not it.request_key:
+        return
+    with db.scoped(tenant, brand) as conn:
+        conn.execute(text(
+            "INSERT INTO provider_request_links (tenant_id, brand_id, request_key, kind, provider_id, execution_id, brief_id,"
+            " need_id, role, route, asset_sha256, ordered_by) VALUES (:t, :b, :k, :kind, :p, :e, :br, :n, :r,"
+            " CAST(:route AS jsonb), :sha, :who) ON CONFLICT DO NOTHING"),
+            {"t": tenant, "b": brand, "k": it.request_key, "kind": "STORED" if it.asset_sha256 else "ORDERED",
+             "p": it.provider_id, "e": execution_id, "br": brief_id, "n": it.need_id, "r": it.role,
+             "route": json.dumps(it.route or {}, sort_keys=True), "sha": it.asset_sha256, "who": ordered_by})
 
 
 def _one(gw: Any, principal: Any, store: Any, p: Any, it: Item, role: str) -> None:
@@ -396,7 +515,7 @@ def _keep(gw: Any, principal: Any, store: Any, asset: Any, it: Item, role: str) 
 
 
 def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Item, *, choices: Choices,
-          correlation_id: str) -> None:
+          correlation_id: str, origin: Mapping[str, str]) -> None:
     """One avatar clip through the durable ``video_jobs`` record: claimed once, then read by the provider's id."""
     from brain_nexus.core.contracts import format_utc, utc_now_ms
     from brain_nexus.media import video_tasks as vt
@@ -408,8 +527,13 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
     detail = plan.prepared[n.need_id].detail
     task, run = detail["task"], plan.prepared[n.need_id].request.run_id
     if detail["lip_sync"]:
-        speech = Item(n.need_id + "+voice", "narration", n.unit_id, True, "elevenlabs", "NOT_SENT")
-        _one(gw, principal, store, plan.prepared[n.need_id + "+voice"], speech, "narration")
+        said = plan.prepared[n.need_id + "+voice"]
+        speech = Item(n.need_id + "+voice", "narration", n.unit_id, True, "elevenlabs", "NOT_SENT",
+                      request_key=said.request.idempotency_key, route={"reasons": ["the narrator speaks for the presenter"]})
+        link(gw.db, t, b, speech, **origin)
+        _one(gw, principal, store, said, speech, "narration")
+        if speech.asset_sha256:
+            link(gw.db, t, b, speech, **origin)
         if speech.status != "READY" or not speech.duration_ms:
             it.status = "UNCERTAIN" if speech.status == "UNCERTAIN" else "FAILED"
             it.reason = f"SPEECH_{speech.status}: {speech.reason or 'its length could not be measured'}"
@@ -423,6 +547,8 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
     ctx = RenderContext(store=store, tenant_id=t, brand_id=b, as_of=format_utc(utc_now_ms()), gateway=gw,
                         recorded_by=principal.actor_id[:120], principal=principal, correlation_id=correlation_id, db=gw.db)
     vc = choices.voice_consents if choices.voice_consents is not None else vo.load_consents_safe()
+    it.request_key = vt.billable_key(t, b, it.provider_id, task)
+    link(gw.db, t, b, it, **origin)
     r = pv.generate_presenter_video(ctx, task, provider_id=it.provider_id, consents=choices.avatar_consents, db=gw.db,
                                     actor_id=principal.actor_id, run_id=run, voice_consents=vc)
     job = r.get("job") or {}
@@ -484,6 +610,9 @@ def usage(db: Any, tenant: str, brand: str, brief_ids: Sequence[str]) -> dict[st
                 x["units"] = r["output_units"] or r["input_units"] or x["units"]
             elif r["kind"] == "RELEASED":
                 x["cost_microcredits"], x["cost_status"] = 0, "KNOWN"
+    where = {r["request_key"]: r for r in links(db, tenant, brand, brief_ids=brief_ids)}
+    for k, x in by.items():
+        x |= {f: (where.get(k) or {}).get(f) or None for f in ("need_id", "role", "execution_id", "asset_sha256", "route")}
     items = list(by.values())
     known = [x["cost_microcredits"] for x in items if x["cost_microcredits"] is not None]
     totals: dict[str, int] = {}
@@ -493,6 +622,25 @@ def usage(db: Any, tenant: str, brand: str, brief_ids: Sequence[str]) -> dict[st
             "cost_microcredits": sum(known) if items else None, "unsettled": len(items) - len(known),
             "note": "pictures and clips are recorded at their approved maximum until the billing approver enters the "
                     "provider's own figure"}
+
+
+def links(db: Any, tenant: str, brand: str, *, brief_ids: Sequence[str] | None = None, execution_id: str | None = None,
+          asset_sha256: str | None = None) -> list[dict[str, Any]]:
+    """Requests with their execution, brief, engine choice and stored asset, oldest first; one row per request."""
+    from sqlalchemy import text
+
+    with db.scoped(tenant, brand) as conn:
+        rows = conn.execute(text(
+            "SELECT request_key, provider_id, execution_id, brief_id, need_id, role, ordered_by,"
+            " (array_agg(route ORDER BY seq))[1] AS route, min(created_at) AS ordered_at,"
+            " max(asset_sha256) AS asset_sha256 FROM provider_request_links"
+            " WHERE tenant_id=:t AND brand_id=:b AND (CAST(:br AS text[]) IS NULL OR brief_id = ANY(:br))"
+            " AND (CAST(:e AS text) IS NULL OR execution_id = :e)"
+            " GROUP BY request_key, provider_id, execution_id, brief_id, need_id, role, ordered_by"
+            " HAVING CAST(:s AS text) IS NULL OR max(asset_sha256) = :s ORDER BY min(seq) LIMIT 1000"),
+            {"t": tenant, "b": brand, "br": list(brief_ids) if brief_ids is not None else None, "e": execution_id,
+             "s": asset_sha256}).mappings()
+        return [dict(r) for r in rows]
 
 
 def briefs_of_run(db: Any, tenant: str, brand: str, run_id: str) -> list[str]:
@@ -507,5 +655,5 @@ def briefs_of_run(db: Any, tenant: str, brand: str, run_id: str) -> list[str]:
 
 
 __all__ = ["ASSET_ROLE", "Choices", "Generation", "GenerationRefused", "Item", "MAX_IMAGES", "MAX_RETAKES", "Plan",
-           "briefs_of_run", "generate", "needs_of", "plan", "prepare", "provider_media_body", "run_id_for", "select",
+           "briefs_of_run", "generate", "link", "links", "needs_of", "plan", "prepare", "provider_media_body", "run_id_for", "select",
            "usage"]

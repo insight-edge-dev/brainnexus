@@ -5,7 +5,8 @@
 * ``POST``         order it (``media.generation``): one checked piece, through the sole provider gateway, by a signed-in
                    person whose name is on the live GO. Without every activation record: 409 with the full list, never a
                    mock. The same call again returns what was already bought.
-* ``GET /usage``   the requests of a brief or a production run with their cost.
+* ``GET /usage``   the requests of a brief or a production run with their cost, engine choice, execution and asset.
+* ``GET /origins`` where stored provider media came from: by execution, or for one asset.
 
 Internal principals only, brand scoped, publisher or brand_editor to order. Publishing stays BLOCKED.
 """
@@ -38,6 +39,8 @@ class GenerationBody(BaseModel):
     max_images: int = Field(default=6, ge=0, le=gen.MAX_IMAGES)
     max_microcredits: int = Field(ge=1, le=PROPOSED_BUDGET.max_microcredits, description="the most this piece may cost")
     confirm_spend: bool = False
+    execution_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$",
+                                     description="the workflow execution this order belongs to")
     avatar_id: str | None = Field(default=None, pattern=ID)
     presenter_voice_id: str | None = Field(default=None, pattern=ID)
     voice_ids: dict[str, str] = Field(default_factory=dict, max_length=4, description="language -> narration voice")
@@ -52,9 +55,12 @@ class GenerationProblem(BaseModel):
     sample_id: str | None = None
 
 
+Role = Literal["artwork", "narration", "presenter", "b_roll", "motion"]
+
+
 class GenerationItem(BaseModel):
     need_id: str
-    role: Literal["artwork", "narration", "presenter"]
+    role: Role
     unit_id: str | None = None
     required: bool
     provider_id: str
@@ -66,6 +72,14 @@ class GenerationItem(BaseModel):
     max_microcredits: int | None = None
     replayed: bool = False
     request_key: str | None = None
+    route: dict[str, Any] | None = Field(default=None, description="engine, reasons and what was passed over")
+
+
+class GenerationClip(BaseModel):
+    need_id: str
+    role: Role
+    unit_id: str | None = None
+    asset_sha256: str
 
 
 class GenerationSelection(BaseModel):
@@ -81,6 +95,7 @@ class GenerationPlannedRequest(BaseModel):
     max_microcredits: int | None = None
     prepared: bool
     reason: str
+    route: dict[str, Any] | None = None
 
 
 class GenerationPlanOut(BaseModel):
@@ -100,6 +115,7 @@ class GenerationOut(BaseModel):
     status: Literal["COMPLETE", "INCOMPLETE"]
     items: list[GenerationItem]
     provider_media: dict[str, Any]
+    clips: list[GenerationClip]
     max_microcredits: int
     selection: GenerationSelection
     stopped_by: str | None = None
@@ -118,6 +134,11 @@ class GenerationUsageItem(BaseModel):
     cost_status: str | None = None
     units: int | None = None
     created_at: str
+    need_id: str | None = None
+    role: Role | None = None
+    execution_id: str | None = None
+    asset_sha256: str | None = None
+    route: dict[str, Any] | None = None
 
 
 class GenerationProviderCost(BaseModel):
@@ -131,6 +152,23 @@ class GenerationUsageOut(BaseModel):
     cost_microcredits: int | None = None
     unsettled: int
     note: str
+
+
+class GenerationOrigin(BaseModel):
+    request_key: str
+    provider_id: str
+    execution_id: str | None = None
+    brief_id: str
+    need_id: str
+    role: Role
+    route: dict[str, Any]
+    asset_sha256: str | None = None
+    ordered_by: str
+    ordered_at: str
+
+
+class GenerationOrigins(BaseModel):
+    items: list[GenerationOrigin]
 
 
 def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str], Any] | None = None,
@@ -220,7 +258,8 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         cid = getattr(request.state, "correlation_id", "missing-correlation-id")
         g, op, pl, ch = planned(body, p, b, confirmed=body.confirm_spend, cid=cid)
         try:
-            res = gen.generate(g, op, store(), pl, brief_id=body.brief_id, correlation_id=cid, choices=ch)
+            res = gen.generate(g, op, store(), pl, brief_id=body.brief_id, correlation_id=cid, choices=ch,
+                               execution_id=body.execution_id or "")
         except gen.GenerationRefused as e:
             raise _refused(e) from e
         return {"brief_id": body.brief_id, **res.view()}
@@ -237,6 +276,18 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         ids = [brief_id] if brief_id else gen.briefs_of_run(svc.db, t, b, str(production_run_id))
         out = gen.usage(svc.db, t, b, ids)
         return {**out, "items": [{**x, "created_at": format_utc(x["created_at"])} for x in out["items"]]}
+
+    @r.get("/origins", response_model=GenerationOrigins)
+    def origins(execution_id: str | None = Query(default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$"),
+                asset_sha256: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+                brand_id: str | None = Query(default=None, max_length=128),
+                authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        if (execution_id is None) == (asset_sha256 is None):
+            raise SandboxError(422, "VALIDATION_FAILED", "give execution_id or asset_sha256")
+        rows = gen.links(svc.db, p.scope.tenant_id, b, execution_id=execution_id, asset_sha256=asset_sha256)
+        return {"items": [{**x, "ordered_at": format_utc(x["ordered_at"]), "execution_id": x["execution_id"] or None}
+                          for x in rows]}
 
     return r
 

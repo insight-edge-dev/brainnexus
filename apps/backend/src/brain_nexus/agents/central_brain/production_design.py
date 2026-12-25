@@ -288,7 +288,7 @@ def _real_media(ctx: Any, brief: dict[str, Any], run_id: str) -> dict[str, Any] 
     images, limit = REAL_LIMITS[ctx.spec.key]
     code, r = ctx.api.post("/sandbox/v1/media/generations", ctx.who, {
         "brand_id": ctx.runner.brand_id, "brief_id": brief["brief_id"], "max_images": images, "max_microcredits": limit,
-        "confirm_spend": True, "automation_id": ctx.req.get("automation_id")},
+        "confirm_spend": True, "execution_id": run_id, "automation_id": ctx.req.get("automation_id")},
         headers={"Idempotency-Key": f"prod-{run_id}-media"})
     r = r if isinstance(r, dict) else {}
     if code != 200:
@@ -298,8 +298,8 @@ def _real_media(ctx: Any, brief: dict[str, Any], run_id: str) -> dict[str, Any] 
     return {"status": r["status"], "codes": [], "reason": r.get("stopped_by") or "", "generation_run_id": r["run_id"],
             "max_microcredits": r["max_microcredits"], "selection": r["selection"],
             "items": [{k: i.get(k) for k in ("need_id", "role", "unit_id", "status", "reason", "provider_id", "model_id",
-                                             "asset_sha256", "required", "replayed")} for i in r["items"]],
-            "provider_media": r["provider_media"]}
+                                             "asset_sha256", "required", "replayed", "route")} for i in r["items"]],
+            "clips": r.get("clips") or [], "provider_media": r["provider_media"]}
 
 
 def render(ctx: Any, rec: Any) -> dict[str, Any] | None:

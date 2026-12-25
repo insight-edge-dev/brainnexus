@@ -25,9 +25,16 @@ from brain_nexus.media.creative.asset_need import AssetNeed
 from brain_nexus.media.creative.provider_media import ProviderMediaRefused, authorize
 from brain_nexus.media.provider_pipeline import ProviderPipeline
 from brain_nexus.media.store import LocalAssetStore
-from brain_nexus.tests.media_b6_fixtures import wav_bytes
+from brain_nexus.tests.m44_support import drop_m44_rows
+from brain_nexus.tests.media_b6_fixtures import mp4_bytes, wav_bytes
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     AVATAR, NVOICE, PROVIDERS, PVOICE, _no_network, activate, calls, fakes, live_gw, operator, rows, scope)
+
+@pytest.fixture(scope="module", autouse=True)
+def _clean(admin_engine):
+    yield
+    drop_m44_rows(admin_engine)
+
 
 SEL = ProviderPipeline(text="openai", narration="elevenlabs", presenter="heygen", voices={"en": NVOICE, "hi": NVOICE})
 
@@ -234,6 +241,44 @@ def test_a_clip_can_speak_with_the_narrators_voice(db, settings, admin_engine, s
     assert res.status == "COMPLETE", [(i.status, i.reason) for i in res.items]
     assert seen[0].operation is Operation.VIDEO and seen[0].options["audio_sha256"] and "voice_id" not in seen[0].options
     assert calls(adapters) == {"openai": 0, "elevenlabs": 1, "heygen": 1}
+
+
+def test_scenes_and_motion_graphics_are_bought_linked_and_never_twice(db, settings, admin_engine, scope, tmp_path):
+    from brain_nexus.media.clip_tasks import ClipNeed
+    from brain_nexus.tests.test_m44_heygen_studio import STORY
+
+    tn, b = scope("clips")
+    activate(db, settings, tn, "heygen", go_requests=8)
+    adapters, brief, store = fakes(), bf(), LocalAssetStore(tmp_path)
+    seen, run = [], adapters["heygen"].execute
+
+    def execute(r, **k):
+        seen.append(r)
+        adapters["heygen"].data = mp4_bytes(360, 640, 1000 * (len(seen) + 1))
+        return run(r, **k)
+
+    adapters["heygen"].execute = execute
+    gw, op = live_gw(db, settings, adapters), operator(tn, b)
+    sel = SEL.model_copy(update={"broll": "video_1", "motion": "hyperframes"})
+    needs = (ClipNeed(need_id="roll:desk", role="b_roll", text="A quiet desk at sunrise", seconds=15),
+             ClipNeed(need_id="motion:loss", role="motion", text="Loss and recovery", seconds=30, story=STORY))
+    pl = piece(gw, op, b, needs, brief, sel=sel)
+    assert pl.check["ok"], pl.check["problems"]
+    res = gen.generate(gw, op, store, pl, brief_id=brief, choices=choices(b), execution_id="run-m44-clips")
+    assert res.status == "COMPLETE", [(i.need_id, i.status, i.reason) for i in res.items]
+    assert [r.options["clip_kind"] for r in seen] == ["generated", "composition"]
+    assert store.get(tn, b, seen[1].options["project_sha256"])[:2] == b"PK"           # the page is kept with the piece
+    assert [(c["role"], c["need_id"]) for c in res.view()["clips"]] == [("b_roll", "roll:desk"), ("motion", "motion:loss")]
+    got = gen.links(db, tn, b, execution_id="run-m44-clips")
+    assert [(x["need_id"], x["route"]["engine"], bool(x["asset_sha256"])) for x in got] == [
+        ("roll:desk", "video_1", True), ("motion:loss", "hyperframes", True)]
+    use = gen.usage(db, tn, b, [brief])["items"]
+    assert {x["execution_id"] for x in use} == {"run-m44-clips"} and {x["role"] for x in use} == {"b_roll", "motion"}
+    again = gen.generate(gw, op, store, piece(gw, op, b, needs, brief, sel=sel), brief_id=brief, choices=choices(b))
+    assert again.status == "COMPLETE" and all(i.replayed for i in again.items) and len(seen) == 2
+    # by default nothing of this is bought: our own engine makes it and the piece says so
+    own = piece(gw, op, b, (*needs, NEEDS[2]), bf())
+    assert {d.need_id: d.reason.split(":")[0] for d in own.dropped} == {"roll:desk": "OWN_ENGINE", "motion:loss": "OWN_ENGINE"}
 
 
 def test_the_creative_engine_decides_the_needs(monkeypatch):

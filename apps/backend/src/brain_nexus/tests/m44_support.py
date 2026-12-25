@@ -1,0 +1,16 @@
+"""Shared by the Mission 44 tests: records that by design cannot be deleted are taken out of the throwaway database."""
+
+from __future__ import annotations
+
+from sqlalchemy import text
+
+
+def drop_m44_rows(engine) -> None:
+    """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("client_provider_choices", "provider_request_links"):
+            if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
+                c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND"
+                       " max_microcredits > 5000000"))

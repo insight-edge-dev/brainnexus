@@ -75,6 +75,8 @@ class AvatarVideoTask(BaseModel):
     audio_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     audio_duration_ms: int | None = Field(default=None, ge=1, le=1_800_000)
     audio_provider: Literal["elevenlabs", "mock"] | None = None
+    # Mission 44: which presenter engine (``provider_routing``). None: the provider's configured video route.
+    engine: Literal["presenter_premium", "presenter_economy"] | None = None
 
 
 def script_sha256(script: str) -> str:
@@ -87,6 +89,8 @@ def render_settings(task: AvatarVideoTask) -> dict[str, Any]:
                            "language": task.language, "variant": task.variant}
     if task.audio_sha256:  # Mission 39 lane E (absent => the earlier keys are unchanged)
         out["audio"] = task.audio_sha256
+    if task.engine == "presenter_economy":  # another engine is another render; the premium one keeps the earlier keys
+        out["engine"] = task.engine
     return out
 
 
@@ -221,6 +225,8 @@ def prepare_avatar_video(task: AvatarVideoTask, *, tenant_id: str, brand_id: str
     opts: dict[str, Any] = {"avatar_id": task.avatar_id, "voice_id": task.voice_id, "aspect_ratio": task.aspect_ratio,
                             "max_duration_s": bound, "media_purpose": task.use,
                             "language": task.language}
+    if task.engine and provider_id != "mock":
+        opts["purpose"] = task.engine
     if task.speed != 1.0:
         if external:
             return _held(task, "SPEED_WITH_AUDIO: voice speed applies to HeyGen TTS only, not supplied audio")

@@ -18,7 +18,8 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError, require_platform_admin
 from brain_nexus.core.taxonomy import db_message
-from brain_nexus.media.provider_selection import ProviderSelections
+from brain_nexus.media import provider_pipeline as pp
+from brain_nexus.media.provider_selection import ClientChoices, ProviderSelections
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
@@ -30,10 +31,16 @@ class ProviderChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: Literal["openai", "mock"] | None = None
-    narration: Literal["elevenlabs", "openai", "mock", "none"] | None = None
-    presenter: Literal["heygen", "mock", "none"] | None = None
-    presenter_audio: Literal["provider_tts", "external_audio_lipsync", "assembly"] | None = None
+    narration: pp.Narration | None = None
+    presenter: pp.Presenter | None = None
+    presenter_audio: pp.PresenterAudio | None = None
+    presenter_engine: pp.PresenterEngine | None = None
+    broll: pp.Broll | None = None
+    motion: pp.Motion | None = None
+    quality: pp.Quality | None = None
     voices: dict[str, str] = Field(default_factory=dict, max_length=20)
+    client_may: dict[str, list[str]] | None = Field(default=None, max_length=10, description="setting -> options the client "
+                                                    "may choose itself (see client_options)")
 
 
 class ProviderSelectionCreate(BaseModel):
@@ -87,10 +94,19 @@ class ProviderSelectionOut(BaseModel):
     updated_at: datetime
 
 
+class ProviderCapability(BaseModel):
+    key: str
+    name: str
+    status: Literal["used", "optional", "not_used"]
+    note: str
+
+
 class ProviderSelectionList(BaseModel):
     items: list[ProviderSelectionOut]
     levels: list[Level]
     choices: dict[str, list[str]]
+    client_options: dict[str, list[str]]
+    capabilities: list[ProviderCapability]
 
 
 class ProviderSelectionVersion(BaseModel):
@@ -109,10 +125,82 @@ class ProviderSelectionPreview(BaseModel):
     narration: str
     presenter: str
     presenter_audio: str
+    presenter_engine: str
+    broll: str
+    motion: str
+    quality: str
+    client_may: dict[str, list[str]]
     voices: dict[str, str]
     decided_by: list[str]
     problem: str | None
     note: str
+
+
+class ProviderOptionsChoice(BaseModel):
+    """A client's own choices; only settings and options the Super Admin opened are accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    narration: str | None = Field(default=None, max_length=40)
+    presenter: str | None = Field(default=None, max_length=40)
+    presenter_engine: str | None = Field(default=None, max_length=40)
+    broll: str | None = Field(default=None, max_length=40)
+    motion: str | None = Field(default=None, max_length=40)
+    quality: str | None = Field(default=None, max_length=40)
+
+
+class ProviderOptionsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    choice: ProviderOptionsChoice
+    expected_version: int = Field(ge=0)
+
+
+class ProviderOption(BaseModel):
+    key: str
+    options: list[str]
+    chosen: str | None
+    in_use: str
+
+
+class ProviderOptionsOut(BaseModel):
+    tenant_id: str
+    brand_id: str | None
+    problem: str | None
+    settings: list[ProviderOption]
+    version: int
+    updated_by: str | None
+    updated_at: datetime | None
+
+
+def _caller(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except ClientError as e:
+        raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+    except AuditUnavailable:
+        raise SandboxError(503, "AUDIT_UNAVAILABLE", "the audit chain is unavailable; nothing was changed",
+                           retryable=True) from None
+
+
+def build_provider_options_router(svc: Any) -> APIRouter:
+    """``/sandbox/v1/provider-options``: a client's limited settings. It names no price, account or activation."""
+    r = APIRouter(prefix="/sandbox/v1/provider-options", tags=["clients"], responses=STANDARD_ERRORS)
+    store = ClientChoices(svc.db, svc.settings)
+
+    @r.get("", response_model=ProviderOptionsOut)
+    def get(tenant_id: str | None = Query(default=None, max_length=128), brand_id: str | None = Query(default=None, max_length=128),
+            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return _caller(store.get, svc.principal(authorization, client_ok=True), tenant_id=tenant_id, brand_id=brand_id)
+
+    @r.put("", response_model=ProviderOptionsOut)
+    def put(body: ProviderOptionsUpdate, tenant_id: str | None = Query(default=None, max_length=128),
+            brand_id: str | None = Query(default=None, max_length=128),
+            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return _caller(store.put, svc.principal(authorization), tenant_id=tenant_id, brand_id=brand_id,
+                       choice=body.choice.model_dump(), expected_version=body.expected_version)
+
+    return r
 
 
 def build_provider_selection_router(svc: Any) -> APIRouter:
@@ -182,4 +270,4 @@ def build_provider_selection_router(svc: Any) -> APIRouter:
     return r
 
 
-__all__ = ["build_provider_selection_router"]
+__all__ = ["build_provider_options_router", "build_provider_selection_router"]
