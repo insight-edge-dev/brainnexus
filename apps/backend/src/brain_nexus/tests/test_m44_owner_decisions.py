@@ -4,6 +4,7 @@ administrator records, rows never change, and a record has no effect of its own.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,7 @@ def test_a_decision_is_recorded_audited_and_replaced_without_changing_the_first(
     d1 = first.json()["decision"]
     assert (d1["outcome"], d1["note"], d1["person_name"], d1["same_wording"]) == ("later", "after the tests", "Test Person", True)
     assert d1["decided_by"] == w.spec("padmin1")["actor_id"] and d1["replaces"] is None
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", d1["decided_at"])  # the wire contract
     assert listing(c, w)["decided"] == 0  # "later" keeps the question open
     second = send(c, w, one(c, w, "RC4-THINK-TANK"), who="padmin2", outcome="other", note="two more formats")
     assert second.status_code == 201, second.text

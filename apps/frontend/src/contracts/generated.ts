@@ -6496,7 +6496,8 @@ export interface OwnerDecisionList {
 }
 
 export interface OwnerDecisionRecord {
-  "decided_at": UtcTimestamp;
+  /** UTC */
+  "decided_at": string;
   "decided_by": string;
   "decision_id": string;
   "note": string;

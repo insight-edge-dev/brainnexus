@@ -42895,7 +42895,7 @@
       "OwnerDecisionRecord": {
         "properties": {
           "decided_at": {
-            "format": "date-time",
+            "description": "UTC",
             "title": "Decided At",
             "type": "string"
           },

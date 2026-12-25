@@ -93,6 +93,13 @@ def test_an_unsaved_definition_runs_as_a_test_and_leaves_nothing_behind(api, db)
     g = f"/sandbox/v1/executions/production/{t['run_id']}/graph"
     assert api.get(g, headers=h("author")).json()["test_run"] is True
     assert api.get(g, headers=h("viewer")).status_code == 404
+    # its files open for the team only, and the test is still no content item
+    graph = api.get(g, headers=h("author")).json()
+    item = f"/sandbox/v1/content/items/pr-{t['run_id']}"
+    assert graph["files"] and api.get(item, headers=h("author")).status_code == 404
+    sha = graph["files"][0]["sha256"]
+    assert api.get(f"{item}/media/{sha}/download", headers=h("author")).status_code == 200
+    assert api.get(f"{item}/media/{sha}/download", headers=h("viewer")).status_code == 404
     assert not items(api, "author", "/sandbox/v1/calendar/entries", brand_id=B)
     assert not [x for x in items(api, "author", "/sandbox/v1/content/items") if t["run_id"] in str(x)]
     # the same key is the same test; another definition under it is refused

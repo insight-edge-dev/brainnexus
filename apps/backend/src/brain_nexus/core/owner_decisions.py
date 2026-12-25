@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import ClientError, claim, operator_tenant, require_platform_admin
+from brain_nexus.core.clients import ClientError, claim, operator_tenant, require_platform_admin, row
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.infra.db import Database
@@ -55,8 +55,8 @@ class OwnerDecisions:
     @staticmethod
     def _rows(conn: Connection, item_id: str | None = None) -> list[dict[str, Any]]:
         q = f"SELECT {COLS} FROM owner_decisions WHERE tenant_id=:t" + (" AND item_id=:i" if item_id else "")
-        return [{**r, "decision_id": str(r["decision_id"]), "replaces": str(r["replaces"]) if r["replaces"] else None}
-                for r in conn.execute(text(q + " ORDER BY seq DESC"), {"t": operator_tenant(), "i": item_id}).mappings()]
+        return [row(r) for r in conn.execute(text(q + " ORDER BY seq DESC"),
+                                             {"t": operator_tenant(), "i": item_id}).mappings()]
 
     @staticmethod
     def _view(i: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:

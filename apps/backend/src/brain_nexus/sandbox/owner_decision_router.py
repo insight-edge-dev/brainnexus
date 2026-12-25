@@ -6,7 +6,6 @@ nothing else: it activates no provider, spends nothing and passes no gate.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header
@@ -37,7 +36,7 @@ class OwnerDecisionRecord(BaseModel):
     note: str
     person_name: str
     decided_by: str
-    decided_at: datetime
+    decided_at: str = Field(description="UTC")
     replaces: str | None
     same_wording: bool = Field(description="false: the text of the question changed after this decision")
 
