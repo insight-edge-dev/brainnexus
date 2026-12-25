@@ -19,7 +19,7 @@ const dollars = (micro: number | null | undefined) => (micro === null || micro =
 export function SearchModeLine({ search }: { search: SearchStateOut }) {
   return (
     <p className="small" style={{ margin: 0 }} data-testid="search-mode" data-mode={search.mode}>
-      <ToneBadge tone={search.mode === "meaning" ? "ok" : "neutral"}>{search.mode === "meaning" ? "Search by meaning" : "Search by words"}</ToneBadge>{" "}
+      <ToneBadge tone={search.mode === "meaning" ? "ok" : "idle"}>{search.mode === "meaning" ? "Search by meaning" : "Search by words"}</ToneBadge>{" "}
       <span className="muted">
         {search.mode === "meaning"
           ? search.test_vectors
@@ -104,7 +104,7 @@ function TermRow({ g, onSaved, blocked }: { g: SearchTermGroup; onSaved: () => v
   const a = useAction();
   const save = (active: boolean) =>
     a.run(async () => {
-      await sharedKnowledgeAdminApi.setTerms(g.key, { en: words(en), hi: words(hi), active }, ldKey("terms"));
+      await sharedKnowledgeAdminApi.setTerms(g.key, { en: words(en), hi: words(hi), active });
       onSaved();
       return "Saved. It counts from the next search on.";
     });
@@ -112,7 +112,7 @@ function TermRow({ g, onSaved, blocked }: { g: SearchTermGroup; onSaved: () => v
     <li className="list-row" style={{ alignItems: "flex-start" }} data-testid={`term-${g.key}`}>
       <div className="grow stack" style={{ gap: "0.25rem" }}>
         <div className="list-title">
-          {g.key.replaceAll("_", " ")} {g.active ? null : <ToneBadge tone="neutral">switched off</ToneBadge>} {g.source === "platform" ? <ToneBadge tone="info">changed here</ToneBadge> : null}
+          {g.key.replaceAll("_", " ")} {g.active ? null : <ToneBadge tone="idle">switched off</ToneBadge>} {g.source === "platform" ? <ToneBadge tone="ok">changed here</ToneBadge> : null}
         </div>
         {open ? (
           <>
@@ -168,7 +168,7 @@ export function SearchTermsPanel({ mode, blocked }: { mode: ApiMode; blocked: st
           onSubmit={(e) => {
             e.preventDefault();
             a.run(async () => {
-              await sharedKnowledgeAdminApi.setTerms(key, { en: words(first).filter((w) => !/[\u0900-\u097F]/.test(w)), hi: words(first).filter((w) => /[\u0900-\u097F]/.test(w)), active: true }, ldKey("terms"));
+              await sharedKnowledgeAdminApi.setTerms(key, { en: words(first).filter((w) => !/[\u0900-\u097F]/.test(w)), hi: words(first).filter((w) => /[\u0900-\u097F]/.test(w)), active: true });
               setName("");
               setFirst("");
               list.refresh();

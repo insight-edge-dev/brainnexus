@@ -2862,6 +2862,23 @@ export interface ContinuityCheckCreate {
   "trigger"?: "scheduled_check" | "usage_event" | "lifecycle_event" | "authorized_request";
 }
 
+export interface ContractRecord {
+  "contract": "K02" | "K03" | "K04" | "K05" | "K06" | "K07" | "K08" | "K09" | "K10" | "K11" | "K15" | "K16" | "K17" | "K18" | "K19" | "K20" | "K21" | "K22" | "K23" | "K24";
+  "fields": Record<string, unknown>;
+  "not_known": Record<string, string>;
+  "record_ref": string;
+  "state"?: string | null;
+  "synthetic": boolean;
+}
+
+export interface ContractRecords {
+  "contract": "K02" | "K03" | "K04" | "K05" | "K06" | "K07" | "K08" | "K09" | "K10" | "K11" | "K15" | "K16" | "K17" | "K18" | "K19" | "K20" | "K21" | "K22" | "K23" | "K24";
+  "items": ContractRecord[];
+  "review"?: "PROPOSED: the L00 contract review is open";
+  "sources": Record<string, string>;
+  "version": string;
+}
+
 export interface CoverConcept {
   "asset_sha256"?: string | null;
   "concept_id": string;
@@ -4960,6 +4977,11 @@ export interface KnowledgeStatusOut {
   "status": string;
 }
 
+export interface Kpi {
+  "metric": "views" | "impressions" | "reach" | "likes" | "comments" | "shares" | "saves" | "clicks" | "subscribers_gained" | "watch_time_minutes" | "average_view_duration" | "engagement_rate" | "click_through_rate" | "reactions" | "replies";
+  "target"?: number | null;
+}
+
 export interface Lane {
   "lane_id": string;
   "platform": string;
@@ -6670,6 +6692,12 @@ export interface PersonConsent {
   "expires_on": string | null;
   /** IN_FORCE, or why this avatar or voice cannot be used for this brand yet */
   "status": string;
+}
+
+export interface Pillar {
+  "name": string;
+  "share": number;
+  "words"?: string[];
 }
 
 export interface PipelineOverride {
@@ -8782,6 +8810,14 @@ export interface ReleaseIn {
   "expected_fence": number;
 }
 
+export interface ReleaseState {
+  "key_id": string | null;
+  "manifest": Record<string, unknown> | null;
+  "signed_at": string | null;
+  "state": "NO_MANIFEST" | "UNSIGNED" | "VALID" | "INVALID" | "CHANGED" | "UNKNOWN_KEY" | "REVOKED_KEY";
+  "text": string;
+}
+
 export interface RenderBody {
   "brand_id"?: string | null;
   "request": Record<string, unknown>;
@@ -9135,6 +9171,12 @@ export interface RevokeIn {
 
 export interface RevokeResult {
   "revoked_sessions": number;
+}
+
+export interface Rhythm {
+  "formats": ("whatsapp_text" | "whatsapp_image" | "whatsapp_carousel" | "youtube_short" | "youtube_longform" | "presenter_video" | "static_graphic" | "carousel")[];
+  "platform": "youtube" | "whatsapp" | "instagram" | "facebook" | "linkedin" | "x" | "telegram" | "website";
+  "posts_per_week": number;
 }
 
 export interface RightsBody {
@@ -10112,6 +10154,114 @@ export interface StoryboardOutput {
   "storyboard_sha256": string;
   "style_notes": string[];
   "third_party_media": string[];
+}
+
+export interface Strategy {
+  "audience": string;
+  "avoid"?: string[];
+  "channels": Rhythm[];
+  "goals": string[];
+  "kpis"?: Kpi[];
+  "languages": ("en" | "hi")[];
+  "pillars": Pillar[];
+  "tone"?: string[];
+}
+
+export interface StrategyBasis {
+  "from": string;
+  "refs": string[];
+}
+
+export interface StrategyCan {
+  "decide": boolean;
+  "edit": boolean;
+  "submit": boolean;
+  "withdraw": boolean;
+}
+
+export interface StrategyDecisionIn {
+  "approve": boolean;
+  "brand_id": string;
+  "note"?: string | null;
+  "tenant_id"?: string | null;
+}
+
+export interface StrategyDraftIn {
+  "brand_id": string;
+  "from_proposal"?: boolean;
+  "strategy": Strategy;
+  "tenant_id"?: string | null;
+  "valid_from"?: string | null;
+  "valid_to"?: string | null;
+}
+
+export interface StrategyOverview {
+  "brand_id": string;
+  "can_write": boolean;
+  "in_force": string | null;
+  "note": string;
+  "planned_items": number;
+  "tenant_id": string;
+  "used_by_runs": number;
+  "versions": StrategyVersion[];
+}
+
+export interface StrategyProposal {
+  "basis": Record<string, StrategyBasis>;
+  "brand_id": string;
+  "is_proposal": true;
+  "note": string;
+  "open": Record<string, string>;
+  "suggested": Record<string, unknown>;
+  "tenant_id": string;
+  "valid_from": string;
+  "valid_to": string;
+}
+
+export interface StrategyRow {
+  "brand_id": string;
+  "brand_name": string;
+  "client_name": string;
+  "in_force_version": number | null;
+  "latest_status": "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "WITHDRAWN" | null;
+  "latest_version": number | null;
+  "tenant_id": string;
+  "valid_to": string | null;
+}
+
+export interface StrategyRows {
+  "items": StrategyRow[];
+}
+
+export interface StrategyTargetIn {
+  "brand_id": string;
+  "tenant_id"?: string | null;
+}
+
+export interface StrategyVersion {
+  "basis": Record<string, unknown>;
+  "brand_id": string;
+  "can": StrategyCan;
+  "created_at": string;
+  "created_by": string;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_note": string | null;
+  "edited_by": string;
+  "expired": boolean;
+  "payload": Strategy;
+  "payload_sha256": string;
+  "ref": string;
+  "source": "person" | "proposal";
+  "status": "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+  "strategy_id": string;
+  "submitted_at": string | null;
+  "tenant_id": string;
+  "updated_at": string;
+  "valid_from": string | null;
+  "valid_to": string | null;
+  "version": number;
+  "waits_for": string | null;
 }
 
 export interface StudioAsk {

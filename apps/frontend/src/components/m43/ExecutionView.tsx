@@ -19,6 +19,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { FlowCanvas, FlowLegend } from "../flow/FlowCanvas";
 import { OutputLabel } from "../m44/OutputLabel";
 import { ProviderOrders } from "../m44/ProviderOrders";
+import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -62,12 +63,12 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       loadingLabel="Loading the execution…"
       rows={3}
     >
-      {() => <Body mode={mode} tenant={t} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} />}
+      {() => <Body mode={mode} tenant={t} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} onChanged={refresh} />}
     </ResourceGate>
   );
 }
 
-function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: string | null; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean }) {
+function Body({ mode, tenant, g, view, onView, live, onChanged }: { onChanged: () => void; mode: ApiMode; tenant: string | null; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -152,7 +153,8 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
           </>
         }
       />
-      {g.stalled ? (
+      <UnfinishedRun g={g} tenant={tenant} onDone={onChanged} />
+      {g.stalled && !g.unfinished ? (
         <Notice tone="warn" icon="clock">
           Nothing has been stored for this run for more than 15 minutes although it is not finished. A worker may be stopped.
         </Notice>

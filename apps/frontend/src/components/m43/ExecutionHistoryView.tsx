@@ -210,6 +210,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                         </td>
                         <td>
                           <StateChip state={r.state} />
+                          {r.stalled ? <div className="small muted">stands still: open it to continue or end it</div> : null}
                           {r.error_code ? <div className="small muted">{r.error_code}</div> : null}
                         </td>
                         <td>{r.brand_id}</td>

@@ -23,7 +23,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import audit, content_strategy
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 
@@ -53,7 +53,7 @@ ENTRY_COLUMNS = (
     " topic_key, angle, category, format, priority, financial, trend_origin, knowledge_item_ids, knowledge_tags,"
     " status, source, source_execution_id, decision_sha256, plan_approval_id, content_execution_id, approval_id,"
     " schedule_execution_id, last_error, version, created_by, synthetic, created_at, updated_at,"
-    " language, test_run")
+    " language, test_run, strategy_ref")
 INTENT_COLUMNS = (
     "intent_id, tenant_id, brand_id, entry_id, channel_id, platform, approval_id, asset_sha256, scheduled_at, timezone,"
     " local_time, idempotency_key, state, publish_state, manual_only, retry_plan, preflight, execution_id,"
@@ -238,15 +238,21 @@ class CalendarStore:
                     if exists:  # idempotent replay of the same decision
                         ids.append(str(eid))
                         continue
+                    day = parse_date(e["planned_date"])
+                    plan = content_strategy.in_force(conn, tenant_id, brand_id, day)  # Mission 44: the version of that day
+                    never = content_strategy.avoided(plan, e["topic"])
+                    if never:
+                        raise CalendarError(409, "TOPIC_AVOIDED", f"the approved content strategy avoids '{never}'; '{e['topic']}'"
+                                            " cannot be planned")
                     conn.execute(text(
                         "INSERT INTO content_calendar_entries (entry_id, tenant_id, brand_id, property_id, channel_id,"
                         " platform, planned_date, slot_local, timezone, topic, topic_key, angle, category, format,"
                         " priority, financial, trend_origin, knowledge_item_ids, knowledge_tags, status, source,"
-                        " source_execution_id, decision_sha256, plan_approval_id, created_by, language, test_run) VALUES (:e, :t, :b, :p,"
+                        " source_execution_id, decision_sha256, plan_approval_id, created_by, language, test_run, strategy_ref) VALUES (:e, :t, :b, :p,"
                         " :c, :pl, :d, :s, :tz, :to, :tk, :an, :ca, :f, :pr, :fi, :tr, :ki, :kt, :st, :so, :sx, :ds,"
-                        " :pa, :by, :la, :te)"),
+                        " :pa, :by, :la, :te, :sr)"),
                         {"e": eid, "t": tenant_id, "b": brand_id, "p": e.get("property_id"), "c": e["channel_id"],
-                         "pl": e["platform"], "d": parse_date(e["planned_date"]), "s": e["slot_local"],
+                         "pl": e["platform"], "d": day, "s": e["slot_local"],
                          "tz": e["timezone"], "to": e["topic"], "tk": e.get("topic_key") or topic_key(e["topic"]),
                          "an": e.get("angle"), "ca": e.get("category", "general"), "f": e["format"],
                          "pr": int(e.get("priority", 3)), "fi": bool(e.get("financial")),
@@ -254,7 +260,7 @@ class CalendarStore:
                          "kt": list(e.get("knowledge_tags", [])), "st": status, "so": source,
                          "sx": links.get("source_execution_id"), "ds": links.get("decision_sha256"),
                          "pa": links.get("plan_approval_id"), "by": actor, "la": e.get("language"),
-                         "te": bool(e.get("test_run"))})
+                         "te": bool(e.get("test_run")), "sr": plan["ref"] if plan else None})
                     self._event(conn, tenant_id, brand_id, actor, "entry_created",
                                 {"source": source, **({"test_run": True} if e.get("test_run") else {}),
                                  "topic": e["topic"], "channel_id": e["channel_id"],

@@ -126,7 +126,7 @@ export const sharedKnowledgeAdminApi = {
   revoke: (itemId: string, body: KnowledgeReasonIn, key: string) =>
     sandboxPost<KnowledgeStatusOut>(`platform/knowledge/shared/${seg(itemId)}/revoke`, body, key),
   terms: () => sandboxGet<SearchTermList>("platform/search-terms"),
-  setTerms: (group: string, body: SearchTermIn, key: string) => sandboxPut<SearchTermGroup>(`platform/search-terms/${seg(group)}`, body, key),
+  setTerms: (group: string, body: SearchTermIn) => sandboxPut<SearchTermGroup>(`platform/search-terms/${seg(group)}`, body),
   promotionQueue: () => sandboxGet<PromotionQueue>("platform/knowledge/promotions"),
   reviewPromotion: (tenantId: string, promotionId: string, body: KnowledgeDecisionIn, key: string) =>
     sandboxPost<PromotionStatusOut>(`platform/clients/${seg(tenantId)}/promotions/${seg(promotionId)}/review`, body, key),

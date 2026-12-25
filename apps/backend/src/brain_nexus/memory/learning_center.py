@@ -8,9 +8,9 @@ the platform's own synthetic benchmark (never on client data).
 
 Kinds (data, never code): ``retrieval_weighting`` (the composer's weights; consumed by ``KnowledgeComposer``),
 ``prompt_template`` (template text) and ``strategy`` (topics, cadence, formats, opening, writing guidance; Mission 44:
-an ACTIVE brand strategy steers that brand's next pieces, see ``memory.active_learning``). The ACTIVE prompt-template
-version is recorded and readable, but no agent consumes it yet (agent prompts stay under prompt-registry governance):
-that is reported, not hidden.
+an ACTIVE brand strategy steers that brand's next pieces, see ``memory.active_learning``). ``prompt_template``
+steers nothing: agent prompts stay under prompt-registry governance. The pages no longer offer it (defect D-17); versions
+already recorded stay readable, and the change-control and shadow checks still accept the kind.
 
 Status machine (enforced by code AND the ``learning_proposals_guard`` trigger):
 PROPOSED -> EVALUATED (synthetic benchmark; metrics recorded; ``counts_as_evidence`` pinned false) -> APPROVED
