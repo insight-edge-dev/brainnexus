@@ -13,6 +13,10 @@
 units reserved per item (each attempt reserves its estimated cost BEFORE it runs; an attempt that would exceed the cap
 is refused). When the quality stays unacceptable the item is HELD with the reason. A repair never approves, accepts or
 publishes anything; mandatory holds (financial accuracy, rights, compliance, authorization) are never "repaired".
+
+A repair never asks a provider. When only a new picture, recording or presenter clip would remove a defect,
+``asset_requests`` returns that as a request (at most ``MAX_NEW_ASSETS`` per item over its whole life): a person or the
+generation service decides, through the gateway with its activation and budget.
 """
 
 from __future__ import annotations
@@ -23,12 +27,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from brain_nexus.media.creative.asset_need import AssetNeed
+from brain_nexus.media.creative.asset_plan import plan_assets
 from brain_nexus.media.creative.brief import StructuredCreativeBrief
 from brain_nexus.media.creative.layouts import LAYOUT_VERSION
 from brain_nexus.media.creative.qc import QcReport, report_digest
 
 MAX_ATTEMPTS = 3
 BUDGET_UNITS = 30  # render units one item's repairs may reserve in total (local renders; no paid call)
+MAX_NEW_ASSETS = 2  # paid assets the repairs of one item may ask for in total
 COMPACT = {"bold_display": "technical", "editorial": "technical", "humanist": "technical", "technical": "editorial"}
 # the picture band is sized from the headline, so it is drawn again with the type
 _TYPE_LAYERS = ("typography", "surface", "artwork", "chart")
@@ -55,6 +62,14 @@ class RepairPlan(_M):
     cost_units: int
 
 
+class NewAssetRequest(_M):
+    """A new provider asset a defect needs. It authorizes nothing and has not been sent to anyone."""
+    need: AssetNeed
+    checks: tuple[str, ...]
+    reason: str
+    status: Literal["REQUESTED_NOT_AUTHORIZED"] = "REQUESTED_NOT_AUTHORIZED"
+
+
 class RepairOutcome(_M):
     final: QcReport
     production: dict[str, Any]
@@ -65,6 +80,9 @@ class RepairOutcome(_M):
     attempts_used: int = 0  # attempts of the item so far (earlier runs included)
     max_attempts: int = MAX_ATTEMPTS
     reports: tuple[QcReport, ...] = ()
+    asset_requests: tuple[NewAssetRequest, ...] = ()
+    max_new_assets: int = MAX_NEW_ASSETS
+    asset_requests_refused: tuple[str, ...] = ()  # check ids whose new asset would exceed the limit
 
 
 def _unit_of(target: str, production: dict[str, Any]) -> str | None:
@@ -187,6 +205,53 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
                       cost_units=sum(a.cost_units for a in actions), render=render)
 
 
+_NEEDS_ASSET = {"V-BLANK": "artwork", "V-DUPLICATE": "artwork", "V-SUBJECT": "artwork", "V-CONTRAST": "artwork",
+                "P-NARRATION-GAPS": "narration", "P-SPEECH-PACE": "narration"}
+_AGAIN = {"V-BLANK": "The picture must clearly show its subject, not an empty field.",
+          "V-DUPLICATE": "Choose a clearly different object, viewpoint and arrangement from the other pictures.",
+          "V-SUBJECT": "Keep the whole subject small enough to stand complete inside the frame.",
+          "V-CONTRAST": "Keep the empty area plain, even and dark."}
+
+
+def asset_requests(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcReport, *,
+                   history: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (), prior_requests: int = 0,
+                   limit: int = MAX_NEW_ASSETS) -> tuple[tuple[NewAssetRequest, ...], tuple[str, ...]]:
+    """(requests, check ids refused by the limit). Only for a piece already made with provider assets: a sandbox draft
+    needs its first generation, not a repair. A defect another view of the same picture may still fix (free) is only
+    requested once that was tried."""
+    if not production.get("provider_inputs"):
+        return (), ()
+    tried = {cid for h in history for a in h.get("actions", []) for cid in a.get("checks", [])}
+    wants: dict[tuple[str, str], list[Any]] = {}
+    for c in report.checks:
+        base = c.check_id.split(":")[0]
+        role = _NEEDS_ASSET.get(base) or (c.component if c.method == "external_review" and c.component in
+                                          ("artwork", "narration", "presenter") else None)
+        if c.passed or role is None or c.severity not in ("blocker", "major") or (c.repairable and c.check_id not in tried):
+            continue
+        unit = c.target if any(u.unit_id == c.target for u in brief.units) else _unit_of(c.target, production)
+        wants.setdefault((role, unit or brief.units[0].unit_id), []).append(c)
+    if not wants:
+        return (), ()
+    needs = {(n.role, n.unit_id): n for n in plan_assets(brief, max_images=len(brief.units))}
+    out: list[NewAssetRequest] = []
+    refused: list[str] = []
+    for (role, unit), checks in wants.items():
+        need = needs.get((role, unit)) or (needs.get(("presenter", unit)) if role == "narration" else None)
+        ids = tuple(c.check_id for c in checks)
+        n = prior_requests + len(out) + 1
+        if need is None or n > limit:
+            refused.extend(ids)
+            continue
+        told = " ".join(dict.fromkeys(_AGAIN[b] for c in checks if (b := c.check_id.split(":")[0]) in _AGAIN))
+        # the words of a voice are fixed; a picture gets a new wording, and every request its own key
+        text = f"{told} {need.text}"[:4000] if need.role == "artwork" and told else need.text
+        out.append(NewAssetRequest(need=need.model_copy(update={"need_id": f"{need.need_id}_r{n}", "text": text,
+                                                                "required": True}),
+                                   checks=ids, reason="; ".join(c.detail for c in checks)[:400]))
+    return tuple(out), tuple(refused)
+
+
 def held(rep: QcReport, reason: str, attempt: int) -> QcReport:
     """The report HELD with ``reason`` appended (new report id: the original stays in the append-only history)."""
     rid = "qc-" + hashlib.sha256(f"{rep.report_id}|held|{attempt}|{reason}".encode()).hexdigest()[:16]
@@ -199,7 +264,7 @@ def run(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcRe
         render: Callable[[dict[str, Any], int], dict[str, Any]],
         evaluate: Callable[[dict[str, Any], int], QcReport],
         max_attempts: int = MAX_ATTEMPTS, budget_units: int = BUDGET_UNITS, prior_attempts: int = 0,
-        prior_units: int = 0, prior_history: tuple[dict[str, Any], ...] = (),
+        prior_units: int = 0, prior_history: tuple[dict[str, Any], ...] = (), prior_asset_requests: int = 0,
         on_attempt: Callable[[dict[str, Any], dict[str, Any], QcReport], None] | None = None) -> RepairOutcome:
     """Attempts until the item passes QC, is HELD, runs out of attempts or would exceed its budget.
 
@@ -243,9 +308,14 @@ def run(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcRe
             on_attempt(entry, new_p, new_r)
         cur_p, cur_r = new_p, new_r
         n = attempt
-    return RepairOutcome(final=cur_r, production=cur_p, history=tuple(history), reserved_units=reserved,
+    asks, refused = asset_requests(brief, cur_p, cur_r, history=[*prior_history, *history],
+                                   prior_requests=prior_asset_requests)
+    if asks or refused:
+        cur_r = held(cur_r, f"NEW_ASSET_NEEDED: {len(asks)} new provider asset(s) requested, not generated"
+                            + (f"; {len(refused)} more over the limit of {MAX_NEW_ASSETS} per item" if refused else ""), n)
+    return RepairOutcome(asset_requests=asks, asset_requests_refused=refused, final=cur_r, production=cur_p, history=tuple(history), reserved_units=reserved,
                          prior_units=prior_units, budget_units=budget_units, attempts_used=n,
                          max_attempts=max_attempts, reports=tuple(reports))
 
 
-__all__ = ["BUDGET_UNITS", "MAX_ATTEMPTS", "RepairAction", "RepairOutcome", "RepairPlan", "held", "plan", "run"]
+__all__ = ["BUDGET_UNITS", "MAX_ATTEMPTS", "MAX_NEW_ASSETS", "NewAssetRequest", "RepairAction", "RepairOutcome", "RepairPlan", "asset_requests", "held", "plan", "run"]

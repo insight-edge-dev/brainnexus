@@ -31,10 +31,12 @@ from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import finance as fin
+from brain_nexus.media.creative import qc_media as qm
 from brain_nexus.media.creative.brief import _NUM, SCENE_CAP_MS, StructuredCreativeBrief, numbers_outside
 from brain_nexus.media.creative.provider_media import WPS_RANGE
 
 SCHEMA_ID = "bn.creative_qc.v1"
+RUBRIC_VERSION = "op16.v2"  # v2 (Mission 44): blocking defects cap the shown score
 RUBRIC: tuple[tuple[str, str, int], ...] = (
     ("visual_design", "Visual design", 20), ("financial_accuracy", "Factual and financial accuracy", 20),
     ("professional_presentation", "Professional presentation", 15), ("originality", "Originality", 15),
@@ -44,6 +46,7 @@ MANDATORY = {"financial_accuracy": "FINANCIAL_ACCURACY", "rights": "RIGHTS", "co
              "authorization": "AUTHORIZATION"}
 SEVERITY_WEIGHT = {"blocker": 4, "major": 3, "minor": 1, "info": 0}
 PASS_SCORE = 85.0
+BLOCKED_SCORE = 49.0  # the highest score shown while a blocking defect exists: no average hides it
 MIN_FIT_SCALE = 0.70  # text shrunk below 70% of its type scale reads as a layout failure
 MIN_PX = {"display": 40.0, "headline": 30.0, "figure": 56.0, "subhead": 24.0, "body": 22.0, "label": 18.0,
           "caption": 18.0, "disclaimer": 15.0}  # smallest readable size per role at the 1080 reference
@@ -73,7 +76,7 @@ class CreativeQcCheck(_M):
     target: str = ""
     detail: str
     repairable: bool = False
-    method: Literal["deterministic"] = "deterministic"
+    method: Literal["deterministic", "external_review"] = "deterministic"
 
 
 class CreativeQcCriterion(_M):
@@ -97,6 +100,15 @@ class CreativeQcAdvisory(_M):
     note: str = ""
 
 
+class CreativeQcDefect(_M):
+    """A failing check, in the words of the report."""
+    check_id: str
+    component: Component
+    target: str = ""
+    detail: str
+    needs: Literal["render", "new_asset", "decision", "copy", "none"]  # what would remove it
+
+
 class CreativeQcReport(_M):
     schema_id: Literal["bn.creative_qc.v1"] = SCHEMA_ID
     report_id: str
@@ -113,8 +125,13 @@ class CreativeQcReport(_M):
     rubric_version: str = "op16.v1"
     criteria: tuple[CreativeQcCriterion, ...]
     checks: tuple[CreativeQcCheck, ...]
-    score: float
+    score: float  # at most BLOCKED_SCORE while a blocking defect exists (mock media of a labelled draft aside)
     pass_score: float = PASS_SCORE
+    rubric_score: float | None = None  # the weighted rubric before the cap (None: a report made before v2)
+    blocking_defects: tuple[CreativeQcDefect, ...] = ()  # each one alone keeps the piece from passing
+    awaiting_decision: tuple[CreativeQcDefect, ...] = ()  # nothing wrong with the piece: a person has to clear rights
+    advice: tuple[CreativeQcDefect, ...] = ()
+    external_review: qm.CreativeQcReview | None = None
     mandatory_holds: tuple[dict[str, str], ...]
     verdict: Verdict
     reasons: tuple[str, ...]
@@ -131,8 +148,13 @@ class CreativeQcReport(_M):
 # short names used in this package (the API contract names stay unique: CreativeQc*)
 Check, Criterion, Advisory, QcReport = CreativeQcCheck, CreativeQcCriterion, CreativeQcAdvisory, CreativeQcReport
 
+_SINCE_V2 = {"rubric_score", "blocking_defects", "awaiting_decision", "advice", "external_review"}
+
+
 def report_digest(r: QcReport) -> str:
-    return hashlib.sha256(json.dumps(r.model_dump(mode="json", exclude={"report_sha256"}), sort_keys=True,
+    """A stored v1 report keeps its digest: the fields that came later are not part of it."""
+    skip = {"report_sha256"} | (_SINCE_V2 if r.rubric_version == "op16.v1" else set())
+    return hashlib.sha256(json.dumps(r.model_dump(mode="json", exclude=skip), sort_keys=True,
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -295,6 +317,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         add(f"S-SIZE:{tid}", "readability_storytelling", not tiny, "minor", "typography",
             "text sizes readable at the platform size" if not tiny else f"text too small: {tiny[:5]}", target=tid,
             repairable=True)
+        qm.surface_checks(add, brief, production, tid, m)
         # financial accuracy (mandatory)
         chart = m.get("chart")
         nums = numbers_outside(rendered_text(m, numbers=True), allowed | (axis_nums if chart else set()),
@@ -328,6 +351,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     if production.get("script"):
         text += "\n" + "\n".join(f"{s.get('on_screen', '')}\n{s.get('narration', '')}"
                                  for s in production["script"].get("sections", []))
+    qm.piece_checks(add, brief, production, allowed=allowed, percents=percents)
     # financial accuracy: the calculation itself
     if calc is not None:
         try:
@@ -460,8 +484,9 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         sync = (video.get("validation") or {}).get("subtitle_sync") or {}
         warn = list(sync.get("readability_warnings") or [])
         if video.get("cues"):
-            add("S-CAPTIONS", "readability_storytelling", not warn, "major", "subtitle",
-                "caption cues readable" if not warn else f"caption readability: {warn[:3]}", repairable=True)
+            measured = bool((audio.get("provider_voice") or {}).get("sources"))  # then the speaker sets the pace
+            add("S-CAPTIONS", "readability_storytelling", not warn, "minor" if measured else "major", "subtitle",
+                "caption cues readable" if not warn else f"caption readability: {warn[:3]}", repairable=not measured)
         if video.get("burned_in_captions"):
             b = video.get("caption_band")
             hit = [f"{s['scene_id']}:{t['id']}" for s in video.get("scenes", []) for t in s["metrics"].get("texts", [])
@@ -521,6 +546,24 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
     return out
 
 
+def _defect(c: Check) -> CreativeQcDefect:
+    needs = "decision" if c.criterion == "rights" else "render" if c.repairable else "copy" \
+        if c.component in ("copy", "plan", "calculation") else "new_asset" \
+        if c.component in ("artwork", "narration", "presenter") else "none"
+    return CreativeQcDefect(check_id=c.check_id, component=c.component, target=c.target, detail=c.detail,
+                            needs=needs)  # type: ignore[arg-type]
+
+
+def sort_out(checks: list[Check]) -> tuple[list[CreativeQcDefect], list[CreativeQcDefect], list[CreativeQcDefect]]:
+    """(blocking defects, rights a person has to clear, advice). Open rights are no defect of the piece, but they hold
+    it all the same."""
+    bad = [c for c in checks if not c.passed]
+    rights = [c for c in bad if c.check_id in ("R-MANIFEST", "R-ARTWORK")]
+    block = [c for c in bad if c.severity in ("blocker", "major") and c not in rights]
+    return ([_defect(c) for c in block], [_defect(c) for c in rights],
+            [_defect(c) for c in bad if c not in block and c not in rights])
+
+
 def _criteria(checks: list[Check]) -> tuple[list[Criterion], float]:
     out, total = [], 0.0
     for key, label, weight in RUBRIC:
@@ -571,12 +614,30 @@ def advisory_evaluation(ai: Any, text: str) -> Advisory:
                     reservation=prov.get("reservation"), note=str(prov.get("fallback_reason") or ""))
 
 
+def _draft_stand_ins(production: dict[str, Any]) -> set[str]:
+    """In a piece openly labelled a sandbox draft, the mock voice and presenter are listed as blocking defects and
+    hold it, but the score still tells how good the design is. A piece that claims real media gets no such grace."""
+    if production.get("synthetic") is False:
+        return set()
+    video = production.get("video") or {}
+    return ({"P-PRESENTER"} if video.get("presenter") else set()) | (
+        {"P-NARRATION"} if (video.get("audio") or {}).get("voice") else set())
+
+
 def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenant_id: str, brand_id: str,
              attempt: int = 0, peer_hashes: dict[str, str] | None = None, dna_profiles: list[Any] | None = None,
-             batch_duplicates: set[str] | None = None, ai: Any = None) -> QcReport:
+             batch_duplicates: set[str] | None = None, ai: Any = None,
+             reviewer: qm.Reviewer | None = None) -> QcReport:
     checks = _checks(brief, production, tenant_id=tenant_id, brand_id=brand_id, peer_hashes=peer_hashes or {},
                      dna_profiles=dna_profiles or [], batch_duplicates=batch_duplicates or set())
-    crit, score = _criteria(checks)
+    findings, seen = qm.external(reviewer, brief, production)
+    checks += [Check(check_id=f"X-REVIEW-{i}" + (f":{f.target}" if f.target else ""), criterion="visual_design",
+                     passed=False, severity=f.severity, component=f.component, target=f.target, detail=f.detail,
+                     method="external_review") for i, f in enumerate(findings, 1)]
+    crit, rubric = _criteria(checks)
+    blocking, waiting, advice = sort_out(checks)
+    drafts = _draft_stand_ins(production)
+    score = min(rubric, BLOCKED_SCORE) if any(d.check_id not in drafts for d in blocking) else rubric
     verdict, reasons, holds, fix = decide(checks, score)
     text = "\n".join(rendered_text(m) for _t, _k, m, _v, _r in surfaces(production))
     adv = advisory_evaluation(ai, text)
@@ -590,10 +651,12 @@ def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tena
                    production_manifest_sha256=str(production.get("manifest_sha256") or ""),
                    primary_sha256=str(production.get("primary_sha256") or ""), attempt=attempt,
                    criteria=tuple(crit), checks=tuple(checks), score=score, mandatory_holds=tuple(holds),
+                   rubric_version=RUBRIC_VERSION, rubric_score=rubric, blocking_defects=tuple(blocking),
+                   awaiting_decision=tuple(waiting), advice=tuple(advice), external_review=seen,
                    verdict=verdict, reasons=tuple(reasons), repairable=tuple(fix), advisory=adv)
     return rep.model_copy(update={"report_sha256": report_digest(rep)})
 
 
-__all__ = ["Advisory", "Check", "CreativeQcAdvisory", "CreativeQcCheck", "CreativeQcCriterion",
+__all__ = ["Advisory", "BLOCKED_SCORE", "Check", "CreativeQcDefect", "CreativeQcAdvisory", "CreativeQcCheck", "CreativeQcCriterion",
            "CreativeQcReport", "Criterion", "MANDATORY", "PASS_SCORE", "QcReport", "RUBRIC", "SCHEMA_ID",
            "advisory_evaluation", "decide", "evaluate", "rendered_text", "report_digest", "surfaces"]

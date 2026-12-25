@@ -48,6 +48,7 @@ from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import asset_roles
 from brain_nexus.media.creative.dataset import DataRequest
 from brain_nexus.media.creative.qc import CreativeQcReport
+from brain_nexus.media.creative.repair import NewAssetRequest
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -93,6 +94,8 @@ class CreativeLabItem(BaseModel):
         default=None, description="decides the notice on every page (empty: the industry of the brand's primary niche);"
                                   " financial words bring the finance rules back")
     dataset: DataRequest | None = Field(default=None, description="supplied figures with their source and date")
+    language: Literal["en", "hi"] = Field(default="en", description="language of the piece; Hindi needs its own copy "
+                                                                   "(copy_override), nothing is translated")
 
 
 _INDUSTRY = (("financ", "finance"), ("educat", "education"), ("tech", "technology"), ("health", "healthcare"),
@@ -135,11 +138,13 @@ class CreativeLabProviderMedia(BaseModel):
     a recorded successful provider request are accepted; nothing is generated or paid for by this request."""
 
     model_config = ConfigDict(extra="forbid")
-    artwork_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    artwork_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", description="one picture for the "
+                                                                                              "whole piece")
+    artwork: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> its own picture")
     narration: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> speech asset")
     presenter: dict[str, str] = Field(default_factory=dict, max_length=24, description="unit id -> avatar clip")
 
-    @field_validator("narration", "presenter")
+    @field_validator("artwork", "narration", "presenter")
     @classmethod
     def _refs(cls, v: dict[str, str]) -> dict[str, str]:
         if any(not re.fullmatch(r"u[0-9]{2}", k) or not re.fullmatch(r"[0-9a-f]{64}", x) for k, x in v.items()):
@@ -148,7 +153,8 @@ class CreativeLabProviderMedia(BaseModel):
 
     def wanted(self) -> list[tuple[str, str | None, str]]:
         art: list[tuple[str, str | None, str]] = [("artwork", None, self.artwork_sha256)] if self.artwork_sha256 else []
-        return [*art, *(("narration", u, s) for u, s in sorted(self.narration.items())),
+        return [*art, *(("artwork", u, s) for u, s in sorted(self.artwork.items())),
+                *(("narration", u, s) for u, s in sorted(self.narration.items())),
                 *(("presenter", u, s) for u, s in sorted(self.presenter.items()))]
 
 
@@ -290,6 +296,10 @@ class CreativeLabQcOut(BaseModel):
     integrity: Literal["VERIFIED"] = "VERIFIED"
     latest_for_brief: bool
     history: list[CreativeLabQcSummary]
+    asset_requests: list[NewAssetRequest] = Field(default_factory=list, description="new provider assets a defect "
+                                                  "needs; requested only, nothing was sent or paid for")
+    asset_requests_refused: list[str] = Field(default_factory=list, description="checks whose new asset would exceed "
+                                                                                "the limit per item")
     publish: Literal["BLOCKED"] = "BLOCKED"
     approval_effect: Literal["NONE"] = "NONE"
 
@@ -466,12 +476,31 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(409, "REPORT_INTEGRITY_FAILED", "the stored QC report's digest or scope does not match")
         return doc, rep, dict(row)
 
+    def new_assets(t: str, b: str, rep: Any, production: dict[str, Any]) -> tuple[Any, Any]:
+        """What only a new provider asset would fix. Every asset that already replaced another one of the same unit
+        counts against the limit of the item."""
+        from brain_nexus.media.creative import repair as rp
+
+        if not production.get("provider_inputs"):
+            return (), ()
+        brief, _ = load_brief(t, b, rep.brief_id)
+        with svc.db.scoped(t, b) as conn:
+            rows = conn.execute(text(
+                "SELECT report->'production'->'provider_inputs', report->'repair' FROM creative_qc_reports WHERE "
+                "tenant_id=:t AND brand_id=:b AND brief_id=:i ORDER BY created_at, report_id"),
+                {"t": t, "b": b, "i": rep.brief_id}).all()
+        used = {(i["role"], i.get("unit_id"), i["asset_sha256"]) for x in rows for i in _ed(x[0]) or []}
+        tried = [r for x in rows if (r := _ed(x[1])) and r.get("kind") == "attempt"]
+        return rp.asset_requests(brief, production, rep, history=tried,
+                                 prior_requests=len(used) - len({u[:2] for u in used}))
+
     def qc_out(t: str, b: str, report_id: str) -> dict[str, Any]:
         doc, rep, row = load_report(t, b, report_id)
         hist = reports_of(t, b, rep.brief_id)
+        asks, refused = new_assets(t, b, rep, doc.get("production") or {})
         return {"label": LABEL, "summary": qc_summary(row), "qc": rep, "production": doc.get("production") or {},
                 "repair": doc.get("repair"), "latest_for_brief": bool(hist) and hist[-1]["report_id"] == report_id,
-                "history": hist}
+                "history": hist, "asset_requests": list(asks), "asset_requests_refused": list(refused)}
 
     def store_report(p: Principal, b: str, rep: Any, production: dict[str, Any], repair: dict[str, Any] | None
                      ) -> None:
@@ -593,7 +622,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         return {"label": LABEL, "formats": ok, "refused": refused, "topics": topics, "calculations": list(fin.KINDS),
                 "rubric": [{"key": k, "label": lab, "weight": w} for k, lab, w in qc.RUBRIC],
                 "mandatory_overrides": sorted(qc.MANDATORY), "pass_score": qc.PASS_SCORE,
-                "repair_limits": {"max_attempts": rp.MAX_ATTEMPTS, "budget_units": rp.BUDGET_UNITS}}
+                "repair_limits": {"max_attempts": rp.MAX_ATTEMPTS, "budget_units": rp.BUDGET_UNITS,
+                                  "max_new_assets": rp.MAX_NEW_ASSETS}}
 
     @r.post("/briefs", response_model=CreativeLabBatchOut)
     def create_briefs(body: CreativeLabBatchBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -822,6 +852,9 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             artwork = (production.get("artwork") or {}).get("gateway")  # reused: a repair sends nothing new
             given = provider_inputs(p, b, st, [(i["role"], i.get("unit_id"), i["asset_sha256"])  # verified again
                                                for i in production.get("provider_inputs") or []])
+            timed = {i["asset_sha256"]: i.get("words") for i in production.get("provider_inputs") or []}
+            given = [type(i).model_validate({**i.model_dump(), "words": timed[i.asset_sha256]})
+                     if timed.get(i.asset_sha256) else i for i in given]  # the provider's word times stay with it
             registered = 0
             attempt_ids: list[str] = []
 

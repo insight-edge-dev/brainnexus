@@ -1,0 +1,124 @@
+"""Mission 44 (operator OP-11, beyond RC4): when words are spoken, and the captions made from it.
+
+The recordings are locally made test fixtures (``m44_media``), never provider output.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from brain_nexus.media import subtitles
+from brain_nexus.media.creative import qc_media as qm
+from brain_nexus.media.creative import speech as SP
+from brain_nexus.media.creative.language import visible_len
+from brain_nexus.tests import m44_media as M
+from brain_nexus.tests.m44_copy import HINDI
+
+EN = ("Prices rise a little every year. Over twenty years, that adds up: the same money buys less. "
+      "A balance can stay the same, while what it buys falls. Plan for what your money needs to buy.")
+HI = f"{HINDI.hook} {HINDI.key_message} {HINDI.points[0]} {HINDI.takeaway}"
+
+
+@pytest.mark.parametrize("text", [EN, HI], ids=["english", "hindi"])
+def test_words_are_found_from_the_pauses_of_a_recording(tmp_path, text):
+    wav, truth = M.speech(text, seed=3)
+    p = tmp_path / "s.wav"
+    p.write_bytes(wav)
+    heard = SP.listen(p)
+    assert not heard.silent and heard.pauses
+    got = SP.align(text, heard)
+    assert [w.text for w in got] == text.split()
+    off = sorted(abs(a.start_ms - b[1]) for a, b in zip(got, truth, strict=True))
+    assert off[len(off) // 2] <= 120 and off[-1] <= 450, off[-5:]
+    starts = [i for i, w in enumerate(text.split()) if i == 0 or text.split()[i - 1][-1] in ".?!।"]
+    assert max(abs(got[i].start_ms - truth[i][1]) for i in starts) <= 60  # sentence starts carry the captions
+
+
+def test_a_silent_recording_is_noticed(tmp_path):
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(b"\0\0" * 48000)
+    p = tmp_path / "q.wav"
+    p.write_bytes(buf.getvalue())
+    assert SP.listen(p).silent
+
+
+def test_provider_times_win_and_disagreement_is_measured():
+    text = "Prices rise a little every year."
+    given = [("Prices", 100, 400), ("rise", 420, 600), ("a", 610, 640), ("lit", 650, 700), ("tle", 700, 800),
+             ("every", 820, 1000), ("year.", 1010, 1300)]  # the provider split a word
+    words, agreement = SP.from_provider(text, given)
+    assert [w.text for w in words] == text.split() and agreement == 1.0
+    assert (words[3].start_ms, words[3].end_ms) == (650, 800)
+    _w, other = SP.from_provider("Completely different words were said here today", given)
+    assert other < 0.5
+
+
+@pytest.mark.parametrize("text", [EN, HI], ids=["english", "hindi"])
+def test_captions_follow_the_words_and_stay_readable(text):
+    _wav, truth = M.speech(text, seed=5)
+    cues = subtitles.cues_from_words(truth)
+    assert " ".join(" ".join(c.lines) for c in cues) == text
+    starts = {t[1] for t in truth}
+    for a, b in zip(cues, [*cues[1:], None], strict=True):
+        assert a.start_ms in starts and len(a.lines) <= 2
+        assert all(visible_len(x) <= 42 for x in a.lines)
+        assert b is None or a.end_ms <= b.start_ms
+        assert not any(w[-1] in ".?!।" for w in " ".join(a.lines).split()[:-1])  # one sentence per cue
+    srt = subtitles.render_srt(cues)
+    assert qm.caption_drift(srt, [{"words": truth}]) == (0, "")
+
+
+def test_caption_drift_and_changed_words_are_seen():
+    _wav, truth = M.speech(EN, seed=5)
+    cues = subtitles.cues_from_words(truth)
+    late = subtitles.render_srt([c.model_copy(update={"start_ms": c.start_ms + 900, "end_ms": c.end_ms + 900}) for c in cues])
+    assert qm.caption_drift(late, [{"words": truth}])[0] == 900
+    assert "differ" in qm.caption_drift(subtitles.render_srt(cues).replace("twenty", "thirty"), [{"words": truth}])[1]
+    assert "no caption" in qm.caption_drift(subtitles.render_srt(cues[:-1]), [{"words": truth}])[1]
+
+
+@pytest.mark.parametrize("frame", [(1080, 1920), (1920, 1080)], ids=["short", "wide"])
+def test_burned_in_captions_never_join_two_sentences(frame):
+    from brain_nexus.media.composer import captions
+
+    _wav, truth = M.speech(EN, seed=5)
+    band = captions.band(frame, {"top_px": 60, "bottom_px": 60, "left_px": 60, "right_px": 60})
+    parts = captions.split(subtitles.cues_from_words(truth), band, captions.font_for("b"), timed=truth)
+    assert " ".join(" ".join(p.lines) for p in parts) == EN
+    for p in parts:
+        words = " ".join(p.lines).split()
+        assert not any(w[-1] in ".?!" for w in words[:-1])
+        assert p.start_ms in {t[1] for t in truth}  # it appears with its first word
+    assert all(a.end_ms <= b.start_ms for a, b in zip(parts, parts[1:], strict=False))
+
+
+@pytest.mark.parametrize("face", [(224, 172, 140), (196, 142, 108), (141, 85, 54), (92, 58, 40)])
+@pytest.mark.parametrize("room", [(40, 60, 58), (235, 230, 222), (200, 170, 130), (20, 22, 30)])
+def test_a_low_head_is_moved_up_whatever_the_face_and_the_room(face, room):
+    """A mouth behind the words is the first thing a viewer notices. The hair may be as dark as the room."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from brain_nexus.media.creative import motion as MO
+
+    for top in (0.05, 0.2, 0.3):
+        im = Image.new("RGB", (540, 960), room)
+        d, y = ImageDraw.Draw(im), top * 960
+        d.ellipse((170, y, 370, y + 260), fill=(30, 22, 20))
+        d.ellipse((185, y + 55, 355, y + 300), fill=face)
+        d.rectangle((60, y + 340, 480, 960), fill=(38, 58, 92))
+        b = io.BytesIO()
+        im.save(b, "PNG")
+        want = max(0.0, min(0.12, (top - MO.HEAD_TOP) / (1 - top)))
+        assert abs(MO.head_lift(b.getvalue()) - want) <= 0.035
+    wide = io.BytesIO()
+    Image.new("RGB", (960, 540), room).save(wide, "PNG")
+    assert MO.head_lift(wide.getvalue()) == 0.0
