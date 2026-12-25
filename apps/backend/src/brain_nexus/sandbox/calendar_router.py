@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from collections import Counter
 from typing import Any
 
@@ -223,8 +224,11 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
 
         def run(key: str) -> dict[str, Any]:
             words = set(re.findall(r"[a-z]+", low))
+            # Mission 44: named after the request, so the repetition of a request whose worker stopped finds its own entry
+            eid = uuid.uuid5(uuid.NAMESPACE_URL, "\n".join(("bn-calendar-entry", p.scope.tenant_id, b, p.actor_id, key,
+                                                             body.model_dump_json())))
             ids = call(brain.calendar.insert_entries, p.scope.tenant_id, b, p.actor_id, [{
-                "channel_id": c["channel_id"], "platform": c["platform"], "planned_date": body.planned_date,
+                "entry_id": str(eid), "channel_id": c["channel_id"], "platform": c["platform"], "planned_date": body.planned_date,
                 "slot_local": body.slot_local, "timezone": tz, "topic": body.topic, "topic_key": topic_key(body.topic),
                 "angle": body.angle, "category": body.category, "format": fmt,
                 "priority": body.priority, "financial": bool(words & set(FINANCE_TERMS)) or wording.financial_hi(body.topic),

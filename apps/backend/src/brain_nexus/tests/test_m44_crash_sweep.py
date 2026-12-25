@@ -8,6 +8,7 @@ import threading
 from contextlib import contextmanager
 
 import pytest
+from temporalio import activity
 
 from brain_nexus.infra.db import Database
 from brain_nexus.tests import test_m44_production_handover as H
@@ -15,11 +16,14 @@ from brain_nexus.tests.test_m44_production_handover import Died, _get, _queued, 
 
 THINGS = ("river", "maple", "copper", "violin", "harbour", "lantern", "meadow", "saddle", "anchor", "velvet", "thimble", "orchard",
           "canyon", "pebble", "walnut", "beacon", "ribbon", "glacier", "kettle", "falcon")
+PLACES = ("autumn", "winter", "summer", "monsoon", "morning", "evening", "midnight", "sunrise", "Monday", "Tuesday", "Friday", "Sunday",
+          "January", "April", "August", "October", "childhood", "travel", "silence", "thunder")
 
 
 @contextmanager
 def stops_after(monkeypatch, n: int | None):
-    """The process is gone after the n-th save: every later one fails too. Yields the number of saves seen."""
+    """The process is gone after the n-th save: every later one fails too. Yields the number of saves seen. Saves inside
+    a Temporal activity are not counted: a dead process reports nothing there, Temporal gives the step to the next worker."""
     seen, lock, real = [0], threading.Lock(), Database.scoped
 
     @contextmanager
@@ -28,6 +32,8 @@ def stops_after(monkeypatch, n: int | None):
             raise Died("gone")
         with real(self, *a, **kw) as conn:
             yield conn
+        if activity.in_activity():
+            return
         with lock:
             seen[0] += 1
             last = n is not None and seen[0] >= n
@@ -40,7 +46,7 @@ def stops_after(monkeypatch, n: int | None):
 
 
 def _topic(i: int) -> str:
-    return f"The {THINGS[i % 20]} {THINGS[(i // 20 + i + 7) % 20]} way of accepting"
+    return f"The {THINGS[i % 20]} of {PLACES[(i // 20 + i) % 20]} and its way of accepting"
 
 
 def test_a_run_survives_a_stop_after_any_save(env, monkeypatch):  # noqa: F811

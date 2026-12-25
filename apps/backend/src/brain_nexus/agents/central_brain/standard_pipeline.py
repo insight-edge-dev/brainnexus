@@ -280,11 +280,13 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
         raise
     final = views[-1]
     fields = {"content_execution_id": uuid.UUID(final["execution_id"])}
-    if final["status"] == "AWAITING_APPROVAL" and final.get("approval_id"):
+    if entry["status"] == "AWAITING_APPROVAL":
+        pass  # the interrupted request had come this far
+    elif final["status"] == "AWAITING_APPROVAL" and final.get("approval_id"):
         brain.calendar.transition(t, brand, entry_id, "AWAITING_APPROVAL", actor="central-brain",
                                   reason="W06 candidate pending independent human approval",
                                   fields={**fields, "approval_id": uuid.UUID(final["approval_id"]), "last_error": None},
-                                  correlation_id=correlation_id)
+                                  correlation_id=correlation_id, request=key)
     else:
         msg = ((final.get("failure") or {}).get("message") or final["status"])[:300]
         brain.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",

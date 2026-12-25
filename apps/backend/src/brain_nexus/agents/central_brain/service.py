@@ -962,12 +962,14 @@ class CentralBrain:
         return self.submit(p, req, f"calendar-plan:{idem}", correlation_id)
 
     def interrupted(self, p: Principal, brand_id: str, entry: dict[str, Any], idempotency_key: str) -> bool:
-        """Mission 44: is this the repetition of a drafting request whose caller died? Then the entry is DRAFTING already,
-        because of this request, or the execution exists; the request goes on with it."""
+        """Mission 44: is this the repetition of a drafting request whose caller died? Then the entry is DRAFTING (or its
+        finished draft already waits for a person) because of this request, or the execution exists; the request goes on."""
+        if entry["status"] not in ("DRAFTING", "AWAITING_APPROVAL"):
+            return False
+        if self.calendar.started_by(p.scope.tenant_id, brand_id, str(entry["entry_id"]), entry["status"], idempotency_key):
+            return True
         if entry["status"] != "DRAFTING":
             return False
-        if self.calendar.started_by(p.scope.tenant_id, brand_id, str(entry["entry_id"]), "DRAFTING", idempotency_key):
-            return True
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             return conn.execute(text("SELECT 1 FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
                                 {"t": p.scope.tenant_id, "k": idempotency_key}).first() is not None
@@ -1001,11 +1003,13 @@ class CentralBrain:
                                      correlation_id=correlation_id)
             raise
         fields = {"content_execution_id": uuid.UUID(view["execution_id"])}
-        if view["status"] == "AWAITING_APPROVAL" and view.get("approval_id"):
+        if entry["status"] == "AWAITING_APPROVAL":
+            pass  # the interrupted request had come this far
+        elif view["status"] == "AWAITING_APPROVAL" and view.get("approval_id"):
             self.calendar.transition(t, brand, entry_id, "AWAITING_APPROVAL", actor="central-brain",
                                      reason=f"{view['spec_workflow_id']} draft pending human approval",
                                      fields={**fields, "approval_id": uuid.UUID(view["approval_id"]),
-                                             "last_error": None}, correlation_id=correlation_id)
+                                             "last_error": None}, correlation_id=correlation_id, request=key)
         else:
             msg = ((view.get("failure") or {}).get("message") or view["status"])[:300]
             self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
