@@ -39,7 +39,7 @@ function catalog(): Map<string, NavEntry> {
 const PLANNED_SETTINGS: NavEntry = { label: "Settings", icon: "settings", planned: true };
 
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/provider-selection", "/workspace"] },
+  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/workspace", "/settings/content"] },
   { label: "Content operations", items: ["/operations", "/content", "/content/requests", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media/library", "/media"] },
   // Mission 41 central merge: Lane C creative production lab (briefs, QC & output, Creative DNA; internal principals only)
   { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },
@@ -56,14 +56,14 @@ const SUPER_ADMIN: Layout = [
 
 const CLIENT: Layout = [
   { label: "Workspace", items: ["/", "/content", "/operations", "/content/requests", "/studio", "/media/library", "/media", "/content/published", "/calendar", "/approvals"] },
-  { label: "Brand & intelligence", items: ["/workspace", "/platforms", "/intelligence", "/intelligence/brain", "/memory"] },
+  { label: "Brand & intelligence", items: ["/workspace", "/settings/content", "/platforms", "/intelligence", "/intelligence/brain", "/memory"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Category intelligence", items: ["/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
   { label: "Automation", items: ["/automations", "/executions", "/runs", "/workflows"] },
   { label: "Insights", items: ["/analytics", "/cockpit", "/credits"] },
 ];
 
-const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin", PLANNED_SETTINGS] }];
+const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin"] }];
 
 /**
  * Read-only client accounts: only the pages whose endpoints accept a client principal (client_ok on the backend;
@@ -71,8 +71,8 @@ const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/a
  */
 const VIEWER: Layout = [
   { label: "Workspace", items: ["/", "/content", "/content/requests", "/content/published"] },
-  { label: "Brand", items: ["/workspace", "/automations", "/executions", "/cockpit"] },
-  { label: "Account", items: ["/session", PLANNED_SETTINGS] },
+  { label: "Brand", items: ["/workspace", "/settings/content", "/automations", "/executions", "/cockpit"] },
+  { label: "Account", items: ["/session"] },
 ];
 
 function build(layout: Layout, cat: Map<string, NavEntry>): NavGroup[] {

@@ -213,6 +213,10 @@ const WA_DETAIL_OPAQUE = /^\$\.items\[\d+\]\.detail$/;
  * (e.g. "sig-cricket-trend-001"), wherever a W03 result/report is returned (brain/executions, research runs,
  * readiness). Its keys are data, not wire field names; only that map is exempt. */
 const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
+/** Mission 44, narrow and documented backend wire gap (reported to central; remove once fixed): the provider selection and
+ * provider option models declare plain `datetime` fields, so their times carry microseconds or no fraction at all instead
+ * of ms-Z. Only these named time values are exempt; every key and everything else is still checked. */
+const PROVIDER_TS = /\.(created_at|updated_at|recorded_at|accounts_read_at|read_at|expires_at|stopped_at)$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   const own = pathOpaque(path);
   return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
@@ -225,6 +229,7 @@ function pathOpaque(path: string): ((p: string) => boolean) | undefined {
   if (path === "youtube/readiness") return (p) => YT_READINESS_OPAQUE.test(p);
   if (path === "youtube/quota" || path.startsWith("youtube/quota?")) return (p) => YT_QUOTA_OPAQUE.test(p);
   if (/^approvals\/[^/]+\/signoffs$/.test(path)) return (p) => SIGNOFF_TS.test(p);
+  if (/^(platform\/provider-selections|provider-options)([/?]|$)/.test(path)) return (p) => PROVIDER_TS.test(p);
   if (path.startsWith("automations")) return (p) => AUTOMATION_OPAQUE.test(p);
   if (path.startsWith("production/")) return (p) => PRODUCTION_OPAQUE.test(p);
   if (path.startsWith("creative/")) return (p) => CREATIVE_OPAQUE.test(p);
@@ -313,6 +318,11 @@ export const sandboxApi = {
   brands: () => sandboxGet<BrandList>("brands?limit=100"),
   channels: () => sandboxGet<ChannelList>("channels?limit=100"),
   approvals: () => sandboxGet<ApprovalList>("approvals?limit=100"),
+  /** One page of the queue, newest first; working steps of the Central Brain only when asked for. */
+  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null }) =>
+    sandboxGet<ApprovalList>(
+      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined }))}`,
+    ),
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),
   agents: () => sandboxGet<AgentList>("agents?limit=100"),

@@ -223,3 +223,6 @@ export const CONTENT_ERROR_TEXT: Record<string, string> = {
   NOT_STORED: "The asset is recorded on the run, but its bytes are not stored any more.",
   CALENDAR_RELEASE_FAILED: "The previous version's calendar entry could not be released, so no new version was started.",
 };
+
+/** The production of this item is still working: the page looks again by itself. */
+export const isProducing = (status: string | null | undefined): boolean => ["researching", "planning", "generating", "rendering", "quality_review"].includes(status ?? "");

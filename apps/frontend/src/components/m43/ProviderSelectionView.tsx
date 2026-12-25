@@ -11,14 +11,16 @@ import type { ProviderChoice, ProviderSelectionList, ProviderSelectionOut, Provi
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi, platformApi, type ClientOut } from "../../lib/multiclient-client";
-import { choiceName, conditionText, CONTENT_TYPES, LANGUAGES, providerSelectionApi, selectionText, sourceText, STEPS, type StepKey } from "../../lib/provider-selection-client";
+import { choiceName, conditionText, CONTENT_TYPES, languageName, LANGUAGES, providerSelectionApi, selectionText, settingName, sourceText, STEPS, toggleMay, type StepKey } from "../../lib/provider-selection-client";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useActorRoles } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
+import { PeoplePicker } from "../m44/PeoplePicker";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
+const PEOPLE = ["avatar", "voice_en", "voice_hi"] as const;
 const ADMIN = { anyOf: ["platform_admin"], what: "Choosing providers" } as const;
 
 function Header() {
@@ -26,7 +28,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Super Admin"
       title="Provider selection"
-      subtitle="Choose who writes, narrates and presents each piece. Set it for everyone, one client, one brand, or only for a language, content type or length. The most specific choice wins."
+      subtitle="Choose who writes, narrates and presents each piece, and what each client may choose itself. Set it for everyone, one client, one brand, or only for a language, content type or length. The most specific choice wins."
     />
   );
 }
@@ -54,8 +56,10 @@ interface Draft {
   max_seconds: string;
   steps: Partial<Record<StepKey, string>>;
   voices: Record<string, string>;
+  avatar: string;
+  may: Record<string, string[]>;
 }
-const EMPTY: Draft = { id: null, version: 0, name: "", tenant_id: "", brand_id: "", language: "", content_type: "", min_seconds: "", max_seconds: "", steps: {}, voices: {} };
+const EMPTY: Draft = { id: null, version: 0, name: "", tenant_id: "", brand_id: "", language: "", content_type: "", min_seconds: "", max_seconds: "", steps: {}, voices: {}, avatar: "", may: {} };
 
 const draftOf = (r: ProviderSelectionOut): Draft => ({
   id: r.rule_id,
@@ -69,11 +73,13 @@ const draftOf = (r: ProviderSelectionOut): Draft => ({
   max_seconds: r.max_seconds ? String(r.max_seconds) : "",
   steps: Object.fromEntries(STEPS.map(({ key }) => [key, r.selection[key] ?? ""])) as Draft["steps"],
   voices: { ...(r.selection.voices ?? {}) },
+  avatar: r.selection.avatar ?? "",
+  may: { ...(r.selection.client_may ?? {}) },
 });
 
 function choiceOf(d: Draft): ProviderChoice {
   const voices = Object.fromEntries(Object.entries(d.voices).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
-  return { ...Object.fromEntries(STEPS.filter(({ key }) => d.steps[key]).map(({ key }) => [key, d.steps[key]])), voices } as ProviderChoice;
+  return { ...Object.fromEntries(STEPS.filter(({ key }) => d.steps[key]).map(({ key }) => [key, d.steps[key]])), voices, ...(d.avatar ? { avatar: d.avatar } : {}), ...(Object.keys(d.may).length ? { client_may: d.may } : {}) } as ProviderChoice;
 }
 
 function useBrands(mode: ApiMode, tenantId: string): ClientOut["brands"] {
@@ -126,7 +132,7 @@ function Connected({ mode }: { mode: ApiMode }) {
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const choice = choiceOf(draft);
-  const chosen = STEPS.some(({ key }) => choice[key]) || Object.keys(choice.voices ?? {}).length > 0;
+  const chosen = STEPS.some(({ key }) => choice[key]) || Object.keys(choice.voices ?? {}).length > 0 || !!draft.avatar || Object.keys(draft.may).length > 0;
   const editing = draft.id !== null;
   const num = (v: string) => (v ? Number(v) : null);
 
@@ -211,7 +217,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                             {r.brand_id ? <div className="cell-sub">brand {r.brand_id}</div> : null}
                           </td>
                           <td>{conditionText(r)}</td>
-                          <td>{selectionText(r.selection)}</td>
+                          <td style={{ minWidth: 220 }}>{selectionText(r.selection)}</td>
                           <td>
                             {formatUtc(r.updated_at)}
                             <div className="cell-sub">
@@ -238,7 +244,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               )}
             </section>
 
-            <div className="grid grid-2 section" style={{ alignItems: "start" }}>
+            <div className="stack section">
               <section className="card" aria-labelledby="ps-form-h">
                 <div className="card-head">
                   <div>
@@ -258,7 +264,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                     <label htmlFor={nameId}>Name</label>
                     <input id={nameId} className="input" required maxLength={60} pattern="[A-Za-z0-9][A-Za-z0-9 ._\-]*" value={draft.name} onChange={(e) => set({ name: e.target.value })} data-testid="ps-name" />
                   </div>
-                  <div className="grid grid-2">
+                  <div className="form-grid">
                     <Select label="Client" any="Every client" value={draft.tenant_id} options={orgs} disabled={editing} onChange={(v) => set({ tenant_id: v, brand_id: "" })} testId="ps-client" />
                     <Select label="Brand" any="Every brand" value={draft.brand_id} options={(brands ?? []).map((b) => ({ value: b.brand_id, label: b.name ?? b.brand_id }))} disabled={editing || !draft.tenant_id} onChange={(v) => set({ brand_id: v })} testId="ps-brand" />
                     <Select label="Language" any="Any language" value={draft.language} options={LANGUAGES} disabled={editing} onChange={(v) => set({ language: v })} testId="ps-language" />
@@ -266,17 +272,60 @@ function Connected({ mode }: { mode: ApiMode }) {
                     <Seconds label="From (seconds)" value={draft.min_seconds} disabled={editing} onChange={(v) => set({ min_seconds: v })} />
                     <Seconds label="Up to (seconds)" value={draft.max_seconds} disabled={editing} onChange={(v) => set({ max_seconds: v })} />
                   </div>
-                  <div className="grid grid-2">
-                    {STEPS.map(({ key, label }) => (
-                      <Select key={key} label={label} any="No change" value={draft.steps[key] ?? ""} options={(data.choices[key] ?? []).map((v) => ({ value: v, label: choiceName(v) }))} onChange={(v) => set({ steps: { ...draft.steps, [key]: v } })} testId={`ps-step-${key}`} />
-                    ))}
-                    {LANGUAGES.map((l) => (
-                      <div className="field" key={l.value}>
-                        <label htmlFor={`${voiceId}-${l.value}`}>{l.label} voice ID (optional)</label>
-                        <input id={`${voiceId}-${l.value}`} className="input" maxLength={128} pattern="[A-Za-z0-9_\-]*" value={draft.voices[l.value] ?? ""} onChange={(e) => set({ voices: { ...draft.voices, [l.value]: e.target.value } })} />
+                  <fieldset className="fieldset">
+                    <legend>What this choice sets</legend>
+                    <div className="form-grid">
+                      {STEPS.map(({ key, label }) => (
+                        <Select key={key} label={label} any="No change" value={draft.steps[key] ?? ""} options={(data.choices[key] ?? []).map((v) => ({ value: v, label: choiceName(v) }))} onChange={(v) => set({ steps: { ...draft.steps, [key]: v } })} testId={`ps-step-${key}`} />
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset className="fieldset" data-testid="ps-client-may">
+                    <legend>What the client may choose itself</legend>
+                    <p className="small muted" style={{ margin: 0 }}>
+                      The client sees only the ticked options, under Content Settings. Nothing ticked: the client cannot change it.
+                    </p>
+                    <div className="may-grid">
+                      {Object.entries(data.client_options).map(([key, options]) => (
+                        <div key={key} role="group" aria-label={settingName(key)}>
+                          <strong className="small">{settingName(key)}</strong>
+                          {options.map((o) => (
+                            <label key={o} className="row small" style={{ gap: "0.35rem", flexWrap: "nowrap" }}>
+                              <input type="checkbox" checked={(draft.may[key] ?? []).includes(o)} onChange={() => set({ may: toggleMay(draft.may, key, o) })} data-testid={`ps-may-${key}-${o}`} /> {choiceName(o)}
+                            </label>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset className="fieldset">
+                    <legend>Presenter and voices</legend>
+                    {draft.avatar || Object.values(draft.voices).some(Boolean) || PEOPLE.some((k) => draft.may[k]?.length) ? (
+                      <p className="small" style={{ margin: 0 }} data-testid="ps-people-summary">
+                        Presenter: {draft.avatar ? <code>{draft.avatar}</code> : "no change"}
+                        {LANGUAGES.map((l) => (draft.voices[l.value] ? <Fragment key={l.value}> · {l.label} voice: <code>{draft.voices[l.value]}</code></Fragment> : null))}
+                        {PEOPLE.map((k) => (draft.may[k]?.length ? <Fragment key={k}> · {settingName(k)}: client may choose from {draft.may[k].length}</Fragment> : null))}
+                      </p>
+                    ) : null}
+                    {draft.tenant_id ? (
+                      <PeoplePicker mode={mode} tenant={draft.tenant_id} brand={draft.brand_id} value={draft} onChange={(v) => set(v)} />
+                    ) : (
+                      <p className="small muted" data-testid="ps-people-hint" style={{ margin: 0 }}>
+                        Choose a client above to see the presenters and voices with their samples and recorded consent.
+                      </p>
+                    )}
+                    <details>
+                      <summary className="small">Enter a voice ID by hand</summary>
+                      <div className="form-grid">
+                        {LANGUAGES.map((l) => (
+                          <div className="field" key={l.value}>
+                            <label htmlFor={`${voiceId}-${l.value}`}>{l.label} voice ID (optional)</label>
+                            <input id={`${voiceId}-${l.value}`} className="input" maxLength={128} pattern="[A-Za-z0-9_\-]*" value={draft.voices[l.value] ?? ""} onChange={(e) => set({ voices: { ...draft.voices, [l.value]: e.target.value } })} />
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </details>
+                  </fieldset>
                   <div className="row">
                     <button type="submit" className="btn btn-primary" disabled={!!block || a.busy || !draft.name.trim() || !chosen} data-testid="ps-save">
                       {editing ? "Save changes…" : "Add choice…"}
@@ -290,6 +339,18 @@ function Connected({ mode }: { mode: ApiMode }) {
                 </form>
               </section>
               <Check mode={mode} orgs={orgs} />
+              <section className="card" aria-labelledby="ps-cap-h">
+                <div className="card-head">
+                  <h2 id="ps-cap-h">What the presenter provider offers</h2>
+                </div>
+                <ul className="card-body small plain" style={{ paddingLeft: "2.2rem" }} data-testid="ps-capabilities">
+                  {data.capabilities.map((c) => (
+                    <li key={c.key}>
+                      <strong>{c.name}</strong> <span className={`badge ${c.status === "used" ? "badge-ok" : "badge-neutral"}`}>{c.status === "used" ? "in use" : c.status === "optional" ? "optional" : "not used"}</span> {c.note}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             </div>
 
             {dialog ? (
@@ -366,6 +427,12 @@ function Check({ mode, orgs }: { mode: ApiMode; orgs: { value: string; label: st
                   <dd data-testid={`ps-check-${key}`}>{choiceName(out[key])}</dd>
                 </Fragment>
               ))}
+              <dt>Who presents</dt>
+              <dd>{out.avatar ? <code>{out.avatar}</code> : "not chosen"}</dd>
+              <dt>Voices</dt>
+              <dd>{Object.keys(out.voices).length ? Object.entries(out.voices).map(([k, v]) => `${languageName(k)}: ${v}`).join(" · ") : "not chosen"}</dd>
+              <dt>Client may choose</dt>
+              <dd>{Object.keys(out.client_may).length ? Object.keys(out.client_may).map(settingName).join(", ") : "nothing"}</dd>
             </dl>
             <p className="small muted">Decided by, weakest first: {out.decided_by.map(sourceText).join(" → ")}.</p>
           </div>

@@ -22,6 +22,7 @@ import {
   contentMediaUrl,
   contentPackageUrl,
   durationText,
+  isProducing,
   slides as slidesOf,
   stageBadgeClass,
   statusBadgeClass,
@@ -35,6 +36,7 @@ import { automationsApi, intentKey, microcredits, registerErrorText } from "../.
 import { productionApi } from "../../lib/production-client";
 import { libraryHref } from "../../lib/run-files";
 import { missingScope } from "../../lib/scope-required";
+import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
@@ -104,6 +106,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
   }, []);
 
   const router = useRouter();
+  usePoll(detail.refresh, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
   if (missingScope(detail.state.error) === "client") {
     const use = (t: string) => {
@@ -135,7 +138,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
             }
             actions={back}
           />
-          <StatusCard d={d} onVersion={choose} />
+          <StatusCard d={d} tenant={tenant} onVersion={choose} />
           <section className="card card-pad" aria-label="Lifecycle">
             <LifecycleStrip itemId={contentId} tenant={tenant} version={version} onOutput={openOutput} onChange={detail.refresh} stamp={d.status} />
           </section>
@@ -172,7 +175,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
 }
 
 // ---- status -------------------------------------------------------------------------------------------------------
-function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: number | null) => void }) {
+function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: string | null; onVersion: (v: number | null) => void }) {
   const latest = d.selected_version === d.versions_count;
   return (
     <section className="card card-pad" data-testid="content-status" aria-label="Lifecycle status">
@@ -192,6 +195,12 @@ function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: num
           <p style={{ margin: 0 }} data-testid="content-status-reason">
             {d.selected_status_reason}
           </p>
+          {latest && isProducing(d.selected_status) ? (
+            <p className="small" style={{ margin: 0 }} role="status" data-testid="content-producing">
+              <span className="spinner" aria-hidden="true" /> This version is being produced. The page follows by itself; you can leave it and come back.{" "}
+              {d.links.execution ? <Link href={`${d.links.execution}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`}>Watch it live</Link> : null}
+            </p>
+          ) : null}
           {d.selected_required_action ? (
             <p className="small" style={{ margin: 0 }} data-testid="content-required-action">
               <Icon name="arrow" size={13} /> <strong>Next:</strong> {d.selected_required_action}
@@ -1172,7 +1181,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
             void a.run(async () => {
               const r = await contentApi.regenerate(d.content_id, tenant, { expected_version: acts.expected_version, feedback: note.trim() || null }, key);
               onVersion(null);
-              return finish(`Version ${r.new_version ?? "?"} started (production run ${shortId(r.production_run_id)}). It follows the same stages and needs its own approval.`);
+              return finish(`Version ${r.new_version ?? "?"} started. Its progress is shown at the top of this page; it needs its own approval.`);
             })
           }
         >

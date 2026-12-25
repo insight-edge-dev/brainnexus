@@ -141,7 +141,7 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
                 Open the {KIND_LABEL[g.parent.kind].toLowerCase()}
               </Link>
             ) : null}
-            {g.content_id ? (
+            {g.content_id && !g.test_run ? (
               <Link className="btn btn-primary" href={contentHref(g.content_id, tenant)} data-testid="ex-content">
                 Open the content
               </Link>
@@ -317,7 +317,7 @@ function Results({ g, tenant, name, onSelect }: { g: ExecutionGraphOut; tenant: 
   const files = shown.length ? shown : viewingOrder(g.files);
   const index = Math.max(0, files.findIndex((f) => f.sha256 === sel));
   const at = { contentId: g.content_id, tenant, brand: g.brand_id };
-  const pack = g.content_id ? contentPackageUrl(g.content_id, tenant, null) : null;
+  const pack = g.content_id && !g.test_run ? contentPackageUrl(g.content_id, tenant, null) : null;
   return (
     <section className="card" aria-labelledby="ex-files-h" data-testid="ex-files">
       <div className="card-head">

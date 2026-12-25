@@ -102,6 +102,8 @@ export function readMedia(s: Pick<StageOut, "media">): StageMedia[] {
 }
 
 /** A run waits on the requester's action (approval decision elsewhere, evidence or review); the backend decides. */
+export const isWorking = (status: string): boolean => status === "QUEUED" || status === "RUNNING";
+
 export function isAwaiting(status: ProductionRunOut["run_status"]): boolean {
   return status === "AWAITING_APPROVAL" || status === "AWAITING_EVIDENCE" || status === "AWAITING_REVIEW";
 }

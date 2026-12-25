@@ -87,6 +87,12 @@ export function isTextMime(mime: string | null): boolean {
 
 function TextFile({ load }: { load: () => Promise<ContentTextPreview> }) {
   const file = useSandbox("connected-sandbox", load);
+  if (file.state.error?.error_code === "NOT_PREVIEWABLE")
+    return (
+      <div className="media-thumb viewer-none" data-testid="content-preview-none">
+        This file has no inline preview. Use the download.
+      </div>
+    );
   return (
     <SectionGate state={file.state} retry={file.retry} what="Text file" testId="viewer-text-state" rows={1}>
       {(d) => (
@@ -143,7 +149,7 @@ export function FileView({ item, onOpen }: { item: ViewerItem; onOpen?: () => vo
   if (item.url && item.kind === "video") {
     return (
       <video key={item.url} src={item.url} poster={item.poster ?? undefined} controls playsInline preload="metadata" className="viewer-video" aria-label={item.label} onError={fail} data-testid="content-preview-video">
-        {captions ? <track kind="captions" src={captions} label={item.captions?.label} default data-testid="viewer-captions" /> : null}
+        {captions ? <track kind="captions" src={captions} label={item.captions?.label} data-testid="viewer-captions" /> : null}
       </video>
     );
   }

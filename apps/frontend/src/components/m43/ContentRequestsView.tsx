@@ -8,8 +8,8 @@
  * shown for an accepted request is the status of its content item. A Super Admin reads all requests and answers none.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { contentHref, statusBadgeClass } from "../../lib/content-client";
+import { useCallback, useId, useRef, useState, type FormEvent } from "react";
+import { contentHref, isProducing, statusBadgeClass } from "../../lib/content-client";
 import {
   REQUEST_ERROR_TEXT,
   REQUEST_FORMATS,
@@ -26,6 +26,7 @@ import {
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { automationsApi, intentKey, registerErrorText } from "../../lib/multiclient-client";
+import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
@@ -228,16 +229,13 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
   const [progress, setProgress] = useState(false);
   const [starting, setStarting] = useState(false);
   const busyStart = r.starting || starting;
-  useEffect(() => {
-    if (!r.starting) return;
-    const t = setInterval(onChanged, 15_000);
-    return () => clearInterval(t);
-  }, [r.starting, onChanged]);
-  // starting a production takes minutes: the dialog closes at once and the request itself says what happens
+  const producing = isProducing(r.content_status);
+  usePoll(onChanged, 5_000, r.starting || producing);
+  // a production takes minutes: it is queued at once and the request itself says what happens
   const accept = async (automationId: string | null) => {
     setAsk(null);
     setStarting(true);
-    await act(() => contentRequestsApi.accept(r.request_id, automationId), automationId ? "Accepted. The automation run is queued." : "Accepted. The content was produced and is linked below.");
+    await act(() => contentRequestsApi.accept(r.request_id, automationId), automationId ? "Accepted. The automation run is queued." : "Accepted. The production has started; its progress is shown below.");
     setStarting(false);
   };
   const act = async (fn: () => Promise<unknown>, done: string) => {
@@ -280,7 +278,7 @@ function Row({ r, admin, automations, onChanged }: { r: ClientContentRequest; ad
           <summary className="small">Progress</summary>
           {progress ? <LifecycleStrip itemId={`rq-${r.request_id}`} tenant={admin ? r.tenant_id : null} onChange={onChanged} /> : null}
         </details>
-        {busyStart ? (
+        {busyStart || producing ? (
           <p className="small" style={{ margin: 0 }} role="status" data-testid="request-starting">
             <span className="spinner" aria-hidden="true" /> The content is being produced. This can take a few minutes; you can leave this page and come back.
           </p>
