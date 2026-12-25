@@ -153,7 +153,7 @@ class BriefRequest(_M):
         for key, unset in (("artwork_led", False), ("category", "finance"), ("dataset", None), ("language", "en")):
             if doc[key] == unset:
                 del doc[key]
-        for key in ("sources", "pictures"):
+        for key in ("sources", "pictures", "exact"):
             if doc.get("copy_override") and not doc["copy_override"][key]:
                 del doc["copy_override"][key]
         return json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
@@ -1443,6 +1443,8 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         elig = eligible_families(fmt.layouts, _available(t, c, r.language))
         if _supplied(t) and fmt.kind not in ("static", "thumbnail"):  # the units after it tell the points one by one
             elig = [f for f in elig if f not in ("framework_grid", "checklist_card")] or elig
+        if fmt.kind == "carousel":  # its first page is a cover: one line and a picture that make one want the next page
+            elig = [f for f in elig if LEAD_ROLE[f] == "cover"] or elig
         if r.artwork_led:
             elig = [f for f in elig if f in ARTWORK_LED and f in fmt.layouts]
             if not elig:

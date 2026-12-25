@@ -222,7 +222,9 @@ def _grid(im: Any, side: int = 48) -> list[list[float]]:
     for i, x in enumerate((0, small.width - rim)):
         ends.paste(soft.crop((x, 0, x + rim, small.height)).resize((1, small.height), Image.Resampling.BOX), (i, 0))
     behind = ends.resize(small.size, Image.Resampling.BILINEAR, box=(0.5, 0, 1.5, small.height))
-    odd = ImageChops.difference(soft, behind).convert("L").point(lambda v: v // 3)
+    # light and shadow change how bright a wall is, a subject also has another colour: colour counts more
+    dy, db, dr = ImageChops.difference(soft.convert("YCbCr"), behind.convert("YCbCr")).split()
+    odd = ImageChops.add(dy.point(lambda v: v // 9), ImageChops.add(db, dr).point(lambda v: min(255, round(v * 1.4))))
     e = ImageChops.add(edge, odd).crop((1, 1, small.width - 1, small.height - 1)).resize(
         (cols, rows), Image.Resampling.BOX).tobytes()
     top = max(e) or 1
@@ -230,15 +232,29 @@ def _grid(im: Any, side: int = 48) -> list[list[float]]:
 
 
 def _focus(grid: list[list[float]]) -> Box:
-    """Where the subject is (fractions of the picture): the span of the cells that stand out, the centre first."""
+    """Where the subject is (fractions of the picture): the span of the cells that stand out, the centre first. Only the
+    strongest connected part and what is nearly as strong count: a beam of light on the wall is no subject."""
     rows, cols = len(grid), len(grid[0])
     w = [[g * (1.15 - 0.55 * (abs((c + 0.5) / cols - 0.5) * 2) ** 2) for c, g in enumerate(row)] for row in grid]
     flat = sorted(v for row in w for v in row)
-    cut = max(flat[int(len(flat) * 0.8)], flat[-1] * 0.25)
+    cut = max(flat[int(len(flat) * 0.8)], flat[-1] * 0.3)
+    on = {(r, c) for r in range(rows) for c in range(cols) if w[r][c] >= cut}
+    parts: list[tuple[float, set[tuple[int, int]]]] = []
+    while on:
+        todo, part = [on.pop()], set()
+        while todo:
+            r, c = todo.pop()
+            part.add((r, c))
+            near = {(r + i, c + k) for i in (-1, 0, 1) for k in (-1, 0, 1)} & on
+            on -= near
+            todo += near
+        parts.append((sum(w[r][c] ** 2 for r, c in part), part))
+    most = max((p[0] for p in parts), default=0.0)
+    keep = set().union(*(p[1] for p in parts if p[0] >= 0.3 * most))
     xs, ys = [0.0] * cols, [0.0] * rows
     for r in range(rows):
         for c in range(cols):
-            v = w[r][c] if w[r][c] >= cut else 0.0
+            v = w[r][c] if (r, c) in keep else 0.0
             xs[c] += v
             ys[r] += v
 

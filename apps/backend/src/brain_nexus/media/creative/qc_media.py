@@ -214,7 +214,7 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
     over = [(o["id"], f"{o['share']:.0%}") for o in m.get("on_subject") or [] if o["share"] > ON_SUBJECT]
     if m.get("photo"):
         add(f"V-ON-SUBJECT:{tid}", "visual_design", not over, "major", "layout", "no words over the picture's subject"
-            if not over else f"words over the picture's subject: {over[:4]}", target=tid)
+            if not over else f"words over the picture's subject: {over[:4]}", target=tid, repairable=True)
     if m.get("beside_picture") is not None:
         add(f"V-THIN:{tid}", "visual_design", m["beside_picture"] >= THIN_PAGE, "major", "layout",
             f"words take {m['beside_picture']:.0%} of the height beside the picture (at least {THIN_PAGE:.0%})", target=tid)

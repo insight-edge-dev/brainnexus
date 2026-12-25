@@ -14,6 +14,10 @@ units reserved per item (each attempt reserves its estimated cost BEFORE it runs
 is refused). When the quality stays unacceptable the item is HELD with the reason. A repair never approves, accepts or
 publishes anything; mandatory holds (financial accuracy, rights, compliance, authorization) are never "repaired".
 
+* the assets that are there first: words that stand on the picture's subject, or cannot be read on it, leave the picture
+  (the page shows them on the brand's colour, a video gives them a shot of their own); type that does not fit is set
+  smaller; a cut subject gets another view of the same picture.
+
 A repair never asks a provider. When only a new picture, recording or presenter clip would remove a defect,
 ``asset_requests`` returns that as a request (at most ``MAX_NEW_ASSETS`` per item over its whole life): a person or the
 generation service decides, through the gateway with its activation and budget.
@@ -39,7 +43,9 @@ MAX_NEW_ASSETS = 2  # paid assets the repairs of one item may ask for in total
 COMPACT = {"bold_display": "technical", "editorial": "technical", "humanist": "technical", "technical": "editorial"}
 # the picture band is sized from the headline, so it is drawn again with the type
 _TYPE_LAYERS = ("typography", "surface", "artwork", "chart")
-Component = Literal["typography", "chart", "artwork", "subtitle", "audio", "full"]
+Component = Literal["typography", "chart", "artwork", "layout", "subtitle", "audio", "full"]
+WORDS_OFF = frozenset({"V-ON-SUBJECT", "V-CONTRAST"})  # solved without a new picture: the words leave it
+TYPE_STEP = 0.88
 
 
 class _M(BaseModel):
@@ -115,9 +121,18 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
     stale = brief.format_kind != "text" and production.get("layout_version") != LAYOUT_VERSION
     video, script = brief.format_kind == "video", brief.format_kind == "text"
     groups: dict[str, list[Any]] = {}
+
+    def words_off(c: Any) -> bool:
+        """The words of this page can still leave its picture."""
+        u = _unit_of(c.target, production) if c.target else None
+        return bool(u and c.check_id.split(":")[0] in WORDS_OFF and production.get("provider_inputs")
+                    and not (overrides or {}).get(u, {}).get("words_off"))
+
     for c in failing:
         comp = c.component
-        if comp in ("render", "layout", "plan") or c.check_id in tried or script or stale:
+        if words_off(c) and not video and not stale and c.check_id not in tried:
+            comp = "layout"
+        elif comp in ("render", "layout", "plan") or c.check_id in tried or script or stale:
             comp = "full"
         elif video and comp in ("typography", "chart", "artwork"):
             comp = "full"  # a scene's type/chart/artwork is baked into its clip: the video is re-rendered
@@ -128,6 +143,8 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
     def compact(unit: str) -> None:
         cur = ov.get(unit, {}).get("type_scale") or type_scale
         ov.setdefault(unit, {})["type_scale"] = COMPACT.get(cur, "technical")
+        if production.get("provider_inputs"):  # pages around a picture size their own type
+            ov[unit]["type_k"] = round(float(ov[unit].get("type_k") or 1.0) * TYPE_STEP, 3)
 
     scale = int(production.get("scale") or 1)
     aspects = list(production.get("aspects") or [])
@@ -139,7 +156,9 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
             u = _unit_of(c.target, production) if c.target else None
             if c.component == "typography" and u:
                 compact(u)
-            if c.component == "artwork":
+            if words_off(c) and u:
+                ov.setdefault(u, {})["words_off"] = True
+            elif c.component == "artwork":
                 for unit in brief.units:
                     ov.setdefault(unit.unit_id, {})["art_seed"] = attempt
         n = len(production.get("pages") or []) or len(brief.units)
@@ -148,7 +167,9 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
                            detail=f"full regeneration at 1/{scale} scale" + (
                                "; compact type for " + ", ".join(sorted(k for k, v in ov.items() if "type_scale" in v))
                                if any("type_scale" in v for v in ov.values()) else "") + (
-                               f"; artwork seed {attempt}" if any(c.component == "artwork" for c in checks) else ""),
+                               f"; artwork seed {attempt}" if any("art_seed" in v for v in ov.values()) else "") + (
+                               "; words off the picture for " + ", ".join(sorted(k for k, v in ov.items() if v.get("words_off")))
+                               if any(v.get("words_off") for v in ov.values()) else ""),
                            cost_units=cost)
         return RepairPlan(attempt=attempt, strategy="full_regeneration", actions=(act,), cost_units=cost,
                           render={"aspects": aspects, "scale": scale, "overrides": ov})
@@ -175,15 +196,19 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
                           cost_units=sum(a.cost_units for a in actions), render=render)
     pages = _page_layers(production)
     only: dict[str, list[str]] = {pid: [] for pid in pages}  # every page reuses all stored layers ...
-    for comp in ("typography", "chart", "artwork"):
+    for comp in ("layout", "typography", "chart", "artwork"):
         cs = groups.get(comp) or []
         if not cs:
             continue
         targets = sorted({c.target for c in cs if c.target in pages}) or (
             sorted(pages) if comp == "artwork" else [])
         for pid in targets:  # ... except the failed layers of the failed pages
-            u = pid.split("_")[0]
-            if comp == "typography":
+            u = str(_unit_of(pid, production) or pid.split("_")[0])
+            if comp == "layout":  # the page is laid out again around the same picture; the other pages stay
+                ov.setdefault(u, {})["words_off"] = True
+                for same in (x for x in pages if _unit_of(x, production) == u):
+                    only[same] = ["background", *_TYPE_LAYERS]
+            elif comp == "typography":
                 compact(u)
                 only[pid] = sorted(set(only[pid]) | set(_TYPE_LAYERS))
             elif comp == "chart":
@@ -195,6 +220,8 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
             actions.append(RepairAction(component=comp, targets=tuple(targets), checks=tuple(c.check_id for c in cs),
                                         detail={"typography": "re-render the type layer (and the surfaces sized "
                                                               "from it) with a more compact type scale",
+                                                 "layout": "take the words off the picture: the same picture beside "
+                                                           "them, nothing new is bought",
                                                  "chart": "re-render the chart layer from the verified calculation",
                                                  "artwork": f"re-render the artwork layer with seed {attempt}"}[comp],
                                         cost_units=len(targets)))
