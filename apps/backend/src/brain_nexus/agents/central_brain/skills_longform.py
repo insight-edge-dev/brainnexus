@@ -33,7 +33,6 @@ from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import DraftSentence, HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_video import (
-    WORDS_PER_SECOND,
     CaptionInput,
     CaptionOutput,
     CoverInput,
@@ -56,8 +55,11 @@ from brain_nexus.agents.central_brain.skills_video import (
     clock,
     cover_variants,
     creative_final_inspection,
-    youtube_metadata,
+    fit_points,
+    left_out_note,
     opening,
+    pace,
+    youtube_metadata,
 )
 
 LONGFORM_PROFILE: dict[str, Any] = {
@@ -98,7 +100,7 @@ class LongScriptInput(SkillModel):
     platform: str
     profile: dict[str, Any]
     chapter_rules: dict[str, int]
-    words_per_second: float = Field(default=WORDS_PER_SECOND, ge=1.5, le=4.0)
+    words_per_second: float = Field(default_factory=pace, ge=1.5, le=4.0)
     hook_style: Literal["lesson", "question", "key_fact"] = "lesson"  # Mission 44: the brand's approved learning
 
 
@@ -109,10 +111,14 @@ class LongScriptOutput(SkillModel):
     est_duration_s: float
     word_count: int
     dropped_points: tuple[str, ...]
+    left_out: tuple[dict[str, Any], ...] = ()
     merged_chapters: tuple[str, ...]
     checks: dict[str, bool]
     sentences: tuple[DraftSentence, ...]
     generation_refs: tuple[str, ...]
+
+
+OVERVIEW = "We cover {n} part{s}, with chapters to jump between them."
 
 
 def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
@@ -130,8 +136,18 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
     # Mission 44: a Hindi video names its first and last chapter with the engine's own labels, else with the topic
     first, last = wording.line("Introduction", wording.label("intro") or inp.topic), wording.line("Recap", wording.label("summary") or inp.topic)
     joined = wording.line(" and ", " · ")
-    points = list(inp.points)
-    dropped: list[str] = []
+    wps = inp.words_per_second
+    fixed = [hook, closing, *([] if wording.hindi() else [OVERVIEW.format(n=len(inp.points), s="s")]),
+             *([FINANCE_DISCLAIMER] if inp.financial else [])]
+    room = float(pr["max_duration_s"]) - sum(_secs(x, wps) for x in fixed)
+    points, left = fit_points(list(inp.points), room, wps, len(inp.points))
+    held: tuple[str, ...] = ()
+    if not points:
+        shortest = min(inp.points, key=lambda p: _secs(p.text, wps))
+        points, left = [shortest], [x for x in left if x["item_id"] != shortest.item_id]
+        held = (f"no approved fact fits into {pr['max_duration_s']} s; the shortest, {shortest.item_id}, needs"
+                f" {_secs(shortest.text, wps)} s: \"{shortest.text}\"",)
+    dropped = [x["item_id"] for x in reversed(left)]
 
     def build() -> tuple[list[ScriptBeat], list[tuple[str, list[str]]]]:
         beats: list[ScriptBeat] = []
@@ -143,7 +159,7 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
                                     est_seconds=_secs(text, inp.words_per_second)))
             return bid
 
-        ov = f"We cover {len(points)} part{'s' if len(points) != 1 else ''}, with chapters to jump between them."
+        ov = OVERVIEW.format(n=len(points), s="s" if len(points) != 1 else "")
         groups.append((first, [add("hook", hook, hook_support),
                                *([] if wording.hindi() else [add("hook", ov, ("template:overview",))])]))
         for p in points:
@@ -155,9 +171,6 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
         return beats, groups
 
     beats, groups = build()
-    while sum(b.est_seconds for b in beats) > float(pr["max_duration_s"]) and len(points) > 1:
-        dropped.append(points.pop().item_id)
-        beats, groups = build()
     secs = {b.beat_id: b.est_seconds for b in beats}
     # merge chapters below the minimum length into the previous one (the introduction into the next);
     # the surviving chapter's title names both parts, so no point disappears from the chapter list
@@ -202,7 +215,7 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
     sentences += [DraftSentence(text=b.text, support=b.support) for b in beats]
     out = LongScriptOutput(title=inp.title, beats=tuple(beats), chapters=tuple(chapters), est_duration_s=duration,
                            word_count=sum(len(b.text.split()) for b in beats), dropped_points=tuple(dropped),
-                           merged_chapters=tuple(merged), checks=checks, sentences=tuple(sentences),
+                           left_out=tuple(left), merged_chapters=tuple(merged), checks=checks, sentences=tuple(sentences),
                            generation_refs=tuple(refs))
     if not checks["long_enough"]:
         return HandlerResult(ResultStatus.HELD, out, (
@@ -216,8 +229,8 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
             "approved knowledge or plan a W09 Short (nothing is invented to fill chapters)",), 0.0)
     if not all(checks.values()):
         failed = tuple(k for k, v in checks.items() if not v)
-        return HandlerResult(ResultStatus.HELD, out, (f"script checks failing: {failed}",), 0.0)
-    return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
+        return HandlerResult(ResultStatus.HELD, out, (f"script checks failing: {failed}", *held), 0.0)
+    return HandlerResult(ResultStatus.DRAFT, out, left_out_note(left), 0.6)
 
 
 # ---- 2. A18 / C022 (W08 variant) storyboard on the 16:9 profile ------------------------------------

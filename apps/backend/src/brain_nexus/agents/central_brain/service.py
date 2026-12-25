@@ -376,7 +376,7 @@ class CentralBrain:
         title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + wording.line(": the basics"))
         if key == ("A15", "C021"):
             return {"title": title, "topic": obj.intent.topic, "financial": financial, "platform": obj.platform,
-                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:5]],
+                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:10]],  # at most 5 are used
                     "max_duration_s": int(SHORTS_PROFILE["max_duration_s"]) - 5}
         if key == ("A18", "C022"):
             return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": SHORTS_PROFILE}
