@@ -201,7 +201,7 @@ test("Knowledge levels: the brand's niche selection is shown exactly as the back
     }
     for (const level of ["shared", "client", "brand"]) await expect(page.getByTestId(`level-card-${level}`)).toBeVisible();
   }
-  await expect(page.getByTestId("ld-label")).toContainText("sandbox, pre-T00");
+  await expect(page.getByTestId("ld-label")).toContainText("real collectors, provider calls and publishing stay disabled");
   expect(external).toEqual([]);
 });
 

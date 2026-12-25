@@ -18,9 +18,15 @@ test.use({
   launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
 });
 
-const TENANT = "tenant-synthetic-1";
-const OTHER = "tenant-synthetic-2";
-const BRAND = "brand-synthetic-a";
+/**
+ * BN_E2E_MEDIA_CLIENT=demo-forex walks through a demo client (./dev.sh demo clients), whose automations made every kind of
+ * file; its editor signs in as the client's team.
+ */
+const DEMO = process.env.BN_E2E_MEDIA_CLIENT || null;
+const TENANT = DEMO ?? "tenant-synthetic-1";
+const OTHER = DEMO ? "tenant-synthetic-1" : "tenant-synthetic-2";
+const BRAND = DEMO ? `${DEMO}-brand` : "brand-synthetic-a";
+const VIEWER = DEMO ? `${DEMO}-viewer` : "dev-client-viewer";
 const WAIT = { timeout: 20_000 };
 const API = "/api/sandbox/content";
 
@@ -119,6 +125,7 @@ async function downloaded(page: Page, link: Locator): Promise<Buffer> {
 test.describe("the client's team", () => {
   test.beforeEach(async ({ page }) => {
     test.setTimeout(150_000);
+    if (DEMO) expect(await signInOn(page, `${DEMO}-editor`, TENANT, BRAND)).toBeNull();
     const me = await get<{ portal: string; tenant_id: string; client_role: string | null }>(page, "/api/sandbox/portal/me");
     test.skip(me.portal !== "client" || me.tenant_id !== TENANT || me.client_role === "client_viewer", `the stack's default principal is not in the team of ${TENANT}`);
   });
@@ -239,25 +246,31 @@ test.describe("the client's team", () => {
 });
 
 // ---- the portals of signed-in people ---------------------------------------------------------------------------------
-/** A page in its own browser context, signed in at the loopback development identity provider; null when it is not there. */
+/** A page in its own browser context, signed in at the loopback development identity provider, or why it is not. */
 async function signedIn(browser: Browser, baseURL: string | undefined, user: string, tenant: string, brand: string | null): Promise<{ page: Page } | { why: string }> {
   const page = await (await browser.newContext({ baseURL })).newPage();
+  const why = await signInOn(page, user, tenant, brand);
+  return why ? { why } : { page };
+}
+
+/** Signs this page in; null when done, otherwise the reason. */
+async function signInOn(page: Page, user: string, tenant: string, brand: string | null): Promise<string | null> {
   await page.goto("/session");
   const status = await page.request.get("/api/auth/status");
-  if (!status.ok() || ((await status.json()) as { login_available?: boolean }).login_available !== true) return { why: "no identity provider is configured (./dev.sh idp up)" };
+  if (!status.ok() || ((await status.json()) as { login_available?: boolean }).login_available !== true) return "no identity provider is configured (./dev.sh idp up)";
   const start = await page.request.post("/api/auth/login", { data: { redirect_uri: new URL("/auth/callback", page.url()).href, tenant_id: tenant, brand_id: brand } });
-  if (!start.ok()) return { why: `the sign-in start was refused (HTTP ${start.status()})` };
+  if (!start.ok()) return `the sign-in start was refused (HTTP ${start.status()})`;
   const url = String(((await start.json()) as { authorization_url: string }).authorization_url);
-  if (!["127.0.0.1", "localhost"].includes(new URL(url).hostname)) return { why: "the identity provider is not the loopback development provider" };
+  if (!["127.0.0.1", "localhost"].includes(new URL(url).hostname)) return "the identity provider is not the loopback development provider";
   await page.goto(`${url}&login_hint=${user}`);
   const cb = page.getByTestId("auth-callback");
   await expect(cb).not.toHaveAttribute("data-state", /idle|working/, WAIT);
-  return (await cb.getAttribute("data-state")) === "done" ? { page } : { why: `${user} is not seeded (./dev.sh idp seed)` };
+  return (await cb.getAttribute("data-state")) === "done" ? null : `${user} is not seeded (./dev.sh idp seed)`;
 }
 
 test("client portal: the same item without internal fields, and another client's item does not exist", async ({ page: team, browser, baseURL }) => {
   test.setTimeout(240_000);
-  const viewer = await signedIn(browser, baseURL, "dev-client-viewer", TENANT, BRAND);
+  const viewer = await signedIn(browser, baseURL, VIEWER, TENANT, BRAND);
   test.skip("why" in viewer, "why" in viewer ? viewer.why : "");
   const { page } = viewer as { page: Page };
   const external = externalHosts(page, baseURL);

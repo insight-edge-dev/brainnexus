@@ -36,9 +36,9 @@ test("connected platforms come from /sandbox/v1/channels (19 rows, live OFF)", a
   await expect(page.getByTestId("platform-row")).toHaveCount(19, { timeout: 15_000 });
   await expect(page.locator("[data-testid=platform-row][data-platform=whatsapp]")).toHaveCount(7);
   await expect(page.locator("[data-testid=platform-row][data-platform=youtube]")).toHaveCount(3);
-  const live = page.getByTestId("live-publish-control");
+  const live = page.getByTestId("live-publish-state"); // Mission 43: a statement on every row, no button that does nothing
   await expect(live).toHaveCount(19);
-  for (const b of await live.all()) await expect(b).toBeDisabled();
+  for (const b of await live.all()) await expect(b).toHaveText(/Live OFF/);
 });
 
 test("connected approvals come from /sandbox/v1/approvals with HOLD signal", async ({ page }) => {

@@ -83,20 +83,21 @@ test("Automation Studio: create, edit, validate, save, self-approval guard, sche
     // 2) workflow editor: remove a connection by keyboard (the backend reports the broken draft), reconnect, save v2
     await page.getByTestId("open-editor").click();
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid", { timeout: 20_000 });
-    const edges = page.getByTestId("edge-delete");
-    const before = await page.getByTestId("editor-edge").count();
-    const edge = (await edges.nth(1).getAttribute("data-edge"))!;
-    const [from, to] = edge.split("->");
+    const edges = page.locator(".react-flow__edge"); // Mission 43: the editor draws on the shared canvas
+    const node = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+    const before = await edges.count();
+    expect(before).toBeGreaterThan(1);
+    const [from, to] = (await edges.nth(1).getAttribute("data-id"))!.split(">");
     await edges.nth(1).focus();
     await page.keyboard.press("Delete");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(before - 1);
+    await expect(edges).toHaveCount(before - 1);
     await expect(page.getByTestId("editor-message")).toContainText(`Removed the connection ${from} → ${to}.`);
     await expect(page.getByTestId("editor-message")).toContainText(/validation issue\(s\)|still valid/, { timeout: 20_000 });
-    await page.locator(`[data-testid="editor-node"][data-node="${from}"]`).focus();
+    await node(from).focus();
     await page.keyboard.press("c");
-    await page.locator(`[data-testid="editor-node"][data-node="${to}"]`).focus();
+    await node(to).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("editor-edge")).toHaveCount(before);
+    await expect(edges).toHaveCount(before);
     await expect(page.getByTestId("editor-validation")).toHaveAttribute("data-state", "valid", { timeout: 20_000 });
     await page.getByTestId("editor-save").click();
     await expect(page.getByTestId("editor-save-done")).toContainText("draft v2", { timeout: 20_000 });
