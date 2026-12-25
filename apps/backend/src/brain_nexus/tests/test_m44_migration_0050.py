@@ -38,8 +38,14 @@ def test_round_trip_guards_and_the_only_changed_rule(settings, admin_engine):
             for t in ("client_provider_choices", "provider_request_links", "development_authorizations", "development_ledger",
                       "development_shutdowns", "internal_test_clients"):
                 assert c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is None
+        with admin_engine.begin() as c:  # a database that already has clients, as every installed one has
+            c.execute(text("INSERT INTO tenants VALUES ('demo-forex', 'Demo'), (:t, 'Tenant 0050') ON CONFLICT DO NOTHING"), {"t": TN})
         _alembic("upgrade", "0050_benchmark_limits")
         assert checks(admin_engine) == up
+        with admin_engine.connect() as c:
+            marked = set(c.execute(text("SELECT tenant_id FROM internal_test_clients")).scalars())
+            assert "demo-forex" in marked and TN not in marked
+            assert c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname='tenants'")).scalar()
         with admin_engine.begin() as c:
             c.execute(text("INSERT INTO tenants VALUES (:t, 'Tenant 0050') ON CONFLICT DO NOTHING"), {"t": TN})
             c.execute(text("INSERT INTO client_provider_choices (choice_id, tenant_id, choice, updated_by) VALUES"
