@@ -194,12 +194,12 @@
       "purpose": "image_generation",
       "operation": "image",
       "complexity": "standard",
-      "recommended_model_id": "gpt-image-2.6-flare",
+      "recommended_model_id": "gpt-image-2.6-sunburst",
       "alternatives": [
-        "gpt-image-2.6-sunburst",
-        "gpt-image-2.5-flare"
+        "gpt-image-2.6-flare",
+        "gpt-image-2.5-sunburst"
       ],
-      "rationale": "'Use gpt-image-2.6-flare for quick iterations' (API reference)",
+      "rationale": "'detailed visual work' (image guide); flare is for fast iteration at the same token prices",
       "usd_per_1m": {
         "text_input": "5.00",
         "text_cached_input": "1.25",
@@ -207,12 +207,12 @@
         "image_cached_input": "2.00",
         "image_output": "30.00"
       },
-      "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
-      "verified_at": "2026-12-20",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
+      "verified_at": "2026-12-25",
       "verification": "AI_DOCS_READ",
       "owner_approved": false,
       "route_status": "PENDING_OWNER",
-      "blocker": "TECHNICAL: no published per-image price for 2.6 and output is token-priced; the gateway bounds image cost only with a per-image rate -> COST_UNKNOWN until the owner sets a conservative per-image ceiling rate (unit 'image') from the official calculator"
+      "blocker": null
     },
     {
       "purpose": "speech_generation",
@@ -393,10 +393,10 @@
         "v1/images/generations and v1/images/edits only",
         "API reference: response_format is 'Unsupported for GPT image models, which always return base64-encoded images' -> image_response_format null",
         "quality low|medium|high|xhigh|max|auto; sizes auto, 1024x1024, 1536x1024, 1024x1536 (custom WxH multiples of 16)",
-        "no per-image price published for 2.6 (calculator only); token-priced output"
+        "output cost per image: the same table as gpt-image-2.6-sunburst (image guide, read 2026-12-25)"
       ],
       "proposed_rate_snapshot": null,
-      "verified_at": "2026-12-20",
+      "verified_at": "2026-12-25",
       "verification": "AI_DOCS_READ",
       "owner_approved": false
     },
@@ -409,15 +409,76 @@
         "image_output": "30.00"
       },
       "source_urls": [
-        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
+        "https://developers.openai.com/api/docs/guides/image-generation",
+        "https://developers.openai.com/api/docs/pricing"
       ],
       "facts": [
-        "same token prices as flare; 'for fine detail' / editing precision"
+        "same token prices as flare; 'detailed visual work'",
+        "image guide, read 2026-12-25: output cost per image (USD) 1024x1024 low 0.02472, medium 0.04347, high 0.05268, xhigh 0.09366, max 0.21072; 1536x1024 and 1024x1536 low 0.01992, medium 0.03396, high 0.04116, xhigh 0.07377, max 0.16464",
+        "the prompt is billed separately as text input (USD 5 per 1M tokens): the ceilings below add USD 0.02 for a prompt of at most 4,000 characters"
       ],
-      "proposed_rate_snapshot": null,
-      "verified_at": "2026-12-20",
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "gpt-image-2.6-sunburst",
+        "version": "docs-2026-12-25",
+        "unit": "image",
+        "input_microcredits_per_unit": 0,
+        "cached_input_microcredits_per_unit": null,
+        "cache_write_microcredits_per_unit": null,
+        "output_microcredits_per_unit": 75000,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-25",
       "verification": "AI_DOCS_READ",
-      "owner_approved": false
+      "owner_approved": false,
+      "image_ceilings": [
+        {
+          "size": "1024x1024",
+          "quality": "low",
+          "max_microcredits_per_image": 44720
+        },
+        {
+          "size": "1024x1024",
+          "quality": "medium",
+          "max_microcredits_per_image": 63470
+        },
+        {
+          "size": "1024x1024",
+          "quality": "high",
+          "max_microcredits_per_image": 72680
+        },
+        {
+          "size": "1024x1536",
+          "quality": "low",
+          "max_microcredits_per_image": 39920
+        },
+        {
+          "size": "1024x1536",
+          "quality": "medium",
+          "max_microcredits_per_image": 53960
+        },
+        {
+          "size": "1024x1536",
+          "quality": "high",
+          "max_microcredits_per_image": 61160
+        },
+        {
+          "size": "1536x1024",
+          "quality": "low",
+          "max_microcredits_per_image": 39920
+        },
+        {
+          "size": "1536x1024",
+          "quality": "medium",
+          "max_microcredits_per_image": 53960
+        },
+        {
+          "size": "1536x1024",
+          "quality": "high",
+          "max_microcredits_per_image": 61160
+        }
+      ]
     },
     "gpt-realtime-2.1-mini": {
       "usd_per_1m": {
