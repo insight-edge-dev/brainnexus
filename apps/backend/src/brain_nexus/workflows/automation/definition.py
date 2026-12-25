@@ -146,7 +146,7 @@ class SelectVoiceCfg(_Cfg):
 
 
 class NarrationStepCfg(_Cfg):
-    engine: Literal["inherit", "elevenlabs", "heygen", "none"] = "inherit"
+    engine: Literal["inherit", "elevenlabs", "openai", "heygen", "none"] = "inherit"
     max_microcredits: int = Field(default=2_000, ge=0, le=5_000_000)
 
 

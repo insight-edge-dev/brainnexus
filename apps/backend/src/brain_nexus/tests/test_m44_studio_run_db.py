@@ -17,8 +17,15 @@ from brain_nexus.workflows.automation import definition as D
 W = M.world("m44sr", 2)
 A, B = W.clients
 BR = f"{A}-one"
-FACTS = (("Feed the starter", "Feed a sourdough starter with equal weights of flour and water before baking bread."),
-         ("Bread dough hydration", "Hydration is the weight of water divided by the weight of flour in bread dough."))
+FACTS = (
+    ("Warming up at home", "A short warm-up of easy movement such as marching on the spot raises body temperature and prepares"
+                           " the joints before a home workout session."),
+    ("The bodyweight squat", "A bodyweight squat keeps the feet about hip-width apart, the chest up and the knees tracking over"
+                             " the toes while the hips move back and down."),
+    ("Progressing safely", "Progress in home workouts by adding a few repetitions or a slower tempo each week rather than"
+                           " jumping straight to much harder variations."),
+    ("Rest between sessions", "Rest days let muscles recover; many beginner home workout plans alternate training days with"
+                              " lighter activity days."))
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +41,7 @@ def c(db, settings, admin_engine, tmp_path_factory):
     mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
     with inprocess.build_client(settings, db, {**TOKEN_TABLE, **W.table}) as client:
         S.onboard(client, W)
-        M.set_up(client, W, A, S.seed(client, W), S.BAKING, S.SOURDOUGH, FACTS)
+        M.set_up(client, W, A, S.seed(client, W), S.FITNESS, S.HOME_WORKOUTS, FACTS)
         yield client
     mp.undo()
     drop_m44_rows(admin_engine)
@@ -42,12 +49,14 @@ def c(db, settings, admin_engine, tmp_path_factory):
 
 def test_a_simulated_run_of_the_studio_needs_nothing_and_shows_every_step(c, db):
     ed = W.h(f"{BR}:editor")
-    aid = M.automation(c, W, A, "youtube_short_studio", name="Studio Short")
+    aid = M.automation(c, W, A, "youtube_short_studio", name="Studio Short", topic_rotation=[
+        "Warming up before a home workout"])
     run = ok(c.post(f"{AU}/{aid}/runs", headers=W.h(f"{BR}:editor", idem=True), json={}), 202)
-    assert run["status"] == "awaiting_approval", str(run)[:6000]
     g = ok(c.get(f"/sandbox/v1/executions/automation/{run['run_id']}/graph", headers=ed))
-    kind = {n["id"]: n for n in g["nodes"]}
-    steps = {t: kind[t] for t in D.STUDIO}
+    assert run["status"] == "awaiting_approval", str([(n["id"], n["state"], n.get("reason")) for n in g[
+        "nodes"] if n["state"] != "completed"])
+    steps = {t: n for n in g["nodes"] for t in D.STUDIO if n["id"].startswith(t)}
+    assert set(steps) == set(D.STUDIO)
     assert not [t for t, n in steps.items() if n["state"] in ("failed", "held", "blocked", "waiting", "queued")], \
         {t: (n["state"], n.get("reason")) for t, n in steps.items()}
     for t in ("select_avatar", "select_voice", "generate_narration", "compose_video", "quality_review", "store_media",
@@ -55,7 +64,7 @@ def test_a_simulated_run_of_the_studio_needs_nothing_and_shows_every_step(c, db)
         assert steps[t]["state"] == "completed", (t, steps[t])
     assert "error" not in str(steps["select_avatar"].get("reason") or "").lower()
     # the choice is stored with the run: the simulated ones, and called that
-    prod = run["production_run_id"] if run.get("production_run_id") else run["detail"]["production"]["run_id"]
+    prod = run["detail"]["result"]["run_id"]
     s = ok(c.get("/sandbox/v1/studio/selections", headers=ed, params={"execution_id": prod}))
     assert s["total"] == 1
     s = s["items"][0]
