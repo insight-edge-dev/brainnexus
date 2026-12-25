@@ -49,6 +49,7 @@ METRIC_CATALOG: dict[str, tuple[str, str]] = {
     "clicks": ("count", "native"), "watch_time": ("duration", "native"),
     "average_view_duration": ("duration", "native"), "click_through_rate": ("proportion", "native"),
     "retention_rate": ("proportion", "native"), "engagement_rate": ("proportion", "calculated"),
+    "complaints": ("count", "native"), "corrections": ("count", "native"),  # guardrails of W18: fewer is better
     "qualified_visits": ("count", "first_party"), "verified_outcomes": ("count", "first_party"),
 }
 UNIT_DIMENSION = {"count": "count", "seconds": "duration", "minutes": "duration", "percent": "proportion",

@@ -596,3 +596,61 @@ def test_cross_tenant_and_cross_brand_access_is_404_and_writes_nothing(client, a
     assert _count(admin_engine, "SELECT count(*) FROM research_collections WHERE source_id=:s", s=sid) == before
     got = client.get(f"{I}/sources/{sid}", headers=H("pub"), params={"brand_id": BA}).json()
     assert got["status"] == "active"
+
+
+def test_t006_a_crash_before_page_two_resumes_without_duplicates_or_gaps(client, db, settings, admin_engine, monkeypatch):
+    """RC4 T006. A page is what one run may take (``MAX_ENTRIES_PER_RUN``). Page one is stored, the process dies inside
+    page two, the collection is started again and page one is repeated."""
+    from brain_nexus.sandbox.intelligence_models import CollectRequest
+
+    class Crash(BaseException):  # not an Exception: like a killed process, no handler of the runner sees it
+        pass
+
+    sid = _source(client, competitor_ids=[_competitor(client)])["source_id"]
+    start = datetime.now(UTC).replace(microsecond=0)
+    svc, _ = _service(db, settings, start)
+    p = _principal("pub")
+    raws, exp = _expected(admin_engine, sid, start - timedelta(days=14), start)
+    page = 4
+    assert len(raws) > 2 * page, "the fixture needs more than two pages"
+
+    def stored() -> tuple[list[str], int]:
+        with admin_engine.connect() as c:
+            refs = [r[0] for r in c.execute(text("SELECT external_ref FROM research_raw_evidence WHERE source_id=:s"
+                                                 " ORDER BY external_ref"), {"s": sid})]
+            return refs, c.execute(text("SELECT count(*) FROM research_items WHERE source_id=:s"), {"s": sid}).scalar_one()
+
+    monkeypatch.setattr(C, "MAX_ENTRIES_PER_RUN", page)
+    one = svc.collect(p, BA, sid, CollectRequest(mode="backfill", days=14), None)
+    assert one["items_collected"] == page and one["cursor_after"] == {"position": raws[page - 1].position}
+    after_one = stored()
+
+    real, seen = C.normalize, []
+
+    def dies_on_the_second_entry(*a, **k):
+        seen.append(1)
+        if len(seen) == 2:
+            raise Crash
+        return real(*a, **k)
+
+    monkeypatch.setattr(C, "normalize", dies_on_the_second_entry)
+    with pytest.raises(Crash):
+        svc.collect(p, BA, sid, CollectRequest(mode="incremental"), None)
+    monkeypatch.setattr(C, "normalize", real)
+    assert len(seen) == 2 and stored() == after_one  # nothing of the half-read page stayed, the checkpoint did not move
+
+    for _ in range(len(raws)):  # started again: it continues at the checkpoint until nothing is left
+        run = svc.collect(p, BA, sid, CollectRequest(mode="incremental"), None)
+        assert run["status"] == "completed" and run["duplicate_count"] == 0, run
+        if run["items_collected"] == 0:
+            break
+    refs, items = stored()
+    assert refs == sorted(r.external_ref for r in raws)  # every entry once: no gap, no repeat
+    assert items == exp["new"] + exp["quarantined"]
+
+    again = svc.collect(p, BA, sid, CollectRequest(mode="backfill", days=14), None)  # page one once more
+    assert (again["items_collected"], again["new_count"], again["quarantined_count"]) == (page, 0, 0)
+    assert stored()[1] == items
+    assert _count(admin_engine, "SELECT count(*) FROM research_items i LEFT JOIN research_raw_evidence r ON"
+                                " r.raw_evidence_id = i.raw_evidence_id WHERE i.source_id=:s AND r.raw_evidence_id IS NULL",
+                  s=sid) == 0  # every item still points at its raw payload

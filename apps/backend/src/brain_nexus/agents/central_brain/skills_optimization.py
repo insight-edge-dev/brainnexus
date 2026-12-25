@@ -18,6 +18,8 @@ steps in the spec's order:
 Everything is a proposal: the experiment plan is PROPOSED until a human approves it, variants are specifications
 that are never applied, the experiment record is INCONCLUSIVE_NOT_RUN (nothing was exposed or measured), and the
 memory update is a brand-scoped proposal that writes nothing. Even after GO the proposal is recorded only.
+A target metric that improved while a guardrail metric got worse gives the record ``GUARDRAIL_BREACH``: hold and
+revert, no experiment, no variants, and the Learning Center refuses to learn from it (RC4 T059, Mission 44).
 ``EXPERIMENT_DEFAULTS`` are sandbox configuration, not a statistical claim about any platform.
 """
 
@@ -43,6 +45,12 @@ HYPOTHESES = {  # metric family -> deterministic candidate explanations (never a
 FAMILY = {"views": "reach", "impressions": "reach", "reach": "reach", "followers": "reach", "subscribers": "reach",
           "clicks": "conversion", "qualified_visits": "conversion", "verified_outcomes": "conversion",
           "click_through_rate": "conversion"}
+
+
+# RC4 T059: a target that improves never excuses one of these getting worse in the same two windows of the same channel
+GUARDRAILS = {"retention_rate": "higher", "average_view_duration": "higher", "engagement_rate": "higher",
+              "verified_outcomes": "higher", "complaints": "lower", "corrections": "lower"}
+GUARDRAIL_TOLERANCE_PCT = 5.0  # sandbox configuration: a smaller move is noise, not a breach
 
 
 class SourceRef(SkillModel):
@@ -99,8 +107,43 @@ class DiagnosedSignal(SkillModel):
     audit_reasons: tuple[str, ...]
     signals: tuple[dict[str, Any], ...]
     used_fact_ids: tuple[str, ...]
+    guardrails: tuple[dict[str, Any], ...] = ()
     prior_sha256: None = None
     sha256: str
+
+
+def _like_windows(fs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The newest fact and the newest earlier one of the same length that does not overlap it."""
+    fs = sorted(fs, key=lambda f: f["window_start_at"])
+    return fs[-1], next((p for p in reversed(fs[:-1]) if p["window_days"] == fs[-1]["window_days"]
+                         and p["window_end_at"] <= fs[-1]["window_start_at"]), None)
+
+
+def _guardrails(groups: dict[tuple[str, str, str, str], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Every guardrail metric that got worse on a channel (and segment) where a target metric improved."""
+    moves = []
+    for (plat, ch, metric, seg), fs in sorted(groups.items()):
+        cur, prev = _like_windows(fs)
+        if prev is None or len({f["definition_version"] for f in fs}) > 1:
+            continue
+        base, now = prev["value"], cur["value"]
+        moves.append({"at": (plat, ch, seg), "metric": metric, "previous": base, "current": now,
+                      "change_pct": round((now - base) / base * 100, 2) if base else None,
+                      "fact_ids": [prev["fact_id"], cur["fact_id"]]})
+    out = []
+    for m in moves:
+        better = GUARDRAILS.get(m["metric"])
+        if better is None:
+            continue
+        worse = (m["current"] - m["previous"]) * (-1 if better == "higher" else 1)
+        breached = worse > 0 and (m["change_pct"] is None or abs(m["change_pct"]) > GUARDRAIL_TOLERANCE_PCT)
+        gained = [x["metric"] for x in moves if x["at"] == m["at"] and x["metric"] not in GUARDRAILS
+                  and x["current"] > x["previous"]]
+        if breached and gained:
+            out.append({"platform": m["at"][0], "channel_id": m["at"][1], "segment": m["at"][2] or None,
+                        "metric": m["metric"], "previous_value": m["previous"], "current_value": m["current"],
+                        "change_pct": m["change_pct"], "fact_ids": m["fact_ids"], "improved": gained})
+    return out
 
 
 def diagnosed_signal(rt: StepRuntime, inp: SignalInput) -> HandlerResult:
@@ -113,6 +156,10 @@ def diagnosed_signal(rt: StepRuntime, inp: SignalInput) -> HandlerResult:
         return HandlerResult(ResultStatus.HELD, out, tuple(refusals), 0.0)
     facts = [f for s in inp.sources for f in s.facts
              if f.get("usable") and f.get("status") == "RECORDED" and not f.get("synthetic")]
+    everything: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+    for f in facts:
+        everything.setdefault((f["platform"], f["channel_id"], f["metric"], f.get("segment") or ""), []).append(f)
+    guardrails = _guardrails(everything)  # judged on every fact, also when the run looks at one objective metric
     if inp.objective_metric:
         facts = [f for f in facts if f["metric"] == inp.objective_metric]
     audit = [f"{s.execution_id}: measurement definition changed within the run" for s in inp.sources
@@ -125,9 +172,7 @@ def diagnosed_signal(rt: StepRuntime, inp: SignalInput) -> HandlerResult:
         if len({f["definition_version"] for f in fs}) > 1:
             audit.append(f"{plat}/{ch}/{metric}: definition versions differ between windows")
             continue
-        fs = sorted(fs, key=lambda f: f["window_start_at"])
-        cur, prev = fs[-1], next((p for p in reversed(fs[:-1]) if p["window_days"] == fs[-1]["window_days"]
-                                  and p["window_end_at"] <= fs[-1]["window_start_at"]), None)
+        cur, prev = _like_windows(fs)
         sig: dict[str, Any] = {"platform": plat, "channel_id": ch, "metric": metric, "segment": seg or None,
                                "current_value": cur["value"],
                                "current_fact_id": cur["fact_id"], "window_days": cur["window_days"],
@@ -149,7 +194,8 @@ def diagnosed_signal(rt: StepRuntime, inp: SignalInput) -> HandlerResult:
         refusals.append("no usable recorded fact for the requested metric: insufficient evidence")
     out = seal(DiagnosedSignal, {"decision": "REFUSED" if refusals else "DIAGNOSED", "refusals": tuple(refusals),
                                  "source_execution_ids": ids, "data_status": status, "audit_reasons": tuple(audit),
-                                 "signals": tuple(signals), "used_fact_ids": tuple(sorted(f["fact_id"] for f in facts))})
+                                 "signals": tuple(signals), "used_fact_ids": tuple(sorted(f["fact_id"] for f in facts)),
+                                 "guardrails": tuple(guardrails)})
     if refusals:
         return HandlerResult(ResultStatus.HELD, out, tuple(refusals), 0.0)
     return HandlerResult(ResultStatus.COMPLETED, out, (), 0.8)
@@ -223,6 +269,12 @@ def recommend(rt: StepRuntime, inp: RecommendationInput) -> HandlerResult:
         rec = {"action": "instrument_audit", "summary": "audit the measurement before any strategic conclusion",
                "hypothesis_id": None, "variable": None}
         level = "L1"
+    elif inp.signal.guardrails:
+        g = inp.signal.guardrails[0]
+        rec = {"action": "hold_and_revert", "hypothesis_id": None, "variable": None,
+               "summary": f"hold the change on {g['platform']} {g['channel_id']} and return to the earlier version:"
+                          f" {', '.join(g['improved'])} improved but {g['metric']} got worse"}
+        level = "L2"
     else:
         rec = {"action": "bounded_experiment", "hypothesis_id": top["hypothesis_id"],
                "variable": "cta_copy_and_placement" if top is cta else "single_content_variable",
@@ -272,6 +324,7 @@ def experiment_plan(rt: StepRuntime, inp: ExperimentInput) -> HandlerResult:
     body = {"experiment_id": f"exp-{sha([inp.scope.brand_id, rec.get('hypothesis_id')])[:12]}" if planned else None,
             "status": "PROPOSED_PENDING_APPROVAL" if planned else "NOT_PLANNED",
             "reason": "one variable, predeclared window; runs only after a named human approves" if planned
+            else "a guardrail got worse: the change is held, not tested further" if rec["action"] == "hold_and_revert"
             else "no experiment while the measurement needs an audit", "variable": rec.get("variable"),
             "platform": sig["platform"] if planned and sig else None,
             "channel_id": sig["channel_id"] if planned and sig else None,
@@ -322,12 +375,14 @@ class RecordInput(SkillModel):
     scope: ScopeRef
     plan: ExperimentPlan
     variants: Variants
+    guardrails: tuple[dict[str, Any], ...] = ()  # step 1: guardrail metrics that got worse
 
 
 class ExperimentRecord(SkillModel):
     experiment_id: str | None
-    outcome: Literal["INCONCLUSIVE_NOT_RUN", "NO_EXPERIMENT"]
+    outcome: Literal["INCONCLUSIVE_NOT_RUN", "NO_EXPERIMENT", "GUARDRAIL_BREACH"]
     observations_per_arm: None = None
+    guardrail_breaches: tuple[dict[str, Any], ...] = ()
     reasons: tuple[str, ...]
     rule_promotion: Literal[False] = False
     prior_sha256: str
@@ -337,6 +392,14 @@ class ExperimentRecord(SkillModel):
 def experiment_record(rt: StepRuntime, inp: RecordInput) -> HandlerResult:
     rt.use_tool("experiment evidence")
     rt.use_tool("learning registry")
+    if inp.guardrails:
+        why = [f"{g['metric']} moved from {g['previous_value']} to {g['current_value']} on {g['channel_id']} while"
+               f" {', '.join(g['improved'])} improved" for g in inp.guardrails]
+        out = seal(ExperimentRecord, {
+            "experiment_id": None, "outcome": "GUARDRAIL_BREACH", "guardrail_breaches": inp.guardrails,
+            "reasons": (*why, "the change is held for this brand and channel; no rule is promoted from it"),
+            "prior_sha256": inp.variants.sha256})
+        return HandlerResult(ResultStatus.COMPLETED, out, tuple(why), 0.9)
     ran = inp.plan.status == "PROPOSED_PENDING_APPROVAL"
     out = seal(ExperimentRecord, {
         "experiment_id": inp.plan.experiment_id, "outcome": "INCONCLUSIVE_NOT_RUN" if ran else "NO_EXPERIMENT",

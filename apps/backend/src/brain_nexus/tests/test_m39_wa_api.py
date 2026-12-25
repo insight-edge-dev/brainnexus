@@ -521,3 +521,54 @@ def test_revoke_releases_the_lease_and_reverts_to_manual(env, admin_engine):
     job = _submit(c, aid, sha=env["assets"].add(os.urandom(64))).json()
     assert _exec(c, job["job_id"]).json()["last_code"] == "MANUAL_WORK_ORDER_ISSUED"
     assert _real_publish_rows(admin_engine) == 0
+
+
+def test_t082_an_old_worker_that_lost_its_lease_can_neither_send_nor_write(env, admin_engine, db, settings):
+    """RC4 T082. The old worker is alive but late: its lease expired, another worker took over, and only then it wakes up."""
+    from brain_nexus.media.media_jobs import MediaJobStore
+    from brain_nexus.publishing.whatsapp.transport import GatewayCallError
+
+    c, mock = env["client"], env["mock"]
+    aid = _wa_account(admin_engine, "m39wa-t082")
+    _experimental(c, mock, aid)
+    store: WhatsAppGatewayStore = env["services"].whatsapp
+    with db.scoped(T1, B) as conn:
+        old = store.acquire(conn, T1, B, aid, "baileys", "worker-1")
+    observe = {"tenant_id": T1, "account_id": aid, "engine": "baileys"}
+    mock.call("POST", "/v1/lease/observe", {**observe, "fence": old["fence"]})
+    later = WhatsAppGatewayStore(db, settings, store.config, mock,
+                                 clock=lambda: datetime.now(timezone.utc) + timedelta(hours=1))
+    with db.scoped(T1, B) as conn:
+        new = later.acquire(conn, T1, B, aid, "wwebjs", "worker-2")
+    assert new["fence"] == old["fence"] + 1
+    mock.call("POST", "/v1/lease/observe", {**observe, "engine": "wwebjs", "fence": new["fence"]})
+    sent = len(mock.sent)
+    send = {**observe, "fence": old["fence"], "idempotency_key": f"t082-{uuid.uuid4()}", "kind": "text", "text": "late",
+            "destination": {"type": "channel", "id": CH}}
+    for path, body in (("/v1/lease/observe", {**observe, "fence": old["fence"]}), ("/v1/send", send)):
+        with pytest.raises(GatewayCallError) as e:
+            mock.call("POST", path, body)
+        assert e.value.code == "FENCE_STALE"
+    with db.scoped(T1, B) as conn, pytest.raises(WhatsAppError) as held:
+        later.acquire(conn, T1, B, aid, "baileys", "worker-1")
+    assert held.value.code == "LEASE_HELD" and len(mock.sent) == sent
+    with admin_engine.connect() as conn:  # exactly one lease, the new one
+        assert [tuple(r) for r in conn.execute(text("SELECT fence, holder FROM whatsapp_engine_leases WHERE account_id=:a"),
+                                               {"a": aid})] == [(new["fence"], "worker-2")]
+
+    # the same for a job record: attempt 1 was given up and attempt 2 runs; what attempt 1 still reports is ignored
+    jobs, claim = MediaJobStore(db), {"job_type": "production_render", "idempotency_key": f"t082-{uuid.uuid4()}",
+                                      "params": {}, "request_sha": "0" * 64, "actor_id": "test", "correlation_id": "t082"}
+    first, _ = jobs.claim(T1, B, **claim)
+    jid = first["job_id"]
+    jobs.finalize(T1, B, jid, 1, state="FAILED", error_code="HEARTBEAT_TIMEOUT", worker_identity="worker-1")
+    second, how = jobs.claim(T1, B, **claim, retry=True)
+    assert (second["attempt"], how) == (2, "requeued")
+    jobs.mark_running(T1, B, jid, 2, activity_attempt=1, worker_identity="worker-2", stage="render", progress=40, actor="t")
+    jobs.mark_running(T1, B, jid, 1, activity_attempt=1, worker_identity="worker-1", stage="late", progress=90, actor="t")
+    jobs.finalize(T1, B, jid, 1, state="SUCCEEDED", output={"late": True}, output_sha256="f" * 64,
+                  worker_identity="worker-1")
+    now = jobs.get(T1, B, jid)
+    assert (now["state"], now["attempt"], now["worker_identity"], now["stage"], now["progress_pct"], now["output"]) == \
+        ("RUNNING", 2, "worker-2", "render", 40, None)
+    jobs.finalize(T1, B, jid, 2, state="CANCELLED")  # leave no running job behind
