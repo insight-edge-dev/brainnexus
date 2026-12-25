@@ -1,0 +1,85 @@
+"""What an approval is about (Mission 44, beyond RC4; sandbox, pre-T00). Read-only.
+
+``content``       a content item: the production run that waits for this approval names it
+``draft``         words or a package of a content workflow that is not a content item (Content Studio, earlier drafts)
+``working_step``  anything else the Central Brain put before a person: a source import, an onboarding record, a report
+
+The stored reference of the approval stays what it is; this adds the title a person knows, a picture and the way there.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.core.redaction import redact
+
+CONTENT_WORKFLOWS = frozenset({"W06", "W07", "W08", "W09", "W10", "W11", "W12"})
+_REF = re.compile(r"^(brain|task|sandbox):(?:content:)?(?:([0-9a-f]{8}-[0-9a-f-]{27})(?::|$))?(.*)$", re.S)
+_RUNS = """
+SELECT r.result->'state'->>'approval_id' AS approval_id, r.execution_id, r.brand_id,
+       coalesce(nullif(r.result->'state'->>'title', ''), r.result->'state'->>'selected_topic', r.objective->>'topic') AS title,
+       coalesce(rev.content_id, 'ar-' || root.run_id::text,
+                CASE WHEN r.idempotency_key LIKE :prefix || '%' THEN NULL ELSE 'pr-' || r.execution_id::text END) AS content_id
+  FROM brain_executions r
+  LEFT JOIN LATERAL (SELECT c.content_id FROM content_revisions c WHERE c.tenant_id = :t AND c.kind = 'regeneration'
+                      AND c.new_run_id = r.execution_id LIMIT 1) rev ON true
+  LEFT JOIN automation_runs own ON own.tenant_id = :t AND r.idempotency_key = :prefix || own.run_id::text
+  LEFT JOIN automation_runs root ON root.tenant_id = :t
+       AND root.idempotency_key = split_part(split_part(own.idempotency_key, ':retry:', 1), ':auto:', 1)
+ WHERE r.tenant_id = :t AND r.objective->>'kind' = 'production_run_b9c' AND r.result->'state'->>'approval_id' = ANY(:a)
+ ORDER BY r.created_at"""
+
+
+def _plain(subject: str) -> tuple[str, str]:
+    m = _REF.match(subject or "")
+    kind, rest = (m.group(1), m.group(3)) if m else ("", subject or "")
+    return kind, redact(rest.strip(": ").replace("_", " ") if m else rest)[:200]
+
+
+def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
+    """Adds ``group``, ``display_title`` and ``about`` to approval items. ``conn`` is in the scope of the caller."""
+    from brain_nexus.core.content_items import AUTOMATION_PREFIX
+
+    ids = [i["approval_id"] for i in items]
+    if not ids:
+        return
+    runs = {r["approval_id"]: r for r in conn.execute(text(_RUNS), {
+        "t": tenant, "a": ids, "prefix": AUTOMATION_PREFIX}).mappings()}
+    brain = {str(r["approval_id"]): r for r in conn.execute(text(
+        "SELECT approval_id, execution_id, plan->>'workflow_id' AS wf, plan->>'workflow_name' AS name,"
+        " result->>'title' AS title, left(result->>'payload', 900) AS words FROM brain_executions"
+        " WHERE tenant_id = :t AND approval_id::text = ANY(:a)"), {"t": tenant, "a": ids}).mappings()}
+    for i in items:
+        run, ex = runs.get(i["approval_id"]), brain.get(i["approval_id"])
+        kind, plain = _plain(i["subject_ref"])
+        content = run is not None and run["content_id"] is not None
+        i["group"] = "content" if content else "draft" if kind != "brain" or (ex and ex["wf"] in CONTENT_WORKFLOWS) \
+            else "working_step"
+        i["display_title"] = redact(str((run and run["title"]) or (ex and ex["title"]) or plain or "Untitled"))[:200]
+        i["about"] = {
+            "content_id": run["content_id"] if content else None,
+            "execution": {"kind": "production", "id": str(run["execution_id"])} if run else
+            {"kind": "workflow", "id": str(ex["execution_id"])} if ex else None,
+            "workflow": ex["name"] if ex else None, "format_label": None, "status_label": None,
+            "thumbnail_sha256": None, "output": None,
+            "words": redact(ex["words"]) if ex and ex["words"] and ex["wf"] in CONTENT_WORKFLOWS else None}
+
+
+def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[dict[str, Any]]) -> None:
+    """The picture, format and state of the content items among ``items`` (one page of them, not the whole list)."""
+    want = [i["about"]["content_id"] for i in items if i.get("about") and i["about"]["content_id"]]
+    if not want:
+        return
+    found = center.summaries(p, tenant, list(dict.fromkeys(want)), brand=brand)
+    for i in items:
+        c = found.get((i.get("about") or {}).get("content_id") or "")
+        if c:
+            i["about"].update({k: c[k] for k in ("format_label", "status_label", "thumbnail_sha256", "output")})
+            if c["approval_id"] != i["approval_id"]:  # an earlier version: its own files are not the ones shown now
+                i["about"].update(thumbnail_sha256=None, output=None, status_label="Earlier version")
+
+
+__all__ = ["CONTENT_WORKFLOWS", "groups", "previews"]

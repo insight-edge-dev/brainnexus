@@ -25,6 +25,7 @@ from sqlalchemy import text
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.media.benchmark import LABEL, NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark.definition import definition
+from brain_nexus.media.benchmark.orders import BY_ID
 
 NOT_REPORTED = "not reported"
 NOT_APPLICABLE = "not applicable"
@@ -179,27 +180,29 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     for s in run.get("samples") or []:
         sid = s.get("sample_id")
-        sd = d.sample(sid)
-        primary = s.get("primary_sha256") or next((a.get("sha256") for a in s.get("assets") or []), None)
+        o = BY_ID.get(str(sid))  # an order of a real run; otherwise a synthetic sample of a mock run
+        sd = None if o is not None else d.sample(str(sid))
+        did = o.deliverable_id if o is not None else sd.deliverable_id
+        clip = s.get("op") == "presenter" or (o is not None and o.provider_id == "heygen")
+        primary = s.get("primary_sha256") or s.get("asset_sha256") or next((a.get("sha256") for a in s.get("assets") or []), None)
         prev = _preview(svc, t, b, primary, mock)
         pr, usage = _provider_rows(svc, t, b, s.get("request_key"))
         ref, use, cost = _usage(pr, usage, mock)
         a = prev.get("_asset")
         items.append({
             "item_id": sid, "kind": "sample", "deliverable_id": s.get("deliverable_id"), "op": s.get("op"),
-            "title": sd.note[:160], "client": client,
-            "content_identity": f"{NOT_APPLICABLE}: a provider sample of {s.get('deliverable_id')} (its content "
+            "title": o.title if o is not None else sd.note[:160], "client": client,
+            "content_identity": f"{NOT_APPLICABLE}: a provider sample of {did} (its content "
                                 "identity is the deliverable's production run)",
-            "research_evidence": {"approved_knowledge": list(d.deliverable(
-                sd.deliverable_id).knowledge_refs), "source": "the approved brand knowledge the sample text is "
+            "research_evidence": {"approved_knowledge": list(d.deliverable(did).knowledge_refs) if did else [], "source": "the approved brand knowledge the sample text is "
                                                              "derived from (no market data, no invented number)"},
             "creative_brief": f"{NOT_APPLICABLE}: the sample text is fixed by the versioned definition "
                               f"({d.version})",
             "provider": {"provider_id": s.get("provider_id"), "model_id": s.get("model_id") or (
-                pr or {}).get("model_id") or _nr(mock), "role": sd.role},
+                pr or {}).get("model_id") or _nr(mock), "role": o.engine if o is not None else sd.role},
             "generation_status": s.get("status"), "generation_reason": str(s.get("reason") or "")[:240],
             "provider_request_id": ref,
-            "provider_job_id": ref if s.get("op") == "presenter" else NOT_APPLICABLE,
+            "provider_job_id": ref if clip else NOT_APPLICABLE,
             "gateway_request_id": s.get("request_id") or _nr(mock, "not sent"),
             "usage": use, "reconciled_cost": cost, "ledger": _ledger(usage),
             "asset_sha256": primary or _nr(mock, "no stored output"),
@@ -215,7 +218,7 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
             "dashboard_preview": {k: v for k, v in prev.items() if k != "_asset"},
             "human_acceptance": "PENDING", "synthetic": bool(s.get("synthetic", True)),
             "evidence_class": "SYNTHETIC (mock provider): never real evidence" if s.get("synthetic", True) else
-            "REAL provider output: pending reconciliation review and independent human acceptance"})
+            _nr(False, "no file was made") if not primary else "REAL provider output: pending reconciliation review and independent human acceptance"})
     for v in run.get("deliverables") or []:
         did = v.get("deliverable_id")
         dl = d.deliverable(did)
@@ -262,6 +265,9 @@ def build(svc: Any, p: Any, run: dict[str, Any]) -> dict[str, Any]:
                                    "score": v.get("score"), "pass_score": v.get("pass_score"),
                                    "criteria": v.get("criteria") or [], "mandatory_holds": v.get("mandatory_holds"),
                                    "reasons": v.get("qc_reasons")} if v.get("report_id") else
+            {"verdict": v.get("verdict"), "validation": v.get("validation"),
+             "note": "a composed video: decode, frame, duration and captions are checked; a person judges the rest"}
+            if v.get("validation") else
             _nr(mock, v.get("error_code") or "no QC report"),
             "revision_history": hist, "repair": v.get("repair"),
             "dashboard_preview": {k: x for k, x in prev.items() if k != "_asset"},

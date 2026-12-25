@@ -18,6 +18,9 @@ API facts used here (AI-read 2026-12-22 from elevenlabs.io/docs; NOT owner-verif
   ``enable_logging=false`` (zero retention) is enterprise-only: never sent.
 * response: the audio file; headers ``character-cost`` and ``request-id`` (used for usage + reconciliation).
 * per-request limit: ``eleven_multilingual_v2`` 10,000 characters; ``hi`` is a listed multilingual v2 language.
+* ``POST /v1/text-to-dialogue`` (read 2026-12-25): the only finished-file route of ``eleven_v4``; ``inputs`` with one text
+  and voice here, at most 2,000 characters a request, ``model_id``, ``language_code``, ``seed``, ``settings``
+  {``stability``, ``similarity``}, normalization and locators as above.
 * billing: "per 1K characters for Text to Speech". The listed API price is an AI-read planning figure only; the rate
   snapshot stays PENDING_OWNER until the owner verifies it (unknown price => the gateway refuses, COST_UNKNOWN).
 * NO idempotency mechanism is documented. Therefore anything that may have reached the provider (a read timeout, a
@@ -39,7 +42,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote, urlencode, urlsplit
 
 from brain_nexus.connectors.adapters.heygen_adapter import (
@@ -62,6 +65,7 @@ from brain_nexus.connectors.provider_types import (
     SecretRef,
     Usage,
 )
+from brain_nexus.connectors.speech_models import DOCUMENTED, USABLE
 
 PROVIDER_ID = "elevenlabs"
 SUPPORTED = frozenset({Operation.SPEECH})
@@ -75,12 +79,13 @@ DEFAULT_MODEL_ID = "eleven_multilingual_v2"
 DEFAULT_VOICE_IDS: dict[str, str] = {"en": "cBTYF7NiJbR8Bvmdeuse", "hi": "CN3wrf4wja2qO5yPhs0E"}
 VOICE_ENV = {"en": "ELEVENLABS_VOICE_ID_EN", "hi": "ELEVENLABS_VOICE_ID_HI"}
 MODEL_ENV = "ELEVENLABS_MODEL_ID"
-# Documented per-request character limits (docs/models "Character limits"). eleven_v4 is omitted: the models page
-# (100,000) and the pricing FAQ (10,000) disagree -> PENDING_OWNER.
-MODEL_CHAR_LIMITS: dict[str, int] = {"eleven_multilingual_v2": 10_000, "eleven_multilingual_v1": 10_000,
-                                     "eleven_v3": 5_000, "eleven_flash_v2_5": 40_000, "eleven_flash_v2": 30_000}
-# Languages verified per model (docs/models overview table). Only what this lane needs and read: en + hi for v2.
-VERIFIED_MODEL_LANGUAGES: dict[str, frozenset[str]] = {"eleven_multilingual_v2": frozenset({"en", "hi"})}
+# Documented per-request character limits (docs/models "Character limits"). eleven_v4: the models page
+# (100,000) and the pricing FAQ (10,000) disagree; the dialogue route it needs asks for at most 2,000 a request, which
+# is what counts here. Models for live conversations only are in ``speech_models`` and have no limit here: never ordered.
+MODEL_CHAR_LIMITS: dict[str, int] = {"eleven_multilingual_v1": 10_000,
+                                     **{k: DOCUMENTED[k].max_characters for k in USABLE}}
+# Languages verified per model (docs/models overview table). Only what this product needs and read: en and hi.
+VERIFIED_MODEL_LANGUAGES: dict[str, frozenset[str]] = {k: DOCUMENTED[k].languages for k in USABLE}
 # Models for which ``language_code`` is documented as unsupported.
 NO_LANGUAGE_CODE = frozenset({"eleven_multilingual_v2"})
 OUTPUT_FORMATS = frozenset({
@@ -288,8 +293,11 @@ def _detail_status(resp: HttpResponse) -> str | None:
     except (UnicodeDecodeError, ValueError):
         return None
     d = obj.get("detail") if isinstance(obj, dict) else None
-    s = d.get("status") if isinstance(d, dict) else None
-    return s if isinstance(s, str) and _SAFE.match(s) else None
+    # ``code`` is the documented field, ``status`` its legacy name (docs/eleven-api/resources/errors, read 2026-12-25)
+    for s in (d.get("code"), d.get("status")) if isinstance(d, dict) else ():
+        if isinstance(s, str) and _SAFE.match(s):
+            return s
+    return None
 
 
 def classify_http(resp: HttpResponse) -> ProviderError:
@@ -299,12 +307,14 @@ def classify_http(resp: HttpResponse) -> ProviderError:
     code = _detail_status(resp)
     ref = _safe_header(resp.headers, "request-id")
     tag = f"http {status}" + (f" status={code}" if code else "")
-    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref}
+    common: dict[str, Any] = {"http_status": status, "provider_request_ref": ref, "provider_code": code}
     if status in (402,) or code in _QUOTA_CODES:
         return ProviderError(ErrorKind.QUOTA_EXHAUSTED, f"elevenlabs quota/credits exhausted ({tag})", **common)
     if status == 429 or code in _BUSY_CODES:
         return ProviderError(ErrorKind.RATE_LIMITED, f"elevenlabs rate/concurrency limited ({tag})",
                              retry_after_s=parse_retry_after(resp.headers), **common)
+    if code == "voice_access_denied":  # documented as 403: the key works, this voice is not open to it
+        return ProviderError(ErrorKind.INVALID_REQUEST, f"elevenlabs voice/model not available ({tag})", **common)
     if status in (401, 403):
         return ProviderError(ErrorKind.AUTHENTICATION, f"elevenlabs authentication/IP allow-list refused ({tag})",
                              **common)
@@ -400,8 +410,23 @@ def build_tts(request: ProviderRequest, config: ElevenLabsAdapterConfig) -> tupl
         raise ProviderError(ErrorKind.INVALID_REQUEST, str(e)) from None
     if locs:
         body["pronunciation_dictionary_locators"] = list(locs)
+    if model in DOCUMENTED and DOCUMENTED[model].route == "dialogue":
+        body["inputs"] = [{"text": body.pop("text"), "voice_id": voice}]
+        if vs := body.pop("voice_settings", None):  # this route knows two of them, one under another name
+            names = {"stability": "stability", "similarity_boost": "similarity"}
+            if set(vs) - set(names):
+                raise ProviderError(ErrorKind.INVALID_REQUEST, "this model takes only stability and similarity")
+            body["settings"] = {names[k]: v for k, v in vs.items()}
+        return "/v1/text-to-dialogue?" + urlencode({"output_format": fmt}), body, fmt
     path = f"/v1/text-to-speech/{quote(voice, safe='')}?" + urlencode({"output_format": fmt})
     return path, body, fmt
+
+
+def characters_billed(model_id: str, credits: int | None) -> int | None:
+    """``character-cost`` counts credits; dollars are billed per character. ``None``: the factor is not known."""
+    m = DOCUMENTED.get(model_id)
+    f = 1.0 if m is None else m.credits_per_character
+    return None if credits is None or not f else math.ceil(credits / f)
 
 
 # ---- client ----------------------------------------------------------------------------------------------------------
@@ -418,6 +443,12 @@ class VoiceInfo:
     name: str
     category: str | None
     verified_languages: tuple[tuple[str, str | None], ...]   # (language, model_id)
+    # what the answer says about the right to use the voice (None: it says nothing)
+    shared: bool = False                      # from the Voice Library: its owner can withdraw it
+    notice_days: int | None = None
+    ends_at_unix: int | None = None           # when it stops being usable
+    tiers: tuple[str, ...] = ()               # plans it is available on
+    preview_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -427,6 +458,49 @@ class ModelInfo:
     languages: tuple[str, ...]
     maximum_text_length_per_request: int | None
     character_cost_multiplier: float | None
+    name: str = ""
+    description: str = ""
+    needs_access: bool = False
+
+
+class Plan(NamedTuple):
+    """What ``GET /v1/user/subscription`` says and is kept: the plan and the credits, no account data."""
+
+    plan: str | None
+    status: str | None
+    used: int | None = None            # documented name: character_count
+    allowed: int | None = None         # character_limit
+    resets_at_unix: int | None = None  # next_character_count_reset_unix
+
+
+def plan_of(obj: Mapping[str, Any]) -> Plan:
+    def whole(k: str) -> int | None:
+        v = obj.get(k)
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+    return Plan(_safe(obj.get("tier")), _safe(obj.get("status")), whole("character_count"), whole("character_limit"),
+                whole("next_character_count_reset_unix"))
+
+
+def models_of(rows: Any) -> list[ModelInfo]:
+    if not isinstance(rows, list):
+        raise ProviderError(ErrorKind.RESPONSE_INVALID, "models response is not a list")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("model_id"), str) or not _TOKEN.match(r["model_id"]):
+            continue
+        mx = r.get("maximum_text_length_per_request")
+        mult = (r.get("model_rates") or {}).get("character_cost_multiplier") \
+            if isinstance(r.get("model_rates"), dict) else None
+        out.append(ModelInfo(
+            model_id=r["model_id"], can_do_text_to_speech=r.get("can_do_text_to_speech") is True,
+            languages=tuple(str(x.get("language_id"))[:16] for x in r.get("languages") or []
+                            if isinstance(x, dict) and x.get("language_id")),
+            maximum_text_length_per_request=mx if isinstance(mx, int) and not isinstance(mx, bool) and mx > 0 else None,
+            character_cost_multiplier=float(mult) if isinstance(mult, (int, float)) and not isinstance(mult, bool)
+            and math.isfinite(mult) and mult >= 0 else None, name=str(r.get("name") or "")[:200],
+            description=str(r.get("description") or "")[:1000], needs_access=r.get("requires_alpha_access") is True))
+    return out
 
 
 class ElevenLabsClient:
@@ -468,8 +542,8 @@ class ElevenLabsClient:
         if not 200 <= resp.status < 300:
             err = classify_http(resp)
             if not charge_bearing and err.charge is not ChargeStatus.NONE:
-                err = ProviderError(err.kind, err.message, http_status=err.http_status,
-                                    provider_request_ref=err.provider_request_ref)
+                err = ProviderError(err.kind, err.message, http_status=err.http_status, retry_after_s=err.retry_after_s,
+                                    provider_request_ref=err.provider_request_ref, provider_code=err.provider_code)
             raise err
         return resp
 
@@ -491,8 +565,43 @@ class ElevenLabsClient:
             raise ProviderError(ErrorKind.RESPONSE_INVALID, "voice response does not name the requested voice")
         langs = tuple((str(x.get("language") or "")[:16], _safe(x.get("model_id")))
                       for x in obj.get("verified_languages") or [] if isinstance(x, dict))
+        sh = obj.get("sharing") if isinstance(obj.get("sharing"), dict) else {}
+
+        def whole(v: Any) -> int | None:
+            return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+        url = obj.get("preview_url")
         return VoiceInfo(voice_id=vid, name=str(obj.get("name") or "")[:200], category=_safe(obj.get("category")),
-                         verified_languages=langs)
+                         verified_languages=langs, shared=bool(sh), notice_days=whole(sh.get("notice_period")),
+                         ends_at_unix=whole(sh.get("disable_at_unix")),
+                         tiers=tuple(t for t in obj.get("available_for_tiers") or [] if _safe(t))
+                         if isinstance(obj.get("available_for_tiers"), list) else (),
+                         preview_url=url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000 else None)
+
+    def account_voices(self, *, max_pages: int = 50) -> tuple[set[str], bool]:
+        """(the ids of the account's voices, whether that is all of them): ``GET /v2/voices``, 100 a page. The answer is
+        matched here: how the documented ``voice_ids`` filter encodes a list is not documented."""
+        found: set[str] = set()
+        token: str | None = None
+        for _ in range(max_pages):
+            obj = _obj(self._send("GET", "/v2/voices?page_size=100&include_total_count=false"
+                                  + (f"&next_page_token={quote(token, safe='')}" if token else ""), body=None,
+                                  accept="application/json", max_bytes=8 * 1024 * 1024, charge_bearing=False).body)
+            rows = obj.get("voices")
+            if not isinstance(rows, list):
+                raise ProviderError(ErrorKind.RESPONSE_INVALID, "the voice list has an unexpected shape")
+            found |= {r["voice_id"] for r in rows if isinstance(r, dict) and isinstance(r.get("voice_id"), str)
+                      and _TOKEN.match(r["voice_id"])}
+            token = obj.get("next_page_token")
+            if not obj.get("has_more") or not isinstance(token, str) or not token:
+                return found, obj.get("has_more") is not True
+        return found, False
+
+    def subscription(self) -> Plan:
+        """Plan, status and credits of the account: ``GET /v1/user/subscription``. Nothing else of the answer is kept."""
+        obj = _obj(self._send("GET", "/v1/user/subscription", body=None, accept="application/json",
+                              max_bytes=1024 * 1024, charge_bearing=False).body)
+        return plan_of(obj)
 
     def list_models(self) -> list[ModelInfo]:
         resp = self._send("GET", "/v1/models", body=None, accept="application/json", max_bytes=2 * 1024 * 1024,
@@ -501,23 +610,7 @@ class ElevenLabsClient:
             rows = json.loads(resp.body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             raise ProviderError(ErrorKind.RESPONSE_INVALID, "models response is not JSON") from None
-        if not isinstance(rows, list):
-            raise ProviderError(ErrorKind.RESPONSE_INVALID, "models response is not a list")
-        out = []
-        for r in rows:
-            if not isinstance(r, dict) or not isinstance(r.get("model_id"), str) or not _TOKEN.match(r["model_id"]):
-                continue
-            mx = r.get("maximum_text_length_per_request")
-            mult = (r.get("model_rates") or {}).get("character_cost_multiplier") \
-                if isinstance(r.get("model_rates"), dict) else None
-            out.append(ModelInfo(
-                model_id=r["model_id"], can_do_text_to_speech=r.get("can_do_text_to_speech") is True,
-                languages=tuple(str(x.get("language_id"))[:16] for x in r.get("languages") or []
-                                if isinstance(x, dict) and x.get("language_id")),
-                maximum_text_length_per_request=mx if isinstance(mx, int) and not isinstance(mx, bool) else None,
-                character_cost_multiplier=float(mult) if isinstance(mult, (int, float)) and not isinstance(mult, bool)
-                and math.isfinite(mult) else None))
-        return out
+        return models_of(rows)
 
 
 def _obj(body: bytes) -> dict[str, Any]:
@@ -624,15 +717,15 @@ class ElevenLabsAdapter:
                                              "provider_id": self.provider_id, "model_id": body["model_id"],
                                              "request_id": res.request_id or "mock-request",
                                              "synthetic": self.synthetic})
-        # character accounting: provider-reported ``character-cost`` when present, else UNKNOWN (the gateway then
+        # character accounting: provider-reported ``character-cost`` (credits) when present, else UNKNOWN (the gateway then
         # keeps the reserved per-character estimate, never 0)
+        units = characters_billed(body["model_id"], res.character_cost)
         return ProviderResponse(
             idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=body["model_id"],
             operation=Operation.SPEECH, asset=asset,
-            output_json={"output_format": fmt, "characters_sent": len(body["text"]),
+            output_json={"output_format": fmt, "characters_sent": len(request.input_texts[0]),
                          "character_cost_reported": res.character_cost, "synthetic": self.synthetic},
-            usage=Usage(input_units=res.character_cost, output_units=0 if res.character_cost is not None else None,
-                        cost_status="ESTIMATED"),
+            usage=Usage(input_units=units, output_units=0 if units is not None else None, cost_status="ESTIMATED"),
             provider_request_ref=res.request_id, latency_ms=int((self._clock() - t0) * 1000),
             synthetic=self.synthetic)
 
@@ -640,6 +733,6 @@ class ElevenLabsAdapter:
 __all__ = [
     "ElevenLabsAdapter", "ElevenLabsAdapterConfig", "ElevenLabsClient", "elevenlabs_config_from", "build_tts",
     "classify_http", "audio_problem", "estimate_duration_ms", "sniff_audio", "mime_for_format", "character_cost",
-    "voice_check", "model_check", "VoiceInfo", "ModelInfo", "TtsResult", "PROVIDER_ID", "DEFAULT_MODEL_ID",
+    "voice_check", "model_check", "models_of", "plan_of", "Plan", "VoiceInfo", "ModelInfo", "TtsResult", "PROVIDER_ID", "DEFAULT_MODEL_ID",
     "DEFAULT_VOICE_IDS", "MODEL_CHAR_LIMITS", "OUTPUT_FORMATS", "VERIFIED_MODEL_LANGUAGES",
 ]

@@ -313,6 +313,11 @@ export const sandboxApi = {
   brands: () => sandboxGet<BrandList>("brands?limit=100"),
   channels: () => sandboxGet<ChannelList>("channels?limit=100"),
   approvals: () => sandboxGet<ApprovalList>("approvals?limit=100"),
+  /** One page of the queue, newest first; working steps of the Central Brain only when asked for. */
+  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null }) =>
+    sandboxGet<ApprovalList>(
+      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined }))}`,
+    ),
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),
   agents: () => sandboxGet<AgentList>("agents?limit=100"),

@@ -20,7 +20,9 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
+from brain_nexus.media import output_class
 from brain_nexus.workflows import execution_graph as eg
+from brain_nexus.workflows import execution_media as em
 
 PRODUCTION = "production_run_b9c"
 KINDS = ("automation", "production", "workflow")
@@ -48,7 +50,8 @@ SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' E
        left(coalesce(e.result->'state'->>'selected_topic', nullif(e.objective->>'topic', ''), nullif(e.objective->>'objective', ''), e.plan->>'workflow_name',
                      'Execution'), 200) AS title,
        coalesce(e.plan->>'workflow_id', e.spec_workflow_id, e.objective->>'pipeline', '') AS workflow,
-       NULL::text AS automation_id, NULL::text AS trigger, e.correlation_id, e.actor_id,
+       e.objective->'test'->>'automation_id' AS automation_id,
+       CASE WHEN e.objective ? 'test' OR e.objective->>'test_run' = 'true' THEN 'test' END AS trigger, e.correlation_id, e.actor_id,
        CASE e.status WHEN 'RECEIVED' THEN 'queued' WHEN 'PLANNED' THEN 'queued' WHEN 'RUNNING' THEN
               CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN
                    CASE e.result->>'run_status' WHEN 'AWAITING_APPROVAL' THEN 'waiting_approval'
@@ -61,9 +64,23 @@ SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' E
        CASE WHEN e.idempotency_key LIKE 'production-b9c:automation:%' THEN 'automation'
             WHEN e.correlation_id LIKE 'prod-________-%' THEN 'production' END AS parent_kind,
        CASE WHEN e.idempotency_key LIKE 'production-b9c:automation:%' THEN substr(e.idempotency_key, 27) END AS parent_id,
-       false AS test_run
+       coalesce(e.objective ? 'test' OR e.objective->>'test_run' = 'true', false) AS test_run
   FROM brain_executions e
  WHERE e.tenant_id = :t"""
+
+
+MONEY = ("cost_microcredits", "reserved_microcredits", "actual_microcredits", "estimated_bound_microcredits")
+
+
+def _sees_costs(p: Principal) -> bool:
+    """The same people who see the supplier costs of a content item."""
+    return is_platform_admin(p) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p))
+
+
+def _without_money(v: Any) -> Any:
+    if isinstance(v, dict):
+        return {k: None if k in MONEY else _without_money(x) for k, x in v.items()}
+    return [_without_money(x) for x in v] if isinstance(v, list) else v
 
 
 def _uuid(v: Any) -> uuid.UUID:
@@ -127,8 +144,8 @@ class Executions:
 
         if brand or brand_id:
             cond("h.brand_id = :b", b=brand or brand_id)
-        if client:
-            cond("h.kind IN ('automation', 'production')")
+        if client:  # Mission 44: a draft test is internal work, not something of the client's
+            cond("h.kind IN ('automation', 'production') AND NOT (h.kind = 'production' AND h.test_run)")
         if kind:
             cond("h.kind = :k", k=kind)
         if workflow and not client:
@@ -216,7 +233,8 @@ class Executions:
             if kind == "automation":
                 return self._automation(conn, p, tid, rid, client, view, EXPLAIN)
             row = self._brain(conn, p, tid, rid)
-            if (kind == "production") != ((row["objective"] or {}).get("kind") == PRODUCTION):
+            tested = (row["objective"] or {}).get("test")
+            if (kind == "production") != ((row["objective"] or {}).get("kind") == PRODUCTION) or (client and tested):
                 raise ClientError(404, "EXECUTION_NOT_FOUND", "execution not found")
             if kind == "production":
                 g = self._production(conn, tid, row, client, EXPLAIN)
@@ -242,10 +260,14 @@ class Executions:
         idle = eg.duration_ms(head["updated_at"], eg.iso(datetime.now(timezone.utc)))
         stalled = moving and idle is not None and idle > eg.STALL_AFTER.total_seconds() * 1000
         now = [n.id for n in g.nodes if n.state in ("running", "retrying")]
-        return {**head, "nodes": [n.brief() for n in g.nodes], "edges": g.edge_views(),
+        out = {**head, "costs_visible": _sees_costs(p), "files": em.files(g), "nodes": [n.brief() for n in g.nodes], "edges": g.edge_views(),
                 "timeline": g.ordered_timeline(), "current": now,
                 "next": [n.id for n in g.nodes if n.state == "queued"][:3],
-                "moving": moving, "stalled": stalled, "origin": eg.origin(g), "revision": eg.revision(head["state"], g)}
+                "moving": moving, "stalled": stalled, "origin": eg.origin(g), "revision": eg.revision(head["state"], g),
+                "duration_ms": None if moving else eg.duration_ms(head["created_at"], head["updated_at"]),
+                "totals": g.totals,
+                "output": output_class.overall(a.get("output") for n in g.nodes for a in n.detail.get("assets") or [])}
+        return out if out["costs_visible"] else _without_money(out)
 
     def node(self, p: Principal, tenant_id: str | None, kind: str, run_id: str, node_id: str, view: str = "steps"
              ) -> dict[str, Any]:
@@ -263,8 +285,9 @@ class Executions:
         if not client:
             out.update({k: d.get(k) for k in ("component", "inputs", "outputs", "agents", "provider", "cost", "attempts",
                                               "error_code", "recovery", "sources", "decision", "evidence_ids", "tools",
+                                              "requests",
                                               "gate", "confidence")})
-        return out
+        return out if _sees_costs(p) else _without_money(out)
 
     # ---- rows --------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -280,6 +303,8 @@ class Executions:
                 "started_by": None if client else row.get("actor_id") or row.get("created_by"),
                 "parent": {"kind": parent[0], "id": parent[1]} if parent else None, "content_id": content_id,
                 "automation_id": str(row["automation_id"]) if row.get("automation_id") else None,
+                "test_run": bool(row.get("trigger") == "test" or (row.get("objective") or {}).get("test")
+                                 or (row.get("objective") or {}).get("test_run")),  # Mission 44
                 "client_view": client}
 
     def _brain(self, conn: Connection, p: Principal, tid: str, rid: uuid.UUID) -> dict[str, Any]:
@@ -293,7 +318,7 @@ class Executions:
     def _events(conn: Connection, rid: uuid.UUID) -> list[dict[str, Any]]:
         return [dict(r) for r in conn.execute(text(
             "SELECT seq, kind, from_status, to_status, step_id, role_id, capability_id, payload, created_at"
-            " FROM brain_execution_events WHERE execution_id=:e AND kind IN ('step','transition') ORDER BY seq"),
+            " FROM brain_execution_events WHERE execution_id=:e AND kind IN ('step','step_started','transition') ORDER BY seq"),
             {"e": rid}).mappings()]
 
     @staticmethod
@@ -330,10 +355,14 @@ class Executions:
                 " worker_identity, reused_output, started_at, finished_at, created_at FROM media_jobs WHERE tenant_id=:t"
                 " AND brand_id=:b AND correlation_id LIKE :c AND created_at >= :at ORDER BY created_at LIMIT 60"),
                 a).mappings()]
-        return eg.production_graph(row, children=children, jobs=jobs, approvals=approvals, registry=self.registry,
-                                   publications=self._publications(conn, tid, aid, state.get("payload_sha256")),
-                                   client=client, cancelled=cancelled, explain=explain,
-                                   events=self._events(conn, row["execution_id"]))
+        g = eg.production_graph(row, children=children, jobs=jobs, approvals=approvals, registry=self.registry,
+                                publications=self._publications(conn, tid, aid, state.get("payload_sha256")),
+                                client=client, cancelled=cancelled, explain=explain,
+                                events=self._events(conn, row["execution_id"]))
+        em.enrich(g, em.load(self.db, tid, row["brand_id"], row, [c["execution_id"] for c in children], g,
+                             client=client), client=client)
+        g.totals = None if client else eg.totals(g)
+        return g
 
     @staticmethod
     def _publications(conn: Connection, tid: str, approval_id: Any, sha: Any) -> list[dict[str, Any]]:
@@ -350,7 +379,18 @@ class Executions:
     def _content_id(conn: Connection, tid: str, row: dict[str, Any]) -> str:
         r = conn.execute(text("SELECT content_id FROM content_revisions WHERE tenant_id=:t AND new_run_id=:r LIMIT 1"),
                          {"t": tid, "r": row["execution_id"]}).first()
-        return r[0] if r else f"pr-{row['execution_id']}"
+        if r:
+            return str(r[0])
+        key = str(row["idempotency_key"] or "")
+        if not key.startswith("production-b9c:automation:"):
+            return f"pr-{row['execution_id']}"
+        # the item of an automation is named after the first of its runs: a retry is its next version
+        rid = key.removeprefix("production-b9c:automation:")
+        own = conn.execute(text("SELECT idempotency_key FROM automation_runs WHERE tenant_id=:t AND run_id::text=:r"),
+                           {"t": tid, "r": rid}).scalar()
+        root = conn.execute(text("SELECT run_id FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k"),
+                            {"t": tid, "k": run_root(own)}).scalar() if own else None
+        return f"ar-{root or rid}"
 
     @staticmethod
     def _parent(conn: Connection, tid: str, row: dict[str, Any]) -> tuple[str, str] | None:
@@ -378,6 +418,10 @@ class Executions:
         # the key links the production run while it is still going; the stored result only does once it has returned
         prow = conn.execute(text(f"SELECT {_BRAIN} FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
                             {"t": tid, "k": f"production-b9c:automation:{rid}"}).mappings().first()
+        if prow is not None:
+            from brain_nexus.media.studio_choice import selection_of
+
+            run["studio"] = selection_of(conn, tid, run["brand_id"], str(prow["execution_id"]))
         cancelled = run["status"] == "cancelled"
         prod = self._production(conn, tid, dict(prow), client, explain, cancelled) if prow else None
         state = {"queued": "queued", "running": "retrying" if run["attempt"] > 1 else "running",
@@ -402,8 +446,10 @@ class Executions:
             return head, prod
         pubs = self._publications(conn, tid, (((prow["result"] or {}).get("state") or {}).get("approval_id")
                                               if prow else None), None)
-        return head, eg.automation_graph(run, run["definition"] or {}, prod, fire=dict(fire) if fire else None,
-                                         publications=pubs, client=client, explain=explain)
+        g = eg.automation_graph(run, run["definition"] or {}, prod, fire=dict(fire) if fire else None,
+                                publications=pubs, client=client, explain=explain)
+        g.totals = prod.totals if prod else None
+        return head, g
 
 
 __all__ = ["Executions", "KINDS"]

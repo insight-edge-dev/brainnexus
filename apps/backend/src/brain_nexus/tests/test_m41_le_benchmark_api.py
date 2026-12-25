@@ -189,9 +189,10 @@ def test_definition_and_plan(api):
     assert len(d["deliverables"]) == 12 and d["definition_sha256"] == definition().definition_sha256
     live = _ok(api.get(f"{B}/plan", headers=_h(VIEW), params={"stage": "first", "mode": "live"}))
     assert live["providers"] == {"text": "openai", "narration": "elevenlabs", "presenter": "heygen"}
-    assert live["media_store"] == "cloudinary" and live["stage_maximum"].startswith("PENDING_OWNER")
+    assert live["media_store"] == "cloudinary" and live["stage"] == "smoke"  # "first" is its old name
     assert "--mode live" in live["live_command"] and "--confirm-spend" in live["live_command"]
-    assert {c["code"] for c in live["conflicts"]} >= {"ESTIMATE_ABOVE_PROPOSED_PER_REQUEST_LIMIT"}
+    assert live["fits"] and live["conflicts"] == [] and "avatar_6" in live["stage_maximum"]  # a price to confirm is named
+    assert "price:avatar_6" in live["pending_owner"] and live["left_out"] == []
     mock = _ok(api.get(f"{B}/plan", headers=_h(VIEW), params={"stage": "full", "mode": "mock"}))
     assert mock["stage_maximum"].startswith("NONE / SYNTHETIC") and mock["live_command"] is None
     assert api.get(f"{B}/plan", headers=_h(CLIENT)).status_code == 403  # internal principals only
@@ -208,7 +209,7 @@ def test_first_stage_mock_run_end_to_end(api, admin_engine):
     finals = {k: len(asset_roles.finals_of(x["assets"]))
               for k, x in [*((x["sample_id"], x) for x in v["samples"] if x["sample_id"] == "L4"),
                            *((x["deliverable_id"], x) for x in v["deliverables"])]}
-    assert {k: n for k, n in finals.items() if n} == C.FIRST_STAGE_FINALS, finals
+    assert finals["L4"] == C.FINALS["D10"] and all(n <= C.FINALS[k] for k, n in finals.items() if k != "L4"), finals
     assert stored_objects(TN, BR) > 40 and v["result"]["managed_store"] is None  # a local store: nothing is uploaded
     assert v["synthetic"] is True and v["human_acceptance"] == "PENDING" and v["publish"] == "BLOCKED"
     assert v["approval_effect"] == "NONE" and v["definition_sha256"] == definition().definition_sha256
@@ -295,6 +296,7 @@ def test_full_stage_mock_run_produces_all_twelve(api):
     assert dl["D06"]["content"]["shared_with"] == "D12" and dl["D07"]["content"]["shared_with"] == "D09"
     statics = [dl[k]["brief"]["layout_family"] for k in ("D01", "D02", "D03")]
     assert len(set(statics)) == 3, statics  # three different layout families
+    assert all(len(asset_roles.finals_of(x["assets"])) <= C.FINALS[k] for k, x in dl.items())  # the upload bound holds
     ev = _ok(api.get(f"{B}/runs/{v['run_id']}/evidence", headers=_h(ED_FULL)))
     assert len([i for i in ev["items"] if i["kind"] == "deliverable"]) == 12
 

@@ -28,6 +28,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.agents.central_brain.execution_audit import audit
 from brain_nexus.agents.central_brain.production_b9c import KIND as PRODUCTION
 from brain_nexus.agents.central_brain.registry import CentralRegistry
+from brain_nexus.agents.central_brain.supporting_requests import roles_on_request
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
@@ -51,6 +52,16 @@ LINEAGE = (("source", "Sources"), ("research", "Research"), ("knowledge", "Knowl
            ("quality", "Quality"), ("approval", "Approval"), ("publication", "Publication"),
            ("performance", "Performance"), ("learning", "Learning"))
 MAX_REFS = 200
+# Two different questions about the same agents, so both numbers are reported with their meaning (Mission 44).
+COUNT_DEFINITIONS = {
+    "registered": "Agents listed in the pinned registry. Being listed does not mean an agent can run.",
+    "with_handler": "Agents that have working code for at least one capability (the registry's own count). Some of them "
+                    "are not part of any workflow by default.",
+    "executable": "Agents that a workflow step, a request format or an endpoint really reaches, and that the policy "
+                  "allows. This is the number to use for 'which agents work today'.",
+    "on_request_only": "Agents with working code that no workflow runs by default. An internal author can ask them for "
+                       "advice on a finished run; giving them a fixed place in a workflow is an owner decision.",
+    "recently_active": "Agents that recorded at least one step in the selected period."}
 SCAN = 5000
 
 
@@ -135,6 +146,8 @@ class BrainMonitor:
                     s = statuses.setdefault(r["wf"], {})
                     s[r["status"]] = s.get(r["status"], 0) + int(r["n"])
         paths = audit(self.registry)
+        handlers = {r for r, _, _ in self.registry.variants}
+        asked = roles_on_request(self.registry)
         owns: dict[str, set[str]] = {}
         for wid, wf in self.registry.workflows.items():
             for step in wf.steps:
@@ -145,7 +158,8 @@ class BrainMonitor:
             mine = {w: a for (r, w), a in ran.items() if r == rid}
             agents.append({
                 "role_id": rid, "name": view.name, "department": view.department,
-                "path": paths["agents"][rid]["state"], "path_reason": _s(paths["agents"][rid]["why"]),
+                "path": paths["agents"][rid]["state"], "has_handler": rid in handlers,
+                "on_request": rid in asked, "path_reason": _s(paths["agents"][rid]["why"]),
                 "recently_active": bool(mine), "steps": sum(a["steps"] for a in mine.values()),
                 "failed_steps": sum(a["failed"] for a in mine.values()),
                 "last_active_at": _ts(max((a["last"] for a in mine.values()), default=None)),
@@ -160,10 +174,13 @@ class BrainMonitor:
                 "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())]})
         self._audited(p, "overview", {"client": tenant_id, "days": days})
         return {"window_days": days, "since": _ts(since), "clients": len(scopes),
-                "counts": {"registered": len(agents), "executable": sum(a["path"] == "EXECUTABLE" for a in agents),
+                "counts": {"registered": len(agents), "with_handler": sum(a["has_handler"] for a in agents),
+                           "executable": sum(a["path"] == "EXECUTABLE" for a in agents),
+                           "on_request_only": sum(a["on_request"] and a["path"] != "EXECUTABLE" for a in agents),
                            "recently_active": sum(a["recently_active"] for a in agents),
                            "executions": sum(sum(c.values()) for c in statuses.values())},
                 "agents": agents, "workflows": workflows, "synthetic": True,
+                "definitions": COUNT_DEFINITIONS,
                 "note": "registered = in the pinned registry; executable = a plan step, format or endpoint reaches it and "
                         "policy allows it; recently active = it recorded a step in the window"}
 
@@ -183,12 +200,24 @@ class BrainMonitor:
                 raise ClientError(403, "FORBIDDEN", "agent detail is internal")
             where += " AND execution_id IN (SELECT execution_id FROM brain_execution_events WHERE tenant_id=:t AND role_id=:r)"
             args["r"] = role_id
-        rows: list[dict[str, Any]] = []
+        # Mission 44: first the newest ids of every client (index only), then the stored results of the rows that are
+        # shown; reading the results of every candidate took most of the time
+        found: list[tuple[Any, Any, str, str | None]] = []
         for tid, brand in self._scopes(p, tenant_id, brand_id):
             with self.db.scoped(tid, brand) as conn:
-                rows += [dict(r) for r in conn.execute(text(
-                    _HEAD + " WHERE tenant_id=:t AND (CAST(:b AS text) IS NULL OR brand_id = :b)" + where +
-                    " ORDER BY created_at DESC LIMIT :n"), {**args, "t": tid, "b": brand}).mappings()]
+                found += [(r[1], r[0], tid, brand) for r in conn.execute(text(
+                    "SELECT execution_id, created_at FROM brain_executions WHERE tenant_id=:t"
+                    + (" AND brand_id = :b" if brand else "") + where + " ORDER BY created_at DESC LIMIT :n"),
+                    {**args, "t": tid, "b": brand})]
+        found.sort(key=lambda r: r[0], reverse=True)
+        shown: dict[tuple[str, str | None], list[Any]] = {}
+        for _, eid, tid, brand in found[:limit + 1]:
+            shown.setdefault((tid, brand), []).append(eid)
+        rows: list[dict[str, Any]] = []
+        for (tid, brand), ids in shown.items():
+            with self.db.scoped(tid, brand) as conn:
+                rows += [dict(r) for r in conn.execute(text(_HEAD + " WHERE tenant_id=:t AND execution_id = ANY(:ids)"),
+                                                       {"t": tid, "ids": ids}).mappings()]
         rows.sort(key=lambda r: r["created_at"], reverse=True)
         self._audited(p, "executions", {"client": tenant_id})
         return {"items": [_head(r) for r in rows[:limit]], "more": len(rows) > limit, "synthetic": True}

@@ -20,6 +20,11 @@
 .flow-node.kind-analytics { --accent: #a3e635; }
 .flow-node.kind-error { --accent: var(--danger); }
 .flow-node-icon { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-3); color: var(--accent); }
+.flow-node-icon.has-picture { width: 46px; height: 46px; overflow: hidden; background: var(--bg-deep); }
+.flow-node-icon img { width: 100%; height: 100%; object-fit: cover; }
+.flow-node-time { font-weight: 500; font-variant-numeric: tabular-nums; }
+.flow-node.is-real .flow-node-sub { color: #6ee7b7; }
+.flow-node.kind-approval { border-top-style: dashed; border-right-style: dashed; border-bottom-style: dashed; }
 .flow-node-text { min-width: 0; display: grid; gap: 1px; flex: 1; }
 .flow-node-label { font-size: 0.8rem; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .flow-node-state { font-size: 0.68rem; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -27,6 +32,10 @@
 .flow-node-state + .flow-node-sub { margin-top: -1px; }
 .flow-node:has(.flow-node-state) .flow-node-label { -webkit-line-clamp: 1; }
 .flow-node-lock { position: absolute; top: 6px; right: 7px; color: var(--text-3); }
+.flow-node-problem { font-size: 0.67rem; line-height: 1.2; color: #fca5a5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.flow-node:has(.flow-node-problem) { border-color: rgba(248, 113, 113, 0.7); border-left-color: var(--accent); }
+.flow-node:has(.flow-node-problem) .flow-node-label { -webkit-line-clamp: 1; }
+.flow-node-beside { position: absolute; bottom: -8px; right: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font-size: 0.64rem; }
 .flow-node-issues { position: absolute; top: -8px; right: -8px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; border-radius: 10px; background: var(--danger); color: #1b0b0b; font-size: 0.7rem; font-weight: 700; }
 .flow-node.tone-ok { border-color: rgba(52, 211, 153, 0.55); border-left-color: var(--accent); }
 .flow-node.tone-ok .flow-node-state { color: #6ee7b7; }

@@ -1,5 +1,9 @@
 # Mission 41 Lane E: real-provider benchmark approval checklist
 
+> **Replaced on 2026-12-25 (Mission 44).** The current request is
+> [M44_OWNER_APPROVAL_REQUEST.md](../approvals/M44_OWNER_APPROVAL_REQUEST.md), and `./dev.sh activate-benchmark` replaces
+> the commands below. Amounts, limits, samples and decisions D1 to D7 in this file are history.
+
 Mission 41 Lane E (operator-approved beyond RC4: OP-11, OP-13, OP-16; OP-17 applies). Sandbox, pre-T00.
 
 > **This is a plan, not an authorization.**

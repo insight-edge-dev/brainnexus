@@ -1,15 +1,16 @@
 """Mission 41 Lane E (operator-approved beyond RC4): run the real-provider benchmark through the product pipeline.
 
-  plan   [--stage first|full] [--mode live|mock] [--brand B]
+  plan   [--stage smoke|full] [--mode live|mock] [--brand B]
          maximum cost per operation (ESTIMATED / PENDING_OWNER) and the conflicts with the proposed limits. Offline:
          no database, no network.
-  run    --tenant T --brand B [--property P] [--stage first|full] [--mode mock|live] [--deliverables D01,D10]
+  run    --tenant T --brand B [--property P] [--stage smoke|full] [--mode mock|live] [--deliverables D01,D10]
          [--scale N] [--no-samples] [--no-repair] [--seed-synthetic-brand] [--out FILE] [--allow-persistent-sandbox]
          a benchmark run through the in-process API (the same endpoints, gates, store and QC as production) on the
          BN_ENV database. ``--mode mock`` (default): mock providers only, every output ``synthetic: true``.
          ``--mode live`` is HUMAN ONLY (interactive terminal, no AI/CI marker) and also needs --operator-id (the
          actor named by the GO), --confirm-spend, --max-microcredits N and the owner's consented ids
-         (--avatar-id, --presenter-voice-id, --narration-voice-id). The backend then checks EVERY activation record,
+         (--avatar-id, --narration-voice-id for English, --hindi-voice-id). ``--retake H1=1`` asks for one paid
+         replacement of a piece a person rejected. The backend then checks EVERY activation record,
          approved cap and remaining budget before anything is submitted and refuses with every code otherwise.
   status --tenant T --brand B [--run-id ID] [--evidence] [--allow-persistent-sandbox]
          the brand's benchmark runs, or one run (+ its per-deliverable evidence).
@@ -75,7 +76,7 @@ def cmd_plan(a: argparse.Namespace) -> int:
         backend = "local"
     plan = costs.stage_plan(a.stage, providers, backend=backend, live_scope=a.mode == "live")
     emit({"event": "plan", "definition_version": d.version, "definition_sha256": d.definition_sha256,
-          "presenter_bound": costs.bound_summary(), "network_calls": 0, **plan})
+          "network_calls": 0, **plan})
     return EXIT_OK
 
 
@@ -123,8 +124,6 @@ def cmd_run(a: argparse.Namespace) -> int:
             codes.append("CONFIRM_SPEND_REQUIRED")
         if not a.max_microcredits:
             codes.append("MAX_MICROCREDITS_REQUIRED")
-        if a.stage != "first":
-            codes.append("LIVE_STAGE_NOT_DEFINED")
         if codes:
             return refused(codes, stage=a.stage, mode="live")
     actor = a.operator_id if a.mode == "live" else f"bm41-cli-{uuid.uuid4().hex[:6]}"
@@ -143,7 +142,9 @@ def cmd_run(a: argparse.Namespace) -> int:
             body["deliverables"] = [x.strip() for x in a.deliverables.split(",") if x.strip()]
         if a.mode == "live":
             body.update(confirm_spend=True, max_microcredits=a.max_microcredits, avatar_id=a.avatar_id,
-                        presenter_voice_id=a.presenter_voice_id, narration_voice_id=a.narration_voice_id)
+                        presenter_voice_id=a.presenter_voice_id, narration_voice_id=a.narration_voice_id,
+                        hindi_voice_id=a.hindi_voice_id, economy_avatar_id=a.economy_avatar_id,
+                        retakes={k: int(v or 1) for k, _, v in (x.partition("=") for x in a.retake or [])})
         with inprocess.build_client(settings, db, table) as c:
             r = c.post(f"{B}/runs", json=body, headers={"Authorization": f"Bearer {tok}",
                                                          "Idempotency-Key": a.idempotency_key or str(uuid.uuid4())})
@@ -168,6 +169,8 @@ def cmd_run(a: argparse.Namespace) -> int:
     for s in view.get("samples") or []:
         emit({"event": "sample", "sample_id": s.get("sample_id"), "provider_id": s.get("provider_id"),
               "status": s.get("status"), "reason": str(s.get("reason") or "")[:160], "synthetic": s.get("synthetic")})
+    for x in (view.get("result") or {}).get("left_out") or []:
+        emit({"event": "left_out", "order_id": x, "reason": "does not fit under the approved limit"})
     for d in view.get("deliverables") or []:
         emit({"event": "deliverable", "deliverable_id": d.get("deliverable_id"), "format_key": d.get("format_key"),
               "status": d.get("status"), "verdict": d.get("verdict"), "score": d.get("score"),
@@ -201,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     pl = sub.add_parser("plan")
-    pl.add_argument("--stage", choices=("first", "full"), default="first")
+    pl.add_argument("--stage", choices=("smoke", "full", "first"), default="smoke")
     pl.add_argument("--mode", choices=("live", "mock"), default="live")
     pl.add_argument("--brand", default=None)
     for name in ("run", "status"):
@@ -214,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--run-id", default=None)
             s.add_argument("--evidence", action="store_true")
             continue
-        s.add_argument("--stage", choices=("first", "full"), default="first")
+        s.add_argument("--stage", choices=("smoke", "full", "first"), default="smoke")
         s.add_argument("--mode", choices=("mock", "live"), default="mock")
         s.add_argument("--deliverables", default=None)
         s.add_argument("--scale", type=int, default=1)
@@ -228,8 +231,13 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--max-microcredits", type=int, default=None)
         s.add_argument("--avatar-id", default=None)
         s.add_argument("--presenter-voice-id", default=None)
-        s.add_argument("--narration-voice-id", default=None)
+        s.add_argument("--narration-voice-id", default=None, help="English ElevenLabs voice")
+        s.add_argument("--hindi-voice-id", default=None, help="Hindi ElevenLabs voice")
+        s.add_argument("--economy-avatar-id", default=None, help="avatar of the Avatar 3 comparison")
+        s.add_argument("--retake", action="append", default=None, metavar="ORDER=N")
     a = ap.parse_args(argv)
+    if getattr(a, "stage", None) == "first":  # the old name of the smoke stage
+        a.stage = "smoke"
     return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status}[a.cmd](a)
 
 

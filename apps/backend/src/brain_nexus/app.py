@@ -247,9 +247,22 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_benchmark_router(sandbox))
     # ---- end Mission 41 Lane E ----
-    from brain_nexus.sandbox.provider_selection_router import build_provider_selection_router  # Mission 43
+    from brain_nexus.sandbox.provider_selection_router import (  # Mission 43/44
+        build_provider_options_router,
+        build_provider_selection_router,
+    )
 
     app.include_router(build_provider_selection_router(sandbox))  # /sandbox/v1/platform/provider-selections
+    app.include_router(build_provider_options_router(sandbox))  # /sandbox/v1/provider-options (client settings)
+    from brain_nexus.sandbox.studio_router import build_studio_router
+
+    app.include_router(build_studio_router(sandbox))  # /sandbox/v1/studio (avatars, voices, preferences, choices)
+    from brain_nexus.sandbox.owner_decision_router import build_owner_decision_router  # Mission 44
+
+    app.include_router(build_owner_decision_router(sandbox))  # /sandbox/v1/platform/decisions
+    from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
+
+    app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)

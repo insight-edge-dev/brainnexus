@@ -1,0 +1,254 @@
+"""Quality checks of the finished media (Mission 44, operator OP-11/OP-16, beyond RC4; sandbox, pre-T00).
+
+These checks look at what a viewer would call broken: words that cannot be read on their picture, an empty picture, the
+same picture twice, a stand-in or timing tones inside a piece that claims to be finished, a scene nobody speaks,
+captions that run away from the voice, a spoken figure without evidence, the wrong language. Each one is a blocking
+defect: ``qc.decide`` never averages it away, and the shown score stays below ``qc.BLOCKED_SCORE``.
+
+``Reviewer`` is the place for an external visual review (a person's tool or an AI model behind the provider gateway).
+Its findings can only add defects: it has no way to clear a failing check or to raise a score.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from brain_nexus.media.creative import language as lang
+from brain_nexus.media.creative.brief import VOICED_FORMATS, StructuredCreativeBrief, numbers_outside, timed_text
+
+LARGE_PX = 48.0  # at the 1080 reference: display type is readable at a lower contrast
+CONTRAST_LARGE, CONTRAST_SMALL, CONTRAST_AIM = 3.0, 4.0, 4.5  # below the first two: blocking; below the aim: advice
+BLANK_DETAIL = 0.035  # spread of a picture's lightness: an empty or single-colour field stays below it
+SAME_PICTURE_BITS = 3  # of 64: two "different" pictures this close are the same one
+SUBJECT_CUT, SUBJECT_TIGHT = 0.5, 0.75  # share of the picture's subject that is visible
+MAX_DRIFT_MS = 250  # a caption further from its first spoken word is out of sync
+REUSED_UNITS = 4
+AI_VOICE_PX = 20.0  # smallest size of the AI voice or presenter line at the 1080 reference
+_ENGLISH_IDS = frozenset({"disclaimer", "source", "lower_third"})  # fixed compliance wording, English in every piece
+_ART = frozenset({"static", "carousel", "thumbnail"})
+
+Add = Callable[..., None]
+
+
+# ---- external review --------------------------------------------------------------------------------------------
+class ReviewFinding(BaseModel):
+    """One defect an external review saw. There is no way to say "fine"."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    target: str = Field(default="", max_length=60)  # page or scene id; empty: the whole piece
+    severity: Literal["blocker", "major", "minor"]
+    component: Literal["typography", "chart", "artwork", "layout", "subtitle", "audio", "presenter", "narration", "copy"]
+    detail: str = Field(min_length=3, max_length=300)
+
+
+class Reviewer(Protocol):
+    """An external visual review. ``production`` names the stored pictures and clips by sha256: the reviewer reads them
+    itself, inside the same tenant and brand scope, and reports what it saw."""
+    name: str
+    synthetic: bool  # True: a mock; its findings are recorded as synthetic
+
+    def review(self, brief: StructuredCreativeBrief, production: dict[str, Any]) -> Iterable[ReviewFinding]: ...
+
+
+class CreativeQcReview(BaseModel):
+    """That an external review took place, for the report."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    reviewer: str
+    status: Literal["done", "failed"]
+    synthetic: bool
+    findings: int = 0
+    note: str = ("External review: it can add defects, never clear one. Independent human review stays required.")
+
+
+def external(reviewer: Reviewer | None, brief: StructuredCreativeBrief, production: dict[str, Any]
+             ) -> tuple[list[ReviewFinding], CreativeQcReview | None]:
+    if reviewer is None:
+        return [], None
+    name = str(getattr(reviewer, "name", "") or type(reviewer).__name__)[:80]
+    fake = bool(getattr(reviewer, "synthetic", True))
+    try:
+        got = [f if isinstance(f, ReviewFinding) else ReviewFinding.model_validate(f)
+               for f in reviewer.review(brief, production)][:40]
+    except Exception as e:  # noqa: BLE001 - a review that did not happen is recorded; the deterministic verdict stands
+        return [], CreativeQcReview(reviewer=name, status="failed", synthetic=fake, note=f"not reviewed: {type(e).__name__}")
+    return got, CreativeQcReview(reviewer=name, status="done", synthetic=fake, findings=len(got))
+
+
+# ---- what the piece consists of -----------------------------------------------------------------------------------
+def _sources(production: dict[str, Any]) -> list[dict[str, Any]]:
+    audio = (production.get("video") or {}).get("audio") or {}
+    return list((audio.get("provider_voice") or {}).get("sources") or [])
+
+
+def stand_ins(brief: StructuredCreativeBrief, production: dict[str, Any]) -> list[str]:
+    """The sandbox placeholders the piece still contains."""
+    out = []
+    art = production.get("artwork") or {}
+    video = production.get("video") or {}
+    if (brief.format_kind in _ART or video) and not art.get("used_in_render"):
+        out.append("own drawn stand-in artwork")
+    if (video.get("audio") or {}).get("voice") and not _sources(production):
+        out.append("timing tones instead of speech")
+    pres = video.get("presenter") or {}
+    if pres and (pres.get("synthetic") is not False or pres.get("provider_id") == "mock"):
+        out.append("mock presenter")
+    return out
+
+
+def _tokens(text: str) -> list[str]:
+    return re.sub(r"[^\w₹%.,ऀ-ॿ]+", " ", text).split()
+
+
+def parse_srt(srt: str) -> list[tuple[int, int, str]]:
+    out = []
+    for block in re.split(r"\n\s*\n", srt.replace("\r", "").strip()):
+        m = re.search(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)\s*\n(.+)", block, re.S)
+        if m:
+            v = [int(x) for x in m.groups()[:8]]
+            out.append((((v[0] * 60 + v[1]) * 60 + v[2]) * 1000 + v[3], ((v[4] * 60 + v[5]) * 60 + v[6]) * 1000 + v[7],
+                        " ".join(m.group(9).split())))
+    return out
+
+
+def caption_drift(srt: str, sources: list[dict[str, Any]]) -> tuple[int | None, str]:
+    """(largest distance between a caption and its first spoken word in ms, what is wrong with the wording). The words
+    are the measured ones of the stored speech."""
+    words = [(t, int(w[1])) for s in sources for w in s.get("words") or [] for t in _tokens(str(w[0]))]
+    cues = parse_srt(srt)
+    if not words or not cues:
+        return None, "no captions" if words else "the speech has no measured word times"
+    i, worst = 0, 0
+    for start, _end, text in cues:
+        toks = _tokens(text)
+        if [t for t, _ in words[i:i + len(toks)]] != toks:
+            return worst, f"captions differ from the spoken words at {start} ms"
+        if toks:
+            worst = max(worst, abs(start - words[i][1]))
+        i += len(toks)
+    return worst, "" if i == len(words) else f"{len(words) - i} spoken word(s) have no caption"
+
+
+# ---- checks -------------------------------------------------------------------------------------------------------
+def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str, Any], tid: str,
+                   m: dict[str, Any]) -> None:
+    """One page or scene: contrast, how the picture is cut, language, disclosure of AI media."""
+    real_art = bool((production.get("artwork") or {}).get("used_in_render"))
+    side = min(m.get("frame") or [1080, 1080])
+    if m.get("contrast"):
+        low, soft = [], []
+        for c in m["contrast"]:
+            px, ratio = float(c.get("font_px") or 0) * 1080 / side, float(c["ratio"])
+            need = CONTRAST_LARGE if px >= LARGE_PX else CONTRAST_SMALL
+            if ratio < need:
+                low.append((c["id"], round(ratio, 2)))
+            elif px < LARGE_PX and ratio < CONTRAST_AIM:
+                soft.append((c["id"], round(ratio, 2)))
+        add(f"V-CONTRAST:{tid}", "visual_design", not low and not soft, "major" if low or not soft else "minor",
+            "artwork" if real_art else "typography", f"unreadable on its background: {low[:5]}" if low else
+            f"weak contrast: {soft[:5]}" if soft else "every text readable where it stands (measured in the picture)",
+            target=tid, repairable=real_art and bool(low))
+    seen = [p["subject_seen"] for p in m.get("photo") or [] if p.get("el") == "artwork" and "subject_seen" in p]
+    if seen:
+        s = min(seen)
+        add(f"V-SUBJECT:{tid}", "visual_design", s >= SUBJECT_TIGHT, "major" if s < SUBJECT_CUT else "minor", "artwork",
+            f"{s:.0%} of the picture's subject is visible", target=tid, repairable=s < SUBJECT_CUT)
+    want = brief.audience.language
+    wrong = [t["id"] for t in m.get("texts") or [] if t["id"] not in _ENGLISH_IDS
+             and len(re.findall(r"[^\W\d_]", str(t.get("text") or ""))) >= 4 and not lang.matches(str(t["text"]), want)]
+    add(f"L-LANGUAGE:{tid}", "readability_storytelling", not wrong, "blocker", "copy",
+        f"every text in the language of the piece ({want})" if not wrong else
+        f"not in the language of the piece ({want}): {wrong[:5]}", target=tid)
+    if production.get("provider_inputs"):  # the providers' terms: AI voice, presenter and pictures are disclosed
+        told = production.get("ai_disclosure") or {}
+        t = next((t for t in m.get("texts") or [] if t["id"] == "badge"), {})
+        shown, size = str(t.get("text") or "").strip(), float(t.get("font_px") or 0) * 1080 / side
+        spoken = bool(told.get("spoken")) and not tid.startswith("thumbnail_")
+        ok = shown == told.get("on_screen") and size >= AI_VOICE_PX if spoken else bool(shown)
+        add(f"C-AI-LABEL:{tid}", "compliance", ok, "blocker", "compliance",
+            f"AI-generated media disclosed on screen: {shown!r}" if ok else
+            "the AI voice or presenter is not disclosed on screen in a readable size" if spoken else
+            "AI-generated media is not disclosed on screen", target=tid)
+
+
+def _each(add: Add, cid: str, criterion: str, severity: str, component: str, bad: dict[str, str], fine: str) -> None:
+    """One failing check per unit, so that a repair knows which one; a single passing check otherwise."""
+    if not bad:
+        add(cid, criterion, True, severity, component, fine)
+    for unit, detail in bad.items():
+        add(f"{cid}:{unit}", criterion, False, severity, component, detail, target=unit)
+
+
+def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str, Any], *, allowed: set[str],
+                 percents: set[str]) -> None:
+    """The whole piece: its pictures, its voice and its captions."""
+    art = production.get("artwork") or {}
+    units = list(art.get("units") or [])
+    if units:
+        own = {u["asset_sha256"]: u for u in units}
+        blank = [u["unit_id"] for u in own.values() if float(u.get("detail", 1)) < BLANK_DETAIL]
+        _each(add, "V-BLANK", "visual_design", "blocker", "artwork", {u: "empty picture" for u in blank},
+              "every picture shows something")
+        made = [u for u in units if u.get("source") == "own"]
+        same = [(a["unit_id"], b["unit_id"]) for i, a in enumerate(made) for b in made[i + 1:]
+                if a["asset_sha256"] == b["asset_sha256"] or (a.get("dhash") and b.get("dhash") and
+                bin(int(a["dhash"], 16) ^ int(b["dhash"], 16)).count("1") <= SAME_PICTURE_BITS)]
+        same = [x for x in same if not set(x) & set(blank)]  # an empty picture is reported once
+        _each(add, "V-DUPLICATE", "originality", "major", "artwork",
+              {z: f"the same picture was made for {a} and {z}" for a, z in same}, "every unit's own picture is a different one")
+        lent = [u["unit_id"] for u in units if u.get("source") == "borrowed" or int(u.get("view") or 0) > 0]
+        if len(units) >= REUSED_UNITS and len(lent) > len(units) / 2:
+            add("V-REUSE", "originality", False, "info", "artwork",
+                f"{len(own)} picture(s) serve {len(units)} units: more pictures would give more variety")
+    left = stand_ins(brief, production)
+    if production.get("synthetic") is False:
+        add("P-STANDIN", "professional_presentation", not left, "blocker", "artwork" if left and "artwork" in left[0] else
+            "narration", "no sandbox placeholder in a piece that claims real media" if not left else
+            f"presented as finished but contains {', '.join(left)}")
+    elif left:
+        add("P-DRAFT", "professional_presentation", False, "info", "none", f"sandbox draft: contains {', '.join(left)}")
+    said = {u.unit_id: timed_text(u, True) for u in brief.units}
+    want = brief.audience.language
+    if production.get("provider_inputs"):
+        told = str((production.get("ai_disclosure") or {}).get("caption") or "")
+        carried = not production.get("video") or production["video"].get("file_comment") == told
+        ok = "AI" in told and lang.matches(told.replace("AI", ""), want) and carried
+        add("C-AI-CAPTION", "compliance", ok, "blocker", "compliance",
+            "the caption and the video file say what is AI-generated" if ok else
+            "the caption or the video file does not say that AI-generated media is used")
+    if brief.format_key in VOICED_FORMATS:
+        wrong = [k for k, t in said.items() if not lang.matches(t, want)]
+        add("L-SPOKEN", "readability_storytelling", not wrong, "blocker", "copy", f"spoken words in {want}" if not wrong
+            else f"spoken words not in the language of the piece ({want}): {wrong[:5]}")
+        loose = {k: n for k, t in said.items() if (n := numbers_outside(t, allowed, percents))}
+        add("F-SPOKEN", "financial_accuracy", not loose, "blocker", "copy",
+            "every spoken figure comes from the verified calculation" if not loose else
+            f"spoken figures without evidence: {list(loose.items())[:4]}")
+    video = production.get("video") or {}
+    if not video or brief.format_key not in VOICED_FORMATS:
+        return
+    sources = _sources(production)
+    if not sources and not (video.get("audio") or {}).get("voice"):
+        add("P-NARRATION", "professional_presentation", False, "blocker", "narration", "the piece has no narration at all")
+    if not sources:
+        return
+    silent = [u for u in said if u not in {s.get("unit_id") for s in sources}]
+    _each(add, "P-NARRATION-GAPS", "professional_presentation", "blocker", "narration",
+          {u: f"nobody speaks in {u}" for u in silent}, "every scene is spoken")
+    if video.get("cues") or video.get("srt"):
+        drift, trouble = caption_drift(str(video.get("srt") or ""), sources)
+        ok = drift is not None and drift <= MAX_DRIFT_MS and not trouble
+        add("T-CAPTION-DRIFT", "technical_platform", ok, "major", "subtitle",
+            f"captions within {drift} ms of the spoken words ({video.get('caption_timing')})" if ok else
+            trouble or f"captions up to {drift} ms away from the spoken words (limit {MAX_DRIFT_MS} ms)", repairable=True)
+    else:
+        add("T-CAPTION-DRIFT", "technical_platform", False, "major", "subtitle", "a spoken piece without captions",
+            repairable=True)
+
+
+__all__ = ["CreativeQcReview", "ReviewFinding", "Reviewer", "caption_drift", "external", "parse_srt", "piece_checks",
+           "stand_ins", "surface_checks"]

@@ -11,7 +11,7 @@
  * The panel is exported for reuse in an execution detail page.
  */
 import { useCallback, useId, useState } from "react";
-import type { BrainExecutionList, WhyThisTopic } from "../../contracts/generated";
+import type { BrainExecutionList, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
 import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -137,6 +137,36 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
+/** Mission 44: what earlier results and approved learning did to this piece. */
+function Influence({ x }: { x: WhyInfluenceOut }) {
+  const summary = x.effect && typeof x.effect.summary === "string" ? x.effect.summary : null;
+  return (
+    <div className="stack" data-testid="why-influence" data-changed={x.changed.join(",")}>
+      <h3 className="small" style={{ margin: 0 }}>
+        What the brand learned {x.changed.length ? `changed: ${x.changed.join(", ")}` : "changed nothing here"}
+      </h3>
+      {summary ? (
+        <p className="small" style={{ margin: 0 }}>
+          {summary}
+        </p>
+      ) : null}
+      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        {x.learning.map((l) => (
+          <li key={l.ref}>
+            {l.target_key ?? l.ref} (used for {l.uses?.join(", ") || "context"}): {l.basis_label} <SyntheticMark synthetic={l.synthetic ?? null} />
+          </li>
+        ))}
+        {x.hook_style ? <li>Opening style: {humanize(x.hook_style)}</li> : null}
+        {(x.writing_guidance ?? []).map((g) => (
+          <li key={g}>Writing guidance: {g}</li>
+        ))}
+        {x.measured_results.length ? <li>Measured earlier pieces used: {x.measured_results.length}</li> : null}
+        {x.synthetic_numbers_ignored ? <li>Synthetic numbers left out: {x.synthetic_numbers_ignored}</li> : null}
+      </ul>
+    </div>
+  );
+}
+
 export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mode: ApiMode; tenantId: string | null; brandId: string; executionId: string }) {
   const load = useCallback(() => clientKnowledgeApi.why(executionId, brandId, tenantId), [executionId, brandId, tenantId]);
   const why = useSandbox<WhyThisTopic>(mode, load);
@@ -197,6 +227,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
             {typeof w.selected.selection_reason === "string" ? <> — {w.selected.selection_reason}</> : null}
           </p>
         ) : null}
+        {w.influence ? <Influence x={w.influence} /> : null}
         <div className="grid grid-kpi">
           <KpiCard icon="layers" label="Assembled as context" value={countText(countOf(w.counts, "context"))} />
           <KpiCard icon="file" label="Provided to a step" value={countText(countOf(w.counts, "provided"))} />

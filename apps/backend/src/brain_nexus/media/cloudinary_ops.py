@@ -8,6 +8,9 @@
     (global, client or provider ``cloudinary``);
   - **write** (uploads): all of the above AND a live GO with requests left. Each upload reserves one RESERVED row
     under a per-tenant advisory lock, so concurrent uploads can never exceed the GO's ``max_requests``;
+  - **development testing** (PROPOSED ADR-0072): when the owner's development authorization decides for the client, it
+    replaces the three records and the GO. Every upload counts against its number of uploads and the storage limit of
+    the installation; a stopped test stays viewable until the authorization ends; media workers get no grant;
   - usage lines go to ``staging_usage_records`` (NON_BILLABLE; model id ``cloudinary:<meter>``; cost UNKNOWN until a
     rate card exists: prices are PENDING_OWNER, never invented).
 
@@ -38,6 +41,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.connectors import activation_b91 as act
+from brain_nexus.connectors import development_mode as dev
 from brain_nexus.connectors import staging_usage as su
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.media import cloudinary_store as cs
@@ -63,14 +67,36 @@ class DbGovernor:
     source = "DB"
 
     def __init__(self, db: Any, settings: cs.StoreSettings, *, actor_id: str = ACTOR,
-                 environ: Mapping[str, str] | None = None):
+                 environ: Mapping[str, str] | None = None, app_settings: Any = None):
         self.db, self.settings, self.actor_id, self.environ = db, settings, actor_id[:128], environ
+        self.app_settings = app_settings
+
+    def development(self, conn: Any, tenant_id: str) -> dict[str, Any] | None:
+        if self.app_settings is None:
+            from brain_nexus.config.settings import load_settings
+
+            self.app_settings = load_settings()
+        return dev.current(conn, tenant_id, cs.PROVIDER_ID, environ=self.environ, settings=self.app_settings)
+
+    def _record_codes(self, conn: Any, tenant_id: str, op: str, nbytes: int) -> set[str]:
+        a = self.development(conn, tenant_id)
+        if a is None:
+            return {p["code"] for p in act.activation_problems(
+                conn, tenant_id, cs.PROVIDER_ID, config_sha256=self.settings.config_sha256(), model_ids=[cs.CAPABILITY])}
+        who = a["operator_actor_id"]  # a read names no person; an upload is asked for the person below
+        codes = {p["code"] for p in dev.problems(conn, a, config_sha256=self.settings.config_sha256(),
+                                                 model_ids=[cs.CAPABILITY], actor_id=who, human=True, nbytes=nbytes)}
+        if op != "write":
+            return codes & (dev.READ_CODES | {"DEVELOPMENT_MODEL_NOT_ALLOWED"})
+        if (why := dev.uploader_problem(a)) is not None:
+            codes.add(why)
+        if self.settings.cost_basis != "OWNER_ATTESTED_FREE_PLAN":  # an upload may never cost money in this mode
+            codes.add("CLOUDINARY_FREE_PLAN_REQUIRED")
+        return codes
 
     # -- decisions (deterministic; every missing pre-condition listed)
-    def problems(self, conn: Any, tenant_id: str, op: str, brand_id: str | None = None) -> list[str]:
-        probs = act.activation_problems(conn, tenant_id, cs.PROVIDER_ID, config_sha256=self.settings.config_sha256(),
-                                        model_ids=[cs.CAPABILITY])
-        codes = {p["code"] for p in probs}
+    def problems(self, conn: Any, tenant_id: str, op: str, brand_id: str | None = None, nbytes: int = 0) -> list[str]:
+        codes = self._record_codes(conn, tenant_id, op, nbytes)
         # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client (or of this brand) or of the Cloudinary route
         if OT.off_ref(conn, tenant_id, brand_id, "provider", cs.PROVIDER_ID) is not None:
             codes.add(OT.OFF_CODE)
@@ -112,12 +138,18 @@ class DbGovernor:
         key = f"cld:up:{uuid.uuid4().hex}"
         with self.db.scoped(tenant_id) as conn:
             _lock(conn, tenant_id)  # serializes reservations: the GO's request count can never be exceeded
-            codes = self.problems(conn, tenant_id, "write", brand_id)
-            if codes:
-                raise cs.CloudinaryNotAuthorized(codes)
-            su.record(conn, tenant_id, self.event(cs.UsageLine(tenant_id, brand_id, key, "RESERVED", "upload",
-                                                               input_units=nbytes, asset_sha256=sha256,
-                                                               synthetic=synthetic)))
+            codes = self.problems(conn, tenant_id, "write", brand_id, nbytes)
+            a = self.development(conn, tenant_id)
+            if a is not None and not codes and (no := dev.book_upload(conn, a, nbytes)) is not None:
+                codes = [no]
+            if a is not None and codes and (why := dev.stop_for(codes)) and "DEVELOPMENT_STOPPED" not in codes:
+                dev.stop(conn, why, provider_id=cs.PROVIDER_ID, detail=", ".join(codes))
+            if not codes:
+                su.record(conn, tenant_id, self.event(cs.UsageLine(tenant_id, brand_id, key, "RESERVED", "upload",
+                                                                   input_units=nbytes, asset_sha256=sha256,
+                                                                   synthetic=synthetic)))
+        if codes:  # raised after the transaction, so that the stop is kept
+            raise cs.CloudinaryNotAuthorized(codes)
         return key
 
     def record(self, line: cs.UsageLine) -> None:
@@ -157,6 +189,8 @@ def issue_grant(db: Any, creds: cs.CloudinaryCredentials, settings: cs.StoreSett
             _lock(conn, t)
             if codes := gov.problems(conn, t, "read"):
                 raise cs.CloudinaryNotAuthorized(codes)
+            if gov.development(conn, t) is not None:  # a grant works without the database: no stop could reach it
+                raise cs.CloudinaryNotAuthorized(("DEVELOPMENT_NO_WORKER_GRANTS",))
             until = min([now + hours * 3600] + [_epoch(act.latest(conn, t, cs.PROVIDER_ID, k)["expires_at"])
                                                 for k in RECORD_KINDS])
             entry = {"read_until": until, "write_until": 0, "write_tickets": 0}

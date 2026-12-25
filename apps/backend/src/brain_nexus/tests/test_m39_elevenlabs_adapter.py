@@ -107,7 +107,8 @@ def test_defaults_env_overrides_and_fail_closed_config():
     o = el.elevenlabs_config_from(None, environ={"ELEVENLABS_VOICE_ID_EN": "voiceEnX", "ELEVENLABS_VOICE_ID_HI":
                                                  "voiceHiY", "ELEVENLABS_MODEL_ID": "eleven_flash_v2_5"})
     assert o.voice_ids == {"en": "voiceEnX", "hi": "voiceHiY"} and o.model_id == "eleven_flash_v2_5"
-    assert o.languages_for() == frozenset()  # unverified for that model until the owner records it
+    assert o.languages_for() == {"en", "hi"}  # documented (read 2026-12-25); price and activation are still the owner's
+    assert o.languages_for("eleven_multilingual_v1") == frozenset()  # nothing read about this one
     for bad in ({"base_url": "https://evil.example"}, {"output_format": "pcm_16000"},
                 {"output_format": "wav_44100"}, {"max_chars_per_request": 20_000}, {"unknown": 1},
                 {"pronunciation_locators": [{"pronunciation_dictionary_id": "d"}] * 4},

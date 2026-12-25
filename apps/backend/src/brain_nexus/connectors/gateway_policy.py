@@ -387,7 +387,11 @@ _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def video_request_problem(r: ProviderRequest) -> str | None:
-    """Shape check for an avatar VIDEO request (no provider knowledge beyond documented limits)."""
+    """Shape check for a VIDEO request: an avatar clip, or (Mission 44) a generated clip or composition."""
+    if "clip_kind" in r.options:
+        from brain_nexus.connectors.adapters.heygen_studio import clip_problem
+
+        return clip_problem(r)
     if len(r.input_texts) != 1 or not r.input_texts[0].strip():
         return "a video request carries exactly one non-empty script in input_texts"
     if len(r.input_texts[0]) > MAX_VIDEO_SCRIPT_CHARS:
@@ -493,6 +497,11 @@ def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None =
             return "REQUEST_INVALID", p
     if op is Operation.VIDEO and (p := video_request_problem(r)) is not None:
         return "REQUEST_INVALID", p
+    if op is Operation.SPEECH and r.provider_id == "heygen":
+        from brain_nexus.connectors.adapters.heygen_studio import speech_problem
+
+        if (p := speech_problem(r)) is not None:
+            return "REQUEST_INVALID", p
     if op is Operation.STRUCTURED and (r.json_schema is None or not r.schema_name):
         return "REQUEST_INVALID", "structured requests need json_schema and schema_name"
     if r.json_schema is not None and (p := schema_problem(r.json_schema)) is not None:

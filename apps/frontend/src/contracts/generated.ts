@@ -331,6 +331,30 @@ export interface AnalyticsRunResult {
   "workflow"?: string | null;
 }
 
+export interface ApprovalAbout {
+  "content_id": string | null;
+  "execution": ApprovalAboutExecution | null;
+  "format_label": string | null;
+  "output": "real_ai" | "development_test" | "own_file" | "sandbox" | null;
+  "status_label": string | null;
+  "thumbnail_sha256": string | null;
+  "words": string | null;
+  "workflow": string | null;
+}
+
+export interface ApprovalAboutExecution {
+  "id": string;
+  "kind": "production" | "workflow";
+}
+
+export interface ApprovalCounts {
+  "approved": number;
+  "pending": number;
+  "rejected": number;
+  "revoked": number;
+  "working_steps": number;
+}
+
 export interface ApprovalDecisionRequest {
   "asset_hash": string;
   "content_version"?: number | null;
@@ -351,6 +375,7 @@ export interface ApprovalDecisionResponse {
 }
 
 export interface ApprovalItem {
+  "about"?: ApprovalAbout | null;
   "approval_id": string;
   "approver_id": string | null;
   "approver_kind": string | null;
@@ -358,6 +383,8 @@ export interface ApprovalItem {
   "brand_id": string | null;
   "content_version"?: number | null;
   "decision": "PENDING" | "GO" | "REJECTED" | "REVOKED";
+  "display_title"?: string | null;
+  "group"?: "content" | "draft" | "working_step" | null;
   "hold_reason": string | null;
   "kind": "content" | "regulated" | "signal";
   "note": string | null;
@@ -373,6 +400,7 @@ export interface ApprovalItem {
 }
 
 export interface ApprovalList {
+  "counts"?: ApprovalCounts | null;
   "items": ApprovalItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
@@ -501,6 +529,19 @@ export interface AssetLifecycleResponse {
 export interface AssetListResponse {
   "items": StoredAsset[];
   "synthetic": true;
+}
+
+export interface AssetNeed {
+  "height"?: number | null;
+  "language"?: "en" | "hi" | null;
+  "max_seconds"?: number | null;
+  "need_id": string;
+  "purpose": "hero" | "scene" | "infographic" | "thumbnail" | "b_roll" | "voice_over" | "presenter";
+  "required"?: boolean;
+  "role": "artwork" | "narration" | "presenter";
+  "text": string;
+  "unit_id"?: string | null;
+  "width"?: number | null;
 }
 
 export interface AssetSpec {
@@ -633,6 +674,7 @@ export interface AvatarVideoTask {
   "audio_provider"?: "elevenlabs" | "mock" | null;
   "audio_sha256"?: string | null;
   "avatar_id": string;
+  "engine"?: "presenter_premium" | "presenter_economy" | null;
   "language"?: string;
   "script": string;
   "speed"?: number;
@@ -705,6 +747,7 @@ export interface BenchmarkDefinition {
   "deliverables": BenchmarkDeliverable[];
   "label"?: string;
   "niche": Record<string, string>;
+  "orders": BenchmarkOrder[];
   "rules": string[];
   "samples": BenchmarkSample[];
   "schema_id"?: "bn.benchmark.m41.v1";
@@ -729,7 +772,7 @@ export interface BenchmarkDeliverable {
   "presenter_max_chars"?: number | null;
   "production_pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "production_topic": string;
-  "stages": ("first" | "full")[];
+  "stages": ("smoke" | "full")[];
   "steps": BenchmarkStep[];
   "title": string;
   "variant": string;
@@ -749,16 +792,31 @@ export interface BenchmarkEvidenceOut {
   "synthetic": boolean;
 }
 
+export interface BenchmarkOrder {
+  "art"?: AssetNeed | null;
+  "clip"?: ClipNeed | null;
+  "deliverable_id": string | null;
+  "engine": "openai_image" | "elevenlabs" | "avatar_6" | "avatar_3" | "video_1" | "hyperframes";
+  "language"?: "en" | "hi" | null;
+  "order_id": string;
+  "section_index"?: number | null;
+  "stage": "smoke" | "full";
+  "title": string;
+}
+
 export interface BenchmarkPlanOut {
   "brand_id": string | null;
+  "by_provider"?: (Record<string, unknown>)[];
   "conflicts": (Record<string, unknown>)[];
+  "fits"?: boolean;
   "label": string;
+  "left_out"?: (Record<string, unknown>)[];
   "lines": (Record<string, unknown>)[];
   "live_command"?: string | null;
+  "max_usd"?: string | null;
   "media_store": string;
   "mode": string;
   "pending_owner": string[];
-  "presenter_bound": Record<string, unknown>;
   "providers": Record<string, string>;
   "stage": string;
   "stage_maximum": string;
@@ -792,6 +850,10 @@ export interface BenchmarkRunCreate {
   "confirm_spend"?: boolean;
   /** optional subset of the stage's deliverables (D01..D12) */
   "deliverables"?: string[] | null;
+  /** avatar of the Avatar 3 comparison (default: the same avatar) */
+  "economy_avatar_id"?: string | null;
+  "hindi_voice_id"?: string | null;
+  /** live: the most this run may cost; above the approved limits it is refused anyway */
   "max_microcredits"?: number | null;
   "mode"?: "mock" | "live";
   "narration_voice_id"?: string | null;
@@ -800,11 +862,13 @@ export interface BenchmarkRunCreate {
   "property_id"?: string | null;
   /** one call of the creative lab's bounded component repair when the QC asks for it (at most 3 attempts per item) */
   "repair"?: boolean;
+  /** live: order id -> number of the paid replacement a person asks for */
+  "retakes"?: Record<string, number>;
   /** run the stage's provider samples and the composed video */
   "samples"?: boolean;
   /** 1 = platform size; 2..4 = previews (QC holds a preview as not deliverable) */
   "scale"?: number;
-  "stage"?: "first" | "full";
+  "stage"?: "smoke" | "full";
 }
 
 export interface BenchmarkRunList {
@@ -871,7 +935,7 @@ export interface BenchmarkStage {
   "live": "DEFINED" | "NOT_DEFINED";
   "note": string;
   "samples": string[];
-  "stage": "first" | "full";
+  "stage": "smoke" | "full";
 }
 
 export interface BenchmarkStep {
@@ -1116,10 +1180,12 @@ export interface CalendarEntryCreate {
   "category"?: string;
   "channel_id": string;
   "format"?: "text_post" | "short_video" | "long_video" | "static_post" | "carousel" | null;
+  "language"?: "en" | "hi" | null;
   "planned_date": string;
   "priority"?: number;
   "property_id"?: string | null;
   "slot_local": string;
+  "test_run"?: boolean;
   "timezone"?: string | null;
   "topic": string;
 }
@@ -1152,6 +1218,7 @@ export interface CalendarEntryOut {
   "financial": boolean;
   "format": string;
   "knowledge_item_ids": string[];
+  "language"?: string | null;
   "last_error": string | null;
   "plan_approval_id": string | null;
   "planned_date": string;
@@ -1165,6 +1232,7 @@ export interface CalendarEntryOut {
   "source_execution_id": string | null;
   "status": string;
   "synthetic"?: true;
+  "test_run"?: boolean;
   "timezone": string;
   "topic": string;
   "topic_key": string;
@@ -1361,11 +1429,15 @@ export interface CatalogAvatar {
   "consent": CatalogConsent;
   "default_voice_id"?: string | null;
   "gender"?: string | null;
+  "group_id"?: string | null;
   "name": string;
   "preferred_orientation"?: string | null;
+  "preview_image_url"?: string | null;
+  "preview_video_url"?: string | null;
   "selectable": boolean;
   "status"?: string | null;
   "supported_api_engines": string[];
+  "tags"?: string[];
 }
 
 export interface CatalogConsent {
@@ -1389,6 +1461,7 @@ export interface CatalogVoice {
 export interface CatalogWallet {
   "billing_type"?: string | null;
   "currency"?: string | null;
+  "plan"?: string | null;
   "remaining_balance"?: number | null;
 }
 
@@ -1659,6 +1732,19 @@ export interface ClientUpdate {
   "settings"?: Record<string, unknown> | null;
 }
 
+export interface ClipNeed {
+  "accent"?: string;
+  "aspect_ratio"?: "16:9" | "9:16" | "1:1";
+  "language"?: "en" | "hi" | null;
+  "need_id": string;
+  "required"?: boolean;
+  "role": "b_roll" | "motion";
+  "seconds": number;
+  "story"?: MotionStory | null;
+  "text": string;
+  "unit_id"?: string | null;
+}
+
 export interface CloneIn {
   "name": string;
 }
@@ -1798,6 +1884,15 @@ export interface CockpitScopeOut {
   "tenant_wide": boolean;
 }
 
+export interface CockpitSilentTraceOut {
+  "execution_id": string;
+  "label": string;
+  "last_seen_at": string;
+  "last_status": string;
+  "silent_for_s": number;
+  "workflow_id": string | null;
+}
+
 export interface CockpitSnapshotOut {
   "activity_stream": CockpitStreamOut | null;
   "as_of": string;
@@ -1847,6 +1942,7 @@ export interface CockpitStreamOut {
   "live_nodes"?: string[];
   "live_telemetry"?: false;
   "sample"?: false;
+  "silent_traces"?: CockpitSilentTraceOut[];
   "sources": CockpitSourceOut[];
   "stale_after_s": number;
   "stream_sha256": string;
@@ -2129,6 +2225,7 @@ export interface ContentAsset {
   "height": number | null;
   "kind": "image" | "video" | "audio" | "subtitle" | "manifest" | "document";
   "mime_type": string | null;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "previewable": boolean;
   "role": string | null;
   "sha256": string;
@@ -2165,6 +2262,7 @@ export interface ContentCosts {
   "automation_actual_microcredits": number | null;
   "automation_estimated_microcredits": number | null;
   "estimated_upper_bound_units": number | null;
+  "media"?: StepRequest[];
   "mock_requests": number | null;
   "provider_requests": number | null;
   "real_requests": number | null;
@@ -2245,6 +2343,7 @@ export interface ContentItemDetail {
   "links": ContentLinks;
   "live_publishing": "OFF";
   "origin": "automation" | "retry" | "manual" | "regeneration";
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "performance": ContentPerformance;
   "platform": string | null;
   "production_run_id": string | null;
@@ -2308,6 +2407,7 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "origin": "automation" | "retry" | "manual" | "regeneration";
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
@@ -2936,6 +3036,8 @@ export interface CreativeLabItem {
   /** supplied figures with their source and date */
   "dataset"?: DataRequest | null;
   "format_key": string;
+  /** language of the piece; Hindi needs its own copy (copy_override), nothing is translated */
+  "language"?: "en" | "hi";
   "platform": "youtube" | "whatsapp";
   "topic": string;
   "topic_key"?: string | null;
@@ -2956,6 +3058,10 @@ export interface CreativeLabProductionBody {
 
 export interface CreativeLabProductionOut {
   "approval_effect"?: "NONE";
+  /** new provider assets a defect needs; requested only, nothing was sent or paid for */
+  "asset_requests"?: NewAssetRequest[];
+  /** checks whose new asset would exceed the limit per item */
+  "asset_requests_refused"?: string[];
   "history": CreativeLabQcSummary[];
   "integrity"?: "VERIFIED";
   "label": string;
@@ -2987,6 +3093,9 @@ export interface CreativeLabProviderAsset {
 }
 
 export interface CreativeLabProviderMedia {
+  /** unit id -> its own picture */
+  "artwork"?: Record<string, string>;
+  /** one picture for the whole piece */
   "artwork_sha256"?: string | null;
   /** unit id -> speech asset */
   "narration"?: Record<string, string>;
@@ -3007,6 +3116,10 @@ export interface CreativeLabQcList {
 
 export interface CreativeLabQcOut {
   "approval_effect"?: "NONE";
+  /** new provider assets a defect needs; requested only, nothing was sent or paid for */
+  "asset_requests"?: NewAssetRequest[];
+  /** checks whose new asset would exceed the limit per item */
+  "asset_requests_refused"?: string[];
   "history": CreativeLabQcSummary[];
   "integrity"?: "VERIFIED";
   "label": string;
@@ -3076,7 +3189,7 @@ export interface CreativeQcCheck {
   "component": "typography" | "chart" | "artwork" | "layout" | "subtitle" | "audio" | "render" | "copy" | "calculation" | "rights" | "compliance" | "authorization" | "presenter" | "narration" | "plan" | "none";
   "criterion": string;
   "detail": string;
-  "method"?: "deterministic";
+  "method"?: "deterministic" | "external_review";
   "passed": boolean;
   "repairable"?: boolean;
   "severity": "blocker" | "major" | "minor" | "info";
@@ -3093,16 +3206,28 @@ export interface CreativeQcCriterion {
   "weight": number;
 }
 
+export interface CreativeQcDefect {
+  "check_id": string;
+  "component": "typography" | "chart" | "artwork" | "layout" | "subtitle" | "audio" | "render" | "copy" | "calculation" | "rights" | "compliance" | "authorization" | "presenter" | "narration" | "plan" | "none";
+  "detail": string;
+  "needs": "render" | "new_asset" | "decision" | "copy" | "none";
+  "target"?: string;
+}
+
 export interface CreativeQcReport {
+  "advice"?: CreativeQcDefect[];
   "advisory": CreativeQcAdvisory;
   "attempt": number;
+  "awaiting_decision"?: CreativeQcDefect[];
   "batch_id": string;
+  "blocking_defects"?: CreativeQcDefect[];
   "brand_id": string;
   "brief_id": string;
   "brief_sha256": string;
   "checks": CreativeQcCheck[];
   "commercial_acceptance"?: string;
   "criteria": CreativeQcCriterion[];
+  "external_review"?: CreativeQcReview | null;
   "format_key": string;
   "human_acceptance"?: "NOT_ACCEPTED";
   "label"?: string;
@@ -3115,12 +3240,21 @@ export interface CreativeQcReport {
   "repairable": string[];
   "report_id": string;
   "report_sha256"?: string;
+  "rubric_score"?: number | null;
   "rubric_version"?: string;
   "schema_id"?: "bn.creative_qc.v1";
   "score": number;
   "synthetic"?: boolean;
   "tenant_id": string;
   "verdict": "QC_PASSED_PENDING_HUMAN_REVIEW" | "REPAIR_REQUIRED" | "HELD";
+}
+
+export interface CreativeQcReview {
+  "findings"?: number;
+  "note"?: string;
+  "reviewer": string;
+  "status": "done" | "failed";
+  "synthetic": boolean;
 }
 
 export interface CreativeReferenceReport {
@@ -3490,6 +3624,35 @@ export interface DocumentIn {
   "topic"?: string | null;
 }
 
+export interface DraftTestIn {
+  "automation_id"?: string | null;
+  "brand_id": string;
+  "definition"?: Record<string, unknown> | null;
+  "topic"?: string | null;
+  "version"?: number | null;
+}
+
+export interface DraftTestOut {
+  "automation_id": string | null;
+  "brand_id": string;
+  "ceiling_microcredits": number;
+  "definition_sha256": string;
+  "language": string | null;
+  "pipeline": string;
+  "providers": "mock";
+  "published": false;
+  "routing": Record<string, unknown> | null;
+  "run_id": string;
+  "run_status": string;
+  "scheduled": false;
+  "synthetic": true;
+  "test_run": true;
+  "topic": string;
+  "trigger": "test";
+  "version": number | null;
+  "warnings": (Record<string, unknown>)[];
+}
+
 export interface DriftAckIn {
   "brand_id"?: string | null;
   "note"?: string | null;
@@ -3761,16 +3924,20 @@ export interface ExecutionGraphOut {
   "client_view": boolean;
   "content_id": string | null;
   "correlation_id": string | null;
+  "costs_visible": boolean;
   "created_at": string;
   "current": string[];
+  "duration_ms": number | null;
   "edges": GraphEdge[];
   "error_code": string | null;
+  "files": RunFile[];
   "id": string;
   "kind": "automation" | "production" | "workflow";
   "moving": boolean;
   "next": string[];
   "nodes": GraphNode[];
   "origin": "simulated" | "real_provider";
+  "output": "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "parent": RunLink | null;
   "production_run_id"?: string | null;
   "revision": string;
@@ -3778,8 +3945,10 @@ export interface ExecutionGraphOut {
   "started_by": string | null;
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
   "tenant_id": string;
+  "test_run"?: boolean;
   "timeline": TimelineEntry[];
   "title": string;
+  "totals": RunTotals | null;
   "updated_at": string;
   "workflow": string | null;
 }
@@ -4002,6 +4171,149 @@ export interface GateItemOut {
   "detail": string;
 }
 
+export interface GenerationBody {
+  "automation_id"?: string | null;
+  "avatar_id"?: string | null;
+  "brand_id"?: string | null;
+  "brief_id": string;
+  "confirm_spend"?: boolean;
+  /** the workflow execution this order belongs to */
+  "execution_id"?: string | null;
+  "max_images"?: number;
+  /** the most this piece may cost */
+  "max_microcredits": number;
+  "presenter_voice_id"?: string | null;
+  /** need id -> number of the paid replacement a person asks for */
+  "retakes"?: Record<string, number>;
+  /** language -> narration voice */
+  "voice_ids"?: Record<string, string>;
+}
+
+export interface GenerationClip {
+  "asset_sha256": string;
+  "need_id": string;
+  "role": "artwork" | "narration" | "presenter" | "b_roll" | "motion";
+  "unit_id"?: string | null;
+}
+
+export interface GenerationItem {
+  "asset_sha256"?: string | null;
+  "duration_ms"?: number | null;
+  "max_microcredits"?: number | null;
+  "model_id"?: string | null;
+  "need_id": string;
+  "provider_id": string;
+  "reason"?: string;
+  "replayed"?: boolean;
+  "request_key"?: string | null;
+  "required": boolean;
+  "role": "artwork" | "narration" | "presenter" | "b_roll" | "motion";
+  /** engine, reasons and what was passed over */
+  "route"?: Record<string, unknown> | null;
+  "status": "READY" | "DROPPED" | "FAILED" | "UNCERTAIN" | "RENDERING" | "NOT_SENT";
+  "unit_id"?: string | null;
+}
+
+export interface GenerationOrigin {
+  "asset_sha256"?: string | null;
+  "brief_id": string;
+  "execution_id"?: string | null;
+  "need_id": string;
+  "ordered_at": string;
+  "ordered_by": string;
+  "provider_id": string;
+  "request_key": string;
+  "role": "artwork" | "narration" | "presenter" | "b_roll" | "motion";
+  "route": Record<string, unknown>;
+}
+
+export interface GenerationOrigins {
+  "items": GenerationOrigin[];
+  /** set for an internal test client: its media cannot be published */
+  "label"?: string | null;
+}
+
+export interface GenerationOut {
+  "approval_effect"?: "NONE";
+  "brief_id": string;
+  "clips": GenerationClip[];
+  "items": GenerationItem[];
+  "max_microcredits": number;
+  "provider_media": Record<string, unknown>;
+  "publish"?: "BLOCKED";
+  "run_id": string;
+  "selection": GenerationSelection;
+  "status": "COMPLETE" | "INCOMPLETE";
+  "stopped_by"?: string | null;
+}
+
+export interface GenerationPlanOut {
+  "brief_id": string;
+  "dropped": GenerationItem[];
+  "max_microcredits": number;
+  "network_calls"?: 0;
+  "ok": boolean;
+  "problems": GenerationProblem[];
+  "requests": GenerationPlannedRequest[];
+  "selection": GenerationSelection;
+}
+
+export interface GenerationPlannedRequest {
+  "max_microcredits"?: number | null;
+  "need_id": string;
+  "prepared": boolean;
+  "provider_id": string;
+  "reason": string;
+  "route"?: Record<string, unknown> | null;
+}
+
+export interface GenerationProblem {
+  "code": string;
+  "detail": string;
+  "provider_id"?: string | null;
+  "sample_id"?: string | null;
+}
+
+export interface GenerationProviderCost {
+  "cost_microcredits": number;
+  "provider_id": string;
+}
+
+export interface GenerationSelection {
+  "artwork": string;
+  "narration": string;
+  "presenter": string;
+  "presenter_audio": string;
+}
+
+export interface GenerationUsageItem {
+  "asset_sha256"?: string | null;
+  "brief_id": string;
+  "cost_microcredits"?: number | null;
+  "cost_status"?: string | null;
+  "created_at": string;
+  "execution_id"?: string | null;
+  "kind": "picture" | "voice" | "clip" | "request";
+  "model_id"?: string | null;
+  "need_id"?: string | null;
+  "provider_id": string;
+  "reserved_microcredits"?: number | null;
+  "role"?: "artwork" | "narration" | "presenter" | "b_roll" | "motion" | null;
+  "route"?: Record<string, unknown> | null;
+  "status": string;
+  "units"?: number | null;
+}
+
+export interface GenerationUsageOut {
+  "by_provider": GenerationProviderCost[];
+  "cost_microcredits"?: number | null;
+  "items": GenerationUsageItem[];
+  /** set for an internal test client: its media cannot be published */
+  "label"?: string | null;
+  "note": string;
+  "unsettled": number;
+}
+
 export interface GlossaryTerm {
   "source": string;
   "target": Record<string, string>;
@@ -4015,14 +4327,19 @@ export interface GraphEdge {
 
 export interface GraphNode {
   "assets": number;
+  "attempts"?: number | null;
   "child": RunLink | null;
+  "cost_microcredits"?: number | null;
   "duration_ms": number | null;
   "finished_at": string | null;
   "group": string | null;
   "id": string;
   "kind": string;
   "label": string;
+  "made_with"?: string | null;
+  "origin": "real" | "simulated" | "none";
   "position": GraphPosition | null;
+  "preview_sha256"?: string | null;
   "reason": string | null;
   "started_at": string | null;
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
@@ -4720,8 +5037,12 @@ export interface LearningChangeControl {
 
 export interface LearningFromExecutionIn {
   "brand_id": string;
+  "brief_guidance"?: string[] | null;
   "cadence_per_week"?: number | null;
   "execution_id": string;
+  "format_mix"?: Record<string, number> | null;
+  "hook_style"?: "lesson" | "question" | "key_fact" | null;
+  "language"?: "en" | "hi" | null;
   "note"?: string | null;
   "notes"?: string | null;
   "tenant_id"?: string | null;
@@ -4881,6 +5202,7 @@ export interface LibraryAsset {
   "license_status": string;
   "mime_type": string | null;
   "on_hold": boolean;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "registered_by": string;
   "retention_days": number;
   "rights_status": string;
@@ -4912,11 +5234,13 @@ export interface LibraryAssetDetail {
   "kind": "image" | "video" | "audio" | "document";
   "label": string;
   "license_status": string;
+  "made_by"?: LibraryMadeBy | null;
   "made_from": LibraryRelated[];
   "made_from_unregistered": string[];
   "made_into": LibraryRelated[];
   "mime_type": string | null;
   "on_hold": boolean;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "provenance": Record<string, unknown>;
   "registered_by": string;
   "retention_days": number;
@@ -5014,6 +5338,11 @@ export interface LibraryList {
   "limit": number;
   "offset": number;
   "total": number;
+}
+
+export interface LibraryMadeBy {
+  "id": string;
+  "kind": "production";
 }
 
 export interface LibraryPurgeIn {
@@ -5657,8 +5986,10 @@ export interface ModalityResultOut {
 export interface MonitorAgent {
   "department": string | null;
   "failed_steps": number;
+  "has_handler": boolean;
   "last_active_at": string | null;
   "name": string;
+  "on_request": boolean;
   "owns_steps_in": string[];
   "path": "EXECUTABLE" | "PROPOSED_ONLY" | "BLOCKED_BY_POLICY" | "DISABLED_BY_SCOPE" | "NO_PATH";
   "path_reason": string | null;
@@ -5688,8 +6019,18 @@ export interface MonitorContext {
 export interface MonitorCounts {
   "executable": number;
   "executions": number;
+  "on_request_only": number;
   "recently_active": number;
   "registered": number;
+  "with_handler": number;
+}
+
+export interface MonitorDefinitions {
+  "executable": string;
+  "on_request_only": string;
+  "recently_active": string;
+  "registered": string;
+  "with_handler": string;
 }
 
 export interface MonitorExecution {
@@ -5772,6 +6113,7 @@ export interface MonitorOverview {
   "agents": MonitorAgent[];
   "clients": number;
   "counts": MonitorCounts;
+  "definitions": MonitorDefinitions;
   "note": string;
   "since": string;
   "synthetic": true;
@@ -5849,6 +6191,27 @@ export interface MonitoringRunCreate {
   "viewer"?: "client" | "team";
 }
 
+export interface MotionScene {
+  "figure"?: string;
+  "heading": string;
+  "text"?: string;
+}
+
+export interface MotionStory {
+  "disclaimer"?: string;
+  "evidence"?: string[];
+  "scenes": MotionScene[];
+  "source"?: string;
+  "title": string;
+}
+
+export interface NewAssetRequest {
+  "checks": string[];
+  "need": AssetNeed;
+  "reason": string;
+  "status"?: "REQUESTED_NOT_AUTHORIZED";
+}
+
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
@@ -5881,6 +6244,7 @@ export interface NodeInspector {
   "confidence"?: number | string | null;
   "content_id": string | null;
   "cost"?: StepCost | null;
+  "cost_microcredits"?: number | null;
   "decision"?: StepDecision | null;
   "duration_ms": number | null;
   "error_code"?: string | null;
@@ -5894,14 +6258,17 @@ export interface NodeInspector {
   "inputs"?: string[] | null;
   "kind": string;
   "label": string;
+  "made_with"?: string | null;
   "media": StepAsset[];
   "origin": "real" | "simulated" | "none";
   "outputs"?: string[] | null;
   "position": GraphPosition | null;
+  "preview_sha256"?: string | null;
   "provider"?: StepProvider | null;
   "purpose": string | null;
   "reason": string | null;
   "recovery"?: string | null;
+  "requests"?: StepRequest[] | null;
   "sources"?: StepSource[] | null;
   "stages": StageOfStep[];
   "started_at": string | null;
@@ -6145,6 +6512,61 @@ export interface OverviewPerformance {
   "views": number | null;
 }
 
+export interface OwnerDecisionGroup {
+  "key": string;
+  "title": string;
+}
+
+export interface OwnerDecisionIn {
+  /** the wording that was read */
+  "item_sha256": string;
+  "note": string;
+  /** follow the recommendation, decide something else (say what in the note), or later */
+  "outcome": "recommendation" | "other" | "later";
+  /** who decided */
+  "person_name": string;
+  /** the decision shown on the page */
+  "replaces"?: string | null;
+}
+
+export interface OwnerDecisionItem {
+  "decision": OwnerDecisionRecord | null;
+  "earlier": OwnerDecisionRecord[];
+  "effect": string;
+  "group": string;
+  "item_id": string;
+  "item_sha256": string;
+  "link": string | null;
+  "question": string;
+  "recommendation": string;
+  /** false: this decision is typed in a terminal */
+  "recordable": boolean;
+  "refs": string[];
+  "title": string;
+  "where": string;
+}
+
+export interface OwnerDecisionList {
+  "decided": number;
+  "effect"?: "NONE";
+  "groups": OwnerDecisionGroup[];
+  "items": OwnerDecisionItem[];
+  "open": number;
+}
+
+export interface OwnerDecisionRecord {
+  /** UTC */
+  "decided_at": string;
+  "decided_by": string;
+  "decision_id": string;
+  "note": string;
+  "outcome": "recommendation" | "other" | "later";
+  "person_name": string;
+  "replaces": string | null;
+  /** false: the text of the question changed after this decision */
+  "same_wording": boolean;
+}
+
 export interface OwnerToggleEvent {
   "actor_id": string;
   "brand_id"?: string | null;
@@ -6219,10 +6641,48 @@ export interface PageLinks {
   "video"?: VideoRef | null;
 }
 
+export interface PassedOver {
+  "engine": string;
+  "reason": string;
+}
+
 export interface PatternCount {
   "count": number;
   "pattern": string;
   "share": number;
+}
+
+export interface PeopleOut {
+  "accounts_read_at": UtcTimestamp | null;
+  "brand_id": string | null;
+  "notes": string[];
+  "presenters": PresenterChoice[];
+  "recommended": RecommendedPresenter[];
+  "tenant_id": string;
+  "total_presenters": number;
+  "voices": VoiceChoice[];
+}
+
+export interface PersonConsent {
+  "expires_on": string | null;
+  /** IN_FORCE, or why this avatar or voice cannot be used for this brand yet */
+  "status": string;
+}
+
+export interface PipelineOverride {
+  "avatar"?: string | null;
+  "broll"?: "picture" | "auto" | "video_1" | null;
+  "client_may"?: Record<string, string[]> | null;
+  "mode"?: "manual" | "automatic" | null;
+  "motion"?: "own" | "auto" | "hyperframes" | null;
+  "narration"?: "elevenlabs" | "heygen" | "openai" | "mock" | "none" | null;
+  "presenter"?: "heygen" | "mock" | "none" | null;
+  "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
+  "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
+  "quality"?: "economy" | "standard" | "premium" | null;
+  "speech_model"?: string | null;
+  "text"?: "openai" | "mock" | null;
+  "voices"?: Record<string, string>;
 }
 
 export interface PipelineRedraftOut {
@@ -6864,6 +7324,21 @@ export interface PresenterCatalog {
   "wallet"?: CatalogWallet | null;
 }
 
+export interface PresenterChoice {
+  "avatar_id": string;
+  "client_may_choose": boolean;
+  "consent": PersonConsent;
+  /** avatar_6 and avatar_3, as HeyGen lists them */
+  "engines": string[];
+  "gender": string | null;
+  "in_use": boolean;
+  "name": string;
+  "orientation": string | null;
+  "preview_image_url": string | null;
+  "preview_video_url": string | null;
+  "tags": string[];
+}
+
 export interface PresenterEstimate {
   "blockers": string[];
   "chunk_limit_chars": number;
@@ -7300,6 +7775,7 @@ export interface ProductionRunCreate {
   "ai_mode"?: "deterministic" | "mock" | "real";
   "automation_id"?: string | null;
   "brand_id": string;
+  "language"?: "en" | "hi" | null;
   "max_microcredits"?: number | null;
   "min_topic_score"?: number;
   "narration_language"?: "en" | "hi" | null;
@@ -7309,6 +7785,7 @@ export interface ProductionRunCreate {
   "planned_date"?: string | null;
   "property_id"?: string | null;
   "slot_local"?: string | null;
+  "studio"?: StudioRun | null;
   "topic"?: string;
   "topic_source"?: "requested" | "knowledge";
 }
@@ -7329,6 +7806,7 @@ export interface ProductionRunOut {
   "created_at": string;
   "errors"?: (Record<string, unknown>)[];
   "invariants": Record<string, unknown>;
+  "language"?: string | null;
   "package"?: Record<string, unknown> | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "pipeline_stages"?: ProductionPipelineStage[];
@@ -7338,10 +7816,12 @@ export interface ProductionRunOut {
   "requested_by": string;
   "requested_topic"?: string | null;
   "run_id": string;
-  "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
+  "run_status": "QUEUED" | "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
   "stages": StageOut[];
   "status": string;
   "synthetic"?: true;
+  "test"?: Record<string, unknown> | null;
+  "test_run"?: boolean;
   "topic": string;
   "topic_source"?: "requested" | "knowledge";
   "updated_at": string;
@@ -7354,12 +7834,14 @@ export interface ProductionRunSummary {
   "brand_id": string;
   "counts": Record<string, number>;
   "created_at": string;
+  "language"?: string | null;
   "package_complete"?: boolean | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "run_id": string;
-  "run_status": "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
+  "run_status": "QUEUED" | "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
   "status_counts"?: ProductionStatusCount[];
   "synthetic"?: true;
+  "test_run"?: boolean;
   "topic": string;
 }
 
@@ -7656,10 +8138,29 @@ export interface Provenance_Output {
   "uses"?: string[];
 }
 
+export interface ProviderCapability {
+  "key": string;
+  "name": string;
+  "note": string;
+  "status": "used" | "optional" | "not_used";
+}
+
 export interface ProviderChoice {
-  "narration"?: "elevenlabs" | "openai" | "mock" | "none" | null;
+  /** HeyGen avatar id that presents */
+  "avatar"?: string | null;
+  "broll"?: "picture" | "auto" | "video_1" | null;
+  /** setting -> options the client may choose itself (see client_options); avatar, voice_en and voice_hi take ids from /presenters */
+  "client_may"?: Record<string, string[]> | null;
+  /** who picks avatar and voice: manual or automatic */
+  "mode"?: "manual" | "automatic" | null;
+  "motion"?: "own" | "auto" | "hyperframes" | null;
+  "narration"?: "elevenlabs" | "heygen" | "openai" | "mock" | "none" | null;
   "presenter"?: "heygen" | "mock" | "none" | null;
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
+  "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
+  "quality"?: "economy" | "standard" | "premium" | null;
+  /** ElevenLabs model id */
+  "speech_model"?: string | null;
   "text"?: "openai" | "mock" | null;
   "voices"?: Record<string, string>;
 }
@@ -7690,12 +8191,50 @@ export interface ProviderHealthList {
   "synthetic"?: true;
 }
 
+export interface ProviderOption {
+  "chosen": string | null;
+  "in_use": string | null;
+  "key": string;
+  "options": string[];
+}
+
+export interface ProviderOptionsChoice {
+  "avatar"?: string | null;
+  "broll"?: string | null;
+  "mode"?: string | null;
+  "motion"?: string | null;
+  "narration"?: string | null;
+  "presenter"?: string | null;
+  "presenter_engine"?: string | null;
+  "quality"?: string | null;
+  "speech_model"?: string | null;
+  "voice_en"?: string | null;
+  "voice_hi"?: string | null;
+}
+
+export interface ProviderOptionsOut {
+  "brand_id": string | null;
+  "problem": string | null;
+  "settings": ProviderOption[];
+  "tenant_id": string;
+  "updated_at": UtcTimestamp | null;
+  "updated_by": string | null;
+  "version": number;
+}
+
+export interface ProviderOptionsUpdate {
+  "choice": ProviderOptionsChoice;
+  "expected_version": number;
+}
+
 export interface ProviderRight {
   "asset_id": string;
   "export_allowed": boolean | null;
 }
 
 export interface ProviderSelectionCreate {
+  /** one channel of the brand */
+  "account_id"?: string | null;
   "automation_id"?: string | null;
   "brand_id"?: string | null;
   "content_type"?: string | null;
@@ -7714,18 +8253,21 @@ export interface ProviderSelectionHistory {
 }
 
 export interface ProviderSelectionList {
+  "capabilities": ProviderCapability[];
   "choices": Record<string, string[]>;
+  "client_options": Record<string, string[]>;
   "items": ProviderSelectionOut[];
-  "levels": ("platform" | "client" | "brand" | "rule" | "automation")[];
+  "levels": ("platform" | "client" | "brand" | "rule" | "channel" | "automation")[];
 }
 
 export interface ProviderSelectionOut {
+  "account_id"?: string | null;
   "automation_id": string | null;
   "brand_id": string | null;
   "content_type": string | null;
   "created_at": UtcTimestamp;
   "language": string | null;
-  "level": "platform" | "client" | "brand" | "rule" | "automation";
+  "level": "platform" | "client" | "brand" | "rule" | "channel" | "automation";
   "max_seconds": number | null;
   "min_seconds": number | null;
   "name": string;
@@ -7740,12 +8282,20 @@ export interface ProviderSelectionOut {
 }
 
 export interface ProviderSelectionPreview {
+  "avatar": string | null;
+  "broll": string;
+  "client_may": Record<string, string[]>;
   "decided_by": string[];
+  "mode": string;
+  "motion": string;
   "narration": string;
   "note": string;
   "presenter": string;
   "presenter_audio": string;
+  "presenter_engine": string;
   "problem": string | null;
+  "quality": string;
+  "speech_model": string | null;
   "text": string;
   "voices": Record<string, string>;
 }
@@ -7766,6 +8316,12 @@ export interface ProviderSelectionVersion {
   "record": Record<string, unknown>;
   "recorded_at": UtcTimestamp;
   "version": number;
+}
+
+export interface ProviderTotal {
+  "cost_microcredits": number | null;
+  "provider": string;
+  "requests": number;
 }
 
 export interface ProviderUse {
@@ -7908,7 +8464,7 @@ export interface PublishingCapabilityList {
 export interface PublishingCapabilityView {
   "adapter": string;
   "analytics": boolean;
-  "delivery_queue": "core" | "media";
+  "delivery_queue": "core" | "media" | "publisher";
   "formats": string[];
   "max_attempts": number;
   "native_scheduling": boolean;
@@ -8033,6 +8589,14 @@ export interface ReceiptList {
   "items": ReceiptItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface RecommendedPresenter {
+  "avatar_3": boolean;
+  "avatar_id": string;
+  "business_evidence": string[];
+  "indian_evidence": string[];
+  "name": string;
 }
 
 export interface ReconcileItem {
@@ -8668,6 +9232,16 @@ export interface RunDetailOut {
   "timing"?: Record<string, unknown> | null;
 }
 
+export interface RunFile {
+  "in_content"?: boolean;
+  "mime_type": string | null;
+  "node": string;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
+  "role": string | null;
+  "sha256": string;
+  "synthetic": boolean;
+}
+
 export interface RunIn {
   "account_id"?: string | null;
   "trigger"?: "manual" | "test";
@@ -8697,6 +9271,15 @@ export interface RunOut {
   "synthetic": true;
   "timing"?: Record<string, unknown> | null;
   "trigger": string;
+}
+
+export interface RunTotals {
+  "by_provider": ProviderTotal[];
+  "cost_microcredits": number | null;
+  "provider_requests": number;
+  "real_requests": number;
+  "reserved_microcredits": number | null;
+  "without_cost": number;
 }
 
 export interface Scene {
@@ -9360,14 +9943,16 @@ export interface StepApproval {
 }
 
 export interface StepAsset {
+  "in_content"?: boolean;
   "mime_type": string | null;
+  "output"?: "real_ai" | "development_test" | "own_file" | "sandbox" | null;
   "role": string | null;
   "sha256": string;
   "synthetic": boolean;
 }
 
 export interface StepCost {
-  "actual_microcredits": number;
+  "actual_microcredits": number | null;
   "basis": string | null;
   "estimated_bound_microcredits": number | null;
   "provider_requests": number;
@@ -9394,6 +9979,26 @@ export interface StepItem {
 export interface StepProvider {
   "mode": "real" | "simulated" | "none";
   "uses"?: ProviderUse[];
+}
+
+export interface StepRequest {
+  "asset_sha256": string | null;
+  "cost_microcredits": number | null;
+  "cost_status": string | null;
+  "engine": string | null;
+  "finished_at": string | null;
+  "model": string | null;
+  "need_id": string;
+  "note": string | null;
+  "passed_over": PassedOver[];
+  "provider": string;
+  "real": boolean;
+  "reasons": string[];
+  "reserved_microcredits": number | null;
+  "role": string;
+  "started_at": string | null;
+  "state": "queued" | "running" | "completed" | "held" | "failed" | "skipped";
+  "units": number | null;
 }
 
 export interface StepSource {
@@ -9434,6 +10039,640 @@ export interface StoryboardOutput {
   "storyboard_sha256": string;
   "style_notes": string[];
   "third_party_media": string[];
+}
+
+export interface StudioAsk {
+  "account_id"?: string | null;
+  "audience"?: string | null;
+  "automation_id"?: string | null;
+  "brand_id": string;
+  "category"?: string | null;
+  "content_format"?: string;
+  "language"?: "en" | "hi";
+  "max_microcredits"?: number | null;
+  "preferences"?: StudioChanges | null;
+  /** null: the settings and the format decide */
+  "presenter"?: boolean | null;
+  "seconds"?: number | null;
+  /** false: only people with everything real generation needs are taken */
+  "simulated"?: boolean;
+}
+
+export interface StudioBalance {
+  "allowed": number;
+  /** reserved by open orders of ours */
+  "held": number;
+  "left": number;
+  "read_at": UtcTimestamp;
+  /** used by finished orders of ours since then */
+  "spent_since": number;
+  /** as the account said at read_at */
+  "used": number;
+}
+
+export interface StudioCandidate {
+  "engines": string[];
+  "gender"?: string | null;
+  "name": string;
+  "needed_for_real": StudioNote[];
+  "person_id": string;
+  "points": number;
+  "provider_id": string;
+  "reasons": string[];
+  "rights": string;
+}
+
+export interface StudioCatalogueState {
+  /** ElevenLabs speech credits; null: nobody has read them yet */
+  "credits": StudioBalance | null;
+  "lists": StudioListState[];
+  "readings": StudioReading[];
+  "switch": StudioSwitch;
+}
+
+export interface StudioChanges {
+  "avatar"?: string | null;
+  "broll"?: string | null;
+  "mode"?: string | null;
+  "motion"?: string | null;
+  "narration"?: string | null;
+  "presenter"?: string | null;
+  "presenter_audio"?: string | null;
+  "presenter_engine"?: string | null;
+  "quality"?: string | null;
+  "speech_model"?: string | null;
+  "voice_en"?: string | null;
+  "voice_hi"?: string | null;
+}
+
+export interface StudioCollection {
+  "avatars": number;
+  "clients": string[];
+  "collection_id": string;
+  "description": string;
+  "name": string;
+  "status": "active" | "retired";
+  "updated_at": UtcTimestamp;
+  "version": number;
+  "voices": number;
+}
+
+export interface StudioCollectionCreate {
+  "add"?: StudioPersonRef[];
+  "clients"?: string[];
+  "description"?: string;
+  "name": string;
+}
+
+export interface StudioCollectionUpdate {
+  "add"?: StudioPersonRef[];
+  /** the whole list; null leaves it unchanged */
+  "clients"?: string[] | null;
+  "description"?: string | null;
+  "expected_version": number;
+  "name"?: string | null;
+  "remove"?: StudioPersonRef[];
+  "retire"?: boolean | null;
+}
+
+export interface StudioCollections {
+  "items": StudioCollection[];
+}
+
+export interface StudioCredits {
+  /** null: nobody has read the balance yet */
+  "enough": boolean | null;
+  /** the most speech credits this piece can use */
+  "highest": number;
+  /** of the provider account; for a platform administrator only */
+  "left": number | null;
+  "source": string;
+}
+
+export interface StudioEngine {
+  "clip_seconds": number[] | null;
+  "key": string;
+  "label": string;
+  "languages": string[] | null;
+  "needed_for_real": StudioNote[];
+  "note": string;
+  "part": string;
+  "price": StudioPrice;
+  "provider_id": string;
+  /** the preference that chooses it */
+  "setting": string | null;
+}
+
+export interface StudioEngineChoice {
+  "engine": string | null;
+  "passed_over": (Record<string, string>)[];
+  "provider_id": string | null;
+  "reasons": string[];
+}
+
+export interface StudioEngines {
+  "items": StudioEngine[];
+}
+
+export interface StudioEstimate {
+  "assumed": string[];
+  /** false: at least one price is not known, so the real total is higher */
+  "complete": boolean;
+  "credits"?: StudioCredits | null;
+  "expected_microcredits": number;
+  "expected_usd": string;
+  "highest_microcredits": number;
+  "highest_usd": string;
+  "lines": StudioEstimateLine[];
+  "needed_for_real": StudioNote[];
+  /** parts the provider only prices 'from'; the owner states a maximum before an order */
+  "not_confirmed": string[];
+  "not_known": string[];
+  "note": string;
+  "shape": string;
+  "simulated_microcredits"?: 0;
+  "within_budget": boolean | null;
+}
+
+export interface StudioEstimateBody {
+  "account_id"?: string | null;
+  "audience"?: string | null;
+  "automation_id"?: string | null;
+  "b_roll"?: number | null;
+  "brand_id": string;
+  "category"?: string | null;
+  "characters"?: number | null;
+  "content_format"?: string;
+  "language"?: "en" | "hi";
+  "max_microcredits"?: number | null;
+  "motion"?: number | null;
+  "pictures"?: number | null;
+  "preferences"?: StudioChanges | null;
+  /** null: the settings and the format decide */
+  "presenter"?: boolean | null;
+  "seconds"?: number | null;
+  /** false: only people with everything real generation needs are taken */
+  "simulated"?: boolean;
+}
+
+export interface StudioEstimateLine {
+  "engine": string | null;
+  "expected_microcredits": number | null;
+  "highest_microcredits": number | null;
+  "label": string;
+  "part": string;
+  "price": StudioPrice;
+  "provider_id": string;
+  "reasons": string[];
+  "requests": number;
+  "unit": string | null;
+  "units": number;
+}
+
+export interface StudioFavourite {
+  "favourite": boolean;
+  "kind": "avatar" | "voice";
+  "person_id": string;
+  "provider_id": "heygen" | "elevenlabs" | "mock";
+}
+
+export interface StudioFilterValue {
+  "count": number;
+  "value": string;
+}
+
+export interface StudioFilters {
+  "filters": Record<string, StudioFilterValue[]>;
+  "kind": "avatar" | "voice";
+  "sorts": string[];
+  "source": string;
+}
+
+export interface StudioLastTry {
+  /** the next reading starts at the page where this one stopped */
+  "can_go_on": boolean;
+  "error_code": string | null;
+  "started_at": UtcTimestamp;
+  "status": "RUNNING" | "DONE" | "PARTIAL" | "FAILED";
+}
+
+export interface StudioLibraryAdd {
+  /** exactly: ADD THIS VOICE TO THE ACCOUNT */
+  "confirm": string;
+  /** how the voice is called in the account */
+  "name": string;
+}
+
+export interface StudioLibraryAdded {
+  "in_voice_list": boolean;
+  "voice_id": string;
+}
+
+export interface StudioLibraryVoice {
+  "accent": string | null;
+  "age": string | null;
+  "blocked_by": StudioNote[];
+  "can_be_added": boolean;
+  "category": string | null;
+  "description": string | null;
+  "descriptive": string | null;
+  "free_plan_allowed": boolean | null;
+  "gender": string | null;
+  "has_preview": boolean;
+  "in_account": boolean;
+  "language": string | null;
+  "locale": string | null;
+  "name": string;
+  "notice_days": number | null;
+  /** factor on the credits, set by the owner of the voice */
+  "rate": number | null;
+  "read_at": UtcTimestamp;
+  "selectable": false;
+  "use_case": string | null;
+  "voice_id": string;
+}
+
+export interface StudioLibraryVoices {
+  "items": StudioLibraryVoice[];
+  "limit": number;
+  "more": boolean;
+  "page": number;
+  "problem": StudioNote | null;
+  /** stored: seen earlier; the provider was not asked or did not answer */
+  "source": "provider" | "stored";
+  "total": number | null;
+}
+
+export interface StudioListAge {
+  "age_days": number;
+  /** when the whole list was read last; null: never to its end */
+  "complete_read_at": UtcTimestamp | null;
+  "provider_id": string;
+  /** the newest entry */
+  "read_at": UtcTimestamp | null;
+  /** older than 7 days; the entries stay usable */
+  "stale": boolean;
+}
+
+export interface StudioListState {
+  "age_days": number;
+  "available": number;
+  /** when the whole list was read last; null: never to its end */
+  "complete_read_at": UtcTimestamp | null;
+  "kind": "avatar" | "voice";
+  /** a failed one changes nothing in the list */
+  "last_try": StudioLastTry | null;
+  "provider_id": string;
+  /** the newest entry */
+  "read_at": UtcTimestamp | null;
+  /** older than 7 days; the entries stay usable */
+  "stale": boolean;
+  "total": number;
+}
+
+export interface StudioModelChoice {
+  "automatic": boolean;
+  "model_id": string | null;
+  "passed_over": StudioModelPassedOver[];
+  "reasons": string[];
+}
+
+export interface StudioModelPassedOver {
+  "model_id": string;
+  "reason": string;
+}
+
+export interface StudioNote {
+  "code": string;
+  "message": string;
+}
+
+export interface StudioOverride {
+  "avatar_id"?: string | null;
+  "presenter_engine"?: "avatar_6" | "avatar_3" | null;
+  "reason": string;
+  "speech_model"?: string | null;
+  "voice_id"?: string | null;
+}
+
+export interface StudioPassedOver {
+  "kind": "avatar" | "voice";
+  "name": string;
+  "person_id": string;
+  "provider_id": string;
+  "reason": string;
+}
+
+export interface StudioPeople {
+  "brand_id": string | null;
+  "items": StudioPerson[];
+  "kind": "avatar" | "voice";
+  "limit": number;
+  /** how old each provider's list is */
+  "lists": StudioListAge[];
+  "offset": number;
+  "tenant_id": string;
+  "total": number;
+}
+
+export interface StudioPerson {
+  "accents": string[];
+  "available": boolean;
+  "backgrounds": string[];
+  /** why it cannot be chosen; empty when it can */
+  "blocked_by": StudioNote[];
+  "clothing": string[];
+  "collections": string[];
+  /** avatar_6 and avatar_3, as far as the provider lists them */
+  "engines": string[];
+  "favourite": boolean;
+  /** the provider's own label */
+  "gender"?: string | null;
+  "group_id"?: string | null;
+  "kind": "avatar" | "voice";
+  "languages": string[];
+  "last_seen_at"?: UtcTimestamp | null;
+  "name": string;
+  /** needed for real generation only; never an error in a simulated run */
+  "needed_for_real": StudioNote[];
+  "orientation"?: string | null;
+  /** belongs to the provider account, not to the public list */
+  "own": boolean;
+  "person_id": string;
+  /** previews our own route can deliver */
+  "previews": ("image" | "video" | "audio")[];
+  "provider_engines": string[];
+  "provider_id": "heygen" | "elevenlabs" | "mock";
+  "rights": StudioRightState;
+  "selectable": boolean;
+  /** words from the provider's own name and tags */
+  "styles": string[];
+  "tags": string[];
+  "type"?: string | null;
+  "voice"?: StudioVoiceFacts | null;
+}
+
+export interface StudioPersonRef {
+  "kind": "avatar" | "voice";
+  "person_id": string;
+  "provider_id": "heygen" | "elevenlabs" | "mock";
+}
+
+export interface StudioPreferences {
+  "account_id": string | null;
+  "automation_id": string | null;
+  "brand_id": string | null;
+  "client_may": Record<string, string[]>;
+  "level": "platform" | "client" | "brand" | "rule" | "channel" | "automation" | "request" | "installation" | "built_in";
+  "levels": ("platform" | "client" | "brand" | "rule" | "channel" | "automation" | "request" | "installation" | "built_in")[];
+  "problem": string | null;
+  "settings": StudioSetting[];
+  "tenant_id": string | null;
+  /** of this level's own record; 0: there is none */
+  "version": number;
+}
+
+export interface StudioPreferencesUpdate {
+  /** only the named settings change; null: use the inherited value */
+  "changes": StudioChanges;
+  /** what clients may choose (platform administrator) */
+  "client_may"?: Record<string, string[]> | null;
+  "expected_version": number;
+  "reason"?: string;
+}
+
+export interface StudioPrice {
+  "expected_per_unit": number | null;
+  "highest_per_unit": number | null;
+  "source": string;
+  /** STARTING_PRICE: the provider only says 'from'; the highest figure is our planning limit, not its price */
+  "status": "VERIFIED" | "PUBLISHED" | "STARTING_PRICE" | "NOT_KNOWN" | "NO_REQUEST";
+  "unit": string | null;
+}
+
+export interface StudioProposal {
+  "avatar"?: StudioCandidate | null;
+  "candidates": Record<string, StudioCandidate[]>;
+  "engine"?: StudioEngineChoice | null;
+  "mode": "manual" | "automatic";
+  /** why this speech model; null: ElevenLabs does not narrate */
+  "model"?: StudioModelChoice | null;
+  "narration"?: string | null;
+  "needed_for_real": StudioNote[];
+  "notes": string[];
+  "passed_over": StudioPassedOver[];
+  "presenter"?: string | null;
+  "quality"?: string | null;
+  "simulated": boolean;
+  "speech_model"?: string | null;
+  "status": "CHOSEN" | "PROPOSED" | "OVERRIDDEN";
+  "voice"?: StudioCandidate | null;
+}
+
+export interface StudioReading {
+  "added": number;
+  "complete": boolean | null;
+  "error_code": string | null;
+  "finished_at": UtcTimestamp | null;
+  "gone": number;
+  "kind": string;
+  "pages": number;
+  "provider_id": string;
+  "rows_read": number;
+  "source": "file" | "provider";
+  "started_at": UtcTimestamp;
+  "started_by": string;
+  "status": "RUNNING" | "DONE" | "PARTIAL" | "FAILED";
+  "sync_id": string;
+  "updated": number;
+}
+
+export interface StudioRecent {
+  "items": StudioRecentItem[];
+  "kind": "avatar" | "voice";
+}
+
+export interface StudioRecentItem {
+  "last_used_at": UtcTimestamp;
+  "person_id": string;
+  "provider_id": string;
+  /** used in simulated runs only */
+  "simulated": boolean;
+  "times": number;
+}
+
+export interface StudioRight {
+  "brands": string[];
+  "consent_ref": string | null;
+  "created_at": UtcTimestamp;
+  "custom": boolean;
+  "decided_at"?: UtcTimestamp | null;
+  "decided_by"?: string | null;
+  "decision_note"?: string | null;
+  "display_name": string;
+  "expires_on": string;
+  "in_force": boolean;
+  "kind": "avatar" | "voice";
+  "languages": string[];
+  "person_id": string;
+  "provider_id": string;
+  "requested_by": string;
+  "right_id": string;
+  "status": "REQUESTED" | "APPROVED" | "REJECTED" | "REVOKED";
+  "subject": string;
+  "uses": string[];
+  "voice_ids": string[];
+}
+
+export interface StudioRightCreate {
+  "brands": string[];
+  /** where the signed consent or licence is filed */
+  "consent_ref": string;
+  /** the client's own avatar or voice, not one of the provider's public ones */
+  "custom": boolean;
+  "display_name": string;
+  "expires_on": string;
+  "kind": "avatar" | "voice";
+  "languages"?: ("en" | "hi")[];
+  "person_id": string;
+  "provider_id": "heygen" | "elevenlabs";
+  "subject": "self" | "employee" | "contractor" | "stock" | "provider_library";
+  "uses": string[];
+  "voice_ids"?: string[];
+}
+
+export interface StudioRightDecision {
+  "decision": "APPROVED" | "REJECTED" | "REVOKED";
+  "note": string;
+}
+
+export interface StudioRightState {
+  "expires_on"?: string | null;
+  "status": "IN_FORCE" | "NOT_RECORDED" | "REQUESTED" | "REJECTED" | "REVOKED" | "EXPIRED" | "NOT_COVERED" | "NOT_NEEDED";
+}
+
+export interface StudioRights {
+  "items": StudioRight[];
+}
+
+export interface StudioRun {
+  /** the channel */
+  "account_id"?: string | null;
+  "audience"?: string | null;
+  "category"?: string | null;
+  "preferences"?: PipelineOverride | null;
+  "presenter"?: boolean | null;
+  /** a choice stored beforehand */
+  "selection_id"?: string | null;
+}
+
+export interface StudioSelection {
+  "account_id": string | null;
+  "ask": Record<string, unknown>;
+  "automation_id": string | null;
+  "avatar_id": string | null;
+  "avatar_provider": string | null;
+  "brand_id": string;
+  "created_at": UtcTimestamp;
+  "execution_id": string | null;
+  "made_by": string;
+  "made_by_human": boolean;
+  "mode": "manual" | "automatic";
+  "presenter_engine": string | null;
+  "result": StudioProposal;
+  "selection_id": string;
+  "simulated": boolean;
+  "status": "CHOSEN" | "PROPOSED" | "OVERRIDDEN";
+  "supersedes": string | null;
+  "tenant_id": string;
+  "voice_id": string | null;
+  "voice_provider": string | null;
+}
+
+export interface StudioSelections {
+  "brand_id": string | null;
+  "items": StudioSelection[];
+  "limit": number;
+  "offset": number;
+  "tenant_id": string;
+  "total": number;
+}
+
+export interface StudioSetting {
+  /** only a start value of this installation */
+  "fallback": boolean;
+  "inherited": string | null;
+  "inherited_name"?: string | null;
+  "key": string;
+  "label": string;
+  /** the level the value comes from */
+  "level": "platform" | "client" | "brand" | "rule" | "channel" | "automation" | "request" | "installation" | "built_in";
+  "may_change": boolean;
+  /** closed settings only; people are chosen in the libraries */
+  "options": string[];
+  "set_by": "super_admin" | "client" | "workflow_step" | "request" | "settings_file" | ".env" | "product";
+  /** this level's own value; null: the inherited one counts */
+  "set_here": string | null;
+  /** what a piece uses now */
+  "value": string | null;
+  "value_name"?: string | null;
+}
+
+export interface StudioSpeechModel {
+  "account": "LISTED" | "NOT_LISTED" | "NEEDS_ACCESS" | "NOT_READ";
+  "credits_from": "documentation" | "account";
+  /** null: not known, at least 1 is counted */
+  "credits_per_character": number | null;
+  "good_for": string;
+  /** of the languages this product uses */
+  "languages": string[];
+  /** per request; longer texts become several requests */
+  "max_characters": number;
+  "model_id": string;
+  "name": string;
+  "price": StudioPrice;
+  "usable": boolean;
+  "why_not": string | null;
+}
+
+export interface StudioSpeechModels {
+  "automatic": string;
+  "items": StudioSpeechModel[];
+  /** when the account's own list was read; null: documentation only */
+  "read_at": UtcTimestamp | null;
+}
+
+export interface StudioSwitch {
+  "changed_at": UtcTimestamp | null;
+  "changed_by": string | null;
+  "not_possible_here": string | null;
+  "on": boolean;
+  "reason": string | null;
+}
+
+export interface StudioSwitchBody {
+  "on": boolean;
+  "reason": string;
+}
+
+export interface StudioSync {
+  /** true: not from the page where the last reading stopped */
+  "from_start"?: boolean;
+  /** elevenlabs: voices, speech models and credits */
+  "provider_id": "heygen" | "elevenlabs";
+}
+
+export interface StudioVoiceFacts {
+  "characteristics": Record<string, string>;
+  "description"?: string | null;
+  "ends_on"?: string | null;
+  "free_plan_allowed"?: boolean | null;
+  "from_voice_library": boolean;
+  "models": string[];
+  "note"?: string | null;
+  "notice_days"?: number | null;
+  "tiers": string[];
+  "verified_languages": (Record<string, string>)[];
 }
 
 export interface SubmitBody {
@@ -9512,6 +10751,29 @@ export interface SubtitlesResponse {
   "srt": string;
   "synthetic": true;
   "vtt": string;
+}
+
+export interface SupportingRunIn {
+  "brand_id": string;
+  "capability_id": string;
+  "role_id": string;
+}
+
+export interface SupportingRunOut {
+  "advisory": true;
+  "after_step": string;
+  "capability_id": string;
+  "execution_id": string;
+  "execution_status": string;
+  "output": Record<string, unknown> | null;
+  "proposal_id": string;
+  "proposal_status": "PROPOSED";
+  "reason": string | null;
+  "role_id": string;
+  "run_status": string;
+  "synthetic": true;
+  "warnings": string[];
+  "workflow_id": string;
 }
 
 export interface SweepBody {
@@ -9804,6 +11066,58 @@ export interface TenantUsage {
   "quota_units": number | null;
   "tenant_id": string;
   "used_units": number;
+}
+
+export interface TestModeOut {
+  "available_here": boolean;
+  "closed_because"?: string | null;
+  "counts_as_gate_evidence"?: false;
+  "label": string;
+  "mode": "none" | "development" | "staging";
+  "providers": TestModeProvider[];
+  "rate_verification": string;
+  "read_at": UtcTimestamp;
+  "ready": boolean;
+  "stopped"?: TestModeStopped | null;
+  "total_limit_microcredits": number;
+  "total_remaining_microcredits": number;
+  "total_reserved_microcredits": number;
+  "total_spent_microcredits": number;
+}
+
+export interface TestModeProvider {
+  "authorized_by"?: string | null;
+  "daily_microcredits"?: number | null;
+  "expires_at"?: UtcTimestamp | null;
+  "limit_microcredits": number;
+  "max_requests"?: number | null;
+  "operator"?: string | null;
+  "per_request_microcredits"?: number | null;
+  "per_run_microcredits"?: number | null;
+  "provider_id": string;
+  "ready": boolean;
+  "reasons": TestModeReason[];
+  "remaining_microcredits": number;
+  "requests_used": number;
+  "reserved_microcredits": number;
+  "spent_microcredits": number;
+}
+
+export interface TestModeReason {
+  "code": string;
+  "message": string;
+}
+
+export interface TestModeStop {
+  "reason"?: string;
+}
+
+export interface TestModeStopped {
+  "code": string;
+  "detail": string;
+  "provider_id"?: string | null;
+  "reason": string;
+  "stopped_at": UtcTimestamp;
 }
 
 export interface ThinkTankCreate {
@@ -10429,6 +11743,18 @@ export interface VideoRef {
   "visible_on_page"?: boolean | null;
 }
 
+export interface VoiceChoice {
+  "client_may_choose": Record<string, boolean>;
+  "consent": PersonConsent;
+  "in_use_for": string[];
+  "languages": string[];
+  "name": string;
+  /** what the account says about how long the voice stays available */
+  "note": string | null;
+  "preview_url": string | null;
+  "voice_id": string;
+}
+
 export interface VoiceTask {
   "language"?: string;
   "script": string;
@@ -10441,6 +11767,7 @@ export interface VoiceoverBody {
   "language"?: string;
   "provider_id"?: string;
   "segments"?: ScriptSegment[];
+  "speech_model"?: string | null;
   "storyboard"?: StoryboardOutput | null;
   "submit"?: boolean;
   "task_id": string;
@@ -10552,10 +11879,29 @@ export interface WhatsAppSwitchBody {
   "reason": string;
 }
 
+export interface WhyInfluenceOut {
+  "changed": string[];
+  "effect"?: Record<string, unknown> | null;
+  "hook_style"?: string | null;
+  "learning": WhyLearningOut[];
+  "measured_results": (Record<string, unknown>)[];
+  "synthetic_numbers_ignored": number;
+  "writing_guidance"?: string[];
+}
+
+export interface WhyLearningOut {
+  "basis_label"?: string | null;
+  "ref": string;
+  "synthetic"?: boolean | null;
+  "target_key"?: string | null;
+  "uses"?: string[] | null;
+}
+
 export interface WhyThisTopic {
   "brand_id": string;
   "counts": Record<string, number>;
   "execution_id": string;
+  "influence"?: WhyInfluenceOut | null;
   "label": string;
   "rationale": string;
   "rationale_method": string;

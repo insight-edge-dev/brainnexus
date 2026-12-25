@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from brain_nexus.connectors.provider_types import ContentPart, Message, Operation, ProviderRequest
 
 APPROVED_VOICES: frozenset[str] = frozenset()  # PENDING_OWNER: no voice is approved (no clone, no default)
-MAX_IMAGE_PROMPT = 2000
+MAX_IMAGE_PROMPT = 4000  # the longest prompt the per-image ceilings pay for (config/openai_models.example.json)
 MAX_VOICE_CHARS = 5000
 MAX_REALTIME_SCRIPT_CHARS = 2000
 MAX_SEGMENT_CHARS = 10_000  # Mission 39 lane E: eleven_multilingual_v2 documented per-request limit (AI-read 2026-12-22)

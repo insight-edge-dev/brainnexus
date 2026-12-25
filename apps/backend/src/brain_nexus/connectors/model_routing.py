@@ -230,6 +230,15 @@ PURPOSES: dict[str, tuple[Operation, Complexity]] = {
     "speech_generation": (Operation.SPEECH, Complexity.STANDARD),
     "embeddings": (Operation.EMBEDDING, Complexity.SIMPLE),
 }
+# Mission 44: what a HeyGen clip is for. Strict: without its own OWNER_VERIFIED route such a request is refused, never
+# sent to another (dearer or unfit) engine. ``presenter_premium`` may use the provider's general video route.
+CLIP_PURPOSES: dict[str, tuple[Operation, Complexity]] = {
+    "presenter_premium": (Operation.VIDEO, Complexity.STANDARD),
+    "presenter_economy": (Operation.VIDEO, Complexity.SIMPLE),
+    "generated_clip": (Operation.VIDEO, Complexity.STANDARD),
+    "motion_graphics": (Operation.VIDEO, Complexity.STANDARD),
+}
+_ALL_PURPOSES = {**PURPOSES, **CLIP_PURPOSES}
 PURPOSE_OPTION = "purpose"
 CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER_VERIFIED"})
 _PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED", "AI_DOCS_READ"})  # AI_DOCS_READ: Batch 9 lane 1
@@ -285,9 +294,9 @@ def purpose_routes_from(data: dict[str, Any]) -> tuple[PurposeRoute, ...]:
         if not isinstance(r, dict):
             raise ProviderConfigError(f"purpose_routes[{i}] must be an object")
         purpose = r.get("purpose")
-        if purpose not in PURPOSES:
+        if purpose not in _ALL_PURPOSES:
             raise ProviderConfigError(f"purpose_routes[{i}].purpose unknown")
-        op_default, cx_default = PURPOSES[purpose]
+        op_default, cx_default = _ALL_PURPOSES[purpose]
         try:
             op = Operation(r.get("operation", op_default.value))
             cx = Complexity(r.get("complexity", cx_default.value))
@@ -343,9 +352,9 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
     stripped = request.model_copy(update={"options": opts})
     if purpose is None:
         return resolve(stripped, routes, rates)
-    if purpose not in PURPOSES:
+    if purpose not in _ALL_PURPOSES:
         raise ProviderError(ErrorKind.INVALID_REQUEST, "unknown purpose")
-    op, _ = PURPOSES[purpose]
+    op, _ = _ALL_PURPOSES[purpose]
     if request.operation not in _COMPATIBLE[op]:
         raise ProviderError(ErrorKind.INVALID_REQUEST, f"purpose {purpose} cannot serve {request.operation.value}")
     pr = next((p for p in purpose_routes if p.provider_id == request.provider_id and p.purpose == purpose), None)
@@ -353,6 +362,8 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
         if rates is not None and not rate_known(rates.get((request.provider_id, pr.model_id or ""))):
             raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"rate UNKNOWN for the {purpose} route")
         return stripped.model_copy(update={"model_id": pr.model_id})
+    if purpose in CLIP_PURPOSES and purpose != "presenter_premium":
+        raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"route PENDING_OWNER for {purpose}")
     return resolve(stripped, routes, rates)
 
 

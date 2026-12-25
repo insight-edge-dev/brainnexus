@@ -360,12 +360,14 @@ QL: dict[str, tuple] = {
                      "-", "-", "", "", ""),
     "QA501-Q07-02": (IT, [B + "memory/intelligence.py", B + "memory/brand_memory.py"], [T + "test_b7f_brain_memory.py"],
                      "-", "-", "", "", ""),
-    "QA501-Q07-03": (PA, ["apps/backend/scripts/restore_verify.py", B + "memory/revocation.py",
-                          "apps/backend/scripts/deploy_db.py"],
-                     [T + "test_b96_restore_verify.py", T + "test_m38i_revocation.py"],
-                     "M38 lane I: tombstones re-applied after restore/replay (restore_verify --tombstone-ledger, "
-                     "deploy_db post-restore) and tested; no off-host tombstone ledger is configured in dev/deploy yet",
-                     "-", "", "I/H", ""),
+    # Mission 44: the off-host ledger exists since M39 (export on write, reconcile, verified after a restore) and the
+    # deploy templates carry its settings; what is missing is the storage outside the host itself.
+    "QA501-Q07-03": (NLV, ["apps/backend/scripts/restore_verify.py", B + "memory/revocation.py",
+                           "apps/backend/scripts/deploy_db.py", "infra/deploy/backend.config.env.example"],
+                     [T + "test_b96_restore_verify.py", T + "test_m38i_revocation.py", T + "test_m39i_offhost_ledger.py"],
+                     "run one restore drill against the real off-host copy (export, reconcile and the post-restore check are "
+                     "implemented and tested against a local and an S3-compatible store double)",
+                     "no off-host storage is provisioned", SERVER_AUTH, "I/H", ""),
     "QA501-Q07-04": (IT, [CB + "skills_security.py", B + "connectors/safe_parse.py", B + "memory/intelligence.py"],
                      [T + "test_cb_security_skills.py", T + "test_m39_lane_j_gaps.py"],
                      "M39 lane J: AI-run poison matrix (HTML/XML document, tool-output JSON, uploaded text, cross-brand "
@@ -417,6 +419,49 @@ QL: dict[str, tuple] = {
     "QA501-Q10-04": (PA, ["tools/ci/recovery_evidence.py", "tools/ci/image_auth_check.sh", "infra/deploy/release"],
                      [T + "test_m38_security_hardening.py"], "release provenance/signing (ADR-0018 PROPOSED) not "
                      "implemented beyond the K-S5 recovery-evidence verifier", "-", "ADR-0018 acceptance (L00)", "", ""),
+}
+
+# Mission 44: RC4 original tests that describe one behaviour. The row used to take the status of every capability its
+# ticket is linked to, so a proven behaviour stayed partial because another workflow of the same capability has no
+# placement. A row listed here is backed by its own test(s): each must exist by name, or the generator stops. Only a
+# 'partial' row can move, only to implemented+tested (sandbox); the linked capabilities keep their own status and the
+# row says which ones are still open. Each entry was compared with the frozen setup, action and expected result.
+DIRECT_TESTS: dict[str, tuple[str, ...]] = {
+    "T006": ("test_m40r_intel_collect.py::test_t006_a_crash_before_page_two_resumes_without_duplicates_or_gaps",
+             "test_m40r_intel_collect.py::test_backfill_rerun_dedup_and_incremental_counts_match_the_fixture",
+             "test_m40r_intel_collect.py::test_refusals_write_nothing_and_failures_are_recorded",
+             "test_m43_intelligence_ops.py::test_failures_back_off_and_a_failed_window_is_retried"),
+    "T011": ("test_m44_rc4_original_tests.py::test_t011_a_channel_without_impressions_says_so_with_the_reason",),
+    "T013": ("test_m44_rc4_original_tests.py::test_t013_no_permitted_route_means_no_collection_at_all",),
+    "T019": ("test_m39_e2e_scenarios.py::test_e_forged_and_self_approval_refused_and_content_change_invalidates",),
+    "T027": ("test_m41_s7_api.py::test_w08_platform_adaptation_runs_to_approval",),
+    "T049": ("test_m44_rc4_original_tests.py::test_t049_an_unsupported_cta_placement_gets_an_approved_route_or_no_cta",),
+    "T050": ("test_m44_rc4_original_tests.py::test_t050_every_metric_keeps_its_definition_and_nothing_is_added_up",),
+    "T053": ("test_m44_rc4_original_tests.py::test_t053_a_late_correction_is_a_new_version_next_to_the_old_one",),
+    "T058": ("test_m44_rc4_original_tests.py::test_t058_unlike_periods_and_changed_definitions_are_never_compared",),
+    "T059": ("test_m44_rc4_original_tests.py::test_t059_a_guardrail_that_gets_worse_stops_the_winning_variant",
+             "test_m44_learning_effect.py::test_t059_a_change_that_breached_a_guardrail_teaches_nothing"),
+    "T061": ("test_m44_learning_effect.py::test_an_approved_learning_changes_the_next_piece_of_its_brand_only",
+             "test_m44_learning_effect.py::test_the_same_in_hindi"),
+    "T062": ("test_cb_cockpit_skills.py::test_stream_labels_stale_empty_and_disconnected",
+             "test_cb_cockpit_skills.py::test_cards_link_real_records_and_never_act"),
+    "T064": ("test_m44_rc4_original_tests.py::test_t064_late_events_are_ordered_and_a_silent_run_is_marked",),
+    "T066": ("test_m44_rc4_original_tests.py::test_t066_native_views_and_first_party_outcomes_stay_apart_and_are_counted_once",
+             "test_m38_client_maturity.py::test_analytics_counts_and_not_reported"),
+    "T080": ("test_m44_rc4_original_tests.py::"
+             "test_t080_a_transient_error_ends_in_the_dead_letter_record_and_a_permanent_one_is_not_tried_again",),
+    "T082": ("test_m39_wa_api.py::test_t082_an_old_worker_that_lost_its_lease_can_neither_send_nor_write",
+             "test_m39_wa_api.py::test_lease_uniqueness_fence_monotonic_and_heartbeat",
+             "test_m39_media_production_db.py::test_media_worker_killed_before_commit_commits_nothing_and_another_worker_resumes"),
+}
+# id -> what exactly keeps the behaviour itself from being shown (the row stays partial)
+DIRECT_BLOCKERS: dict[str, tuple[str, str]] = {
+    "T028": ("the Shorts half runs and is checked against its own profile; the Instagram Reels half has no render profile and no "
+             "account, because Instagram is disabled by scope", "Instagram scope decision and an Instagram account"),
+    "T036": ("the automatic route to X is refused and nothing is sent twice (tested); the manual editorial route after a review "
+             "is shown for WhatsApp only, because X is disabled by scope", "scope decision and an account for X"),
+    "T037": ("only the WhatsApp version is native; Telegram, Facebook and X are off, so their native versions cannot be made or "
+             "judged", "scope decision and accounts for Telegram, Facebook and X"),
 }
 
 # Tasks T00-T19 (T20-T49 follow capability V4C(n-19): identical names). id -> (status, paths, tests, remaining,
@@ -889,6 +934,13 @@ def main() -> int:
 
     # ---- capabilities (185) ----
     cap_status: dict[str, str] = {}
+    cap_open: dict[str, list[str]] = {}  # partial capability -> its mapped workflows without a placement
+    why: dict[tuple[str, str], tuple[str, str]] = {}  # (capability, workflow) -> (what is missing, who decides), M40R audit
+    audit_csv = root / "docs/sandbox/RC4_PARTIALS_AUDIT_M40R.csv"
+    if audit_csv.is_file():
+        with audit_csv.open(encoding="utf-8", newline="") as f:
+            why = {(r["item_id"].split("/")[1], r["item_id"].split("/")[2]): (r["missing"], r["dependency_or_authorization"])
+                   for r in csv.DictReader(f) if r["row"] == "triple"}
     cap_info: dict[str, dict] = {}
     for c in sorted(mx_cap):
         r = mx_cap[c]
@@ -928,13 +980,20 @@ def main() -> int:
             # open triple has one waits only for the owner/L00 decision; one open triple without it stays partial.
             annex = sorted({t["workflow_id"] for t in trs if t["execution_status"] == "EXECUTABLE_PROPOSED_ANNEX"})
             bare = [w for w in unplaced if w not in annex]
+            cap_open[c] = bare
             if annex and not bare:
                 st = GB
                 rem = (f"{len(annex)} mapped workflow(s) reachable only through an opt-in PROPOSED annex run (OFF by "
                        f"default, not a placement): {' '.join(annex)}; none in sandbox until the owner/L00 decides")
             else:
+                after = [w for w in bare if why.get((c, w), ("",))[0].startswith("inputs that exist only after")]
+                need = [f"{w}: {why[(c, w)][0].rstrip('.')} -> needs {why[(c, w)][1]}" for w in bare
+                        if (c, w) in why and w not in after]
                 rem = (f"{len(bare)} mapped workflow(s) with no RC4 placement/runtime entry: {' '.join(bare)}; "
-                       "record an L00 decision (no truthful sandbox input), or publication first"
+                       + "; ".join([*([f"{' '.join(after)}: the input exists only after a real publication (T47 -> T50 -> "
+                                       "T51)"] if after else []), *need,
+                                    *([] if after or need else ["record an L00 decision (no truthful sandbox input), or "
+                                                                "publication first"])])
                        + (f"; opt-in PROPOSED annex run exists for {' '.join(annex)}" if annex else ""))
             auth = "owner/L00 routing decision for the unplaced triples; " + BASE_AUTH
         elif m == "missing_implementation":
@@ -1157,7 +1216,9 @@ def main() -> int:
                 if c in cap_info:
                     paths += cap_info[c]["code"][:2]
                     tsts += cap_info[c]["tests"][:2]
-            non_it = sorted({f"{c}:{cap_status[c]}" for c in linked if cap_status.get(c) not in (None, IT, DS)})
+            non_it = sorted({f"{c}:{cap_status[c]}" + (f" (no RC4 placement in {' '.join(cap_open[c])})"
+                                                      if cap_status[c] == PA and cap_open.get(c) else "")
+                             for c in linked if cap_status.get(c) not in (None, IT, DS)})
             rem = ("linked capabilities not complete: " + " ".join(non_it)) if non_it else "none in sandbox"
             exts = sorted({next(x for x in rows if x["item_id"] == c)["external_dependency"] for c in linked
                            if cap_status.get(c) in (EB, GB, NLV)} - {"-"})
@@ -1184,6 +1245,18 @@ def main() -> int:
                 st, p2, t2, rem, ext, auth, lane = OV[rid]
                 paths, tsts = p2 + paths, t2 + tsts
                 deriv += "; curated override"
+            if rid in DIRECT_TESTS and st == PA:
+                named = []
+                for ref in DIRECT_TESTS[rid]:
+                    f, fn = ref.split("::")
+                    if f"def {fn}(" not in (root / T / f).read_text(encoding="utf-8"):
+                        raise SystemExit(f"{rid}: the direct test {ref} does not exist")
+                    named.append(T + f)
+                st, tsts = IT, named + tsts
+                rem = "none in sandbox for this behaviour; " + (rem if non_it else "no open linked capability")
+                deriv += "; Mission 44 direct test(s): " + ", ".join(x.split("::")[1] for x in DIRECT_TESTS[rid])
+            elif rid in DIRECT_BLOCKERS and st == PA:
+                rem, ext = f"{DIRECT_BLOCKERS[rid][0]}; {rem}", DIRECT_BLOCKERS[rid][1]
             if wf:
                 linked = linked + [wf]
         add(item_id=rid, item_type=itype, topic=topic, status=st, m38_in_progress=lane,

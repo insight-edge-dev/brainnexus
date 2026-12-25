@@ -27,6 +27,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.media.creative import LANE
+from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import dataset as dset
 from brain_nexus.media.creative import finance as fin
 from brain_nexus.media.creative.design import (
@@ -140,12 +141,13 @@ class BriefRequest(_M):
     artwork_led: bool = False  # a layout that shows the picture large (worth a paid provider image)
     category: Category = "finance"  # decides the notice on every page; finance rules apply whenever the words are financial
     dataset: dset.DataRequest | None = None  # supplied figures with their source (instead of a calculation)
+    language: lang.Language = "en"  # of the finished piece; a Hindi piece is made from approved Hindi words only
 
     def identity(self) -> str:
         """The request as hashed into batch and brief ids; a later field counts only when set (ids of older requests
         stay the same)."""
         doc = self.model_dump(mode="json")
-        for key, unset in (("artwork_led", False), ("category", "finance"), ("dataset", None)):
+        for key, unset in (("artwork_led", False), ("category", "finance"), ("dataset", None), ("language", "en")):
             if doc[key] == unset:
                 del doc[key]
         if doc.get("copy_override") and not doc["copy_override"]["sources"]:
@@ -168,7 +170,7 @@ _FINANCIAL = re.compile(
 
 
 def is_financial(text: str) -> bool:
-    return bool(_FINANCIAL.search(text))
+    return bool(_FINANCIAL.search(text)) or lang.is_financial_hi(text)
 
 
 def notice_for(category: str, text: str) -> tuple[str, str]:
@@ -465,7 +467,7 @@ def brief_digest(b: StructuredCreativeBrief) -> str:
 _NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
-_PCT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(?:%|per\s?cent\b)", re.I)
+_PCT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(?:%|per\s?cent\b|प्रतिशत|फ़ीसदी|फीसदी)", re.I)
 
 
 def numbers_outside(text: str, allowed: set[str], percents: set[str] | None = None) -> list[str]:
@@ -473,6 +475,7 @@ def numbers_outside(text: str, allowed: set[str], percents: set[str] | None = No
     ``percents``: a number written as a percentage must also be one of the calculation's percentages (a year count
     of 18 never licenses an "18%")."""
     allowed_n = {a.replace(",", "") for a in allowed}
+    text = lang.ascii_digits(text)
     out = [m for m in _NUM.findall(text) if m.replace(",", "") not in allowed_n]
     if percents is not None:
         pct_n = {a.replace(",", "") for a in percents}
@@ -531,7 +534,8 @@ def _listed(points: tuple[Point, ...]) -> tuple[str, ...]:
     """The rows of a list of points: each point in full, or, when that would be small print, their own short titles
     (a voice still says the full text)."""
     full = tuple(p.narration for p in points)
-    if all(p.title and p.text for p in points) and max(map(len, full), default=0) > LIST_ITEM_CHARS:
+    most = LIST_ITEM_CHARS if lang.devanagari_share(" ".join(full)) < 0.5 else 42  # taller lines: fewer fit a row
+    if all(p.title and p.text for p in points) and max(map(lang.visible_len, full), default=0) > most:
         return tuple(p.title for p in points)
     return full
 
@@ -556,14 +560,16 @@ def _topic_from_copy(req: BriefRequest) -> Topic:
         raise BriefRefused("COPY_INCOMPLETE", "caller copy needs headline, key_message, three points and takeaway")
     pts = tuple(_copy_point(p) for p in c.points)
     hook = c.hook or c.headline
-    return Topic(key="caller_copy", label=req.topic, match=(), kicker=_kicker(req.topic), objective="explain_concept",
+    hi = req.language == "hi"
+    return Topic(key="caller_copy", label=req.topic, match=(), kicker=_kicker(req.topic) if lang.matches(req.topic, req.language) else "", objective="explain_concept",
                  audience_label="Audience named in the approved script", audience_description="As in the approved "
                  "script (not reported here).", audience_level="building", questions=(),
                  angles=(c.key_message,), hooks={p: hook for p in HOOK_PATTERNS}, headline=c.headline,
                  highlight=c.highlight, key_message=c.key_message, points=pts, myth=c.myth, fact=c.fact,
                  fact_why="", checklist=_listed(pts[:6]), takeaway=c.takeaway,
                  # one request to save is enough
-                 cta="" if re.search(r"\b(save|keep|bookmark)\b", c.takeaway, re.I) else "Save this for later.")
+                 cta="" if re.search(r"\b(save|keep|bookmark)\b" if not hi else "सेव|सहेज", c.takeaway, re.I)
+                 else lang.label(req.language, "save"))
 
 
 def _topic_from_data(req: BriefRequest) -> Topic:
@@ -595,7 +601,28 @@ def _topic_from_data(req: BriefRequest) -> Topic:
                  concept="figures laid out for comparison")
 
 
+def _check_language(req: BriefRequest) -> None:
+    """The approved words are in the language of the piece (nothing here translates)."""
+    c = req.copy_override
+    if req.language == "hi" and c is None:
+        raise BriefRefused("COPY_REQUIRED", "a Hindi piece is made from approved Hindi words; the sandbox copy is "
+                           "English only")
+    if c is None:
+        return
+    parts = [x for x in (c.headline, c.hook, c.key_message, *c.points, c.myth, c.fact, c.takeaway) if x]
+    wrong = [x for x in parts if not lang.matches(x, req.language)]
+    # single words of the other language inside a point are normal; a whole line of it is not
+    if wrong and (req.language == "hi" or not lang.matches(" ".join(parts), "en")):
+        raise BriefRefused("COPY_LANGUAGE_MISMATCH", f"the piece is in {'Hindi' if req.language == 'hi' else 'English'}"
+                           ", the supplied words are not", {"lines": [x[:80] for x in wrong[:5]]})
+    if bad := lang.prohibited(" ".join(parts)):
+        raise BriefRefused("COPY_POLICY_BLOCKED", "copy promises a result or presses to trade", {"phrases": bad})
+
+
 def _resolve_topic(req: BriefRequest) -> Topic:
+    _check_language(req)
+    if req.language == "hi":
+        return _topic_from_copy(req)
     if req.dataset is not None and req.copy_override is None:
         return _topic_from_data(req)
     if req.copy_override is not None and req.topic_key is None and (
@@ -696,7 +723,10 @@ def _milestones(calc: fin.VerifiedCalculation | None) -> tuple[tuple[str, str], 
                  for i in idx)
 
 
-def _available(topic: Topic, calc: fin.VerifiedCalculation | None) -> dict[str, bool]:
+def _available(topic: Topic, calc: fin.VerifiedCalculation | None, language: str = "en") -> dict[str, bool]:
+    """What the item can show. The labels of a calculation are English: in another language it only backs the numbers
+    in the approved words."""
+    calc = calc if language == "en" else None
     sides = _comparison_sides(calc, topic)
     return {"figure": calc is not None, "series": bool(calc and calc.series and (len(calc.series[0].points) >= 3 or calc.kind.startswith("dataset_"))),
             "sequence": bool(_milestones(calc)),
@@ -851,7 +881,12 @@ def _supplied(topic: Topic) -> bool:
 
 def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignChoice, roles: list[Role],
            presenter: list[bool], fmt_layouts: tuple[str, ...], hook: str, hook_pattern: HookPattern, angle: str,
-           slot: int) -> tuple[ContentUnit, ...]:
+           slot: int, language: str = "en") -> tuple[ContentUnit, ...]:
+    calc = calc if language == "en" else None
+
+    def lab(key: str) -> str:
+        return lang.label(language, key)
+
     out: list[ContentUnit] = []
     point_i = 0
     sides = _comparison_sides(calc, topic)
@@ -867,7 +902,7 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
     lead_head = hook if len(hook) <= 90 else topic.headline
     used_comp: dict[str, int] = {}
     cells = tuple((p.title, p.text) for p in topic.points[:4])
-    say = hook if hook[-1:] in ".?!" else hook + "."
+    say = hook if hook[-1:] in ".?!।" else hook + ("।" if language == "hi" else ".")
     supplied = _supplied(topic)
     told = 0  # supplied script: the points told so far, by the units after the lead
     groups = iter(_groups(len(topic.points), sum(r in ("point", "checklist") for r in roles[1:])))
@@ -915,13 +950,13 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
                             + (_sides_line(sides) if ("figure" if diff_claim else "cover") in roles
                                else diff_claim or topic.key_message))
         elif role == "myth_fact":
-            mh = head if (i == 0 and hook_pattern == "question") else "Myth or fact?"
+            mh = head if (i == 0 and hook_pattern == "question") else lab("myth_or_fact")
             # a lead myth/fact unit opens with the item's hook (a myth-pattern hook already states the myth)
-            lead_in = "" if i else (f"{say} " if hook_pattern == "myth" else f"{say} Myth: {topic.myth} ")
+            lead_in = "" if i else (f"{say} " if hook_pattern == "myth" else f"{say} {lab('myth')}: {topic.myth} ")
             u = ContentUnit(**base, headline=mh, myth=topic.myth, fact=topic.fact, body=topic.fact_why,
-                            narration=(f"{lead_in}Fact: {topic.fact} {topic.fact_why}" if i == 0
-                                       else ("" if hook_pattern == "myth" else f"Myth: {topic.myth} ")
-                                       + f"Fact: {topic.fact} {topic.fact_why}").strip())
+                            narration=(f"{lead_in}{lab('fact')}: {topic.fact} {topic.fact_why}" if i == 0
+                                       else ("" if hook_pattern == "myth" else f"{lab('myth')}: {topic.myth} ")
+                                       + f"{lab('fact')}: {topic.fact} {topic.fact_why}").strip())
         elif supplied and role in ("framework", "checklist") and i == 0:  # shows every point; the next units tell them
             u = ContentUnit(**base, headline=head, cells=cells if role == "framework" else (),
                             points=_listed(topic.points[:6]) if role == "checklist" else (),
@@ -932,12 +967,12 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
         elif supplied and role == "framework":  # the recap of a long video: a list of every point
             base |= {"role": "checklist", "layout_family": "checklist_card",
                      "composition": LAYOUTS["checklist_card"].compositions[0]}
-            u = ContentUnit(**base, headline="Recap", points=tuple(p.title for p in topic.points[:6]),
-                            narration="To recap: " + "; ".join(_low(p.title.rstrip(".")) for p in topic.points[:6])
-                            + ".")
+            u = ContentUnit(**base, headline=lab("recap"), points=tuple(p.title for p in topic.points[:6]),
+                            narration=lab("recap_lead") + "; ".join(_low(p.title.rstrip(".।")) for p in topic.points[:6])
+                            + ("." if language == "en" else "।"))
         elif supplied and role in ("point", "checklist"):
             mine = topic.points[told:told + next(groups)]
-            head = mine[0].title if len(mine) == 1 else "More to remember" if told else "Points to remember"
+            head = mine[0].title if len(mine) == 1 else lab("more" if told else "remember")
             told += len(mine)
             u = ContentUnit(**base, headline=head, body=mine[0].text if len(mine) == 1 else "",
                             points=() if len(mine) == 1 else _listed(mine),
@@ -945,7 +980,9 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
         elif role == "framework":
             u = ContentUnit(**base, headline=head or topic.headline, highlight="" if head else topic.highlight,
                             cells=cells, narration=(f"{say} " if i == 0 else "")
-                            + " ".join([*(["The main points: " + "; ".join(_low(a) for a, _b in cells) + "."]
+                            + " ".join([*([("The main points: " if language == "en" else lab("recap_lead"))
+                                           + "; ".join(_low(a).rstrip("।.") for a, _b in cells)
+                                           + (". " if language == "en" else "।").strip()]
                                           if "point" in roles else []),
                                         # explained here only when no unit of their own does it
                                         *(p.narration for p in topic.points[roles.count("point"):4])]))
@@ -1001,17 +1038,18 @@ def _shorter(u: ContentUnit, voiced: bool) -> ContentUnit | None:
     No voice: supporting copy goes first, then lists keep three items, cells keep their titles."""
     from brain_nexus.agents.central_brain.compliance import split_sentences
 
+    tongue = "hi" if lang.devanagari_share(u.narration) > 0.5 else "en"
     if voiced:
         if u.role in ("figure", "timeline", "comparison"):
             return None
         if u.role == "myth_fact":
-            head, sep, tail = u.narration.partition(f"Fact: {u.fact}")
+            head, sep, tail = u.narration.partition(f"{lang.label(tongue, 'fact')}: {u.fact}")
             if tail.strip():
                 return u.model_copy(update={"narration": head + sep})
-            if head.startswith("Myth: ") and u.index > 0:  # the myth stays on screen beside the fact
+            if head.startswith(lang.label(tongue, "myth") + ": ") and u.index > 0:  # the myth stays on screen beside the fact
                 return u.model_copy(update={"narration": sep})
             return None
-        sents = split_sentences(u.narration)
+        sents = split_sentences(u.narration) if tongue == "en" else lang.sentences(u.narration)
         if len(sents) > 1:
             return u.model_copy(update={"narration": " ".join(sents[:-1])})
         if u.narration.startswith("Before you start, check: ") and len(u.points) > 3 and not u.narration.endswith(
@@ -1216,7 +1254,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
     n = req.units or DEFAULT_UNITS_ON.get((fmt.key, req.platform)) or DEFAULT_UNITS.get(fmt.key, 1)
     if not lo <= n <= hi:
         raise BriefRefused("UNIT_COUNT_OUT_OF_RANGE", f"{fmt.key} on {req.platform} takes {lo}..{hi} units")
-    avail = _available(topic, calc)
+    avail = _available(topic, calc, req.language)
     if fmt.requires_calculation and calc is None:
         raise BriefRefused("CALCULATION_REQUIRED", f"{fmt.key} needs a verified calculation")
     if fmt.requires_dataset and not isinstance(calc, dset.SourcedDataset):
@@ -1235,7 +1273,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
             raise BriefRefused("NOT_ENOUGH_CONTENT", f"this topic has content for {len(roles)} different units; "
                                "ask for fewer units or supply more copy", {"units_available": len(roles)})
         n = len(roles)
-        units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot)
+        units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot, req.language)
         try:
             units, timing = _fit_timing(units, fmt, spec, own_words=_supplied(topic))
             break
@@ -1329,7 +1367,8 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                           else PLAYBOOK_STATUS)
     audience = AudienceProfile(segment=topic.audience_label, description=topic.audience_description,
                                knowledge_level=topic.audience_level, questions=topic.questions,
-                               source="research_and_playbook" if research else "sandbox_playbook")
+                               source="research_and_playbook" if research else "sandbox_playbook",
+                               language=req.language)
     hue_map = {design.palette_scheme: hue_bucket(palette.background)}
     b = StructuredCreativeBrief(
         brief_id=brief_id, batch_id=batch_id, slot=slot, tenant_id=tenant_id, brand_id=brand_id, topic=req.topic,
@@ -1365,7 +1404,10 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         c = _calculation(r, t)
         topics.append(t)
         calcs.append(c)
-        elig = eligible_families(fmt.layouts, _available(t, c))
+        if r.language != "en" and (fmt.requires_calculation or fmt.requires_dataset):
+            raise BriefRefused("FORMAT_NOT_IN_LANGUAGE", f"{fmt.key} shows calculation or data labels, which exist in "
+                               "English only")
+        elig = eligible_families(fmt.layouts, _available(t, c, r.language))
         if _supplied(t) and fmt.kind not in ("static", "thumbnail"):  # the units after it tell the points one by one
             elig = [f for f in elig if f not in ("framework_grid", "checklist_card")] or elig
         if r.artwork_led:

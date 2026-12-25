@@ -59,7 +59,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-label")).toContainText("read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/automations", "/executions", "/cockpit", "/session"]);
+    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/settings/content", "/automations", "/executions", "/cockpit", "/session"]);
     await expect(page.getByTestId("content-kpi-items")).toContainText("5");
     await expect(page.getByTestId("viewer-links").getByRole("link")).toHaveCount(5);
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
@@ -137,7 +137,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(sched.getByTestId("content-row-status")).not.toHaveClass(/badge-ok/);
     await expect(sched).toContainText("not published");
     await expect(page.getByTestId("content-status-awaiting_approval")).toContainText("1");
-    await expect(page.getByTestId("content-row").first()).toContainText("synthetic");
+    await expect(page.getByTestId("content-row").first().getByTestId("output-label")).toHaveAttribute("data-output", "sandbox");
     await expect(page.getByTestId("content-row-link").first()).toHaveAttribute("href", `/content/${CID}`);
 
     await page.getByTestId("content-status-failed").click();
@@ -182,7 +182,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-slide-position")).toContainText("Showing voice");
     await expect(audio.getByTestId("content-asset-download")).toHaveAttribute("href", media(CID, AUDIO, "download"));
     await expect(audio).toContainText("9.5 s");
-    await expect(page.getByTestId("content-preview")).toContainText("synthetic (sandbox renders, not real media)");
+    await expect(page.getByTestId("content-preview").getByTestId("output-label").first()).toHaveAttribute("data-output", "sandbox");
     expect(seen.some((u) => u.includes(`/media/${SLIDE1}/preview`))).toBe(true);
 
     await page.getByTestId("content-tab-script").click();

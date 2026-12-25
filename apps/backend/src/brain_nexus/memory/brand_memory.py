@@ -35,11 +35,13 @@ AGENT_KINDS = frozenset({"content_history", "feedback"})
 
 
 _COMMON = frozenset("about after basics before beginners between content every from guide into lesson simple that their this "
-                    "what when with your".split())
+                    "what when with your क्या कैसे लिए करें और यह बारे अपने अपनी अपना आसान सरल तरीका तरीके".split())
+_HINDI = re.compile(r"[\u0900-\u097F]")
 
 
 def _stems(t: str) -> set[str]:
-    return {w[:5] for w in re.sub(r"[^\w ]", " ", t.lower()).split() if len(w) > 3 and w not in _COMMON}
+    return {w[:5] for w in re.sub(r"[^\w\u0900-\u0963\u0966-\u097f ]", " ", t.lower()).split()
+            if len(w) > (2 if _HINDI.match(w) else 3) and w not in _COMMON}
 
 
 def rank_by_topic(rows: list[dict[str, Any]], topic: str) -> list[dict[str, Any]]:
@@ -55,6 +57,14 @@ def rank_by_topic(rows: list[dict[str, Any]], topic: str) -> list[dict[str, Any]
     return sorted(rows, key=lambda r: -score(r))
 
 
+def about(rows: list[dict[str, Any]], topic: str, tags: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """Mission 44: only the items that share a word or a tag with ``topic``, best first. For Hindi knowledge, whose
+    items carry no English keyword tags to filter on."""
+    want = _stems(topic)
+    return [r for r in rank_by_topic(rows, topic) if set(r.get("tags") or []) & set(tags)
+            or want & _stems(f"{r.get('title') or ''} {r.get('content') or ''}")]
+
+
 def embed(content: str) -> str:
     """Deterministic 8-dim placeholder embedding (prototype dimension; not semantic)."""
     d = hashlib.sha256(content.encode("utf-8")).digest()
@@ -63,7 +73,7 @@ def embed(content: str) -> str:
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", s.lower())).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\u0900-\u0963\u0966-\u097f ]", " ", s.lower())).strip()
 
 
 def similarity(a: str, b: str) -> float:

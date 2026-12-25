@@ -15,6 +15,7 @@
  * record and approved cap, and the backend refuses it with every code and zero network calls otherwise. Missing data
  * reads "not reported". Nothing is accepted, approved or published here.
  */
+import Link from "next/link";
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import {
@@ -38,7 +39,12 @@ import {
   type Stage,
   type Tone,
 } from "../../lib/benchmark-client";
+import type { StepAsset } from "../../contracts/generated";
+import { contentHref } from "../../lib/content-client";
 import { assetPreviewUrl } from "../../lib/creative-client";
+import { executionHref } from "../../lib/executions-client";
+import { fileKind, libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
+import { MediaDeck } from "../m43/MediaViewer";
 import { maybe, msText, scoreText, type Maybe } from "../../lib/creative-lab-client";
 import { NOT_REPORTED } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
@@ -207,7 +213,7 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
   const brands = useBrands(mode);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
-  const [stage, setStage] = useState<Stage>("first");
+  const [stage, setStage] = useState<Stage>("smoke");
   const [scale, setScale] = useState(1);
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
@@ -243,7 +249,7 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
             <select id={`${id}-stage`} className="select" value={stage} onChange={(e) => setStage(e.target.value as Stage)}>
               {STAGES.map((s) => (
                 <option key={s} value={s}>
-                  {s === "first" ? "First (D01 + D10 and the samples)" : "Full (all twelve deliverables)"}
+                  {s === "smoke" ? "First (D01 + D10 and the samples)" : "Full (all twelve deliverables)"}
                 </option>
               ))}
             </select>
@@ -335,10 +341,36 @@ function RunsCard({ list, current, onSelect }: { list: BenchmarkRunList; current
   );
 }
 
-function DeliverableDetail({ row, ev }: { row: DeliverableRow; ev: BenchmarkEvidenceOut | null }) {
+/** The files of one deliverable in the shared viewer: every slide, the video with its captions, the narration. */
+function DeliverableFiles({ row, brand }: { row: DeliverableRow; brand: string }) {
+  const [index, setIndex] = useState(0);
+  const [all, setAll] = useState(false);
+  const shown = row.files.filter((f) => fileKind(f.mime_type) !== "document" && !/^(layer:|scene_|voiceover_scene)/.test(f.role ?? ""));
+  const files = all || !shown.length ? row.files : shown;
+  if (!files.length) return null;
+  const items = viewingOrder(files).map((f) => stepItem({ ...f, in_content: false } as StepAsset, { contentId: null, tenant: null, brand }));
+  const at = Math.min(index, items.length - 1);
+  return (
+    <div data-testid="benchmark-files">
+      <MediaDeck items={items} index={at} onIndex={setIndex} title={`Files of ${row.deliverableId}`}>
+        <Link className="btn btn-sm" href={libraryHref(items[at].id, null, brand)}>
+          Media library
+        </Link>
+        {row.files.length > shown.length && shown.length ? (
+          <button type="button" className="btn btn-sm" aria-pressed={all} onClick={() => setAll(!all)}>
+            {all ? "Only the finished files" : `All ${row.files.length} files`}
+          </button>
+        ) : null}
+      </MediaDeck>
+    </div>
+  );
+}
+
+function DeliverableDetail({ row, brand, ev }: { row: DeliverableRow; brand: string; ev: BenchmarkEvidenceOut | null }) {
   const fields = evidenceFields(ev, row.deliverableId);
   return (
     <div className="stack" data-testid="benchmark-deliverable-detail" data-deliverable={row.deliverableId}>
+      <DeliverableFiles row={row} brand={brand} />
       <div className="grid-2">
         <div>
           <h3 className="small">QC breakdown</h3>
@@ -387,9 +419,14 @@ function DeliverableDetail({ row, ev }: { row: DeliverableRow; ev: BenchmarkEvid
             </a>
           ) : null}
           {row.contentId ? (
-            <a className="btn btn-sm" href={`/content?item=${encodeURIComponent(row.contentId)}`} style={{ marginLeft: 6 }}>
+            <Link className="btn btn-sm" href={contentHref(row.contentId, null)} style={{ marginLeft: 6 }}>
               <Icon name="inbox" size={14} /> Open in Content Command Center
-            </a>
+            </Link>
+          ) : null}
+          {row.productionRunId ? (
+            <Link className="btn btn-sm" href={executionHref("production", row.productionRunId)} style={{ marginLeft: 6 }} data-testid="benchmark-open-execution">
+              <Icon name="activity" size={14} /> See every step
+            </Link>
           ) : null}
           {row.heldStages.length ? <p className="small muted">Production run stages held: {row.heldStages.join("; ")}</p> : null}
         </div>
@@ -544,7 +581,7 @@ function DeliverableRows({ r, brand, open, onToggle, ev }: { r: DeliverableRow; 
         <td>
           {r.inRun ? (
             <button type="button" className="btn btn-sm" onClick={onToggle} aria-expanded={open}>
-              {open ? "Hide" : "QC & evidence"}
+              {open ? "Hide" : "Files, QC & evidence"}
             </button>
           ) : null}
         </td>
@@ -552,7 +589,7 @@ function DeliverableRows({ r, brand, open, onToggle, ev }: { r: DeliverableRow; 
       {open ? (
         <tr>
           <td colSpan={11}>
-            <DeliverableDetail row={r} ev={ev} />
+            <DeliverableDetail row={r} brand={brand} ev={ev} />
           </td>
         </tr>
       ) : null}
@@ -566,7 +603,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
   const [selected, setSelected] = useState<string | null>(null);
   const defLoader = useCallback(() => benchmarkApi.definition(), []);
   const def = useSandbox<BenchmarkDefinition>(mode, defLoader);
-  const planLoader = useCallback(() => benchmarkApi.plan("first", "live"), []);
+  const planLoader = useCallback(() => benchmarkApi.plan("smoke", "live"), []);
   const plan = useSandbox<BenchmarkPlanOut>(mode, planLoader);
   const listLoader = useCallback(() => benchmarkApi.runs(), []);
   const list = useSandbox<BenchmarkRunList>(mode, listLoader);

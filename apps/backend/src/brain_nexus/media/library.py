@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra.db import Database
-from brain_nexus.media import asset_content, asset_roles, asset_usage, deliverables
+from brain_nexus.media import asset_content, asset_roles, asset_usage, deliverables, output_class
 from brain_nexus.media.lifecycle import LifecycleError, MediaAssetRegistry, _iso
 from brain_nexus.media.store import AssetNotFound
 
@@ -78,22 +78,23 @@ class MediaLibrary:
             shas = [a["sha256"] for a in items]
             used = asset_usage.in_use(conn, tenant, shas)
             content = asset_content.content_of(conn, tenant, brand, shas)
+            kinds = output_class.classes(conn, tenant, brand, shas)
             tasks = {r["sha256"]: deliverables._view(r) for r in conn.execute(text(
                 "SELECT * FROM media_upload_tasks WHERE tenant_id=:t AND brand_id=:b AND sha256 = ANY(:s)"),
                 {"t": tenant, "b": brand, "s": shas}).mappings()}
-        return {"items": [self._item(a, used.get(a["sha256"]), tasks.get(a["sha256"]), content.get(a["sha256"]))
-                          for a in items],
+        return {"items": [self._item(a, used.get(a["sha256"]), tasks.get(a["sha256"]), content.get(a["sha256"]),
+                                     kinds.get(a["sha256"])) for a in items],
                 "total": int(total), "limit": limit, "offset": offset}
 
     @staticmethod
     def _item(a: dict[str, Any], used: list[dict[str, Any]] | None, task: dict[str, Any] | None,
-              content: dict[str, Any] | None = None) -> dict[str, Any]:
+              content: dict[str, Any] | None = None, output: str | None = None) -> dict[str, Any]:
         keep = ("asset_id", "sha256", "brand_id", "mime_type", "byte_size", "width", "height", "duration_ms", "label",
                 "source", "license_status", "synthetic", "rights_status", "retention_days", "expires_at",
                 "expired_by_date", "state", "registered_by", "created_at", "asset_role", "on_hold")
         return {**{k: a[k] for k in keep}, "kind": a["kind"] if a["kind"] in KINDS else "document", "tier": _tier(a),
                 "final_deliverable": asset_roles.is_final(a["asset_role"]), "in_use": bool(used),
-                "in_use_reason": used[0]["reason"] if used else None, "upload": task, "content": content}
+                "in_use_reason": used[0]["reason"] if used else None, "upload": task, "content": content, "output": output}
 
     # ---- usage ---------------------------------------------------------------------------------------------------
     def usage(self, tenant: str, brands: list[tuple[str, str]]) -> dict[str, Any]:
@@ -177,12 +178,22 @@ class MediaLibrary:
             eff = rights_records.effective(conn, tenant, brand, sha)
             versions = self._versions(conn, tenant, brand, sha)
             content = asset_content.content_of(conn, tenant, brand, [sha]).get(sha)
+            kind = output_class.classes(conn, tenant, brand, [sha]).get(sha)
+            made_by = asset_content.execution_of(conn, tenant, brand, sha, content)
         known = {x["sha256"] for x in made_from}
-        return {**self._item(a, used, deliverables._view(task) if task else None, content), "provenance": a["provenance"],
+        return {**self._item(a, used, deliverables._view(task) if task else None, content, kind), "made_by": made_by,
+                "provenance": a["provenance"],
                 "storage_object": a["storage_object"], "used_by": used, "holds": holds,
                 "history": self.registry.history(tenant, brand, sha), "made_from": made_from, "made_into": made_into,
                 "made_from_unregistered": sorted(set(parents) - known), "versions": versions, "rights": {
                     k: eff[k] for k in ("status", "uses", "expires_at", "reasons")}}
+
+    def shown_to_clients(self, tenant: str, brand: str, run_id: str) -> bool:
+        """The sandbox test of a workflow draft is internal work (Mission 44)."""
+        with self.db.scoped(tenant, brand) as conn:
+            return bool(conn.execute(text(
+                "SELECT NOT (objective ? 'test' OR coalesce(objective->>'test_run', '') = 'true') FROM brain_executions"
+                " WHERE tenant_id = :t AND execution_id::text = :r"), {"t": tenant, "r": run_id}).scalar())
 
     @staticmethod
     def _short(conn: Any, tenant: str, brand: str, cond: str, val: Any) -> list[dict[str, Any]]:

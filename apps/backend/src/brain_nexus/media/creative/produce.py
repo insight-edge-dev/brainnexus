@@ -39,7 +39,12 @@ from brain_nexus.media.creative import fonts as fnt
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import illustration as ill
+from brain_nexus.media.creative import language as lang
+from brain_nexus.media.creative import motion as MO
+from brain_nexus.media.creative import photo as PH
 from brain_nexus.media.creative import render as R
+from brain_nexus.media.creative import sound as SND
+from brain_nexus.media.creative import speech as SP
 from brain_nexus.media.creative.brief import (
     NARRATION_WPS,
     VOICED_FORMATS,
@@ -63,6 +68,7 @@ MOTION = {"measured": {"in_s": 0.5, "slide": 36}, "kinetic": {"in_s": 0.3, "slid
 PRESENTER = {"name": "Synthetic presenter", "role": "Mock provider placeholder: no avatar, no AI video"}
 AI_PRESENTER = {"name": "AI presenter", "role": "AI-generated avatar"}  # disclosed on screen
 AI_BADGE = "Includes AI-generated media"
+BADGE_SPOKEN_PX = 21.0  # the AI voice or presenter line, readable on a phone
 
 
 class CreativeProductionError(Exception):
@@ -91,9 +97,28 @@ def _safe(brief: StructuredCreativeBrief, aspect: str, frame: tuple[int, int], *
     return {k: int(z[k]) for k in ("top_px", "bottom_px", "left_px", "right_px")}
 
 
-def anchor_for(unit: ContentUnit, seed: int) -> int:
-    """Which part of a provider image a unit shows when its box crops it (a repair seed moves it on)."""
-    return unit.index + seed
+def ai_presenter(language: str) -> dict[str, str]:
+    return AI_PRESENTER if language != "hi" else {"name": lang.label("hi", "ai_presenter"),
+                                                  "role": lang.label("hi", "ai_avatar")}
+
+
+def ai_badge(language: str) -> str:
+    return AI_BADGE if language != "hi" else lang.label("hi", "ai_badge")
+
+
+def ai_disclosure(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> dict[str, Any] | None:
+    """What a piece with provider media has to tell its audience, in its language: a short line on every frame
+    (``on_screen``) and a sentence for the caption or description of the post (``caption``, also written into the video
+    file). The providers' terms ask for it wherever a voice or a presenter is generated, finance above all."""
+    roles = [r for r in ("artwork", "narration", "presenter") if media.of(r)]  # type: ignore[arg-type]
+    if not roles:
+        return None
+    key = "ai_presenter_voice" if "presenter" in roles else "ai_voice_visuals" if roles == ["artwork", "narration"] \
+        else "ai_voice" if "narration" in roles else "artwork"
+    t = brief.audience.language
+    return {"roles": roles, "language": t, "on_screen": ai_badge(t) if key == "artwork" else lang.label(t, key),
+            "caption": lang.label(t, f"tell_{key}"), "spoken": key != "artwork",
+            "platform_flag": "altered_or_synthetic_content"}
 
 
 def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) -> dict[str, int]:
@@ -116,9 +141,13 @@ def unit_scenes(brief: StructuredCreativeBrief) -> list[str | None]:
         lead = lead if lead and lead not in ill.DIAGRAMS else "magnifier"
         rest = [s for s in ("magnifier", "scale", "calendar", "compass", "globe", "bulb") if s != lead]
         return [([lead, *rest] * 5)[u.index] for u in brief.units]
-    own = [(u.role, " ".join((u.headline, u.body, *u.points[:2], u.fact))) for u in brief.units]
-    return ill.scenes_for(brief.topic, own, topic_key=brief.topic_key,
-                          hint=f"{brief.messaging.hook} {brief.messaging.key_message}")
+    hi = brief.audience.language == "hi"  # the picture search knows English words: Hindi ones get their gloss
+
+    def en(text: str) -> str:
+        return f"{text} {lang.gloss(text)}" if hi else text
+    own = [(u.role, en(" ".join((u.headline, u.body, *u.points[:2], u.fact)))) for u in brief.units]
+    return ill.scenes_for(en(brief.topic), own, topic_key=brief.topic_key,
+                          hint=en(f"{brief.messaging.hook} {brief.messaging.key_message}"))
 
 
 THUMB_CHARS = 36
@@ -130,14 +159,14 @@ def thumb_line(brief: StructuredCreativeBrief) -> str:
     from brain_nexus.media.creative.playbook import TOPICS
 
     lead = brief.units[0].headline.strip()
-    if len(lead) <= THUMB_CHARS or (brief.messaging.hook_pattern == "number_led" and len(lead) <= 54):
+    if lang.visible_len(lead) <= THUMB_CHARS or (brief.messaging.hook_pattern == "number_led" and len(lead) <= 54):
         return lead
     topic = TOPICS.get(brief.topic_key)
     if topic is not None and topic.shorts and brief.messaging.copy_source == "sandbox_playbook":
         return topic.shorts[int(brief.brief_sha256[:4] or "0", 16) % len(topic.shorts)]
     parts = [p.strip() for x in (lead, brief.messaging.hook, brief.messaging.takeaway)
-             for p in re.split(r"(?<=[.?!:;])\s+", x) if p.strip()]
-    fits = [p.rstrip(":;") for p in parts if len(p) <= THUMB_CHARS and len(p.split()) >= 3]
+             for p in re.split(r"(?<=[.?!:;।])\s+", x) if p.strip()]
+    fits = [p.rstrip(":;") for p in parts if lang.visible_len(p) <= THUMB_CHARS and len(p.split()) >= 3]
     return next(iter(fits), None) or (brief.topic if len(brief.topic) < len(lead) else lead)
 
 
@@ -151,7 +180,14 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     safe = _safe(brief, aspect, (w, h), thumbnail=thumbnail)
     safe["bottom_px"] += reserve_bottom_px
     window = None
-    if video and unit.presenter:
+    tongue = brief.audience.language
+    real_clip = media is not None and unit.unit_id in media.of("presenter")
+    full = video and unit.presenter and real_clip and aspect != "16:9"
+    if full:  # the clip fills the frame; the window is the part its face needs
+        a, b = PH.FACE_ZONE
+        window = {"x": round(w * 0.14), "y": round(h * (a + 0.12)), "w": round(w * 0.72), "h": round(h * (b - a - 0.12))}
+        safe = {**safe, "top_px": round(h * b)}
+    elif video and unit.presenter:
         window = presenter_window(aspect, (w, h), safe)
         if aspect == "16:9":
             safe = {**safe, "right_px": w - window["x"] + int(0.03 * w)}
@@ -169,9 +205,9 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         def draw(bw: int, bh: int) -> str:
             return ch.chart_for(calc, pal, max(bw, 2), max(bh, 2), unit_px=u).svg
     seed = f"{brief.brief_id}|{unit.unit_id}|{aspect}|{ov.get('art_seed', 0)}"
-    image = media.artwork if media is not None else None
-    svg = (image.svg(anchor_for(unit, int(ov.get("art_seed", 0)))) if image is not None else
-           art.stand_in_svg(brief.visual.artwork.style, pal, max(2, w // 2), max(2, h // 2), seed=seed))
+    shown = media.artwork_for(brief, unit.index, int(ov.get("art_seed", 0))) if media is not None else None
+    image = shown.art if shown is not None else None
+    svg = ("" if image is not None else art.stand_in_svg(brief.visual.artwork.style, pal, max(2, w // 2), max(2, h // 2), seed=seed))
     scenes = [] if image is not None else unit_scenes(brief)
     scene = ill.another(scenes[unit.index], int(ov.get("art_seed", 0)), topic_key=brief.topic_key) \
         if unit.index < len(scenes) else None
@@ -180,7 +216,9 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         top = max((abs(v) for _x, v in calc.series[0].points), default=0) or 1.0
         ratios = {(str(x), dset.point_text(calc, v)): v / top
                   for x, v in calc.series[0].points}
-    who = AI_PRESENTER if media is not None and unit.unit_id in media.of("presenter") else PRESENTER
+    who = ai_presenter(tongue) if real_clip else PRESENTER
+    told = ai_disclosure(brief, media) if media is not None else None
+    spoken = told is not None and told["spoken"] and not thumbnail  # a thumbnail has no voice
     # supplied data is quoted in the words too: its source and date stand on every page
     shows_fig = isinstance(calc, dset.SourcedDataset) or bool(unit.figure or unit.milestones or unit.chart or any(s.figure for s in unit.sides))
     disclosure = next((d.text for d in brief.disclaimers if d.kind == "calculation"), "") if shows_fig else ""
@@ -200,7 +238,11 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         highlight = unit.highlight
     if thin:
         cells = [H.Cell(c.title, "") for c in cells]
-    if pres_v:
+    if full:
+        body = unit.body if unit.role == "takeaway" else ""
+        if len(miles) > 4:
+            miles = [miles[0], miles[-1]]
+    elif pres_v:
         body = unit.body if unit.role == "takeaway" else ""
         points, cells = points[:3], [H.Cell(c.title, "") for c in cells[:4]]
         if len(miles) > 4:
@@ -215,12 +257,14 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         figure=unit.figure, figure_label=unit.figure_label,
         figure_caption="" if (thin or pres_v) else unit.figure_caption, sides=sides,
         myth=unit.myth, fact=unit.fact, milestones=[tuple(m) for m in miles],  # type: ignore[misc]
-        chart_svg=chart.svg if chart else "", chart_draw=draw, artwork_svg=svg, scene=scene,
+        chart_svg=chart.svg if chart else "", chart_draw=draw, artwork_svg=svg, scene=scene, language=tongue,
+        image=image, variant=shown.variant if shown is not None else 0, presenter_full=full,
         cell_scenes=ill.spots_for([f"{a}. {b}" for a, b in unit.cells], topic_key=brief.topic_key) if scene else [],
         side_scenes=[ill.match_scene(f"{sd.label}. {' '.join(sd.points)}") for sd in unit.sides] if scene else [],
         milestone_ratio=[ratios[tuple(m)] for m in miles] if all(tuple(m) in ratios for m in miles) else [],
         flip=(unit.index + int(ov.get("art_seed", 0)) + int(brief.brief_sha256[:2] or "0", 16)) % 2 == 1, artwork_tones=image.tones if image is not None
-        else (), badge=AI_BADGE if media is not None and media.inputs else H.PageSpec.badge, disclaimer=finance_d,
+        else (), badge=H.PageSpec.badge if told is None else told["on_screen"] if spoken else ai_badge(tongue),
+        badge_px=BADGE_SPOKEN_PX if spoken else 17.0, disclaimer=finance_d,
         source_line=disclosure,
         counter=counter, video=video, presenter=window,
         lower_third=(who["name"], who["role"]) if window else None,
@@ -235,12 +279,12 @@ def _shots_static() -> list[R.Shot]:
     return out
 
 
-def composite(layers: dict[str, bytes]) -> bytes:
+def composite(layers: dict[str, bytes], names: tuple[str, ...] = LAYERS[1:]) -> bytes:
     """Alpha-composite the layer PNGs in DOM stacking order (background is opaque)."""
     from PIL import Image
 
     base = Image.open(io.BytesIO(layers["background"])).convert("RGBA")
-    for name in LAYERS[1:]:
+    for name in names:
         im = Image.open(io.BytesIO(layers[name])).convert("RGBA")
         if im.size != base.size:
             raise CreativeProductionError("LAYER_SIZE_MISMATCH", f"layer {name} is {im.size}, frame {base.size}")
@@ -319,8 +363,41 @@ def empty_share(png: bytes, frame: tuple[int, int], safe: dict[str, int]) -> flo
     return round(best / (rows * cols), 3)
 
 
+def _css_colour(c: str) -> str | None:
+    v = re.findall(r"[\d.]+", c or "")
+    return "#%02X%02X%02X" % tuple(min(255, round(float(x))) for x in v[:3]) if len(v) >= 3 else None
+
+
+def text_contrast(m: dict[str, Any], under: bytes) -> list[dict[str, Any]]:
+    """The contrast every text really has: its colour against the lighter and darker pixels under its box in the
+    finished picture without the words (``under``). The name tag carries its own field and is left out."""
+    from PIL import Image
+
+    from brain_nexus.media.creative.palette import contrast
+
+    im = Image.open(io.BytesIO(under)).convert("RGB")
+    out = []
+    for e in m.get("elements", []):
+        b, ink = e.get("box"), _css_colour(e.get("color", ""))
+        if not e.get("chars") or e.get("role") == "svg_text" or e["id"] == "lower_third" or not b or ink is None:
+            continue
+        box = (max(0, int(b["x"])), max(0, int(b["y"])), min(im.width, int(b["x"] + b["w"]) + 1),
+               min(im.height, int(b["y"] + b["h"]) + 1))
+        if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+            continue
+        raw = im.crop(box).resize((40, 40), Image.Resampling.BOX).tobytes()
+        px = sorted((tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)),
+                    key=lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+        # a bullet or a rule inside the box is not the field the words stand on: the outer 8 % at both ends are left out
+        ends = [px[round((len(px) - 1) * q)] for q in (0.08, 0.5, 0.92)]
+        out.append({"id": e["id"], "ratio": min(contrast(ink, "#%02X%02X%02X" % c) for c in ends),
+                    "font_px": e.get("font_px")})
+    return out
+
+
 def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict[str, int],
-                     frame: tuple[int, int], window: dict[str, int] | None = None) -> dict[str, Any]:
+                     frame: tuple[int, int], window: dict[str, int] | None = None, *, under: bytes | None = None,
+                     placed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """``safe``: the PLATFORM safe zone (UI overlays) every text must stay inside; ``window``: a presenter window no
     layout text may cover (its own lower third excepted)."""
     els = m.get("elements", [])
@@ -345,7 +422,8 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
         "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "chart_collisions": m.get("chart_collisions", []), "outside_frame":
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
         "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
-        "artwork": m.get("artwork", []),
+        "artwork": m.get("artwork", []), "photo": placed or [],
+        "contrast": text_contrast(m, under) if under is not None else [],
         "fonts_ready": m.get("fonts_ready"), "safe": safe, "frame": list(frame),
         "chart": None if chart is None else {"kind": chart.kind, "series": chart.series,
                                              "axis_labels": chart.axis_labels, "end_labels": chart.end_labels,
@@ -372,10 +450,10 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                                         overrides=overrides.get(unit.unit_id), media=media)
             pid = f"{unit.unit_id}_{a.replace(':', 'x')}"
             pages.append(R.Page(id=pid, html=H.page_html(spec), width=fr[0], height=fr[1], shots=_shots_static()))
-            meta[pid] = (unit, a, fr, chart, spec.safe)
+            meta[pid] = (unit, a, fr, chart, spec.safe, list(spec.placed))
     res = R.render_pages(pages, work)
     outputs = []
-    for pid, (unit, a, fr, chart, safe) in meta.items():
+    for pid, (unit, a, fr, chart, safe, placed) in meta.items():
         pr = res[pid]
         layers: dict[str, bytes] = {}
         rendered: list[str] = []
@@ -407,7 +485,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                         "asset_sha256": rec["asset_sha256"], "layers": layer_assets, "rendered_layers": rendered,
                         "layer_consistency": diff, "layer_strong_diff_pct": strong, "dhash": dhash(final),
                         "validation": val,
-                        "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr),
+                        "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr, placed=placed,
+                                                       under=composite(layers, LAYERS[1:-1])),
                                     "empty_share": empty_share(final, fr, safe)}})
     return outputs
 
@@ -452,15 +531,16 @@ def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, 
     for i, u in enumerate(brief.units):
         refs = tuple(r for r in ([f"calculation:{brief.calculation.calc_id}"] if brief.calculation and (
             u.figure or u.chart or u.milestones) else []))
-        who = AI_PRESENTER if voice and i in voice and voice[i].presenter else PRESENTER
+        tongue = brief.audience.language
+        who = ai_presenter(tongue) if voice and i in voice and voice[i].presenter else PRESENTER
         secs.append(ScriptSection(kind=_section_kind(u, i, len(brief.units)),  # type: ignore[arg-type]
                                   text=timed_text(u, bool(vk["voice"])), heading=u.headline[:80],
                                   on_screen=u.headline[:200], speaker=who["name"] if u.presenter else "",
-                                  speaker_title=(who["role"] if who is AI_PRESENTER else "Mock provider placeholder")
+                                  speaker_title=(who["role"] if who is not PRESENTER else "Mock provider placeholder")
                                   if u.presenter else "",
                                   source_refs=refs))
     script = ProductionScript(script_id=brief.brief_id, title=brief.units[0].headline[:100] or brief.topic[:100],
-                              brand_name="", sections=tuple(secs), words_per_second=vk["wps"],
+                              brand_name="", sections=tuple(secs), words_per_second=vk["wps"], language=brief.audience.language,
                               source_refs=(brief.brief_id,))
     try:
         return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False,
@@ -476,8 +556,27 @@ class Voice:
     wav: Path
     duration_ms: int
     source: PM.ProviderInput
-    presenter: bool
+    presenter: bool  # a presenter clip is shown with it
     words_per_second: float
+    words: tuple[SP.Word, ...]  # when each word is spoken, from the start of ``wav``
+    timing: str  # how the word times were found (``speech``)
+    agreement: float | None = None  # provider timings: how much of the script they contain
+    cut_ms: int = 0  # silence cut from the start of the recording
+
+
+LIP_TOLERANCE_MS = 250  # a separate narration may replace the sound of a clip only when both are the same length
+WORDS_AGREE = 0.85  # provider word times are used when they are the times of this text
+
+
+def _word_times(text: str, src: PM.ProviderInput, heard: SP.Heard, cut_ms: int, ms: int
+                ) -> tuple[tuple[SP.Word, ...], str, float | None]:
+    """The best word times there are: the provider's own, else the pauses of the recording (never a text estimate)."""
+    share = None
+    if src.words:
+        words, share = SP.from_provider(text, list(src.words))
+        if words and share >= WORDS_AGREE and words[-1].end_ms - cut_ms <= ms + LIP_TOLERANCE_MS:
+            return SP.shifted(words, -cut_ms, limit_ms=ms), SP.PROVIDER, share
+    return SP.align(text, heard), SP.MEASURED, share
 
 
 def provider_voice(brief: StructuredCreativeBrief, media: PM.ProviderMedia, work: Path) -> dict[int, Voice]:
@@ -494,36 +593,41 @@ def provider_voice(brief: StructuredCreativeBrief, media: PM.ProviderMedia, work
     missing = []
     for i, u in enumerate(brief.units):
         clip, rec = pres.get(u.unit_id), narr.get(u.unit_id)
-        if clip is not None and rec is not None:
-            raise CreativeProductionError("NARRATION_CONFLICT", f"{u.unit_id}: the presenter clip carries its own "
-                                          "voice; send either the clip or a narration")
-        src = clip or rec
+        src = rec or clip
         if src is None:
             missing.append(u.unit_id)
             continue
         path = media.file(src, work)
         info = engine.probe(path)
-        if not info.audio_codec or (clip is not None and not info.video_codec):
+        if clip is not None:
+            shown = info if rec is None else engine.probe(media.file(clip, work))
+            if not shown.video_codec:
+                raise CreativeProductionError("PROVIDER_MEDIA_UNREADABLE", f"{u.unit_id}: the presenter has no usable "
+                                              "picture and sound")
+            if rec is not None and abs((shown.duration_ms or 0) - (info.duration_ms or 0)) > LIP_TOLERANCE_MS:
+                raise CreativeProductionError("NARRATION_CONFLICT", f"{u.unit_id}: the narration "
+                                              f"({info.duration_ms} ms) is not the speech of the presenter clip "
+                                              f"({shown.duration_ms} ms); send either the clip or a narration")
+        if not info.audio_codec:
             raise CreativeProductionError("PROVIDER_MEDIA_UNREADABLE", f"{u.unit_id}: the {src.role} has no usable "
                                           + ("picture and sound" if clip is not None else "sound"))
-        wav = compose.extract_audio(path, work, f"voice_{u.unit_id}") if clip is not None else _decode(path, work, u)
+        name = f"voice_{u.unit_id}"
+        wav = compose.extract_audio(path, work, f"{name}_clip") if src.role == "presenter" else path
+        wav, cut, heard = SND.level_voice(wav, work, name, trim=clip is None)
         ms = engine.probe(wav).duration_ms
         if not ms:
             raise CreativeProductionError("PROVIDER_MEDIA_UNREADABLE", f"{u.unit_id}: the {src.role} has no length")
-        out[i] = Voice(wav, ms, src, clip is not None, round(len(timed_text(u, True).split()) / (ms / 1000), 2))
+        if heard.silent:
+            raise CreativeProductionError("PROVIDER_MEDIA_UNREADABLE", f"{u.unit_id}: nothing is said in the "
+                                          f"{src.role}")
+        text = timed_text(u, True)
+        words, timing, share = _word_times(text, src, heard, cut, ms)
+        out[i] = Voice(wav, ms, src, clip is not None, round(len(text.split()) / (ms / 1000), 2), words, timing, share,
+                       cut)
     if missing:
         raise CreativeProductionError("NARRATION_INCOMPLETE", "real speech is missing for " + ", ".join(missing),
                                       {"units": missing})
     return out
-
-
-def _decode(path: Path, work: Path, unit: ContentUnit) -> Path:
-    from brain_nexus.media.render import engine
-
-    name = f"voice_{unit.unit_id}.wav"
-    engine.run_ffmpeg(["-y", "-i", path.name, "-vn", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", "-map_metadata",
-                       "-1", name], cwd=work)
-    return work / name
 
 
 def _voice_track(sb: Any, voice: dict[int, Voice], work: Path) -> Path:
@@ -571,19 +675,18 @@ def _narration_guide(duration_ms: int, scenes: list[Any], work: Path) -> Path:
     return p
 
 
-def _music_bed(duration_ms: int, work: Path) -> Path:
-    """SYNTHETIC music bed: a soft A-minor pad (three sines, slow tremolo, low-passed), generated here; rights =
-    own synthetic generation (licence SYNTHETIC)."""
-    from brain_nexus.media.render import engine
+def _measured_cues(sources: list[dict[str, Any]], windows: list[tuple[int, int]]) -> list[Any]:
+    """Cues from measured words, unit by unit: a cue never joins two scenes and ends inside its own."""
+    from brain_nexus.media import subtitles
 
-    d = f"{duration_ms / 1000:.3f}"
-    expr = ("0.22*sin(2*PI*220*t)+0.16*sin(2*PI*261.63*t)+0.14*sin(2*PI*329.63*t)")
-    engine.run_ffmpeg(["-y", "-f", "lavfi", "-i", f"aevalsrc='{expr}':s=48000:d={d}",
-                       "-af", "tremolo=f=0.25:d=0.35,lowpass=f=1800,afade=t=in:d=1.5,"
-                       f"afade=t=out:st={max(0.0, duration_ms / 1000 - 1.5):.3f}:d=1.5,aformat=channel_layouts=stereo",
-                       "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact",
-                       "music_bed.wav"], cwd=work)
-    return work / "music_bed.wav"
+    out: list[Any] = []
+    for src in sources:
+        cs = subtitles.cues_from_words([(w[0], int(w[1]), int(w[2])) for w in src["words"]])
+        end = next((e for s, e in windows if s <= src["start_ms"] < e), None)
+        for c in cs:
+            stop = c.end_ms if end is None else min(c.end_ms, end - 1)
+            out.append(c.model_copy(update={"index": len(out) + 1, "end_ms": max(c.start_ms + 1, stop)}))
+    return out
 
 
 @dataclass(frozen=True)
@@ -619,10 +722,25 @@ def _steps(pr: Any, n: int, folder: Path, dur_s: float, motion: str) -> list[Ste
     return out
 
 
-def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path, surface: Path, typo: Path,
-                chart_dir: Path | None, presenter: Path | None, window: dict[str, int] | None, motion: str,
-                work: Path, real_presenter: bool = False, build_dir: Path | None = None,
-                steps: list[Step] | None = None) -> Path:
+@dataclass(frozen=True)
+class Talker:
+    """The presenter's clip in a scene."""
+    path: Path
+    x: int
+    y: int
+    w: int
+    h: int
+    real: bool
+    under_text: bool = False  # the clip fills the frame, the page's surface and words stand on it
+    key: str | None = None  # the colour of its plain screen
+
+
+def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path, surface: Path, typo: Path, *,
+                chart_dir: Path | None, talker: Talker | None, motion: str, work: Path, build_dir: Path | None = None,
+                steps: list[Step] | None = None, picture: MO.PictureMotion | None = None,
+                cut: tuple[float, float] | None = None) -> Path:
+    """One scene: the plate, the moving picture, the presenter, then surfaces, chart and words. ``cut``: from when to
+    when the picture covers a presenter who fills the frame."""
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -630,47 +748,86 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
     dur = nf / fps
     m = MOTION.get(motion, MOTION["measured"])
     u = min(w, h) / 1080.0
-    plate_in = (["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", plate.name] if build_dir is None
-                else ["-framerate", str(BUILD_FPS), "-i", str(build_dir / "b_%03d.png")])
-    zoom = 1.06 if build_dir is None else 1.03  # a drawn picture keeps its distance to the words while it drifts
+
+    def still(p: Path) -> list[str]:
+        return ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(p)]
+    args = ["-y", *(still(plate) if build_dir is None else ["-framerate", str(BUILD_FPS), "-i",
+                                                            str(build_dir / "b_%03d.png")])]
+    # a drawn picture keeps its distance to the words while it drifts; a real one moves inside its own box
+    zoom = 1.0 if picture is not None else 1.06 if build_dir is None else 1.03
     hold = "" if build_dir is None else f"fps={fps},tpad=stop_mode=clone:stop_duration={dur:.3f},"
-    args = ["-y", *plate_in,
-            "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", surface.name,
-            "-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", typo.name]
-    k = 3
-    fg = [f"[0:v]{hold}scale={_even(w * zoom)}:{_even(h * zoom)},crop={w}:{h}:x='(iw-{w})*min(1,t/{dur:.3f})':"
-          f"y='(ih-{h})/2',setsar=1,format=rgba[bg]",
-          "[1:v]format=rgba,fade=t=in:st=0:d=0.35:alpha=1[sf]", "[bg][sf]overlay=0:0:format=auto[b1]"]
-    cur = "[b1]"
+    args += [*still(surface), *still(typo)]
+    k, n = 3, 0
+    move = (f"{hold}scale={_even(w * zoom)}:{_even(h * zoom)},crop={w}:{h}:x='(iw-{w})*min(1,t/{dur:.3f})':"
+            f"y='(ih-{h})/2'," if zoom > 1 else "")
+    fg = [f"[0:v]{move}setsar=1,format=rgba[bg]"]
+    cur = "[bg]"
+
+    def over(label: str, x: Any = 0, y: Any = 0) -> None:
+        nonlocal cur, n
+        n += 1
+        fg.append(f"{cur}[{label}]overlay=x={x}:y={y}:format=auto[o{n}]")
+        cur = f"[o{n}]"
+
+    def moving(label: str, extra: str = "") -> None:
+        nonlocal k
+        assert picture is not None
+        args.extend(still(picture.path))
+        chain = f"[{k}:v]{picture.filter(nf)},scale={picture.w}:{picture.h},setsar=1"
+        k += 1
+        if picture.mask is not None:
+            args.extend(still(picture.mask))
+            fg.append(f"{chain},format=rgba[{label}m]")
+            fg.append(f"[{k}:v]format=gray[{label}a]")
+            fg.append(f"[{label}m][{label}a]alphamerge{extra}[{label}]")
+            k += 1
+        else:
+            fg.append(f"{chain},format=rgba{extra}[{label}]")
+
+    def talk() -> None:
+        nonlocal k
+        assert talker is not None
+        pw, ph = talker.w, talker.h
+        if talker.real:  # plays once from the start of the speech (lips and sound together), never looped; a crop
+            # keeps the head: the picture is anchored near its top
+            lead = max(0, (sc.narration_start_ms or sc.start_ms) - sc.start_ms) / 1000
+            args.extend(["-i", talker.path.name])
+            key = f"{MO.key_filter(talker.key)}," if talker.key else ""
+            fg.append(f"[{k}:v]fps={fps},setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={lead:.3f}:"
+                      f"stop_mode=clone:stop_duration={dur:.3f},scale={pw}:{ph}:force_original_aspect_ratio=increase,"
+                      f"crop={pw}:{ph}:(iw-ow)/2:(ih-oh)*0.12,setsar=1,{key}format=rgba[pv]")
+        else:
+            args.extend(["-stream_loop", "-1", "-i", talker.path.name])
+            fg.append(f"[{k}:v]scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},setsar=1,"
+                      f"format=rgba[pv]")
+        k += 1
+        over("pv", talker.x, talker.y)
+    behind = talker is not None and talker.under_text
+    if picture is not None and (not behind or talker.key):  # type: ignore[union-attr]
+        moving("pic", f",gblur=sigma={16 * u:.1f}" if behind else "")  # behind a keyed presenter it is out of focus
+        over("pic", picture.x, picture.y)
+    if behind:
+        talk()
+        if picture is not None and cut is not None:
+            moving("cut", f",fade=t=in:st={cut[0]}:d=0.4:alpha=1,fade=t=out:st={cut[1] - 0.4:.2f}:d=0.4:alpha=1")
+            over("cut", picture.x, picture.y)
+    fg.append("[1:v]format=rgba" + ("" if behind else ",fade=t=in:st=0:d=0.35:alpha=1") + "[sf]")
+    over("sf")
     if chart_dir is not None:
         args += ["-framerate", "15", "-i", str(chart_dir / "c_%03d.png")]
         fg.append(f"[{k}:v]fps={fps},tpad=stop_mode=clone:stop_duration={dur:.3f},format=rgba[ch]")
-        fg.append(f"{cur}[ch]overlay=0:0:format=auto[b2]")
-        cur, k = "[b2]", k + 1
-    if presenter is not None and window is not None:
-        pw, ph = _even(window["w"]), _even(window["h"])
-        if real_presenter:  # plays once from the start of the speech (lips and sound together), never looped; a crop
-            # keeps the head: the picture is anchored near its top
-            lead = max(0, (sc.narration_start_ms or sc.start_ms) - sc.start_ms) / 1000
-            args += ["-i", presenter.name]
-            fg.append(f"[{k}:v]fps={fps},setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={lead:.3f}:"
-                      f"stop_mode=clone:stop_duration={dur:.3f},scale={pw}:{ph}:force_original_aspect_ratio=increase,"
-                      f"crop={pw}:{ph}:(iw-ow)/2:(ih-oh)*0.12,setsar=1,format=rgba[pv]")
-        else:
-            args += ["-stream_loop", "-1", "-i", presenter.name]
-            fg.append(f"[{k}:v]scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},setsar=1,"
-                      f"format=rgba[pv]")
-        fg.append(f"{cur}[pv]overlay={window['x']}:{window['y']}:shortest=0[b3]")
-        cur, k = "[b3]", k + 1
+        k += 1
+        over("ch")
+    if talker is not None and not behind:
+        talk()
     t0, ins, sl = 0.15, m["in_s"], m["slide"] * u
     fg.append(f"[2:v]format=rgba,fade=t=in:st={t0}:d={ins}:alpha=1[ty]")
-    fg.append(f"{cur}[ty]overlay=x=0:y='{sl:.1f}*max(0,1-(t-{t0})/{ins})*gte(t,0)':format=auto[s0]")
-    cur = "[s0]"
+    over("ty", 0, f"'{sl:.1f}*max(0,1-(t-{t0})/{ins})*gte(t,0)'")
     for i, st in enumerate(steps or [], 1):  # the parts of a list, one after another
-        args += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(st.path)]
+        args += still(st.path)
         fg.append(f"[{k}:v]format=rgba,fade=t=in:st={st.at_s}:d=0.3:alpha=1[p{i}]")
-        fg.append(f"{cur}[p{i}]overlay=x={st.x}:y='{st.y}+{22 * u:.1f}*max(0,1-max(0,t-{st.at_s})/0.35)':format=auto[s{i}]")
-        cur, k = f"[s{i}]", k + 1
+        k += 1
+        over(f"p{i}", st.x, f"'{st.y}+{22 * u:.1f}*max(0,1-max(0,t-{st.at_s})/0.35)'")
     fg.append(f"{cur}trim=end_frame={nf},setpts=PTS-STARTPTS,format=yuv420p[v]")
     name = f"{sc.scene_id}.mp4"
     args += ["-filter_complex", ";".join(fg), "-map", "[v]", "-frames:v", str(nf),
@@ -682,8 +839,36 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
     return work / name
 
 
+def _under_text(pr: Any, spec: H.PageSpec, fr: tuple[int, int], talker: Talker | None, seen: bytes | None,
+                has_chart: bool, stepped: bool = False) -> bytes:
+    """What the words of a scene stand on: picture, presenter, surfaces and the finished chart."""
+    from PIL import Image
+
+    def rgba(name: str) -> Any:
+        return Image.open(io.BytesIO(pr.png(name))).convert("RGBA")
+    base = rgba("plate")
+    for q in spec.placed:
+        if q["el"] == "artwork" and spec.image is not None:
+            b = q["box"]
+            size = (max(1, round(b["w"])), max(1, round(b["h"])))
+            base.paste(spec.image.part(tuple(q["crop"]), size), (round(b["x"]), round(b["y"])))
+    if talker is not None and talker.under_text and seen is not None:
+        c = Image.open(io.BytesIO(seen)).convert("RGB")
+        k = max(talker.w / c.width, talker.h / c.height)
+        c = c.resize((round(c.width * k), round(c.height * k)))
+        x, y = (c.width - talker.w) // 2, round((c.height - talker.h) * 0.12)
+        base.paste(c.crop((x, y, x + talker.w, y + talker.h)), (talker.x, talker.y))
+    base = Image.alpha_composite(base, rgba("ground" if stepped else "surface"))
+    for name in ([f"c_{CHART_FRAMES - 1:03d}"] if has_chart else []):
+        base = Image.alpha_composite(base, rgba(name))
+    out = io.BytesIO()
+    base.convert("RGB").save(out, "PNG")
+    return out.getvalue()
+
+
 def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: str, scale: int, work: Path,
-                 burn_in: bool = True, media: PM.ProviderMedia | None = None) -> dict[str, Any]:
+                 burn_in: bool = True, media: PM.ProviderMedia | None = None,
+                 overrides: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     from brain_nexus.media.composer import compose
     from brain_nexus.media.composer.produce import presenter_route_for
     from brain_nexus.media.composer.spec import spec_for
@@ -712,12 +897,19 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     # layers per unit: plate (background + artwork), surface, typography, chart progress frames
     pages, meta = [], {}
     for unit in brief.units:
-        spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media, reserve_bottom_px=reserve)
-        shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"]),
+        part = f"{unit.index + 1}/{len(brief.units)}" if brief.format_key == "longform_education" else ""
+        spec_p, chart, window = page_spec(brief, unit, aspect, fr, video=True, media=media, reserve_bottom_px=reserve,
+                                          counter=part, overrides=(overrides or {}).get(unit.unit_id))
+        html = H.page_html(spec_p)
+        photo = next((q for q in spec_p.placed if q["el"] == "artwork"), None)
+        shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background", "artwork"], hide="artwork" if photo else None),
                  R.Shot(id="surface", layers=["surface"], transparent=True, step=0),
                  R.Shot(id="typography", layers=["typography", "furniture"], transparent=True, step=0)]
-        html = H.page_html(spec_p)
+        if photo:
+            shots.append(R.Shot(id="shape", layers=["artwork"], transparent=True))
         n_steps = len(set(re.findall(r'data-step="(\d+)"', html)))
+        if n_steps:
+            shots.append(R.Shot(id="ground", layers=["surface"], transparent=True))  # every part of a list shown
         shots += [R.Shot(id=f"s_{k + 1:02d}", layers=["surface", "typography", "furniture"], transparent=True, step=k + 1)
                   for k in range(n_steps)]
         has_chart = 'data-layer="chart"' in html  # a chart, or bars in true proportion
@@ -730,7 +922,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                              progress=round(k / (CHART_FRAMES - 1), 4)) for k in range(CHART_FRAMES)]
         pid = f"{unit.unit_id}_{aspect.replace(':', 'x')}"
         pages.append(R.Page(id=pid, html=html, width=fr[0], height=fr[1], shots=shots))
-        meta[unit.unit_id] = (pid, chart, window, page_safe, has_chart, builds, n_steps)
+        meta[unit.unit_id] = (pid, chart, window, page_safe, has_chart, builds, n_steps, spec_p, photo)
     res = R.render_pages(pages, work / "pages")
     presenter_clip = None
     route = None
@@ -750,7 +942,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     clips, units_out = [], []
     for sc, nf in zip(sb.scenes, counts, strict=True):
         unit = brief.units[sc.section_index]
-        pid, chart, window, safe, has_chart, builds, n_steps = meta[unit.unit_id]
+        pid, chart, window, safe, has_chart, builds, n_steps, spec_p, photo = meta[unit.unit_id]
         pr = res[pid]
         d = work / sc.scene_id
         d.mkdir(exist_ok=True)
@@ -769,16 +961,30 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             chart_dir.mkdir(exist_ok=True)
             for k in range(CHART_FRAMES):
                 (chart_dir / f"c_{k:03d}.png").write_bytes(pr.png(f"c_{k:03d}"))
-        pc = None
-        real = real_clips.get(unit.unit_id)
-        if unit.presenter and (real is not None or presenter_clip is not None):
+        talker, real = None, real_clips.get(unit.unit_id)
+        seen = None  # a frame of the real clip: is it filmed on a plain screen, and what do the words stand on
+        if unit.presenter and window is not None and (real is not None or presenter_clip is not None):
             pc = d / "presenter.mp4"
             pc.write_bytes(real if real is not None else presenter_clip.read_bytes())  # type: ignore[union-attr]
+            box = {"x": 0, "y": 0, "w": fr[0], "h": fr[1]} if spec_p.presenter_full else window
+            key = None
+            if real is not None:
+                seen = rvideo.poster_frame(pc, at_ms=400, out_name="presenter_frame.png").read_bytes()
+                key = MO.screen_colour(seen) if spec_p.presenter_full and photo else None
+            # a head low in its clip is moved up above the words; the clip grows as much, so it still ends at the edge
+            lift = MO.head_lift(seen) if seen is not None and spec_p.presenter_full else 0.0
+            tw, th = _even(box["w"] * (1 + lift)), _even(box["h"] * (1 + lift))
+            talker = Talker(pc, box["x"] - (tw - _even(box["w"])) // 2, box["y"] - (th - _even(box["h"])), tw, th,
+                            real is not None, spec_p.presenter_full, key)
+        pic = MO.picture_motion(spec_p.image, photo, pr.png("shape"), d, unit.index) if photo else None
+        shown = media.artwork_for(brief, unit.index)
+        cut = MO.cutaway(nf / fps) if pic is not None and talker is not None and talker.under_text and (
+            shown is not None and (shown.source == "own" or brief.format_key == "hybrid_short")) else None
         clips.append(_scene_clip(sc, nf, fps, fr, d / "plate.png", d / "surface.png", d / "typography.png",
-                                 chart_dir, pc, window if unit.presenter else None,
-                                 brief.visual.design.motion_language, d, real_presenter=real is not None,
-                                 build_dir=build_dir,
+                                 chart_dir=chart_dir, talker=talker, motion=brief.visual.design.motion_language, work=d,
+                                 build_dir=build_dir, picture=pic, cut=cut,
                                  steps=_steps(pr, n_steps, d, nf / fps, brief.visual.design.motion_language)))
+        under = _under_text(pr, spec_p, fr, talker, seen, has_chart, n_steps > 0)
         at = int(nf / fps * 1000 * 0.7)
         key_png = rvideo.poster_frame(clips[-1], at_ms=at, out_name=f"{sc.scene_id}_key.png").read_bytes()
         key = out.put("scene_keyframe", key_png, label=f"{brief.brief_id} {sc.scene_id} key frame at {at} ms "
@@ -791,14 +997,20 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                           "transition_in": sc.transition_in, "keyframe_sha256": key["asset_sha256"],
                           "dhash": dhash(key_png), "chart_frames": CHART_FRAMES if has_chart else 0,
                           "build_frames": BUILD_FRAMES if builds else 0, "steps": n_steps,
+                          "picture_motion": pic.kind if pic is not None else None,
+                          "cutaway_ms": [round(x * 1000) for x in cut] if cut else None,
+                          "presenter_shown": None if talker is None or not talker.real else
+                          "keyed" if talker.key else "full_frame" if talker.under_text else "window",
                           "keyframe_at_ms": at, "metrics": {
-                              **_metrics_summary(pr.metrics, chart, safe, fr, window if unit.presenter else None),
-                              "empty_share": empty_share(pr.png("full"), fr, safe)}})
+                              **_metrics_summary(pr.metrics, chart, safe, fr, window if unit.presenter else None,
+                                                 under=under, placed=spec_p.placed),
+                              "empty_share": empty_share(pr.png("full"), fr, safe)
+                              if talker is None or not talker.under_text else 0.0}})
     joined, transitions = compose.join_clips(sb, clips, work)
     joined_asset = out.put("video_joined", joined.read_bytes(), label=f"{brief.brief_id} joined scenes (no audio)",
                            kind="mp4", derived=(sb_asset["asset_sha256"],))
     res = _finish_video(ctx, out, brief, sb, joined, joined_asset["asset_sha256"], aspect=aspect, fr=fr, fps=fps,
-                        work=work, band=band, voice=voice_record(out, sb, voice, work))
+                        work=work, band=band, voice=voice_record(out, sb, voice, work), told=ai_disclosure(brief, media))
     return {**res, "storyboard_asset_sha256": sb_asset["asset_sha256"], "scenes": units_out,
             "transitions": transitions,
             "presenter": _presenter_record(route, media, None if presenter_clip is None else p_asset["asset_sha256"])}
@@ -818,7 +1030,8 @@ def _presenter_record(route: dict[str, Any] | None, media: PM.ProviderMedia, moc
 
 
 def voice_record(out: Any, sb: Any, voice: dict[int, Voice], work: Path) -> dict[str, Any] | None:
-    """The placed real speech as one stored track (a caption or level repair reuses it) and where it came from."""
+    """The placed real speech as one stored track (a caption or level repair reuses it), where it came from and when
+    every word is spoken on the timeline."""
     if not voice:
         return None
     track = _voice_track(sb, voice, work)
@@ -826,20 +1039,50 @@ def voice_record(out: Any, sb: Any, voice: dict[int, Voice], work: Path) -> dict
     a = out.put("voice_track", track.read_bytes(), label="provider speech placed on the timeline", kind="wav",
                 derived=shas)
     first = next(iter(voice.values())).source
+    sources = []
+    for sc in sb.scenes:
+        v = voice.get(sc.section_index)
+        if v is None:
+            continue
+        t0, t1 = sc.narration_start_ms or sc.start_ms, sc.start_ms + sc.duration_ms
+        sources.append({
+            "unit_id": v.source.unit_id, "asset_sha256": v.source.asset_sha256, "role": v.source.role,
+            "provider_id": v.source.provider_id, "receipt": v.source.receipt, "duration_ms": v.duration_ms,
+            "words_per_second": v.words_per_second, "start_ms": t0, "silence_cut_ms": v.cut_ms, "timing": v.timing,
+            "timing_agreement": v.agreement,
+            "words": [[w.text, w.start_ms, w.end_ms] for w in SP.shifted(v.words, t0, limit_ms=t1 - 1)]})
     return {"track_sha256": a["asset_sha256"], "provider_id": first.provider_id,
-            "request_id": first.provider_request_id,
-            "sources": [{"unit_id": v.source.unit_id, "asset_sha256": v.source.asset_sha256, "role": v.source.role,
-                         "provider_id": v.source.provider_id, "receipt": v.source.receipt, "duration_ms": v.duration_ms,
-                         "words_per_second": v.words_per_second} for v in voice.values()]}
+            "request_id": first.provider_request_id, "sources": sources}
+
+
+def chapters_for(brief: StructuredCreativeBrief, sb: Any) -> list[dict[str, Any]]:
+    """The chapters of a long video: the first at 0:00, at least three, none shorter than ten seconds (a shorter scene
+    joins the chapter before it); otherwise none."""
+    if brief.format_key != "longform_education":
+        return []
+    out: list[dict[str, Any]] = []
+    for sc in sb.scenes:
+        u = brief.units[sc.section_index]
+        if out and out[-1]["end_ms"] - out[-1]["start_ms"] < 10_000:
+            out[-1]["end_ms"] = sc.start_ms + sc.duration_ms
+            continue
+        title = u.headline.rstrip(".।") if len(u.headline) <= 70 else u.headline[:70].rsplit(" ", 1)[0]
+        out.append({"start_ms": sc.start_ms, "end_ms": sc.start_ms + sc.duration_ms, "title": title,
+                    "unit_id": u.unit_id})
+    if len(out) > 1 and out[-1]["end_ms"] - out[-1]["start_ms"] < 10_000:
+        last = out.pop()
+        out[-1]["end_ms"] = last["end_ms"]
+    return out if len(out) >= 3 else []
 
 
 def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, joined: Path, joined_sha: str, *,
                   aspect: str, fr: tuple[int, int], fps: int, work: Path, band: Any,
                   music_gain_db: float | None = None, min_cue_ms: int | None = None,
-                  voice: dict[str, Any] | None = None) -> dict[str, Any]:
+                  voice: dict[str, Any] | None = None, told: dict[str, Any] | None = None) -> dict[str, Any]:
     """Audio (SYNTHETIC narration guide + SYNTHETIC music bed, ducked, loudness normalised), captions, final encode,
     technical validation, poster and preview over the joined scenes (also the component repair path: ``remix``).
-    ``voice`` (``voice_record``): real provider speech; then neither the guide nor the synthetic bed is used."""
+    ``voice`` (``voice_record``): real provider speech; then the timing guide is not used, the captions follow the
+    measured words and the own-generated bed lies low under the voice."""
     from brain_nexus.media import subtitles
     from brain_nexus.media.composer import checks, compose
     from brain_nexus.media.composer.spec import spec_for
@@ -850,10 +1093,11 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
     spec = spec_for(brief.restrictions.platform.base_spec)
     max_ms = brief.restrictions.platform.max_duration_ms
     vk = VIDEO_KINDS[brief.format_key]
-    music = None if voice else _music_bed(sb.duration_ms, work)
-    music_in = None if music is None else raudio.AudioInput(path=music, provenance=Provenance(
+    tongue = brief.audience.language
+    music = SND.music_bed(sb.duration_ms, work)
+    music_in = raudio.AudioInput(path=music, provenance=Provenance(
         source="synthetic", license_status="SYNTHETIC", synthetic=True,
-        recorded_by="creative.produce._music_bed (own synthetic generation)"), sha256=_sha(music.read_bytes()))
+        recorded_by="creative.sound.music_bed (own synthetic generation)"), sha256=_sha(music.read_bytes()))
     voice_in = None
     if voice:
         vp = work / "voice_in.wav"
@@ -867,27 +1111,38 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
         voice_in = raudio.AudioInput(path=g, provenance=Provenance(
             source="synthetic", license_status="SYNTHETIC", synthetic=True,
             recorded_by="creative.produce._narration_guide (timing guide, not speech)"), sha256=_sha(g.read_bytes()))
-    gain = music_gain_db if music_gain_db is not None else (-12.0 if voice_in is not None else -3.0)
+    gain = music_gain_db if music_gain_db is not None else (SND.BED_GAIN_DB if voice else -12.0 if voice_in is not None else -3.0)
     mix = raudio.assemble(out=work / "mix.wav", duration_ms=sb.duration_ms, voice=voice_in, music=music_in,
                           as_of=ctx.as_of, use="youtube", duck=voice_in is not None, normalize=True,
                           music_gain_db=gain, allow_uncleared_provider_voice=voice is not None)
     cues, windows = compose.narration_cues(sb) if vk["captions"] else ([], [])
-    cues = balance_cues(cues, min_cue_ms)
+    timed: list[tuple[str, int, int]] | None = None
+    if voice and vk["captions"] and all(x.get("words") for x in voice["sources"]):
+        timed = [(w[0], int(w[1]), int(w[2])) for x in voice["sources"] for w in x["words"]]
+        cues = _measured_cues(voice["sources"], windows)
+    elif voice and vk["captions"]:
+        raise CreativeProductionError("CAPTION_TIMING_MISSING", "the stored speech has no measured word times; "
+                                      "render the video again")
+    else:
+        cues = balance_cues(cues, min_cue_ms)
     srt = subtitles.render_srt(cues) if cues else ""
-    vtt = subtitles.render_vtt(cues, language="en") if cues else ""
-    final, burned = compose.final_encode(sb, joined, mix.path, work, cues=cues, band=band, brand_id=brief.brand_id)
+    vtt = subtitles.render_vtt(cues, language=tongue) if cues else ""
+    chapters = chapters_for(brief, sb)
+    final, burned = compose.final_encode(sb, joined, mix.path, work, cues=cues, band=band, brand_id=brief.brand_id,
+                                         language=tongue, timed_words=timed, chapters=chapters,
+                                         comment=told["caption"] if told else None)
     val = checks.validate_video(final, frame=fr, fps=fps, expected_ms=sb.duration_ms,
                                 min_ms=spec.min_duration_ms, max_ms=max_ms, srt=srt or None,
                                 windows=windows or None)
     vid = out.put("video", final.read_bytes(), label=f"{brief.format_key} {fr[0]}x{fr[1]}@{fps} "
                   + ("(SYNTHETIC)" if out.synthetic else "(includes AI-generated media)"),
                   derived=(joined_sha,), kind="mp4")
-    audio_a = out.put("audio_mix", mix.path.read_bytes(), label="mix: provider speech (loudness normalised)" if voice
+    audio_a = out.put("audio_mix", mix.path.read_bytes(), label="mix: provider speech + own-generated music bed (ducked, loudness normalised)" if voice
                       else "mix: SYNTHETIC narration guide + SYNTHETIC music bed (ducked, loudness normalised)",
                       kind="wav")
     extra: dict[str, Any] = {}
     if srt:
-        extra["srt_sha256"] = out.put("srt", srt.encode(), label="captions (SRT, narration-timed)", kind="srt",
+        extra["srt_sha256"] = out.put("srt", srt.encode(), label="captions (SRT, " + ("measured speech)" if timed else "narration-timed)"), kind="srt",
                                       derived=(vid["asset_sha256"],))["asset_sha256"]
         extra["vtt_sha256"] = out.put("vtt", vtt.encode(), label="captions (WebVTT)", kind="vtt",
                                       derived=(vid["asset_sha256"],))["asset_sha256"]
@@ -901,20 +1156,22 @@ def _finish_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, j
             "duration_ms": sb.duration_ms, "storyboard_sha256": sb.storyboard_sha256, "joined_sha256": joined_sha,
             "audio_sha256": audio_a["asset_sha256"], "validation": val, "burned_in_captions": burned,
             "caption_band": band.record() if burned else None,
-            "cues": len(cues), "srt": srt, "windows": [list(w) for w in windows],
+            "cues": len(cues), "srt": srt, "chapters": chapters,
+            "caption_timing": ("+".join(sorted({x["timing"] for x in voice["sources"]})) if voice and timed else
+                               "estimated_from_text" if cues else None), "windows": [list(w) for w in windows],
             "audio": {"voice": "provider speech" if voice else
                       "SYNTHETIC narration guide (timing guide, not speech)" if voice_in else None,
                       "voice_synthetic": voice is None, "provider_voice": voice,
-                      "music": None if music_in is None else "SYNTHETIC pad bed (own generation, licence SYNTHETIC)",
+                      "music": SND.BED_LABEL,
                       "ducked": mix.ducked,
                       "normalized": mix.normalized, "music_gain_db": gain,
                       "target": "loudnorm I=-16 LUFS, TP=-1.5 dBTP"},
-            "min_cue_ms": min_cue_ms, **extra}
+            "min_cue_ms": min_cue_ms, "file_comment": told["caption"] if told else None, **extra}
 
 
 def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[str, Any], *, work: Path,
                 components: tuple[str, ...], music_gain_db: float | None, min_cue_ms: int | None,
-                burn_in: bool = True) -> dict[str, Any]:
+                burn_in: bool = True, told: dict[str, Any] | None = None) -> dict[str, Any]:
     """Component repair of a rendered video: the stored joined scenes and storyboard are reused (no scene is
     re-rendered); only the audio level and/or the caption timing change before the final encode."""
     from brain_nexus.media.composer import compose
@@ -936,7 +1193,7 @@ def remix_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, prior: dict[
                                 burn_in=burn_in and bool(prior.get("caption_band")))
     res = _finish_video(ctx, out, brief, sb, joined, prior["joined_sha256"], aspect=prior["aspect"], fr=fr,
                         fps=int(prior["fps"]), work=work, band=band, music_gain_db=music_gain_db,
-                        min_cue_ms=min_cue_ms, voice=(prior.get("audio") or {}).get("provider_voice"))
+                        min_cue_ms=min_cue_ms, voice=(prior.get("audio") or {}).get("provider_voice"), told=told)
     keep = {k: prior[k] for k in ("storyboard_asset_sha256", "scenes", "transitions", "presenter") if k in prior}
     return {**res, **keep, "repaired_components": list(components)}
 
@@ -954,11 +1211,11 @@ def render_script(out: Any, brief: StructuredCreativeBrief) -> dict[str, Any]:
                                text=timed_text(u, True), heading=u.headline[:80],
                                on_screen=u.headline[:200]) for i, u in enumerate(brief.units))
     script = ProductionScript(script_id=brief.brief_id, title=brief.units[0].headline[:100], sections=secs,
-                              words_per_second=wps, source_refs=(brief.brief_id,))
+                              words_per_second=wps, source_refs=(brief.brief_id,), language=brief.audience.language)
     sb = build_storyboard(script, spec, frame=(1080, 1920), fps=30, intro=False, outro=False)
     cues, _w = compose.narration_cues(sb)
     cues = balance_cues(cues)
-    srt, vtt = subtitles.render_srt(cues), subtitles.render_vtt(cues, language="en")
+    srt, vtt = subtitles.render_srt(cues), subtitles.render_vtt(cues, language=brief.audience.language)
     doc = {"schema": "bn.creative_script.v1", "label": LANE, "brief_id": brief.brief_id, "hook": brief.messaging.hook,
            "sections": [{"unit_id": u.unit_id, "role": u.role, "start_ms": sc.start_ms, "duration_ms": sc.duration_ms,
                          "on_screen": u.headline, "narration": u.narration} for u, sc in zip(brief.units, sb.scenes,
@@ -980,16 +1237,31 @@ def render_script(out: Any, brief: StructuredCreativeBrief) -> dict[str, Any]:
 
 
 def placeholders(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
-    """True while the result still holds sandbox placeholders (labelled SYNTHETIC). A design is real once its artwork
-    is; a video once every spoken unit has real speech and every presenter unit a real clip. A video without speech
-    keeps the SYNTHETIC music bed, so it stays labelled."""
+    """True while the result still holds sandbox placeholders (labelled SYNTHETIC): a stand-in picture, timing tones or
+    the mock presenter. A design is real once its artwork is; a spoken video once every spoken unit has real speech and
+    every presenter unit a real clip as well. The own-generated music bed is not a placeholder: it is disclosed."""
+    pictures = bool(media.of("artwork"))
     if brief.format_kind in ("static", "carousel", "thumbnail"):
-        return media.artwork is None
+        return not pictures
     if brief.format_kind != "video":
         return True
     pres, narr = media.of("presenter"), media.of("narration")
-    return not (VIDEO_KINDS[brief.format_key]["voice"] and media.artwork is not None and all(
-        u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units))
+    if VIDEO_KINDS[brief.format_key]["voice"] and not all(
+            u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units):
+        return True
+    return not pictures  # a presenter may fill every scene, but the thumbnail still shows the picture
+
+
+def artwork_record(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> list[dict[str, Any]]:
+    """Which picture every unit shows, for the quality checks and the repair."""
+    out = []
+    for u in brief.units:
+        got = media.artwork_for(brief, u.index)
+        if got is not None:
+            out.append({"unit_id": u.unit_id, "asset_sha256": got.sha256, "source": got.source, "view": got.variant,
+                        "dhash": got.art.dhash, "detail": got.art.detail, "width": got.art.width,
+                        "height": got.art.height})
+    return out
 
 
 def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...] | None = None,
@@ -1016,7 +1288,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     for i in media.inputs:
         out.add_input(f"provider_{i.role}", i.asset_sha256, media.records[i.asset_sha256],
                       {"status": "CHECKED_AT_GENERATION_BY_GATEWAY", "receipt": i.receipt})
-    art_in = media.of("artwork").get(None)
+    arts = media.of("artwork")
+    art_in = arts.get(None) or next(iter(arts.values()), None)
     if art_in is not None:
         artwork_results = {"decision": "STORED_PROVIDER_ASSET", "reason": "authorized provider image composed",
                            "provider_id": art_in.provider_id, "synthetic": False, "receipt": art_in.receipt,
@@ -1029,12 +1302,13 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
                               "artwork": {"stand_in": None if art_in is not None else art.STAND_IN,
                                           "style": brief.visual.artwork.style,
-                                          "scenes": [] if art_in is not None else unit_scenes(brief),
+                                          "scenes": [] if arts else unit_scenes(brief),
                                           "gateway": artwork_results or {"decision": "NOT_SENT",
                                                                          "reason": "no gateway answer replayed"},
-                                          "used_in_render": art_in is not None},
+                                          "used_in_render": art_in is not None, "units": artwork_record(brief, media)},
                               "layout_version": LAYOUT_VERSION,
-                              "fonts": fnt.resolve(brief.brand_id).record()}
+                              "fonts": fnt.resolve(brief.brand_id).record(), "language": brief.audience.language,
+                              "ai_disclosure": ai_disclosure(brief, media)}
     if brief.format_kind in ("static", "carousel", "thumbnail"):
         result["pages"] = render_statics(ctx, out, brief, aspects=asp, scale=scale,
                                          thumbnail=brief.format_kind == "thumbnail", work=work / "statics",
@@ -1048,7 +1322,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
         result["video"] = remix_video(ctx, out, brief, prior["video"], work=work / "remix",
                                       components=tuple(video_repair.get("components") or ()),
                                       music_gain_db=video_repair.get("music_gain_db"),
-                                      min_cue_ms=video_repair.get("min_cue_ms"), burn_in=burn_in)
+                                      min_cue_ms=video_repair.get("min_cue_ms"), burn_in=burn_in,
+                                      told=ai_disclosure(brief, media))
         result["primary_sha256"] = result["video"]["primary_sha256"]
         result["scale"] = prior.get("scale", scale)
         result["aspects"] = prior.get("aspects", list(asp))
@@ -1059,13 +1334,13 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                                "reused": True})
     elif brief.format_kind == "video":
         result["video"] = render_video(ctx, out, brief, aspect=asp[0], scale=scale, work=work / "video",
-                                       burn_in=burn_in, media=media)
+                                       burn_in=burn_in, media=media, overrides=overrides)
         result["primary_sha256"] = result["video"]["primary_sha256"]
         if brief.platform == "youtube":  # thumbnail from the lead unit (16:9 long-form / 9:16 Shorts)
             ta = "16:9" if asp[0] == "16:9" else "9:16"
             lead = brief.model_copy(update={"units": brief.units[:1], "format_kind": "thumbnail"})
             result["thumbnail"] = render_statics(ctx, out, lead, aspects=(ta,), scale=scale, thumbnail=True,
-                                                 work=work / "thumb", media=media)[0]
+                                                 work=work / "thumb", media=media, overrides=overrides)[0]
     else:
         result["script"] = render_script(out, brief)
         result["primary_sha256"] = result["script"]["primary_sha256"]

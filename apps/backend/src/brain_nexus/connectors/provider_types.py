@@ -193,7 +193,7 @@ class ProviderError(Exception):
 
     def __init__(self, kind: ErrorKind, message: str, *, charge: ChargeStatus = ChargeStatus.NONE,
                  retry_after_s: float | None = None, http_status: int | None = None,
-                 provider_request_ref: str | None = None):
+                 provider_request_ref: str | None = None, provider_code: str | None = None):
         super().__init__(f"{kind.value}: {message}")
         self.kind = kind
         self.message = message
@@ -201,6 +201,7 @@ class ProviderError(Exception):
         self.retry_after_s = retry_after_s
         self.http_status = http_status
         self.provider_request_ref = provider_request_ref
+        self.provider_code = provider_code  # the provider's own error code (a short token), when it sent one
 
     @property
     def retryable(self) -> bool:

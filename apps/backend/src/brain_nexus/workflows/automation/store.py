@@ -1151,19 +1151,11 @@ class AutomationStore:
         n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
                               " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
         requested_format = (event or {}).get("content_format")
-        if plan.get("routing_rules"):  # Mission 43: conditional routing, decided once and recorded with the run
-            route = R.decide(plan["routing_rules"], trigger=trigger, event=(event or {}).get("event"),
-                             at=scheduled_for or _now(), run_number=int(n) + 1, requested_format=requested_format)
-            plan["routing"] = route or {"rule": None, "why": ["no rule matched: the definition's own values"]}
-            then = (route or {}).get("then") or {}
-            if then.get("hold"):
-                raise ClientError(409, "ROUTED_TO_HOLD", f"the routing rule {route['rule']!r} holds this run for a person")
-            if then.get("content_format"):
-                plan["pipeline"] = plan["pipeline_inputs"]["pipeline"] = D.FORMAT_PIPELINE[then["content_format"]]
-            if then.get("topic_source") == "knowledge":
-                plan.setdefault("topic_selection", {"source": "knowledge", "on_no_topic": "hold", "min_score": 0.0})
-            elif then.get("topic_source") == "requested":
-                plan.pop("topic_selection", None)
+        if R.route(plan, trigger=trigger, event=(event or {}).get("event"), at=scheduled_for or _now(),
+                   run_number=int(n) + 1, requested_format=requested_format).get("hold"):
+            raise ClientError(409, "ROUTED_TO_HOLD", f"the routing rule {plan['routing']['rule']!r} holds this run for a person")
+        if not requested_format and not ((plan.get("routing") or {}).get("then") or {}).get("content_format"):
+            self._learned_format(tid, a, plan, conn)
         if requested_format and D.FORMAT_PIPELINE.get(requested_format) != plan["pipeline"]:
             raise ClientError(409, "REQUEST_FORMAT_UNSUPPORTED", "this automation does not produce the requested format")
         if event is not None:
@@ -1190,6 +1182,33 @@ class AutomationStore:
                      "ceiling_microcredits": ceiling, "idempotency_key": idem})
         r = conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"), {"r": rid}).mappings().one()
         return row(r), True
+
+    def _learned_format(self, tid: str, a: dict[str, Any], plan: dict[str, Any], conn: Connection) -> None:
+        """Mission 44: with ``format_source = learning`` the brand's ACTIVE strategy shares decide the format of this
+        run (deterministic: the format furthest behind its share). A request or a routing rule goes first; without a
+        learned share the definition's own format stays, and the plan says so."""
+        sel = plan.get("format_selection")
+        if not sel:
+            return
+        from brain_nexus.memory import active_learning
+
+        learned = active_learning.active(self.db, tid, a["brand_id"], plan["context_only"]["language"])
+        made = {r[0]: int(r[1]) for r in conn.execute(text(
+            "SELECT detail->'plan'->'format_selection'->>'content_format', count(*) FROM automation_runs WHERE"
+            " tenant_id=:t AND automation_id=:a AND trigger <> 'test' AND"
+            " detail->'plan'->'format_selection'->>'content_format' IS NOT NULL GROUP BY 1"),
+            {"t": tid, "a": uuid.UUID(a["automation_id"])})}
+        pick = active_learning.pick_format((learned or {}).get("formats") or {}, set(sel["possible"]), made)
+        if pick is None:
+            sel.update(content_format=sel["own"], learned=False,
+                       reason="no approved format learning this automation can follow: its own format is used")
+            return
+        refs = [{k: r[k] for k in ("ref", "basis", "basis_label", "synthetic")} for r in learned["records"]
+                if "format" in r["uses"]]
+        sel.update(pick, learned=True, learning_used=refs, changed=pick["content_format"] != sel["own"],
+                   reason=f"approved learning gives {pick['content_format']} a share of {pick['share']};"
+                          f" {pick['produced']} earlier run(s) of this automation made it")
+        plan["pipeline"] = plan["pipeline_inputs"]["pipeline"] = D.FORMAT_PIPELINE[pick["content_format"]]
 
     def start_run(self, p: Principal, tenant_id: str | None, aid: str, body: dict[str, Any], idem: str,
                   executor: Executor | None, *, schedule_id: Any = None) -> tuple[dict[str, Any], bool]:
@@ -1270,6 +1289,18 @@ class AutomationStore:
             raise ClientError(409, "BRAND_SCOPED_PRINCIPAL_REQUIRED",
                               "execution needs a brand-scoped principal (sign in to the brand, or use its runner)")
 
+    @staticmethod
+    def _others_first(conn: Connection, tid: str, brand: str, free: int) -> bool:
+        """Mission 44: the brands of a client share its places but no brand fills them all: one that already has a run
+        going leaves the last places to brands that wait and have none. Only recent waiting runs count, so a run that
+        got stuck never blocks another brand."""
+        rows = conn.execute(text(
+            "SELECT brand_id, count(*) FILTER (WHERE status = 'running') AS going, count(*) FILTER (WHERE status ="
+            " 'queued' AND created_at > now() - interval '15 minutes') AS waiting FROM automation_runs WHERE"
+            " tenant_id=:t AND status IN ('running', 'queued') GROUP BY brand_id"), {"t": tid}).mappings().all()
+        mine = next((x["going"] for x in rows if x["brand_id"] == brand), 0)
+        return bool(mine) and sum(1 for x in rows if x["brand_id"] != brand and x["waiting"] and not x["going"]) >= free
+
     def execute(self, p: Principal, tid: str, run_id: str, executor: Executor, *, durable: bool = False
                 ) -> dict[str, Any]:
         """``durable`` (Mission 43): a Temporal workflow runs this and retries a failure under the automation's
@@ -1284,6 +1315,8 @@ class AutomationStore:
                                         " status='running'"), {"t": tid}).scalar_one()
             if running >= lim["max_concurrent_runs"]:
                 return row(r)  # stays queued; the next tick takes it
+            if self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
+                return row(r)  # Mission 44: a place another brand of the client waits for
             ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
             if TK.is_stale(conn, tid, r["brand_id"], dict(r), lock="share"):  # queued before a takeover: never runs
                 conn.execute(text("UPDATE automation_runs SET status='held', error_code=:e, finished_at=now()"

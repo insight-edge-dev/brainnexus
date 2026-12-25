@@ -17,6 +17,7 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.context import ContextScopeError
 from brain_nexus.agents.central_brain.contracts import PortfolioParams, ResearchInput
 from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, SIGNAL_PATTERNS
@@ -200,7 +201,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         b = brand_of(p, body.brand_id)
         c = channel(b, body.channel_id)
         low = body.topic.lower()
-        if any(re.search(pat, low) for pat in SIGNAL_PATTERNS + PROMOTION_PATTERNS):
+        if any(re.search(pat, low) for pat in SIGNAL_PATTERNS + PROMOTION_PATTERNS) or \
+                wording.prohibited_hi(body.topic):
             raise SandboxError(422, "POLICY_BLOCKED", "topic is a signal, promise or regulated promotion")
         fmt = body.format or FORMAT_FOR[c["platform"]]
         if fmt not in FORMATS_ALLOWED[c["platform"]]:
@@ -215,7 +217,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                 "channel_id": c["channel_id"], "platform": c["platform"], "planned_date": body.planned_date,
                 "slot_local": body.slot_local, "timezone": tz, "topic": body.topic, "topic_key": topic_key(body.topic),
                 "angle": body.angle, "category": body.category, "format": fmt,
-                "priority": body.priority, "financial": bool(words & set(FINANCE_TERMS)),
+                "priority": body.priority, "financial": bool(words & set(FINANCE_TERMS)) or wording.financial_hi(body.topic),
+                "language": body.language, "test_run": body.test_run,
                 "property_id": body.property_id}], status="PLANNED", source="manual", correlation_id=corr(request))
             return entry_out(brain.calendar.get_entry(p.scope.tenant_id, b, ids[0]))
 

@@ -11,6 +11,9 @@ No host font is used on purpose (``media.composer.brand`` rule). Fonts are embed
 3. otherwise the bundled Pillow font (Aileron Regular, CC0; one weight): recorded as a typography problem so QC can
    see that the weight hierarchy is synthesized.
 
+Hindi: every set also carries Noto Sans Devanagari (variable, OFL-1.1, ``fontdata``, pinned sha256) for the Devanagari
+range only; Latin letters and figures keep the face chosen above.
+
 A glyph a page needs but the font lacks is measured in the browser (``render``) and reported, never hidden.
 """
 
@@ -40,6 +43,10 @@ GEIST_FILES = (
 GEIST_LICENCE_EVIDENCE = ("compiled/@vercel/og/Geist-Regular.ttf",
                           "bde046ddd9f20be35b0bd56cc79eb752b967fb6661a3fe76cb067bb09f871d76")
 
+DEVANAGARI = "U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF"
+DEVANAGARI_FILE = Path(__file__).with_name("fontdata") / "NotoSansDevanagari.ttf"
+DEVANAGARI_SHA = "14ec4af41f27482216d1c2229f417ff9b1425e1babb014e57d1d40d03229853e"
+
 
 @dataclass(frozen=True)
 class Face:
@@ -67,9 +74,12 @@ class FontSet:
                            "bytes": len(f.data)} for f in self.faces],
                 "problems": list(self.problems), "host_fonts": "NOT_USED"}
 
-    def css(self) -> str:
+    def css(self, *, hindi: bool = False) -> str:
         rules = []
-        for f in self.faces:
+        deva = devanagari() if hindi else None
+        extra = (Face(data=deva, mime="font/ttf", fmt="truetype", weight="100 900", unicode_range=DEVANAGARI),) \
+            if deva else ()
+        for f in (*self.faces, *extra):
             uri = f"data:{f.mime};base64,{base64.b64encode(f.data).decode('ascii')}"
             ur = f"unicode-range:{f.unicode_range};" if f.unicode_range else ""
             rules.append(f"@font-face{{font-family:'{FAMILY}';font-style:normal;font-weight:{f.weight};"
@@ -103,6 +113,16 @@ def _geist() -> FontSet | None:
                    licence_evidence=f"name record 13 of next/dist/{ev} (sha256 {pin[:12]}); woff2 subsets pinned by "
                                     "sha256; owner confirmation PENDING",
                    variable_weight=True, faces=tuple(faces))
+
+
+@lru_cache(maxsize=1)
+def devanagari() -> bytes | None:
+    """The bundled Hindi font, or None when the file is missing or was changed (the page then reports the glyphs)."""
+    try:
+        data = DEVANAGARI_FILE.read_bytes()
+    except OSError:
+        return None
+    return data if _sha(data) == DEVANAGARI_SHA else None
 
 
 def _brand(brand_id: str, template_id: str | None) -> FontSet | None:
@@ -141,4 +161,4 @@ def font_stack() -> str:
     return f"'{FAMILY}', '{FALLBACK_FAMILY}'"
 
 
-__all__ = ["FAMILY", "Face", "FontSet", "font_stack", "resolve"]
+__all__ = ["DEVANAGARI", "FAMILY", "Face", "FontSet", "devanagari", "font_stack", "resolve"]

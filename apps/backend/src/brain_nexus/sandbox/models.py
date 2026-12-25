@@ -183,6 +183,31 @@ class AgentList(Page):
     synthetic: Literal[True] = True
 
 
+class ApprovalAboutExecution(ResponseModel):
+    kind: Literal["production", "workflow"]
+    id: str
+
+
+class ApprovalAbout(ResponseModel):
+    """What a person is asked about (Mission 44); every part that no record carries is absent."""
+    content_id: str | None
+    execution: ApprovalAboutExecution | None
+    workflow: str | None
+    format_label: str | None
+    status_label: str | None
+    thumbnail_sha256: str | None
+    output: Literal["real_ai", "development_test", "own_file", "sandbox"] | None
+    words: str | None  # the first part of a draft's text
+
+
+class ApprovalCounts(ResponseModel):
+    pending: int
+    approved: int
+    rejected: int
+    revoked: int
+    working_steps: int
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -203,11 +228,15 @@ class ApprovalItem(ResponseModel):
     separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
     viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
     content_version: int | None = None  # Mission 39 lane H: bumped on every content revision (sign-offs bind to it)
+    group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
+    display_title: str | None = None
+    about: ApprovalAbout | None = None
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
+    counts: ApprovalCounts | None = None
     synthetic: Literal[True] = True
 
 
@@ -434,6 +463,8 @@ class CalendarEntryCreate(RequestModel):
     # static_post / carousel run W10 (static creative specifications; nothing is rendered);
     # long_video (YouTube) runs W08 (long-form video specifications; nothing is rendered).
     format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
+    language: Literal["en", "hi"] | None = None  # Mission 44: the language of the piece; unset = not asked for
+    test_run: bool = False  # Mission 44: a test of a workflow draft: not in the calendar, never scheduled
 
 
 class CalendarReschedule(RequestModel):
@@ -504,6 +535,8 @@ class CalendarEntryOut(ResponseModel):
     created_by: str
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
+    language: str | None = None  # Mission 44
+    test_run: bool = False  # Mission 44
     synthetic: Literal[True] = True
 
 
@@ -1629,12 +1662,23 @@ class CockpitSourceOut(ResponseModel):
     last_seen_at: str | None
 
 
+class CockpitSilentTraceOut(ResponseModel):
+    """An unfinished run without a recent record: delayed or lost, never shown as progressing (RC4 T064)."""
+    execution_id: str
+    workflow_id: str | None
+    last_seen_at: str
+    last_status: str
+    silent_for_s: int
+    label: str
+
+
 class CockpitStreamOut(ResponseModel):
     stream_status: Literal["VERIFIED", "STALE", "EMPTY", "DISCONNECTED", "NOT_PERMITTED"]
     label: str
     last_seen_at: str | None
     stale_after_s: int
     items: list[CockpitStreamItemOut]
+    silent_traces: list[CockpitSilentTraceOut] = []
     live_nodes: list[str] = []
     live_telemetry: Literal[False] = False
     sample: Literal[False] = False

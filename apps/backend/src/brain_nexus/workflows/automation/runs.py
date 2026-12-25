@@ -21,6 +21,7 @@ from temporalio.common import RetryPolicy
 WORKFLOW_NAME = "AutomationRunWorkflow"
 RUN_ACTIVITY = "automation_execute_run"
 EVENT_ACTIVITY = "automation_queue_event"
+PRODUCTION_ACTIVITY = "production_execute_run"  # Mission 44
 CONTINUE_ACTIVITY = "automation_continue_run"
 BUSY = "CONCURRENCY_LIMIT"
 
@@ -30,6 +31,8 @@ class RunInput:
     tenant_id: str
     run_id: str
     resume: bool = False  # True: a person decided on the run's content; continue it
+    kind: str = "automation"  # Mission 44: "production" = a production run a person accepted (run_id is its id)
+    brand_id: str = ""
 
 
 @dataclass
@@ -37,6 +40,7 @@ class RunRequest:
     tenant_id: str
     run_id: str
     retry: bool = False  # True: create and execute the next attempt of this failed run
+    brand_id: str = ""
 
 
 @dataclass
@@ -84,6 +88,11 @@ class AutomationRunWorkflow:
     @workflow.run
     async def run(self, inp: RunInput) -> RunResult:
         queue = f"{workflow.info().task_queue}-scheduler"
+        if inp.kind == "production":
+            return await workflow.execute_activity(
+                PRODUCTION_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id, brand_id=inp.brand_id), result_type=RunResult,
+                task_queue=queue, start_to_close_timeout=timedelta(hours=1), heartbeat_timeout=timedelta(seconds=60),
+                retry_policy=_policy())
         if inp.resume:
             return await workflow.execute_activity(
                 CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult, task_queue=queue,
@@ -113,9 +122,11 @@ def workflow_id(tenant_id: str, run_id: str, resume: bool = False) -> str:
     return f"bn-autorun-{tenant_id}-{run_id}" + ("-decided" if resume else "")
 
 
-def start_run_workflow(tenant_id: str, run_id: str, *, resume: bool = False) -> str | None:
-    """From the API: hand a queued run (``resume``: a decided one) to Temporal. None when the sync is off or Temporal is unreachable: the run
-    stays queued and the scheduler tick takes it."""
+def start_run_workflow(tenant_id: str, run_id: str, *, resume: bool = False, kind: str = "automation",
+                       brand_id: str = "") -> str | None:
+    """From the API: hand a queued run (``resume``: a decided one; ``kind="production"``: an accepted production run) to
+    Temporal. None when the sync is off or Temporal is unreachable: the run stays queued and the scheduler tick (a
+    production run: the core worker's relay) takes it."""
     import asyncio
 
     from brain_nexus.workflows.automation import temporal_schedules as TS
@@ -127,9 +138,9 @@ def start_run_workflow(tenant_id: str, run_id: str, *, resume: bool = False) -> 
         from temporalio.exceptions import WorkflowAlreadyStartedError
 
         sync = TS.TemporalScheduleSync()
-        wid = workflow_id(tenant_id, run_id, resume)
+        wid = workflow_id(tenant_id, run_id, resume) if kind == "automation" else f"bn-production-{tenant_id}-{run_id}"
         try:
-            await (await sync.client()).start_workflow(WORKFLOW_NAME, RunInput(tenant_id, run_id, resume), id=wid,
+            await (await sync.client()).start_workflow(WORKFLOW_NAME, RunInput(tenant_id, run_id, resume, kind, brand_id), id=wid,
                                                        task_queue=sync.core_queue, execution_timeout=timedelta(hours=4))
         except WorkflowAlreadyStartedError:
             pass
@@ -219,8 +230,29 @@ class AutomationRunActivities:
             return RunResult(req.run_id, "refused", e.code)
         return RunResult(out["run_id"], out["status"], out["reason"])
 
+    @activity.defn(name=PRODUCTION_ACTIVITY)
+    def execute_production(self, req: RunRequest) -> RunResult:
+        """Mission 44: carry out a production run a person accepted (``production_b9c_handover``)."""
+        from temporalio.exceptions import ApplicationError
 
-ACTIVITY_NAMES = frozenset({RUN_ACTIVITY, EVENT_ACTIVITY, CONTINUE_ACTIVITY})
+        from brain_nexus.agents.central_brain import production_b9c_handover as HO
+        from brain_nexus.agents.central_brain.production_b9c import ProductionError
+        from brain_nexus.workflows.media_activities import _heartbeat_while
+
+        def go() -> dict[str, Any]:
+            h = self._scheduler.host()
+            return HO.execute(h.svc, h.app, req.tenant_id, req.brand_id, req.run_id)
+
+        try:
+            out = _heartbeat_while(go, 5.0, {"run_id": req.run_id})
+        except ProductionError as e:
+            if e.status == 404:
+                raise ApplicationError("run not found", type="INPUT_INVALID", non_retryable=True) from None
+            raise ApplicationError(e.message, type=e.code) from None  # RUN_BUSY: another process works on it
+        return RunResult(req.run_id, str(out["run_status"] or out["status"]), out.get("error_code"))
+
+
+ACTIVITY_NAMES = frozenset({RUN_ACTIVITY, EVENT_ACTIVITY, CONTINUE_ACTIVITY, PRODUCTION_ACTIVITY})
 WORKFLOW_NAMES = frozenset({WORKFLOW_NAME})
 
 __all__ = ["ACTIVITY_NAMES", "AutomationRunActivities", "AutomationRunWorkflow", "EventInput", "RunInput", "RunRequest",

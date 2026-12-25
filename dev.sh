@@ -14,6 +14,8 @@
 #                                      T22 watchdog foundation (separate process, own state in .local/watchdog;
 #                                      monitoring only, mock notification sink, never restarts anything)
 #   ./dev.sh workers [start|stop|status|check] [core|media|all]   local Temporal workers (clean env; health :8091/:8092)
+#   ./dev.sh workers start publisher       sandbox publishing worker (off by default: BN_PUBLISHER_WORKER_ENABLED=1; :8093)
+#   ./dev.sh workers start generation      real provider orders, development only (off by default: BN_GENERATION_WORKER_ENABLED=1; :8094)
 #                                      opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up
 #   ./dev.sh idp up|stop|status|env [--export|--check]|seed   dev-only loopback OIDC provider (.run/idp.env auto-loaded)
 #   ./dev.sh setup                     install backend (.venv via uv) and frontend (node_modules) from lockfiles
@@ -67,7 +69,7 @@ root_env_value() { # NAME -> value from the root .env, or empty
   sed -n "s/^[[:space:]]*$1=[[:space:]]*//p" "$ROOT/.env" | tail -n 1 | tr -d '\r"'"'"
 }
 # Mission 38 lane H: also the worker health ports and the (non-secret) dispatch mode.
-for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_TEMPORAL_DISPATCH; do
+for _k in BN_BACKEND_PORT BN_FRONTEND_PORT BN_WATCHDOG_PORT BN_WORKER_CORE_PORT BN_WORKER_MEDIA_PORT BN_WORKER_PUBLISHER_PORT BN_WORKER_GENERATION_PORT BN_TEMPORAL_DISPATCH; do
   [ -n "${!_k:-}" ] || { _v="$(root_env_value "$_k")"; [ -z "$_v" ] || export "$_k=$_v"; }
 done
 BACKEND_PORT="${BN_BACKEND_PORT:-8000}"
@@ -75,7 +77,9 @@ FRONTEND_PORT="${BN_FRONTEND_PORT:-3100}"
 WATCHDOG_PORT="${BN_WATCHDOG_PORT:-8090}"
 WORKER_CORE_PORT="${BN_WORKER_CORE_PORT:-8091}"
 WORKER_MEDIA_PORT="${BN_WORKER_MEDIA_PORT:-8092}"
-for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT"; do
+WORKER_PUBLISHER_PORT="${BN_WORKER_PUBLISHER_PORT:-8093}"
+WORKER_GENERATION_PORT="${BN_WORKER_GENERATION_PORT:-8094}"
+for _p in "$BACKEND_PORT" "$FRONTEND_PORT" "$WATCHDOG_PORT" "$WORKER_CORE_PORT" "$WORKER_MEDIA_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT"; do
   case "$_p" in ''|*[!0-9]*) printf 'invalid port setting: %s\n' "$_p" >&2; exit 1 ;; esac
   [ "$_p" -ge 1 ] && [ "$_p" -le 65535 ] || { printf 'port out of range: %s\n' "$_p" >&2; exit 1; }
 done
@@ -557,6 +561,8 @@ cmd_health() {
   # Mission 38 lane H: local workers, when started by ./dev.sh workers (readyz = polling its task queue)
   [ -f "$RUN_DIR/worker-core.pid" ] && check "Worker core (proto-core)" "http://127.0.0.1:$WORKER_CORE_PORT/readyz"
   [ -f "$RUN_DIR/worker-media.pid" ] && check "Worker media (proto-media)" "http://127.0.0.1:$WORKER_MEDIA_PORT/readyz"
+  [ -f "$RUN_DIR/worker-publisher.pid" ] && check "Worker publisher (proto-publisher)" "http://127.0.0.1:$WORKER_PUBLISHER_PORT/readyz"
+  [ -f "$RUN_DIR/worker-generation.pid" ] && check "Worker generation (proto-generation)" "http://127.0.0.1:$WORKER_GENERATION_PORT/readyz"
   curl -s --max-time 5 "http://127.0.0.1:$BACKEND_PORT/sandbox/v1/system/health" 2>/dev/null | sed 's/^/  /' || true
   echo
 }
@@ -697,14 +703,22 @@ write_idp_env() { # print-env output -> .run/idp.env (atomic, 0600)
 # provider/publish credential (the role guard would refuse with exit 3 anyway). core: sandbox DB app role + audit key
 # (from .local/sandbox.env); media: no DB, no audit key, no credentials. Temporal: BN_TEMPORAL_TARGET (default the
 # dev stack 127.0.0.1:7233) and BN_TEMPORAL_NAMESPACE (default brain-nexus-dev). Health :8091 (core) / :8092 (media).
+# publisher (Mission 44): sandbox publications only, never part of `all`. It is the one worker that gets the token vault
+# key, only from this shell (BN_YOUTUBE_TOKEN_KEY: the existing key, never a new one) and only with
+# BN_PUBLISHER_WORKER_ENABLED=1, which the API needs as well to start a publication in queue mode. Health :8093.
+# generation (Mission 44, PROPOSED ADR-0073): real provider orders of a run that a person started, development only, never part
+# of `all`. The one worker with provider keys, only with BN_GENERATION_WORKER_ENABLED=1. This shell never reads a key: the
+# worker takes the three provider keys from the shell environment or, itself, from the root .env. Every order still needs the
+# owner's development authorization (./dev.sh activate-benchmark). Give the API the same switch, so that it queues real runs
+# while the worker is away. Health :8094.
 # Opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up   (starts both workers before the backend;
 # the default `inprocess` mode starts no worker and is unchanged).
 dispatch_mode() {
   local m; m="$(printf '%s' "${BN_TEMPORAL_DISPATCH:-inprocess}" | tr '[:upper:]' '[:lower:]')"
   case "$m" in inprocess|queue) printf '%s' "$m" ;; *) die "BN_TEMPORAL_DISPATCH must be inprocess or queue (got '$m')" ;; esac
 }
-worker_port() { [ "$1" = core ] && echo "$WORKER_CORE_PORT" || echo "$WORKER_MEDIA_PORT"; }
-worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media) echo "$1" ;; *) die "role must be core, media or all" ;; esac; }
+worker_port() { case "$1" in core) echo "$WORKER_CORE_PORT" ;; publisher) echo "$WORKER_PUBLISHER_PORT" ;; generation) echo "$WORKER_GENERATION_PORT" ;; *) echo "$WORKER_MEDIA_PORT" ;; esac; }
+worker_roles() { case "${1:-all}" in all) echo "core media" ;; core|media|publisher|generation) echo "$1" ;; *) die "role must be core, media, publisher, generation or all (core and media)" ;; esac; }
 workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$(worker_port "$r")/readyz" || return 1; done; }
 
 # Mission 41 central (item 11): the media store backend the API uses (non-secret: the shell, else the root .env).
@@ -717,9 +731,10 @@ worker_env_lines() { # role
   done
   printf 'BN_ENV=dev\nBN_CONFIG_FILES=0\nPYTHONPATH=%s\nPYTHONUNBUFFERED=1\n' "$BACKEND/src"
   printf 'BN_TEMPORAL_TARGET=%s\nBN_TEMPORAL_NAMESPACE=%s\n' "${BN_TEMPORAL_TARGET:-127.0.0.1:7233}" "${BN_TEMPORAL_NAMESPACE:-brain-nexus-dev}"
-  printf 'BN_PROVIDER_REAL_ENABLED=0\nBN_WORKER_STATUS_FILE=%s\n' "$RUN_DIR/worker-$role.status.json"
+  v=0; [ "$role" = generation ] && [ "${BN_GENERATION_WORKER_ENABLED:-0}" = 1 ] && v=1
+  printf 'BN_PROVIDER_REAL_ENABLED=%s\nBN_WORKER_STATUS_FILE=%s\n' "$v" "$RUN_DIR/worker-$role.status.json"
   # Non-secret worker tuning / media tool settings pass through when the developer set them.
-  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
+  for k in BN_TEMPORAL_CORE_QUEUE BN_TEMPORAL_MEDIA_QUEUE BN_TEMPORAL_PUBLISHER_QUEUE BN_TEMPORAL_GENERATION_QUEUE BN_WORKER_MAX_ACTIVITIES BN_WORKER_MAX_WORKFLOW_TASKS \
            BN_WORKER_GRACEFUL_SHUTDOWN_S BN_WORKER_HEARTBEAT_S BN_WORKER_HEARTBEAT_TIMEOUT_S BN_FFMPEG_PATH \
            BN_MEDIA_RENDERER BN_MEDIA_VIDEO_CODEC BN_MEDIA_FFMPEG_LICENSE_POLICY BN_MEDIA_SCRATCH_DIR BN_BRAND_FONTS_DIR \
            BN_BRAND_TEMPLATES_FILE; do
@@ -749,14 +764,33 @@ worker_env_lines() { # role
       fi
     fi
   fi
-  if [ "$role" = core ]; then
+  if [ "$role" = publisher ]; then
+    printf 'BN_PUBLISHER_WORKER_ENABLED=%s\nBN_YOUTUBE_REAL_TRANSPORT=0\n' "${BN_PUBLISHER_WORKER_ENABLED:-0}"
+    for k in GOOGLE_CLIENT_ID GOOGLE_PROJECT_ID GOOGLE_REDIRECT_URI; do
+      v="${!k:-$(root_env_value "$k")}"; [ -z "$v" ] || printf '%s=%s\n' "$k" "$v"
+    done
+    if [ "${BN_PUBLISHER_WORKER_ENABLED:-0}" = 1 ]; then
+      for k in BN_YOUTUBE_TOKEN_KEY BN_YOUTUBE_TOKEN_KEY_ID GOOGLE_CLIENT_SECRET; do
+        [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
+      done
+    fi
+  fi
+  if [ "$role" = generation ]; then
+    printf 'BN_GENERATION_WORKER_ENABLED=%s\n' "${BN_GENERATION_WORKER_ENABLED:-0}"
+    if [ "${BN_GENERATION_WORKER_ENABLED:-0}" = 1 ]; then
+      for k in OPENAI_API_KEY ELEVENLABS_API_KEY HEYGEN_API_KEY; do
+        [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
+      done
+    fi
+  fi
+  if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ]; then
     load_sandbox_env
     printf 'BN_PROTO_APP_PASSWORD=%s\nBN_PROTO_AUDIT_HMAC_KEY=%s\nBN_PROTO_AUDIT_KEY_ID=%s\n' \
       "$BN_SANDBOX_APP_PASSWORD" "$BN_SANDBOX_AUDIT_KEY" "$BN_SANDBOX_AUDIT_KEY_ID"
     # POSTGRES_PORT/host come from the compose file layer (read, never exported, so the guard sees no admin value).
     printf 'BN_COMPOSE_ENV_FILE=%s\nBN_SANDBOX_STATE_FILE=%s\nBN_MEDIA_STORE_DIR=%s\n' "$(compose_env)" "$STATE_FILE" \
       "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"
-    printf 'BN_PRODUCTION_RUNS_DIR=%s\n' "$PRODUCTION_RUNS_DIR"  # the API reads the run artifacts the worker writes
+    [ "$role" = publisher ] || printf 'BN_PRODUCTION_RUNS_DIR=%s\n' "$PRODUCTION_RUNS_DIR"  # the API reads the run artifacts the worker writes
   fi
 }
 # Runs a command in the role's clean environment.
@@ -799,16 +833,16 @@ cmd_workers() {
         record_listener "worker-$r" "$port"
       done ;;
     stop)
-      for r in $(worker_roles "${1:-all}"); do stop_pidfile "worker-$r"; done ;;
+      for r in $(worker_roles "${1:-all}") $([ "${1:-all}" = all ] && for r in publisher generation; do [ -f "$RUN_DIR/worker-$r.pid" ] && echo "$r"; done); do stop_pidfile "worker-$r"; done ;;
     status)
-      for r in core media; do
+      for r in core media publisher generation; do
         local port body; port="$(worker_port "$r")"
         body="$(curl -s --max-time 3 "http://127.0.0.1:$port/status" 2>/dev/null || true)"
         if [ -n "$body" ]; then printf '  worker %-5s :%s  %s\n' "$r" "$port" "$body"
         else printf '  worker %-5s :%s  not running\n' "$r" "$port"; fi
       done
       say "API dispatch mode for ./dev.sh backend: $(dispatch_mode)" ;;
-    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|all]" ;;
+    *) die "usage: ./dev.sh workers start|stop|status|check [core|media|publisher|generation|all]" ;;
   esac
 }
 stop_pidfile() { # name -> stops the process recorded in .run/<name>.pid (listener tree on Windows)
@@ -902,7 +936,18 @@ cmd_selftest() {
   printf 'BN_SANDBOX_APP_PASSWORD=p\nBN_SANDBOX_AUDIT_KEY=%s\nBN_SANDBOX_AUDIT_KEY_ID=sandbox-dev-x\nBN_SANDBOX_TOKEN=t\n' \
     "$(printf '0%.0s' $(seq 1 64))" >"$t/sandbox.env"
   printf 'POSTGRES_USER=u\nPOSTGRES_PASSWORD=p\n' >"$t/compose.env"
-  local media core
+  local media core pub
+  # Mission 44: the vault key reaches the publisher worker only, only from the shell and only when it is switched on
+  pub="$(BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=k OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines publisher | cut -d= -f1 | tr '\n' ' ')"
+  case " $pub " in *" OPENAI_API_KEY "*|*" POSTGRES_"*|*" BN_PRODUCTION_RUNS_DIR "*) bad "publisher env holds something it must not" ;; *" BN_YOUTUBE_TOKEN_KEY "*) ok "publisher env: vault key from the shell, no provider or admin credential" ;; *) bad "publisher env lacks the vault key" ;; esac
+  pub="$(BN_PUBLISHER_WORKER_ENABLED= BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines publisher)$(BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core)$(BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" worker_env_lines media)"
+  case "$pub" in *BN_YOUTUBE_TOKEN_KEY*) bad "the vault key reached a worker that must not have it" ;; *) ok "no vault key for core, media or a publisher that is off" ;; esac
+  [ "$(worker_roles all)" = "core media" ] && ok "the publisher is never started by 'all'" || bad "'all' starts the publisher"
+  # Mission 44: provider keys reach the generation worker only, and only when it is switched on
+  pub="$(BN_GENERATION_WORKER_ENABLED=1 OPENAI_API_KEY=x BN_YOUTUBE_TOKEN_KEY=k SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines generation | tr '\n' ' ')"
+  case " $pub " in *" BN_YOUTUBE_TOKEN_KEY="*|*" POSTGRES_"*|*" BN_PROVIDER_REAL_ENABLED=0 "*) bad "generation env holds something it must not" ;; *" OPENAI_API_KEY="*) ok "generation env: provider keys, no vault or admin credential" ;; *) bad "generation env lacks the provider key" ;; esac
+  pub="$(BN_GENERATION_WORKER_ENABLED= OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines generation; for r in core media publisher; do BN_GENERATION_WORKER_ENABLED=1 OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines "$r"; done)"
+  case "$pub" in *OPENAI_API_KEY*|*BN_PROVIDER_REAL_ENABLED=1*) bad "a provider key reached a worker that must not have it" ;; *) ok "no provider key for core, media, publisher or a generation worker that is off" ;; esac
   media="$(OPENAI_API_KEY=x HEYGEN_API_KEY=y BN_PROTO_DEV_TOKENS=z SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
   core="$(OPENAI_API_KEY=x SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" worker_env_lines core | cut -d= -f1 | tr '\n' ' ')"
   case " $media $core " in *" OPENAI_API_KEY "*|*" HEYGEN_API_KEY "*|*" BN_PROTO_DEV_TOKENS "*|*" POSTGRES_"*) bad "credential leaked into a worker env" ;; *) ok "no provider/dev/admin credential reaches a worker env" ;; esac
@@ -1168,9 +1213,9 @@ cmd_cloudinary() {
 [ "${1:-}" = cloudinary ] && { shift; cmd_cloudinary "$@"; exit $?; }
 # ---- end Cloudinary lane ----
 # ---- Mission 41 Lane E (operator-approved beyond RC4): real-provider benchmark (OP-11, OP-13, OP-16) ----
-# ./dev.sh benchmark plan [--stage first|full] [--mode live|mock]   max cost per operation (offline: no DB, no network)
+# ./dev.sh benchmark plan [--stage smoke|full] [--mode live|mock]   max cost per operation (offline: no DB, no network)
 # ./dev.sh benchmark readiness [--check]   provider readiness matrix -> docs/sandbox/M41_PROVIDER_READINESS.json
-# ./dev.sh benchmark run --tenant T --brand B [--stage first|full] [--seed-synthetic-brand] [--out FILE]
+# ./dev.sh benchmark run --tenant T --brand B [--stage smoke|full] [--seed-synthetic-brand] [--out FILE]
 #                                          mock providers by default (every output synthetic: true)
 # ./dev.sh benchmark run --mode live ...   HUMAN ONLY: interactive terminal; every activation record, approved cap
 #                                          and remaining budget is checked before anything is submitted
@@ -1194,6 +1239,33 @@ cmd_benchmark() {
 }
 [ "${1:-}" = benchmark ] && { shift; cmd_benchmark "$@"; exit $?; }
 # ---- end Mission 41 Lane E ----
+# ---- Mission 44 (operator-approved beyond RC4): one guided command for the real benchmark (OP-11) ----
+# ./dev.sh activate-benchmark --new             the empty approval file -> .local/benchmark_approval.json
+# ./dev.sh activate-benchmark --read-accounts   HUMAN ONLY, free reads: plans, voices, stock avatars, HeyGen's prices
+# ./dev.sh activate-benchmark --presenters      offline: the three recommended presenters from the last reading
+# ./dev.sh activate-benchmark --previews        offline: a local page with the pictures, to choose a presenter
+#   --root PATH  with one of these three, from a worktree: the .env and .local of the main project are used, not copied
+# ./dev.sh activate-benchmark --check           offline, read-only: everything that is missing, and the highest cost
+# ./dev.sh activate-benchmark --stop            anyone, at any time: stop all paid orders of the client now
+# ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: one typed sentence of the owner (mode development), or
+#                                               every decision of the three people (mode staging)
+person_python() {  # Git Bash hides the terminal from Windows Python: winpty gives it back
+  if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then winpty "$@"; else "$@"; fi
+}
+cmd_activate_benchmark() {
+  local p; p="$(py)"
+  case " $* " in
+    # no database needed
+    *" --check "*|*" --new "*|*" --presenters "*|*" --previews "*|*" --help "*|*" -h "*)
+      ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/activate_benchmark.py "$@" ); return ;;
+    *" --read-accounts "*)  # no database either, but a real terminal: a person runs it
+      ( export PYTHONPATH="$BACKEND/src"; cd "$BACKEND" && person_python "$p" scripts/activate_benchmark.py "$@" ); return ;;
+    *) sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)" ;;
+  esac
+  with_backend_env person_python "$p" scripts/activate_benchmark.py "$@"
+}
+[ "${1:-}" = activate-benchmark ] && { shift; cmd_activate_benchmark "$@"; exit $?; }
+# ---- end Mission 44 ----
 
 # Mission 39 lane I: supply-chain inventory. Offline lockfile SBOMs + licence policy (exit 1 on a flagged runtime
 # licence), then optional image SBOMs through the digest-pinned Trivy (tools/ci/image_sbom.sh). Never deploys/pushes.

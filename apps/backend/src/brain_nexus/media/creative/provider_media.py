@@ -51,12 +51,14 @@ class ProviderInput(BaseModel):
 
     role: Role
     asset_sha256: str = Field(pattern=SHA)
-    unit_id: str | None = Field(default=None, pattern=UNIT)  # None: the whole production (artwork)
+    unit_id: str | None = Field(default=None, pattern=UNIT)  # None: the whole production (artwork only)
     provider_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     model_id: str | None = Field(default=None, max_length=120)
     provider_request_id: str = Field(min_length=1, max_length=200)
     receipt: str = Field(min_length=1, max_length=64)  # provider_requests.request_id
     clearance: Clearance | None = None  # the latest human rights decision when the job was authorized
+    # spoken roles: the word times the provider returned with this recording: (word, start ms, end ms)
+    words: tuple[tuple[str, int, int], ...] = Field(default=(), max_length=4000)
 
 
 def _stored(store: Any, tenant: str, brand: str, sha: str) -> Any:
@@ -160,6 +162,10 @@ def image_tones(data: bytes) -> tuple[str, ...]:
 
     im = Image.open(io.BytesIO(data)).convert("RGB")
     im.thumbnail((96, 96))
+    return _tones(im)
+
+
+def _tones(im: Any) -> tuple[str, ...]:
     raw = im.tobytes()
     px = sorted((tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)),
                 key=lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
@@ -167,21 +173,90 @@ def image_tones(data: bytes) -> tuple[str, ...]:
     return tuple(dict.fromkeys("#%02X%02X%02X" % px[round(n * q)] for q in (0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99)))
 
 
+Box = tuple[float, float, float, float]  # x, y, w, h
+
+
+def _grid(im: Any, side: int = 48) -> list[list[float]]:
+    """How much there is to see in each cell of the picture (0..1): edges and colour that stands out."""
+    from PIL import Image, ImageChops, ImageFilter
+
+    cols, rows = (side, max(8, round(side * im.height / im.width))) if im.width >= im.height else (
+        max(8, round(side * im.width / im.height)), side)
+    small = im.resize((cols * 6, rows * 6), Image.Resampling.BOX)
+    soft = small.filter(ImageFilter.GaussianBlur(1.2))
+    edge = soft.convert("L").filter(ImageFilter.FIND_EDGES)
+    mean = soft.resize((1, 1), Image.Resampling.BOX).resize(small.size)
+    odd = ImageChops.difference(soft, mean).convert("L").point(lambda v: v // 3)
+    e = ImageChops.add(edge, odd).crop((1, 1, small.width - 1, small.height - 1)).resize(
+        (cols, rows), Image.Resampling.BOX).tobytes()
+    top = max(e) or 1
+    return [[e[r * cols + c] / top for c in range(cols)] for r in range(rows)]
+
+
+def _focus(grid: list[list[float]]) -> Box:
+    """Where the subject is (fractions of the picture): the span of the cells that stand out, the centre first."""
+    rows, cols = len(grid), len(grid[0])
+    w = [[g * (1.15 - 0.55 * (abs((c + 0.5) / cols - 0.5) * 2) ** 2) for c, g in enumerate(row)] for row in grid]
+    flat = sorted(v for row in w for v in row)
+    cut = max(flat[int(len(flat) * 0.8)], flat[-1] * 0.25)
+    xs, ys = [0.0] * cols, [0.0] * rows
+    for r in range(rows):
+        for c in range(cols):
+            v = w[r][c] if w[r][c] >= cut else 0.0
+            xs[c] += v
+            ys[r] += v
+
+    def span(v: list[float]) -> tuple[float, float]:
+        tot, acc, lo, hi = sum(v) or 1.0, 0.0, 0, len(v) - 1
+        for i, x in enumerate(v):
+            if acc < 0.04 * tot <= acc + x:
+                lo = i
+            if acc < 0.96 * tot <= acc + x:
+                hi = i
+            acc += x
+        return lo / len(v), (hi + 1) / len(v)
+    (x0, x1), (y0, y1) = span(xs), span(ys)
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def _cover(a: Box, b: Box) -> float:
+    """The share of ``a`` that lies inside ``b``."""
+    w = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    h = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return max(0.0, w) * max(0.0, h) / max(1e-9, a[2] * a[3])
+
+
+@dataclass(frozen=True)
+class View:
+    """A part of a picture chosen for a box."""
+    box: Box  # fractions of the picture
+    cost: float  # lower is better
+    seen: float  # share of the subject that is visible
+    under: float  # share of the subject that lies under the words
+
+    @property
+    def holds_words(self) -> bool:
+        return self.seen >= 0.9 and self.under <= 0.14
+
+
 @dataclass
 class Artwork:
-    """A provider image as the artwork layer: ``svg()`` fills the same slot as the procedural stand-in."""
+    """A provider image as the artwork layer. ``crop`` chooses the part a box shows so that the subject stays in it and
+    clear of the words; ``svg`` draws that part; ``region_tones`` measures the colours text would stand on."""
 
     data_uri: str
     width: int
     height: int
     tones: tuple[str, ...]
-
-    # where the picture is anchored when a box crops it: a repair or another unit shows a different part
-    ANCHORS = ("xMidYMid", "xMinYMid", "xMaxYMid", "xMidYMin", "xMidYMax")
+    image: Any = field(default=None, repr=False)
+    grid: list[list[float]] = field(default_factory=list, repr=False)
+    focus: Box = (0.25, 0.25, 0.5, 0.5)
+    dhash: str = ""
+    detail: float = 1.0  # spread of the picture's lightness (0..1): near 0 it is an empty field
 
     @classmethod
     def load(cls, data: bytes) -> Artwork:
-        from PIL import Image
+        from PIL import Image, ImageStat
 
         im = Image.open(io.BytesIO(data)).convert("RGB")
         tones = image_tones(data)
@@ -189,13 +264,90 @@ class Artwork:
             im.thumbnail((MAX_ART_SIDE, MAX_ART_SIDE))
         buf = io.BytesIO()
         im.save(buf, format="JPEG", quality=92, subsampling=0)
-        return cls("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), *im.size, tones)
+        grid = _grid(im)
+        small = im.convert("L").resize((9, 8))
+        px = small.tobytes()
+        bits = "".join("1" if px[r * 9 + c] > px[r * 9 + c + 1] else "0" for r in range(8) for c in range(8))
+        spread = max(ImageStat.Stat(im.resize((64, 64), Image.Resampling.BOX)).stddev) / 128
+        return cls("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), *im.size, tones, im,
+                   grid, _focus(grid), f"{int(bits, 2):016x}", round(min(1.0, spread), 4))
 
-    def svg(self, anchor: int = 0) -> str:
+    def energy(self, region: Box) -> float:
+        """How busy a part of the picture is (fractions of the picture), 0..1."""
+        rows, cols = len(self.grid), len(self.grid[0]) if self.grid else 0
+        if not cols:
+            return 0.0
+        r0, r1 = int(max(0.0, region[1]) * rows), int(min(1.0, region[1] + region[3]) * rows)
+        c0, c1 = int(max(0.0, region[0]) * cols), int(min(1.0, region[0] + region[2]) * cols)
+        v = [self.grid[r][c] for r in range(r0, max(r0 + 1, r1)) if r < rows for c in range(c0, max(c0 + 1, c1))
+             if c < cols]
+        return sum(v) / len(v) if v else 0.0
+
+    def crop(self, w: float, h: float, *, at: tuple[float, float] = (0.5, 0.5), text: Box | None = None,
+             variant: int = 0) -> View:
+        """The part of the picture that fills a ``w`` x ``h`` box.
+        ``at``: where in the box the subject should stand; ``text``: where words lie over it (fractions of the box).
+        ``variant`` > 0: a closer view from another side, when the same picture is shown again."""
+        ratio = (w / h) / (self.width / self.height)
+        bw, bh = (1.0, 1.0 / ratio) if ratio >= 1 else (ratio, 1.0)  # the largest part of that shape
+        fx, fy, fw, fh = self.focus
+        # soft parts of a subject (a lid, a leaf tip) stand out less than the rest: it is taken a little larger
+        x0, y0 = max(0.0, fx - 0.05), max(0.0, fy - 0.07)
+        whole = (x0, y0, min(1.0, fx + fw + 0.05) - x0, min(1.0, fy + fh + 0.02) - y0)
+        best: View | None = None
+        base = 1.0 if not variant else (1.22, 1.38, 1.12, 1.3)[(variant - 1) % 4]
+        side = (0.0, -0.13, 0.13, -0.08, 0.08)[variant % 5]
+        for zoom in (base, base * 1.1, base * 1.22):
+            cw, ch = bw / zoom, bh / zoom
+            for ay in dict.fromkeys((at[1], at[1] - 0.08, at[1] + 0.08)):
+                ax = at[0] + side
+                x = min(1 - cw, max(0.0, fx + fw / 2 - ax * cw))
+                y = min(1 - ch, max(0.0, fy + fh / 2 - ay * ch))
+                box = (x, y, cw, ch)
+                seen = _cover(whole, box)
+                cost, hidden = (1 - seen) * 2.2 + (zoom / base - 1) * 0.9 + abs(ay - at[1]) * 0.3, 0.0
+                cost += 0.15 * abs((fy + fh / 2 - y) / ch - at[1])
+                if text is not None:
+                    under = (x + text[0] * cw, y + text[1] * ch, text[2] * cw, text[3] * ch)
+                    hidden = _cover(self.focus, under)
+                    cost += hidden * 1.6 + self.energy(under) * 1.2
+                if best is None or cost < best.cost - 1e-6:
+                    best = View(box, round(cost, 4), round(seen, 3), round(hidden, 3))
+        assert best is not None
+        return best
+
+    def part(self, crop: Box, size: tuple[int, int]) -> Any:
+        """The cropped part as an RGB image of ``size``."""
+        from PIL import Image
+
+        x, y, w, h = (crop[0] * self.width, crop[1] * self.height, crop[2] * self.width, crop[3] * self.height)
+        return self.image.resize(size, Image.Resampling.LANCZOS, box=(x, y, min(self.width, x + w),
+                                                                       min(self.height, y + h)))
+
+    def region_tones(self, crop: Box, region: Box) -> tuple[str, ...]:
+        """Colours at fixed luminance percentiles of the part of ``crop`` under ``region`` (fractions of the box)."""
+        x, y = crop[0] + max(0.0, region[0]) * crop[2], crop[1] + max(0.0, region[1]) * crop[3]
+        w = min(1.0, region[2]) * crop[2]
+        h = min(1.0, region[3]) * crop[3]
+        x, y = min(x, 0.99), min(y, 0.99)
+        return _tones(self.part((x, y, max(0.01, min(w, 1 - x)), max(0.01, min(h, 1 - y))), (64, 64)))
+
+    def svg(self, crop: Box | None = None) -> str:
         w, h = self.width, self.height
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-                f'preserveAspectRatio="{self.ANCHORS[anchor % len(self.ANCHORS)]} slice" role="img" '
+        c = crop or (0.0, 0.0, 1.0, 1.0)
+        view = f"{c[0] * w:.2f} {c[1] * h:.2f} {c[2] * w:.2f} {c[3] * h:.2f}"
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}" width="{w}" height="{h}" '
+                f'preserveAspectRatio="xMidYMid slice" role="img" '
                 f'aria-label="AI-generated artwork"><image width="{w}" height="{h}" href="{self.data_uri}"/></svg>')
+
+
+@dataclass(frozen=True)
+class UnitArtwork:
+    """The picture one unit shows and where it comes from."""
+    art: Artwork
+    sha256: str
+    source: Literal["own", "whole_piece", "borrowed"]
+    variant: int  # 0: the picture as it is; more: another view of a picture already shown
 
 
 @dataclass
@@ -205,7 +357,33 @@ class ProviderMedia:
     inputs: tuple[ProviderInput, ...] = ()
     records: dict[str, Any] = field(default_factory=dict)  # sha256 -> StoredAsset
     data: dict[str, bytes] = field(default_factory=dict)
-    artwork: Artwork | None = None
+    artwork: Artwork | None = None  # the whole-piece picture
+    unit_artwork: dict[str, Artwork] = field(default_factory=dict)  # pictures made for one unit
+
+    def artwork_for(self, brief: Any, index: int, seed: int = 0) -> UnitArtwork | None:
+        """The picture of unit ``index``: its own, the whole-piece one, or a closer view of another unit's. ``seed``
+        (a repair) moves the view on."""
+        arts = self.of("artwork")
+        if not arts or index >= len(brief.units):
+            return None
+
+        def pick(i: int) -> str | None:
+            uid = brief.units[i].unit_id
+            if uid in arts:
+                return uid
+            if None in arts:
+                return None
+            have = [k for k, u in enumerate(brief.units) if u.unit_id in arts]
+            return brief.units[have[i % len(have)]].unit_id if have else None
+        mine = pick(index)
+        if mine is None and self.artwork is None:
+            return None  # only units outside this brief have one
+        a = self.unit_artwork[mine] if mine is not None else self.artwork
+        assert a is not None
+        own = brief.units[index].unit_id == mine
+        again = sum(pick(i) == mine and brief.units[i].unit_id != mine for i in range(index))
+        return UnitArtwork(a, arts[mine].asset_sha256, "own" if own else "whole_piece" if mine is None else "borrowed",
+                           (0 if own else again if mine is None else again + 1) + seed)
 
     def of(self, role: Role) -> dict[str | None, ProviderInput]:
         return {i.unit_id: i for i in self.inputs if i.role == role}
@@ -243,9 +421,8 @@ def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
         if (i.role, i.unit_id) in seen:
             raise ProviderMediaRefused("PROVIDER_MEDIA_DUPLICATE", f"two {i.role} assets for {i.unit_id or 'the item'}")
         seen.add((i.role, i.unit_id))
-        if (i.role == "artwork") != (i.unit_id is None):
-            raise ProviderMediaRefused("PROVIDER_MEDIA_UNIT", "artwork applies to the whole item; narration and "
-                                       "presenter clips belong to one unit")
+        if i.role != "artwork" and i.unit_id is None:
+            raise ProviderMediaRefused("PROVIDER_MEDIA_UNIT", "narration and presenter clips belong to one unit")
         if i.role != "artwork" and brief.format_kind != "video":
             raise ProviderMediaRefused("PROVIDER_MEDIA_FORMAT", f"{brief.format_key} has no {i.role}")
         if i.unit_id is not None and i.unit_id not in units:
@@ -260,11 +437,14 @@ def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
         pm.records[i.asset_sha256] = rec if i.clearance is None else rec.model_copy(
             update={"provenance": i.clearance.apply(rec.provenance)})
         pm.data[i.asset_sha256] = ctx.store.get(ctx.tenant_id, ctx.brand_id, i.asset_sha256)  # hash-verified
-    art = pm.of("artwork").get(None)
-    if art is not None:
-        pm.artwork = Artwork.load(pm.data[art.asset_sha256])
+    for uid, art in pm.of("artwork").items():
+        loaded = Artwork.load(pm.data[art.asset_sha256])
+        if uid is None:
+            pm.artwork = loaded
+        else:
+            pm.unit_artwork[uid] = loaded
     return pm
 
 
-__all__ = ["Artwork", "ProviderInput", "ProviderMedia", "ProviderMediaRefused", "WPS_RANGE", "authorize", "available",
+__all__ = ["Artwork", "UnitArtwork", "View", "ProviderInput", "ProviderMedia", "ProviderMediaRefused", "WPS_RANGE", "authorize", "available",
            "check_provenance", "find_receipt", "image_tones", "load"]

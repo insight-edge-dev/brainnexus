@@ -43,12 +43,32 @@ POLICY_EXCEPTIONS = {
     # rows); the application role can never use it (same pattern as tenants_platform_directory).
     ("youtube_quota_ledger", "youtube_quota_ledger_project_total"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                     "app.quota_project_total"),
+    # Mission 44 (0051): work a stopped worker left behind is found across tenants. Owner-role only SELECTs, switched on
+    # solely inside the SECURITY DEFINER functions production_runs_to_hand_over and publication_jobs_to_look_up, which
+    # return ids (tenant, brand, record) and no content; the worker then opens each record in its own tenant scope.
+    ("brain_executions", "brain_executions_production_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.production_relay"),
+    ("publication_jobs", "publication_jobs_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup"),
+    ("publication_job_events", "publication_job_events_lookup"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                  "app.publication_lookup"),
     # Mission 41 Lane D (0042; operator-approved beyond RC4, OP-05): the Industry/Category/Subcategory/Niche taxonomy
     # is a platform-owned catalogue (names, slugs, keywords; never client data), like the plan catalogue above. Every
     # client may read it (a client's usable subtree comes from its own tenant-predicated authorizations, and the
     # niche-selection policy walks it with taxonomy_lineage); insert and update stay tenant-predicated (operator
     # tenant) AND need the platform-admin claim. Rows are never deleted (trigger + no grant).
     ("taxonomy_nodes", "taxonomy_nodes_read"): ("SELECT", "{public}", "true"),
+    # Mission 44 (0050; PROPOSED ADR-0072): the spending limits of the development testing mode count the whole
+    # installation. Owner-role only SELECT used solely inside SECURITY DEFINER functions that return sums or refusal
+    # codes, never rows; the application role sees its own client only (same pattern as youtube_quota_ledger above).
+    ("development_ledger", "development_ledger_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total"),
+    # Mission 44 (0056; PROPOSED ADR-0074): the credits of the one ElevenLabs account are shared by the installation. Owner-role
+    # only SELECTs used solely inside the SECURITY DEFINER function provider_credits, which returns sums, never rows.
+    ("provider_requests", "provider_requests_credits"): ("SELECT", "{" + OWNER_ROLE + "}", "app.provider_credits"),
+    ("provider_credit_readings", "provider_credit_readings_credits"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                       "app.provider_credits"),
+    # 0056: ElevenLabs' public list of speech models (names, limits, factors); no client data.
+    ("provider_speech_models", "provider_speech_models_read"): ("SELECT", "{public}", "true"),
+    ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                      "app.development_total"),
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}

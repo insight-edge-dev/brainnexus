@@ -7,7 +7,7 @@ a budget, a provider authorization, an approval or an account: those stay in the
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -106,4 +106,25 @@ def decide(rules: list[dict[str, Any]], *, trigger: str, event: str | None, at: 
     return None
 
 
-__all__ = ["EVENTS", "FailurePolicy", "MAX_AUTO_ATTEMPTS", "RoutingRule", "decide", "rule_issues"]
+def route(plan: dict[str, Any], *, trigger: str, event: str | None = None, at: datetime | None = None, run_number: int = 1,
+          requested_format: str | None = None) -> dict[str, Any]:
+    """Apply the plan's routing rules to the plan (Mission 43: decided once and recorded with the run). Returns what the
+    rule says, so the caller refuses a run that is held for a person."""
+    from brain_nexus.workflows.automation.definition import FORMAT_PIPELINE
+
+    if not plan.get("routing_rules"):
+        return {}
+    found = decide(plan["routing_rules"], trigger=trigger, event=event, at=at or datetime.now(timezone.utc),
+                   run_number=run_number, requested_format=requested_format)
+    plan["routing"] = found or {"rule": None, "why": ["no rule matched: the definition's own values"]}
+    then = (found or {}).get("then") or {}
+    if then.get("content_format"):
+        plan["pipeline"] = plan["pipeline_inputs"]["pipeline"] = FORMAT_PIPELINE[then["content_format"]]
+    if then.get("topic_source") == "knowledge":
+        plan.setdefault("topic_selection", {"source": "knowledge", "on_no_topic": "hold", "min_score": 0.0})
+    elif then.get("topic_source") == "requested":
+        plan.pop("topic_selection", None)
+    return then
+
+
+__all__ = ["EVENTS", "FailurePolicy", "MAX_AUTO_ATTEMPTS", "RoutingRule", "decide", "route", "rule_issues"]

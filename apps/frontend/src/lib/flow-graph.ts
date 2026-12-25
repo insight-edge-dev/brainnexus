@@ -31,9 +31,19 @@ export interface FlowNodeData {
   sub?: string;
   /** Execution state; undefined in the editor. */
   state?: string;
+  /** How long the step took, or has been working so far. */
+  time?: string;
+  /** Address of the first picture this step made, shown instead of the icon. */
+  picture?: string;
+  /** A real provider made the result. */
+  real?: boolean;
   tags?: string[];
   /** Validation problems (editor). */
   issues?: number;
+  /** What the problems are, one per line; the first is shown on the step itself (editor). */
+  problem?: string;
+  /** How many other steps this one does not wait for, and their names (editor). */
+  beside?: { count: number; names: string };
   /** A mandatory control: cannot be removed. */
   locked?: boolean;
   /** Nodes with the same group are drawn inside one labelled frame. */

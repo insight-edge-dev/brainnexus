@@ -1,0 +1,66 @@
+# BRAIN NEXUS publishing worker: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED, OFF BY DEFAULT.
+# Production HOLD (T19 -> T47 -> T50 -> T51). This file authorizes nothing: real publishing does not exist in the code.
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.publisher.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# Three switches keep it off: this overlay is in no default command, the service has the profile `publisher`, and
+# worker_main refuses to start without BN_PUBLISHER_WORKER_ENABLED=1.
+#
+# worker-publisher polls proto-publisher (PublicationWorkflow only). It is the only worker with the token vault key
+# (BN_PUBLISHER_SECRETS_FILE, a file no other service loads; the existing key, never a new one). It has no route to the
+# outside, so even a wrong setting cannot reach YouTube; an egress route is part of the T51 change, not of this file.
+services:
+  worker-publisher:
+    profiles: ["publisher"]
+    image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
+    command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "publisher", "--health-host", "0.0.0.0"]
+    restart: "on-failure:3"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/livez', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    environment:
+      BN_ENV: ${BN_DEPLOY_ENV}
+      BN_PUBLISHER_WORKER_ENABLED: ${BN_PUBLISHER_WORKER_ENABLED:-0}
+      BN_YOUTUBE_REAL_TRANSPORT: "0"
+      BN_LIVE_PUBLISHING: "0"
+      BN_PROVIDER_REAL_ENABLED: "0"
+      BN_PG_HOST: ${BN_PG_HOST:?}
+      BN_PG_PORT: ${BN_PG_PORT:-5432}
+      BN_DB_NAME: ${BN_DB_NAME:?}
+      BN_DB_OWNER_ROLE: ${BN_DB_OWNER_ROLE:?}
+      BN_DB_APP_ROLE: ${BN_DB_APP_ROLE:?}
+      BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?}
+      BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
+      BN_OBJECTSTORE_ENDPOINT: ${BN_OBJECTSTORE_ENDPOINT:?}
+      BN_WATCHDOG_URL: http://watchdog:8090/
+      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_PUBLISHER_MAX_ACTIVITIES:-2}
+      PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+      # Temporal mTLS: required in production (worker_main refuses without it), optional before.
+      BN_TEMPORAL_TLS_CA_FILE: ${BN_WORKER_PUBLISHER_TLS_CA_FILE:-}
+      BN_TEMPORAL_TLS_CERT_FILE: ${BN_WORKER_PUBLISHER_TLS_CERT_FILE:-}
+      BN_TEMPORAL_TLS_KEY_FILE: ${BN_WORKER_PUBLISHER_TLS_KEY_FILE:-}
+      BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:-}
+    volumes:
+      - ${BN_WORKER_PUBLISHER_TLS_DIR:-/etc/brain-nexus/temporal-tls/worker-publisher}:/run/brain-nexus/temporal-tls:ro
+    env_file:
+      - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
+      - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
+      - ${BN_PUBLISHER_SECRETS_FILE:-/etc/brain-nexus/secrets/publisher.env}
+    networks: [db, temporal-rpc]
+    deploy:
+      resources:
+        limits: { cpus: "${BN_WORKER_PUBLISHER_CPUS:-1.0}", memory: "${BN_WORKER_PUBLISHER_MEMORY:-1g}" }

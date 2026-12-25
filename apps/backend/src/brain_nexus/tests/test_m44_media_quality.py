@@ -1,0 +1,379 @@
+"""Mission 44 (operator OP-11/OP-16, beyond RC4): finished pieces from provider media, and a quality check that cannot
+pass a visibly broken one.
+
+Two pieces are made once from local test pictures, recordings and talking-head clips (``m44_media``: test fixtures,
+never real AI output, no provider is called). The good versions must have no defect; then each kind of damage is done to
+them and has to block, whatever the average score says.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import uuid
+
+import pytest
+
+from brain_nexus.media.creative import brief as B
+from brain_nexus.media.creative import produce as P
+from brain_nexus.media.creative import provider_media as PM
+from brain_nexus.media.creative import qc, repair
+from brain_nexus.media.creative import qc_media as qm
+from brain_nexus.media.creative import render as R
+from brain_nexus.media.creative.asset_plan import plan_assets
+from brain_nexus.media.render import engine
+from brain_nexus.media.rights import Provenance
+from brain_nexus.tests import m44_media as M
+from brain_nexus.tests.m44_copy import HINDI
+from brain_nexus.tests.test_m41_lc_produce import BR, T, _ctx
+
+pytestmark = pytest.mark.skipif(not R.available() or engine.ffmpeg_path() is None,
+                                reason="Node.js with Playwright/Chromium and FFmpeg are needed")
+PROVIDER = {"artwork": "openai", "narration": "elevenlabs", "presenter": "heygen"}
+SUBJECTS = ("jar", "blocks", "plant", "umbrella")
+
+
+def _brief(fmt, topic, platform, **kw):
+    return B.build_batch(tenant_id=T, brand_id=BR, seed="m44", requests=[
+        B.BriefRequest(topic=topic, format_key=fmt, platform=platform, **kw)]).briefs[0]
+
+
+def _put(ctx, role, data, unit=None, **kw):
+    rid = hashlib.sha256(data).hexdigest()[:32]
+    rec = ctx.store.put(T, BR, data, Provenance(source="provider_generated", provider_id=PROVIDER[role], request_id=rid),
+                        label=M.FIXTURE)
+    return PM.ProviderInput(role=role, unit_id=unit, asset_sha256=rec.sha256, provider_id=PROVIDER[role],
+                            provider_request_id=rid, receipt=str(uuid.uuid4()), **kw)
+
+
+def _pictures(ctx, b):
+    """One test picture per unit, in the format and with the subject where the asset plan orders it."""
+    out = []
+    for i, n in enumerate(x for x in plan_assets(b, max_images=99) if x.role == "artwork"):
+        q = n.width / n.height
+        size = (1536, 1024) if q > 1.25 else (1024, 1536) if q < 0.8 else (1024, 1024)
+        cx = 0.76 if "in the right third" in n.text and size[0] >= size[1] else 0.5
+        out.append(_put(ctx, "artwork", M.photo(i + 1, size, subject=SUBJECTS[i % 4], bright=i % 3 == 2, cx=cx), n.unit_id))
+    return out
+
+
+@pytest.fixture(scope="module")
+def design(tmp_path_factory):
+    ctx = _ctx(tmp_path_factory.mktemp("design"))
+    b = _brief("carousel", "Diversification basics", "whatsapp", units=4)
+    return b, P.produce_brief(ctx, b, provider_inputs=_pictures(ctx, b))
+
+
+@pytest.fixture(scope="module")
+def film(tmp_path_factory):
+    """A hybrid short: presenter, narrated scenes, pictures. One narration comes with the provider's word times."""
+    tmp = tmp_path_factory.mktemp("film")
+    ctx = _ctx(tmp)
+    b = _brief("hybrid_short", "Inflation and your savings", "youtube", units=4)
+    given = _pictures(ctx, b)
+    with_times = None
+    for i, u in enumerate(b.units):
+        wav, words = M.speech(B.timed_text(u, True), seed=i + 1)
+        if u.presenter:
+            given.append(_put(ctx, "presenter", M.head(wav, tmp / "fx", name=u.unit_id), u.unit_id))
+        elif with_times is None:
+            with_times = u.unit_id
+            given.append(_put(ctx, "narration", wav, u.unit_id, words=tuple(words)))
+        else:
+            given.append(_put(ctx, "narration", wav, u.unit_id))
+    return b, P.produce_brief(ctx, b, provider_inputs=given, scale=2), with_times, ctx
+
+
+def _report(b, production, **kw):
+    return qc.evaluate(b, production, tenant_id=T, brand_id=BR, **kw)
+
+
+def _ids(defects):
+    return {d.check_id.split(":")[0] for d in defects}
+
+
+# ---- the good pieces -------------------------------------------------------------------------------------------------
+def test_a_design_with_its_own_pictures_has_no_defect_and_waits_only_for_the_rights(design):
+    b, res = design
+    rep = _report(b, res)
+    assert rep.blocking_defects == (), rep.blocking_defects
+    assert _ids(rep.awaiting_decision) == {"R-MANIFEST", "R-ARTWORK"} and rep.verdict == "HELD"
+    assert rep.score == rep.rubric_score > qc.PASS_SCORE
+    units = res["artwork"]["units"]
+    assert [u["source"] for u in units] == ["own"] * 4 and len({u["asset_sha256"] for u in units}) == 4
+    for pg in res["pages"]:
+        assert pg["metrics"]["photo"][0]["subject_seen"] >= 0.75 and pg["metrics"]["contrast"]
+
+
+def test_a_video_follows_its_speech_and_its_captions_follow_the_words(film):
+    b, res, with_times, ctx = film
+    v = res["video"]
+    rep = _report(b, res)
+    assert _ids(rep.blocking_defects) == {"T-SCALE"}, rep.blocking_defects  # half size: a preview, nothing else
+    src = v["audio"]["provider_voice"]["sources"]
+    assert {s["unit_id"]: s["timing"] for s in src}[with_times] == "provider_word_timings"
+    assert {s["timing"] for s in src} == {"provider_word_timings", "measured_pauses"}
+    assert v["caption_timing"] == "measured_pauses+provider_word_timings"
+    for sc, s in zip(v["scenes"], src, strict=True):
+        assert sc["duration_ms"] >= s["duration_ms"]  # no scene cuts its speaker off ...
+        assert sc["duration_ms"] - s["duration_ms"] < 2500  # ... and none waits in silence
+        assert sc["start_ms"] <= s["words"][0][1] and s["words"][-1][2] <= sc["start_ms"] + sc["duration_ms"]
+    assert qm.caption_drift(v["srt"], src)[0] <= qm.MAX_DRIFT_MS
+    loud = v["validation"]["loudness"]
+    assert loud["within_target"] and loud["true_peak_dbtp"] <= -1.0
+    talk = [s for s in v["scenes"] if s["presenter"]]
+    assert {s["presenter_shown"] for s in talk} == {"full_frame"} and any(s["cutaway_ms"] for s in talk)
+    assert all(s["picture_motion"] for s in v["scenes"])
+    assert res["synthetic"] is False and v["presenter"]["synthetic"] is False
+    told = res["ai_disclosure"]
+    assert told["on_screen"] == "AI-generated presenter and voice" and "not a real person" in told["caption"]
+    assert all(told["on_screen"] in qc.rendered_text(s["metrics"]) for s in v["scenes"])
+    assert told["caption"].encode() in ctx.store.get(T, BR, v["primary_sha256"])  # it travels with the file
+
+
+def test_a_repair_of_the_captions_uses_the_measured_words_again(film):
+    b, res, _w, ctx = film
+    given = [PM.ProviderInput.model_validate(i) for i in res["provider_inputs"]]
+    again = P.produce_brief(ctx, b, provider_inputs=given, video_repair={
+        "components": ["subtitle"], "prior_manifest_sha256": res["manifest_sha256"], "min_cue_ms": 1400})
+    assert again["video"]["srt"] == res["video"]["srt"] and again["video"]["joined_sha256"] == res["video"]["joined_sha256"]
+
+
+def test_hindi_slides_are_shaped_from_a_licensed_font_and_stay_in_their_boxes(tmp_path):
+    ctx = _ctx(tmp_path)
+    b = _brief("carousel", "SIP की समझ", "whatsapp", units=4, language="hi", copy_override=HINDI)
+    rep = _report(b, P.produce_brief(ctx, b, provider_inputs=_pictures(ctx, b)))
+    assert rep.blocking_defects == (), rep.blocking_defects
+    by = {c.check_id.split(":")[0]: c for c in rep.checks}
+    assert by["P-GLYPHS"].passed and by["L-LANGUAGE"].passed and by["V-FIT"].passed
+
+
+def test_a_long_video_has_named_chapters_that_follow_the_speech(tmp_path):
+    ctx = _ctx(tmp_path)
+    b = _brief("longform_education", "Diversification basics", "youtube", units=7)
+    given = _pictures(ctx, b) + [_put(ctx, "narration", M.speech(B.timed_text(u, True), seed=i + 1)[0], u.unit_id)
+                                 for i, u in enumerate(b.units)]
+    res = P.produce_brief(ctx, b, provider_inputs=given, scale=4)
+    v = res["video"]
+    assert _ids(_report(b, res).blocking_defects) <= {"T-SCALE"}
+    ch = v["chapters"]
+    assert len(ch) >= 3 and ch[0]["start_ms"] == 0 and ch[-1]["end_ms"] == v["duration_ms"]
+    assert all(c["end_ms"] - c["start_ms"] >= 10_000 for c in ch)
+    starts = {s["start_ms"] for s in v["scenes"]}
+    assert all(c["start_ms"] in starts for c in ch)
+    (tmp_path / "v.mp4").write_bytes(ctx.store.get(T, BR, v["primary_sha256"]))
+    engine.run_ffmpeg(["-y", "-i", "v.mp4", "-f", "ffmetadata", "meta.txt"], cwd=tmp_path)
+    written = (tmp_path / "meta.txt").read_text(encoding="utf-8")
+    assert written.count("[CHAPTER]") == len(ch) and f"title={ch[1]['title']}" in written
+
+
+# ---- broken on purpose -----------------------------------------------------------------------------------------------
+def _pg(res):
+    return res["pages"][1]["metrics"]
+
+
+def _text(m, i, words):
+    next(t for t in m["texts"] if t["id"] == i)["text"] = words
+
+
+def _contrast(r):
+    next(c for c in _pg(r)["contrast"] if c["id"] == "headline")["ratio"] = 1.9
+
+
+def _fine_contrast(r):
+    next(c for c in _pg(r)["contrast"] if c["id"] == "disclaimer")["ratio"] = 3.4
+
+
+def _twin(r):
+    a, b = r["artwork"]["units"][:2]
+    b["dhash"] = a["dhash"]
+
+
+def _stand_in(r):
+    r["artwork"].update(used_in_render=False, stand_in="own drawing")
+
+
+DESIGN_DAMAGE = {
+    "text overflow": ("V-FIT", lambda r: _pg(r)["fit_boxes"][0].update(fit_ok=False)),
+    "text over text": ("V-COLLIDE", lambda r: _pg(r)["collisions"].append(["headline", "body"])),
+    "cut off text": ("V-CLIP", lambda r: _pg(r)["clipped"].append("headline")),
+    "text out of frame": ("P-FRAME", lambda r: _pg(r)["outside_frame"].append("headline")),
+    "unreadable headline": ("V-CONTRAST", _contrast),
+    "unreadable small print": ("V-CONTRAST", _fine_contrast),
+    "beheaded subject": ("V-SUBJECT", lambda r: _pg(r)["photo"][0].update(subject_seen=0.3)),
+    "empty picture": ("V-BLANK", lambda r: r["artwork"]["units"][2].update(detail=0.01)),
+    "same picture twice": ("V-DUPLICATE", _twin),
+    "stand-in shown as final": ("P-STANDIN", _stand_in),
+    "wrong figure": ("F-NUMBERS", lambda r: _text(_pg(r), "headline", "Returns of 37% every year")),
+    "wrong language": ("L-LANGUAGE", lambda r: _text(_pg(r), "headline", "अपना पैसा अलग-अलग जगह रखें")),
+    "AI media not disclosed": ("C-AI-LABEL", lambda r: _text(_pg(r), "badge", "")),
+    "no AI line for the caption": ("C-AI-CAPTION", lambda r: r.update(ai_disclosure=None))}
+
+
+def test_the_fine_print_is_readable_on_a_drawn_ground_and_mock_voice_hides_no_design_score(tmp_path):
+    """Drawn scenes, no provider media: the closing page puts the disclaimer on the picture's own ground."""
+    b = _brief("carousel", "Diversification basics", "whatsapp", units=4)
+    res = P.produce_brief(_ctx(tmp_path), b)
+    rep = _report(b, res)
+    assert not [c.detail for c in rep.checks if c.check_id.startswith("V-CONTRAST") and not c.passed]
+    draft = {**res, "video": {"audio": {"voice": {"kind": "timing_guide"}}}}
+    assert qc._draft_stand_ins(res) == set() and qc._draft_stand_ins(draft) == {"P-NARRATION"}
+    assert qc._draft_stand_ins({**draft, "synthetic": False}) == set()  # a piece that claims real media: no grace
+
+
+@pytest.mark.parametrize("damage", DESIGN_DAMAGE)
+def test_one_broken_slide_blocks_the_whole_design(design, damage):
+    b, good = design
+    check, breaks = DESIGN_DAMAGE[damage]
+    res = copy.deepcopy(good)
+    # with the rights decided, nothing but the defect itself can stop the piece
+    res["rights"].update(not_cleared=[], inputs=[{**i, "cleared": True} for i in res["rights"]["inputs"]])
+    assert _report(b, copy.deepcopy(res)).verdict == "QC_PASSED_PENDING_HUMAN_REVIEW"
+    breaks(res)
+    rep = _report(b, res)
+    assert check in _ids(rep.blocking_defects), (damage, rep.blocking_defects)
+    assert rep.verdict in ("HELD", "REPAIR_REQUIRED")
+    assert rep.rubric_score > qc.PASS_SCORE - 25  # the average alone would hardly notice ...
+    assert rep.score <= qc.BLOCKED_SCORE < rep.pass_score  # ... the shown score does
+
+
+def _voice(r):
+    return r["video"]["audio"]["provider_voice"]
+
+
+def _mute(r):
+    r["video"]["audio"].update(provider_voice=None, voice=None)
+
+
+def _tones(r):
+    r["video"]["audio"].update(provider_voice=None, voice="SYNTHETIC narration guide", voice_synthetic=True)
+
+
+def _drift(r):
+    for s in _voice(r)["sources"][1:]:
+        s["words"] = [[w, a + 700, z + 700] for w, a, z in s["words"]]
+
+
+def _badge(r, **change):
+    next(t for t in r["video"]["scenes"][1]["metrics"]["texts"] if t["id"] == "badge").update(change)
+
+
+FILM_DAMAGE = {
+    "AI voice not named on screen": ({"C-AI-LABEL"}, lambda r: _badge(r, text="Includes AI-generated media")),
+    "AI line too small to read": ({"C-AI-LABEL"}, lambda r: _badge(r, font_px=7.0)),
+    "AI line missing in the file": ({"C-AI-CAPTION"}, lambda r: r["video"].update(file_comment=None)),
+    "no narration": ({"P-NARRATION"}, _mute),
+    "timing tones shown as final": ({"P-STANDIN", "P-NARRATION"}, _tones),
+    "a silent scene": ({"P-NARRATION-GAPS"}, lambda r: _voice(r)["sources"].pop(1)),
+    "captions late": ({"T-CAPTION-DRIFT"}, _drift),
+    "other words in the captions": ({"T-CAPTION-DRIFT"}, lambda r: r["video"].update(
+        srt=r["video"]["srt"].replace("inflation", "deflation"))),
+    "no captions": ({"T-CAPTION-DRIFT"}, lambda r: r["video"].update(srt="", cues=0)),
+    "mock presenter": ({"P-PRESENTER", "P-STANDIN"}, lambda r: r["video"]["presenter"].update(
+        provider_id="mock", synthetic=True)),
+    "too loud": ({"T-LOUDNESS"}, lambda r: r["video"]["validation"]["loudness"].update(within_target=False))}
+
+
+@pytest.mark.parametrize("damage", FILM_DAMAGE)
+def test_one_broken_part_blocks_the_whole_video(film, damage):
+    b, good, _w, _c = film
+    checks, breaks = FILM_DAMAGE[damage]
+    res = copy.deepcopy(good)
+    breaks(res)
+    rep = _report(b, res)
+    assert checks <= _ids(rep.blocking_defects), (damage, rep.blocking_defects)
+    assert rep.verdict == "HELD" and rep.score <= qc.BLOCKED_SCORE
+
+
+def test_a_spoken_figure_without_evidence_and_the_wrong_spoken_language_block(film):
+    b, res, _w, _c = film
+    u = b.units[2]
+    for words, check in (("This fund returned 41% last year.", "F-SPOKEN"), (HINDI.key_message, "L-SPOKEN")):
+        other = b.model_copy(update={"units": (*b.units[:2], u.model_copy(update={"narration": words}), *b.units[3:])})
+        assert check in _ids(_report(other, res).blocking_defects)
+
+
+def test_older_reports_keep_their_digest(design):
+    b, res = design
+    rep = _report(b, res)
+    old = rep.model_dump(mode="json", exclude=qc._SINCE_V2 | {"report_sha256"}) | {"rubric_version": "op16.v1"}
+    want = hashlib.sha256(qc.json.dumps(old, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert qc.report_digest(qc.CreativeQcReport.model_validate(old)) == want
+
+
+# ---- external review -------------------------------------------------------------------------------------------------
+class Eye:
+    name, synthetic = "test-reviewer", True
+
+    def __init__(self, *findings, error=None):
+        self.findings, self.error = findings, error
+
+    def review(self, brief, production):
+        if self.error:
+            raise self.error
+        return self.findings
+
+
+def test_an_external_review_can_only_add_defects(design):
+    b, good = design
+    clear = copy.deepcopy(good)
+    clear["rights"].update(not_cleared=[], inputs=[{**i, "cleared": True} for i in clear["rights"]["inputs"]])
+    fine = _report(b, clear, reviewer=Eye())
+    assert fine.verdict == "QC_PASSED_PENDING_HUMAN_REVIEW" and fine.external_review.findings == 0
+    odd = qm.ReviewFinding(target=clear["pages"][0]["page_id"], severity="major", component="artwork",
+                           detail="the jar has two lids")
+    seen = _report(b, clear, reviewer=Eye(odd))
+    assert seen.verdict == "HELD" and seen.score <= qc.BLOCKED_SCORE and seen.blocking_defects[0].needs == "new_asset"
+    broken = copy.deepcopy(clear)
+    _contrast(broken)
+    assert _report(b, broken, reviewer=Eye()).verdict != "QC_PASSED_PENDING_HUMAN_REVIEW"  # praise clears nothing
+    lost = _report(b, clear, reviewer=Eye(error=RuntimeError("offline")))
+    assert lost.external_review.status == "failed" and lost.verdict == fine.verdict
+    with pytest.raises(ValueError):
+        qm.ReviewFinding(severity="info", component="artwork", detail="lovely")
+
+
+# ---- repair that would cost money ------------------------------------------------------------------------------------
+def test_a_repair_asks_for_a_new_asset_instead_of_buying_it(design, film):
+    b, good = design
+    res = copy.deepcopy(good)
+    for i in (1, 2, 3):
+        res["artwork"]["units"][i]["detail"] = 0.0
+        res["artwork"]["units"][i]["asset_sha256"] = str(i) * 64
+    rep = _report(b, res)
+    asks, refused = repair.asset_requests(b, res, rep)
+    assert len(asks) == 2 and asks[0].status == "REQUESTED_NOT_AUTHORIZED"  # three are empty, two may be asked for
+    assert refused == (f"V-BLANK:{b.units[3].unit_id}",)
+    assert asks[0].need.role == "artwork" and asks[0].need.unit_id == b.units[1].unit_id
+    assert asks[0].need.need_id == f"art:{b.units[1].unit_id}_r1" and "empty field" in asks[0].need.text
+    assert repair.asset_requests(b, res, rep, prior_requests=repair.MAX_NEW_ASSETS)[0] == ()
+    assert repair.asset_requests(b, {**res, "provider_inputs": []}, rep) == ((), ())  # a draft is no repair
+    # another view of the same picture is free: it is tried before a new one is asked for
+    dim = copy.deepcopy(good)
+    _contrast(dim)
+    r2 = _report(b, dim)
+    cid = next(d.check_id for d in r2.blocking_defects)
+    assert repair.asset_requests(b, dim, r2) == ((), ())
+    plan = repair.plan(b, dim, r2, attempt=1, history=[])
+    assert plan.render["overrides"][b.units[1].unit_id]["art_seed"] == 1
+    assert repair.asset_requests(b, dim, r2, history=[{"actions": [{"checks": [cid]}]}])[0][0].checks == (cid,)
+    # one scene without its voice: exactly that recording, with the same words
+    fb, fres, _w, _c = film
+    mute = copy.deepcopy(fres)
+    gone = _voice(mute)["sources"].pop(1)["unit_id"]
+    (ask,), none = repair.asset_requests(fb, mute, _report(fb, mute))
+    assert (ask.need.role, ask.need.unit_id, none) == ("narration", gone, ())
+    assert ask.need.text == B.timed_text(next(u for u in fb.units if u.unit_id == gone), True)
+
+
+def test_the_repair_run_stops_with_the_request_and_sends_nothing(design):
+    b, good = design
+    res = copy.deepcopy(good)
+    res["rights"].update(not_cleared=[], inputs=[{**i, "cleared": True} for i in res["rights"]["inputs"]])
+    _contrast(res)
+    tries = []
+    out = repair.run(b, res, _report(b, res), evaluate=lambda p, n: _report(b, p, attempt=n),
+                     render=lambda kw, n: tries.append(kw) or res)  # no view of this picture helps
+    assert len(tries) == repair.MAX_ATTEMPTS and out.final.verdict == "HELD"
+    assert len(out.asset_requests) == 1 and out.max_new_assets == 2
+    assert out.final.reasons[-1].startswith("NEW_ASSET_NEEDED: 1 new provider asset(s) requested, not generated")

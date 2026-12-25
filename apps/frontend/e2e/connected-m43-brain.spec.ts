@@ -12,7 +12,7 @@ const T = "2026-12-25T09:00:00.000Z";
 const RUN = "a47f506c-69a3-46cb-ac1c-5bf5a795c41e";
 const GEN = "696b63af-5fda-432c-a6a8-c8dfbbdce9b0";
 const agent = (role_id: string, name: string, o: Partial<MonitorAgent> = {}): MonitorAgent => ({
-  role_id, name, department: "Content", path: "EXECUTABLE", path_reason: "plan step", recently_active: false, steps: 0, failed_steps: 0, last_active_at: null, owns_steps_in: ["W09"], ran_in: [], ...o,
+  role_id, name, department: "Content", path: "EXECUTABLE", path_reason: "plan step", recently_active: false, steps: 0, failed_steps: 0, last_active_at: null, owns_steps_in: ["W09"], ran_in: [], has_handler: true, on_request: false, ...o,
 });
 const AGENTS = [
   agent("A15", "Writing Agent", { recently_active: true, steps: 3, failed_steps: 1, last_active_at: T, ran_in: ["W09"] }),

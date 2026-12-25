@@ -8,11 +8,23 @@ a new render can fix gets one bounded repair. The words are the run's own: nothi
 
 ``BN_PRODUCTION_DESIGN``: ``engine`` (default) or ``layout`` (the plain cards; used by test suites that test other
 stages). When the engine cannot make a piece (no renderer, a script it refuses) the run says so and uses the plain
-cards. Everything stays synthetic, publish BLOCKED, without any effect on the approval.
+cards.
+
+A run started in ``real`` mode by a person orders its pictures, speech and presenter clips here, once, for exactly what
+the brief needs (Mission 44, ``POST /media/generations``; every provider gate applies there). When they cannot be made
+the sandbox's own artwork is used, labelled as such, and the run is held with the full list of what is missing. Every
+other run stays synthetic. A worker that carries such a run out orders in the name of the person who started it
+(``media.generation.order_for_run``).
+
+A Hindi piece is made of Hindi words only: the run's own approved sentences, its topic and headings. English lines are
+left out, never used instead; a piece that would miss a needed text is held with WORDING_MISSING. Publish stays BLOCKED,
+without any effect on the approval.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import time
@@ -28,6 +40,9 @@ _KEEP = {"video": "video", "preview": "preview", "srt": "srt", "vtt": "vtt", "po
 _EXT = {"video/mp4": "mp4", "image/png": "png", "image/jpeg": "jpg", "application/x-subrip": "srt", "text/vtt": "vtt",
         "audio/wav": "wav", "application/json": "json"}
 MAX_POINTS = 8
+# Mission 44, PROPOSED: the most pictures and microcredits one real piece may order
+REAL_LIMITS = {"static": (1, 100_000), "whatsapp": (1, 100_000), "carousel": (4, 400_000), "shorts": (5, 4_500_000),
+               "longform": (10, 5_000_000)}
 BUSY_WAIT_S, BUSY_PAUSE_S = 900.0, 5.0
 
 
@@ -37,6 +52,15 @@ class Declined(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
         self.code, self.message = code, message
+
+
+_DEVA, _LATIN = re.compile(r"[\u0900-\u097F]"), re.compile(r"[A-Za-z]")
+
+
+def _hindi(t: str) -> bool:
+    """Mostly Devanagari letters (names and figures may be Latin): the share the runtime's language check asks for."""
+    d, a = len(_DEVA.findall(t)), len(_LATIN.findall(t))
+    return d > 0 and d >= 0.6 * (d + a)
 
 
 def enabled() -> bool:
@@ -65,7 +89,7 @@ def _said(execution: dict[str, Any], *kinds: str) -> str:
 
 
 def _norm(t: str) -> str:
-    return " ".join(re.sub(r"[^\w ]", " ", t.lower()).split())
+    return " ".join(re.sub(r"[^\w\u0900-\u0963 ]", " ", t.lower()).split())  # Hindi vowel signs are part of the word
 
 
 def points(sents: list[dict[str, Any]], titles: dict[str, str]) -> list[str]:
@@ -80,7 +104,7 @@ def points(sents: list[dict[str, Any]], titles: dict[str, str]) -> list[str]:
     out: list[str] = []
     seen: list[str] = []
     for ref, texts in by.items():
-        head = texts[0] if len(texts) > 1 and len(texts[0]) <= 60 and texts[0][-1:] not in ".?!" else ""
+        head = texts[0] if len(texts) > 1 and len(texts[0]) <= 60 and texts[0][-1:] not in ".?!।" else ""
         body = " ".join(texts[1:] if head else texts)
         head = head or titles.get(ref, "")
         said = _norm(body)
@@ -120,29 +144,45 @@ def _join(names: list[str]) -> str:
 
 
 def order(key: str, topic: str, execution: dict[str, Any], titles: dict[str, str], *, financial: bool,
-          run_id: str) -> dict[str, Any]:
+          run_id: str, language: str | None = None) -> dict[str, Any]:
     """One Creative Lab item from the run's own sentences; ``Declined`` when the script has too little to design with."""
     fmt, platform, aspect = FORMAT[key]
     sents = sentences(execution)
+    hi = language == "hi"
+    if hi:
+        if not _hindi(topic):
+            raise Declined("WORDING_MISSING", "a Hindi piece needs its topic in Hindi")
+        sents = [s for s in sents if _hindi(str(s["text"]))]
+        titles = {k: v for k, v in titles.items() if _hindi(v)}
     pts = points(sents, titles)
     if key in ("static", "whatsapp"):  # one picture: the first sentence of each of the first four points
         pts = [_one_sentence(p) for p in pts[:4]]
+    if hi and len(pts) < 3:
+        raise Declined("WORDING_MISSING", f"the script has {len(pts)} approved point(s) in Hindi; a designed piece needs "
+                                          "at least three")
     if len(pts) < 3:
         raise Declined("SCRIPT_HAS_TOO_FEW_POINTS", f"the script makes {len(pts)} supported point(s); a designed piece "
                                                     "needs at least three")
     heads = [p.split(":", 1)[0] for p in pts if ":" in p[:61]]
-    said = f"In this {'video' if platform == 'youtube' else 'guide'}: {_join(heads[:4])}." if len(heads) >= 2 else \
-        _said(execution, "intro", "cover", "hook")
+    said = _said(execution, "intro", "cover", "hook") if hi or len(heads) < 2 else \
+        f"In this {'video' if platform == 'youtube' else 'guide'}: {_join(heads[:4])}."
     if key in ("static", "whatsapp"):  # one picture says its first point, a list of headings says nothing
         said = next((p for p in pts if _covers(topic, [p])), pts[0])
         said = said.split(": ", 1)[-1]
     head = topic.strip()[:1].upper() + topic.strip()[1:]
-    return {"topic": topic.strip()[:120], "format_key": fmt, "platform": platform, "aspect": aspect,
+    hook = _said(execution, "hook") if platform == "youtube" else ""
+    last = _said(execution, "closing") or ("" if hi else "Save this and come back to it.")
+    if hi:
+        said, hook = said if _hindi(said) else pts[0].split(": ", 1)[-1], hook if _hindi(hook) else ""
+        if not _hindi(last):
+            raise Declined("WORDING_MISSING", "the script has no closing line in Hindi")
+    return {**({"language": language} if language else {}), "topic": topic.strip()[:120], "format_key": fmt,
+            "platform": platform, "aspect": aspect,
             "category": "finance" if financial else "general",
             "copy_override": {"exact": True, "script_ref": f"production-run:{run_id}", "headline": head[:140],
-                              "hook": _said(execution, "hook")[:160] if platform == "youtube" else "",
+                              "hook": hook[:160],
                               "key_message": (said or pts[0])[:240], "points": pts,
-                              "takeaway": (_said(execution, "closing") or "Save this and come back to it.")[:160]}}
+                              "takeaway": last[:160]}}
 
 
 def _titles(ctx: Any, execution: dict[str, Any]) -> dict[str, str]:
@@ -212,8 +252,6 @@ def _holds(report: dict[str, Any]) -> list[str]:
 
 def _files(ctx: Any, assets: list[dict[str, Any]], out_dir: Path, aspect: str) -> list[dict[str, Any]]:
     """The deliverable assets, read back from the brand's store, their sha256 checked, with a copy in the run folder."""
-    import hashlib
-
     from brain_nexus.media.media_jobs import job_store
 
     store = job_store(db=ctx.co.svc.db)
@@ -241,12 +279,23 @@ def _files(ctx: Any, assets: list[dict[str, Any]], out_dir: Path, aspect: str) -
     return out
 
 
-def chapters(brief: dict[str, Any], video: dict[str, Any]) -> list[tuple[int, str]]:
+def _known_fields(item: dict[str, Any]) -> dict[str, Any]:
+    """A creative engine that has no languages yet makes English pieces only: it is never asked for a Hindi one."""
+    from brain_nexus.sandbox.creative_lab_router import CreativeLabItem
+
+    if "language" not in item or "language" in CreativeLabItem.model_fields:
+        return item
+    if item["language"] != "en":
+        raise Declined("LANGUAGE_NOT_SUPPORTED", "this creative engine cannot draw a piece in Hindi")
+    return {k: v for k, v in item.items() if k != "language"}
+
+
+def chapters(brief: dict[str, Any], video: dict[str, Any], first: str = "Introduction") -> list[tuple[int, str]]:
     """``(start second, title)`` of a long video, from the times it was really rendered with."""
     heads = {u["unit_id"]: (u.get("headline") or "").rstrip(".") for u in brief.get("units") or []}
     out: list[tuple[int, str]] = []
     for s in video.get("scenes") or []:
-        at, title = int(s["start_ms"]) // 1000, "Introduction" if not out else heads.get(s["unit_id"], "")
+        at, title = int(s["start_ms"]) // 1000, first if not out else heads.get(s["unit_id"], "")
         if title and (not out or at - out[-1][0] >= 10):  # the platform's shortest chapter
             out.append((at, title[:80]))
     return out
@@ -263,6 +312,59 @@ def with_chapters(description: str, marks: list[tuple[int, str]]) -> str:
     return "\n".join([*rows[:idx[0]], *new, *(r for i, r in enumerate(rows[idx[0]:], idx[0]) if i not in idx)])
 
 
+def _media_key(media: dict[str, Any]) -> str:
+    """A run whose real media arrived later is rendered again with it, not answered with the earlier render."""
+    return hashlib.sha256(json.dumps(media, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def orders_real_media(ctx: Any) -> bool:
+    """This run buys its media in ``render``: no other stage may order a picture, a voice or a clip for it as well."""
+    return enabled() and ctx.spec.key in FORMAT and getattr(ctx.ai, "requested_mode", "mock") == "real"
+
+
+def _real_media(ctx: Any, brief: dict[str, Any], run_id: str) -> dict[str, Any] | None:
+    """Order the brief's real media. ``None`` for a run that is not in real mode. A refusal sends nothing."""
+    if not orders_real_media(ctx):
+        return None
+    from brain_nexus.core.approval_decision import is_workload
+
+    images, limit = REAL_LIMITS[ctx.spec.key]
+    if is_workload(ctx.p):  # a worker carries the run out: the order is placed in the name of the person who started it
+        return _order_for_starter(ctx, brief["brief_id"], run_id, images, limit)
+    code, r = ctx.api.post("/sandbox/v1/media/generations", ctx.who, {
+        "brand_id": ctx.runner.brand_id, "brief_id": brief["brief_id"], "max_images": images, "max_microcredits": limit,
+        "confirm_spend": True, "execution_id": run_id, "automation_id": ctx.req.get("automation_id")},
+        headers={"Idempotency-Key": f"prod-{run_id}-media"})
+    r = r if isinstance(r, dict) else {}
+    if code != 200:
+        found = sorted({str(p.get("code")) for p in (r.get("details") or {}).get("problems") or []})
+        return {"status": "REFUSED", "codes": found or [str(r.get("error_code") or f"HTTP_{code}")],
+                "reason": str(r.get("message") or "")[:300], "provider_media": {}}
+    return _made(r)
+
+
+def _order_for_starter(ctx: Any, brief_id: str, run_id: str, images: int, limit: int) -> dict[str, Any]:
+    from brain_nexus.media import generation as gen
+
+    svc = ctx.co.svc
+    try:
+        return _made(gen.order_for_run(
+            svc.db, svc.settings, tenant_id=ctx.p.scope.tenant_id, brand_id=ctx.runner.brand_id, run_id=run_id,
+            brief_id=brief_id, max_images=images, max_microcredits=limit, automation_id=ctx.req.get("automation_id"),
+            correlation_id=f"production-{run_id}"))
+    except gen.GenerationRefused as e:
+        return {"status": "REFUSED", "codes": sorted({str(p.get("code")) for p in e.problems}) or [e.code],
+                "reason": e.message[:300], "provider_media": {}}
+
+
+def _made(r: dict[str, Any]) -> dict[str, Any]:
+    return {"status": r["status"], "codes": [], "reason": r.get("stopped_by") or "", "generation_run_id": r["run_id"],
+            "max_microcredits": r["max_microcredits"], "selection": r["selection"],
+            "items": [{k: i.get(k) for k in ("need_id", "role", "unit_id", "status", "reason", "provider_id", "model_id",
+                                             "asset_sha256", "required", "replayed", "route")} for i in r["items"]],
+            "clips": r.get("clips") or [], "provider_media": r["provider_media"]}
+
+
 def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     """Make this run's media with the creative engine. ``None`` when it is off for this process; ``Declined`` when it
     cannot make the piece. Fills ``rec`` in the shape the package and the content pages read."""
@@ -271,14 +373,26 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     from brain_nexus.scenarios.runner import is_financial
 
     full, run_id = ctx.st["full"], ctx.runner.out_dir.name
-    item = order(ctx.spec.key, str(ctx.req["topic"]), full, _titles(ctx, full), financial=is_financial(full),
-                 run_id=run_id)
+    lang = ctx.req.get("language")
+    try:
+        item = _known_fields(order(ctx.spec.key, str(ctx.req["topic"]), full, _titles(ctx, full),
+                                   financial=is_financial(full), run_id=run_id, language=lang))
+    except Declined as e:
+        if e.code != "WORDING_MISSING":
+            raise
+        from brain_nexus.scenarios.runner import _Held
+
+        raise _Held(f"WORDING_MISSING: {e.message}; add and approve Hindi knowledge on it (nothing was translated)",
+                    {**rec.evidence, "language": lang, "design": {"status": "NOT_MADE", "code": e.code,
+                                                                  "reason": e.message}}) from e
     brief = _brief(ctx, item, run_id)
     aspect = item["aspect"]
     lab = "/sandbox/v1/creative/lab"
+    real = _real_media(ctx, brief, run_id)
+    media = {"provider_media": real["provider_media"]} if real and real["provider_media"] else {}
     rep = _call(ctx, f"{lab}/productions", {"brand_id": ctx.runner.brand_id, "brief_id": brief["brief_id"],
-                                            "aspects": [aspect], "request_artwork": False, "ai_advisory": False},
-                key=f"prod-{run_id}-design")
+                                            "aspects": [aspect], "request_artwork": False, "ai_advisory": False, **media},
+                key=f"prod-{run_id}-design" + (f"-{_media_key(media)}" if media else ""))
     repaired = None
     if _holds(rep):  # one bounded repair; a report that still fails stays held for a person
         try:
@@ -292,6 +406,10 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     if not _covers(item["topic"], item["copy_override"]["points"]):
         holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
                         "approve knowledge on it, or choose another topic")
+    if real and real["status"] != "COMPLETE":  # asked for real media and did not get all of it: a person must know
+        why = ", ".join(real["codes"][:8]) or real["reason"] or ", ".join(
+            f"{i['need_id']} {i['status']}" for i in real["items"] if i["required"] and i["status"] != "READY")
+        holds.insert(0, f"REAL_MEDIA_{real['status']}: {why}; the sandbox's own artwork stands in for what is missing"[:300])
     files = _files(ctx, production.get("assets") or [], ctx.st["dir"] / "artifacts" / "media", aspect)
     main = [f for f in files if f["role"] in ("video", "static_creative") or f["role"].startswith("slide_")]
     if not main:
@@ -304,18 +422,21 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
               "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
+              "real_media": {k: v for k, v in real.items() if k != "provider_media"} if real else None,
               "media_job_id": (production.get("media_job") or {}).get("job_id"),
               "alt_texts": [". ".join(x.rstrip(".") for x in (u.get("headline"), u.get("body")) if x)[:300]
                             for u in units]}
     if ctx.spec.key == "longform":
-        design["chapters"] = [list(x) for x in chapters(brief, production.get("video") or {})]
+        design["chapters"] = [list(x) for x in chapters(
+            brief, production.get("video") or {}, str(ctx.req["topic"])[:80] if lang == "hi" else "Introduction")]
     ok = all(f["sha256_verified"] for f in files)
+    kind = "with real provider media" if media else "synthetic"
     rec.artifacts += [f"artifacts/media/{f['file']}" for f in files]
     rec.evidence = {"renderer": "creative_engine", "full_render": True, "design": design, "pending": [],
                     "checks": {"sha256_verified": ok}, "issues": holds,
                     "bundles": [{"kind": item["format_key"], "workflow_id": ctx.spec.workflow_id,
                                  "status": "RENDERED" if not holds else "RENDERED_WITH_ISSUES",
-                                 "reason": "designed and rendered by the creative engine (synthetic; publish BLOCKED)",
+                                 "reason": f"designed and rendered by the creative engine ({kind}; publish BLOCKED)",
                                  "publish": "BLOCKED", "approval_effect": "NONE", "files": files,
                                  "real_media_verified": ok}],
                     "note": "words from the run's own script; layout, motion and captions by the creative engine"}
@@ -323,8 +444,9 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     rec.reason = (f"designed and rendered: {', '.join(f['file'] for f in main)}; quality {design['score']}/100"
                   + ("" if not design["placeholders"] else
                      "; the sandbox's placeholder voice or presenter must be replaced before release")
-                  + " (synthetic, publish BLOCKED)")
+                  + f" ({kind}, publish BLOCKED)")
     return design
 
 
-__all__ = ["Declined", "FORMAT", "chapters", "enabled", "order", "points", "render", "sentences", "with_chapters"]
+__all__ = ["Declined", "FORMAT", "chapters", "enabled", "order", "orders_real_media", "points",
+           "render", "sentences", "with_chapters"]

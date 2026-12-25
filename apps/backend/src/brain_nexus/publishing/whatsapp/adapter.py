@@ -64,7 +64,7 @@ class WhatsAppAdapter:
         return Capabilities(platform="whatsapp", adapter="whatsapp_manual_work_order+experimental_gateway",
                             formats=(FORMAT,), native_scheduling=False, receipt_lookup=True, reconcile_by_lookup=True,
                             resumable_upload=False, thumbnails=False, analytics=False, oauth=False,
-                            delivery_queue="core", max_attempts=3, transport=t.name, synthetic=t.synthetic,
+                            delivery_queue="publisher", max_attempts=3, transport=t.name, synthetic=t.synthetic,
                             sources=SOURCES)
 
     def check_account(self, tenant_id: str, account_id: str) -> AccountCheck:
@@ -168,6 +168,7 @@ class WhatsAppAdapter:
             with self.db.scoped(ctx.tenant_id, ctx.brand_id) as conn:
                 self._ledger(conn, ctx, path="manual", state="REFUSED", code=REAL_SEND_REFUSED)
             return DeliveryResult("FAILED_TERMINAL", REAL_SEND_REFUSED)
+        ctx.check()  # Mission 44: everything read again right before the message is prepared and sent
         key = f"wa:{ctx.job_id}:{ctx.attempt}"
         body: dict[str, Any] = {"tenant_id": ctx.tenant_id, "account_id": ctx.account_id}
         if u.media_type in ("none",):

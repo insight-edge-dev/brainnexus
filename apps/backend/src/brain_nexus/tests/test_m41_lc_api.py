@@ -105,7 +105,7 @@ def test_formats_rubric_and_limits(api):
     assert {x["key"]: x["weight"] for x in body["rubric"]}["financial_accuracy"] == 20
     assert sum(x["weight"] for x in body["rubric"]) == 100
     assert body["mandatory_overrides"] == ["authorization", "compliance", "financial_accuracy", "rights"]
-    assert body["repair_limits"] == {"max_attempts": 3, "budget_units": 30} and body["synthetic"] is True
+    assert body["repair_limits"] == {"max_attempts": 3, "budget_units": 30, "max_new_assets": 2} and body["synthetic"] is True
     assert all(t["copy_status"].startswith("SANDBOX_TEXT_PENDING") for t in body["topics"])
 
 

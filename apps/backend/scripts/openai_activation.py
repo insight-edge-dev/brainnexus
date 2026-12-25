@@ -11,7 +11,7 @@ append-only ``provider_activation_records`` (+ ``staging_eval_authorizations``),
   authorize        owner (account_owner): provider approval for the staging evaluation + model allow-list + the
                    named-human staging authorization; writes the registry decision override (gateway settings file).
   billing-approve  independent billing_approver (not the authorizer, not the operator): total/request/run/daily
-                   limits <= the USD 5 proposal (lower allowed), expiry <= 7 days.
+                   limits <= the USD 15 proposal (lower allowed), expiry <= 7 days.
   go               named human (account_owner, not the operator): GO for ONE bounded run (requests, microcredits).
   revoke           anyone: end GO / PROVIDER_APPROVE / BILLING_APPROVE / OWNER_VERIFY / ALL (never blocked).
   kill             anyone: emergency shutdown of the tenant's staging evaluation (resume needs an authorizer).
@@ -121,7 +121,7 @@ def _backup(path: Path) -> None:
 # ---- pure transforms (tested) ----------------------------------------------------------------------------------------
 def verify_config(data: dict[str, Any], *, full_name: str, today: str) -> tuple[dict[str, Any], list[str]]:
     """AI_DOCS_READ -> OWNER_VERIFIED for routes, purpose routes and rates; enable the adapter. Returns the new data
-    and the routed model ids. Image ceilings stay as they are (a null ceiling stays UNKNOWN = refused)."""
+    and the routed model ids. A published image ceiling is verified with the rest; a null one stays UNKNOWN = refused."""
     import copy
 
     out = copy.deepcopy(data)
@@ -135,6 +135,9 @@ def verify_config(data: dict[str, Any], *, full_name: str, today: str) -> tuple[
     for r in out.get("rates", []) or []:
         if r.get("source") == "AI_DOCS_READ":
             r["source"] = "OWNER_VERIFIED"
+    for c in out.get("image_cost_ceilings", []) or []:
+        if c.get("source") == "AI_DOCS_READ" and c.get("max_microcredits_per_image"):
+            c["source"] = "OWNER_VERIFIED"
     out.setdefault("providers", {}).setdefault(PROVIDER, {})["enabled"] = True
     gen = out.setdefault("_generated", {})
     gen.update(owner_verified=True, owner_verified_by=full_name, owner_verified_at=today, provider_enabled=True)
@@ -151,6 +154,11 @@ def review_table(data: dict[str, Any]) -> list[str]:
         lines.append(f"  {r['model_id']:<24} unit {r['unit']:<9} in {r['input_microcredits_per_unit']} cached "
                      f"{r.get('cached_input_microcredits_per_unit')} cache-write {r.get('cache_write_microcredits_per_unit')}"
                      f" out {r['output_microcredits_per_unit']}  [{r['source']}]")
+    ceil = [c for c in data.get("image_cost_ceilings", []) or [] if c.get("max_microcredits_per_image")]
+    if ceil:
+        lines.append("Most one picture may cost (microcredits, the prompt included):")
+        lines += [f"  {c['model_id']:<24} {c['size']:<10} {c['quality']:<7} {c['max_microcredits_per_image']}  "
+                  f"[{c['source']}]" for c in ceil]
     gen = data.get("_generated", {})
     lines.append("Official pages to re-check:")
     lines += [f"  {u}" for u in gen.get("sources", [])]
@@ -260,7 +268,7 @@ def cmd_authorize(args: argparse.Namespace, io: dict[str, Any]) -> int:
 def cmd_billing_approve(args: argparse.Namespace, io: dict[str, Any]) -> int:
     from brain_nexus.connectors import activation_b91 as act
 
-    b = act.PROPOSED_BUDGET
+    b = act.proposed_budget(PROVIDER)
     lim = {"max_microcredits": args.max_microcredits or b.max_microcredits,
            "per_request_max_microcredits": args.per_request or b.per_request_max_microcredits,
            "per_run_max_microcredits": args.per_run or b.per_run_max_microcredits,

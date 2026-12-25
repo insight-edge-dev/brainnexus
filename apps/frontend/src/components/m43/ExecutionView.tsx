@@ -8,19 +8,22 @@
 import "./execution.css";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { ExecutionGraphOut, NodeInspector, StepAsset } from "../../contracts/generated";
+import type { ExecutionGraphOut, NodeInspector, RunTotals, StepAsset } from "../../contracts/generated";
+import { contentHref, contentMediaUrl, contentPackageUrl } from "../../lib/content-client";
 import { collapseGroups, flowState, groupNodeId } from "../../lib/flow-graph";
-import { KIND_LABEL, contentHref, durationText, executionHref, executionsApi, pollEvery, replayEdge, replayStates, usdText, type ExecutionKind, type GraphView } from "../../lib/executions-client";
+import { KIND_LABEL, durationText, executionHref, executionsApi, pollEvery, ranTogether, replayEdge, replayStates, stepTime, usdText, type ExecutionKind, type GraphView } from "../../lib/executions-client";
 import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
-import { roleName } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
-import { qs } from "../../lib/multiclient-client";
+import { fileKind, libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FlowCanvas, FlowLegend } from "../flow/FlowCanvas";
+import { OutputLabel } from "../m44/OutputLabel";
+import { ProviderOrders } from "../m44/ProviderOrders";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { StateChip } from "./ExecutionHistoryView";
+import { MediaDeck } from "./MediaViewer";
 
 export function ExecutionView({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id: string }) {
   if (mode === "offline-demo")
@@ -70,6 +73,7 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
   const [playing, setPlaying] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const groups = useMemo(() => [...new Set(g.nodes.map((n) => n.group).filter((x): x is string => !!x))], [g]);
+  const now = useNow(live && g.moving);
   const total = g.timeline.length;
   const at = upto === null ? null : Math.min(upto, total);
   useEffect(() => {
@@ -91,11 +95,22 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
         label: n.label,
         kind: n.kind,
         state: states[n.id],
-        sub: [n.sub, n.duration_ms !== null && at === null ? durationText(n.duration_ms) : null, n.assets ? `${n.assets} file${n.assets > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ") || undefined,
+        sub:
+          [
+            n.made_with ?? n.sub,
+            at === null && n.cost_microcredits !== null && n.cost_microcredits !== undefined ? usdText(n.cost_microcredits) : null,
+            n.assets ? `${n.assets} file${n.assets > 1 ? "s" : ""}` : null,
+            (n.attempts ?? 0) > 1 ? `attempt ${n.attempts}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined,
+        time: at === null ? (stepTime(n, now) ?? undefined) : undefined,
+        picture: (g.content_id && n.preview_sha256 && contentMediaUrl(g.content_id, n.preview_sha256, "preview", tenant)) || undefined,
+        real: n.origin === "real",
         group: n.group ?? undefined,
         position: n.position ?? undefined,
       })),
-    [g, states, at],
+    [g, states, at, now, tenant],
   );
   const links = useMemo(() => g.edges.map((e) => ({ source: e.source, target: e.target, state: at === null ? e.state : replayEdge(states[e.source], states[e.target]) })), [g, states, at]);
   const { nodes, edges } = useMemo(() => collapseGroups(all, links, open), [all, links, open]);
@@ -115,19 +130,19 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> · started {formatUtc(g.created_at)} · {g.brand_id}
+            <StateChip state={g.state} /> {g.output ? <OutputLabel of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {g.brand_id}
             {g.started_by ? ` · by ${g.started_by}` : ""}
           </>
         }
         actions={
           <>
             {g.parent ? (
-              <Link className="btn" href={executionHref(g.parent.kind, g.parent.id)} data-testid="ex-parent">
+              <Link className="btn" href={executionHref(g.parent.kind, g.parent.id, tenant)} data-testid="ex-parent">
                 Open the {KIND_LABEL[g.parent.kind].toLowerCase()}
               </Link>
             ) : null}
-            {g.content_id ? (
-              <Link className="btn btn-primary" href={contentHref(g.content_id)} data-testid="ex-content">
+            {g.content_id && !g.test_run ? (
+              <Link className="btn btn-primary" href={contentHref(g.content_id, tenant)} data-testid="ex-content">
                 Open the content
               </Link>
             ) : null}
@@ -145,13 +160,14 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
       <div className="ex-now" role="status" data-testid="ex-now">
         <span className={`ex-live${live ? " on" : ""}`}>{live ? "Live" : "Finished"}</span>
         <span>
-          {g.current.length ? `Working on: ${g.current.map(name).join(", ")}.` : g.state === "waiting_approval" ? "Waiting for a person to decide." : "No step is working now."}
+          {g.current.length > 1 ? `${g.current.length} steps are working at the same time: ${g.current.map(name).join(", ")}.` : g.current.length ? `Working on: ${name(g.current[0])}.` : g.state === "waiting_approval" ? "Waiting for a person to decide." : "No step is working now."}
           {g.moving && g.next.length ? ` Next: ${g.next.map(name).join(", ")}.` : ""}
         </span>
         <span className="muted">
           {g.origin === "real_provider" ? "At least one step used a real provider." : "Simulated providers only; nothing left this system."}
         </span>
       </div>
+      <Summary g={g} now={now} />
       <FlowCanvas
         label={`Steps of ${g.title}`}
         nodes={nodes}
@@ -225,8 +241,111 @@ function Body({ mode, tenant, g, view, onView, live }: { mode: ApiMode; tenant: 
           ) : null}
         </section>
       ) : null}
+      <Results g={g} tenant={tenant} name={name} onSelect={choose} />
       <Timeline g={g} name={name} onSelect={choose} />
     </div>
+  );
+}
+
+/** The time of day, once a second while something works: only to count the running seconds, never to invent a state. */
+function useNow(on: boolean): number | null {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const h = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(h);
+  }, [on]);
+  return on ? now : null;
+}
+
+function Summary({ g, now }: { g: ExecutionGraphOut; now: number | null }) {
+  const main = g.nodes.filter((n) => !n.group);
+  const done = main.filter((n) => n.state === "completed").length;
+  const running = now !== null ? Math.max(0, now - Date.parse(g.created_at)) : null;
+  const t = g.totals;
+  const cost = (r: RunTotals) =>
+    !g.costs_visible ? "shown to the account owner" : r.real_requests === 0 ? "no real provider was used" : `${usdText(r.cost_microcredits)}${r.without_cost ? ` + ${r.without_cost} order${r.without_cost > 1 ? "s" : ""} without a confirmed cost` : ""}`;
+  return (
+    <dl className="ex-totals" data-testid="ex-totals">
+      <div>
+        <dt>Steps done</dt>
+        <dd>
+          {done} of {main.length}
+        </dd>
+      </div>
+      <div>
+        <dt>{g.moving ? "Running for" : "Duration"}</dt>
+        <dd>{g.moving ? (running === null ? "…" : durationText(Math.floor(running / 1000) * 1000)) : durationText(g.duration_ms)}</dd>
+      </div>
+      <div>
+        <dt>Files</dt>
+        <dd>{g.files.length}</dd>
+      </div>
+      {t ? (
+        <>
+          <div>
+            <dt>Provider requests</dt>
+            <dd data-testid="ex-requests">
+              {t.provider_requests}, {t.real_requests} real
+            </dd>
+          </div>
+          <div>
+            <dt>Real cost</dt>
+            <dd data-testid="ex-cost">
+              {cost(t)}
+              {g.costs_visible && t.reserved_microcredits !== null ? <span className="muted"> (up to {usdText(t.reserved_microcredits)} reserved)</span> : null}
+            </dd>
+          </div>
+          {t.by_provider.length ? (
+            <div>
+              <dt>By provider</dt>
+              <dd>{t.by_provider.map((x) => `${x.provider}: ${x.requests} order${x.requests > 1 ? "s" : ""}${g.costs_visible ? `, ${usdText(x.cost_microcredits)}` : ""}`).join("; ")}</dd>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+/** The files of this run in the shared viewer; each one leads to the step that made it. */
+function Results({ g, tenant, name, onSelect }: { g: ExecutionGraphOut; tenant: string | null; name: (n: string) => string; onSelect: (n: string) => void }) {
+  const [all, setAll] = useState(false);
+  const [sel, setSel] = useState<string | null>(null);
+  if (!g.files.length) return null;
+  const shown = viewingOrder(g.files.filter((f) => (all || f.in_content !== false) && (all || fileKind(f.mime_type) !== "document")));
+  const files = shown.length ? shown : viewingOrder(g.files);
+  const index = Math.max(0, files.findIndex((f) => f.sha256 === sel));
+  const at = { contentId: g.content_id, tenant, brand: g.brand_id };
+  const pack = g.content_id && !g.test_run ? contentPackageUrl(g.content_id, tenant, null) : null;
+  return (
+    <section className="card" aria-labelledby="ex-files-h" data-testid="ex-files">
+      <div className="card-head">
+        <h2 id="ex-files-h">Files of this run</h2>
+        <span className="btn-row">
+          {g.files.length > files.length || all ? (
+            <button type="button" className="btn btn-sm" aria-pressed={all} onClick={() => setAll(!all)} data-testid="ex-files-all">
+              {all ? "Only the finished files" : `Show the working files too (${g.files.length - files.length})`}
+            </button>
+          ) : null}
+          {pack ? (
+            <a className="btn btn-sm" href={pack} download data-testid="ex-package">
+              Download all (zip)
+            </a>
+          ) : null}
+        </span>
+      </div>
+      <div className="card-body">
+        <MediaDeck items={files.map((f) => stepItem(f, at, g.files))} index={index} onIndex={(i) => setSel(files[i].sha256)} title={`Files of ${g.title}`}>
+          <button type="button" className="btn btn-sm" onClick={() => onSelect(files[index].node)} data-testid="ex-file-step">
+            Made by: {name(files[index].node)}
+          </button>
+          <Link className="btn btn-sm" href={libraryHref(files[index].sha256, tenant, g.brand_id)}>
+            In the media library
+          </Link>
+        </MediaDeck>
+      </div>
+    </section>
   );
 }
 
@@ -241,7 +360,9 @@ function Timeline({ g, name, onSelect }: { g: ExecutionGraphOut; name: (n: strin
           {g.nodes.map((n) => (
             <li key={n.id}>
               <button type="button" onClick={() => onSelect(n.id)}>
-                <span>{n.label}</span>
+                <span>
+                  {n.label} {n.duration_ms !== null ? <span className="muted small">{durationText(n.duration_ms)}</span> : null}
+                </span>
                 <StateChip state={n.state} />
               </button>
               {n.reason ? <p className="small muted">{n.reason}</p> : null}
@@ -305,6 +426,7 @@ const ORIGIN = { real: "A real provider answered this step", simulated: "Simulat
 
 function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; tenant: string | null }) {
   const ops = !g.client_view;
+  const together = ranTogether(g.nodes, d.id).map((x) => g.nodes.find((n) => n.id === x)?.label ?? x);
   return (
     <>
       <div>
@@ -327,6 +449,7 @@ function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; ten
         <Row name="Started">{d.started_at ? formatUtc(d.started_at) : "not started"}</Row>
         <Row name="Finished">{d.finished_at ? formatUtc(d.finished_at) : "not finished"}</Row>
         <Row name="Duration">{durationText(d.duration_ms)}</Row>
+        {together.length ? <Row name="Ran at the same time">{together.slice(0, 6).join(", ")}{together.length > 6 ? ` and ${together.length - 6} more` : ""}</Row> : null}
         <Row name="Result comes from">{ORIGIN[d.origin]}</Row>
         {ops && d.attempts ? <Row name="Attempts">{d.attempts}</Row> : null}
         {ops && d.provider?.uses?.length ? <Row name="Provider and model">{d.provider.uses.map((u) => `${u.provider}${u.model ? ` · ${u.model}` : ""}${u.real ? "" : " (simulated)"}`).join("; ")}</Row> : null}
@@ -338,8 +461,7 @@ function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; ten
         {ops && d.confidence !== null && d.confidence !== undefined ? <Row name="Confidence">{String(d.confidence)}</Row> : null}
         {ops && d.cost ? (
           <>
-            <Row name="Real cost">{usdText(d.cost.actual_microcredits)}</Row>
-            <Row name="Most it could have cost">{usdText(d.cost.estimated_bound_microcredits)}</Row>
+            <Row name="Real cost">{!g.costs_visible ? "shown to the account owner" : d.cost.real_requests || d.requests?.some((r) => r.real) ? usdText(d.cost_microcredits) : "no real provider was used"}</Row>
             <Row name="Provider requests">
               {d.cost.provider_requests} ({d.cost.real_requests} real){d.cost.used_units !== null ? ` · ${d.cost.used_units} units used` : ""}
             </Row>
@@ -347,7 +469,7 @@ function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; ten
         ) : null}
       </dl>
       {d.child ? (
-        <Link className="btn btn-sm" href={executionHref(d.child.kind, d.child.id)} data-testid="ex-child">
+        <Link className="btn btn-sm" href={executionHref(d.child.kind, d.child.id, tenant)} data-testid="ex-child">
           Open this sub-workflow
         </Link>
       ) : null}
@@ -376,12 +498,12 @@ function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; ten
       ) : null}
       {d.media.length ? (
         <Block title="Files">
-          <div className="ex-media">
-            {d.media.map((m) => (
-              <Asset key={m.sha256} m={m} contentId={d.content_id} tenant={tenant} />
-            ))}
-          </div>
-          {d.content_id ? <Link href={contentHref(d.content_id)}>See them with the content</Link> : null}
+          <StepFiles files={d.media} all={g.files} at={{ contentId: d.content_id, tenant, brand: g.brand_id }} title={`Files of ${d.label}`} />
+        </Block>
+      ) : null}
+      {d.requests?.length ? (
+        <Block title={d.requests.length > 1 ? `Orders to providers (${d.requests.length})` : "Order to a provider"}>
+          <ProviderOrders orders={d.requests} money={g.costs_visible} />
         </Block>
       ) : null}
       {d.agents?.length ? (
@@ -413,7 +535,7 @@ function Details({ d, g, tenant }: { d: NodeInspector; g: ExecutionGraphOut; ten
         </Block>
       ) : null}
       {d.sources?.length ? (
-        <Block title="Sources">
+        <Block title={d.kind === "research" || d.sources.some((s) => s.status === "cited") ? "Research retrieved" : "Sources"}>
           <ul className="ex-events">
             {d.sources.map((s, i) => (
               <li key={i}>
@@ -469,26 +591,22 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Asset({ m, contentId, tenant }: { m: StepAsset; contentId: string | null; tenant: string | null }) {
-  const [gone, setGone] = useState(false);
-  const type = m.mime_type ?? "";
-  const label = `${m.role ? roleName(m.role) : humanize(type.split("/")[0] || "working file")}${m.synthetic ? " · simulated" : ""}`;
-  const url = contentId ? `/api/sandbox/content/items/${contentId}/media/${m.sha256}/preview${qs({ tenant_id: tenant })}` : null;
+function StepFiles({ files, all, at, title }: { files: readonly StepAsset[]; all: readonly StepAsset[]; at: { contentId: string | null; tenant: string | null; brand: string }; title: string }) {
+  const [index, setIndex] = useState(0);
+  const list = viewingOrder(files);
+  const i = Math.min(index, list.length - 1);
   return (
-    <figure>
-      {url && !gone && type.startsWith("image/") ? (
-        // eslint-disable-next-line @next/next/no-img-element -- private bytes through the authenticated proxy
-        <img src={url} alt={label} loading="lazy" onError={() => setGone(true)} />
-      ) : url && !gone && type.startsWith("audio/") ? (
-        <audio controls preload="none" src={url} onError={() => setGone(true)} aria-label={label} />
-      ) : url && !gone && type.startsWith("video/") ? (
-        <video controls preload="metadata" src={url} onError={() => setGone(true)} aria-label={label} />
-      ) : (
-        <div className="ex-file">{type || "Working file"}</div>
-      )}
-      <figcaption className="small">
-        {label} <span className="muted mono">{m.sha256.slice(0, 8)}</span>
-      </figcaption>
-    </figure>
+    <div data-testid="ex-step-files">
+      <MediaDeck items={list.map((f) => stepItem(f, at, all))} index={i} onIndex={setIndex} title={title}>
+        {at.contentId ? (
+          <Link className="btn btn-sm" href={contentHref(at.contentId, at.tenant)}>
+            Content item
+          </Link>
+        ) : null}
+        <Link className="btn btn-sm" href={libraryHref(list[i].sha256, at.tenant, at.brand)} data-testid="ex-library">
+          Media library
+        </Link>
+      </MediaDeck>
+    </div>
   );
 }

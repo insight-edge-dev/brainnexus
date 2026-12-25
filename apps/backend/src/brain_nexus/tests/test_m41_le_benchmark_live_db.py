@@ -45,11 +45,11 @@ from brain_nexus.connectors.provider_types import (
 )
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import media_jobs as mj
+from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import video_tasks as vt
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.benchmark import costs
 from brain_nexus.media.benchmark import live as L
-from brain_nexus.media.benchmark.definition import definition
 from brain_nexus.media.render.pipelines import RenderContext
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests.conftest import TOKEN_TABLE, principal
@@ -210,6 +210,11 @@ def live_gw(db, settings, adapters: dict[str, FakeMedia]):
     gw.activation_required, gw.provider_config_sha256 = True, SHA
     gw.route_resolver = lambda r: r.model_copy(update={"model_id": MODELS[r.provider_id]}) \
         if r.provider_id in MODELS else r
+    # what a person would have read from the two accounts (Mission 44): paid, and these voices exist
+    gw.account_facts = lambda: pa.AccountFacts(
+        read_at=datetime.now(timezone.utc), heygen=pa.VideoAccount(billing="wallet", balance=50),
+        elevenlabs=pa.SpeechAccount(plan="creator", status="active", credits_used=0, credits_allowed=10_000_000, voices={
+            NVOICE: pa.VoiceFacts(voice_id=NVOICE)}))
     return gw
 
 
@@ -233,8 +238,7 @@ def prepare(tn: str, b: str, run: str, providers=None) -> dict[str, L.PreparedSa
 
 
 def preflight(gw, op, prepared, **kw):
-    base = dict(stage="first", confirm_spend=True, max_microcredits=200_000, media_backend="cloudinary",
-                presenter_audio="provider_tts")
+    base = dict(stage="smoke", confirm_spend=True, max_microcredits=200_000, media_backend="cloudinary")
     return L.preflight(gw, op, prepared, **{**base, **kw})
 
 
@@ -280,9 +284,9 @@ def test_refused_without_records_with_every_code_and_nothing_sent(db, settings, 
     assert rows(admin_engine, "SELECT 1 FROM provider_requests WHERE tenant_id=:t", t=tn) == []
     # the other live pre-conditions are all reported at once (never only the first)
     pre = preflight(gw, operator(tn, b, human=False), prepared, stage="full", confirm_spend=False,
-                    max_microcredits=None, media_backend="local", presenter_audio="external_audio_lipsync")
-    assert {"LIVE_STAGE_NOT_DEFINED", "HUMAN_OPERATOR_REQUIRED", "CONFIRM_SPEND_REQUIRED", "MAX_MICROCREDITS_REQUIRED",
-            "CLOUDINARY_NOT_SELECTED", "EXTERNAL_AUDIO_LIPSYNC_UNVERIFIED"} <= set(pre["codes"])
+                    max_microcredits=None, media_backend="local")
+    assert {"HUMAN_OPERATOR_REQUIRED", "CONFIRM_SPEND_REQUIRED", "MAX_MICROCREDITS_REQUIRED",
+            "CLOUDINARY_NOT_SELECTED"} <= set(pre["codes"])
     # the brand's pipeline is never overridden: an OpenAI narration is a mismatch (and HELD without a voice)
     other = prepare(tn, b, run, providers={**PROVS, "narration": "openai"})
     assert other["L2"].status == "HELD" and other["L2"].reason.startswith("VOICE_PENDING_OWNER")
@@ -328,11 +332,9 @@ def test_reserves_the_stage_executes_once_and_a_replay_never_submits_twice(db, s
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 1)
 
     # the paid picture is usable in the finished graphic of its own deliverable (recorded request, same brand)
-    from brain_nexus.media.benchmark.runner import _sample_picture
     from brain_nexus.media.creative import provider_media as pm
 
-    pic = _sample_picture(definition(), "D01", res["samples"])
-    assert pic == res["samples"]["L1"]["assets"][0]["sha256"]
+    pic = res["samples"]["L1"]["assets"][0]["sha256"]
     assert [a["asset_sha256"] for a in pm.available(db, store, tn, b) if a["role"] == "artwork"] == [pic]
     got = pm.authorize(db, store, tn, b, [("artwork", None, pic)])
     assert got[0].provider_id == "openai" and got[0].receipt == res["samples"]["L1"]["request_id"]
@@ -457,8 +459,8 @@ def test_the_cloudinary_go_must_cover_every_upload_before_anything_is_sent(db, s
     pre = preflight(gw, op, prepared, store_uploads=3)
     assert by_provider(pre, "CLOUDINARY_GO_UPLOADS_INSUFFICIENT") == {"cloudinary"}
     assert pre["store"]["go_requests_left"] == 2 and pre["network_calls"] == 0
-    # only finished files are uploaded (Mission 43, D5): the live first stage fits one GO, whose ceiling is unchanged
-    assert act.GO_MAX_REQUESTS == 10 and costs.STAGE_STORE_UPLOADS["first"] <= act.GO_MAX_REQUESTS
+    # only finished files are uploaded (Mission 43, D5): both stages fit one GO, whose ceiling is a code limit
+    assert act.GO_MAX_REQUESTS == 60 and all(costs.store_uploads(x, "cloudinary")["fits_one_go"] for x in ("smoke", "full"))
     with pytest.raises(act.ActivationError, match="GO_INVALID"):
         activate(db, settings, tn, "cloudinary", go_requests=act.GO_MAX_REQUESTS + 1)
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 0) and gw.real_adapter_constructions == 0
@@ -513,7 +515,7 @@ def test_api_refuses_a_live_run_with_every_code_and_replays_the_refusal(db, sett
     tn, b = scope("api")
     adapters = fakes()
     gw = live_gw(db, settings, adapters)
-    monkeypatch.setattr(provider_setup, "configure_gateway", lambda _g: gw)  # the activation-wired test gateway
+    monkeypatch.setattr(provider_setup, "configure_gateway", lambda _g, **_k: gw)  # the activation-wired test gateway
     monkeypatch.setenv("BN_MEDIA_STORE_DIR", str(tmp_path / "store"))
     monkeypatch.setenv("BN_MEDIA_SCRATCH_DIR", str(tmp_path / "scratch"))
     pipelines = tmp_path / "pipelines.json"
@@ -540,7 +542,7 @@ def test_api_refuses_a_live_run_with_every_code_and_replays_the_refusal(db, sett
             "CLOUDINARY_NOT_SELECTED"} <= set(f["codes"])
     # the owner files hold no consent for these ids (none is assumed): the samples are held, never sent
     held = {(p["sample_id"], p["code"]) for p in f["problems"] if p["sample_id"]}
-    assert {("L2", "VOICE_CONSENT_MISSING"), ("L3", "AVATAR_CONSENT_MISSING")} <= held
+    assert {("N1", "VOICE_CONSENT_MISSING"), ("H1", "AVATAR_CONSENT_MISSING")} <= held, held
     assert "PIPELINE_PROVIDER_MISMATCH" not in f["codes"]  # the brand's pipeline selects ElevenLabs + HeyGen
     assert v["samples"] == [] and v["deliverables"] == [] and v["plan"]["preflight"]["network_calls"] == 0
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 0) and gw.real_adapter_constructions == 0
@@ -560,7 +562,8 @@ def test_api_refuses_a_live_run_with_every_code_and_replays_the_refusal(db, sett
     assert rb.status_code == 409 and "HUMAN_OPERATOR_REQUIRED" in rb.json()["failure"]["codes"]
     full = api.post("/sandbox/v1/benchmark/runs", headers={**h, "Idempotency-Key": "m41le-full"},
                     json={**body, "stage": "full"})
-    assert full.status_code == 409 and "LIVE_STAGE_NOT_DEFINED" in full.json()["failure"]["codes"]
+    assert full.status_code == 409 and full.json()["stage"] == "full" and full.json()["failure"]["network_calls"] == 0
+    assert {"OWNER_VERIFICATION_PENDING", "HUMAN_GO_MISSING"} <= set(full.json()["failure"]["codes"])
     ev = api.get(f"/sandbox/v1/benchmark/runs/{v['run_id']}/evidence", headers={"Authorization": f"Bearer {tok}"})
     assert ev.status_code == 200 and ev.json()["human_acceptance"] == "PENDING"
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 0)

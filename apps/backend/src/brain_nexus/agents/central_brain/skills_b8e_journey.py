@@ -131,6 +131,10 @@ def end_screen(rt: StepRuntime, inp: EndScreenInput) -> HandlerResult:
             p.append("required disclosure missing")
         rows.append({"cta_id": c.cta_id, "url": c.url, "surface": c.surface, "qa": "FAIL" if p else "PASS",
                      "problems": p, "fetched": False, "placed": False})
+    passed = [(c.url, c.surface) for c in inp.ctas if any(r["cta_id"] == c.cta_id and r["qa"] == "PASS" for r in rows)]
+    for r in rows:  # RC4 T049: a placement the channel does not support gets an approved native one, or no CTA
+        other = sorted({s for u, s in passed if u == r["url"] and s and s != r["surface"]}) if r["problems"] else []
+        r["route"] = r["surface"] if not r["problems"] else other[0] if other else "no_cta"
     return _done(_ev("W15", 3, "C060", rows, [f"{r['cta_id']}: {x}" for r in rows for x in r["problems"]], holds,
                      inp.prior_sha256))
 

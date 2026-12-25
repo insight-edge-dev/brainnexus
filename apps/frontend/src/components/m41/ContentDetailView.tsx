@@ -14,7 +14,7 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput } from "../../contracts/generated";
 import {
   CONTENT_ERROR_TEXT,
@@ -22,23 +22,28 @@ import {
   contentMediaUrl,
   contentPackageUrl,
   durationText,
+  isProducing,
   slides as slidesOf,
   stageBadgeClass,
   statusBadgeClass,
   versionAssets,
 } from "../../lib/content-client";
+import { captionFile } from "../../lib/captions";
 import { formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
 import { roleName } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
 import { automationsApi, intentKey, microcredits, registerErrorText } from "../../lib/multiclient-client";
 import { productionApi } from "../../lib/production-client";
+import { libraryHref } from "../../lib/run-files";
 import { missingScope } from "../../lib/scope-required";
+import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
-import { SyntheticLabel } from "../SyntheticLabel";
+import { OutputLabel } from "../m44/OutputLabel";
+import { ProviderOrders } from "../m44/ProviderOrders";
 import { LifecycleStrip } from "../m43/Lifecycle";
-import { ContactSheet, FileView, Lightbox, isTextMime, type ViewerItem } from "../m43/MediaViewer";
+import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -101,6 +106,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
   }, []);
 
   const router = useRouter();
+  usePoll(detail.refresh, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
   if (missingScope(detail.state.error) === "client") {
     const use = (t: string) => {
@@ -132,7 +138,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
             }
             actions={back}
           />
-          <StatusCard d={d} onVersion={choose} />
+          <StatusCard d={d} tenant={tenant} onVersion={choose} />
           <section className="card card-pad" aria-label="Lifecycle">
             <LifecycleStrip itemId={contentId} tenant={tenant} version={version} onOutput={openOutput} onChange={detail.refresh} stamp={d.status} />
           </section>
@@ -158,7 +164,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
               <ActionsCard d={d} tenant={tenant} onDone={detail.refresh} onVersion={choose} />
               <ApprovalCard d={d} />
               <ScheduleCard d={d} />
-              <DetailsCard d={d} />
+              <DetailsCard d={d} tenant={tenant} />
               <AboutCard d={d} />
             </div>
           </div>
@@ -169,7 +175,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
 }
 
 // ---- status -------------------------------------------------------------------------------------------------------
-function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: number | null) => void }) {
+function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: string | null; onVersion: (v: number | null) => void }) {
   const latest = d.selected_version === d.versions_count;
   return (
     <section className="card card-pad" data-testid="content-status" aria-label="Lifecycle status">
@@ -180,7 +186,7 @@ function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: num
               {d.selected_status_label}
             </span>
             {d.stalled && latest ? <span className="badge badge-warn">stalled</span> : null}
-            {d.synthetic ? <SyntheticLabel /> : null}
+            <OutputLabel of={d} long />
             <span className="small muted">
               Version {d.selected_version} of {d.versions_count}
               {latest ? " (current)" : ""}
@@ -189,6 +195,12 @@ function StatusCard({ d, onVersion }: { d: ContentItemDetail; onVersion: (v: num
           <p style={{ margin: 0 }} data-testid="content-status-reason">
             {d.selected_status_reason}
           </p>
+          {latest && isProducing(d.selected_status) ? (
+            <p className="small" style={{ margin: 0 }} role="status" data-testid="content-producing">
+              <span className="spinner" aria-hidden="true" /> This version is being produced. The page follows by itself; you can leave it and come back.{" "}
+              {d.links.execution ? <Link href={`${d.links.execution}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`}>Watch it live</Link> : null}
+            </p>
+          ) : null}
           {d.selected_required_action ? (
             <p className="small" style={{ margin: 0 }} data-testid="content-required-action">
               <Icon name="arrow" size={13} /> <strong>Next:</strong> {d.selected_required_action}
@@ -241,6 +253,7 @@ function posterOf(assets: readonly ContentAsset[], video: ContentAsset): Content
 
 function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null, assets: readonly ContentAsset[]): ViewerItem {
   const still = a.kind === "video" ? posterOf(assets, a) : undefined;
+  const words = a.kind === "video" || a.kind === "audio" ? captionFile(assets) : null;
   return {
     id: a.sha256,
     label: `${assetLabel(a)} of ${d.title}`,
@@ -250,6 +263,9 @@ function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null
     downloadUrl: contentMediaUrl(d.content_id, a.sha256, "download", tenant),
     poster: still ? contentMediaUrl(d.content_id, still.sha256, "preview", tenant) : null,
     loadText: () => contentApi.text(d.content_id, a.sha256, tenant),
+    captions: words ? { label: "Captions", load: () => contentApi.text(d.content_id, words.sha256, tenant) } : null,
+    output: a.output,
+    synthetic: a.synthetic,
   };
 }
 
@@ -264,6 +280,11 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
   const items = useMemo(() => new Map(assets.map((a) => [a.sha256, viewerItem(d, a, t, assets)])), [assets, d, t]);
   const gallery = useMemo(() => assets.filter((a) => a.previewable && a.kind !== "subtitle").map((a) => items.get(a.sha256) as ViewerItem), [assets, items]);
   const sheet = useMemo(() => deck.map((a) => ({ ...(items.get(a.sha256) as ViewerItem), label: assetLabel(a) })), [deck, items]);
+  const toSlide = (i: number) => {
+    setCurrent(null);
+    setSlide(Math.max(0, Math.min(deck.length - 1, i)));
+  };
+  const swipe = useSwipe((by) => toSlide(slide + by));
   if (assets.length === 0) {
     return (
       <div className="card">
@@ -278,26 +299,29 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
   const carousel = deck.length > 1;
   const picked = current ? (assets.find((a) => a.sha256 === current) ?? null) : null;
   const shown = picked ?? (carousel ? deck[Math.min(slide, deck.length - 1)] : (assets.find((a) => a.role === "video") ?? assets.find((a) => a.previewable) ?? assets[0]));
-  const toSlide = (i: number) => {
-    setCurrent(null);
-    setSlide(Math.max(0, Math.min(deck.length - 1, i)));
+  const keys = (e: KeyboardEvent) => {
+    if (!carousel || (e.target as HTMLElement).closest("video, audio, pre, dialog") || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    e.preventDefault();
+    toSlide(slide + (e.key === "ArrowRight" ? 1 : -1));
   };
   return (
     <div className="card" data-testid="content-preview">
       <div className="card-head">
         <h2>{carousel ? "Carousel" : "Preview"}</h2>
         <span className="small muted">
-          {assets.length} asset(s) · {assets.some((a) => a.synthetic) ? "synthetic (sandbox renders, not real media)" : "real media"}
+          {assets.length} file{assets.length === 1 ? "" : "s"} · <OutputLabel of={d} long />
         </span>
         <a className="btn btn-sm" href={contentPackageUrl(d.content_id, t, d.selected_version) ?? undefined} download data-testid="content-package-download">
           Download all (zip)
         </a>
       </div>
       <div className="card-body stack">
-        <FileView item={items.get(shown.sha256) as ViewerItem} onOpen={() => setLarge(gallery.findIndex((g) => g.id === shown.sha256))} />
+        <div {...(carousel ? swipe : {})} onKeyDown={keys}>
+          <FileView key={shown.sha256} item={items.get(shown.sha256) as ViewerItem} onOpen={() => setLarge(gallery.findIndex((g) => g.id === shown.sha256))} />
+        </div>
         {large !== null && large >= 0 ? <Lightbox items={gallery} index={large} onIndex={setLarge} onClose={() => setLarge(null)} /> : null}
         {carousel ? (
-          <div className="row" style={{ justifyContent: "space-between" }} data-testid="content-carousel">
+          <div className="row" style={{ justifyContent: "space-between" }} role="group" aria-label="Slides" onKeyDown={keys} data-testid="content-carousel">
             <button type="button" className="btn btn-sm" disabled={!picked && slide <= 0} onClick={() => toSlide(picked ? slide : slide - 1)} data-testid="content-slide-prev">
               Previous slide
             </button>
@@ -330,7 +354,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
                     <td>
                       <div className="cell-title">{assetLabel(a)}</div>
                       <div className="cell-sub">
-                        {humanize(a.stage_key)} {a.synthetic ? <span className="badge badge-neutral">synthetic</span> : <span className="badge badge-ok">real</span>}
+                        {humanize(a.stage_key)} <OutputLabel of={a} />
                       </div>
                     </td>
                     <td>
@@ -361,6 +385,9 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
                             <Icon name="arrow" size={13} /> Download
                           </a>
                         ) : null}
+                        <Link className="btn btn-sm" href={libraryHref(a.sha256, t, d.brand_id)} data-testid="content-asset-library">
+                          Library
+                        </Link>
                       </span>
                     </td>
                   </tr>
@@ -680,22 +707,46 @@ function VersionsPanel({ mode, d, tenant, onVersion }: { mode: ApiMode; d: Conte
   );
 }
 
+/** Files both versions have come first; a file only one of them has can still be opened. */
+function comparable(a: readonly ContentAsset[], b: readonly ContentAsset[]): { key: string; label: string; both: boolean }[] {
+  const key = (x: ContentAsset) => x.role ?? x.kind;
+  const seen = new Map<string, { key: string; label: string; both: boolean }>();
+  for (const x of [...a, ...b]) if (!seen.has(key(x))) seen.set(key(x), { key: key(x), label: assetLabel(x), both: a.some((y) => key(y) === key(x)) && b.some((y) => key(y) === key(x)) });
+  return [...seen.values()].sort((x, y) => Number(y.both) - Number(x.both));
+}
+
 function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDetail; tenant: string | null }) {
+  const pickId = useId();
   const va = a.versions.find((v) => v.version === a.selected_version);
   const vb = b.versions.find((v) => v.version === b.selected_version);
   const sameScript = !!(va?.payload_sha256 && va.payload_sha256 === vb?.payload_sha256);
-  const side = (d: ContentItemDetail) => {
-    const shown = versionAssets(d.assets, d.selected_version).filter((x) => x.previewable);
-    const media = shown.find((x) => x.kind === "video") ?? shown.find((x) => x.kind === "image") ?? shown.find((x) => x.kind === "audio");
+  const filesOf = (d: ContentItemDetail) => versionAssets(d.assets, d.selected_version).filter((x) => x.previewable);
+  const [fa, fb] = [filesOf(a), filesOf(b)];
+  const choices = comparable(fa, fb);
+  const first = [fa, fb].flat().find((x) => x.kind === "video") ?? slidesOf(fa)[0] ?? fa.find((x) => x.kind === "image");
+  const [role, setRole] = useState<string>(() => (first ? (first.role ?? first.kind) : (choices[0]?.key ?? "")));
+  const find = (files: ContentAsset[]) => files.find((x) => (x.role ?? x.kind) === role);
+  const same = !!find(fa) && find(fa)?.sha256 === find(fb)?.sha256;
+  const side = (d: ContentItemDetail, files: ContentAsset[]) => {
+    const media = find(files);
     return (
       <div className="stack" data-testid="content-compare-side" data-version={d.selected_version}>
         <strong>
           v{d.selected_version} · <span className={`badge ${statusBadgeClass(d.selected_status)}`}>{d.selected_status_label}</span>
         </strong>
         <span className="small muted">{d.selected_status_reason}</span>
-        {media ? <FileView item={{ ...viewerItem(d, media, tenant, shown), label: `Version ${d.selected_version}` }} /> : <div className="media-thumb">No media in this version</div>}
+        {media ? (
+          <>
+            <FileView key={media.sha256} item={{ ...viewerItem(d, media, tenant, versionAssets(d.assets, d.selected_version)), label: `${assetLabel(media)}, version ${d.selected_version}` }} />
+            <span className="small">
+              <OutputLabel of={media} /> {media.width && media.height ? `${media.width}×${media.height}` : ""} {media.duration_ms !== null ? durationText(media.duration_ms) : ""}
+            </span>
+          </>
+        ) : (
+          <div className="media-thumb">{files.length ? "This version does not have this file" : "No media in this version"}</div>
+        )}
         <span className="small muted">
-          {shown.length} file(s) to view · quality: {d.quality.evaluation_status ?? "not reported"} · approval: {d.approval?.decision ?? "no request"}
+          {files.length} file(s) to view · quality: {d.quality.evaluation_status ?? "not reported"} · approval: {d.approval?.decision ?? "no request"}
         </span>
         <pre className="mono small" style={{ whiteSpace: "pre-wrap", maxHeight: 360, overflow: "auto", margin: 0 }}>
           {d.script?.text || "No script for this version."}
@@ -707,10 +758,24 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
     <div className="card-body stack">
       <Notice tone="info">
         {sameScript ? "The two versions carry the same script (identical payload hash)." : "The scripts differ (different or missing payload hashes)."}
+        {same ? " This file is identical in both versions." : ""}
       </Notice>
-      <div className="grid grid-2">
-        {side(a)}
-        {side(b)}
+      {choices.length > 1 ? (
+        <div className="field" style={{ margin: 0, maxWidth: 320 }}>
+          <label htmlFor={pickId}>File to compare</label>
+          <select id={pickId} className="select" value={role} onChange={(e) => setRole(e.target.value)} data-testid="content-compare-file">
+            {choices.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+                {c.both ? "" : " (one version only)"}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      <div className="compare-files">
+        {side(a, fa)}
+        {side(b, fb)}
       </div>
     </div>
   );
@@ -853,14 +918,14 @@ function ScheduleCard({ d }: { d: ContentItemDetail }) {
   );
 }
 
-function DetailsCard({ d }: { d: ContentItemDetail }) {
+function DetailsCard({ d, tenant }: { d: ContentItemDetail; tenant: string | null }) {
   const c = d.costs;
   return (
     <section className="card" data-testid="content-details" aria-labelledby="content-details-h">
       <div className="card-head">
         <h2 id="content-details-h">Details</h2>
         {d.links.execution ? (
-          <Link className="btn btn-sm" href={d.links.execution} data-testid="content-link-execution">
+          <Link className="btn btn-sm" href={`${d.links.execution}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`} data-testid="content-link-execution">
             Open the execution
           </Link>
         ) : null}
@@ -902,6 +967,12 @@ function DetailsCard({ d }: { d: ContentItemDetail }) {
               <Kv label="Automation actual" value={c.automation_actual_microcredits === null ? null : microcredits(c.automation_actual_microcredits)} />
               <Kv label="Real spend authorized" value="no" />
             </dl>
+            {c.media?.length ? (
+              <details data-testid="content-media-costs">
+                <summary className="small">Cost of each file ({c.media.length} order{c.media.length > 1 ? "s" : ""})</summary>
+                <ProviderOrders orders={c.media} money />
+              </details>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -1110,7 +1181,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
             void a.run(async () => {
               const r = await contentApi.regenerate(d.content_id, tenant, { expected_version: acts.expected_version, feedback: note.trim() || null }, key);
               onVersion(null);
-              return finish(`Version ${r.new_version ?? "?"} started (production run ${shortId(r.production_run_id)}). It follows the same stages and needs its own approval.`);
+              return finish(`Version ${r.new_version ?? "?"} started. Its progress is shown at the top of this page; it needs its own approval.`);
             })
           }
         >

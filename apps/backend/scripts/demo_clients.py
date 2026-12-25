@@ -155,6 +155,21 @@ def grant_people(db, issuer: str, cid: str) -> int:
     return n
 
 
+def mark_internal(settings) -> None:
+    """Mission 44 (PROPOSED ADR-0072): development tests are for these synthetic clients only. Needs the local migration
+    role: no API and no application role can mark a client."""
+    from sqlalchemy import create_engine, text
+
+    eng = create_engine(settings.admin_dsn(settings.db.name))
+    try:
+        with eng.begin() as c:
+            for cid in CLIENTS:
+                c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'demo_clients')"
+                               " ON CONFLICT DO NOTHING"), {"t": cid})
+    finally:
+        eng.dispose()
+
+
 def client(admin: Api, cid: str) -> None:
     have = {x["tenant_id"]: x for x in admin.get(f"{P}/clients", limit=200)["items"]}
     if cid not in have:
@@ -303,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
                 lines = automations(who, cid, a.first_run_in, a.paused, at)
                 at += 4 * sum("UTC" in x for x in lines)
                 print(f"{cid}: {n} new sign-ins", *lines, sep="\n  ", flush=True)
+        mark_internal(settings)
     finally:
         db.dispose()
     people()

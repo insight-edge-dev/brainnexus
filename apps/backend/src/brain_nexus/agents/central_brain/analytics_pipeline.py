@@ -231,7 +231,7 @@ def w18_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     if idx == 5:
         return {"scope": scope, "plan": by[4]}
     if idx == 6:
-        return {"scope": scope, "plan": by[4], "variants": by[5]}
+        return {"scope": scope, "plan": by[4], "variants": by[5], "guardrails": by[1].get("guardrails") or []}
     if idx == 7:
         return {"scope": scope, "signal": by[1], "recommendation": by[3], "record": by[6]}
     raise KeyError((step.role_id, step.capability_id))

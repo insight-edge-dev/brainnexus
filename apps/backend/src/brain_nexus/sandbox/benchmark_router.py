@@ -49,7 +49,10 @@ class BenchmarkPlanOut(_Open):
     lines: list[dict[str, Any]]
     conflicts: list[dict[str, Any]]
     pending_owner: list[str]
-    presenter_bound: dict[str, Any]
+    by_provider: list[dict[str, Any]] = []
+    left_out: list[dict[str, Any]] = []
+    fits: bool = True
+    max_usd: str | None = None
     store_uploads: dict[str, Any] | None = None  # Cloudinary only: planned uploads vs the GO's request ceiling
     live_command: str | None = None
     synthetic: bool = True
@@ -160,13 +163,22 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
     provider gateway with every real-mode gate and the owner's consent registries)."""
     r = APIRouter(prefix="/sandbox/v1/benchmark")
 
-    def gw() -> Any:
+    def gw(tenant: str | None = None, brand: str | None = None) -> Any:
+        """``tenant`` / ``brand``: whose bought speech a presenter clip may be lip-synced to. A plan needs none."""
         if gateway is not None:
             return gateway()
         from brain_nexus.connectors.provider_gateway import ProviderGateway
         from brain_nexus.connectors.provider_setup import configure_gateway
 
-        return configure_gateway(ProviderGateway(svc.db, svc.settings))
+        def speech(sha: str) -> tuple[bytes, str]:
+            from brain_nexus.media import media_jobs as mj
+
+            st = mj.job_store(db=svc.db)
+            if st is None:
+                raise LookupError("the media store is not configured")
+            return st.get(tenant, brand, sha), st.head(tenant, brand, sha).info.mime_type
+
+        return configure_gateway(ProviderGateway(svc.db, svc.settings), audio_source=speech if brand else None)
 
     def runner(request: Request) -> BenchmarkRunner:
         from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
@@ -193,7 +205,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         return definition().model_dump(mode="json")
 
     @r.get("/plan", response_model=BenchmarkPlanOut)
-    def plan(stage: Literal["first", "full"] = Query(default="first"),
+    def plan(stage: Literal["smoke", "full", "first"] = Query(default="smoke", description="first = smoke (old name)"),
              mode: Literal["mock", "live"] = Query(default="live"),
              brand_id: str | None = Query(default=None, max_length=128),
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -202,6 +214,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         from brain_nexus.media import provider_pipeline as pp
         from brain_nexus.media.benchmark import costs
         from brain_nexus.media.benchmark import live as L
+        from brain_nexus.media.benchmark import real as R
         from brain_nexus.media.benchmark.definition import definition
 
         p = svc.principal(authorization)
@@ -214,14 +227,16 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             pipe, _prob = pp.resolve_safe(b or "", tenant_id=p.scope.tenant_id, db=svc.db)
             providers = {k: v for k, v in L.providers_for(pipe, "mock").items() if k != "presenter_audio"}
             backend = "local"
-        res = costs.stage_plan(stage, providers, backend=backend, live_scope=mode == "live")
+        name = "full" if stage == "full" else "smoke"
+        prices, step = R.confirmed_prices(gw()) if mode == "live" else ({}, 1)
+        res = costs.stage_plan(name, providers, backend=backend, live_scope=mode == "live", prices=prices,
+                               increment_s=step)
         cmd = None
-        if mode == "live" and stage == "first":
-            cmd = ("./dev.sh benchmark run --stage first --mode live --tenant <tenant> --brand <brand> --operator-id "
+        if mode == "live":
+            cmd = (f"./dev.sh benchmark run --stage {name} --mode live --tenant <tenant> --brand <brand> --operator-id "
                    "<operator actor id> --confirm-spend --max-microcredits <N> --avatar-id <consented avatar> "
-                   "--presenter-voice-id <approved voice> --narration-voice-id <consented voice>")
-        return {"label": LABEL, "mode": mode, "brand_id": b, "presenter_bound": costs.bound_summary(),
-                "live_command": cmd, "synthetic": True, **res}
+                   "--narration-voice-id <English voice> --hindi-voice-id <Hindi voice>")
+        return {"label": LABEL, "mode": mode, "brand_id": b, "live_command": cmd, "synthetic": True, **res}
 
     @r.post("/runs", status_code=202, response_model=BenchmarkRunOut)
     def start(body: BenchmarkRunCreate, request: Request, authorization: str | None = Header(default=None)):
