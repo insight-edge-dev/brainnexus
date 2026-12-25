@@ -61,6 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
       { href: "/platform/decisions", label: "Owner Decisions", icon: "approvals" },
       { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
+      { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
       { href: "/settings/content", label: "Content Settings", icon: "settings" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },

@@ -14,11 +14,16 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, RoleNote, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ScopeRequired } from "../ScopeRequired";
+import Link from "next/link";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { PresenterCard, VoiceRow } from "./People";
 
 function Header() {
-  return <PageHeader eyebrow="Settings" title="Content settings" subtitle="Choose who presents, which voice speaks and how your pieces are made. You see the options that are open to your organization." />;
+  return <PageHeader eyebrow="Settings" title="Content settings" subtitle="Choose who presents, which voice speaks and how your pieces are made. You see the options that are open to your organization." actions={
+        <Link className="btn btn-sm" href="/avatar-studio/presenters" data-testid="open-studio">
+          Open the Avatar &amp; Voice Studio
+        </Link>
+      } />;
 }
 
 export function ContentSettingsView({ mode }: { mode: ApiMode }) {
