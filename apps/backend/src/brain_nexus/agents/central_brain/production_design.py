@@ -275,6 +275,15 @@ def _brief(ctx: Any, item: dict[str, Any], run_id: str, *, whole: bool = False) 
         pts.pop()
 
 
+def _drafts(brief: dict[str, Any], lang: str | None) -> list[str]:
+    """Names of the required sentences this piece shows in a wording that no named person has approved yet."""
+    from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+    from brain_nexus.media.creative.language import draft
+
+    return [("finance_disclaimer" if d["text"] == FINANCE_DISCLAIMER else "notice") + f":{lang}"
+            for d in brief.get("disclaimers") or [] if lang and draft(lang, d["text"])]
+
+
 def _holds(report: dict[str, Any]) -> list[str]:
     """What a person must know beyond the sandbox placeholders: the failed blocking checks."""
     qc = report.get("qc") or {}
@@ -486,6 +495,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
               "verdict": rep["summary"]["verdict"], "holds": holds,
               "placeholders": [c["check_id"] for c in (rep.get("qc") or {}).get("checks") or []
                                if not c.get("passed") and c.get("check_id") in PLACEHOLDER_HOLDS],
+              "draft_wording": _drafts(brief, lang),
               "main_sha256": [f["sha256"] for f in main], "repair": repaired, "points_left_out": brief["_points_left_out"] or [],
               "real_media": {k: v for k, v in real.items() if k != "provider_media"} if real else None,
               "media_job_id": (production.get("media_job") or {}).get("job_id"),

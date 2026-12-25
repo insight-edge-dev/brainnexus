@@ -130,6 +130,14 @@ def maximum(gw: Any, selection: Any, choices: gen.Choices, made: Iterable[P.Piec
     return out, want
 
 
+def deployed() -> bool:
+    import os
+
+    from brain_nexus.config.environment import DEPLOYED, canonical_env
+
+    return canonical_env(os.environ.get("BN_ENV")) in DEPLOYED
+
+
 def confirmed_facts(environ: Any = None) -> dict[str, str] | None:
     """``{item id: hash of its text}`` as the owner confirmed them (part of the provider file the authorization names)."""
     from brain_nexus.connectors.staging_eval import load_provider_config
@@ -143,7 +151,7 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
           **limits: Any) -> dict[str, Any]:
     """The preflight of the whole stage. ``limits``: confirm_spend, max_microcredits, media_backend, store_uploads."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
-    from brain_nexus.media.creative.language import approved
+    from brain_nexus.media.creative.language import approved, draft
 
     sc = op.scope
     prepared, expected = maximum(gw, selection, choices, made, tenant=sc.tenant_id, brand=sc.brand_id,
@@ -168,8 +176,9 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
             miss("PIPELINE_PROVIDER_MISMATCH", f"the benchmark tests {want}; the brand's provider settings choose {have}", have)
     if (why := P.facts_problem(confirmed_facts(getattr(gw, "environ", None)), P.facts_of(gw.db, op, sc.brand_id))) is not None:
         miss("FACTS_NOT_CONFIRMED", why)
-    if any(p.language == "hi" for p in made) and approved("hi", FINANCE_DISCLAIMER) is None:
-        miss("HINDI_WORDING_NOT_APPROVED", "the Hindi notice needs a named person's approval before a Hindi video is made")
+    if any(p.language == "hi" for p in made) and approved("hi", FINANCE_DISCLAIMER) is None and (
+            draft("hi", FINANCE_DISCLAIMER) is None or deployed()):
+        miss("HINDI_WORDING_NOT_APPROVED", "the Hindi notice needs a named person's approval; its draft is for tests only")
     pre["codes"] = sorted({p["code"] for p in pre["problems"]})
     if pre["problems"]:
         pre |= {"ok": False, "reserved": 0, "reservation_microcredits": {}, "handle_ceilings_microcredits": {}}

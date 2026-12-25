@@ -113,7 +113,8 @@ class Fakes:
         ms = None
         if r.operation is Operation.IMAGE:
             size = (int(r.options.get("width") or 1024), int(r.options.get("height") or 1024))
-            data = M.photo(n, size, subject=("jar", "plant", "blocks", "umbrella")[n % 4])
+            k = len(self.of("openai", Operation.IMAGE))  # no two pictures of a piece share wall and subject, as orders ask
+            data = M.photo(4 * k + (k + k // 4) % 4, size, subject=("jar", "plant", "blocks", "umbrella")[k % 4])
             kind, mime, units = MediaKind.IMAGE, "image/png", (0, 1)
         elif r.operation is Operation.SPEECH:
             data, words = M.speech(r.input_texts[0], seed=n)

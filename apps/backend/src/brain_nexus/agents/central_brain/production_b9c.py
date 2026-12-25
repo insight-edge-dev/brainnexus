@@ -547,6 +547,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "package", "image_asset", "image_request",  # home lane C
                "selected_topic", "topic_choice",  # Mission 43: a resumed run keeps the topic it chose
                "delegation", "pass", "planned_on", "language_hold",  # Mission 44: run by a worker, resumable without duplicates
+               "draft_wording",  # sentences no named person has approved: such a piece can never be published
                "design",  # Mission 43: brief, quality report and score of the designed media
                "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
@@ -1954,7 +1955,7 @@ class _Ctx:
         try:
             design = pd.render(self, rec)
             if design is not None:
-                self.st["design"] = design
+                self.st["design"], self.st["draft_wording"] = design, design["draft_wording"]
                 if design["holds"]:
                     raise _Held("DESIGN_QUALITY_HELD: " + "; ".join(design["holds"])[:400], rec.evidence)
                 return

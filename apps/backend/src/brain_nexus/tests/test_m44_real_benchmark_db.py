@@ -134,8 +134,9 @@ def test_the_small_stage_is_made_of_real_production_runs(owner, db, settings, ad
         assert {o["status"] for o in i["orders"]} == {"READY"} and not any(a["synthetic"] for a in i["assets"]), pid
         art = [o for o in i["orders"] if o["role"] == "artwork"]
         assert 1 <= len(art) <= need.pictures and len({o["asset_sha256"] for o in art}) == len(art)
-    said = [r.messages[-1].parts[-1].text for r in x.fake.of("openai", Operation.IMAGE)]
-    assert len(set(said)) == len(said)
+    # every scene of a piece asks for its own picture (the fake writer has one stock of ideas for all pieces)
+    said = [(r.correlation_id, r.messages[-1].parts[-1].text) for r in x.fake.of("openai", Operation.IMAGE)]
+    assert len({c for c, _t in said}) == len(SMALL) and len(set(said)) == len(said)
     clips = [o for o in d["D10"]["orders"] if o["role"] == "presenter"]
     assert 2 <= len(clips) <= 3 and [o for o in d["D10"]["orders"] if o["role"] == "artwork"]
     # what was bought is what is counted, below what was approved
