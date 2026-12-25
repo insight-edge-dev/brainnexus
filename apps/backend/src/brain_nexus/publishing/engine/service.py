@@ -271,6 +271,14 @@ class PublishingEngine:
         if pol:
             raise EngineError(422, "POLICY_REJECTED", "content fails the publishing policy",
                               {"issues": [i.__dict__ for i in pol]})
+        if content.get("contains_synthetic_media") is False:
+            from brain_nexus.media import media_status
+
+            with self.db.scoped(tenant, brand) as conn:
+                made = media_status.of(conn, tenant, brand, [asset_sha256]).get(asset_sha256)
+            if made and made["origin"] == "REAL_AI_GENERATED":  # Mission 44: the declaration may never contradict the record
+                raise EngineError(422, "SYNTHETIC_MEDIA_NOT_DECLARED", "this file contains AI-generated media: declare "
+                                  "altered or synthetic content")
         aid = None
         if approval_id is not None:
             try:

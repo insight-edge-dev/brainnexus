@@ -14,6 +14,7 @@ implementations exist:
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import urllib.error
@@ -63,6 +64,44 @@ class GoogleTransport(Protocol):
                 json_body: Any = None, body: bytes | None = None, timeout_s: float = 60.0) -> TransportResponse: ...
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer, never followed: urllib would send the access token on to whatever host it names."""
+
+    def redirect_request(self, *_a: Any, **_k: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def exchange(method: str, url: str, *, headers: Mapping[str, str] | None = None, params: Mapping[str, Any] | None = None,
+             form: Mapping[str, str] | None = None, json_body: Any = None, body: bytes | None = None,
+             timeout_s: float = 60.0) -> TransportResponse:
+    """One HTTP request. Any answer is returned as it is; no (complete) answer is ``TransportError``: outcome unknown.
+    The caller has checked the address. Also used by the tests against a local server, so the same bytes are tested."""
+    if params:
+        url = f"{url}{'&' if urlsplit(url).query else '?'}{urlencode(params, doseq=True)}"
+    hdrs, data = dict(headers or {}), body
+    if form is not None:
+        data = urlencode(form).encode("utf-8")
+        hdrs.setdefault("Content-Type", "application/x-www-form-urlencoded")
+    elif json_body is not None:
+        data = json.dumps(json_body).encode("utf-8")
+        hdrs.setdefault("Content-Type", "application/json; charset=UTF-8")
+    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    try:
+        with _OPENER.open(req, timeout=timeout_s) as resp:  # noqa: S310 - the caller has checked scheme and host
+            return TransportResponse(resp.status, dict(resp.headers.items()), resp.read())
+    except urllib.error.HTTPError as e:
+        try:
+            answer = e.read() or b""
+        except (OSError, http.client.HTTPException):
+            answer = b""
+        return TransportResponse(e.code, dict(e.headers.items()) if e.headers else {}, answer)
+    except (OSError, http.client.HTTPException) as e:  # URLError and TimeoutError are OSError; a cut answer is not
+        raise TransportError(f"network failure ({type(e).__name__})") from None
+
+
 def real_transport_allowed(flag: bool, environ: Mapping[str, str] | None = None) -> tuple[bool, str]:
     env = os.environ if environ is None else environ
     if not flag:
@@ -93,25 +132,9 @@ class RealGoogleTransport:
         u = urlsplit(url)
         if u.scheme != "https" or u.hostname not in ALLOWED_HOSTS or u.username or u.password:
             raise TransportDisabled("host is not an allowlisted Google API endpoint; nothing was sent")
-        if params:
-            url = f"{url}{'&' if u.query else '?'}{urlencode(params, doseq=True)}"
-        hdrs = dict(headers or {})
-        data = body
-        if form is not None:
-            data = urlencode(form).encode("utf-8")
-            hdrs.setdefault("Content-Type", "application/x-www-form-urlencoded")
-        elif json_body is not None:
-            data = json.dumps(json_body).encode("utf-8")
-            hdrs.setdefault("Content-Type", "application/json; charset=UTF-8")
-        req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-        try:  # pragma: no cover - never executed in this sandbox (disabled; no network under test)
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310 - https + host allowlist
-                return TransportResponse(resp.status, dict(resp.headers.items()), resp.read())
-        except urllib.error.HTTPError as e:  # pragma: no cover
-            return TransportResponse(e.code, dict(e.headers.items()) if e.headers else {}, e.read() or b"")
-        except (urllib.error.URLError, TimeoutError, OSError) as e:  # pragma: no cover
-            raise TransportError(f"network failure ({type(e).__name__})") from None
+        return exchange(method, url, headers=headers, params=params, form=form, json_body=json_body, body=body,
+                        timeout_s=timeout_s)  # pragma: no cover - never real under test
 
 
 __all__ = ["GoogleTransport", "TransportResponse", "TransportDisabled", "TransportError", "RealGoogleTransport",
-           "real_transport_allowed", "ALLOWED_HOSTS"]
+           "real_transport_allowed", "exchange", "ALLOWED_HOSTS"]
