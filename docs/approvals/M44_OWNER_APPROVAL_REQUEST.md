@@ -1,22 +1,53 @@
-# Owner approval request: real content benchmark
+# Owner approval request: development test with real providers
 
 Prepared on 2026-12-25 for the account owner. **Nothing is approved yet. No provider has been called and nothing has been
 paid.** Prices come from public pages and from your own signed-in HeyGen account. You confirm them before they count.
 
 ## What you decide
 
-1. **Allow a first small stage**, then look at the results.
-2. **Allow the full stage** with all twelve pieces, if the first stage is good.
-3. **A spending limit of USD 15 for each of OpenAI, ElevenLabs and HeyGen, USD 45 together.** An independent billing
-   approver sets it. This person is neither you nor the operator.
-4. **The presenter and the two voices**, and your right to use them.
+**One decision: may we run paid development tests on this computer, for at most USD 15 each with OpenAI, ElevenLabs and
+HeyGen, USD 45 together?** You decide alone, with one typed sentence for each stage. No separate billing approver is needed,
+and you may start the test yourself.
+
+With that sentence you also confirm three things that the command shows you first:
+
+- the prices you copied from your accounts,
+- the presenter and the two voices, and your right to use them commercially,
+- the models and limits of the stage.
+
+Start with the **first stage**, look at the results, then decide on the **full stage**.
 
 Your keys stay as they are ("existing keys kept, owner decision 2026-12-25; exposure risk known"). We still recommend
 replacing them later.
 
-## What it can cost at most
+## Which rules apply where
 
-The test stops before an order that would pass a limit. An order whose charge is unclear is never sent again.
+| | Who approves | What is allowed |
+|---|---|---|
+| **Development test** (this request) | You alone | Paid tests on this computer, only for the internal demo clients. Results cannot be published. |
+| **Staging and acceptance** | You, plus an independent billing approver, plus a separate operator | Unchanged. Not part of this request. |
+| **Production and real clients** | As for staging, after the independent production gates | Unchanged: on hold. |
+
+The specification asks for a spending limit that you approve explicitly. It does not ask for a separate billing approver
+during development; that was our own stricter rule (ADR-0028, ADR-0045). ADR-0072 proposes the change. The specification does
+want the prices checked by a second person. **That check is still open**, so results of this test are no evidence for an
+acceptance or for production.
+
+## What protects your money
+
+- **The limits do not start again.** USD 15 per provider and USD 45 together count everything these tests ever spent,
+  reserved or left unclear. A new approval or a restart does not change that.
+- **Every order is checked and reserved before it is sent.** An order whose charge is unclear is never sent again.
+- **A person starts every test.** Schedules and automations cannot.
+- **An approval is valid for at most 7 days.**
+- **The test stops by itself** when the stage is finished, a limit is reached, a charge is unclear, a provider fails three
+  times in a row, an order costs more than reserved, or the prices, models, plan or balance change. Then only a new sentence
+  from you starts it again.
+- **Anyone may stop it** at any time, in the dashboard or with the command below.
+
+A changed plan or balance is noticed only when a person reads the accounts again (step 2 below).
+
+## What it can cost at most
 
 | | OpenAI | ElevenLabs | HeyGen | Together |
 |---|---|---|---|---|
@@ -32,8 +63,8 @@ These totals use the higher prices we assume until you confirm yours. At the "fr
 costs at most USD 12.86. That includes the Avatar 3 comparison and two HeyGen replacements.
 
 **The one price that matters most:** Avatar 6, 1080p, normal speed, per second. You saw "from USD 0.05"; we plan with
-USD 0.10, the price in an older quote. Up to USD 0.08, everything fits. Above that, the Avatar 3 comparison is left out. Above USD 0.10, the full stage may
-not fit into USD 15, and the command then refuses it.
+USD 0.10, the price in an older quote. Up to USD 0.08, everything fits. Above that, the Avatar 3 comparison is left out. Above
+USD 0.10, the full stage may not fit into USD 15, and the command then refuses it.
 
 | Price used for the plan | You saw or the page says | We plan with | Still to confirm |
 |---|---|---|---|
@@ -44,11 +75,11 @@ not fit into USD 15, and the command then refuses it.
 | HeyGen Video 1, second | from USD 0.02 | USD 0.06 | Yes, for the full stage |
 | HeyGen HyperFrames, minute | from USD 0.15 | USD 0.60 | Yes, for the full stage |
 
-The command `--read-accounts` below asks HeyGen to calculate Video 1 and Avatar 6 for our lengths. HeyGen does not charge
-for this. It cannot calculate Avatar 3, HyperFrames or our exact presenter order, so the price list still decides.
+Reading the accounts (step 2) also asks HeyGen to calculate Video 1 and Avatar 6 for our lengths. HeyGen does not charge for
+this. It cannot calculate Avatar 3, HyperFrames or our exact presenter order, so the price list still decides.
 
 **Storage:** the finished files go to your private Cloudinary space: 3 files (at most 96 MB) in the first stage, 20 files
-(at most 495 MB) in the full stage. The free plan covers this without a charge.
+(at most 495 MB) in the full stage. The test runs only if you confirm that this account is on the free plan.
 
 ## What you get
 
@@ -64,12 +95,14 @@ for this. It cannot calculate Avatar 3, HyperFrames or our exact presenter order
 
 The first stage makes one static post, the English presenter Short and one sentence of Hindi narration. The full stage uses
 them again and does not buy them twice. On the screen, Hindi videos show English headings; the Hindi words come as subtitles.
-**Nothing is published.** You review everything in the dashboard at `/benchmark`.
+
+Every result is marked "development test, not approved for publication". **Nothing is published, and the system refuses to
+publish these files later.** You review everything in the dashboard at `/benchmark`.
 
 ## Presenter and voices
 
-- **Presenter:** not chosen yet, because HeyGen's list can only be read with your key. `--read-accounts` recommends three
-  business presenters with previews. It names a presenter as Indian only if HeyGen says so. You choose.
+- **Presenter:** not chosen yet, because HeyGen's list can only be read with your key. Step 2 recommends three business
+  presenters with previews. It names a presenter as Indian only if HeyGen says so. You choose.
 - **Voices:** the English and Hindi ElevenLabs voices that are already set up.
 
 | What the terms say (read 2026-12-25) | What the system does |
@@ -84,21 +117,45 @@ them again and does not buy them twice. On the screen, Hindi videos show English
 
 ## What to do
 
-A person types these commands in Git Bash, in the project folder. An AI session is refused.
+You type these commands in Windows PowerShell, in the project folder. An AI session is refused.
 
-1. `./dev.sh activate-benchmark --new` creates the form `.local/benchmark_approval.json`.
-2. `./dev.sh activate-benchmark --read-accounts` reads your plans, voices, presenters and prices. It is free and orders nothing.
-3. Fill in the form. Do not put a key or password into it.
-4. `./dev.sh activate-benchmark --check` lists everything that is still missing, and the highest cost.
-5. `./dev.sh activate-benchmark` asks for four typed sentences: you confirm the rights, you confirm the prices and
-   providers, **the billing approver** approves the limits, and you give the GO.
-6. The operator starts the stage with the command shown at the end. The GO is valid for 24 hours.
+1. Create the form `.local\benchmark_approval.json`:
 
-For the full stage, repeat steps 4 to 6 with `--stage full`.
+   ```powershell
+   .\dev.ps1 activate-benchmark --new
+   ```
 
-`./dev.sh activate-benchmark --stop` stops all paid orders at once. Anyone may use it.
+2. Read your plans, voices, presenters and prices. This is free and orders nothing:
+
+   ```powershell
+   .\dev.ps1 activate-benchmark --read-accounts
+   ```
+
+3. Fill in the form. Leave `mode` at `development`. Name yourself as owner, and yourself or another person as operator. Do not
+   put a key or password into it.
+4. See everything that is still missing, and the highest cost:
+
+   ```powershell
+   .\dev.ps1 activate-benchmark --check
+   ```
+
+5. Decide. The command shows the prices, rights and limits and asks for your one sentence:
+
+   ```powershell
+   .\dev.ps1 activate-benchmark
+   ```
+
+6. The operator starts the stage with the command shown at the end.
+
+For the full stage, repeat steps 4 to 6 and add `--stage full` in steps 4 and 5.
+
+To stop all paid orders at once:
+
+```powershell
+.\dev.ps1 activate-benchmark --stop
+```
 
 ## Not part of this request
 
-Publishing to any channel, server purchases, deployment, pushing the code, and the independent T00 approval that production
-still needs.
+Publishing to any channel, tests for real clients, staging and production, server purchases, deployment, pushing the code,
+and the independent T00 approval that production still needs.
