@@ -455,12 +455,14 @@ def development_limits(conn: Any, a: dict[str, Any], plan: dict[str, Any]) -> di
 
 def with_facts(db: Any, a: dict[str, Any], stage: str) -> tuple[dict[str, Any], list[str]]:
     """The answers with the brand's facts as they are now, and the lines that show them to the person who decides."""
-    import openai_activation as cli
-
     from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
     from brain_nexus.media.benchmark import pieces as P
 
-    now = P.facts_of(db, cli._principal(a["people"]["owner"]["actor_id"], "account_owner", a["client_id"]), a["brand_id"])
+    who = Principal(actor_id=a["people"]["owner"]["actor_id"], roles=frozenset({"account_owner"}), human=True,
+                    scope=Scope(tenant_id=a["client_id"], brand_id=a["brand_id"], property_id=None))
+    now = P.facts_of(db, who, a["brand_id"])
     have = {f["title"] for f in now}
     if absent := sorted({t for p in P.pieces_of(stage) for t in p.knowledge} - have):
         raise act.ActivationError("FACTS_MISSING", "the brand has no active fact for: " + ", ".join(absent))
