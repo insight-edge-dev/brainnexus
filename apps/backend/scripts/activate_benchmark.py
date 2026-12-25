@@ -207,6 +207,9 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
     for k in ("avatar_id", "licence_reference"):
         if not str(r.get(k) or "").strip():
             out.append(f"rights.{k}: empty")
+    have = configured_voices(a, environ)
+    out += [f"rights.{f}: the voice ID; no {name} voice is chosen in the settings either"
+            for k, f, name in (("en", "english_voice_id", "English"), ("hi", "hindi_voice_id", "Hindi")) if k not in have]
     until = _day(r.get("valid_until"))
     if until is None or until <= today:
         out.append("rights.valid_until: a day in the future (YYYY-MM-DD)")
@@ -223,12 +226,18 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
 def account_problems(a: dict[str, Any], environ: Any, prices: dict[str, int]) -> list[str]:
     """The plans, voices and prices the accounts named when a person last read them, against the answers in the file."""
     from brain_nexus.media import provider_accounts as pa
+    from brain_nexus.media.benchmark import costs
 
     facts = pa.load(pa.path_of(environ))
     if facts is None:
         return ["accounts: not read yet. A person runs ./dev.sh activate-benchmark --read-accounts (free, orders nothing)"]
     voices = list(configured_voices(a, environ).values())
     out = [f"accounts ({p}): {t}" for _c, p, t in pa.problems(facts, ["elevenlabs", "heygen"], voice_ids=voices)]
+    usual = costs.PRICES["elevenlabs"]["upper"]
+    for v in (facts.elevenlabs.voices.values() if facts.elevenlabs else ()):
+        if v.voice_id in voices and (v.rate or 1) > 1 and prices.get("elevenlabs", 0) < usual * v.rate * 0.999:
+            out.append(f"prices.elevenlabs_per_1000_characters: the voice {v.name or v.voice_id} costs {v.rate:g} times the usual "
+                       f"price; write what it costs in your account, at least {usual * v.rate / 1000:.4g}")
     for engine in ("avatar_6", "video_1"):
         got = pa.per_second(facts, engine)
         if got and engine in prices and prices[engine] < int(got[0] * 1_000_000 * 0.999):
@@ -241,6 +250,61 @@ def account_problems(a: dict[str, Any], environ: Any, prices: dict[str, int]) ->
             out.append(f"accounts (heygen): the balance of {h.balance:g} {(h.currency or 'usd').upper()} does not cover this "
                        f"stage (at most USD {most / 1_000_000:.2f})")
     return out
+
+
+def take_in_lists(io: dict[str, Any], actor: str, db: Any, settings: Any, *, ids: list[tuple[str, str]] = ()) -> list[str]:
+    """The avatar list and the voices a person has read, taken into the product's own library (no request): from then on they
+    can be chosen in both dashboards. Returns those of ``ids`` ((provider, id)) that the library does not know or offers no more."""
+    import openai_activation as cli
+    from sqlalchemy import text
+
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.media.studio_catalogue import Reader
+
+    Reader(db, settings, environ=io["environ"]).import_files(cli._principal(actor, "platform_admin", operator_tenant()))
+    with db.scoped(operator_tenant()) as conn:
+        have = {(r[0], r[1]) for r in conn.execute(text("SELECT provider_id, person_id FROM provider_people WHERE available"))}
+    return [i for p, i in ids if (p, i) not in have]
+
+
+def chosen_people(a: dict[str, Any], io: dict[str, Any], db: Any, settings: Any) -> dict[str, str]:
+    """The voices by language: the form's, else the one chosen in the studio, else the settings'. Refuses a presenter or voice
+    the last reading does not hold."""
+    from brain_nexus.connectors.activation_b91 import ActivationError
+    from brain_nexus.media import provider_pipeline as pp
+
+    r = a["rights"]
+    sel, _problem = pp.resolve_safe(a["brand_id"], tenant_id=a["client_id"], db=db)
+    for lang, f in (("en", "english_voice_id"), ("hi", "hindi_voice_id")):
+        r[f] = r.get(f) or sel.voices.get(lang) or configured_voices(a, io["environ"])[lang]
+    voices = configured_voices(a, io["environ"])
+    if wrong := account_problems(a, io["environ"], prices_of(a)[0]):
+        raise Incomplete(wrong)
+    faces = {r["avatar_id"], r.get("avatar_3_avatar_id") or r["avatar_id"]}
+    if absent := take_in_lists(io, a["people"]["owner"]["actor_id"], db, settings, ids=[
+            *(("heygen", x) for x in sorted(faces)), *(("elevenlabs", x) for x in voices.values())]):
+        raise ActivationError("PERSON_NOT_IN_THE_LIST", "the last reading of the accounts does not hold: " + ", ".join(absent)
+                              + ". Run ./dev.sh activate-benchmark --read-accounts again")
+    return voices
+
+
+def keep_choice(a: dict[str, Any], db: Any, settings: Any) -> None:
+    """The presenter, the voices and their providers as the preference of this brand, where both dashboards show and change
+    them. It comes after the platform's preferences, so the order gets exactly what the person has just confirmed."""
+    import openai_activation as cli
+
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.media.studio_preferences import Preferences
+
+    r, at = a["rights"], {"tenant_id": a["client_id"], "brand_id": a["brand_id"]}
+    who, prefs = cli._principal(a["people"]["owner"]["actor_id"], "platform_admin", operator_tenant()), Preferences(db, settings)
+    now = prefs.get(who, **at)
+    want = {"mode": "manual", "narration": "elevenlabs", "presenter": "heygen", "presenter_audio": "external_audio_lipsync",
+            "presenter_engine": "avatar_6", "avatar": r["avatar_id"], "voice_en": r["english_voice_id"],
+            "voice_hi": r["hindi_voice_id"]}
+    if {s["key"]: s["set_here"] for s in now["settings"] if s["key"] in want} != want:
+        prefs.put(who, changes=want, expected_version=now["version"], reason=f"chosen for the test: {a['decision_reference']}"[:200],
+                  **at)
 
 
 def _day(v: Any) -> date | None:
@@ -545,6 +609,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
         lim = development_limits(conn, a, plan)
         used = {p: dev.committed(conn, p) for p in ("openai", "elevenlabs", "heygen")}
         stopped = su.shutdown_active(conn, tenant, io["environ"])
+    voices = chosen_people(a, io, db, settings)
     a, facts = with_facts(db, a, plan["stage"])
     models, days = allowed_models(a), a["approval_valid_days"]
     say("DEVELOPMENT TEST: on this computer only, for the internal test client " + tenant + ".")
@@ -556,8 +621,10 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
     say("\n".join(price_lines(a, models)))
     say("\n".join(facts))
     r = a["rights"]
+    for w in pa.warnings(pa.load(pa.path_of(io["environ"])), list(voices.values())):
+        say(f"\nPLEASE NOTE  {w} Pieces made before stay as they are; another voice can be named in the approval file.")
     say(f"\nVoices and avatar: licence reference {r['licence_reference']}, valid until {r['valid_until']}, for the brand "
-        f"{a['brand_id']} only. Avatar {r['avatar_id']}.")
+        f"{a['brand_id']} only. Avatar {r['avatar_id']}. English voice {voices['en']}, Hindi voice {voices['hi']}.")
     say(f"Keys: {KEPT_KEYS}.")
     say(f"Started by {operator}. Valid for {days:g} day(s). It ends by itself when the {plan['stage']} stage is finished, a limit is reached, a "
         "charge is unclear,\na provider fails three times, an order costs more than planned, or the prices, the models or the "
@@ -566,6 +633,7 @@ def run_development(a: dict[str, Any], io: dict[str, Any]) -> int:
                            owner, **{k: io[k] for k in ("stdin", "stdout", "environ", "input_fn")})) is not None:
         return cli._refused(why)
     shas = write_files(a, io["environ"])
+    keep_choice(a, db, settings)
     p = cli._principal(ppl["owner"]["actor_id"], "account_owner", tenant)
     human = act.Human(ppl["owner"]["actor_id"], owner, "account_owner", "TTY_TYPED_PHRASE")
     seqs = dev.authorize(db, settings, p, human, environ=io["environ"], operator_actor_id=ppl["operator"]["actor_id"],
@@ -609,6 +677,7 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
     owner = cli._principal(ppl["owner"]["actor_id"], "account_owner", tenant)
     h_owner = act.Human(ppl["owner"]["actor_id"], names["owner"], "account_owner", "TTY_TYPED_PHRASE")
     models = allowed_models(a)
+    chosen_people(a, io, db, settings)
     a, facts = with_facts(db, a, plan["stage"])
     done: list[str] = []
 
@@ -641,6 +710,7 @@ def run(a: dict[str, Any], io: dict[str, Any]) -> int:
         if (why := cli.confirm("CONFIRM THESE FACTS AND PRICES AND APPROVE THESE PROVIDERS FOR THE TEST", names["owner"], **ask)) is not None:
             return cli._refused(why)
         shas = write_files(a, io["environ"])
+        keep_choice(a, db, settings)
         exp = cli._expires(days=a["approval_valid_days"])
         for p in PROVIDERS:
             if p in stale:
@@ -750,13 +820,14 @@ def effective_speech(a: dict[str, Any] | None, environ: Any, seen: dict[str, Any
             name = seen["origin"].get(var)
             return ("settings file" if name == "root .env" else f"{name}, NOT the settings file" if name else
                     "inherited from this terminal window, NOT from the settings file")
-        return ("provider configuration file (providers.json)" if filed else "built-in default") + f"; {var} is not set"
+        return ("provider configuration file (providers.json)" if filed else "built-in default" if var == MODEL_ENV else
+                "nowhere") + f"; {var} is not set"
 
-    out = {k: (cfg.voice_ids[k], where(VOICE_ENV[k], (sec.get("voice_ids") or {}).get(k))) for k in ("en", "hi")}
+    out = {k: (cfg.voice_ids.get(k, ""), where(VOICE_ENV[k], (sec.get("voice_ids") or {}).get(k))) for k in ("en", "hi")}
     out["model"] = (cfg.model_id, where(MODEL_ENV, sec.get("model_id")))
     for k, f in (("en", "english_voice_id"), ("hi", "hindi_voice_id")):
         if v := ((a or {}).get("rights") or {}).get(f):
-            other = f"; {out[k][1]}: {out[k][0]}" if out[k][0] != v else ""
+            other = f"; {out[k][1]}: {out[k][0]}" if out[k][0] and out[k][0] != v else ""
             out[k] = (str(v), f"approval file (rights.{f}) overrides the settings{other}")
     return out
 
@@ -773,15 +844,15 @@ def settings_lines(seen: dict[str, Any] | None, used: dict[str, tuple[str, str]]
             out.append(f"Settings file: none was read at {f}. From a worktree, add --root with the folder of the main project.")
     for k, label in (("en", "English voice"), ("hi", "Hindi voice"), ("model", "Speech model")):
         v, src = used[k]
-        out.append(f"  {label}: {v}   <- {src}")
+        out.append(f"  {label}: {v or 'NONE CHOSEN'}   <- {src}")
     out += [f"  {k}: the key is inherited from this terminal window, NOT from the settings file"
             for k in ("ELEVENLABS_API_KEY", "HEYGEN_API_KEY") if seen is not None and k in seen["inherited"]]
     return out
 
 
 def configured_voices(a: dict[str, Any] | None, environ: Any) -> dict[str, str]:
-    """English and Hindi: the approval file's voice, else the one already configured."""
-    return {k: v for k, (v, _src) in effective_speech(a, environ).items() if k != "model"}
+    """English and Hindi: the approval file's voice, else the one already configured. A language without a voice is left out."""
+    return {k: v for k, (v, _src) in effective_speech(a, environ).items() if k != "model" and v}
 
 
 def planned_clips() -> list[tuple[str, int, str]]:
@@ -830,7 +901,7 @@ def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
         note = f"the avatar list could not be read ({e.kind.value}); an earlier list stays as it is"
     best = recommend(avatars, complete=not more)
     image = next((x["preview_image_url"] for x in best["items"] if x["preview_image_url"]), None)
-    facts = pa.read(speech, video, voices={k: used[k][0] for k in ("en", "hi")}, clips=planned_clips(), reference_image=image,
+    facts = pa.read(speech, video, voices={k: used[k][0] for k in ("en", "hi") if used[k][0]}, clips=planned_clips(), reference_image=image,
                     sources={k: src for k, (_v, src) in used.items()}, model_id=used["model"][0])
     pa.save(facts, pa.path_of(io["environ"]))
     if (h := facts.heygen) is not None:
@@ -839,6 +910,12 @@ def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
     say("\n".join([*account_lines(facts), f"\nHeyGen avatars: {note}.", *presenter_lines(best)]))
     if avatars:
         say(f"\nPictures to choose from (open in a browser): {write_previews(avatars, not more, preview_page(io['environ']))}")
+    try:
+        take_in_lists(io, ((a or {}).get("people") or {}).get("owner", {}).get("actor_id") or "operator-cli", *io["db_factory"]())
+        say("The presenters and voices can now be chosen in the Avatar & Voice Studio.")
+    except Exception as e:  # noqa: BLE001 - the reading itself is saved; the database may be off or not migrated yet
+        say(f"The lists are saved. They are not in the Avatar & Voice Studio yet ({type(e).__name__}): the services may be off or not "
+            "up to date.\nThe activation command takes them in by itself; so does the import in the studio.")
     cli.emit({"event": "accounts-read", "avatars": len(avatars), "not_read": sorted(facts.not_read), "cost": 0})
     return EXIT_OK if avatars and not facts.not_read else EXIT_REFUSED
 
@@ -855,12 +932,11 @@ def account_lines(f: Any) -> list[str]:
                    + (f", counted anew on {datetime.fromtimestamp(e.credits_reset_unix, timezone.utc):%Y-%m-%d}"
                       if e.credits_reset_unix else "") + ".")
         for lang, v in sorted(e.voices.items()):
-            until = (f"; stops being usable on {datetime.fromtimestamp(v.ends_at_unix, timezone.utc):%Y-%m-%d}"
-                     if v.ends_at_unix else "")
+            until = f". {end.note}" if (end := pa.end_of(v, f)) else ""
             shared = (f"from the Voice Library, can be withdrawn with {v.notice_days} days' notice"
                       if v.shared and v.notice_days is not None else
                       "from the Voice Library, notice period not named" if v.shared else "no Voice Library sharing named")
-            out.append(f"  {lang}: {v.voice_id}, {v.name or v.voice_id} ({v.category or 'category not named'}), {shared}{until}")
+            out.append(f"  {lang}: {v.voice_id}, {v.name or v.voice_id} ({v.category or 'category not named'}), {shared}{until or '.'}")
     if (m := f.model) is not None:
         out.append(f"Speech model {m.model_id}: " + ("; ".join(m.problems) if m.problems else
                                                      "listed, makes speech, lists English and Hindi") + ".")

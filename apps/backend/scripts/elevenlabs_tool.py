@@ -167,6 +167,10 @@ def cmd_voice_check(args: argparse.Namespace) -> int:  # pragma: no cover - real
         return EXIT_MISSING
     langs = [args.language] if args.language else sorted(cfg.voice_ids)
     results: dict[str, list[str]] = {}
+    if not langs or any(x not in cfg.voice_ids for x in langs):
+        emit({"event": "refused", "codes": ["VOICE_PENDING_OWNER"], "network_calls": 0,
+              "reasons": ["no voice is chosen: set ELEVENLABS_VOICE_ID_EN / ELEVENLABS_VOICE_ID_HI or providers.elevenlabs.voice_ids"]})
+        return EXIT_MISSING
     try:
         models = client.list_models()
         results["model"] = model_check(models, model_id=cfg.model_id, languages=langs)

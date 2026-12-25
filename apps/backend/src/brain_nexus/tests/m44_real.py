@@ -173,17 +173,4 @@ def seed_facts(settings: Any, db: Any, tenant: str, brand: str, prop: str) -> No
                                       source_ref="synthetic: test facts")
 
 
-def seed_people(engine: Any, *, avatar: str, voices: tuple[str, ...]) -> None:
-    """The presenter and the voices as a reading of the provider's catalogue stores them."""
-    from datetime import datetime, timezone
-
-    from brain_nexus.media import studio_catalogue as sc
-
-    rows = [sc.avatar_row({"id": avatar, "name": "Test presenter", "gender": "female", "supported_api_engines": [
-        "heygen-avatar-6", "avatar_iii"]}), *(sc.voice_row({"voice_id": v, "name": f"Voice {v}", "category": "premade", "labels": {
-            "gender": "female", "language": "en"}, "verified_languages": [{"language": "en"}, {"language": "hi"}]}) for v in voices)]
-    with engine.begin() as c:
-        sc.upsert(c, rows, source="provider", seen_at=datetime.now(timezone.utc))
-
-
-__all__ = ["Fakes", "HINDI", "SCENES", "facts", "install", "script", "seed_facts", "seed_people"]
+__all__ = ["Fakes", "HINDI", "SCENES", "facts", "install", "script", "seed_facts"]

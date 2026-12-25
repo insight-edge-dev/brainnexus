@@ -771,9 +771,10 @@ def test_e_unapproved_paid_call_denied(c, world, db, settings, admin_engine):
     assert b["checks"].get("placeholder") is True and b["checks"].get("voice_generated") is False, b["checks"]
     assert all(t.get("decision") != "ALLOW" for t in b["provider_tasks"]), b["provider_tasks"]
     # the sole gateway refuses a real provider request outright (nothing constructed, nothing sent)
-    cfg = el.elevenlabs_config_from({"providers": {"elevenlabs": {"enabled": True}}}, environ={})
-    cons = {el.DEFAULT_VOICE_IDS["en"]: vo.VoiceConsent(
-        voice_id=el.DEFAULT_VOICE_IDS["en"], consent_ref="consent-m39e-test-only", subject="provider_library",
+    cfg = el.elevenlabs_config_from({"providers": {"elevenlabs": {"enabled": True, "voice_ids": {"en": "testVoiceEn"}}}},
+                                    environ={})
+    cons = {"testVoiceEn": vo.VoiceConsent(
+        voice_id="testVoiceEn", consent_ref="consent-m39e-test-only", subject="provider_library",
         recorded_by="Synthetic Owner", brands=(A_YT,), languages=("en",), allowed_uses=("narration",),
         expires_on=_date.today() + timedelta(days=5))}
     prep = vo.prepare_narration(vo.NarrationTask(task_id="m39e-e-nar", script="Diversification spreads risk."),

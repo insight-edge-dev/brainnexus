@@ -346,16 +346,16 @@ class Reader:
 
     # -- the lists a person already read --
     def import_files(self, p: Principal) -> dict[str, Any]:
-        """No request: the avatar list and account reading of ``activate-benchmark --read-accounts``."""
+        """No request: the avatar list and account reading of ``activate-benchmark --read-accounts``, which calls this too."""
         from brain_nexus.media import presenter_catalog as pc
         from brain_nexus.media import provider_accounts as pa
 
         require_platform_admin(p)
         try:
-            cache = pc.load_cache() or {}
+            cache = pc.load_cache(pc.catalog_path(self._env())) or {}
         except pc.CatalogError as e:
             raise ClientError(422, "FILE_NOT_READABLE", f"the stored avatar list cannot be used: {e}") from None
-        facts, out = pa.load(), []
+        facts, out = pa.load(pa.path_of(self._env())), []
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
             upsert(conn, MOCK, source="built_in", seen_at=datetime.now(timezone.utc))
@@ -385,7 +385,7 @@ class Reader:
                 rows = [{"provider_id": "elevenlabs", "kind": "voice", "person_id": v.voice_id, "name": v.name,
                          "person_type": v.category, "languages": sorted(asked[v.voice_id]),
                          "facts": {k: x for k, x in {"shared": v.shared, "notice_days": v.notice_days,
-                                                     "ends_at_unix": v.ends_at_unix, "tiers": list(v.tiers),
+                                                     "ends_at_unix": v.ends_at_unix, "tiers": list(v.tiers), "rate": v.rate,
                                                      "languages_from": "our settings, not the provider"}.items() if x is not None},
                          "restricted": v.category in ("cloned", "generated"),
                          "preview_audio_url": _url("elevenlabs", v.preview_url)}

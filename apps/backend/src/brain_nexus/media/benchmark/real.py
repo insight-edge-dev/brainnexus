@@ -156,8 +156,8 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
     if any(p.most.clips for p in made) and selection.avatar != choices.avatar_id:
         miss("PRESENTER_NOT_THE_CHOSEN_ONE", f"the order names the presenter {choices.avatar_id}; the brand's settings choose "
                                              f"{selection.avatar or 'nobody'}")
-    for why in nobody_for(gw.db, getattr(gw, "settings", None), op, made):
-        miss("NOBODY_CAN_BE_CHOSEN", why)
+    for code, why in people_problems(gw.db, getattr(gw, "settings", None), op, made, choices):
+        miss(code, why)
     for lang, voice in sorted(choices.voices.items()):
         if selection.voices.get(lang) != voice:
             miss("VOICE_NOT_THE_CHOSEN_ONE", f"the order names the voice {voice} for {lang}; the brand's settings choose "
@@ -176,23 +176,29 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
     return pre
 
 
-def nobody_for(db: Any, settings: Any, op: Any, made: Iterable[P.Piece]) -> list[str]:
-    """Pieces whose presenter or voice the run could not choose from the brand's settings, rights and the stored catalogue."""
+def people_problems(db: Any, settings: Any, op: Any, made: Iterable[P.Piece], choices: gen.Choices) -> list[tuple[str, str]]:
+    """Pieces whose presenter or voice the run could not choose from the brand's settings, rights and the stored catalogue, or
+    would choose otherwise than the order names."""
     from brain_nexus.core.clients import ClientError
     from brain_nexus.media.studio_choice import Ask, Studio
 
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     for key, p in {(p.pipeline, p.language or "en", bool(p.most.clips)): p for p in made if p.most.speeches}.items():
         try:
             got = Studio(db, settings).propose(op, tenant_id=None, brand_id=op.scope.brand_id, ask=Ask(
                 content_format=key[0], language=key[1], simulated=False))
         except ClientError as e:
-            out.append(f"{p.piece_id}: {e.message}")
+            out.append(("NOBODY_CAN_BE_CHOSEN", f"{p.piece_id}: {e.message}"))
             continue
         for kind in ("voice", *(("avatar",) if p.most.clips else ())):
             if got.get(kind) is None:
                 no = "; ".join(f"{x['name'] or x['person_id']}: {x['reason']}" for x in got["passed_over"] if x["kind"] == kind)
-                out.append(f"{p.piece_id}: no {'presenter' if kind == 'avatar' else 'voice'} ({no or 'none is open to this brand'})")
+                out.append(("NOBODY_CAN_BE_CHOSEN", f"{p.piece_id}: no {'presenter' if kind == 'avatar' else 'voice'} "
+                                                    f"({no or 'none is open to this brand'})"))
+            elif (want := choices.avatar_id if kind == "avatar" else choices.voices.get(key[1])) and \
+                    got[kind]["person_id"] != want:
+                out.append(("PRESENTER_NOT_THE_CHOSEN_ONE" if kind == "avatar" else "VOICE_NOT_THE_CHOSEN_ONE",
+                            f"{p.piece_id}: the order names {want}; the settings of the brand would take {got[kind]['name']}"))
     return out
 
 

@@ -17,6 +17,7 @@ from brain_nexus.media.benchmark import costs
 from brain_nexus.media.benchmark import pieces as P
 from brain_nexus.media.creative import render as R
 from brain_nexus.media.render import engine
+from brain_nexus.media.studio_preferences import Preferences
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m44_real as MR
 from brain_nexus.tests.m44_support import drop_m44_rows
@@ -28,6 +29,15 @@ B, RUNS = "/sandbox/v1/benchmark", "/sandbox/v1/production/runs"
 SMALL = [p.piece_id for p in P.pieces_of("smoke")]
 needs_renderer = pytest.mark.skipif(not R.available() or engine.ffmpeg_path() is None,
                                     reason="Chromium or FFmpeg is not installed")
+
+
+def cmd_admin():
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.core.contracts import Scope
+
+    return Principal(actor_id="admin", roles=frozenset({"platform_admin"}), human=True,
+                     scope=Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None))
 
 
 @pytest.fixture
@@ -45,7 +55,7 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
             c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'test')"), {"t": tn})
         prop = f"prop-{secrets.token_hex(3)}"
         MR.seed_facts(settings, db, tn, b, prop)
-        MR.seed_people(admin_engine, avatar="look_1", voices=("v_en", "v_hi"))
+        assert Preferences(db, settings).first_start(cmd_admin())  # as on a real installation: automatic, voices named there
         fake = MR.install(monkeypatch, tmp_path / "clips")
         a = dev_answers(tn, b, stage=stage, **over)
         rc, out, asked = desk(a, db=db, settings=settings, environ={**desk.env, "BN_ENV": "dev"})
@@ -85,12 +95,9 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
             assert r.status_code == 200, r.text[:1500]
             return r.json()
 
-        return SimpleNamespace(tn=tn, b=b, fake=fake, out=out, a=a, bench=bench, run=run, get=get)
+        return SimpleNamespace(tn=tn, client=client, b=b, fake=fake, out=out, a=a, bench=bench, run=run, get=get)
 
     yield make
-    with admin_engine.begin() as c:
-        c.execute(text("SET LOCAL session_replication_role = replica"))
-        c.execute(text("DELETE FROM provider_people WHERE person_id IN ('look_1', 'v_en', 'v_hi')"))
     drop_m44_rows(admin_engine)
     drop_creative_rows(admin_engine, made)
 
@@ -110,12 +117,16 @@ def test_the_small_stage_is_made_of_real_production_runs(owner, db, settings, ad
     x = owner("walk")
     for title, words in MR.facts():
         assert title in x.out and words in x.out  # the owner has read every fact before the sentence
+    # the voice whose end is announced is pointed out before the sentence
+    assert "Bella: This voice is announced to end on " in x.out
     v = x.bench()
     assert v["status"] == "PREPARED", (v["failure"], why(v))
     d = by(v)
     assert sorted(d) == sorted(SMALL) and {i["status"] for i in d.values()} == {"PRODUCED"}, why(v)
     assert by(v, "samples")["V1"]["status"] == "READY"
-    assert {i["verdict"] for i in d.values()} == {"QC_PASSED"}, why(v)
+    # made and measured; what is still open is for a person only: the rights to the pictures and the run's own approval
+    assert {i["verdict"] for i in d.values()} <= {"QC_PASSED", "HELD"}, why(v)
+    assert {pid: [h for h in i["mandatory_holds"] if not h.startswith("R-")] for pid, i in d.items()} == {p: [] for p in SMALL}
     # every piece: its own script from approved facts, its own orders, every scene its own picture, and nothing drawn
     for pid, i in d.items():
         need = P.BY_ID[pid].most
