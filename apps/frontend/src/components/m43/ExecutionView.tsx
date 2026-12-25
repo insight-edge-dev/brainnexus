@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import type { ExecutionGraphOut, NodeInspector, RunTotals, StepAsset } from "../../contracts/generated";
 import { contentHref, contentMediaUrl, contentPackageUrl } from "../../lib/content-client";
 import { collapseGroups, flowState, groupNodeId } from "../../lib/flow-graph";
-import { KIND_LABEL, durationText, executionHref, executionsApi, pollEvery, ranTogether, replayEdge, replayStates, stepTime, usdText, type ExecutionKind, type GraphView } from "../../lib/executions-client";
+import { KIND_LABEL, durationText, executionHref, executionsApi, pollEvery, ranTogether, replayEdge, replayStates, stepTime, usdText, type ExecutionKind, type GraphView, reasonText } from "../../lib/executions-client";
 import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { fileKind, libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
@@ -369,7 +369,7 @@ function Timeline({ g, name, onSelect }: { g: ExecutionGraphOut; name: (n: strin
                 </span>
                 <StateChip state={n.state} />
               </button>
-              {n.reason ? <p className="small muted">{n.reason}</p> : null}
+              {n.reason ? <p className="small muted">{reasonText(n.reason)}</p> : null}
             </li>
           ))}
         </ol>
@@ -444,7 +444,7 @@ function Details({ d, g, tenant, desk }: { d: NodeInspector; g: ExecutionGraphOu
       </div>
       {d.reason ? (
         <Notice tone={d.state === "failed" ? "bad" : d.state === "held" ? "warn" : "info"}>
-          {d.reason}
+          {reasonText(d.reason)}
           {d.error_code ? (
             <>
               {" "}

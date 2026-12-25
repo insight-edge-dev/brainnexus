@@ -59,7 +59,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-label")).toContainText("read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/settings/content", "/automations", "/executions", "/cockpit", "/session"]);
+    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
     await expect(page.getByTestId("content-kpi-items")).toContainText("5");
     await expect(page.getByTestId("viewer-links").getByRole("link")).toHaveCount(5);
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
