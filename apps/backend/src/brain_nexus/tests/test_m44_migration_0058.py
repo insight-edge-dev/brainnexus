@@ -10,7 +10,7 @@ from sqlalchemy import text
 from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
-PREV, TS = "0056_speech_models_and_credits", ("tenant-m44-0058a", "tenant-m44-0058b")
+PREV, TS = "0057_final_directive", ("tenant-m44-0058a", "tenant-m44-0058b")
 FORCED = ("brain_executions", "automation_runs", "content_index_dirty")
 
 

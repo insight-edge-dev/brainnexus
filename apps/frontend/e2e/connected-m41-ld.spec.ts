@@ -294,7 +294,7 @@ test.describe("Lane D · knowledge levels composer", () => {
     await expect(page.getByTestId("compose-candidates-brand")).toContainText("not requested");
     await expect(page.getByTestId("compose-item")).toHaveCount(1);
     await expect(page.getByTestId("compose-item")).toContainText("client_authorization:fx-authz-1");
-    await expect(page.getByTestId("compose-meta")).toContainText("synthetic embeddings");
+    await expect(page.getByTestId("compose-result").getByTestId("search-mode")).toContainText("Search by words");
   });
 });
 

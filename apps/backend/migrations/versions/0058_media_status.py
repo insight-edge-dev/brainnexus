@@ -6,13 +6,13 @@ and the home pages can say how many pieces are test fixtures. Both columns are d
 known piece is queued once to be computed again, nothing authoritative changes, and a downgrade only drops the columns.
 
 Revision ID: 0058_media_status
-Revises: 0056_speech_models_and_credits
+Revises: 0057_final_directive
 """
 
 from alembic import op
 
 revision = "0058_media_status"
-down_revision = "0056_speech_models_and_credits"  # 0057 is another branch: set it here when both are merged
+down_revision = "0057_final_directive"
 branch_labels = None
 depends_on = None
 

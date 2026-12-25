@@ -1208,10 +1208,12 @@ def _knowledge(svc: Any, p: Any, brand: str, topic: str = "", language: str | No
     """Approved brand knowledge (trusted, code-supplied) for the intelligence tasks, in the language of the run. Hindi
     knowledge is used when it is about the topic; there is no English tag to tell what else belongs to it."""
     try:
+        from brain_nexus.memory import semantic
         from brain_nexus.memory.brand_memory import about, rank_by_topic
 
-        rows = wording.keep(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=200), language)
-        rows = about(rows, topic) if language == "hi" and topic else rank_by_topic(rows, topic)
+        rows = wording.keep(svc.brain.memory.knowledge(p, brand, ("knowledge",), limit=2000), language)
+        near = semantic.look(svc.brain.db, svc.brain.settings, p, brand, topic, levels=("brand",)) if topic else None
+        rows = about(rows, topic, meaning=near) if language == "hi" and topic else rank_by_topic(rows, topic, near)
     except Exception:  # noqa: BLE001 - no knowledge => tasks report insufficient evidence
         return []
     out = []
