@@ -49,5 +49,6 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-42 | S2 | A finished test run kept its topic in the calendar, so the automation's real run of that topic was held; its page asked a person to resume it | found by using the live app; reported by the coordinator | FIXED (development/dec21-home) |
 | D-43 | S1 | A worker that stopped in the middle of an automation run was noticed only after 30 minutes, and the next attempt did not go on with the run | found by restarting the live workers during three runs; reported by the coordinator | FIXED (development/dec21-home) |
 | D-44 | S2 | A worker that stopped between "draft requested" and the first record of the draft left the run failed: its repetition was taken for a second request | found by stopping the live workers in the middle of a run; reported by the coordinator | FIXED (development/dec21-home) |
+| D-50 | S2 | A topic taken from the client's or the shared knowledge got a script without that item: the brand's other notes filled the five places for facts first | found by the two-client proof of knowledge use; the item a topic was taken from now leads: `agents/central_brain/category_knowledge.topic_first`, `test_m44_knowledge_used.py` | FIXED (m44/rc4) |
 
 New findings of the browser walks and the final regression are added here and nowhere else.
