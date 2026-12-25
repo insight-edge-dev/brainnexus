@@ -131,13 +131,12 @@ def picture_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, scene: str
     if video:
         return _scene_prompt(brief, unit, scene, aspect)
     language = brief.audience.language
-    arr: PH.Arrangement = "presenter" if unit.presenter and video else PH.arrangement(
-        unit.layout_family, unit.composition, aspect, thumb=thumb, video=video)
+    arr = PH.static_arrangement(unit, kind=brief.format_kind, thumb=thumb)
     medium, light, lens = _REAL if unit.picture_idea else SERIES.get(brief.visual.design.artwork_style, _REAL)
     free = PH.free_area(arr, aspect)
     if free:
         where = {"the left half": "the right third", "the upper half": "the lower half", "the lower half":
-                 "the upper half", "the left two thirds": "the right third",
+                 "the upper half", "the upper third": "the middle", "the left two thirds": "the right third",
                  "the lower two thirds": "the upper third"}[free]
         room = (f"The subject stands in {where} of the frame, complete and not cut off; {free} must stay calm, evenly toned "
                 "and empty, because words will be placed there.")
@@ -235,8 +234,7 @@ def plan_assets(brief: StructuredCreativeBrief, *, max_images: int, max_clips: i
 
     def picture(u: ContentUnit, need_id: str, unit_id: str | None) -> AssetNeed:
         scene = scenes[u.index] if u.index < len(scenes) else None
-        arr: PH.Arrangement = "presenter" if u.presenter and video else PH.arrangement(
-            u.layout_family, u.composition, aspect, thumb=thumb, video=video)
+        arr = PH.static_arrangement(u, kind=brief.format_kind, thumb=thumb)
         _x, _y, w, h = PH.picture_box(arr, aspect, video=video) if not video else (0.0, 0.0, 1.0, 1.0)
         purpose = ("thumbnail" if thumb else "b_roll" if u.presenter and video else "infographic"
                    if u.layout_family == "data_hero" else "hero" if u.index == 0 else "scene")

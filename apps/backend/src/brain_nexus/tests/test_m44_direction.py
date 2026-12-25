@@ -202,3 +202,46 @@ def test_two_framings_of_one_photograph_in_a_row_give_way_to_the_spoken_line():
     assert lines and all(s.head.rstrip(".") + "." in text for s in lines), [(s.kind, s.head) for s in got]
     assert max(len(list(g)) for photo, g in groupby(got, key=lambda s: s.kind in D.PHOTO) if photo) <= 2
     assert all(D.SHORT.least_s - 0.01 <= s.seconds <= D.SHORT.most_s + 1.1 for s in got)
+
+
+def test_a_chart_is_never_on_screen_for_less_than_it_takes_to_read():
+    seq = [D.Shot("", "picture", 0.0, 3.0, head="How it builds"), D.Shot("", "detail", 3.0, 4.6, look=1),
+           D.Shot("", "figure", 4.6, 6.4, anchor="x"), D.Shot("", "detail", 6.4, 8.1, look=1)]
+    got = D._time_to_read(seq, D.SHORT)
+    assert [s.kind for s in got] == ["picture", "detail", "figure"] and got[-1].seconds >= D.READ_S
+    assert got[0].start_s == 0 and got[-1].end_s == 8.1 and all(a.end_s == z.start_s for a, z in zip(got, got[1:], strict=False))
+    roomy = [seq[0], seq[1], seq[2], D.Shot("", "detail", 6.4, 9.6, look=1)]
+    assert [round(s.seconds, 1) for s in D._time_to_read(roomy, D.SHORT)] == [3.0, 1.6, 2.6, 2.4]
+    words = [seq[0], seq[2], D.Shot("", "type", 6.4, 8.1, head="A line")]
+    assert D._time_to_read(words, D.SHORT)[-1] == words[-1]  # a spoken line keeps its time
+
+
+def test_a_page_that_shows_the_spoken_line_large_has_no_caption_under_it():
+    from types import SimpleNamespace
+
+    from brain_nexus.media.creative import edit as ED
+
+    say = tuple(D.Say(w, 0.5 + 0.4 * i, 0.9 + 0.4 * i) for i, w in enumerate("Risk: The amount can also fall in value.".split()))
+    line = "The amount can also fall in value."
+    scene = SimpleNamespace(start_ms=1000)
+    late = ED.Take(None, D.Shot("b", "type", 2.0, 4.2, head=line), 48, 101, 0.5, say)
+    assert ED._line_said(late, scene, 24) == [3000, 4700]  # from the page on; the words before it had their caption
+    soon = ED.Take(None, D.Shot("b", "type", 1.17, 4.2, head=line), 28, 101, 0.5, say)
+    assert ED._line_said(soon, scene, 24) == [1500, 4700]
+
+
+def test_two_pages_of_type_in_a_row_stand_on_different_colours():
+    from brain_nexus.media.creative import edit as ED
+
+    assert ED._field_of(D.Shot("", "type", tone=2)) == ED._field_of(D.Shot("", "item", tone=0)) == 0
+    assert ED._field_of(D.Shot("", "item", tone=1)) is None and ED._field_of(D.Shot("", "myth", tone=1)) == 1
+
+
+def test_a_topic_is_matched_by_its_words_and_not_by_a_part_of_one():
+    from brain_nexus.media.creative.playbook import match_topic
+
+    assert match_topic("Loan EMI and total interest") is None  # "ter" in "interest" is no expense ratio
+    with pytest.raises(B.BriefRefused):
+        _brief("financial_infographic", "Loan EMI and total interest")
+    assert [match_topic(t).key for t in ("Costs and TER of a fund", "Why SIPs work", "Diversified funds")] == [
+        "expense_ratio", "sip_compounding", "diversification"]

@@ -230,6 +230,16 @@ def test_a_video_follows_its_speech_and_its_captions_follow_the_words(film):
     faces = [s for sc in talk for s in sc["shots"] if s["kind"] in ("wide", "close")]
     assert {s["kind"] for s in faces} == {"wide", "close"} and len(faces) < sum(len(sc["shots"]) for sc in talk)  # cutaways
     assert all(s["picture_motion"] for s in shots if s["kind"] in ("picture", "detail", "fact"))
+    # the first frame is the still a feed shows: its line stands there already, as it does a moment later
+    from brain_nexus.media.render import video as rvideo
+    from PIL import Image
+
+    box = next(t["box"] for t in shots[0]["metrics"]["texts"] if t["id"] == "headline")
+    (ctx.workdir / "first.mp4").write_bytes(ctx.store.get(T, BR, v["primary_sha256"]))
+    still = [Image.open(rvideo.poster_frame(ctx.workdir / "first.mp4", at_ms=ms, out_name=f"first_{ms}.png")).convert("L").crop(
+        (box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"])) for ms in (0, 600)]
+    ink = [sum(im.histogram()[200:]) / (im.width * im.height) for im in still]
+    assert ink[0] > 0.05 and abs(ink[0] - ink[1]) < 0.04, ink
     assert any(s["line_said_ms"] for s in shots)  # a line shown in full while it is spoken has no caption on top
     assert res["synthetic"] is False and v["presenter"]["synthetic"] is False
     told = res["ai_disclosure"]
@@ -535,7 +545,22 @@ def _scene_text(r, i):
     return next(t for t in _scene(r)["metrics"]["texts"] if t["id"] == i)
 
 
+def _shot_with_caption(r):
+    return next(s for sc in r["video"]["scenes"] for s in sc["shots"] if not s["captions_muted"])
+
+
+def _under_captions(r, what):
+    band, s = r["video"]["caption_band"], _shot_with_caption(r)
+    w, h = s["metrics"]["frame"]
+    if what == "chart":
+        s["metrics"]["charts"] = [{"x": 40, "y": band["y"] - 200, "w": w - 80, "h": 260}]
+    else:
+        s["sync"] = {"face": [0.3, (band["y"] - 200) / h, 0.4, 260 / h]}
+
+
 FILM_DAMAGE = {
+    "captions on the chart": ({"S-CAPTION-COVER"}, lambda r: _under_captions(r, "chart")),
+    "captions on the face": ({"S-CAPTION-COVER"}, lambda r: _under_captions(r, "face")),
     "AI voice not named on screen": ({"C-AI-LABEL"}, lambda r: _badge(r, text="Includes AI-generated media")),
     "AI line too small to read": ({"C-AI-LABEL"}, lambda r: _badge(r, font_px=7.0)),
     "AI line missing in the file": ({"C-AI-CAPTION"}, lambda r: r["video"].update(file_comment=None)),
@@ -640,7 +665,10 @@ def test_a_repair_asks_for_a_new_asset_instead_of_buying_it(design, film):
     cid = next(d.check_id for d in r2.blocking_defects)
     assert repair.asset_requests(b, dim, r2) == ((), ())
     plan = repair.plan(b, dim, r2, attempt=1, history=[])
-    assert plan.render["overrides"][b.units[1].unit_id]["art_seed"] == 1
+    off = plan.render["overrides"]
+    assert off[b.units[1].unit_id] == {"words_off": True} and plan.strategy == "component"  # the words leave the picture first
+    then = repair.plan(b, dim, r2, attempt=2, history=[{"actions": [{"checks": [cid]}]}], overrides=off)
+    assert then.render["overrides"][b.units[1].unit_id]["art_seed"] == 2  # ... then another view of it
     assert repair.asset_requests(b, dim, r2, history=[{"actions": [{"checks": [cid]}]}])[0][0].checks == (cid,)
     # one scene without its voice: exactly that recording, with the same words
     fb, fres, _w, _c = film

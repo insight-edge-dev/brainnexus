@@ -296,8 +296,36 @@ def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, r
             at.append(round(_snap(points, want, at[-1] + r.least_s, fixed[b] - r.least_s * (b - i)), 3))
         at.append(round(fixed[b], 3))
     shots = [replace(s, start_s=x, end_s=y) for s, x, y in zip(shots, at, at[1:], strict=False)]
-    done = _within_clips(_spoken_lines(_split(shots, points, has, r), say, r), has, r)
+    done = _within_clips(_time_to_read(_spoken_lines(_split(shots, points, has, r), say, r), r), has, r)
     return tuple(replace(s, key="abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, s in enumerate(done))
+
+
+READ_S = 2.6  # nobody reads a chart in less
+
+
+def _time_to_read(shots: list[Shot], r: Rhythm) -> list[Shot]:
+    """A chart that would only flash by gets time from the wordless picture after or before it; one that is then too short
+    itself goes."""
+    out = list(shots)
+    for i in [k for k, s in enumerate(out) if s.kind in ("figure", "list")][::-1]:
+        for j in (i + 1, i - 1):
+            short = READ_S - out[i].seconds
+            if short <= 0.05 or not 0 <= j < len(out) or out[j].head or out[j].anchor or out[j].kind not in PHOTO:
+                continue
+            whole = out[j].seconds - short < r.least_s
+            if whole and (j == 0 or len(out) < 3 or out[j].kind == "clip" or out[i].seconds + out[j].seconds > r.most_s + 1.2):
+                continue
+            take = out[j].seconds if whole else short
+            if j > i:
+                out[i] = replace(out[i], end_s=round(out[i].end_s + take, 3))
+                out[j] = replace(out[j], start_s=out[i].end_s)
+            else:
+                out[i] = replace(out[i], start_s=round(out[i].start_s - take, 3))
+                out[j] = replace(out[j], end_s=out[i].start_s)
+            if whole:
+                del out[j]
+                i -= j < i
+    return out
 
 
 SLOWER = 1.2  # a clip may run so much slower before a viewer sees it

@@ -3,6 +3,7 @@
 When a unit has an authorized provider image, the picture is the main visual, not a thumbnail beside cards:
 
 * ``bleed``  the picture fills the frame, the words stand on its calm part;
+* ``half``   (``cards``) edge to edge over one half of a static page, the words on the brand's colour in the other;
 * ``split``  the picture takes a side or the top, the words stand on the brand field that overlaps it;
 * ``frame``  the picture as a rounded print on the brand field;
 * ``arch``   the picture cut out as an arch under a centred statement;
@@ -20,14 +21,14 @@ keep the subject (``provider_media.Artwork.crop``).
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines, _px, _size, _t, _u
 from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance, mix
 from brain_nexus.media.creative.provider_media import Box, View, _cover
 
-Arrangement = Literal["bleed", "split", "frame", "arch", "band", "tall", "presenter"]
+Arrangement = Literal["bleed", "half", "split", "frame", "arch", "band", "tall", "presenter"]
 ON_PICTURE_MIN = 4.8  # a little above 4.5:1: a moving picture shows slightly other colours than the measured ones
 SCRIM_MAX = 0.9
 
@@ -44,28 +45,42 @@ def arrangement(family: str, composition: str, aspect: str, *, thumb: bool = Fal
     return "band"
 
 
+def static_arrangement(unit: Any, *, kind: str, thumb: bool = False) -> Arrangement:
+    """How a static page shows its picture (``cards``): over the whole page, over one half of it, or as the band above a
+    list, a comparison or a figure. The first page of a carousel is always a full picture."""
+    if thumb:
+        return "bleed"
+    if unit.layout_family not in ("editorial_split", "typographic_poster"):
+        return "band"
+    if kind == "carousel" and unit.index == 0:
+        return "bleed"
+    return "half" if unit.points or unit.composition in ("art_right", "art_left", "offset_diagonal") else "bleed"
+
+
 def picture_box(arr: Arrangement, aspect: str, *, video: bool = False) -> Box:
     """The picture's box as fractions of the frame (what a picture is ordered for; the page adjusts it to its text)."""
     if arr in ("bleed", "presenter", "tall"):
         return 0.0, 0.0, 1.0, 1.0
     if aspect == "16:9":
-        return {"split": (0.46, 0.0, 0.54, 1.0), "frame": (0.52, 0.09, 0.42, 0.82), "arch": (0.56, 0.1, 0.34, 0.9),
-                "band": (0.0, 0.0, 0.42, 1.0)}[arr]
+        return {"half": (0.5, 0.0, 0.5, 1.0), "split": (0.46, 0.0, 0.54, 1.0), "frame": (0.52, 0.09, 0.42, 0.82), "arch": (0.56, 0.1, 0.34, 0.9),
+                "band": (0.0, 0.0, 0.38, 1.0)}[arr]
     if arr == "split" and aspect != "9:16":  # a square or 4:5 page shows an upright picture beside its words
         return 0.585, 0.0, 0.415, 1.0
     top = 0.5 if aspect != "9:16" else 0.44
-    return {"split": (0.0, 0.0, 1.0, top), "frame": (0.067, 0.06, 0.866, top - 0.02),
-            "arch": (0.16, 0.42, 0.68, 0.46), "band": (0.0, 0.0, 1.0, 0.36)}[arr]
+    return {"half": (0.0, 0.0, 1.0, 0.54), "split": (0.0, 0.0, 1.0, top), "frame": (0.067, 0.06, 0.866, top - 0.02),
+            "arch": (0.16, 0.42, 0.68, 0.46), "band": (0.0, 0.0, 1.0, 0.38)}[arr]
 
 
 def free_area(arr: Arrangement, aspect: str) -> str:
     """Where the words will stand, for the picture's prompt. Empty: nowhere on the picture."""
+    if arr == "bleed" and aspect == "9:16":  # the fine print stands above the platform's own controls
+        return "the upper third"
     if arr == "bleed":
         return "the left half" if aspect == "16:9" else "the upper half"
     if arr in ("tall", "presenter"):
         return "the lower two thirds"
     if arr == "band":
-        return "the upper half" if aspect == "16:9" else "the left two thirds"
+        return "the lower half" if aspect == "16:9" else "the left two thirds"
     return ""
 
 
