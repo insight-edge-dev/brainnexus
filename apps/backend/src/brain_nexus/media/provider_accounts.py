@@ -30,7 +30,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from brain_nexus.connectors.adapters.elevenlabs_adapter import model_check
+from brain_nexus.connectors.adapters.elevenlabs_adapter import Plan, model_check
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
 
 ENV = "BN_PROVIDER_ACCOUNTS"
@@ -59,6 +59,9 @@ class SpeechAccount(_M):
     plan: str | None = None
     status: str | None = None
     voices: dict[str, VoiceFacts] = Field(default_factory=dict)  # language -> the configured voice
+    credits_used: int | None = None      # as the account counted them at ``read_at``
+    credits_allowed: int | None = None
+    credits_reset_unix: int | None = None
 
 
 class VideoAccount(_M):
@@ -98,6 +101,19 @@ class ModelFacts(_M):
     problems: tuple[str, ...] = ()                    # empty: listed, does text to speech, lists English and Hindi
 
 
+class ModelRow(_M):
+    """One speech model as the account lists it (the field names of ``elevenlabs_adapter.ModelInfo``)."""
+
+    model_id: str = Field(pattern=_ID)
+    can_do_text_to_speech: bool
+    languages: tuple[str, ...] = ()
+    maximum_text_length_per_request: int | None = None
+    character_cost_multiplier: float | None = None
+    name: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=1000)
+    needs_access: bool = False
+
+
 class AccountFacts(_M):
     schema_: str = Field(default="bn.provider_accounts.v1", alias="schema", pattern=r"^bn\.provider_accounts\.v1$")
     read_at: datetime
@@ -108,6 +124,7 @@ class AccountFacts(_M):
     failures: tuple[Failure, ...] = ()                      # the same with its codes
     asked: dict[str, AskedVoice] = Field(default_factory=dict)  # language -> the voice id that was asked for
     model: ModelFacts | None = None
+    models: tuple[ModelRow, ...] = ()                       # the account's own list of speech models
     account_voices: int | None = None                       # voices compared, only counted after voice_not_found
     not_estimable: tuple[str, ...] = ()                     # engines HeyGen cannot price in advance for this account
 
@@ -224,8 +241,11 @@ def read(speech: Any, video: Any, *, voices: Mapping[str, str], clips: Sequence[
     if model_id and (models := part("elevenlabs models", speech.list_models)) is not None:
         out["model"] = ModelFacts(model_id=model_id, source=src.get("model", ""), problems=tuple(
             model_check(models, model_id=model_id, languages=["en", "hi"])))
+        out["models"] = tuple(ModelRow(**{f: getattr(m, f) for f in ModelRow.model_fields}) for m in models)
     if plan is not None or got:
-        out["elevenlabs"] = SpeechAccount(plan=(plan or (None, None))[0], status=(plan or (None, None))[1], voices=got)
+        p = plan or Plan(None, None)
+        out["elevenlabs"] = SpeechAccount(plan=p.plan, status=p.status, voices=got, credits_used=p.used,
+                                          credits_allowed=p.allowed, credits_reset_unix=p.resets_at_unix)
     if (w := part("heygen balance", video.wallet)) is not None:
         out["heygen"] = VideoAccount(billing=w.billing_type, plan=w.plan, balance=w.remaining_balance, currency=w.currency)
     estimates, unpriced = [], []

@@ -97,7 +97,15 @@ def prep_routed(**kw):
     return p.model_copy(update={"request": routed(p)})
 
 
-def real_gw(db, settings, transport, rate=RATE, gs=None):
+def credits(used=0, allowed=131_000):
+    """The account as a person read it a moment ago."""
+    from brain_nexus.media import provider_accounts as pa
+
+    return pa.AccountFacts(read_at=datetime.now(timezone.utc), elevenlabs=pa.SpeechAccount(
+        plan="creator", status="active", credits_used=used, credits_allowed=allowed))
+
+
+def real_gw(db, settings, transport, rate=RATE, gs=None, facts=credits):
     gs = gs or gp.GatewaySettings(registry_decision_overrides={"elevenlabs": "APPROVED"})
     gw, _ = make_gw(db, settings, gateway_settings=gs, environ=ENV_ON,
                     rates={**synthetic_rates(), ("elevenlabs", MODEL): rate})
@@ -108,7 +116,45 @@ def real_gw(db, settings, transport, rate=RATE, gs=None):
         return built[-1]
 
     gw.register_adapter_factory("elevenlabs", factory, supported_operations=el.ElevenLabsAdapter.supported_operations)
+    gw.account_facts = facts
     return gw, built
+
+
+def test_credits_are_reserved_compared_with_the_balance_and_reconciled(db, settings, admin_engine, clean_limits, el_auth):
+    limits(admin_engine)
+    with admin_engine.begin() as c:  # earlier tests of this file
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE provider_requests SET credits_reserved=NULL, credits_used=NULL"))
+    p, n = P(), len(prepared().request.input_texts[0])
+    row = lambda r: tuple(admin_engine.connect().execute(text(  # noqa: E731
+        "SELECT state, credits_reserved, credits_used FROM provider_requests WHERE idempotency_key=:k"),
+        {"k": r.idempotency_key}).first() or ())
+    # nobody read the balance: a real order is refused, nothing is sent
+    t = MockElevenLabsTransport()
+    gw, _ = real_gw(db, settings, t, facts=lambda: None)
+    r = routed(prepared(variant=20))
+    assert gw.execute(p, p.scope, r).reason == "CREDITS_NOT_KNOWN" and t.calls == [] and row(r) == ()
+    # the balance does not cover it: refused, although the money would be there
+    gw, _ = real_gw(db, settings, t, facts=lambda f=credits(used=1000, allowed=1000 + n - 1): f)
+    assert gw.execute(p, p.scope, r).reason == "CREDITS_EXCEEDED" and t.calls == [] and row(r) == ()
+    # room for one and a half: the first is settled with the credits the provider named, the second no longer fits
+    facts = credits(used=1000, allowed=1000 + n + n // 2)
+    gw, _ = real_gw(db, settings, t, facts=lambda: facts)
+    assert gw.execute(p, p.scope, r).reason == "SUCCEEDED" and row(r) == ("SUCCEEDED", n, n)
+    second = routed(prepared(variant=21))
+    assert gw.execute(p, p.scope, second).reason == "CREDITS_EXCEEDED" and len(t.calls) == 1
+    # a newer reading already contains the first one, and counts for every client
+    facts = credits(used=1000 + n, allowed=1000 + 3 * n).model_copy(update={"read_at": datetime.now(timezone.utc) + timedelta(minutes=2)})
+    # an unclear answer keeps its credits reserved
+    t2 = MockElevenLabsTransport(script=[TransportError("read", "timeout after send")])
+    gw2, _ = real_gw(db, settings, t2, facts=lambda: facts)
+    assert gw2.execute(p, p.scope, second).reason == "UNCERTAIN" and row(second) == ("UNCERTAIN", n, None)
+    with db.scoped("another-client") as conn:
+        from brain_nexus.connectors import speech_credits as sc
+
+        b = sc.balance(conn, facts)
+        assert (b.held, b.spent, b.left) == (n, 0, n)
+        assert conn.execute(text("SELECT count(*) FROM provider_requests")).scalar() == 0  # sums only, no rows
 
 
 def test_real_elevenlabs_is_closed_by_default(db, settings):
