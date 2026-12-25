@@ -12,7 +12,12 @@ import pytest
 from brain_nexus.media.composer import captions as cap
 from brain_nexus.media.creative import brief as B
 from brain_nexus.media.creative import direct as D
+from brain_nexus.media.creative import edit as ED
+from brain_nexus.media.creative import produce as P
+from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import shots as SH
+from brain_nexus.media.creative import watch as W
+from brain_nexus.tests import m44_media as M
 
 T, BR = "tenant-a", "brand-a1"
 WORDS_PER_S = 2.4
@@ -245,3 +250,23 @@ def test_a_topic_is_matched_by_its_words_and_not_by_a_part_of_one():
         _brief("financial_infographic", "Loan EMI and total interest")
     assert [match_topic(t).key for t in ("Costs and TER of a fund", "Why SIPs work", "Diversified funds")] == [
         "expense_ratio", "sip_compounding", "diversification"]
+
+
+@pytest.mark.parametrize("subject", ["jar", "plant", "blocks", "umbrella"])
+@pytest.mark.parametrize("bright", [False, True])
+def test_the_next_shot_of_the_same_photograph_is_a_new_picture_for_the_watcher(subject, bright):
+    art = PM.Artwork.load(M.photo(3, subject=subject, bright=bright))
+    before, seen = None, []
+    for shot in (D.Shot("a", "picture", 0.0, 3.0, head="Prices rise every year"), D.Shot("b", "detail", 3.0, 6.0, look=1),
+                 D.Shot("c", "picture", 6.0, 9.0), D.Shot("d", "detail", 9.0, 12.0, look=1), D.Shot("e", "picture", 12.0, 15.0, look=2),
+                 D.Shot("f", "picture", 15.0, 18.0, head="What does it buy later?")):
+        b = _brief("faceless_short", "Inflation and your savings", "youtube")
+        spec, _c, _w = P.page_spec(b, b.units[0], "9:16", (1080, 1920), video=True)
+        spec.image, spec.shot, spec.variant = art, shot, 0
+        spec.area = ED.area_for(b, [spec], (1080, 1920), spec.safe, None)
+        ED._new_framing(spec, before)
+        now = art.part(tuple(spec.placed[0]["crop"]), W.cells((1080, 1920))).tobytes()
+        if before is not None:
+            seen.append(round(W.differs(art.part(tuple(before[1]), W.cells((1080, 1920))).tobytes(), now), 2))
+        before = (art, spec.placed[0]["crop"])
+    assert min(seen) >= W.CUT_SHARE, seen

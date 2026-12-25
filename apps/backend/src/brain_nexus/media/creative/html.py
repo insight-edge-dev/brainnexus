@@ -218,7 +218,9 @@ _SCRIPT = _JS.replace("@UNITS@", json.dumps(sorted(UNITS)))
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------------
-FINE_VIDEO_PX = 27.0  # fine print of a video at the 1080 reference: 9 px on a phone that shows the frame 360 px wide
+NOTICE_MIN_PX = 28.0  # smallest required notice in a frame 1080 px wide; it grows with the frame's width
+FINE_VIDEO_PX = 30.0  # fine print at the 1080 reference: 10 px on a phone that shows the frame 360 px wide
+NOTICE_WIDE_PX = 50.0  # the same notice in a 1920 px wide frame, which a phone shows no wider
 SMALL_VIDEO_PX = 30.0  # any other word of a video: 10 px there
 FINE_COVER_PX, SMALL_COVER_PX = 41.0, 42.0  # a wide cover shown over a phone's full width is much smaller: 7.7 px there
 
@@ -244,6 +246,11 @@ def _phone(s: PageSpec) -> bool:
 def _fine(s: PageSpec) -> float:
     """Size of the fine print of a video or its cover at the 1080 reference."""
     return FINE_COVER_PX if s.thumb and _aspect(s) == "16:9" else FINE_VIDEO_PX
+
+
+def notice_px(s: PageSpec) -> float:
+    """Size of the required notice at the 1080 reference."""
+    return NOTICE_WIDE_PX if _aspect(s) == "16:9" else FINE_VIDEO_PX * (1.1 if s.language == "hi" else 1.0)
 
 
 def _size(s: PageSpec, lv: Any) -> float:

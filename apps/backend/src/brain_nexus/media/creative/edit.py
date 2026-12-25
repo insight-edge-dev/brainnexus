@@ -25,6 +25,7 @@ from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import render as R
 from brain_nexus.media.creative import shots as SH
 from brain_nexus.media.creative import stamp
+from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import ContentUnit, StructuredCreativeBrief, timed_text
 from brain_nexus.media.creative.palette import mix
 from brain_nexus.media.creative.provider_media import Box
@@ -106,9 +107,7 @@ def area_for(brief: StructuredCreativeBrief, specs: list[H.PageSpec], fr: tuple[
 
 
 def foot_px(specs: list[H.PageSpec], width: float, u: float) -> float:
-    lh = 1.5 if specs and specs[0].language == "hi" else SH.FINE_LH
-    rows = max((sum(SH.quiet_rows(t, width, u) for t in SH.quiet_lines(s)) for s in specs), default=1)
-    return rows * SH.FINE * lh * u
+    return max((SH.quiet_h(s, width) for s in specs), default=SH.FINE * SH.FINE_LH * u)
 
 
 def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int, int], *, media: PM.ProviderMedia,
@@ -317,6 +316,34 @@ def _ground(pr: Any, spec: H.PageSpec, fr: tuple[int, int], m: Moving | None, se
     return out.getvalue()
 
 
+NEW_FRAMING = W.CUT_SHARE + 0.06  # the slow move and the words take a little of the difference
+
+
+def _new_framing(spec: H.PageSpec, before: tuple[PM.Artwork, Any] | None) -> str:
+    """The page of a shot. When the shot before shows the same photograph, this one shows a part of it that the eye, and
+    ``watch``, takes for a new picture: the first framing that differs enough as measured, else the one that differs most."""
+    html, shot, variant = H.page_html(spec), spec.shot, spec.variant
+    if before is None or shot is None or before[0] is not spec.image or not spec.placed:
+        return html
+    size = W.cells((spec.width, spec.height))
+    old = before[0].part(tuple(before[1]), size).tobytes()
+    others = [(k, variant) for k in range(shot.look + 1, shot.look + 12)] if shot.look else [
+        *((0, v) for v in range(variant + 1, variant + 5)), *((k, variant) for k in range(1, 13))]
+    best = -1.0
+    for look, v in [(shot.look, variant), *others]:
+        trial = replace(spec, shot=replace(shot, look=look), variant=v, placed=[])
+        page = H.page_html(trial)
+        if not trial.placed:
+            continue
+        new = W.differs(old, before[0].part(tuple(trial.placed[0]["crop"]), size).tobytes())
+        if new > best:
+            best, html = new, page
+            spec.placed[:], spec.shot, spec.variant = trial.placed, trial.shot, v
+        if new >= NEW_FRAMING:
+            break
+    return html
+
+
 # ---- the piece ----------------------------------------------------------------------------------------------------
 def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspect: str, fr: tuple[int, int], fps: int,
            work: Path, burn_in: bool, media: PM.ProviderMedia, voice: dict[int, Any],
@@ -361,6 +388,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     area = area_for(brief, [s for _t, s, _c in specs], fr, safe, band)
     pages = []
     views: list[tuple[Box, tuple[int, int, int, int], dict[str, int]] | None] = []  # of the presenter: view, box, head on the page
+    before: tuple[PM.Artwork, Any] | None = None  # the photograph of the shot before, and which part of it
     for t, spec, _chart in specs:
         views.append(None)
         # a line that the voice reads out needs no caption on top: it may use that room
@@ -376,7 +404,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             c = moving[("b_roll" if t.shot.kind == "clip" else "motion", uid)]
             spec.under_tones, spec.whole, spec.words_up = c.tones, c.whole, c.words_up
         spec.area = replace(area, low=area.quiet_y - 26 * u) if voice and _line_only(t, fps) else area
-        html = H.page_html(spec)
+        html = _new_framing(spec, before)
+        before = (spec.image, spec.placed[0]["crop"]) if spec.image is not None and spec.placed else None
         n = max((int(x) for x in _steps_in(html)), default=0)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background"]),
                  R.Shot(id="surface", layers=["surface"], transparent=True, step=0),
