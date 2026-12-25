@@ -204,7 +204,8 @@ def full(s: PageSpec) -> str | None:
             top, end = low - air, g.y + need + air
             places = (((0.5, max(0.3, top / H_ * 0.58)), (0.0, top / H_, 1.0, 1 - top / H_), (g.x / W, top / H_, tw / W, (need + air) / H_)),
                       ((0.5, (end + H_) / 2 / H_), (0.0, 0.0, 1.0, end / H_), (g.x / W, g.y / H_, tw / W, (need + air) / H_)))
-        got = SH._clear(part, 0, *places, on_words=0.0, **({"crowded": 0.02} if wide else {}))
+        # 2 % of the subject reaches less than a third into the air, never the words
+        got = SH._clear(part, 0, *places, **({"crowded": 0.02, "on_words": 0.0} if wide else {"on_words": 0.02}))
         if got is not None:
             break
     else:

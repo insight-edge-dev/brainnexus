@@ -112,7 +112,8 @@ def test_words_on_the_subject_leave_the_picture_and_nothing_is_bought(tmp_path):
     assert not _own_faults(_report(b, res)), _report(b, res).blocking_defects
     pid = f"u{len(b.units):02d}_1x1"
     page = next(p for p in res["pages"] if p["page_id"] == pid)
-    assert page["metrics"]["photo"][0]["box"]["h"] == 1080  # the closing page: words on the picture
+    box = page["metrics"]["photo"][0]["box"]  # the closing page: words on the picture, which ends above the notice's own zone
+    assert box["w"] == 1080 and box["y"] == 0 and 0.75 * 1080 < box["h"] < 1080
     hurt = {**res, "pages": [{**p, "metrics": {**p["metrics"], "on_subject": [{"id": "headline", "share": 0.4}]}} if p is page else p
                              for p in res["pages"]]}
     rep = _report(b, hurt)
