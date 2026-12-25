@@ -6672,6 +6672,14 @@ export interface PacingRules {
   "source"?: string;
 }
 
+export interface PackageFile {
+  "bytes": number | null;
+  "in_library": boolean;
+  "mime": string | null;
+  "name": string;
+  "sha256": string;
+}
+
 export interface PageAudit {
   "blocked_resources"?: number | null;
   "canonical"?: string | null;
@@ -12139,6 +12147,25 @@ export interface WhatsAppManualReceiptBody {
   "observed_at": UtcTimestamp;
   "placement_url": string;
   "synthetic": boolean;
+}
+
+export interface WhatsAppPackage {
+  "approval_id": string | null;
+  "asset_sha256": string;
+  "channel_name": string | null;
+  "channel_url": string | null;
+  "characters": number;
+  "content_sha256": string;
+  "file": PackageFile | null;
+  "job_id": string;
+  "may_post": boolean;
+  "notes": string[];
+  "poll_options": string[];
+  "poll_question": string | null;
+  "steps": string[];
+  "test_material": boolean;
+  "text": string;
+  "text_sha256": string;
 }
 
 export interface WhatsAppReasonBody {

@@ -17,20 +17,23 @@ RC4; sandbox, pre-T00). The RC4 manual admin work order stays the default publis
 | POST | ``/whatsapp/accounts/{account_id}/enforcement/clear`` | human ``tenant_admin`` + reason (human review) |
 | POST | ``/whatsapp/kill-switch`` | human ``tenant_admin`` (tenant or account scope) |
 | POST | ``/whatsapp/jobs/{job_id}/manual-receipt`` | human ``publisher`` (synthetic receipts only; live OFF) |
+| GET | ``/whatsapp/jobs/{job_id}/package`` · ``/package/download`` | internal: exact text, file and instructions (Mission 44) |
 
 Client principals are refused everywhere. A QR payload is returned only by ``/qr`` and is never stored or logged.
 """
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.whatsapp import package as PK
 from brain_nexus.publishing.whatsapp.store import WhatsAppError
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
@@ -70,6 +73,33 @@ class WhatsAppManualReceiptBody(_M):
     asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     synthetic: bool
     note: str | None = Field(default=None, max_length=500)
+
+
+class PackageFile(_M):
+    name: str
+    sha256: str
+    mime: str | None
+    bytes: int | None
+    in_library: bool
+
+
+class WhatsAppPackage(_M):
+    job_id: str
+    channel_name: str | None
+    channel_url: str | None
+    text: str
+    characters: int
+    text_sha256: str
+    poll_question: str | None
+    poll_options: list[str]
+    file: PackageFile | None
+    asset_sha256: str
+    content_sha256: str
+    approval_id: str | None
+    may_post: bool
+    notes: list[str]
+    test_material: bool
+    steps: list[str]
 
 
 def build_whatsapp_router(svc: SandboxService) -> APIRouter:
@@ -189,6 +219,27 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
         return call(s.whatsapp_adapter.record_manual_receipt, p, job, placement_url=body.placement_url,
                     observed_at=body.observed_at, asset_sha256=body.asset_sha256, synthetic=body.synthetic,
                     note=body.note)
+
+    # ---- content package (Mission 44) -------------------------------------------------
+    @r.get("/jobs/{job_id}/package", response_model=WhatsAppPackage)
+    def package(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        s = S(request)
+        return call(PK.load, s.engine, s.whatsapp_adapter, svc.principal(authorization), job_id)[0]
+
+    @r.get("/jobs/{job_id}/package/download", response_class=Response)
+    def package_zip(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> Response:
+        s = S(request)
+        pack, job = call(PK.load, s.engine, s.whatsapp_adapter, svc.principal(authorization), job_id)
+        data = None
+        if pack["file"]:
+            try:
+                data = s.whatsapp_adapter.assets.get(job["tenant_id"], job["brand_id"], pack["file"]["sha256"])
+            except Exception:  # noqa: BLE001 - whatever the store says: without its file there is no package
+                data = None
+            if data is None or hashlib.sha256(data).hexdigest() != pack["file"]["sha256"]:
+                raise SandboxError(409, "FILE_UNAVAILABLE", "the approved file cannot be read from the media library")
+        return Response(PK.archive(pack, data), media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="whatsapp-package-{job_id[:8]}.zip"', "Cache-Control": "no-store"})
 
     return r
 
