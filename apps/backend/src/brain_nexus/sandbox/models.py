@@ -201,10 +201,10 @@ class ApprovalAbout(ResponseModel):
 
 
 class ApprovalCounts(ResponseModel):
-    PENDING: int
-    GO: int
-    REJECTED: int
-    REVOKED: int
+    pending: int
+    approved: int
+    rejected: int
+    revoked: int
     working_steps: int
 
 

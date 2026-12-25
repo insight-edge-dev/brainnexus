@@ -254,6 +254,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_provider_selection_router(sandbox))  # /sandbox/v1/platform/provider-selections
     app.include_router(build_provider_options_router(sandbox))  # /sandbox/v1/provider-options (client settings)
+    from brain_nexus.sandbox.owner_decision_router import build_owner_decision_router  # Mission 44
+
+    app.include_router(build_owner_decision_router(sandbox))  # /sandbox/v1/platform/decisions
     from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
 
     app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations

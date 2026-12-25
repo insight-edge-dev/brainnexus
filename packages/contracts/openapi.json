@@ -2342,19 +2342,19 @@
       "ApprovalCounts": {
         "additionalProperties": false,
         "properties": {
-          "GO": {
-            "title": "Go",
+          "approved": {
+            "title": "Approved",
             "type": "integer"
           },
-          "PENDING": {
+          "pending": {
             "title": "Pending",
             "type": "integer"
           },
-          "REJECTED": {
+          "rejected": {
             "title": "Rejected",
             "type": "integer"
           },
-          "REVOKED": {
+          "revoked": {
             "title": "Revoked",
             "type": "integer"
           },
@@ -2364,10 +2364,10 @@
           }
         },
         "required": [
-          "PENDING",
-          "GO",
-          "REJECTED",
-          "REVOKED",
+          "pending",
+          "approved",
+          "rejected",
+          "revoked",
           "working_steps"
         ],
         "title": "ApprovalCounts",
@@ -42684,6 +42684,274 @@
           "reason"
         ],
         "title": "OverviewPerformance",
+        "type": "object"
+      },
+      "OwnerDecisionGroup": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "title": "OwnerDecisionGroup",
+        "type": "object"
+      },
+      "OwnerDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "item_sha256": {
+            "description": "the wording that was read",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Item Sha256",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "follow the recommendation, decide something else (say what in the note), or later",
+            "enum": [
+              "recommendation",
+              "other",
+              "later"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "person_name": {
+            "description": "who decided",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f-]{36}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the decision shown on the page",
+            "title": "Replaces"
+          }
+        },
+        "required": [
+          "outcome",
+          "note",
+          "person_name",
+          "item_sha256"
+        ],
+        "title": "OwnerDecisionIn",
+        "type": "object"
+      },
+      "OwnerDecisionItem": {
+        "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerDecisionRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerDecisionRecord"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "effect": {
+            "title": "Effect",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_sha256": {
+            "title": "Item Sha256",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "recommendation": {
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "recordable": {
+            "description": "false: this decision is typed in a terminal",
+            "title": "Recordable",
+            "type": "boolean"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "group",
+          "title",
+          "question",
+          "recommendation",
+          "effect",
+          "where",
+          "link",
+          "refs",
+          "recordable",
+          "item_sha256",
+          "decision",
+          "earlier"
+        ],
+        "title": "OwnerDecisionItem",
+        "type": "object"
+      },
+      "OwnerDecisionList": {
+        "properties": {
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Effect",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerDecisionGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerDecisionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups",
+          "items",
+          "open",
+          "decided"
+        ],
+        "title": "OwnerDecisionList",
+        "type": "object"
+      },
+      "OwnerDecisionRecord": {
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by": {
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decision_id": {
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "recommendation",
+              "other",
+              "later"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "person_name": {
+            "title": "Person Name",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          },
+          "same_wording": {
+            "description": "false: the text of the question changed after this decision",
+            "title": "Same Wording",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome",
+          "note",
+          "person_name",
+          "decided_by",
+          "decided_at",
+          "replaces",
+          "same_wording"
+        ],
+        "title": "OwnerDecisionRecord",
         "type": "object"
       },
       "OwnerToggleEvent": {
@@ -113800,6 +114068,263 @@
         "summary": "Revoke Authorization",
         "tags": [
           "category-intelligence-platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/decisions": {
+      "get": {
+        "operationId": "decisions_sandbox_v1_platform_decisions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerDecisionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Decisions",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/decisions/{item_id}": {
+      "post": {
+        "operationId": "record_sandbox_v1_platform_decisions__item_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerDecisionItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Record",
+        "tags": [
+          "platform"
         ]
       }
     },

@@ -102,7 +102,8 @@ def build_router(svc: SandboxService) -> APIRouter:
         items = [i for i in rows if (group is None or i["group"] == group)
                  and not (hide_working_steps and i["group"] == "working_step")]
         counts = {"working_steps": sum(1 for i in rows if i["group"] == "working_step"),
-                  **{d: sum(1 for i in items if i["decision"] == d) for d in ("PENDING", "GO", "REJECTED", "REVOKED")}}
+                  **{k: sum(1 for i in items if i["decision"] == d) for k, d in (
+                      ("pending", "PENDING"), ("approved", "GO"), ("rejected", "REJECTED"), ("revoked", "REVOKED"))}}
         items = [i for i in items if decision is None or i["decision"] == decision]
         lim = _int_param(limit, "limit", 50, 1, 100)
         page = _page(items[::-1] if order == "newest" else items, request, lim, cursor,

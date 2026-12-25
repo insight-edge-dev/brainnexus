@@ -147,6 +147,7 @@ def test_an_automation_run_links_to_its_production_while_it_waits(env, runs):
     assert {x["id"] for x in n["stages"]} >= set(eg.NODE_STAGES["central_brain"])
     p = get(env, "a", f"/production/{runs['linked_prod']}/graph")
     assert p["parent"] == {"kind": "automation", "id": runs["linked"]}
+    assert p["content_id"] == g["content_id"] == f"ar-{runs['linked']}"  # one item, whichever run opens it
     h = get(env, "a", f"/automation/{runs['held']}/graph")
     assert h["state"] == "held" and by(h)["r"]["state"] == "held" and by(h)["r"]["reason"]
 
@@ -328,7 +329,7 @@ def test_an_approval_has_the_title_of_its_content_and_working_steps_can_be_hidde
     assert len(mine) == 1 and mine[0]["group"] == "content"
     title = api(env, "a", f"content/items/{title_of}")["title"]
     assert mine[0]["display_title"] == title and mine[0]["about"]["format_label"] and "brain:" not in mine[0]["display_title"]
-    assert page["counts"]["PENDING"] == sum(1 for i in page["items"] if i["decision"] == "PENDING")
+    assert page["counts"]["pending"] == sum(1 for i in page["items"] if i["decision"] == "PENDING")
     hidden = api(env, "a", "approvals", limit=100, hide_working_steps="true")
     assert {i["group"] for i in hidden["items"]} <= {"content", "draft"}
     assert hidden["counts"]["working_steps"] == sum(1 for i in page["items"] if i["group"] == "working_step")
