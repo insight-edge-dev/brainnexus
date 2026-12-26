@@ -242,6 +242,8 @@ class Library:
              request_key: str | None = None) -> dict[str, Any]:
         """Store what was handed over and a waiting job. Answers with the entry, its job and whether it existed before."""
         at = self._write(p, level, tenant_id, d.get("brand_id"))
+        if d.get("purpose") == "competitors" and d.get("brand_id") and not d.get("study"):
+            raise ClientError(422, "USE_THE_COMPETITOR_PAGE", "what one brand sees at its competitors is written on the page Competitors, with its evidence")
         got = self._content(d)
         if not d.get("title"):
             d = {**d, "title": (got["filename"] or "").rsplit(".", 1)[0] or got["url"] or _first_line(got["data"])}
@@ -549,6 +551,9 @@ class Library:
              "valid_from": e["valid_from"], "valid_until": e["valid_until"], **d}
         if (d["brand_id"] or None) != e["brand_id"]:
             self._write(p, level, tenant_id, None)  # moving between brands is for the administrator of the client
+        moved = (d["brand_id"] or None) != e["brand_id"], (d["node_id"] or None) != (e["node_id"] and str(e["node_id"]))
+        if e["purpose"] != "facts" and (moved[0] or (moved[1] and e["purpose"] == "guide")):
+            raise ClientError(422, "KEEP_THE_PLACE", "a guide or a text about competitors stays where it was approved; write a new one for the other place")
         with self.scope(at, write=True) as conn:
             self._entry(conn, at, entry_id, lock=True)
             f = self._details(conn, p, at, d)
@@ -672,7 +677,7 @@ class Library:
     def review(self, p: Principal, level: str, tenant_id: str | None, entry_id: str, version: int, decision: str,
                note: str | None) -> dict[str, Any]:
         """Another person approves a version (it may then support a statement), or refuses it (it is taken out of use). For a
-        version that was held back because it reads like an instruction, an approval also puts it into use."""
+        version that was held back because of its text, an approval also puts it into use."""
         at, _ = self._change(p, level, tenant_id, entry_id)
         if not p.human:
             raise ClientError(403, "HUMAN_REQUIRED", "a person decides")
@@ -690,7 +695,7 @@ class Library:
             odd = held and conn.execute(text(f"SELECT 1 FROM {at.table} WHERE entry_id=:e AND entry_version=:v AND status='quarantined' LIMIT 1"),
                                         {"e": e["entry_id"], "v": version}).first() is not None
             if odd and good and len((note or "").strip()) < 10:
-                raise ClientError(422, "NOTE_REQUIRED", "say why this text may be used although it reads like an instruction")
+                raise ClientError(422, "NOTE_REQUIRED", "say why this text may be used")
             state = "approved" if good else "rejected"
             par = {"s": state, "a": p.actor_id, "n": (note or "").strip()[:1000] or None, "e": e["entry_id"], "v": version}
             conn.execute(text("UPDATE knowledge_entry_versions SET review_state=:s, reviewed_by=:a, reviewed_at=now(), review_note=:n"

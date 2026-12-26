@@ -699,6 +699,7 @@ class MyPlan(SubscriptionView):
     limits: list[LimitUse]
     credits: WalletOut
     sees_documents: bool
+    own_brands_only: bool  # the list of changes names only the pieces of this person's brands; the totals are the client's
     monthly_credit_limit_microcredits: int | None
     credit_price: CreditPrice | None
     payments_on: bool
