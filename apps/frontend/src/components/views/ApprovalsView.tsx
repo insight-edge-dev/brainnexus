@@ -20,6 +20,7 @@ import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
+import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
 import { SectionGate } from "../m41/common";
@@ -168,7 +169,7 @@ function newKey(): string {
 
 function blockReason(item: ApiApproval, canDecide: boolean): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
-  if (item.decision === "REVOKED") return `Revoked by a brand policy change${item.revoked_reason ? ` (${item.revoked_reason})` : ""}; redraft and review again`;
+  if (item.decision === "REVOKED") return `Withdrawn${item.revoked_reason ? `: ${item.revoked_reason.split(": ").slice(1).join(": ") || item.revoked_reason}` : ""}. A new version has its own request`;
   if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? "approved for publication" : "approved in the rehearsal") : "rejected"}`;
   if (item.viewer_is_author === true) return "You submitted this item: an independent named approver must decide it (self-approval refused, R16-02)";
   if (!canDecide) return "Your account cannot decide approvals: it needs the role Approver";
@@ -190,8 +191,11 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
             {[item.group ? GROUP[item.group] : null, about?.workflow, about?.format_label, about?.status_label].filter(Boolean).join(" · ") || "Approval details"} {about?.media_status ? <MediaBadge of={about} long /> : <SyntheticLabel />}
           </p>
           <p className="btn-row mt-1">
+            <Link className="btn btn-sm btn-primary" href={decisionHref(item.approval_id, null)} data-testid="approval-open-decision">
+              Evidence, options and time limit
+            </Link>
             {about?.content_id ? (
-              <Link className="btn btn-sm btn-primary" href={contentHref(about.content_id, null)} data-testid="approval-open-content">
+              <Link className="btn btn-sm" href={contentHref(about.content_id, null)} data-testid="approval-open-content">
                 Open the content
               </Link>
             ) : null}
@@ -308,7 +312,7 @@ function ConnectedApprovals() {
     try {
       const res = await sandboxApi.decideApproval(
         pending.item.approval_id,
-        { decision: pending.decision, asset_hash: pending.item.asset_hash, note: note.trim() || null },
+        { decision: pending.decision, asset_hash: pending.item.asset_hash, content_version: pending.item.content_version ?? null, note: note.trim() || null },
         pending.key,
       );
       setResult(res);
@@ -521,6 +525,9 @@ function ConnectedApprovals() {
                               >
                                 Details
                               </button>
+                              <Link className="btn btn-sm btn-ghost" href={decisionHref(item.approval_id, null)} aria-label={`Evidence and options for ${titleOf(item)}`} data-testid="approval-decision-link">
+                                Evidence
+                              </Link>
                             </div>
                             {reason && (
                               <span id={reasonId} className="reason">{reason}</span>

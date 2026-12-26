@@ -12,6 +12,7 @@ import { guardianApi, valueText, type State } from "../../lib/guardian-ops-clien
 import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
+import { AssignPerson } from "./AssignPerson";
 import { ActionStatus, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
@@ -124,6 +125,11 @@ function Alerts({ mode }: { mode: ApiMode }) {
                       I have seen it
                     </button>
                   )}
+                  <Link className="btn btn-sm" href={`/platform/guardian/incidents?alert=${encodeURIComponent(a.alert_id)}${a.tenant_id === "platform-operator" ? "" : `&client=${encodeURIComponent(a.tenant_id)}`}`} data-testid="alert-incident">Make it an incident…</Link>
+                  <details className="small" style={{ flexBasis: "100%" }} data-testid="alert-person">
+                    <summary>Who takes care of it</summary>
+                    <AssignPerson kind="alert" refId={a.alert_id} tenant={a.tenant_id} />
+                  </details>
                 </li>
               ))}
             </ul>

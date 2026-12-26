@@ -77,6 +77,12 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
             <p className="small">
               <Link href="/platform/clients">← All clients</Link>
             </p>
+            <nav className="btn-row" aria-label="What this client has" data-testid="client-ways">
+              <Link className="btn btn-sm" href={`/platform?client=${encodeURIComponent(c.tenant_id)}`}>Its work, step by step</Link>
+              <Link className="btn btn-sm" href={`/content?client=${encodeURIComponent(c.tenant_id)}`}>Its content</Link>
+              <Link className="btn btn-sm" href={`/content?client=${encodeURIComponent(c.tenant_id)}&status=published`}>What was published</Link>
+              <Link className="btn btn-sm" href={`/content?client=${encodeURIComponent(c.tenant_id)}&status=awaiting_approval`}>What waits for a decision</Link>
+            </nav>
             <section className="card" aria-labelledby="cl-h" data-testid="client-detail" data-status={c.status} data-version={c.version}>
               <div className="card-head">
                 <h2 id="cl-h">
@@ -292,7 +298,7 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
             {c.brands.map((b) => (
               <li key={b.brand_id} className="list-row" data-testid="client-brand-row">
                 <div>
-                  <div className="list-title">{b.name}</div>
+                  <Link className="list-title" href={`/platform?client=${encodeURIComponent(c.tenant_id)}&brand=${encodeURIComponent(b.brand_id)}`} title="See the work of this brand">{b.name}</Link>
                   <div className="list-sub">
                     <code>{b.brand_id}</code> · version {b.version}
                   </div>

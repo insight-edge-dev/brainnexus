@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ApiMode } from "./mode";
 import { SandboxApiError } from "./sandbox-client";
 
@@ -28,6 +28,24 @@ export interface Lost {
   since: number;
   tries: number;
 }
+
+/** Mission 45: every read of the open page that shows an old answer because it could not be repeated, with the time that
+ *  answer is from. One place says so for the whole page (`OldBanner`), also where a view does not say it itself. */
+const oldReads = new Map<string, number>();
+const watchers = new Set<() => void>();
+function setOld(id: string, since: number | null) {
+  if ((oldReads.get(id) ?? null) === since) return;
+  if (since === null) oldReads.delete(id);
+  else oldReads.set(id, since);
+  for (const w of watchers) w();
+}
+const oldest = (): number => (oldReads.size ? Math.min(...oldReads.values()) : 0);
+const watchOld = (w: () => void) => {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+};
+/** Since when something on the page is old (ms), or 0 while everything is as it was last read. */
+export const useOldSince = (): number => useSyncExternalStore(watchOld, oldest, () => 0);
 
 export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
   const [attempt, setAttempt] = useState(0);
@@ -92,6 +110,10 @@ export function useSandbox<T>(mode: ApiMode, loader: () => Promise<T>) {
     setAttempt((n) => n + 1);
   }, []);
   const { src, lost, status, data, error } = state;
+  const id = useId();
+  const since = src === loader && lost ? lost.since : null;
+  useEffect(() => setOld(id, since), [id, since]);
+  useEffect(() => () => setOld(id, null), [id]);
   const view: SandboxState<T> =
     mode === "connected-sandbox" && src !== loader ? { status: "loading", data: null, error: null } : { status, data, error };
   return { state: view, retry, refresh, poll, lost: src === loader ? lost : null };

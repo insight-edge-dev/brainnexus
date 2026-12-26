@@ -19,7 +19,7 @@ from sqlalchemy import text
 from brain_nexus.core import content_index
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
-from brain_nexus.core.content_items import ContentCenter
+from brain_nexus.core.content_items import STATUS_LABELS, ContentCenter
 from brain_nexus.core.contracts import format_utc
 
 DAYS = (1, 7, 30)
@@ -30,6 +30,8 @@ SILENT_AFTER = timedelta(hours=24)
 CHANNELS = ("youtube", "instagram", "x", "whatsapp", "telegram", "google")
 PER_CLIENT = 6  # decisions read per client; the list of the page is cut after sorting all of them
 TOP = 8
+PIECES = 24  # pieces shown around one channel; the list of the content page has them all
+LEVELS = ("client", "brand", "channel", "piece")
 #: reading is not an action; it is recorded, but not listed as something that somebody did
 READS = r"(viewed|read|listed|previewed|searched|accessed)$"
 #: what the machinery writes about itself: services, enforcement, queues. The platform team can ask for it; a client's
@@ -82,6 +84,7 @@ class CommandOverview:
         channels: dict[str, dict[str, int]] = {c: {"accounts": 0, "active": 0, "stuck": 0, "made": 0} for c in CHANNELS}
         brands: list[dict[str, Any]] = []
         decisions: list[dict[str, Any]] = []
+        oldest: list[datetime] = []
         truncated = False
         scopes = self._where(p, tenant_id, brand_id)
         for tid, brand in scopes:
@@ -106,7 +109,8 @@ class CommandOverview:
                     " count(*) FILTER (WHERE making AND updated_at < :silent) AS silent,"
                     " count(*) FILTER (WHERE stuck) AS stuck,"
                     " count(*) FILTER (WHERE status = 'awaiting_approval') AS waiting,"
-                    " count(*) FILTER (WHERE status = 'scheduled') AS scheduled, max(updated_at) AS last"
+                    " count(*) FILTER (WHERE status = 'scheduled') AS scheduled, max(updated_at) AS last,"
+                    " min(updated_at) FILTER (WHERE status = 'awaiting_approval') AS waiting_since"
                     " FROM (SELECT *, status = ANY(:making) AS making, status = ANY(:stuck) AS stuck,"
                     "       NOT (status = ANY(:making)) AND status <> 'cancelled' AS ended"
                     f"       FROM content_index WHERE {_S}) c GROUP BY brand_id, platform"), a).mappings().all()
@@ -123,6 +127,7 @@ class CommandOverview:
                     f"  WHERE {_S} AND status IN ('awaiting_approval', 'revision_required') ORDER BY updated_at LIMIT :top)"),
                     {**a, "top": PER_CLIENT}).mappings().all()
             tot["manual"] += len(manual)
+            oldest += [r["waiting_since"] for r in rows if r["waiting_since"]]
             per: dict[str, dict[str, Any]] = {b: {"made": 0, "ended": 0, "good": 0, "running": 0, "stuck": 0, "waiting": 0,
                                                   "last": None} for b in names}
             for r in rows:
@@ -163,10 +168,85 @@ class CommandOverview:
                 "reach": {"value": None, "before": None,
                           "reason": "No channel is connected that reports its figures; publishing is off."},
                 "now": {k: tot[k] for k in ("running", "silent", "stuck", "waiting", "scheduled", "manual")},
+                "oldest_waiting_at": _iso(min(oldest, default=None)),
                 "channels": [{"platform": k, **v} for k, v in channels.items()],
                 "brands": brands[:TOP], "brands_total": len(brands), "decisions": decisions[:TOP],
                 "decisions_total": tot["stuck"] + tot["waiting"], "truncated": truncated,
                 "clients": len({t for t, _ in scopes})}
+
+    # ---- the universe: one level at a time ----------------------------------------------------------------------
+    def universe(self, p: Principal, *, days: int = 7, tenant_id: str | None = None, brand_id: str | None = None,
+                 channel: str | None = None, now: datetime | None = None) -> dict[str, Any]:
+        """The next level below the named place: every client, a client's brands, a brand's channels, a channel's pieces.
+        Each part carries what was made in the period and what runs, waits and stands still now, counted as in ``read``."""
+        if days not in DAYS:
+            raise ClientError(422, "VALIDATION_FAILED", "days must be 1, 7 or 30")
+        if channel is not None and channel not in (*CHANNELS, "other"):
+            raise ClientError(422, "VALIDATION_FAILED", "unknown channel")
+        if channel and not brand_id:
+            raise ClientError(422, "BRAND_REQUIRED", "name the brand of this channel")
+        now = now or datetime.now(timezone.utc)
+        scopes = self._where(p, tenant_id, brand_id)
+        every = is_platform_admin(p) and not tenant_id
+        level = "client" if every else "brand" if not brand_id else "channel" if not channel else "piece"
+        by = {"client": "''", "brand": "coalesce(brand_id, '')",
+              "channel": "CASE WHEN platform = ANY(:known) THEN platform ELSE 'other' END"}.get(level, "''")
+        path = [{"kind": "all", "id": None, "name": None}] if is_platform_admin(p) else []
+        parts: list[dict[str, Any]] = []
+        total, truncated = 0, False
+        for tid, brand in scopes:
+            truncated = not content_index.refresh(self.center, tid) or truncated
+            a = {"t": tid, "b": brand, "prop": None if is_platform_admin(p) else p.scope.property_id, "making": list(MAKING),
+                 "stuck": list(STUCK), "start": now - timedelta(days=days), "silent": now - SILENT_AFTER,
+                 "known": list(CHANNELS), "channel": channel, "top": PIECES}
+            with self.db.scoped(tid) as conn:
+                client, names = self.center._names(conn, tid, brand, strict=False)
+                if not every:
+                    path.append({"kind": "client", "id": tid, "name": client})
+                if brand_id:
+                    path.append({"kind": "brand", "id": brand_id, "name": names.get(brand_id, brand_id)})
+                if channel:
+                    path.append({"kind": "channel", "id": channel, "name": None})
+                    here = f"{_S} AND (CASE WHEN platform = ANY(:known) THEN platform ELSE 'other' END) = :channel"
+                    total = conn.execute(text(f"SELECT count(*) FROM content_index WHERE {here}"), a).scalar_one()
+                    parts = [{"kind": "piece", "id": r["content_id"], "tenant_id": tid, "name": r["title"], "status": r["status"],
+                              "status_label": STATUS_LABELS.get(r["status"], r["status"]), "at": _iso(r["updated_at"]),
+                              "test_fixture": r["origin"] == "TEST_FIXTURE",
+                              **self._figures({"stuck": int(r["status"] in STUCK), "waiting": int(r["status"] == "awaiting_approval"),
+                                               "running": int(r["status"] in MAKING and r["updated_at"] >= a["silent"])})}
+                             for r in conn.execute(text(
+                                 f"SELECT content_id, title, status, updated_at, origin FROM content_index WHERE {here}"
+                                 " ORDER BY updated_at DESC, content_id LIMIT :top"), a).mappings()]
+                    continue
+                rows = {r["part"]: r for r in conn.execute(text(
+                    f"SELECT {by} AS part, count(*) FILTER (WHERE created_at >= :start AND status <> 'cancelled') AS made,"
+                    " count(*) FILTER (WHERE status = ANY(:making) AND updated_at >= :silent) AS running,"
+                    " count(*) FILTER (WHERE status = ANY(:stuck)) AS stuck,"
+                    " count(*) FILTER (WHERE status = 'awaiting_approval') AS waiting, max(updated_at) AS last"
+                    f" FROM content_index WHERE {_S} GROUP BY 1"), a).mappings()}
+                accounts = dict(conn.execute(text(
+                    "SELECT platform, count(*) FROM social_accounts WHERE tenant_id = :t AND status <> 'archived'"
+                    " AND brand_id = :b GROUP BY 1"), {"t": tid, "b": brand}).all()) if level == "channel" else {}
+            if level == "client":
+                ids = [(tid, client, rows.get(""))]
+            elif level == "brand":
+                ids = [(b, n, rows.get(b)) for b, n in names.items()]
+            else:
+                ids = [(c, None, rows.get(c)) for c in (*CHANNELS, *(("other",) if "other" in rows else ()))]
+            parts += [{"kind": level, "id": i, "tenant_id": tid, "name": n, "status": None, "status_label": None,
+                       "at": _iso(r["last"]) if r else None, "test_fixture": False,
+                       **self._figures(r or {}, accounts.get(i, 0) if level == "channel" else None)} for i, n, r in ids]
+        if level != "piece":
+            total = len(parts)
+            if level != "channel":  # channels keep their fixed order
+                parts.sort(key=lambda x: (-(x["stuck"] + x["waiting"]), -x["made"], x["name"] or ""))
+            parts = parts[:PIECES]
+        self.center._audit(p, "platform.universe.viewed", {"client": tenant_id, "level": level})
+        return {"level": level, "days": days, "path": path, "parts": parts, "total": total, "truncated": truncated}
+
+    @staticmethod
+    def _figures(r: Any, accounts: int | None = None) -> dict[str, Any]:
+        return {**{k: r.get(k, 0) for k in ("made", "running", "stuck", "waiting")}, "accounts": accounts}
 
     # ---- activity ------------------------------------------------------------------------------------------------
     def activity(self, p: Principal, *, tenant_id: str | None = None, actor: str | None = None, days: int = 30,

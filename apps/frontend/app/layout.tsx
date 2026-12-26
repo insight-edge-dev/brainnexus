@@ -4,6 +4,8 @@ import "./globals.css";
 import { SafetyBanner } from "../src/components/SafetyBanner";
 import { SyntheticLabel } from "../src/components/SyntheticLabel";
 import { PortalGuard } from "../src/components/m41/PortalGuard";
+import { OldBanner } from "../src/components/m45/OldBanner";
+import { StopBanner } from "../src/components/m45/WorkStops";
 import { PageTabs } from "../src/components/shell/PageTabs";
 import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
 import { BottomNav } from "../src/components/shell/BottomNav";
@@ -39,6 +41,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <main id="main" tabIndex={-1}>
                 <Trail />
                 <PageTabs />
+                <OldBanner />
+                <StopBanner />
                 <PortalGuard>{children}</PortalGuard>
               </main>
               <footer className="app-footer">
@@ -52,7 +56,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     </p>
                   </>
                 ) : (
-                  <p>Brain Nexus {PROTOTYPE_VERSION} · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
+                  <p>Brain Nexus · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
                 )}
               </footer>
             </div>

@@ -10,6 +10,7 @@
 import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useCallback } from "react";
+import { actionText } from "../../lib/command";
 import type { ApiMode } from "../../lib/mode";
 import { platformApi, microcredits, type PlatformOverview } from "../../lib/multiclient-client";
 import { NOT_REPORTED, countText, flagText, reported } from "../../lib/reported";
@@ -17,6 +18,10 @@ import { formatUtc, humanize } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { AgencyFigures } from "../m45/AgencyFigures";
+import { MineList } from "../m45/MineList";
+import { WorkMap } from "../m45/WorkMap";
+import { StopPanel } from "../m45/WorkStops";
 import { ConnectedOnly, clientLabel } from "./common";
 
 function Header() {
@@ -76,6 +81,13 @@ function Connected({ mode }: { mode: ApiMode }) {
     <ResourceGate resources={[ov]} header={<Header />} loadingLabel="Loading the platform overview…" kpis={8}>
       {() => (
         <>
+          <Header />
+          <div className="stack">
+            <MineList mode={mode} admin />
+            <WorkMap mode={mode} />
+            <StopPanel mode={mode} />
+            <AgencyFigures mode={mode} />
+          </div>
           <Body o={ov.state.data as PlatformOverview} />
           <ClientsPreview mode={mode} />
         </>
@@ -95,13 +107,11 @@ function Body({ o }: { o: PlatformOverview }) {
   const realReq = num(pr, "real");
   return (
     <>
-      <Header />
-      <section aria-label="Clients" className="grid grid-kpi" data-testid="platform-kpis">
-        <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={`${countText(num(c, "active"))} active · ${countText(num(c, "onboarding"))} onboarding · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`} />
-        <KpiCard testId="kpi-brands" label="Brands" icon="brand" value={countText(num(t, "brands"))} note={`${countText(o.active_plans)} active plans`} />
-        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (test data)`} />
-        <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={`${countText(num(t, "members"))} members`} />
-        <KpiCard testId="kpi-running" label="Running runs" icon="activity" tone="cyan" value={countText(num(t, "running_runs"))} />
+      <section aria-label="Clients" className="grid grid-kpi mt-2" data-testid="platform-kpis">
+        <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={<Link href="/platform/clients">{`${countText(num(c, "active"))} active · ${countText(num(c, "onboarding"))} onboarding · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`}</Link>} />
+        <KpiCard testId="kpi-brands" label="Brands" icon="brand" value={countText(num(t, "brands"))} note={<Link href="/platform/plans">{`${countText(o.active_plans)} active plans`}</Link>} />
+        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={<Link href="/platform/guardian/connections">{`${countText(num(t, "connected_accounts"))} with a test connection`}</Link>} />
+        <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={<Link href="/automations">{`${countText(num(t, "members"))} people in all teams`}</Link>} />
         <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} note={<Link href="/platform/clients">Failed runs per client</Link>} />
         <KpiCard testId="kpi-approvals" label="Pending approvals" icon="approvals" tone="amber" value={countText(num(t, "pending_approvals"))} note={<Link href="/content?status=awaiting_approval">Content awaiting approval</Link>} />
         <KpiCard
@@ -178,7 +188,7 @@ function Body({ o }: { o: PlatformOverview }) {
                 {audit.slice(0, 15).map((a, i) => (
                   <li key={i} className="list-row" data-testid="audit-row">
                     <div>
-                      <div className="list-title">{reported(a.event_type as string | undefined)}</div>
+                      <div className="list-title">{typeof a.event_type === "string" ? actionText(a.event_type) : NOT_REPORTED}</div>
                       <div className="list-sub">
                         {reported(a.tenant_id as string | undefined)} · {reported(a.actor_id as string | undefined)} · {typeof a.created_at === "string" ? formatUtc(a.created_at) : NOT_REPORTED}
                       </div>

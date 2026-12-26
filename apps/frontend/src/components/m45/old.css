@@ -1,0 +1,2 @@
+/* Mission 45: nothing looks good while the page shows old values. */
+[data-old="true"] #main .badge-ok { background: transparent; border-color: var(--border-strong); color: var(--text-2); }

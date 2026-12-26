@@ -6,6 +6,7 @@
  */
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
+import { useNarrow } from "../../lib/use-narrow";
 import { linePath, nearest, scaleOf, type Point } from "../../lib/trend";
 
 /** A short choice, for example 1 / 7 / 30 days. */
@@ -142,19 +143,34 @@ export function PulseStrip({ items, href, link, testId }: { items: { value: numb
   );
 }
 
+/** Several figures in one low row, each with the small line that explains it. */
+export function FigureStrip({ items, testId }: { items: { id: string; value: ReactNode; label: string; note?: string; warn?: boolean; testId?: string }[]; testId?: string }) {
+  return (
+    <dl className="figure-strip" data-testid={testId}>
+      {items.map((i) => (
+        <div key={i.id} data-testid={i.testId} className={i.warn ? "is-warn" : undefined}>
+          <dt>{i.label}</dt>
+          <dd><strong className="kpi-value">{i.value}</strong>{i.note ? <span>{i.note}</span> : null}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export type Channel = { id: string; label: string; short: string; tone: "ok" | "warn" | "bad" | "off"; active: number; note: string };
 
 /**
  * The live map: the brand or the platform in the middle, its channels around it. A light travels along a line only while
- * something really runs there. The buttons below say the same in words and open the channel.
+ * something really runs there. The buttons below say the same in words and open the channel. On a phone it is folded.
  */
-export function UniverseMap({ title, subtitle, center, channels, onOpen, badge }: { title: string; subtitle: string; center: string; channels: Channel[]; onOpen: (id: string) => void; badge?: ReactNode }) {
+export function UniverseMap({ title, subtitle, center, channels, onOpen, badge, none = "No channel is set up yet." }: { title: string; subtitle: string; center: string; channels: Channel[]; onOpen: (id: string) => void; badge?: ReactNode; none?: string }) {
   const W = 520, H = 310, cx = W / 2, cy = H * 0.47, rx = 182, ry = 105;
   const at = (i: number) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, channels.length); return { x: Math.round(cx + rx * Math.cos(a)), y: Math.round(cy + ry * Math.sin(a)) }; };
-  return (
-    <section className="card universe" data-testid="universe" aria-label={title}>
-      <div className="card-head"><div><h2>{title}</h2><p>{subtitle}</p></div>{badge}</div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={channels.map((c) => `${c.label}: ${c.note}`).join(". ") || "No channel yet"}>
+  const narrow = useNarrow();
+  const busy = channels.filter((c) => c.active > 0).length;
+  const body = (
+    <>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={channels.map((c) => `${c.label}: ${c.note}`).join(". ") || none}>
         <defs><radialGradient id="universe-glow"><stop offset="0" stopColor="#b2edfa" stopOpacity="0.55" /><stop offset="0.4" stopColor="#4cb3c2" stopOpacity="0.2" /><stop offset="1" stopColor="#4cb3c2" stopOpacity="0" /></radialGradient></defs>
         {[1, 2, 3].map((k) => <ellipse key={k} className="universe-ring" cx={cx} cy={cy} rx={(rx * k) / 3} ry={(ry * k) / 3} opacity={0.12 + k * 0.035} />)}
         <circle cx={cx} cy={cy} r="82" fill="url(#universe-glow)" />
@@ -164,8 +180,19 @@ export function UniverseMap({ title, subtitle, center, channels, onOpen, badge }
       </svg>
       <div className="universe-chips">
         {channels.map((c) => <button key={c.id} type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen(c.id)} data-testid={`universe-${c.id}`}><span className={`dot ${c.tone === "off" ? "idle" : c.tone}`} aria-hidden="true" />{c.label}<span className="muted">{c.note}</span></button>)}
-        {channels.length === 0 ? <p className="muted">No channel is set up yet.</p> : null}
+        {channels.length === 0 ? <p className="muted">{none}</p> : null}
       </div>
+    </>
+  );
+  return narrow ? (
+    <details className="card universe fold" data-testid="universe">
+      <summary>{title} <span className="muted small">{busy ? `something is being made on ${busy} ${busy === 1 ? "channel" : "channels"}` : "nothing is being made now"}</span></summary>
+      {body}
+    </details>
+  ) : (
+    <section className="card universe" data-testid="universe" aria-label={title}>
+      <div className="card-head"><div><h2>{title}</h2><p>{subtitle}</p></div>{badge}</div>
+      {body}
     </section>
   );
 }

@@ -201,8 +201,9 @@ class ProviderGateway:
             text(
                 "SELECT level, key FROM kill_switches WHERE enabled = false AND ("
                 " (level='global' AND key='*') OR (level='tenant' AND key=:t) OR"
+                " (level='brand' AND key=current_setting('app.brand_id', true)) OR"  # Mission 45: the transaction's brand
                 " (level='provider' AND key=:p) OR (level='worker' AND key=:w))"
-                " ORDER BY array_position(ARRAY['global','tenant','provider','platform','worker'], level) LIMIT 1"
+                " ORDER BY array_position(ARRAY['global','tenant','brand','provider','platform','worker'], level) LIMIT 1"
             ),
             {"t": tenant_id, "p": provider_id, "w": self.worker_id},
         ).first()

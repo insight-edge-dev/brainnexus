@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -46,7 +46,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0074_release_records"
+SCHEMA_REVISION = "0068_work_control"
 
 
 def run_root(key: str) -> str:
@@ -208,6 +208,9 @@ class Facts:
     approval: str | None = None              # approvals.decision of the run's approval (PENDING/GO/REJECTED/REVOKED)
     decision_note: str | None = None         # what the approver wrote with the decision
     revision_feedback: str | None = None     # a reviewer revision request recorded for this version
+    withdrawn: str | None = None             # why the approval was withdrawn (approvals.revoked_reason)
+    edited: bool = False                     # a person's edited version: a person also plans when it goes out (Mission 45)
+    taken_over: str | None = None            # who has the piece in hand now
     schedule_state: str | None = None        # schedule_intents.state (PREPARED/CANCELLED/SUPERSEDED)
     publications: tuple[tuple[str, bool, bool], ...] = ()  # (state, synthetic, verified: platform_ref + receipt)
     stalled: bool = False
@@ -225,10 +228,16 @@ def _verified(pb: dict[str, Any]) -> bool:
                 and not pb["private"])
 
 
+_TAKEN = "a person of the team has taken over this piece; nothing goes on until it is handed back"
+_HAND_BACK = "the person who has the piece hands it back"
+
+
 def derive(f: Facts) -> tuple[str, str, str | None]:
     """(status, reason, required action) of one version. Deterministic; never reads anything itself."""
     if not f.has_run:
         a, why = f.automation_status, _explain(f.automation_error)
+        if f.taken_over and a in ("queued", "running"):
+            return "held", _TAKEN, _HAND_BACK
         if a in ("cancelled", "skipped"):
             return "cancelled", why or f"the automation run was {a}", None
         if a == "failed":
@@ -250,11 +259,18 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "publishing", PROGRESS[f.progress][1] if f.progress else f"publication job {state}", None
     if f.automation_status == "cancelled":
         return "cancelled", _explain(f.automation_error) or "the automation run was cancelled", None
+    if f.waiting_stage == "paused" and f.exec_status == "RUNNING":  # Mission 45
+        return "held", "a platform administrator stopped this work; it goes on from here when the stop ends", None
     by = {i: (k, s, r) for i, k, s, r in f.stages}
     failed = [(i, r) for i, (_, s, r) in sorted(by.items()) if s == "FAILED"]
     if failed or f.run_status == "FAILED" or f.exec_status == "FAILED":
         reason = failed[0][1] if failed else "the production run failed"
         return "failed", reason, "regenerate a new version (or retry the automation run)"
+    if f.taken_over:
+        return "held", _TAKEN, _HAND_BACK
+    if f.approval == "REVOKED" and (f.withdrawn or "").startswith(("PIECE_EDITED", "PIECE_STOPPED")):  # Mission 45
+        return "cancelled", ("a person edited this version; the edited version replaces it" if f.withdrawn.startswith("PIECE_EDITED")
+                             else "a person stopped this piece: " + f.withdrawn.partition(": ")[2]), None
     if f.approval in ("REJECTED", "REVOKED"):
         said = f": {f.decision_note}" if f.decision_note else ""
         why = f.revision_feedback or (f"the approver rejected this version{said}" if f.approval == "REJECTED" else
@@ -277,6 +293,8 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
             return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
         if f.test:
             return "approved", "approved in a test run: a test ends here, nothing is scheduled or published", None
+        if f.edited:
+            return "approved", "approved by an independent approver", "a person plans when it goes out"
         if f.automation_status == "awaiting_approval":  # Mission 43: the automation goes on by itself
             return "approved", "approved by an independent approver; the automation prepares the schedule next", None
         return "approved", "approved by an independent approver; scheduling preparation runs when the run resumes", \
@@ -367,7 +385,7 @@ def _norm_stages(raw: Any) -> list[dict[str, Any]]:
 @dataclass
 class _Version:
     created_at: datetime
-    origin: str                      # automation | retry | manual | regeneration
+    origin: str                      # automation | retry | manual | regeneration | manual_edit
     arun: dict[str, Any] | None = None
     prun: dict[str, Any] | None = None
     regen: dict[str, Any] | None = None   # the content_revisions row that created this version
@@ -388,6 +406,7 @@ class _Tenant:
     pubs: list[dict[str, Any]]
     accounts: dict[str, dict[str, Any]]
     archive: dict[str, dict[str, Any]]    # content_id -> its last archive event
+    taken: dict[str, dict[str, Any]] = field(default_factory=dict)  # content_id: who has it in hand (Mission 45)
 
 
 def _costs_visible(p: Principal) -> bool:
@@ -509,7 +528,11 @@ class ContentCenter:
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
                 "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
-        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive)
+            taken = {r["content_id"]: dict(r) for r in conn.execute(text(
+                "SELECT p.content_id, p.production_run_id, p.automation_run_id, coalesce(m.display_name, p.holder) AS name FROM"
+                " piece_takeovers p LEFT JOIN client_team_members m ON m.tenant_id=p.tenant_id AND m.actor_id=p.holder"
+                " WHERE p.tenant_id=:t AND p.active AND p.content_id = ANY(:c)"), {"t": tid, "c": content_ids}).mappings()}
+        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive, taken)
 
     def summaries(self, p: Principal | None, tid: str, content_ids: list[str], *, brand: str | None = None
                   ) -> dict[str, dict[str, Any]]:
@@ -584,14 +607,14 @@ class ContentCenter:
                 _Version(a["created_at"], "automation" if rid == root else "retry", arun=a, prun=prun))
         regen_of: dict[str, dict[str, Any]] = {}
         for rv in d.revisions:
-            if rv["kind"] == "regeneration" and rv["new_run_id"] is not None:
+            if rv["kind"] in ("regeneration", "manual_edit") and rv["new_run_id"] is not None:
                 regen_of[str(rv["new_run_id"])] = rv
         for eid, rv in regen_of.items():
             prun = d.prod.get(eid)
             if prun is None or eid in claimed:
                 continue
             claimed.add(eid)
-            items.setdefault(rv["content_id"], []).append(_Version(prun["created_at"], "regeneration", prun=prun,
+            items.setdefault(rv["content_id"], []).append(_Version(prun["created_at"], rv["kind"], prun=prun,
                                                                    regen=rv))
         for eid, r in d.prod.items():
             # a run an automation started belongs to that automation's item, even when its run is not loaded here
@@ -610,8 +633,11 @@ class ContentCenter:
     def _facts(d: _Tenant, cid: str, v: _Version, number: int) -> tuple[Facts, dict[str, Any]]:
         a, r = v.arun, v.prun
         ctx: dict[str, Any] = {"stages": [], "state": {}, "approval": None, "intent": None, "pubs": []}
+        hand = d.taken.get(cid) or {}
+        holder = hand.get("name") if str((r or {}).get("execution_id") or "") == str(hand.get("production_run_id") or "") or (
+            a and hand.get("automation_run_id") == a["run_id"]) else None  # the version in hand, not the earlier ones
         if r is None:
-            return Facts(automation_status=a["status"] if a else None,
+            return Facts(automation_status=a["status"] if a else None, taken_over=holder,
                          automation_error=a["error_code"] if a else None), ctx
         state = r["state"] or {}
         stages = _norm_stages(r["stages"])
@@ -634,6 +660,7 @@ class ContentCenter:
             has_run=True, run_status=r["run_status"] or "RUNNING", exec_status=r["status"],
             waiting_stage=(r["waiting_for"] or {}).get("stage") if isinstance(r["waiting_for"], dict) else None,
             stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),
+            withdrawn=(ap or {}).get("revoked_reason"), edited="manual_edit" in (r["objective"] or {}), taken_over=holder,
             approval=decision, decision_note=(ap or {}).get("decision_note"), revision_feedback=fb,
             schedule_state=intent["state"] if intent else None,
             publications=tuple((p["state"], bool(p["synthetic"]), _verified(p)) for p in pubs),
@@ -1183,6 +1210,12 @@ class ContentCenter:
                 and x.get("alt_text")][:20]
         tags = [str(t)[:60] for t in (meta.get("tags") or [])][:30] if isinstance(meta.get("tags"), list) else []
         real = state.get("script") if isinstance(state.get("script"), dict) else None
+        edited = state.get("manual_edit") if isinstance(state.get("manual_edit"), dict) else None
+        if edited and not real:  # Mission 45: a person's version of a sample piece
+            from brain_nexus.agents.central_brain.production_script import text_of
+
+            body, cap, meta, tags = text_of(edited), None, {}, []
+            res = {"title": edited["title"], "payload_sha256": edited["sha256"]}
         if real:  # Mission 44: the approval is about these words; the simulated draft is no part of a real piece
             from brain_nexus.agents.central_brain.production_script import text_of
 
@@ -1355,6 +1388,8 @@ class ContentCenter:
                 decide = no("A workload identity can never approve.")
             elif ap is None:
                 decide = no("This version has no approval request yet.")
+            elif facts.taken_over:
+                decide = no(f"{facts.taken_over} has taken over this piece; it is decided after it was handed back.")
             elif ap["decision"] != "PENDING":
                 decide = no(f"The approval is already {ap['decision']}.")
             elif p.actor_id in (ap["author_id"], requester):
@@ -1363,6 +1398,8 @@ class ContentCenter:
                 decide = yes
             if not p.roles & REGEN_ROLES:
                 regen = no("Needs the publisher or brand_editor role (a regeneration plans a calendar entry).")
+            elif facts.taken_over:
+                regen = no(f"{facts.taken_over} has taken over this piece.")
             elif cur.prun is None:
                 regen = no("This version never started a production run: retry the automation run instead.")
             elif p.scope.brand_id != cur.prun["brand_id"]:
@@ -1380,6 +1417,8 @@ class ContentCenter:
             rt = no("This version was not started by an automation.")
         elif not p.roles & AUTHOR_ROLES:
             rt = no("Needs the tenant_admin, brand_editor or publisher role.")
+        elif facts.taken_over:
+            rt = no(f"{facts.taken_over} has taken over this piece.")
         elif not retry["retryable"]:
             rt = no("Only failed or held automation runs with attempts left can be retried.")
         else:
@@ -1392,6 +1431,8 @@ class ContentCenter:
             res = no("This version has no production run.")
         elif run["status"] != "RUNNING" or not waiting:
             res = no(f"Nothing to resume: the run is {run['run_status'] or run['status']}.")
+        elif facts.taken_over:
+            res = no(f"{facts.taken_over} has taken over this piece.")
         elif run["actor_id"] != p.actor_id and str(run["actor_id"]).startswith("automation-runner:"):
             res = no("The automation continues this run by itself after the decision.")
         elif run["actor_id"] != p.actor_id:
