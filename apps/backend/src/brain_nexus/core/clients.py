@@ -379,10 +379,10 @@ class ClientStore:
                              {"b": bid, "t": tid, "n": b["name"], "s": _json(settings)})
         except IntegrityError:
             raise ClientError(409, "BRAND_EXISTS", f"brand {bid!r} already exists") from None
-        risk = "REGULATED" if b.get("regulated") else "STANDARD"
-        conn.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
-                          " VALUES (:p, :t, :b, :s, :r)"),
-                     {"p": f"{bid}-main", "t": tid, "b": bid, "s": f"{bid}-main", "r": risk})
+        from brain_nexus.core import access_grants, properties  # Mission 45: both use this module
+
+        properties.insert(conn, tid, bid, {"name": b["name"], "regulated": b.get("regulated")}, actor, property_id=f"{bid}-main")
+        access_grants.include_new_brand(conn, tid, bid, actor)
 
     def _event(self, conn: Connection, tid: str, frm: str | None, to: str, reason: str, actor: str,
                detail: dict[str, Any] | None = None) -> None:
@@ -625,8 +625,8 @@ class ClientStore:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
             out = row(r)
             out["properties"] = [row(x) for x in conn.execute(text(
-                "SELECT property_id, slug, risk_class FROM properties WHERE tenant_id=:t AND brand_id=:b"
-                " ORDER BY property_id"), {"t": tid, "b": brand_id}).mappings()]
+                "SELECT property_id, slug, risk_class, coalesce(name, slug) AS name, kind, status FROM properties WHERE tenant_id=:t"
+                " AND brand_id=:b ORDER BY property_id"), {"t": tid, "b": brand_id}).mappings()]
             return out
 
     def update_brand(self, p: Principal, tenant_id: str, brand_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -728,7 +728,10 @@ class ClientStore:
         Automation numbers are the **reserved ceilings** of runs (estimates, never prices) and the actual cost the
         provider gateway recorded (mock runs record none: shown as ``None``, never 0). Supplier (provider) cost is
         returned only to platform admins and internal cost roles; everyone else gets ``supplier_costs: None``."""
+        from brain_nexus.core.access_grants import require_analyst  # Mission 45: it uses this module
+
         tid = target_tenant(p, tenant_id)
+        require_analyst(p)
         if month is not None and not re.match(r"^20[0-9]{2}-(0[1-9]|1[0-2])$", month):
             raise ClientError(422, "VALIDATION_FAILED", "month must be YYYY-MM")
         internal = is_platform_admin(p) or (bool(p.roles & self.INTERNAL_COST_ROLES) and not is_client(p))
@@ -740,6 +743,8 @@ class ClientStore:
         with self.db.scoped(tid, b) as conn:
             ent = conn.execute(text("SELECT credit_allocation_microcredits, spend_limit_microcredits FROM"
                                     " client_entitlements WHERE tenant_id=:t"), {"t": tid}).first()
+            if p.brands is not None:  # Mission 45: the limits belong to the whole client, the sums below to chosen brands
+                ent = None
 
             def grouped(col: str) -> list[dict[str, Any]]:
                 return [row(r) for r in conn.execute(text(

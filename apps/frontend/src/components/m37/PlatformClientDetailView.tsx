@@ -334,6 +334,11 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
             Open the client workspace
           </Link> to manage accounts, knowledge and activity.
         </p>
+        <p style={{ margin: 0 }}>
+          <Link className="btn btn-primary" href={`/onboarding?tenant=${encodeURIComponent(c.tenant_id)}`} data-testid="client-open-launch" onClick={() => rememberScope(c.tenant_id)}>
+            Set up brands, properties and people
+          </Link>
+        </p>
       </div>
     </section>
   );

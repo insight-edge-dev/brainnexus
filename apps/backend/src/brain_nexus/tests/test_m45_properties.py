@@ -1,0 +1,411 @@
+"""Mission 45 (T16): the properties of a brand, from draft to activation, and work that really stops. API over a throwaway DB.
+
+Here new properties start as in the product: a draft with every switch off (``as_in_production``). Everything is synthetic."""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+
+from brain_nexus.core import access_grants, onboarding_records, property_gate as G
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
+from brain_nexus.scenarios import inprocess
+from brain_nexus.workflows.automation.store import AutomationStore
+
+OP, A, B = "platform-operator", "m45p", "m45q"
+ONE = f"{A}-one"
+MAIN = f"{ONE}-main"
+TOK: dict[str, str] = {"padmin": secrets.token_urlsafe(32)}
+TABLE: dict[str, dict] = {TOK["padmin"]: {"actor_id": "m45p-padmin", "roles": ["platform_admin"], "tenant_id": OP, "human": True}}
+for _cid in (A, B):
+    for _k, _spec in {"admin": {"roles": ["tenant_admin"]}, "boss": {"roles": ["tenant_admin"]},
+                      "author": {"roles": ["brand_editor", "publisher"], "brand_id": f"{_cid}-one"},
+                      "approver": {"roles": ["sandbox_approver"], "brand_id": f"{_cid}-one"},
+                      "viewer": {"roles": ["client_viewer"], "brand_id": f"{_cid}-one"}}.items():
+        TOK[f"{_cid}:{_k}"] = _t = secrets.token_urlsafe(32)
+        TABLE[_t] = {"actor_id": f"{_cid}-{_k}", "tenant_id": _cid, "human": True, **_spec}
+CL = f"/sandbox/v1/clients/{A}"
+P = f"{CL}/properties"
+FILLED = {"identity": {"description": "Plain budgeting help", "audience": "People with a first job", "tone": "calm"},
+          "languages": ["en", "hi"], "regions": ["IN"], "goals": [{"metric": "approved posts", "target": 5, "unit": "posts", "days": 30}],
+          "rights": {"basis": "owned", "holder": "The client"}, "approvers": [f"{A}-approver"], "presence": "website"}
+
+
+def H(who: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOK[who if ':' in who or who == 'padmin' else f'{A}:{who}']}", "Idempotency-Key": f"m45-{uuid.uuid4()}"}
+
+
+def ok(r, code=200):
+    assert r.status_code == code, f"{r.status_code} {r.text[:700]}"
+    return r.json()
+
+
+def no(r, status: int, code: str):
+    assert (r.status_code, r.json()["error_code"]) == (status, code), r.text[:700]
+    return r.json()
+
+
+@pytest.fixture(scope="module")
+def c(db, settings, tmp_path_factory, as_in_production):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path_factory.mktemp("m45p-runs")))
+    mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
+    with inprocess.build_client(settings, db, TABLE) as client:
+        yield client
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def world(c):
+    for cid in (A, B):
+        cr = ok(c.post("/sandbox/v1/platform/clients", headers=H("padmin"), json={
+            "tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "max_brands": 4, "max_automations": 9,
+            "brands": [{"brand_id": f"{cid}-one", "name": "One"}]}), 201)
+        ok(c.post(f"/sandbox/v1/platform/clients/{cid}/status", headers=H("padmin"),
+                  json={"status": "active", "reason": "onboarded", "expected_version": cr["version"]}))
+        ok(c.post(f"/sandbox/v1/clients/{cid}/team", headers=H(f"{cid}:admin"), json={
+            "actor_id": f"{cid}-approver", "display_name": "Approver", "roles": ["sandbox_approver"], "brand_id": f"{cid}-one"}), 201)
+    acc = ok(c.post("/sandbox/v1/accounts", headers=H("admin"), json={
+        "brand_id": ONE, "platform": "whatsapp", "handle": "m45p-wa", "display_name": "One channel", "timezone": "UTC",
+        "approved_formats": ["whatsapp_text"], "credential_ref": f"vault://bn/{A}/wa"}), 201)
+    a = ok(c.post("/sandbox/v1/automations", headers=H("author"), json={
+        "brand_id": ONE, "name": "M45P", "template_id": "whatsapp_educational",
+        "settings": {"account_ids": [acc["account_id"]], "topic_rotation": ["One topic", "Two topic"]}}), 201)
+    aid = a["automation_id"]
+    ok(c.post(f"/sandbox/v1/automations/{aid}/versions/1/validate", headers=H("author")))
+    ap = ok(c.post(f"/sandbox/v1/automations/{aid}/versions/1/approve", headers=H("approver"), json={"note": "independent synthetic review"}))
+    ok(c.post(f"/sandbox/v1/automations/{aid}/status", headers=H("author"), json={"status": "active", "expected_version": ap["version"]}))
+    return {"account": acc, "automation": aid}
+
+
+def prop(c, pid: str = MAIN, who: str = "admin") -> dict:
+    return ok(c.get(f"{P}/{pid}", headers=H(who)))
+
+
+def patch(c, pid: str, who: str = "admin", **body) -> dict:
+    return ok(c.patch(f"{P}/{pid}", headers=H(who), json={"expected_version": prop(c, pid)["version"], **body}))
+
+
+def switch(c, pid: str, who: str = "admin", **on: bool):
+    return c.put(f"{P}/{pid}/switches", headers=H(who), json={"expected_version": prop(c, pid)["version"], "switches": on, "reason": "agreed"})
+
+
+def step(c, pid: str, what: str, who: str = "admin"):
+    return c.post(f"{P}/{pid}/status", headers=H(who), json={"expected_version": prop(c, pid)["version"], "step": what, "reason": "agreed"})
+
+
+def run(c, world, trigger="manual"):
+    return c.post(f"/sandbox/v1/automations/{world['automation']}/runs", headers=H("author"), json={"trigger": trigger})
+
+
+# ---- draft, dry run, two people, and work that waits for them (one story, in order) ----------------------------------------
+def test_a_new_property_is_a_draft_with_everything_off_and_no_work_starts(c, world):
+    p = prop(c)
+    assert (p["status"], p["carried_over"], any(p["switches"].values()), p["created_by"]) == ("draft", False, False, "m45p-padmin")
+    assert "not active" in no(run(c, world), 409, "PROPERTY_NOT_ACTIVE")["message"]
+    assert ok(c.get(f"{CL}/launch", headers=H("viewer")))["properties"][0]["missing"][:1] == ["identity"]
+
+
+def test_the_dry_run_names_what_is_missing_and_changes_nothing(c, world):
+    before = prop(c)
+    d = ok(c.get(f"{P}/{MAIN}/dry-run", headers=H("viewer")))
+    assert d["ready"] is False and d["changed_anything"] is False and all(not f["would_run"] for f in d["functions"])
+    assert {x["key"] for x in d["checks"] if not x["ok"]} == {"identity", "languages", "goals", "approvers", "rights", "functions"}
+    assert prop(c) == before
+    e = no(step(c, MAIN, "request"), 409, "NOT_READY")
+    assert e["details"]["checks"]
+
+
+def test_two_people_editing_at_once_and_wrong_values(c, world):
+    v = prop(c)["version"]
+    ok(c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": v, **FILLED}))
+    no(c.patch(f"{P}/{MAIN}", headers=H("boss"), json={"expected_version": v, "name": "Other"}), 409, "VERSION_CONFLICT")
+    v += 1
+    for bad in ({"languages": ["English"]}, {"regions": ["India"]}, {"goals": [{"metric": "x", "target": -1, "unit": "y", "days": 30}]},
+                {"kind": "secret"}, {"status": "active"}, {"switches": {"content": True}}):
+        assert c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": v, **bad}).status_code == 422, bad
+    no(c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": v, "approvers": ["m45q-approver"]}), 422, "APPROVER_UNKNOWN")
+    assert prop(c)["name"] == "One" and prop(c)["languages"] == ["en", "hi"]
+
+
+def test_only_a_second_administrator_activates(c, world, db):
+    ok(switch(c, MAIN, content=True, research=True))
+    assert ok(c.get(f"{P}/{MAIN}/dry-run", headers=H("admin")))["ready"] is True
+    for who in ("author", "approver", "viewer", f"{B}:admin"):
+        r = c.post(f"{P}/{MAIN}/status", headers=H(who), json={"expected_version": 9, "step": "request", "reason": "agreed"})
+        assert r.status_code == 403, (who, r.text)
+    ok(step(c, MAIN, "request"))
+    no(run(c, world), 409, "PROPERTY_NOT_ACTIVE")
+    no(step(c, MAIN, "activate"), 403, "SELF_APPROVAL")
+    with pytest.raises(DBAPIError), db.scoped(A) as conn:  # the database refuses it too
+        conn.execute(text("UPDATE properties SET status='active', activated_by=requested_by WHERE property_id=:p"), {"p": MAIN})
+    # what was asked for changes: it starts again as a draft
+    assert patch(c, MAIN, name="One main")["status"] == "draft"
+    ok(step(c, MAIN, "request"))
+    p = ok(step(c, MAIN, "activate", "boss"))
+    assert (p["status"], p["requested_by"], p["activated_by"]) == ("active", f"{A}-admin", f"{A}-boss")
+    assert [h["event"] for h in p["history"]][:2] == ["activated", "activation_requested"]
+    assert run(c, world).status_code == 202
+
+
+def test_a_switch_turned_off_stops_what_starts_and_what_waits(c, world):
+    svc = c.app.state.sandbox
+    store = AutomationStore(svc.db, svc.settings)
+    author = Principal(actor_id=f"{A}-author", roles=frozenset({"brand_editor", "publisher"}), human=True,
+                       scope=Scope(tenant_id=A, brand_id=ONE, property_id=None))
+    queued, _ = store.start_run(author, A, world["automation"], {"trigger": "manual"}, f"m45-{uuid.uuid4()}", None)
+    assert queued["status"] == "queued"
+    ok(switch(c, MAIN, "boss", content=False))
+    no(run(c, world), 409, "PROPERTY_SWITCH_OFF")
+
+    def never(*a, **k):
+        raise AssertionError("the work must not start")
+
+    out = store.execute(author, A, queued["run_id"], never)
+    assert (out["status"], out["error_code"]) == ("cancelled", "PROPERTY_SWITCH_OFF")
+    ok(switch(c, MAIN, content=True))
+    ok(step(c, MAIN, "pause"))
+    no(run(c, world), 409, "PROPERTY_NOT_ACTIVE")
+    ok(step(c, MAIN, "request"))
+    ok(step(c, MAIN, "activate", "padmin"))
+
+
+def test_the_person_who_started_waiting_work_loses_the_brand(c, world):
+    svc = c.app.state.sandbox
+    store = AutomationStore(svc.db, svc.settings)
+    ok(c.post(f"{CL}/team", headers=H("admin"), json={"actor_id": f"{A}-author", "display_name": "Author",
+                                                      "roles": ["brand_editor", "publisher"], "choose_access": True}), 201)
+    acc = ok(c.get(f"{CL}/team/{A}-author/access", headers=H("admin")))
+    ok(c.put(f"{CL}/team/{A}-author/access", headers=H("admin"), json={"expected_version": acc["version"], "reason": "one brand",
+                                                                      "grants": [{"brand_id": ONE, "role": "full"}]}))
+    author = Principal(actor_id=f"{A}-author", roles=frozenset({"brand_editor", "publisher"}), human=True,
+                       scope=Scope(tenant_id=A, brand_id=ONE, property_id=None))
+    queued, _ = store.start_run(author, A, world["automation"], {"trigger": "manual"}, f"m45-{uuid.uuid4()}", None)
+    acc = ok(c.get(f"{CL}/team/{A}-author/access", headers=H("admin")))
+    ok(c.put(f"{CL}/team/{A}-author/access", headers=H("admin"), json={"expected_version": acc["version"], "reason": "left", "grants": []}))
+    out = store.execute(author, A, queued["run_id"], lambda *a, **k: pytest.fail("the work must not start"))
+    assert (out["status"], out["error_code"]) == ("cancelled", "ACCESS_WITHDRAWN")
+
+
+def test_the_central_brain_asks_the_same_question(c, world):
+    ok(switch(c, MAIN, research=False))
+    body = {"objective": "Plan the next week of posts", "brand_id": ONE, "platform": "whatsapp", "channel_id": f"{ONE}-whatsapp-1"}
+    ok(switch(c, MAIN, content=False))
+    r = c.post("/sandbox/v1/brain/executions", headers=H("author"), json=body)
+    assert r.status_code != 404, r.text
+    no(r, 409, "PROPERTY_SWITCH_OFF")
+    ok(switch(c, MAIN, content=True, research=True))
+
+
+def test_analysis_and_briefs_are_research_work(c, world):
+    asks = (("/sandbox/v1/intelligence/briefs/generate", {"brief_type": "daily", "title": "Today"}),
+            ("/sandbox/v1/intelligence/analysis/run", {"window_days": 7}))
+    ok(switch(c, MAIN, research=False))
+    for path, body in asks:
+        no(c.post(f"{path}?brand_id={ONE}", headers=H("author"), json=body), 409, "PROPERTY_SWITCH_OFF")
+    ok(switch(c, MAIN, research=True))
+    for path, body in asks:
+        assert c.post(f"{path}?brand_id={ONE}", headers=H("author"), json=body).status_code in (200, 201), path
+
+
+# ---- addresses and ways out ------------------------------------------------------------------------------------------
+def test_an_address_counts_only_after_another_person_approved_it(c, world, db):
+    url = f"{P}/{MAIN}/destinations"
+    for bad in ("http://example.com/a", "https://user:pw@example.com/", "javascript:alert(1)", "https://example.com:8443/x"):
+        assert c.post(url, headers=H("author"), json={"url": bad, "label": "Bad", "purpose": "other"}).status_code == 422, bad
+    p = ok(c.post(url, headers=H("author"), json={"url": "https://example.com/shop", "label": "Shop", "purpose": "shop"}), 201)
+    d = p["destinations"][0]
+    no(c.post(url, headers=H("admin"), json={"url": "https://example.com/shop", "label": "Shop", "purpose": "shop"}), 409, "DESTINATION_EXISTS")
+
+    def refusal(u: str, tenant=A):
+        with db.scoped(tenant) as conn:
+            return G.destination_refusal(conn, tenant, MAIN, u)
+
+    assert refusal("https://example.com/shop") == "DESTINATION_NOT_APPROVED"
+    say = f"{url}/{d['destination_id']}/decision"
+    no(c.post(say, headers=H("author"), json={"expected_version": 0, "decision": "approve"}), 403, "FORBIDDEN")
+    ok(c.post(say, headers=H("approver"), json={"expected_version": 0, "decision": "approve"}))
+    assert refusal("https://example.com/shop") is None and refusal("https://EXAMPLE.com/shop/book?a=1") is None
+    for other in ("https://example.com/shopping", "https://example.com/", "https://example.com.evil.test/shop", "https://example.com/shop/../x",
+                  "http://example.com/shop", "https://example.com/shop/%2e%2e/x"):
+        assert refusal(other) is not None, other
+    assert refusal("https://example.com/shop", B) == "DESTINATION_NOT_APPROVED"  # not visible to another client
+    no(c.post(say, headers=H("approver"), json={"expected_version": 0, "decision": "withdraw"}), 409, "VERSION_CONFLICT")
+    ok(c.post(say, headers=H("author"), json={"expected_version": 1, "decision": "withdraw"}))
+    assert refusal("https://example.com/shop") == "DESTINATION_NOT_APPROVED"
+    # somebody who proposes and may decide still needs another person
+    p = ok(c.post(url, headers=H("admin"), json={"url": "https://example.com/book", "label": "Book", "purpose": "booking"}), 201)
+    mine = next(x for x in p["destinations"] if x["label"] == "Book")
+    no(c.post(f"{url}/{mine['destination_id']}/decision", headers=H("admin"), json={"expected_version": 0, "decision": "approve"}), 403,
+       "SELF_APPROVAL")
+
+
+def route(c, pid: str, who="admin", **over):
+    return c.put(f"{P}/{pid}/routes", headers=H(who), json={"platform": "whatsapp", "format": "whatsapp_text", "action": "publish", **over})
+
+
+def test_a_way_out_works_only_with_a_connected_account_and_a_confirmed_permission(c, world, db):
+    acc = world["account"]["account_id"]
+
+    def out(automatic: bool, fmt="whatsapp_text"):
+        with db.scoped(A) as conn:
+            return G.route_refusal(conn, A, MAIN, platform="whatsapp", account_id=acc, fmt=fmt, automatic=automatic)
+
+    assert out(False) == ("DENY", "ROUTE_NOT_REGISTERED")
+    e = no(switch(c, MAIN, publishing=True), 409, "NOT_READY")
+    assert "connected account" in e["message"]
+    no(route(c, MAIN, account_id=acc, mode="automatic"), 409, "ROUTE_NOT_VERIFIED")
+    no(route(c, MAIN, account_id="nobody"), 404, "ACCOUNT_NOT_FOUND")
+    no(route(c, MAIN, "author", account_id=acc), 403, "CLIENT_ADMIN_REQUIRED")
+    r = ok(route(c, MAIN, account_id=acc))["routes"][0]
+    assert (r["mode"], r["evidence_state"], r["account_connected"]) == ("off", "none", False) and out(False) == ("DENY", "ROUTE_OFF")
+    ev = f"{P}/{MAIN}/routes/{r['route_id']}/evidence"
+    ok(c.post(ev, headers=H("admin"), json={"expected_version": 0, "step": "declare", "reference": "folder: channel permission"}))
+    no(c.post(ev, headers=H("admin"), json={"expected_version": 1, "step": "verify"}), 403, "SELF_APPROVAL")
+    no(c.post(ev, headers=H("boss"), json={"expected_version": 1, "step": "verify"}), 409, "ACCOUNT_NOT_CONNECTED")
+    for to in ("pending_authorization", "connected_synthetic"):
+        a = ok(c.get(f"/sandbox/v1/accounts/{acc}", headers=H("admin")))
+        ok(c.post(f"/sandbox/v1/accounts/{acc}/status", headers=H("admin"), json={"status": to, "expected_version": a["version"], "reason": "test"}))
+    ok(c.post(ev, headers=H("boss"), json={"expected_version": 1, "step": "verify"}))
+    no(route(c, MAIN, account_id=acc, mode="manual", expected_version=1), 409, "VERSION_CONFLICT")
+    ok(route(c, MAIN, account_id=acc, mode="manual", expected_version=2))
+    assert out(False) is None and out(True) == ("HOLD", "ROUTE_MANUAL_ONLY") and out(False, "channel_update") == ("DENY", "ROUTE_NOT_REGISTERED")
+    ok(switch(c, MAIN, publishing=True))
+    ok(route(c, MAIN, account_id=acc, mode="automatic", expected_version=3))
+    assert out(True) is None
+    # one account, one format, one property
+    second = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Side page", "copy_from": MAIN}), 201)
+    assert (second["status"], second["routes"], second["destinations"], second["approvers"], second["languages"]) == ("draft", [], [], [], ["en", "hi"])
+    assert not any(second["switches"].values())
+    pid = second["property_id"]
+    r2 = ok(route(c, pid, account_id=acc))["routes"][0]
+    ev2 = f"{P}/{pid}/routes/{r2['route_id']}/evidence"
+    ok(c.post(ev2, headers=H("admin"), json={"expected_version": 0, "step": "declare", "reference": "the same folder"}))
+    ok(c.post(ev2, headers=H("boss"), json={"expected_version": 1, "step": "verify"}))
+    no(route(c, pid, account_id=acc, mode="manual", expected_version=2), 409, "ROUTE_COLLISION")
+    # a permission that is no longer proven closes the way at once
+    ok(c.post(ev, headers=H("boss"), json={"expected_version": 4, "step": "reset"}))
+    assert out(False) == ("DENY", "ROUTE_OFF")
+
+
+def test_the_publishing_gate_obeys_the_switch_and_the_way(c, world, settings, db):
+    from brain_nexus.core.contracts import PublishRequest, Route
+    from brain_nexus.publishing.gate import PublishGate, PublishOutcome
+
+    acc = world["account"]["account_id"]
+    gate = PublishGate(settings, db)
+    who = Principal(actor_id=f"{A}-author", roles=frozenset({"publisher"}), human=True, scope=Scope(tenant_id=A, brand_id=ONE, property_id=None))
+    req = PublishRequest.model_construct(asset_sha256="a" * 64, approval_id=None, route=Route(
+        scope=Scope(tenant_id=A, brand_id=ONE, property_id=MAIN), platform="whatsapp", account_id=acc, format="whatsapp_text"))
+
+    def code():
+        with db.scoped(A, ONE) as conn:
+            out = gate._common(conn, who, req)
+        return out.reason if isinstance(out, PublishOutcome) and hasattr(out, "reason") else out
+
+    assert "ROUTE_OFF" in str(code())
+    ok(switch(c, MAIN, publishing=False))
+    assert "PROPERTY_SWITCH_OFF" in str(code())
+
+
+# ---- several brands, generic properties, clients apart -----------------------------------------------------------------
+def test_a_generic_property_says_who_runs_it_and_other_clients_see_nothing(c, world):
+    g = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Money basics", "kind": "generic", **FILLED}), 201)
+    pid = g["property_id"]
+    assert pid == f"{ONE}-money-basics" and g["kind"] == "generic"
+    ok(switch(c, pid, seo=True, cta=True, website=True))
+    missing = {x["key"] for x in ok(c.get(f"{P}/{pid}/dry-run", headers=H("admin")))["checks"] if not x["ok"]}
+    assert missing == {"disclosure", "cta", "website"}
+    no(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Money basics"}), 409, "PROPERTY_EXISTS")
+    for who in ("viewer", "author"):
+        assert c.post(f"{CL}/brands/{ONE}/properties", headers=H(who), json={"name": "Mine"}).status_code == 403
+    for path in (f"{P}/{pid}", f"{P}/{pid}/dry-run", P, f"{CL}/launch"):
+        assert c.get(path, headers=H(f"{B}:admin")).status_code == 403
+    own = f"/sandbox/v1/clients/{B}"
+    no(c.get(f"{own}/properties/{pid}", headers=H(f"{B}:admin")), 404, "PROPERTY_NOT_FOUND")
+    no(c.post(f"{own}/brands/{B}-one/properties", headers=H(f"{B}:admin"), json={"name": "Copy", "copy_from": pid}), 404, "PROPERTY_NOT_FOUND")
+    no(c.post(f"{own}/brands/{ONE}/properties", headers=H(f"{B}:admin"), json={"name": "Copy"}), 404, "NOT_FOUND")
+    ok(step(c, pid, "archive"))
+    no(switch(c, pid, seo=False), 409, "PROPERTY_ARCHIVED")
+
+
+def test_a_suspended_client_can_still_switch_things_off(c, world):
+    other = f"/sandbox/v1/clients/{B}"
+    pid = f"{B}-one-main"
+    url = f"{other}/properties/{pid}"
+
+    def sw(on: bool):
+        v = ok(c.get(url, headers=H(f"{B}:admin")))["version"]
+        return c.put(f"{url}/switches", headers=H(f"{B}:admin"), json={"expected_version": v, "switches": {"content": on}, "reason": "agreed"})
+
+    ok(sw(True))
+    cv = ok(c.get(other, headers=H("padmin")))["version"]
+    ok(c.post(f"/sandbox/v1/platform/clients/{B}/status", headers=H("padmin"), json={"status": "suspended", "reason": "test", "expected_version": cv}))
+    ok(sw(False))
+    no(sw(True), 403, "CLIENT_SUSPENDED")
+
+
+# ---- an approved onboarding becomes records (UI 07) ----------------------------------------------------------------------
+def _approved(mode="existing_brand", name=None, eid=None):
+    return {"tenant_id": A, "brand_id": ONE, "execution_id": eid or uuid.uuid4(), "actor_id": f"{A}-author",
+            "objective": {"onboarding": {"jurisdiction": "IN", "knowledge": [{"rights": "owned"}, {"rights": "licensed"}]}},
+            "result": {"universe": {"mode": mode, "brand_name": "One", "proposed_brand_name": name, "niche": "budgeting", "regulated": False,
+                                    "description": "Plain budgeting help", "commercial_destination": {"value": "https://example.com/new"},
+                                    "objectives": [{"metric": "approved posts", "target": 5, "unit": "posts", "horizon_days": 30}]},
+                       "memory": {"preferences": {"languages": ["en"], "tone_words": ["calm"]}, "proposed_items": []}}}
+
+
+def test_an_approved_onboarding_writes_a_draft_property_with_regions_and_rights_once(c, world, db, settings):
+    row = _approved()
+    out = onboarding_records.create(db, settings, row, f"{A}-approver")
+    assert out["created"] is True, out
+    p = prop(c, out["property_id"])
+    assert (p["status"], p["regions"], p["languages"], p["rights"]["basis"], p["goals"][0]["days"]) == ("draft", ["IN"], ["en"], "mixed", 30)
+    assert not any(p["switches"].values()) and [d["state"] for d in p["destinations"]] == ["proposed"]
+    again = onboarding_records.create(db, settings, row, f"{A}-approver")
+    assert again["created"] is False and again["property_id"] == out["property_id"]
+    # a new brand, within the limit of the client; the next one over the limit is refused and says so
+    new = onboarding_records.create(db, settings, _approved("new_brand_proposal", "Fresh Start"), f"{A}-approver")
+    assert new["created"] is True and new["brand_id"] == f"{A}-fresh-start"
+    assert prop(c, new["property_id"])["regions"] == ["IN"]
+    onboarding_records.create(db, settings, _approved("new_brand_proposal", "Third"), f"{A}-approver")
+    onboarding_records.create(db, settings, _approved("new_brand_proposal", "Fourth"), f"{A}-approver")
+    over = onboarding_records.create(db, settings, _approved("new_brand_proposal", "Fifth"), f"{A}-approver")
+    assert (over["created"], over["code"]) == (False, "LIMIT_EXCEEDED")
+
+
+# ---- the database -------------------------------------------------------------------------------------------------------
+def test_the_database_keeps_identity_history_and_defaults(c, world, db, admin_engine):
+    for sql in ("UPDATE property_events SET event='x'", "DELETE FROM property_events", "UPDATE properties SET carried_over=true",
+                "DELETE FROM properties"):
+        with pytest.raises(DBAPIError), db.scoped(A) as conn:
+            conn.execute(text(sql))
+    with pytest.raises(IntegrityError), db.scoped(A) as conn:  # working without a confirmed permission
+        conn.execute(text("UPDATE property_routes SET mode='automatic' WHERE evidence_state <> 'verified'"))
+
+
+def test_0067_down_and_up_and_a_refusal_while_records_exist(c, world, admin_engine, settings, request):
+    from brain_nexus.infra import bootstrap
+    from brain_nexus.tests.test_m40r_migration_0040 import _alembic
+
+    with pytest.raises(RuntimeError, match="downgrade refused"):
+        _alembic("downgrade", "0067_brand_access-1")
+    request.getfixturevalue("downgradable")
+    try:
+        _alembic("downgrade", "0067_brand_access-1")
+        with admin_engine.connect() as conn:
+            assert conn.execute(text("SELECT to_regclass('member_access_grants'), (SELECT count(*) FROM pg_policy WHERE polname ="
+                                     " 'access_scope')")).one() == (None, 0)
+    finally:
+        bootstrap.migrate(settings)
+    with admin_engine.connect() as conn:  # brands that worked before go on; a property made later starts closed
+        assert conn.execute(text("SELECT bool_and(status = 'active' AND carried_over AND switches->>'content' = 'true') FROM properties")).scalar()
+        assert conn.execute(text("SELECT count(*) FROM brands b WHERE NOT EXISTS (SELECT 1 FROM properties p WHERE p.brand_id=b.brand_id)")).scalar() == 0
+        assert conn.execute(text("SELECT column_default FROM information_schema.columns WHERE table_name='properties' AND"
+                                 " column_name='status'")).scalar().startswith("'draft'")
+    assert access_grants.ROLES

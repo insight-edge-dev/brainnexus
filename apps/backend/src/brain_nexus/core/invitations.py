@@ -94,6 +94,8 @@ def request_digest(body: dict[str, Any]) -> str:
 
     keys = ("actor_id", "display_name", "roles", "brand_id", "account_ids", "email", "subject", "expires_in_hours")
     material = {k: body.get(k) for k in keys}
+    if body.get("choose_access"):  # Mission 45; older requests keep their digest
+        material["choose_access"] = True
     if isinstance(material.get("roles"), list):
         material["roles"] = sorted(material["roles"])
     if isinstance(material.get("account_ids"), list):
@@ -240,6 +242,7 @@ class InvitationStore:
                 raise ClientError(409, "INVITATION_EXISTS", "a pending invitation for this actor exists") from None
             TeamStore._event(conn, tid, body["actor_id"], None, "invited", 0, p.actor_id, "invitation created",
                              {"invitation_id": str(iid)})
+            TeamStore.first_access(conn, tid, body["actor_id"], roles, brand, p.actor_id, closed=bool(body.get("choose_access")))
             self._audit(conn, p, tid, "team.member_invited", {
                 "member": body["actor_id"], "invitation_id": str(iid), "roles": roles, "brand_id": brand,
                 "account_ids": accts, "kind": kind, "expires_in_hours": ttl,

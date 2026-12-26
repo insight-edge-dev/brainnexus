@@ -54,6 +54,7 @@ import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadC
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
+import { LaunchBoard } from "../m45/LaunchBoard";
 import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 function Header() {
@@ -81,6 +82,7 @@ const TABS = [
   ["overview", "Overview"],
   ["analytics", "Analytics"],
   ["brand", "Brand settings"],
+  ["properties", "Properties"],
   ["accounts", "Connected accounts"],
   ["connections", "Channel connections"],
   ["publishing", "Publishing history"],
@@ -155,6 +157,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             <div role="tabpanel" id={`ws-panel-${tab}`} aria-labelledby={`ws-tab-${tab}`} className="mt-2">
               {tab === "overview" && <Overview c={c} />}
               {tab === "brand" && (scope.brandId ? <BrandSettings key={`${scope.tenantId}-${scope.brandId}`} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
+              {tab === "properties" && <LaunchBoard key={scope.tenantId} mode={mode} scope={scope} />}
               {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}

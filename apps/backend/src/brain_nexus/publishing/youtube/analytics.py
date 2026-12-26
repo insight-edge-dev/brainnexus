@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import text
 
+from brain_nexus.core import property_gate
 from brain_nexus.core.authz import Principal
 from brain_nexus.publishing.youtube.connections import ANALYTICS_SCOPE, YouTubeConnectionStore, YouTubeError
 from brain_nexus.publishing.youtube.google_api import ANALYTICS, REPORTING, GoogleApiError
@@ -135,10 +136,21 @@ class YouTubeAnalytics:
                          "period_end": end.isoformat(), "metrics": metrics, "availability": avail,
                          "synthetic": syn, "content_sha256": sha}
 
+    def _switched_on(self, p: Principal, account_id: str) -> None:
+        """Mission 45: figures are fetched only while "analytics" is on for the property of this account. An account that is
+        not in the caller's client is left to ``_token``, which gives the same answer for all of those."""
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            a = conn.execute(text("SELECT brand_id, property_id FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
+                             {"t": p.scope.tenant_id, "a": account_id}).first()
+            may = property_gate.check(conn, p.scope.tenant_id, a[0], "analytics", a[1]) if a else None
+        if may is not None and not may.allowed:
+            raise YouTubeError(409, str(may.code), str(may.message))
+
     def ingest(self, p: Principal, account_id: str, *, start: date, end: date,
                video_id: str | None = None) -> tuple[bool, dict[str, Any]]:
         if end < start:
             raise YouTubeError(422, "VALIDATION_FAILED", "end before start")
+        self._switched_on(p, account_id)
         if video_id is not None:
             self.connections.health(p, account_id)  # scope first: another client's video is not even looked up
             with self.connections.db.scoped(p.scope.tenant_id) as conn:
@@ -164,6 +176,7 @@ class YouTubeAnalytics:
 
     def ingest_reach(self, p: Principal, account_id: str) -> dict[str, Any]:
         """Reporting API: ensure a ``channel_reach_basic_a1`` job, download the latest report, store per-video rows."""
+        self._switched_on(p, account_id)
         tok, row = self._token(p, account_id)
         api = self.connections.api()
         auth = {"Authorization": f"Bearer {tok}"}
