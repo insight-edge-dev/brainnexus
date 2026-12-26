@@ -6,7 +6,7 @@ import dataclasses
 import io
 
 import pytest
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFont
 
 from brain_nexus.media.composer import brand, motion, shaped
 
@@ -33,7 +33,10 @@ def test_letters_are_joined_and_have_the_size_of_the_layout():
     assert abs(x0 - m) < 12 and x1 < mask.width - 4 and y1 < mask.height - 4 and y0 > 0  # nothing is cut off
     font = shaped.HindiFont(px)
     assert abs(font.getlength(text) - (x1 - x0)) < 0.12 * (x1 - x0)  # what the layout measures is what is drawn
-    assert (x1 - x0) < font.plain.getlength(text)  # joined letters are narrower than letters in a row
+    from brain_nexus.media.creative import fonts as fnt
+
+    row = ImageFont.truetype(io.BytesIO(fnt.devanagari()), px, layout_engine=ImageFont.Layout.BASIC)  # Pillow may join them itself
+    assert (x1 - x0) < row.getlength(text)  # joined letters are narrower than letters in a row
     drawn = [(b[3] - b[1]) for b in (shaped.line_mask("का", px)[0].getbbox(), shaped.line_mask("का", 2 * px)[0].getbbox())]
     assert 0.6 * px < drawn[0] < px and abs(drawn[1] - 2 * drawn[0]) <= 4
 

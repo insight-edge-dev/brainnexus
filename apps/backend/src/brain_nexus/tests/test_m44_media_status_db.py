@@ -321,12 +321,13 @@ def test_lists_are_filtered_by_language_and_by_provider_and_a_client_sees_no_pro
                 {"t": T1, "b": REAL, "p": provider, "k": f"m44s-{provider}", "r": runs["real"], "n": need})
         c.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) VALUES (:t, 'run', :r)"), {"t": T1, "r": runs["real"]})
     got = lambda who="boss", **q: call(env, who, "content/items", limit=100, **q).json()  # noqa: E731
-    ids = lambda **q: {i["content_id"] for i in got(**q)["items"]}  # noqa: E731
+    own = {f"pr-{r}" for r in runs.values()}  # the client also has runs of other test files
+    ids = lambda **q: {i["content_id"] for i in got(**q)["items"]} & own  # noqa: E731
     assert ids(language="hi") == {real} and ids(provider="elevenlabs") == {real} == ids(provider="openai", language="hi")
     assert ids(provider="heygen") == set() and ids(language="en", provider="openai") == set()
     page = got()
     assert {"id": "hi", "label": "Hindi"} in page["facets"]["languages"]
-    assert [f["id"] for f in page["facets"]["providers"]] == ["elevenlabs", "openai"]
+    assert {"elevenlabs", "openai"} <= {f["id"] for f in page["facets"]["providers"]}
     one = {i["content_id"]: (i["language"], i["providers"]) for i in page["items"]}
     assert one[real] == ("hi", ["elevenlabs", "openai"]) and one[fix][1] == []
     assert call(env, "boss", f"content/items/{real}").json()["providers"] == ["elevenlabs", "openai"]

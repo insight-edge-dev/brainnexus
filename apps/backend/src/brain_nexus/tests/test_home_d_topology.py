@@ -123,7 +123,8 @@ def test_check_cli_exit_codes(monkeypatch, capsys):
     assert __import__("os").environ["BN_PROTO_APP_PASSWORD"] not in json.dumps(out)
     monkeypatch.delenv("BN_PROTO_APP_PASSWORD")
     monkeypatch.delenv("BN_PROTO_AUDIT_HMAC_KEY")
-    monkeypatch.delenv("BN_COMPOSE_ENV_FILE", raising=False)
+    for k in [k for k in __import__("os").environ if k == "BN_COMPOSE_ENV_FILE" or k.startswith(("BN_PG_", "BN_DB_"))]:
+        monkeypatch.delenv(k)  # the machine that runs the tests may name its database there
     assert wm.main(["check", "--role", "media"]) == 0
     with pytest.raises(wm.WorkerRefused):
         monkeypatch.setenv("BN_PROVIDER_REAL_ENABLED", "1")

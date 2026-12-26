@@ -174,11 +174,11 @@ def _wire(v: Any) -> Any:
     return v
 
 
-def _all(c: Connection, sql: str, **p: Any) -> list[Row]:
+def _all(c: Connection, sql: str, /, **p: Any) -> list[Row]:
     return [_wire(dict(r)) for r in c.execute(text(sql), p).mappings()]
 
 
-def _one(c: Connection, sql: str, **p: Any) -> Row | None:
+def _one(c: Connection, sql: str, /, **p: Any) -> Row | None:
     return next(iter(_all(c, sql + " LIMIT 1", **p)), None)
 
 

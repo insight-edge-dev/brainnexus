@@ -40,9 +40,15 @@ jobs:
       - run: bash dev.sh selftest
       - run: python -I tools/ci/recovery_evidence.py --self-test
 
-  backend:
-    name: backend tests, migration validation (disposable Postgres + Temporal dev server)
+  # The test files are dealt out to four machines, each with its own database (Mission 45: one machine needed an hour and
+  # had no browser, so everything that renders was skipped). The job "backend" below carries the result of all four.
+  backend-part:
+    name: backend tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
@@ -57,6 +63,8 @@ jobs:
       BN_ENV: test
       BN_TEST_PG_DISPOSABLE: "1"
       BN_PG_HOST: 127.0.0.1
+      BN_TEMPORAL_TARGET: 127.0.0.1:7233
+      BN_TEMPORAL_NAMESPACE: brain-nexus-dev
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -72,17 +80,34 @@ jobs:
         run: |
           python -m pip install "uv==${UV_VERSION}"
           uv sync --frozen
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: apps/frontend/package-lock.json }
+      - name: Browser and fonts for the tests that render pictures and videos
+        working-directory: apps/frontend
+        run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
       - name: Disposable cluster settings
         run: |
           printf 'POSTGRES_USER=bn_ci_admin\nPOSTGRES_PASSWORD=ci-disposable-not-a-secret\nPOSTGRES_DB=bn_ci_admin\nPOSTGRES_PORT=5432\n' > "$RUNNER_TEMP/ci.env"
           echo "BN_COMPOSE_ENV_FILE=$RUNNER_TEMP/ci.env" >> "$GITHUB_ENV"
           echo "BN_PROTO_APP_PASSWORD=$(python -c 'import secrets;print(secrets.token_urlsafe(24))')" >> "$GITHUB_ENV"
       - name: Migration validation (single head; upgrade -> downgrade base -> upgrade)
+        if: matrix.part == 1
         working-directory: apps/backend
         run: uv run --frozen python scripts/validate_migrations.py
       - name: Backend tests
         working-directory: apps/backend
-        run: uv run --frozen python -m pytest -q -p no:cacheprovider
+        run: |
+          files=$(ls src/brain_nexus/tests/test_*.py | awk -v n=${{ matrix.part }} 'NR % 4 == n % 4')
+          uv run --frozen python -m pytest -q -p no:cacheprovider -rs --durations=15 $files
+
+  backend:
+    name: backend tests, migration validation (disposable Postgres + Temporal dev server)
+    needs: backend-part
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All four parts passed
+        run: test "${{ needs.backend-part.result }}" = success
 
   frontend:
     name: frontend typecheck, lint, build, offline e2e, contract validation
