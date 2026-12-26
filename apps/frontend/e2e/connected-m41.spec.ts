@@ -62,7 +62,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-label")).toHaveText("Client · read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.locator("a").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/session"]);
+    expect(await nav.locator("a").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/universe", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/session"]);
     await expect(page.getByTestId("pulse-strip")).toContainText("with your team");
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
     await page.goto("/approvals");
@@ -142,6 +142,8 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-row").first().getByTestId("media-badge").first()).toHaveAttribute("data-origin", "TEST_FIXTURE");
     await expect(page.getByTestId("content-row-link").first()).toHaveAttribute("href", `/content/${CID}`);
 
+    await expect(page.getByTestId("content-status-failed")).toHaveCount(0); // no piece is in this state
+    await page.getByTestId("content-status-all").click();
     await page.getByTestId("content-status-failed").click();
     await expect(page.getByTestId("content-empty")).toContainText("Nothing matches these filters");
     expect(listQs(log.calls).at(-1)?.getAll("status")).toEqual(["failed"]);

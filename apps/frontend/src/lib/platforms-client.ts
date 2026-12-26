@@ -19,7 +19,6 @@ import type {
   PlatformLimitList,
   PlatformNativeAnalyticsView,
   PlatformNativeFeedbackView,
-  PlatformOAuthStartView,
   PlatformQuotaOp,
   PlatformQuotaView,
   PlatformReadinessView,
@@ -30,7 +29,6 @@ import type {
   PlatformWorkOrderView,
 } from "../contracts/generated";
 import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
-import { TS_MS } from "./validators";
 
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 const seg = (s: string) => encodeURIComponent(s);
@@ -43,13 +41,11 @@ export const platformsApi = {
   channels: (b: string) => sandboxGet<PlatformChannelConfigList>(`platforms/channels?${q({ brand_id: b })}`),
   configEvents: (b: string, ch: string) => sandboxGet<PlatformConfigEventList>(`platforms/channels/${seg(ch)}/config-events?${q({ brand_id: b })}`),
   updateConfig: (ch: string, body: PlatformChannelConfigUpdate) => sandboxPut<PlatformChannelConfigView>(`platforms/channels/${seg(ch)}/config`, body),
-  oauthStart: (ch: string, b: string, key: string) => sandboxPost<PlatformOAuthStartView>(`platforms/channels/${seg(ch)}/oauth/start`, { brand_id: b || null }, key),
   validate: (platform: string, content: Record<string, unknown>, key: string) => sandboxPost<PlatformFormatResultView>(`platforms/validate/${seg(platform)}`, { content }, key),
   quota: (operations: PlatformQuotaOp[], key: string) => sandboxPost<PlatformQuotaView>("platforms/quota-check", { operations }, key),
   workOrders: (b: string) => sandboxGet<PlatformWorkOrderList>(`platforms/work-orders?${q({ brand_id: b, limit: "50" })}`),
   workOrder: (b: string, id: string) => sandboxGet<PlatformWorkOrderView>(`platforms/work-orders/${seg(id)}?${q({ brand_id: b })}`),
   createWorkOrder: (body: PlatformWorkOrderCreate, key: string) => sandboxPost<PlatformWorkOrderView>("platforms/work-orders", body, key),
-  dispatch: (id: string, body: PlatformCancelBody, key: string) => sandboxPost<PlatformWorkOrderView>(`platforms/work-orders/${seg(id)}/dispatch`, body, key),
   cancel: (id: string, body: PlatformCancelBody, key: string) => sandboxPost<PlatformWorkOrderView>(`platforms/work-orders/${seg(id)}/cancel`, body, key),
   requeue: (id: string, body: PlatformRequeueBody, key: string) => sandboxPost<PlatformWorkOrderView>(`platforms/work-orders/${seg(id)}/requeue`, body, key),
   receipt: (id: string, body: PlatformReceiptCreate, key: string) => sandboxPost<PlatformWorkOrderView>(`platforms/work-orders/${seg(id)}/receipts`, body, key),
@@ -59,12 +55,9 @@ export const platformsApi = {
   nativeFeedback: (platform: string, b: string) => sandboxGet<PlatformNativeFeedbackView>(`platforms/native/${seg(platform)}/feedback?${q({ brand_id: b })}`),
 };
 
-/** Always shown next to Dispatch: the backend refuses it (live publishing OFF; production HOLD; T47/T50/T51 gates). */
+/** Shown with every prepared delivery: the backend sends nothing (live publishing is off). */
 export const DISPATCH_BLOCKER =
   "Nothing is sent from here. Publish by hand and record a receipt.";
-export const OAUTH_CALLBACK_BLOCKER =
-  "OAuth code exchange is disabled: a callback only records the attempt outcome (no token is requested or stored, connected stays false) until a human authorizes the real YouTube client.";
-
 /** Parse a JSON object typed by a human. */
 export function parseObject(raw: string, label: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   try {
@@ -72,7 +65,7 @@ export function parseObject(raw: string, label: string): { ok: true; value: Reco
     if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: `${label} is not in the expected form` };
     return { ok: true, value: v as Record<string, unknown> };
   } catch {
-    return { ok: false, error: `${label} is not readable` };
+    return { ok: false, error: `${label} is not readable: check the brackets and quotation marks` };
   }
 }
 
@@ -88,17 +81,5 @@ export function parseCredentialRefs(raw: string): { ok: true; value: { kind: str
     if (out.some((x) => x.kind === kind)) return { ok: false, error: `Duplicate credential kind "${kind}"` };
     out.push({ kind, ref });
   }
-  return { ok: true, value: out };
-}
-
-/** "method YYYY-MM-DDTHH:MM:SS.mmmZ" lines -> quota operations. */
-export function parseQuotaOps(raw: string): { ok: true; value: PlatformQuotaOp[] } | { ok: false; error: string } {
-  const out: PlatformQuotaOp[] = [];
-  for (const line of raw.split("\n").map((l) => l.trim()).filter(Boolean)) {
-    const [method, at] = line.split(/\s+/);
-    if (!method || !at || !TS_MS.test(at)) return { ok: false, error: `"${line}": expected "<method> <UTC timestamp with ms>"` };
-    out.push({ method, at });
-  }
-  if (out.length === 0) return { ok: false, error: "Add at least one operation" };
   return { ok: true, value: out };
 }

@@ -65,10 +65,11 @@ test.describe("Publication job actions follow the engine's rules", () => {
     expect(amb.reconcile).toBeNull();
     expect(amb.resolve).toBeNull();
     expect(amb.cancel).toContain("cannot be cancelled");
-    expect(jobActions({ state: "DELIVERING" })).toMatchObject({ reconcile: null, cancel: expect.any(String) });
+    expect(amb.unknown).toEqual(expect.any(String));
+    expect(jobActions({ state: "DELIVERING" })).toMatchObject({ reconcile: null, cancel: expect.any(String), unknown: null });
     for (const s of ["PUBLISHED", "FAILED_TERMINAL", "CANCELLED", "DENIED"] as const) {
       const a = jobActions({ state: s });
-      expect([a.execute, a.reconcile, a.resolve, a.cancel].every((x) => typeof x === "string")).toBe(true);
+      expect([a.execute, a.reconcile, a.resolve, a.cancel, a.unknown].every((x) => typeof x === "string")).toBe(true);
     }
   });
 });

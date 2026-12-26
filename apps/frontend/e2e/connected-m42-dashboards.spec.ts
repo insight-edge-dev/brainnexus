@@ -274,7 +274,7 @@ test.describe("overview pages say what is known", () => {
     await installM37(page, m41Gets("admin"), (c) => (c.path === "command-overview" ? err(500, "INTERNAL", "fixture failure") : undefined));
     await page.goto("/");
     await expect(page.getByTestId("command-state")).toContainText("INTERNAL");
-    await page.getByTestId("all-states").locator("summary").click();
+    await page.getByTestId("all-states").getByText("All records by state").click();
     await expect(page.getByTestId("content-kpi-items")).toBeVisible();
   });
 

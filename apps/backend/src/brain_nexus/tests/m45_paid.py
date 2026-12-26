@@ -28,7 +28,8 @@ def paid_client(client: Any, monkeypatch: Any, db: Any, settings: Any, tag: str)
     monkeypatch.setenv("BN_CLIENT_SPENDING_ENABLED", "1")
     monkeypatch.setattr(HO, "hand_over", lambda _row: "recorded")
     who = {"boss": (["billing_approver"], None), "maker": (["publisher", "brand_editor"], x.b),
-           "second": (["brand_editor"], x.b), "reader": (["compliance"], x.b), "brand_boss": (["billing_approver"], x.b)}
+           "second": (["brand_editor"], x.b), "reader": (["compliance"], x.b), "brand_boss": (["billing_approver"], x.b),
+           "approver": (["sandbox_approver"], x.b)}
     tok = {k: secrets.token_urlsafe(32) for k in who}
     http = inprocess.build_client(settings, db, {tok[k]: {
         "actor_id": f"{k}-{x.tn}", "roles": roles, "tenant_id": x.tn, "brand_id": b, "property_id": None, "human": True}

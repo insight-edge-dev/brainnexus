@@ -111,7 +111,8 @@ class PlatformStore:
     def _killed(self, conn: Connection, tenant: str, platform: str) -> bool:
         return conn.execute(text(
             "SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
-            " OR (level='tenant' AND key=:t) OR (level='platform' AND key=:pl))"), {"t": tenant, "pl": platform}
+            " OR (level='tenant' AND key=:t) OR (level='brand' AND key=current_setting('app.brand_id', true))"
+            " OR (level='platform' AND key=:pl))"), {"t": tenant, "pl": platform}
         ).first() is not None
 
     # ---- channel configuration -------------------------------------------------------------------------------

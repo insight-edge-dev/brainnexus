@@ -676,3 +676,39 @@ def test_the_continuity_run_reads_real_errors_and_open_incidents(c, world, admin
     assert [(x["lane_id"], x["lane_state"], x["fallback"]) for x in r["failover"]["lanes"]] == [("m45gone", "DEGRADED_HELD", "NONE")]
     assert out["status"] == "HELD" and any(i in x for x in out["p0"])  # nobody stopped the work yet: it stays urgent
     assert run_of_records(c, "continuity", f"{B}:author")["provider_errors"]["rows"] == []
+
+
+# ---- imports of knowledge that never arrived (T28) -------------------------------------------------------------------------
+def test_an_import_that_stands_still_or_failed_warns_its_own_client(c, world, db, admin_engine):
+    from brain_nexus.core.guardian import feed
+
+    entry, now = uuid.uuid4(), datetime.now(timezone.utc)
+
+    def job(stage: str, ago_min: int, **kw) -> None:
+        with admin_engine.begin() as a:
+            a.execute(text("SET LOCAL session_replication_role = replica"))
+            a.execute(text("INSERT INTO knowledge_feed_jobs (tenant_id, level, brand_id, entry_id, version, batch_id, action, stage, error_code,"
+                           " next_try_at, created_by, created_at, updated_at, finished_at) VALUES (:t, 'client', :b, :e, 1, gen_random_uuid(), 'add',"
+                           " :s, :c, :n, 'm45g', :at, :at, :f)"),
+                      {"t": A, "b": f"{A}-one", "e": entry, "s": stage, "c": "UNREADABLE" if stage == "failed" else None, "n": kw.get("again"),
+                       "at": now - timedelta(minutes=ago_min), "f": now - timedelta(minutes=ago_min) if stage in ("failed", "ready") else None})
+
+    kinds = lambda: sorted(x["kind"] for x in open_alerts(db, A, "knowledge_feed"))  # noqa: E731
+    try:
+        with admin_engine.begin() as a:
+            a.execute(text("SET LOCAL session_replication_role = replica"))
+            a.execute(text("INSERT INTO knowledge_entries (entry_id, tenant_id, level, brand_id, kind, title, owner, permission_basis,"
+                           " created_by) VALUES (:e, :t, 'client', :b, 'text', 'Price list', 'm45g', 'own_property', 'm45g')"), {"e": entry, "t": A, "b": f"{A}-one"})
+        job("queued", 5)
+        assert feed.check(db, A, now) == 0 and feed.check(db, A, now + timedelta(minutes=40)) == 1 and kinds() == ["feed.still"]
+        assert feed.check(db, B, now + timedelta(minutes=40)) == 0
+        q(admin_engine, "DELETE FROM knowledge_feed_jobs WHERE entry_id=:e", e=entry)
+        job("failed", 20)
+        assert feed.check(db, A, now) == 1 and kinds() == ["feed.failed"] and "Price list" in open_alerts(db, A, "knowledge_feed")[0]["detail"]
+        job("ready", 1)  # tried again, and it arrived
+        assert feed.check(db, A, now) == 0 and kinds() == []
+    finally:
+        with admin_engine.begin() as a:
+            a.execute(text("SET LOCAL session_replication_role = replica"))
+            for t in ("knowledge_feed_jobs", "knowledge_entries"):
+                a.execute(text(f"DELETE FROM {t} WHERE entry_id=:e"), {"e": entry})

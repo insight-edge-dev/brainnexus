@@ -56,7 +56,7 @@ test("navigation keeps the console entries: Command Center and Published Library
 test("Super Admin navigation: platform administration first, no console page lost", () => {
   const nav = portalNav("super_admin");
   expect(nav[0].label).toBe("Platform");
-  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"]);
+  expect(hrefs([nav[0]])).toEqual(["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"]);
   expect(nav[nav.length - 1].label).toBe("Administration");
   const got = hrefs(nav);
   for (const h of ALL) expect(got, h).toContain(h);
@@ -72,14 +72,14 @@ test("client team navigation: content first, a fixed list of real pages, nothing
   expect(hrefs([nav[0]]).slice(0, 2)).toEqual(["/", "/content"]);
   const got = hrefs(nav);
   for (const h of got) expect(ALL, h).toContain(h);
-  // pages that others replace (executions, the calendar), and the watch of the platform team
-  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x))).toEqual(["/workspace/watch", "/runs", "/pipeline"]);
+  // not in the menu: two pages that others replace, and two that the automations and the list of one's own tasks open
+  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x)).sort()).toEqual(["/factory", "/handoffs", "/pipeline", "/runs"]);
   expect(got.filter((h) => isPlatform(h) || isInstallationPage(h))).toEqual([]);
   expect(hrefs(nav.filter((g) => !g.folded)).length).toBeLessThanOrEqual(20);
   expect(new Set(got).size).toBe(got.length);
   // The links the connected console spec expects for a client-tenant operator stay present.
   const labels = nav.flatMap((g) => g.items.map((e) => e.label));
-  for (const l of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Approvals", "Policy & Rights", "Analytics", "Brand Memory"]) {
+  for (const l of ["Overview", "Content Studio", "Content Calendar", "Channels", "Approvals", "Policy & Rights", "Performance", "Brand Memory", "Brand & account", "Reports"]) {
     expect(labels, l).toContain(l);
   }
   expect(got).toContain("/settings/content"); // Mission 44: a real page in place of the planned "Settings"
@@ -87,16 +87,17 @@ test("client team navigation: content first, a fixed list of real pages, nothing
 
 test("read-only client navigation: only pages whose endpoints accept a client principal", () => {
   const got = hrefs(portalNav("client_viewer"));
-  expect(got).toEqual(["/", "/content", "/activity", "/content/requests", "/content/published", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
+  expect(got).toEqual(["/", "/content", "/activity", "/content/requests", "/content/published", "/universe", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
   for (const h of ["/approvals", "/studio", "/platform", "/spend", "/health", "/memory", "/credits"]) expect(got).not.toContain(h);
 });
 
 test("route guard (UX only): platform pages outside Super Admin, team pages outside the read-only portal", () => {
   for (const p of ["/platform", "/platform/clients", "/platform/clients/fx-client-a", "/approvals", "/content", "/"]) expect(routeBlock(null, p), p).toBeNull();
-  for (const p of ["/platform", "/platform/clients/fx-client-a", "/approvals", "/health"]) expect(routeBlock("super_admin", p), p).toBeNull();
+  for (const p of ["/platform", "/platform/clients/fx-client-a", "/approvals", "/health", "/workspace/watch"]) expect(routeBlock("super_admin", p), p).toBeNull();
   expect(routeBlock("client", "/platform")).toContain("Super Admin portal");
   expect(routeBlock("client", "/platform/clients/fx-client-a")).toContain("403");
   for (const p of ["/platforms", "/content", `/content/${CID}`, "/approvals", "/studio", "/admin", "/"]) expect(routeBlock("client", p), p).toBeNull();
+  for (const p of ["/workspace/watch", "/factory", "/handoffs"]) expect(routeBlock("client", p), p).toBeNull(); // the queue, the limits and the tasks of the own organization
   expect(routeBlock("client_viewer", "/platform/plans")).toContain("Super Admin portal");
   for (const kind of ["client", "client_viewer"] as const) for (const p of ["/providers", "/readiness", "/health", "/spend", "/benchmark"]) expect(routeBlock(kind, p), p).toContain("platform team");
   for (const p of ["/approvals", "/studio", "/memory", "/credits"]) expect(routeBlock("client_viewer", p), p).toContain("read-only");

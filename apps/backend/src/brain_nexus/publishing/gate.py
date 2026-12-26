@@ -173,8 +173,8 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
         killed = conn.execute(
             text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
-                 " OR (level='tenant' AND key=:t) OR (level='platform' AND key=:pl))"),
-            {"t": p.scope.tenant_id, "pl": platform},
+                 " OR (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='platform' AND key=:pl))"),
+            {"t": p.scope.tenant_id, "b": req.route.scope.brand_id or "", "pl": platform},
         ).first()
         if killed:
             return PublishOutcome(Decision.DENY, "KILL_SWITCH")

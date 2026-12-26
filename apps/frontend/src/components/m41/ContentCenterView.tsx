@@ -42,7 +42,7 @@ function Header({ admin }: { admin: boolean }) {
     <PageHeader
       eyebrow={admin ? "Every client" : "Your content"}
       title="Content"
-      subtitle="Every piece of content from research to publication, with its versions, previews, approvals and planned time. Publishing is switched off: planned pieces stay planned."
+      subtitle="Every piece from research to publication. Publishing is switched off: planned pieces stay planned."
       actions={
         <Link className="btn" href="/content/published" data-testid="content-published-link">
           <Icon name="check" size={15} /> Published library
@@ -107,6 +107,7 @@ function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentVie
   const loadOverview = useCallback(() => contentApi.overview(tenantParam), [tenantParam]);
   const overview = useSandbox<ContentOverview>(mode, loadOverview);
 
+  const [everyState, setEveryState] = useState(false); // states without a piece are left out until somebody asks
   const [quick, setQuick] = useState<ContentItemSummary | null>(null);
   // New deliverables appear by themselves.
   usePoll(list.poll, pollMs(admin), !!list.state.data && !quick);
@@ -208,8 +209,8 @@ function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentVie
             </button>
           ) : null}
           <details className="more-filters" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)} data-testid="content-more-filters">
-            <summary className="small">More filters</summary>
-            <div>
+            <summary>More filters{hasMore(v) ? " (in use)" : ""}</summary>
+            <div className="more-filters-body">
               {from("destination", "Destination", "destinations")}
               {from("automation", "Automation", "automations")}
               {from("language", "Language", "languages")}
@@ -223,7 +224,7 @@ function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentVie
         </div>
         {steps ? null : (
           <div className="chip-row" role="group" aria-label="Lifecycle status" data-testid="content-status-chips" style={{ padding: "0.75rem 1.25rem" }}>
-            {CONTENT_STATUSES.map((s) => {
+            {CONTENT_STATUSES.filter((s) => !data || everyState || v.status.includes(s) || (counts.get(s)?.count ?? 1) > 0).map((s) => {
               const c = counts.get(s);
               const on = v.status.includes(s);
               return (
@@ -232,6 +233,7 @@ function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentVie
                 </button>
               );
             })}
+            {data && !everyState ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEveryState(true)} data-testid="content-status-all">Every state</button> : null}
             {v.step ? (
               <button type="button" className="btn btn-sm btn-primary" aria-pressed onClick={() => change({ step: "" })} data-testid="content-step-chip">
                 Only the step: {stepName(v.step, humanize(v.step))} ✕

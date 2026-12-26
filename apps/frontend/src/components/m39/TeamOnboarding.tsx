@@ -295,7 +295,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
         <div className="field">
           <label htmlFor={`${id}-b`}>Brand scope</label>
           <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
-            <option value="">All brands (tenant-wide)</option>
+            <option value="">Every brand of the organization</option>
             {brands.map((b) => (
               <option key={b.brand_id} value={b.brand_id}>
                 {b.name} ({b.brand_id})

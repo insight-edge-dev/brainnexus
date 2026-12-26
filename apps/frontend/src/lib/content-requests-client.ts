@@ -1,5 +1,5 @@
 /** Mission 43: content requests (GET/POST /sandbox/v1/content/requests). The backend decides who may ask and answer. */
-import type { ClientContentRequest, ClientContentRequestIn, ClientContentRequestList } from "../contracts/generated";
+import type { ClientContentRequest, ClientContentRequestIn, ClientContentRequestList, PaidOffer } from "../contracts/generated";
 import { intentKey, qs, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -32,6 +32,15 @@ export const contentRequestsApi = {
   submit: (body: ClientContentRequestIn, key: string) => sandboxPost<ClientContentRequest>(URL, body, key),
   /** Without an automation the request becomes one ordinary production run. */
   accept: (id: string, automationId: string | null) => sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/accept`, { automation_id: automationId }, intentKey("request-accept")),
+  /** The same request made for real: first what it costs at most (orders nothing), then exactly that amount confirmed. */
+  paid: (id: string, topic: string) => ({
+    piece: { topic },
+    offer: () => sandboxPost<PaidOffer>(`${URL}/${seg(id)}/offer`, {}, intentKey("request-offer")),
+    start: async ({ confirm, max_microcredits, code }: { confirm: boolean; max_microcredits: number; code?: string | null }, key: string) => {
+      const r = await sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/accept`, { paid: { confirm, max_microcredits, code } }, key);
+      return { run_id: (r.content_id ?? "").replace(/^pr-/, "") };
+    },
+  }),
   decline: (id: string, reason: string) => sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/decline`, { reason }, intentKey("request-decline")),
   cancel: (id: string) => sandboxPost<ClientContentRequest>(`${URL}/${seg(id)}/cancel`, {}, intentKey("request-cancel")),
 };

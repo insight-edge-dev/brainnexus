@@ -3,20 +3,23 @@
 /**
  * Mission 43 (operator OP-02, beyond RC4): what happens for a client right now, on the client's overview: items that wait
  * for a review (opened and decided in place by who may decide), automation runs, content requests, scheduled content and
- * published content. Every list is read in the person's own scope and names what is not reported.
+ * published content. Every list is read in the person's own scope and names what is not reported. The start page places
+ * the parts (Mission 45); each part keeps its own state.
  */
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
 import type { ContentItemList, ContentItemSummary } from "../../contracts/generated";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { contentApi, contentHref, type ContentStatus } from "../../lib/content-client";
+import { MediaBadge } from "../m44/MediaBadge";
 import { contentRequestsApi, REQUEST_STATE_LABEL, type ClientContentRequestList } from "../../lib/content-requests-client";
-import { formatUtc, humanize, relativeTime } from "../../lib/format";
+import { STARTED } from "../../lib/executions-client";
+import { formatLocalTime, formatUtc, humanize, platformLabel, relativeTime } from "../../lib/format";
 import { automationsApi } from "../../lib/multiclient-client";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { SectionGate } from "../m41/common";
-import { ContentItems } from "./ContentItems";
+import { Thumb } from "./ContentItems";
 import { QuickView } from "./QuickView";
 
 const LIVE = "connected-sandbox" as const;
@@ -45,7 +48,38 @@ function useItems(status: ContentStatus, limit: number) {
   return useSandbox<ContentItemList>(LIVE, load);
 }
 
-export function ClientActivity() {
+/** What waits for this person: a small picture, what it is, and the way to look at it and decide without leaving the page. */
+function ReviewList({ items, readOnly, onOpen }: { items: ContentItemSummary[]; readOnly: boolean; onOpen: (it: ContentItemSummary) => void }) {
+  return (
+    <ul className="list">
+      {items.map((it) => (
+        <li key={it.content_id} className="list-row review-row" data-testid="content-row" data-content-id={it.content_id}>
+          <button type="button" className="media-thumb thumb-button" onClick={() => onOpen(it)} aria-label={`Look at ${it.title}`} tabIndex={-1}>
+            <Thumb it={it} tenant={null} />
+          </button>
+          <span className="grow">
+            <Link href={contentHref(it.content_id, null)} className="cell-title">{it.title}</Link>
+            <span className="cell-sub" title={it.updated_at ? formatUtc(it.updated_at) : undefined}>
+              {[it.brand_name, it.format_label, `version ${it.version}`, it.updated_at ? relativeTime(it.updated_at) : null].filter(Boolean).join(" · ")}
+            </span>
+            <MediaBadge of={it} />
+          </span>
+          <button type="button" className={`btn btn-sm ${readOnly ? "" : "btn-primary"}`} onClick={() => onOpen(it)} data-testid="content-quick">{readOnly ? "Look" : "Review and decide"}<span className="sr-only">: {it.title}</span></button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** When a planned piece goes out, in the reader's own time; without a time, why there is none. */
+function Planned({ it, readOnly }: { it: ContentItemSummary; readOnly: boolean }) {
+  if (it.scheduled_at) return <span className="small" title={formatUtc(it.scheduled_at)} data-testid="planned-time">{formatLocalTime(it.scheduled_at)}</span>;
+  return <span className="small muted" data-testid="planned-time">No time chosen yet{readOnly ? null : <> · <Link href="/calendar">Choose one</Link></>}</span>;
+}
+
+export type ActivityParts = Record<"review" | "runs" | "requests" | "scheduled" | "published", ReactNode>;
+
+export function ClientActivity({ readOnly, children }: { readOnly: boolean; children: (parts: ActivityParts) => ReactNode }) {
   const review = useItems("awaiting_approval", 6);
   const scheduled = useItems("scheduled", 5);
   const runs = useSandbox(LIVE, loadRuns);
@@ -55,101 +89,112 @@ export function ClientActivity() {
   const reloads = [review, scheduled, runs, requests, published].map((x) => x.refresh);
   usePoll(review.poll, pollMs(false), !!review.state.data && !quick);
   usePoll(runs.poll, pollMs(false), !!runs.state.data && !quick);
-  return (
-    <div className="stack" data-testid="client-activity">
-      <Section id="activity-review" title="Waiting for your review" href="/content?status=awaiting_approval" link="All">
+  const parts: ActivityParts = {
+    review: (
+      <Section id="activity-review" title={readOnly ? "Waiting for your team's review" : "Waiting for your review"} href="/content?status=awaiting_approval" link="All">
         <SectionGate state={review.state} retry={review.retry} what="Items to review" testId="activity-review-state" rows={1}>
-          {(d) => (d.items.length ? <ContentItems items={d.items} admin={false} view="grid" onQuick={setQuick} /> : <Nothing>Nothing waits for a review.</Nothing>)}
+          {(d) => (d.items.length ? <ReviewList items={d.items} readOnly={readOnly} onOpen={setQuick} /> : <Nothing>Nothing waits for a review.</Nothing>)}
         </SectionGate>
       </Section>
-      <div className="grid grid-2" style={{ alignItems: "start" }}>
-        <Section id="activity-runs" title="Automation progress" href="/automations" link="Automations">
-          <SectionGate state={runs.state} retry={runs.retry} what="Automation runs" testId="activity-runs-state" rows={1}>
-            {(d) =>
-              d.items.length ? (
-                <ul className="list">
-                  {d.items.map((r) => (
-                    <li key={r.run_id} className="list-row" data-testid="activity-run" data-status={r.status}>
-                      <span className="grow cell-title">
-                        <Link href={contentHref(`ar-${r.run_id}`, null)}>{r.trigger ? `${humanize(r.trigger)} run` : "Run"}</Link>
-                        <span className="cell-sub" title={r.created_at ? formatUtc(r.created_at) : undefined}>
-                          {r.created_at ? relativeTime(r.created_at) : "time not reported"}
-                        </span>
+    ),
+    runs: (
+      <Section id="activity-runs" title="Automation progress" href="/automations" link="Automations">
+        <SectionGate state={runs.state} retry={runs.retry} what="Automation runs" testId="activity-runs-state" rows={1}>
+          {(d) =>
+            d.items.length ? (
+              <ul className="list">
+                {d.items.map((r) => (
+                  <li key={r.run_id} className="list-row" data-testid="activity-run" data-status={r.status}>
+                    <span className="grow cell-title">
+                      <Link href={contentHref(`ar-${r.run_id}`, null)}>{(r.trigger && STARTED[r.trigger]) || (r.trigger ? `${humanize(r.trigger)} run` : "Run")}</Link>
+                      <span className="cell-sub" title={r.created_at ? formatUtc(r.created_at) : undefined}>
+                        {r.created_at ? relativeTime(r.created_at) : "time not reported"}
                       </span>
-                      <span className={`badge ${RUN_BADGE[r.status] ?? "badge-neutral"}`}>{humanize(r.status)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Nothing>No automation has run yet.</Nothing>
-              )
-            }
-          </SectionGate>
-        </Section>
-        <Section id="activity-requests" title="Content requests" href="/content/requests" link="Requests">
-          <SectionGate state={requests.state} retry={requests.retry} what="Content requests" testId="activity-requests-state" rows={1}>
-            {(d) =>
-              d.items.length ? (
-                <ul className="list">
-                  {d.items.map((r) => (
-                    <li key={r.request_id} className="list-row" data-testid="activity-request">
-                      <span className="grow cell-title">
-                        {r.content_id ? <Link href={contentHref(r.content_id, null)}>{r.topic}</Link> : <span className="cell-title">{r.topic}</span>}
-                        <span className="cell-sub">asked by {r.requested_by}</span>
-                      </span>
-                      {r.content_status ? <LifecycleBadge status={r.content_status} label={r.content_status_label} /> : <span className="badge badge-neutral">{REQUEST_STATE_LABEL[r.state]}</span>}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Nothing>No content request yet.</Nothing>
-              )
-            }
-          </SectionGate>
-        </Section>
-        <Section id="activity-scheduled" title="Scheduled" href="/content?status=scheduled" link="All">
-          <SectionGate state={scheduled.state} retry={scheduled.retry} what="Scheduled content" testId="activity-scheduled-state" rows={1}>
-            {(d) =>
-              d.items.length ? (
-                <ul className="list">
-                  {d.items.map((it) => (
-                    <li key={it.content_id} className="list-row">
-                      <span className="grow cell-title">
-                        <Link href={contentHref(it.content_id, null)}>{it.title}</Link>
-                        <span className="cell-sub">{it.destination?.label ?? "destination not reported"}</span>
-                      </span>
-                      <span className="small">{it.scheduled_at ? formatUtc(it.scheduled_at) : "time not reported"}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Nothing>Nothing is scheduled.</Nothing>
-              )
-            }
-          </SectionGate>
-        </Section>
-        <Section id="activity-published" title="Published" href="/content/published" link="Library">
-          <SectionGate state={published.state} retry={published.retry} what="Published content" testId="activity-published-state" rows={1}>
-            {(d) =>
-              d.items.length ? (
-                <ul className="list">
-                  {d.items.map((x) => (
-                    <li key={x.job_id} className="list-row">
-                      <span className="grow cell-title">
-                        {humanize(x.platform)}
-                        <span className="cell-sub">{x.platform_ref}</span>
-                      </span>
-                      <span className="small">{x.published_at ? formatUtc(x.published_at) : "time not reported"}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Nothing>{d.live_publishing === "OFF" ? "Nothing has been published: publishing is switched off. Planned pieces wait until a person switches it on." : "Nothing has been published yet."}</Nothing>
-              )
-            }
-          </SectionGate>
-        </Section>
-      </div>
+                    </span>
+                    <span className={`badge ${RUN_BADGE[r.status] ?? "badge-neutral"}`}>{humanize(r.status)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing>No automation has run yet.</Nothing>
+            )
+          }
+        </SectionGate>
+      </Section>
+    ),
+    requests: (
+      <Section id="activity-requests" title="Content requests" href="/content/requests" link="Requests">
+        <SectionGate state={requests.state} retry={requests.retry} what="Content requests" testId="activity-requests-state" rows={1}>
+          {(d) =>
+            d.items.length ? (
+              <ul className="list">
+                {d.items.map((r) => (
+                  <li key={r.request_id} className="list-row" data-testid="activity-request">
+                    <span className="grow cell-title">
+                      {r.content_id ? <Link href={contentHref(r.content_id, null)}>{r.topic}</Link> : <span className="cell-title">{r.topic}</span>}
+                      <span className="cell-sub">asked by {r.requested_by}</span>
+                    </span>
+                    {r.content_status ? <LifecycleBadge status={r.content_status} label={r.content_status_label} /> : <span className="badge badge-neutral">{REQUEST_STATE_LABEL[r.state]}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing>No content request yet.</Nothing>
+            )
+          }
+        </SectionGate>
+      </Section>
+    ),
+    scheduled: (
+      <Section id="activity-scheduled" title="Planned" href="/content?status=scheduled" link="All">
+        <SectionGate state={scheduled.state} retry={scheduled.retry} what="Scheduled content" testId="activity-scheduled-state" rows={1}>
+          {(d) =>
+            d.items.length ? (
+              <ul className="list">
+                {d.items.map((it) => (
+                  <li key={it.content_id} className="list-row">
+                    <span className="grow cell-title">
+                      <Link href={contentHref(it.content_id, null)}>{it.title}</Link>
+                      <span className="cell-sub">{it.destination?.label ?? "destination not reported"}</span>
+                    </span>
+                    <Planned it={it} readOnly={readOnly} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing>Nothing is scheduled.</Nothing>
+            )
+          }
+        </SectionGate>
+      </Section>
+    ),
+    published: (
+      <Section id="activity-published" title="Published" href="/content/published" link="Library">
+        <SectionGate state={published.state} retry={published.retry} what="Published content" testId="activity-published-state" rows={1}>
+          {(d) =>
+            d.items.length ? (
+              <ul className="list">
+                {d.items.map((x) => (
+                  <li key={x.job_id} className="list-row">
+                    <span className="grow cell-title">
+                      {platformLabel(x.platform)}
+                      <span className="cell-sub">{x.platform_ref}</span>
+                    </span>
+                    <span className="small" title={x.published_at ? formatUtc(x.published_at) : undefined}>{x.published_at ? formatLocalTime(x.published_at) : "time not reported"}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing>{d.live_publishing === "OFF" ? "Nothing has been published: publishing is switched off. Planned pieces wait until a person switches it on." : "Nothing has been published yet."}</Nothing>
+            )
+          }
+        </SectionGate>
+      </Section>
+    ),
+  };
+  return (
+    <div className="stack" data-testid="client-activity">
+      {children(parts)}
       {quick ? <QuickView key={quick.content_id} contentId={quick.content_id} title={quick.title} tenant={null} onClose={() => (setQuick(null), reloads.forEach((r) => r()))} /> : null}
     </div>
   );

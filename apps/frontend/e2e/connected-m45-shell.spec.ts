@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { T, err, installM37, type Call } from "./fixtures/m37-backend";
-import { CID, CID2, RUN, activity, command, m41Gets, portalMe, serveMedia } from "./fixtures/m41-backend";
+import { CID, CID2, RUN, activity, command, m41Gets, portalMe, serveMedia, universe } from "./fixtures/m41-backend";
 
 const asked = (calls: Call[], path: string) => calls.filter((c) => c.path === path).map((c) => Object.fromEntries(new URLSearchParams(c.search)));
 const operator = { ...portalMe("admin"), actor_id: "fx-operator", platform_role: "platform_operator", roles: ["operator"], permissions: [] };
@@ -79,6 +79,115 @@ test.describe("the overview of the owner", () => {
   });
 });
 
+test.describe("the universe", () => {
+  const levels = (admin: boolean) => (c: Call) => (c.path === "universe" ? { status: 200, body: universe(admin, c.search) } : undefined);
+
+  test("from every client down to one piece and up again; the address names the place", async ({ page }) => {
+    await installM37(page, m41Gets("admin"), levels(true));
+    await serveMedia(page);
+    await page.goto("/universe");
+    await page.getByTestId("universe-fx-client-a").click();
+    await expect(page).toHaveURL(/\/universe\?client=fx-client-a$/);
+    await page.getByTestId("universe-fx-brand-a").click();
+    await expect(page.getByTestId("universe-telegram")).toContainText("no account");
+    await page.getByTestId("universe-instagram").click();
+    await expect(page).toHaveURL(/client=fx-client-a&brand=fx-brand-a&channel=instagram$/);
+    await expect(page.getByTestId("universe-path")).toContainText("All clients");
+    await expect(page.getByTestId("universe-path").locator("[aria-current]")).toHaveText("Instagram");
+    await page.reload();
+    await expect(page.getByTestId("universe-parts-row")).toContainText("Test piece");
+    await page.getByTestId("universe-out").click();
+    await expect(page.getByTestId("universe-youtube")).toContainText("1 running");
+    await page.goBack();
+    await page.getByTestId(`universe-${CID}`).click();
+    await expect(page).toHaveURL(new RegExp(`/content/${CID}\\?tenant=fx-client-a$`));
+  });
+
+  test("a client starts at the own brands and names no client", async ({ page }) => {
+    const log = await installM37(page, m41Gets("editor"), levels(false));
+    await page.goto("/universe");
+    await expect(page.getByTestId("universe-path")).not.toContainText("All clients");
+    await page.getByTestId("universe-parts").getByRole("link", { name: "Fixture Brand A" }).click();
+    await expect(page).toHaveURL(/\/universe\?brand=fx-brand-a$/);
+    await expect.poll(() => asked(log.calls, "universe").at(-1)).toEqual({ days: "7", brand_id: "fx-brand-a" });
+    expect(asked(log.calls, "universe").every((q) => !("tenant_id" in q))).toBe(true);
+  });
+});
+
+const watchdog = (o: Record<string, unknown> = {}) => ({ status: "OK", reason: "fixture", checked_at: T, last_activity_at: T, age_s: 2, stale_after_s: 60, services: [], open_incidents: [], active_freezes: [], synthetic: true, ...o });
+const incident = { incident_id: "fx-incident", service_id: "fx-worker", scope: "global", kind: "STALE_HEARTBEAT", severity: "SEV2", status: "OPEN", escalation_level: 1, acknowledged: false, service_recovered: false, opened_at: T };
+
+test("the state of the system is the worst that is known, never green by hope", async ({ page }) => {
+  const seen = page.getByTestId("health-indicator");
+  const with_ = async (over: Record<string, unknown>) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, m41Gets("admin", over));
+    await page.goto("/");
+  };
+  await with_({ "watchdog/state": watchdog() });
+  await expect(seen).toContainText("All services work");
+  await with_({ "watchdog/state": watchdog({ open_incidents: [incident] }) });
+  await expect(seen).toContainText("1 open incident");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("1 open");
+  await with_({ "watchdog/state": watchdog({ open_incidents: [incident], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
+  await expect(seen).toContainText("1 stop in force");
+  await with_({ "watchdog/state": watchdog({ status: "STALE" }) });
+  await expect(seen).toContainText("Services answer, not watched");
+  await expect(page.getByTestId("pulse-stops")).toContainText("Not known");
+});
+
+test("behind the work: how long somebody waits, services and backup; what nobody measured says so", async ({ page }) => {
+  await installM37(page, m41Gets("admin"));
+  await page.goto("/");
+  await expect(page.getByTestId("pulse-oldest")).toContainText("ago");
+  await expect(page.getByTestId("pulse-backup")).toContainText("Not measured");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("admin", { "guardian/overview": { measurements: [{ measure: "backup_age", value: 5.2, state: "ok", old: false, detail: { text: "The newest backup is complete." } }] } }));
+  await page.goto("/");
+  await expect(page.getByTestId("pulse-backup")).toContainText("5 h ago");
+});
+
+test("the side panel names the build the server runs; without one it says so", async ({ page }) => {
+  const gets = m41Gets("admin");
+  await installM37(page, { ...gets, context: { ...(gets.context as Record<string, unknown>), build: { source: "checkout", commit: "ab12cd34", built_at: T, changed: false } } });
+  await page.goto("/");
+  await expect(page.getByTestId("build")).toContainText("ab12cd34");
+  await expect(page.locator("body")).not.toContainText("0.0.0");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, gets);
+  await page.goto("/");
+  await expect(page.getByTestId("build")).toHaveText("not reported");
+});
+
+test("on a phone what waits stands before the charts and the map is folded", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installM37(page, m41Gets("admin"));
+  await page.goto("/");
+  const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+  await expect(page.getByTestId("decision-queue")).toBeVisible();
+  expect(await top("decision-queue")).toBeLessThan(await top("made-trend"));
+  await expect(page.getByTestId("universe")).toHaveJSProperty("open", false);
+  await page.getByTestId("universe").locator("summary").click();
+  await expect(page.getByTestId("universe-youtube")).toBeVisible();
+});
+
+test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {
+  const base = m41Gets("editor");
+  const items = (base["content/items"] as { items: Record<string, unknown>[] }).items;
+  let at: string | null = "2026-12-24T09:30:00.000Z";
+  await installM37(page, base, (c) => (c.path === "content/items" && c.search.includes("scheduled") ? { status: 200, body: { ...(base["content/items"] as object), items: [{ ...items[0], status: "scheduled", scheduled_at: at }], total: 1 } } : undefined));
+  await serveMedia(page);
+  await page.goto("/");
+  const row = page.getByTestId("activity-review").getByTestId("content-row").first();
+  await expect(row.locator(".mb")).toHaveCount(1);
+  await expect(page.getByTestId("planned-time")).toHaveText(/24 Dec 2026, \d\d:\d\d (UTC|GMT.*|[A-Z]{2,5})$/);
+  await row.getByTestId("content-quick").click();
+  await expect(page.getByTestId("quick-view")).toBeVisible();
+  at = null;
+  await page.reload();
+  await expect(page.getByTestId("planned-time")).toContainText("No time chosen yet");
+});
+
 test("the platform team reads its work first and is not asked about clients it may not list", async ({ page }) => {
   const log = await installM37(page, m41Gets("admin", { "portal/me": operator }));
   await page.goto("/");
@@ -88,6 +197,60 @@ test("the platform team reads its work first and is not asked about clients it m
   await expect(page.getByTestId("scope-client")).toHaveCount(0);
   expect(await page.locator("[data-area]").evaluateAll((l) => l.map((x) => x.getAttribute("data-area")).slice(0, 4))).toEqual(["overview", "live", "decisions", "incidents"]);
   expect(asked(log.calls, "command-overview").every((q) => !("tenant_id" in q))).toBe(true);
+});
+
+test("a client's performance: figures with their change, channels that open their pieces, no form unasked", async ({ page }) => {
+  const log = await installM37(page, m41Gets("editor"));
+  await page.goto("/analytics");
+  const own = page.getByTestId("client-performance");
+  await expect(own.getByRole("heading", { level: 1 })).toHaveText("Performance");
+  await expect(page.getByTestId("figure-made")).toContainText("+50 % on the period before");
+  await expect(page.getByTestId("figure-reach")).toHaveAttribute("data-measured", "false");
+  await expect(page.getByTestId("performance-channels").getByRole("link", { name: "Instagram" })).toHaveAttribute("href", "/content?platform=instagram");
+  await expect(page.getByTestId("performance-channels")).not.toContainText("Telegram"); // no account and no piece
+  await expect(own).not.toContainText(/fx-|W\d\d|agent/);
+  await page.getByTestId("scope-days-30").click();
+  await expect.poll(() => asked(log.calls, "command-overview").at(-1)).toEqual({ days: "30" });
+  await expect(page.getByTestId("performance-by-hand")).not.toHaveAttribute("open");
+});
+
+test("a client's channels say what each account is and what it needs; a test connection is never a real one", async ({ page }) => {
+  await installM37(page, m41Gets("editor"));
+  await page.goto("/platforms");
+  const own = page.getByTestId("client-channels");
+  await expect(own.getByTestId("channel-state")).toHaveText(["Not connected", "Suspended"]);
+  await expect(own.getByTestId("channels")).toContainText("planning works without it");
+  await expect(page.getByTestId("platforms-connect")).toHaveAttribute("href", "/workspace?tab=connections");
+  await expect(own).not.toContainText(/vault|credential|synthetic/i);
+});
+
+test("a client's own organization page has no second copy of the menu; an old link still opens its section", async ({ page }) => {
+  await installM37(page, m41Gets("editor"));
+  await page.goto("/workspace");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Brand & account");
+  await expect(page.getByTestId("ws-own")).toContainText("Fixture Brand A");
+  await expect(page.getByTestId("ws-own")).not.toContainText(/fx-client|pending owner/);
+  await expect(page.getByTestId("ws-tab-analytics")).toHaveCount(0);
+  await page.goto("/workspace?tab=media");
+  await expect(page.getByTestId("ws-tab-media")).toHaveAttribute("aria-selected", "true");
+});
+
+test("a client's runs are named in words, without codes of workflows and agents", async ({ page }) => {
+  await installM37(page, m41Gets("editor", { executions: { counts: [], next_cursor: null, items: [{ kind: "production", id: RUN, title: "Budgeting basics", state: "failed", brand_id: "fx-brand-a", created_at: "2026-12-20T10:00:00.000Z", updated_at: "2026-12-20T10:01:00.000Z", duration_ms: 60000, origin: "simulated", published_externally: false, workflow: "W06", trigger: "manual", attempt: 1, test_run: false, stalled: false, error_code: "RENDER_FAILED", parent: null }] } }));
+  await page.goto("/executions");
+  const row = page.getByTestId("ex-row");
+  await expect(row).toContainText("Started by hand");
+  await expect(row).toContainText("Fixture Brand A");
+  await expect(row).not.toContainText(/W06|RENDER_FAILED|fx-/);
+  await expect(page.getByTestId("ex-workflow")).toHaveCount(0);
+  await expect(page.getByTestId("ex-role")).toHaveCount(0);
+});
+
+test("the page of figures stays the analysts' one for the platform", async ({ page }) => {
+  await installM37(page, m41Gets("admin"));
+  await page.goto("/analytics");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByTestId("client-performance")).toHaveCount(0);
 });
 
 test("a client's start page names no supplier, no other client and no setting of the platform", async ({ page }) => {
@@ -149,6 +312,8 @@ test.describe("the shell", () => {
       const long = "A very long name of a brand that somebody typed without a break Donaudampfschifffahrtsgesellschaftskapitaen";
       const o = command(true) as { brands: Record<string, unknown>[] };
       await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands: o.brands.map((b) => ({ ...b, brand_name: long, client_name: long })) } }));
+      // the widest common font: what fits with it fits on every computer
+      await page.addInitScript(() => addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = "*{font-family:'DejaVu Sans',Verdana,sans-serif!important}"; document.head.append(s); }));
       await page.goto("/");
       await expect(page.getByTestId("brand-health-row").first()).toBeVisible();
       expect(await wide(page)).toBeLessThanOrEqual(0);

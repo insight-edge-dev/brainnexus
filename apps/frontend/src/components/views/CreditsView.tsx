@@ -75,7 +75,7 @@ function Wallet({ w }: { w: CreditWalletOut }) {
           <h2>
             Synthetic test-credit wallet <SyntheticLabel />
           </h2>
-          <p>Synthetic test credits for sandbox exercises. Not money, not a balance anyone can spend, withdraw or top up.</p>
+          <p>Credits for tests. Not money, not a balance anyone can spend, withdraw or top up.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -341,7 +341,7 @@ function CreditRun({ r }: { r: CreditRunResult }) {
         </>
       }
       approvalWhat="the pricing review of the proposed price versions (synthetic; nothing becomes commercial)"
-      stepsFallback={<p className="muted">The W30 summary carries the price book, wallet, settlement and review below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">The price list, the credits, the settlement and the review stand below; single steps are not recorded.</p>}
     >
       <dl className="kv">
         <Opt label="Price book" value={r.price_book_decision ? humanize(r.price_book_decision) : null} />
@@ -419,7 +419,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <EmptyState icon="inbox" title="No brand in scope">The credit ledger is per brand; no brand is visible to this principal.</EmptyState>
+        <EmptyState icon="inbox" title="No brand in scope">The credit ledger is per brand; your account may see none.</EmptyState>
       </>
     );
   }
@@ -432,7 +432,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
       <div className="stack">
         {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and W30 runs" />}
         <Notice tone="info">
-          Synthetic test credits are a sandbox unit with no monetary value. Usage evidence is on <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}
+          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}
           <Link href="/spend">Spend &amp; Usage</Link>.
         </Notice>
         <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
