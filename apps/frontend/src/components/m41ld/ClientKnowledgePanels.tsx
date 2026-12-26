@@ -354,7 +354,7 @@ function AddClientItem({ nodes, blocked, busy, onAdd }: { nodes: TaxonomyNodeOut
           </select>
         </div>
         <label className="check-row span-2">
-          <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} data-testid="ci-synthetic" /> Synthetic sandbox test data (labelled SYNTHETIC; never real evidence)
+          <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} data-testid="ci-synthetic" /> Test data (never real evidence)
         </label>
       </div>
       <p className="small muted">Text that looks like a credential is refused (SECRET_REFUSED); instruction-like text is quarantined and never reaches an agent.</p>

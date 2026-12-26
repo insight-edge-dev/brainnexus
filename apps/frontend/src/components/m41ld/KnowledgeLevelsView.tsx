@@ -43,7 +43,7 @@ function Header() {
     <LdHeader
       area="client"
       title="Knowledge levels"
-      subtitle="What the Central Brain may know about this brand's category, level by level, and exactly which items the deterministic composer would hand it for a query."
+      subtitle="What Brain Nexus may know about this brand and its subjects, level by level, and what it would use for a given question."
       actions={<LdTabs area="client" current="/intelligence/knowledge" />}
     />
   );

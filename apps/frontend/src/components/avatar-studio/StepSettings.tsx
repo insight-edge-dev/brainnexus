@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { StudioSetting } from "../../contracts/generated";
+import { useClientAudience } from "../../lib/audience";
 import { optionText, originText, studioApi, type Kind } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { PersonDialog, PickDialog } from "./PeopleBrowser";
@@ -45,6 +46,7 @@ function Named({ desk, kind, id }: { desk: Desk; kind: Kind; id: string }) {
 }
 
 export function StepSettings({ desk, type, config, readOnly, automation, language, onConfig }: { desk: Desk; type: string; config: Config; readOnly: boolean; automation: string; language: string | null; onConfig: (c: Config) => void }) {
+  useClientAudience();
   const id = useId();
   const step = STEPS[type];
   const { tenant, brand } = desk.at;

@@ -22,8 +22,9 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-indicator")).toContainText("Client portal");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client");
-    await expect(nav.getByRole("link", { name: "Content Command Center" })).toHaveAttribute("href", "/content");
-    await expect(nav.getByRole("link", { name: "Published Library" })).toHaveAttribute("href", "/content/published");
+    // Mission 45: pages about one subject are one entry; their tabs stand above the page
+    await expect(nav.getByRole("link", { name: "Content", exact: true })).toHaveAttribute("href", "/content");
+    await expect(nav.locator('a[href="/content/published"]')).toHaveCount(0);
     await expect(nav.locator('a[href="/platform"], a[href^="/platform/"]')).toHaveCount(0);
     // the console dashboard stays, with the content overview after its KPIs
     await expect(page.getByTestId("kpi-grid")).toBeVisible();
@@ -59,7 +60,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-label")).toContainText("read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
+    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
     await expect(page.getByTestId("content-kpi-items")).toContainText("5");
     await expect(page.getByTestId("viewer-links").getByRole("link")).toHaveCount(5);
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
