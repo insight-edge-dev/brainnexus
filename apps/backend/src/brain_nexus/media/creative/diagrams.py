@@ -189,7 +189,7 @@ class _Stage:
         raw = json.dumps([kind, w, h, round(u, 4), dark, params, language, pal.model_dump(mode="json")], sort_keys=True,
                          ensure_ascii=False, default=str)
         self.id = "dg" + hashlib.sha256(raw.encode()).hexdigest()[:8]
-        self.L = max(LABEL_MIN * u, min(math.sqrt(w * h) * 0.045, 58 * u)) * (1.3 if self.thumb else 1.0)
+        self.L = max(LABEL_MIN * u, min(math.sqrt(w * h) * 0.045, 58 * u)) * (1.6 if self.thumb else 1.0)
         self.defs: list[str] = []
         self.out: list[str] = []
         self.ends: list[str] = []
@@ -275,6 +275,10 @@ class _Stage:
             if size < 6 * self.u:
                 raise DiagramError(f"a label has no room: {text!r}")
 
+    def same(self, texts: list[str], room: float, size: float, lines: int = 2) -> float:
+        """The size at which every one of these labels fits: labels of one row are set alike."""
+        return min(self.fit(t, room, size, lines)[1] for t in texts)
+
     def text(self, x: float, y: float, t: str, size: float, fill: str, anchor: str = "middle", weight: int = 700,
              extra: str = "", spacing: float = -0.01) -> str:
         """``y``: the middle of the capitals."""
@@ -297,6 +301,8 @@ class _Stage:
         t = f"{pre}{_num(v)}{post}"
         digits = len(_num(v).split(".")[1]) if "." in _num(v) else 0
         self.ends.append(t)
+        if v <= 50:  # a small number is simply set down: running up to it would show other, wrong sums on the way
+            return _up(a, a + 0.07, self.text(x, y, t, size, fill, anchor, weight, spacing=-0.03))
         ex = (f'data-anim="count" data-to="{v:g}" data-from="0" data-digits="{digits}" data-pre="{pre}" data-post="{post}" '
               f'data-at="{a:.3f}" data-end="{b:.3f}"')
         return _fade(a, a + 0.03, self.text(x, y, t, size, fill, anchor, weight, ex, -0.03))
@@ -333,7 +339,7 @@ class _Stage:
     def mark(self) -> float:
         """The "Illustrative" mark in the lower left corner; returns the height it keeps free at the bottom."""
         self.marked = True
-        size = MARK_PX * self.u * (1.25 if self.thumb else 1.0)
+        size = MARK_PX * self.u * (1.5 if self.thumb else 1.0)
         y = self.h - size * 0.72
         t = WORDS["illustrative"][self.lang]
         self.add(_rect(self.pad, y - size * 0.38, size * 0.2, size * 0.76, self.acc, size * 0.1),
@@ -453,7 +459,7 @@ def _stop_distance(s: _Stage) -> None:
     s.backdrop()
     size, u = s.L * 1.08, s.u
     y0 = size * 1.0  # the entry line
-    foot = size * (1.5 if s.thumb else 3.5)
+    foot = size * (2.2 if s.thumb or s.wide else 3.9)
     tag_h = size * 1.62
     room_h = s.h - keep - foot - y0 - tag_h * 0.75
     gap = 36 * u
@@ -474,22 +480,32 @@ def _stop_distance(s: _Stage) -> None:
         lines = _path(f"M{_n(cx)} {_n(ys)} H{_n(cx + half)}", s.acc, 9 * u, at=(a + 0.08, a + 0.18))
         s.add(lines)
         inside = bw - 24 * u
+        flat = not s.thumb and bh < size * 3.4  # a low block: the number and its name stand side by side
+        if flat:
+            fs = min(bh * 0.62, size * 2)
+            nw, tw = text_width(_num(vol), fs), min(text_width(s.word("size"), size), inside - text_width(_num(vol), fs) - 24 * u)
+            left = bx + (bw - nw - tw - 24 * u) / 2
+            s.add(s.count(left, y0 + bh / 2, vol, fs, s.on(tone), a + 0.16, a + 0.28, "start"),
+                  _fade(a + 0.2, a + 0.28, s.label(left + nw + 24 * u, y0 + bh / 2, s.word("size"), tw + 2, size, s.on(tone), "start")))
         fs = min(bh * 0.42, inside / max(1.1, len(_num(vol)) * 0.66), size * 3.2)
         ty = y0 + bh / 2 - (0 if s.thumb else size * 0.42)
-        s.add(s.count(bx + bw / 2, ty, vol, fs, s.on(tone), a + 0.16, a + 0.28))
-        if not s.thumb:
+        if not flat:
+            s.add(s.count(bx + bw / 2, ty, vol, fs, s.on(tone), a + 0.16, a + 0.28))
+        if not s.thumb and not flat:
             s.add(_fade(a + 0.2, a + 0.28, s.label(bx + bw / 2, ty + fs * 0.5 + size * (0.75 if text_width(s.word("size"), size * 0.92) <= inside else 1.35), s.word("size"),
                                                          inside, size * 0.92, s.on(tone), lines=2)))
         s.add(_up(a + 0.16, a + 0.24, s.tag(cx + half * 0.5, ys + tag_h * 0.62, name, size, accent=True,
                                             anchor="middle", room=half)))
     s.add(_path(f"M{_n(s.pad)} {_n(y0)} H{_n(s.w - s.pad)}", s.ink, 6 * u, at=(0.0, 0.12)))
-    s.add(_up(0.04, 0.12, s.tag(s.w - 4 * u, y0, s.word("entry"), size, room=half)))
-    yb = s.h - keep - size * (0.7 if s.thumb else 1.75)
-    s.add(_up(0.74, 0.82, s.label(s.w / 2, yb, s.word("same_loss"), s.w - 40 * u, size * 1.22, s.acc_ink)))
+    if not s.thumb:
+        s.add(_up(0.04, 0.12, s.tag(s.w - 4 * u, y0, s.word("entry"), size * 0.92, room=half)))
+    yb = s.h - keep - size * (0.7 if s.thumb else 0.45 if s.wide else 2.05)
+    s.add(_up(0.74, 0.82, s.label(s.w / 2, yb, s.word("same_loss"), s.w * 0.4 if s.wide and not s.thumb else s.w - 40 * u, size * 1.22, s.acc_ink)))
     if not s.thumb:
         for i, (dist, vol, a) in enumerate(((near, big, 0.80), (far, small, 0.86))):
             t = f"{_num(dist)} × {_num(vol)} = {_num(limit)}"
-            s.add(_up(a, a + 0.08, s.label(i * (half + gap) + half / 2, yb + size * 1.32, t, half, size * 1.1, s.ink)))
+            s.add(_up(a, a + 0.08, s.label(s.w * (0.15 + 0.70 * i), yb, t, s.w * 0.28, size * 1.1, s.ink) if s.wide
+                      else s.label(i * (half + gap) + half / 2, yb + size * 1.5, t, half, size * 1.1, s.ink)))
 
 
 def _position_size(s: _Stage) -> None:
@@ -502,7 +518,7 @@ def _position_size(s: _Stage) -> None:
     u, L = s.u, s.L * 1.12
     parts = int(size_v) if size_v == int(size_v) and 2 <= size_v <= 10 else 1
     names = (s.word("limit"), s.word("distance"), s.word("size"))
-    rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.30), (size_v, names[2], "acc", 0.58))
+    rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.30), (size_v, names[2], "acc", 0.52))
     H = s.h - keep
 
     def bar(k: int, x: float, y: float, w: float, h: float, a: float, tone: str) -> str:
@@ -522,7 +538,7 @@ def _position_size(s: _Stage) -> None:
     if s.wide:
         opw = 96 * u
         col = (s.w - 2 * opw - 2 * s.pad) / 3
-        fs = min(H * 0.42, col / (max(len(_num(v)) for v, *_ in rows) * 0.64))
+        fs = min(H * 0.42, col / (max(len(_num(v)) for v, *_ in rows) * 0.76))
         bh = min(H * 0.24, 170 * u)
         y1 = H - bh - 12 * u
         yl = L * 0.7
@@ -538,10 +554,11 @@ def _position_size(s: _Stage) -> None:
                 s.add(_pop(a, a + 0.06, s.text(x - opw / 2, yn, "÷=" [k - 1], fs * 0.62, s.soft, weight=600)))
         return
     rh = H / 3
+    nl = L * (1.05 if s.thumb else 1.2)
     for k, (v, name, tone, a) in enumerate(rows):
         y = k * rh
         fs = min(rh * 0.58, 230 * u)
-        ty = y + fs * 0.6
+        ty = y + fs * 0.66
         c = s.acc_ink if k == 2 else s.ink
         x = s.pad
         if k == 2:
@@ -550,7 +567,7 @@ def _position_size(s: _Stage) -> None:
             s.add(_pop(a, a + 0.06, s.text(x + fs * 0.26, ty, "÷="[k - 1], fs * 0.72, s.soft, weight=600)))
             x += fs * 0.66
         nw = text_width(_num(v), fs)
-        s.add(_up(a, a + 0.08, s.label(x, ty, name, s.w - x - nw - 30 * u, L * 1.2, s.ink if k < 2 else c, "start", 2)),
+        s.add(_up(a, a + 0.08, s.label(x, ty, name, s.w - x - nw - 30 * u, nl, s.ink if k < 2 else c, "start", 1 if rh < 330 * u else 2)),
               s.count(s.w - s.pad, ty, v, fs, c, a + 0.04, a + 0.2 + 0.08 * k, "end"))
         by = ty + fs * 0.44
         s.add(bar(k, s.pad, by, s.w - 2 * s.pad, y + rh - by - 22 * u, a, tone))
@@ -600,9 +617,12 @@ def _risk_budget(s: _Stage) -> None:
         yn = H * 0.40
         s.add(_fade(0.6, 0.72, s.glow((x0 + s.w) / 2, yn, (s.w - x0) * 0.6, H * 0.4, s.acc, 0.3)),
               s.count(x0, yn, risk, fs, s.acc_ink, 0.60, 0.76, "start", post="%"),
-              _up(0.72, 0.82, s.label(x0, yn + fs * 0.42 + L * 1.4, s.word("at_risk"), s.w - x0, L * 1.2, s.ink, "start", 2)))
+              _up(0.72, 0.82, s.label(x0, yn + fs * 0.5 + L * 1.7, s.word("at_risk"), s.w - x0, L * 1.2, s.ink, "start", 2)))
         yl = pts[-1][1]
-        s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 10 * u)}", s.acc, 7 * u, at=(0.56, 0.64)))
+        ya = yn + fs * 0.5 + L * 3.1
+        if yl - ya > 30 * u:
+            s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.56, 0.66)),
+                  _fade(0.64, 0.68, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
     else:
         y1 = gy + gh
         fs = min((H - y1 - 14 * u) / 1.16, 210 * u)
@@ -611,7 +631,7 @@ def _risk_budget(s: _Stage) -> None:
         room = mx - 60 * u - nw - s.pad - 34 * u
         got, px = s.fit(s.word("at_risk"), room, L * 1.15, 2)
         xt = s.pad + nw + 30 * u + max(text_width(g_, px) for g_ in got)
-        s.add(_circ(xt + 14 * u, yn, 11 * u, s.acc) if xt < mx - 30 * u else "")
+        s.add(_fade(0.64, 0.68, _circ(xt + 14 * u, yn, 11 * u, s.acc)) if xt < mx - 30 * u else "")
         s.add(_path(f"M{_n(mx)} {_n(y1 + 12 * u)} V{_n(yn)} H{_n(min(mx - 24 * u, xt + 14 * u))}", s.acc, 7 * u, at=(0.56, 0.66)),
               s.count(s.pad, yn, risk, fs, s.acc_ink, 0.60, 0.76, "start", post="%"),
               _up(0.72, 0.82, s.label(s.pad + nw + 10 * u, yn, s.word("at_risk"), room, L * 1.15, s.ink, "start", 2)))
@@ -668,7 +688,7 @@ def _leverage(s: _Stage) -> None:
     s.add(_fade(0.54, 0.6, _rect(cx - 2 * u, y, 4 * u, rh * 2 - 6 * u, s.line)))
     for k, (v, name, a) in enumerate(((small, s.word("deposit"), 0.58), (large, s.word("position"), 0.70))):
         w = max(track * (v / large), 8 * u)
-        hb = min(rh * 0.42, 84 * u)
+        hb = min(rh * 0.42, 120 * u)
         yy = y + rh * k + L * 1.05 + (rh - L * 1.05 - hb) / 2
         fill = s.grad(f"m{k}", [(0, s.acc if k else s.hi, 1), (0.5, s.acc_l if k else s.hi, 1), (1, s.acc if k else s.hi, 1)], across=True)
         s.add(_up(a, a + 0.06, s.label(bx, y + rh * k + L * 0.6, name, track * 0.48, L * 0.92, s.soft, "start")),
@@ -722,7 +742,7 @@ def _risk_plan(s: _Stage) -> None:
     if s.wide:
         gap = 90 * u
         col = (s.w - 2 * gap) / 3
-        q = min(col * 0.62, H * 0.52)
+        q = min(col * 0.72, H - (L * 5.0 if not s.thumb else L * 2.6))
         for k in range(3):
             a = 0.06 + 0.29 * k
             cx = k * (col + gap) + col / 2
@@ -733,7 +753,7 @@ def _risk_plan(s: _Stage) -> None:
                 s.add(s.arrow(cx - col / 2 - gap - (col - q) / 2 + 50 * u, y + q / 2, cx - q / 2 - 40 * u, y + q / 2, s.acc, 9 * u, (a - 0.08, a)))
             s.add(_up(a + 0.05, a + 0.13, s.label(cx, y + q + L * 1.35, f"{k + 1}. {names[k]}", col, L * 1.55, s.ink)))
             if not s.thumb:
-                s.add(_fade(a + 0.1, a + 0.18, s.label(cx, y + q + L * 3.05, hints[k], col, L, s.soft, lines=2)))
+                s.add(_fade(a + 0.1, a + 0.18, s.label(cx, y + q + L * 3.5, hints[k], col, L, s.soft, lines=2)))
         return
     gap = 34 * u
     rh = (H - 2 * gap) / 3
@@ -804,10 +824,11 @@ def _compare_bars(s: _Stage) -> None:
     s.backdrop()
     u, L, n = s.u, s.L * 1.12, len(names)
     col = s.w / n
-    wrapped = max(len(s.fit(t, col * 0.94, L * 1.1, 2)[0]) for t in names)
+    ls = s.same(names, col * 0.94, L * 1.1)
+    wrapped = max(len(s.fit(t, col * 0.94, ls, 2)[0]) for t in names)
     ground = s.h - keep - L * (1.6 if wrapped == 1 else 2.75)
     d = min(36 * u, col * 0.09)
-    head = L * 2.4 if show else d
+    head = L * 3.0 if show else d
     bw = min(col * 0.60, (ground - head) * 0.62)
     top = max(vals)
     for i, (t, v) in enumerate(zip(names, vals, strict=True)):
@@ -822,7 +843,7 @@ def _compare_bars(s: _Stage) -> None:
         s.add(f"<g {clip}>" + _slide(a, a + 0.30, s.slab(x, ground - bh, bw, bh + 4 * u, "acc" if hot else "mid", d, f"b{i}"), dy=bh + d + 10) + "</g>")
         if show:
             s.add(s.count(cx, ground - bh - d - L * 1.0, float(v), L * 1.8, s.acc_ink if hot else s.ink, a + 0.06, a + 0.3, post=str(s.p.get("unit", ""))))
-        s.add(_up(a + 0.04, a + 0.14, s.label(cx, ground + (s.h - keep - ground) / 2 + 4 * u, t, col * 0.94, L * 1.1, s.ink, lines=2)))
+        s.add(_up(a + 0.04, a + 0.14, s.label(cx, ground + (s.h - keep - ground) / 2 + 4 * u, t, col * 0.94, ls, s.ink, lines=2)))
     lows = min(range(n), key=lambda i: vals[i])
     if n == 2 and vals[0] != vals[1] and not show:  # the gap itself
         yl, yh = ground - (ground - head) * vals[lows] / top, ground - (ground - head)
@@ -835,10 +856,11 @@ def _compare_bars(s: _Stage) -> None:
 def _steps_flow(s: _Stage) -> None:
     names = s.items(2, 5)
     s.backdrop()
-    u, L, n = s.u, s.L * 1.1, len(names)
+    u, L, n = s.u, s.L * 1.35, len(names)
     d = 26 * u
     col = (s.w - 2 * s.pad - d) / n
     ground = s.h - 14 * u
+    L = s.same(names, col * 0.94, L)
     rows = max(len(s.fit(t, col * 0.94, L, 2)[0]) for t in names)
     head = L * (1.5 + 1.16 * (rows - 1)) + d
     low = (ground - head) * 0.34
@@ -851,7 +873,7 @@ def _steps_flow(s: _Stage) -> None:
         if last:
             s.add(_fade(a + 0.05, a + 0.15, s.glow(x + col / 2, y + bh * 0.35, col * 0.85, bh * 0.6, s.acc, 0.36)))
         s.add(f"<g {clip}>" + _slide(a, a + 0.16, s.slab(x, y, col - 5 * u, bh + 4 * u, "acc" if last else "mid", d, f"b{i}"), dy=bh + d + 20) + "</g>")
-        fs = min(col * 0.62, low * 0.86, 300 * u)
+        fs = min(col * 0.62, low * 0.72, 300 * u)
         s.add(_pop(a + 0.10, a + 0.18, s.text(x + col / 2, y + max(fs * 0.62, low * 0.5), str(i + 1), fs, s.on("acc" if last else "mid"), weight=800)))
         s.add(_up(a + 0.10, a + 0.2, s.label(x + col / 2 + d * 0.4, y - d - head / 2 + d * 0.8, t, col * 0.94, L, s.ink, lines=2)))
 
@@ -884,7 +906,7 @@ def _growth_curve(s: _Stage) -> None:
     s.add(_up(0.02, 0.1, s.label(x0, bot + L * 0.95, s.word("start"), s.w * 0.45, L * 1.1, s.ink, "start")))
     ex, ey = pts[-1]
     s.add(_pop(0.80, 0.88, s.glow(ex, ey, 120 * u, 120 * u, s.acc_l, 0.6) + _circ(ex, ey, 30 * u, s.ink) + _circ(ex, ey, 17 * u, s.acc)))
-    s.add(_up(0.82, 0.92, s.tag(ex - 60 * u, ey + 4 * u, s.word("later"), L * 1.2, accent=True, room=s.w * 0.6)))
+    s.add(_up(0.82, 0.92, s.tag(ex - 64 * u, ey - L * 0.55, s.word("later"), L * 1.2, accent=True, room=s.w * 0.6)))
 
 
 def _share_ring(s: _Stage) -> None:
@@ -913,28 +935,28 @@ def _share_ring(s: _Stage) -> None:
     hot = s.grad("ht", [(0, s.acc_l, 1), (1, s.acc, 1)], box=(cx, cy - r, cx + r, cy + r))
     flat = 'style="stroke-linecap:butt"'
     s.add(_circ(cx, cy, r, "none", f'stroke="{s.deep}" stroke-width="{_n(th * 0.92)}" stroke-opacity="0.55"'),
-          _path(arc(f + g, 1 - g, r), ring, th, at=(0.02, 0.40), extra=flat))
-    s.add(_fade(0.44, 0.6, s.glow(cx + r * math.cos(math.pi * f * 2 / 2 - math.pi / 2), cy + r * math.sin(math.pi * f - math.pi / 2), r * 0.8, r * 0.8, s.acc, 0.38)))
-    s.add(_path(arc(g, f - g, r), hot, th * 1.24, at=(0.40, 0.72), extra=flat))
+          _path(arc(f + g, 1 - g, r), ring, th, at=(0.02, 0.46), extra=flat))
+    s.add(_fade(0.56, 0.8, s.glow(cx + r * math.cos(math.pi * f * 2 / 2 - math.pi / 2), cy + r * math.sin(math.pi * f - math.pi / 2), r * 0.8, r * 0.8, s.acc, 0.38)))
+    s.add(_path(arc(g, f - g, r), hot, th * 1.24, at=(0.46, 0.86), extra=flat))
     inner = 2 * (r - th * 0.65)
     word, whole = s.word("part"), s.word("whole")
     named = part is not None and s.p.get("figure", True)  # else the words stand in the middle, not a figure
     if named:
         fs = min(inner * 0.80 / (len(_num(v)) * 0.6 + 0.9), inner * 0.5)
-        s.add(s.count(cx, cy, float(v), fs, s.ink, 0.42, 0.74, post="%"))
-    else:
-        s.add(_up(0.5, 0.6, s.label(cx, cy, word, inner * 0.82, L * 1.7, s.ink, lines=2)))
+        s.add(s.count(cx, cy, float(v), fs, s.ink, 0.48, 0.86, post="%"))
+    elif not s.wide:
+        s.add(_up(0.62, 0.74, s.label(cx, cy, word, inner * 0.82, L * 1.7, s.ink, lines=2)))
     if s.wide:
         x = s.w * 0.58
         room = s.w - x - 60 * u
         for k, (t, c, a) in enumerate(((word, s.acc, 0.66), (whole, s.mid, 0.14))):
             y = H * (0.36 if k == 0 else 0.66)
             s.add(_slide(a, a + 0.12, _fade(a, a + 0.1, _rect(x, y - L * 0.75, 14 * u, L * 1.5, c, 7 * u)
-                                            + s.label(x + 46 * u, y, t, room, L * (1.7 if k == 0 else 1.25), s.ink if k == 0 else s.soft, "start", 2)), dx=70 * u))
+                                            + s.label(x + 46 * u, y, t, room, L * (2.1 if k == 0 else 1.4), s.ink if k == 0 else s.soft, "start", 2)), dx=70 * u))
         return
     y = H - L * 0.85
     q = L * 0.8
-    for k, (t, c, a) in enumerate(((word, s.acc, 0.70), (whole, s.mid, 0.10))):
+    for k, (t, c, a) in enumerate(((word, s.acc, 0.80), (whole, s.mid, 0.10))):
         if not k and not named:
             continue
         x = s.pad + k * s.w * 0.54 if named else (s.w - text_width(whole, L * 1.1) - q * 1.4) / 2
@@ -968,6 +990,9 @@ def _timeline_path(s: _Stage) -> None:
     c = s.clip("lw", f'<rect x="{_n(-60 * u)}" y="{_n(-60 * u)}" width="{_n(s.w + 120 * u)}" height="{_n(s.h + 120 * u)}" style="'
                + (f"width:calc(clamp(0,var(--p,1)*1.15,1)*{_n(s.w + 120 * u)}px)" if s.wide else f"height:calc(clamp(0,var(--p,1)*1.15,1)*{_n(s.h + 120 * u)}px)") + '"/>')
     s.add(f"<g {c}>{_path(d, g, 28 * u)}</g>")
+    many = 1 if n > 3 and not s.wide else 2
+    room = s.w / n * 0.94 if s.wide else s.w * 0.80 - R - 60 * u
+    ls = s.same(names, room, L * (1.2 if s.wide else 1.3 if n > 3 else 1.6), many)
     for i, ((x, y), t) in enumerate(zip(pts, names, strict=True)):
         at = ((x + 60 * u) / (s.w + 120 * u) if s.wide else (y + 60 * u) / (s.h + 120 * u)) / 1.15
         a, last = max(0.0, at - 0.03), i == n - 1
@@ -981,11 +1006,11 @@ def _timeline_path(s: _Stage) -> None:
             s.add(_pop(a + 0.02, a + 0.1, s.text(x, y, str(i + 1), R * 0.98, ink, weight=800)))
         if s.wide:
             ly = y + (-1 if i % 2 == 0 else 1) * (R + L * 1.45)
-            s.add(_up(a + 0.03, a + 0.12, s.label(x, ly, t, s.w / n * 0.94, L * 1.2, s.acc_ink if last else s.ink, lines=2)))
+            s.add(_up(a + 0.03, a + 0.12, s.label(x, ly, t, room, ls, s.acc_ink if last else s.ink, lines=2)))
         else:
             left = i % 2 == 0
             lx = x + (R + 40 * u) * (1 if left else -1)
-            s.add(_up(a + 0.03, a + 0.12, s.label(lx, y, t, s.w * 0.80 - R - 60 * u, L * 1.6, s.acc_ink if last else s.ink, "start" if left else "end", 2)))
+            s.add(_up(a + 0.03, a + 0.12, s.label(lx, y, t, room, ls, s.acc_ink if last else s.ink, "start" if left else "end", many)))
 
 
 def _checklist_ticks(s: _Stage) -> None:
@@ -999,13 +1024,17 @@ def _checklist_ticks(s: _Stage) -> None:
     y0 = (s.h - rh * rows - gap * (rows - 1)) / 2
     cw = (s.w - gap * (cols - 1)) / cols
     r = min(rh * 0.31, 92 * u)
+    ox = rh * 0.5 if rh < 260 * u else r + 40 * u
+    room = cw - ox - r - 60 * u
+    ls = min(s.same(names, room, L * 1.5), rh * 0.36)
+    ls = s.same(names, room, L * 1.4, 1) if s.thumb and s.same(names, room, L * 1.4, 1) > L * 0.95 else ls
     for i, t in enumerate(names):
         a = 0.02 + 0.84 * i / n
         x, y = (i // rows) * (cw + gap), y0 + (i % rows) * (rh + gap)
-        cx, cy = x + rh * 0.5 if rh < 260 * u else x + r + 40 * u, y + rh / 2
+        cx, cy = x + ox, y + rh / 2
         s.add(_slide(a, a + 0.1, _fade(a, a + 0.06, _plate(s, f"pl{i}", x, y, cw, rh)
                                        + _circ(cx, cy, r, s.base, f'fill-opacity="0.55" stroke="{s.hi}" stroke-width="{_n(7 * u)}"')
-                                       + s.label(cx + r + 40 * u, cy, t, x + cw - cx - r - 60 * u, L * 1.5, s.ink, "start", 2)), dx=-90 * u))
+                                       + s.label(cx + r + 40 * u, cy, t, room, ls, s.ink, "start", 2)), dx=-90 * u))
         s.add(_tick(s, cx, cy, r * 1.04, a + 0.11))
 
 
@@ -1025,7 +1054,7 @@ def _before_after(s: _Stage) -> None:
     xs = (s.pad, s.w - s.pad - pw)
     g = 14 * u
     cw, ch = (pw - 2 * g) / 3, (ph - 3 * g) / 4
-    q = min(cw * 0.92, ch * 0.74, 150 * u)
+    q = min(cw * 0.92, ch * (0.95 if s.wide else 0.74), 160 * u)
     dull = s.grad("dl", [(0, s.mid, 1), (1, mix(s.low, s.base, 0.25), 1)])
     for i, (fx, fy, turn) in enumerate(_LOOSE):
         x, y = xs[0] + q * 0.66 + fx * (pw - q * 1.32), top + q * 0.66 + fy * (ph - q * 1.32)
@@ -1053,12 +1082,12 @@ def _funnel_steps(s: _Stage) -> None:
     keep = s.mark()
     s.backdrop()
     u, L, n = s.u, s.L * 1.15, len(names)
-    top, H = 60 * u, s.h - keep - 6 * u
+    top, H = min(60 * u, s.h * 0.055), s.h - keep - 6 * u
     wide = min(s.w - 2 * s.pad, (H - top) * 1.75)
     ends = wide * 0.44
     cx = s.w / 2
-    e = 0.085  # how far a round edge curves, as a share of its width
     gap = 14 * u
+    e = min(0.085, (H - top) / n * 0.17 / wide)  # how far a round edge curves, as a share of its width
     rh = (H - top - gap * (n - 1) - ends * e) / n
     for i, t in enumerate(names):
         a = 0.03 + 0.80 * i / n
@@ -1073,7 +1102,7 @@ def _funnel_steps(s: _Stage) -> None:
                 f'<ellipse cx="{_n(cx)}" cy="{_n(y0)}" rx="{_n(w0 / 2)}" ry="{_n(w0 * e)}" fill="{lid}"/>')
         if last:
             s.add(_fade(a, a + 0.12, s.glow(cx, (y0 + y1) / 2, w0 * 0.85, rh * 0.95, s.acc, 0.4)))
-        s.add(_up(a, a + 0.14, body, -70 * u))
+        s.add(_up(a, a + 0.68 / n, body, -70 * u))
         ink = s.on_acc if last else "#FFFFFF"
         s.add(_fade(a + 0.09, a + 0.17, s.label(cx, y0 + w0 * e * 0.5 + rh / 2 - (0 if last else w1 * e * 0.12), t, w1 * 0.84, min(L * 1.6, rh * 0.42), ink)))
 
@@ -1141,7 +1170,7 @@ _ALL: tuple[tuple[Diagram, _Dr], ...] = (
              (r"\bno longer\b", r"\binstead of\b", r"\bused to be\b", r"\b(messy|clutter\w*|scattered|chaos|disorgani[sz]ed)\b", r"\b(tidy|organi[sz]ed|in order|neat)\b", r"\bnow\b.{0,40}\bbefore\b"),
              (), {}, ("before", "after")), _before_after),
     (Diagram("funnel_steps", "a funnel whose layers get narrower down to the few that remain", ("selection", "conversion"),
-             (r"\b(sales|marketing|hiring|conversion|recruit\w+) funnel\b", r"\bfunnel\b", r"narrow\w* (it |them |this |your \w+ |the \w+ )?down", r"\bshort-?list",
+             (r"\bfunnel\b", r"narrow\w* (it |them |this |your \w+ |the \w+ )?down", r"\bshort-?list",
               r"(visitors|leads|enquiries|inquiries|clicks|followers).{0,60}(customers|buyers|sales|bookings|buy\b|book\b)", r"(applicants|candidates).{0,60}(interview|hire|offer)"),
              (r"only (a )?few", r"\bqualif(y|ied)\b", r"\bfilter(s|ed)? (out|down)", r"drop(s|ped)? (off|out)"), (), {}, ("labels",)), _funnel_steps),
     (Diagram("checklist_ticks", "a list whose points are ticked off one after another", ("checklist", "preparation"),
@@ -1150,7 +1179,7 @@ _ALL: tuple[tuple[Diagram, _Dr], ...] = (
               r"(जाने|खरीदने|शुरू करने|साइन करने) से पहले"),
              (r"\bmake sure\b", r"\bcheck (that|if|whether|your|the)\b", r"\bremember to\b", r"\bverify\b", r"\bconfirm\b"), (), {}, ("labels",), invented=False), _checklist_ticks),
     (Diagram("timeline_path", "a road with numbered stops up to the finish", ("time", "stages"),
-             (r"\btimeline\b", r"\bmilestones?\b", r"\broad-?map\b", r"\b(day|week|month|year|phase|stage) (one|1)\b.{0,90}\b(two|three|four|six|2|3|4|6|\d+)\b",
+             (r"\btimeline\b", r"\bmilestones?\b", r"\broad-?map\b", r"\b(day|week|month|year|phase|stage) (one|1)\b.{0,90}\b(day|week|month|year|phase|stage)?s? ?(two|three|four|five|six|seven|eight|nine|ten|twelve|\d+)\b",
               r"\b(two|three|four|five) (phases|stages)\b", r"\bby (the )?(end of )?(week|month|day) (two|three|four|six|\d+)\b", r"\bfrom (booking|start|first \w+) to (finish|delivery|move-in|handover|\w+ day)\b",
               r"टाइमलाइन|चरणों में"),
              (r"\bweeks?\b.{0,40}\bmonths?\b", r"\bschedule\b", r"\bafter (one|two|three|\d+) (days|weeks|months)\b", r"\bphases?\b"), (), {}, ("labels",), invented=False), _timeline_path),
