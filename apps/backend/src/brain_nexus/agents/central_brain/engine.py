@@ -29,6 +29,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
+from brain_nexus.agents.central_brain import prompt_release
 from brain_nexus.agents.central_brain.contracts import (
     AgentHandoff,
     AgentResult,
@@ -174,7 +175,8 @@ class StepEngine:
         rt = _Runtime(step, handle, TaskBinding(  # Batch 5 lane C
             tenant_id=req.scope.tenant_id, brand_id=req.scope.brand_id, workflow_id=plan.workflow_id, step_id=sid,
             run_id=req.execution_id, correlation_id=req.correlation_id, provider_id=PROVIDER,
-            mode=self.model_task_mode if handle is not None else "deterministic"))
+            mode=self.model_task_mode if handle is not None else "deterministic",
+            prompts=prompt_release.of_gateway(self.gateway, reg)))
         started = time.monotonic()
         try:
             hr = impl.handler(rt, inp)

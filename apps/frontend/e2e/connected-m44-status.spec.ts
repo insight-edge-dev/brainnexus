@@ -38,6 +38,7 @@ test("content list and home: every card has its status, both filters ask the bac
   await says(badge(row(CID3)), "REAL_AI_GENERATED", "APPROVED_FOR_PUBLICATION");
   await expect(badge(row(CID3))).toContainText(/APPROVED FOR PUBLICATION by fx-approver, .*2026/);
   await expect(page.getByTestId("content-kpi-items")).toContainText("1 real AI · 3 TEST FIXTURE · 1 without media");
+  await page.getByTestId("content-more-filters").locator("summary").click();
   await page.getByTestId("content-filter-origin").selectOption("REAL_AI_GENERATED");
   await page.getByTestId("content-filter-release").selectOption("APPROVED_FOR_PUBLICATION");
   await expect.poll(() => log.calls.filter((c) => c.path === "content/items").map((c) => `${q(c).get("origin")}/${q(c).get("release")}`).at(-1)).toBe("REAL_AI_GENERATED/APPROVED_FOR_PUBLICATION");
@@ -191,6 +192,7 @@ test("the list is filtered by language and, for operators only, by what a piece 
   const sent = (calls: { path: string; search: string }[], k: string) => calls.filter((c) => c.path === "content/items").map((c) => new URLSearchParams(c.search).get(k)).at(-1);
   const log = await installM37(page, m41Gets("admin", { "content/items": { ...l, facets: { ...l.facets, providers: [{ id: "elevenlabs", label: "elevenlabs" }] } } }));
   await page.goto("/content");
+  await page.getByTestId("content-more-filters").locator("summary").click();
   await page.getByTestId("content-filter-language").selectOption({ label: "Hindi" });
   await expect.poll(() => sent(log.calls, "language")).toBe("hi");
   await page.getByTestId("content-filter-provider").selectOption("elevenlabs");
@@ -198,6 +200,7 @@ test("the list is filtered by language and, for operators only, by what a piece 
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await installM37(page, m41Gets("viewer")); // the backend names no provider to a client: there is no such filter
   await page.goto("/content");
+  await page.getByTestId("content-more-filters").locator("summary").click();
   await expect(page.getByTestId("content-filter-language")).toBeVisible();
   await expect(page.getByTestId("content-filter-provider")).toHaveCount(0);
 });

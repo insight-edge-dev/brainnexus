@@ -286,7 +286,7 @@ test("offline /media: tools stay editable, run/upload disabled with the reason; 
   await expect(t.getByTestId("media-tool-note")).toContainText("creative/qa/audio");
   await expect(t.getByTestId("media-tool-errors")).toContainText("placeholder");
   await t.getByTestId("media-tool-body").fill("{not json");
-  await expect(t.getByTestId("media-tool-errors")).toContainText("valid JSON");
+  await expect(t.getByTestId("media-tool-errors")).toContainText("Request is not readable");
   await expect(t.getByTestId("media-upload-offline")).toBeVisible();
   expect(calls).toEqual([]);
 });

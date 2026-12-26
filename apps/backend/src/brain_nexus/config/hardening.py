@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from brain_nexus.config import generation_gate
 from brain_nexus.config.environment import DEPLOYED, PRODUCTION, STAGING, ConfigError, canonical_env
 
 # provider id -> credential variable names (presence only). Real execution is one global switch today
@@ -123,7 +124,7 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
                       "real_execution": state}
         if state == "enabled_without_credential":
             refusals.append(f"provider {pid}: real execution enabled without {', '.join(names)}")
-    if real != "0" and name == PRODUCTION:
+    if real != "0" and name == PRODUCTION and not generation_gate.real_allowed(env):
         refusals.append("production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0")
     out["provider_enablement"] = provs
 

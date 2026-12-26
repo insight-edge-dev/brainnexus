@@ -48,9 +48,9 @@ RUN set -e; mkdir -p /out; \
       [ -n "$pkg" ] && dpkg-query -s "$pkg" > "/out/var/lib/dpkg/status.d/$pkg" || true; done; \
     ls /out/var/lib/dpkg/status.d > /out/PKGS.txt
 RUN mkdir -p /out/etc/brain-nexus /out/var/lib/brainnexus/tombstones /out/var/lib/brainnexus/watchdog \
-    /out/var/lib/brainnexus/media /out/var/lib/brainnexus/production-runs && printf 'production\n' > /out/etc/brain-nexus/image-profile \
+    /out/var/lib/brainnexus/media /out/var/lib/brainnexus/production-runs /out/var/lib/brainnexus/generation && printf 'production\n' > /out/etc/brain-nexus/image-profile \
  && chmod 0444 /out/etc/brain-nexus/image-profile && chown -R 10001:10001 /out/var/lib/brainnexus && chmod 0700 /out/var/lib/brainnexus/tombstones \
-    /out/var/lib/brainnexus/media /out/var/lib/brainnexus/production-runs
+    /out/var/lib/brainnexus/media /out/var/lib/brainnexus/production-runs /out/var/lib/brainnexus/generation
 # Bytecode of the application: the server's filesystem is read-only, so without it every start compiles everything again.
 COPY apps/backend/src ./src
 COPY apps/backend/scripts ./scripts

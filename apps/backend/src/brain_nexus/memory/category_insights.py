@@ -210,7 +210,7 @@ def quarantine(db: Database, p: Principal, level: str, tenant_id: str | None = N
         rows = [row(r) for r in conn.execute(text(
             "SELECT item_id, node_id, title, left(content, 1200) AS content, source_label, external_ref, collected_at,"
             f" quarantine_reason, created_by, synthetic FROM {enrichment.ITEM_TABLE[level]} WHERE tenant_id=:t AND"
-            " status='quarantined' ORDER BY collected_at DESC, item_id LIMIT 200"), {"t": tenant}).mappings()]
+            " status='quarantined' AND entry_id IS NULL ORDER BY collected_at DESC, item_id LIMIT 200"), {"t": tenant}).mappings()]
     for r in rows:
         r["node_path"] = path_label(index, r["node_id"]) if r["node_id"] in index else None
     return {"level": level, "tenant_id": tenant, "items": rows,
@@ -238,6 +238,8 @@ def decide_quarantine(db: Database, settings: Settings, p: Principal, level: str
                            ).mappings().first()
         if cur is None:
             raise ClientError(404, "NOT_FOUND", "knowledge item not found")
+        if conn.execute(text(f"SELECT entry_id FROM {table} WHERE item_id=:i"), {"i": iid}).scalar() is not None:
+            raise ClientError(409, "DECIDE_IN_THE_LIBRARY", "this text belongs to an entry of the library; decide about the entry there")
         if cur["status"] != "quarantined":
             raise ClientError(409, "INVALID_STATE", f"the item is {cur['status']}")
         if is_self_decision(cur["created_by"], p.actor_id):
