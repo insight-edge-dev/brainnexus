@@ -30,6 +30,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/content", label: "Content Command Center", icon: "inbox" },
       { href: "/content/requests", label: "Content Requests", icon: "file" },
       { href: "/operations", label: "Operations Center", icon: "activity" },
+      { href: "/activity", label: "Activity", icon: "clock" },
       { href: "/content/published", label: "Published Library", icon: "check" },
       // Mission 43: the library people browse comes first; /media keeps the file inspection and render tools.
       { href: "/media/library", label: "Media Library", icon: "database" },
@@ -57,7 +58,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // Mission 37 (PROPOSED beyond RC4): multi-client SaaS foundations, synthetic sandbox only.
     label: "Clients & Automation",
     items: [
-      { href: "/platform", label: "Platform Admin", icon: "server" },
+      { href: "/platform", label: "Platform Overview", icon: "server" },
       { href: "/platform/clients", label: "Clients", icon: "users" },
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/release", label: "Release Origin", icon: "shield" },
@@ -75,13 +76,20 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Category Intelligence",
     items: [
-      { href: "/platform/taxonomy", label: "Taxonomy (Super Admin)", icon: "layers" },
-      { href: "/platform/taxonomy/authorizations", label: "Client Taxonomy Access", icon: "lock" },
+      { href: "/platform/taxonomy", label: "Subject Areas", icon: "layers" },
+      { href: "/platform/taxonomy/authorizations", label: "Subject Areas per Client", icon: "lock" },
+      { href: "/platform/feed", label: "Feed Knowledge", icon: "inbox" },
+      { href: "/platform/library", label: "Knowledge Library", icon: "database" },
       { href: "/platform/knowledge", label: "Shared Knowledge Review", icon: "globe" },
       { href: "/workspace/niches", label: "Brand Niches", icon: "brand" },
       { href: "/workspace/strategy", label: "Content Strategy", icon: "file" },
       { href: "/platform/strategies", label: "All Content Strategies", icon: "users" },
+      { href: "/intelligence/feed", label: "Feed Knowledge", icon: "inbox" },
+      { href: "/intelligence/library", label: "Knowledge Library", icon: "database" },
+      { href: "/intelligence/playground", label: "Ask the Knowledge", icon: "search" },
       { href: "/intelligence/knowledge", label: "Knowledge Levels", icon: "database" },
+      { href: "/intelligence/claims", label: "Claims", icon: "approvals" },
+      { href: "/intelligence/withdrawn", label: "Withdrawn Knowledge", icon: "shield" },
       { href: "/intelligence/why", label: "Why This Topic", icon: "info" },
       { href: "/intelligence/brain", label: "Central Brain", icon: "cpu" },
       { href: "/learning", label: "Learning Center", icon: "refresh" },
@@ -92,7 +100,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Operations",
     items: [
       { href: "/platforms", label: "Platforms & Channels", icon: "platforms" },
-      { href: "/workflows", label: "Workflows", icon: "workflows" },
       { href: "/runs", label: "Workflow Runs", icon: "activity" },
       { href: "/onboarding", label: "Brand Onboarding", icon: "brand" },
       { href: "/pipeline", label: "Content Pipeline", icon: "layers" },
@@ -107,7 +114,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/handoffs", label: "Context Handoffs", icon: "layers" },
       { href: "/evidence", label: "Manual Evidence", icon: "file" },
       { href: "/think-tank", label: "Creative Think Tank", icon: "users" },
-      { href: "/prompts", label: "Prompt Optimization", icon: "refresh" },
+      { href: "/prompts", label: "AI Instructions", icon: "refresh" },
       { href: "/factory", label: "Agent Factory", icon: "cpu" },
       { href: "/security", label: "Security & Credentials", icon: "lock" },
       { href: "/memory", label: "Brand Memory", icon: "brand" },
@@ -130,9 +137,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Administration",
     items: [
-      { href: "/session", label: "Session & Sign-in", icon: "user" },
-      { href: "/admin", label: "Tenant administration", icon: "user" },
-      { label: "Settings", icon: "settings", planned: true },
+      { href: "/session", label: "My Account", icon: "user" },
+      { href: "/admin", label: "People & Access", icon: "user" },
     ],
   },
 ];

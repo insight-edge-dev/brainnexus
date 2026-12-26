@@ -51,7 +51,7 @@ from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorize
                                        brand_principal, brand_selected_nodes, children_map, decorate, lineage,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.infra.db import Database
-from brain_nexus.memory import enrichment, search, semantic
+from brain_nexus.memory import enrichment, revocation, search, semantic, withdrawals
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
 
 COMPOSER_VERSION = "m44-composer-v2"
@@ -153,6 +153,12 @@ def _ts(v: Any) -> datetime | None:
     return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
 
 
+def _not_of_the_library(conn: Connection, table: str, iid: str) -> None:
+    """Mission 45: a section of a library entry is decided with its whole entry, never alone."""
+    if conn.execute(text(f"SELECT entry_id FROM {table} WHERE item_id=:i"), {"i": iid}).scalar() is not None:
+        raise ClientError(409, "DECIDE_IN_THE_LIBRARY", "this text belongs to an entry of the library; decide about the entry there")
+
+
 def _not_open(conn: Connection, tenant_id: str, pid: str, message: str) -> ClientError:
     """The refusal after a consent / withdraw UPDATE matched nothing (Mission 41 Lane G, finding 3).
 
@@ -239,7 +245,10 @@ class KnowledgeStore:
                 raise ClientError(404, "NOT_FOUND", "no active grant with this id for this brand")
             audit_both(conn, self.settings, p, tenant_id, "client.knowledge.grant_revoked", gid,
                        {"grant_id": gid, "brand_id": brand_id, "reason": reason})
-        return {"grant_id": gid, "status": "revoked", "brand_id": brand_id}
+            entries, held = withdrawals.hold_grant(conn, self.settings, tenant=tenant_id, brand=brand_id, grant_id=gid,
+                                                   actor_id=p.actor_id, reason=reason)
+        withdrawals.publish(self.settings, entries)
+        return {"grant_id": gid, "status": "revoked", "brand_id": brand_id, "held": held}
 
     # ---- private client intelligence ------------------------------------------------------------------------
     def add_client_item(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -299,6 +308,7 @@ class KnowledgeStore:
                 raise ClientError(403, SELF_APPROVAL, "the author of an item cannot review it")
             if cur["review_state"] != "unreviewed" or cur["status"] != "active":
                 raise ClientError(409, "INVALID_STATE", f"item is {cur['status']} / {cur['review_state']}")
+            _not_of_the_library(conn, "client_intelligence_items", iid)
             conn.execute(text("UPDATE client_intelligence_items SET review_state=:d, reviewed_by=:a, reviewed_at=now()"
                               " WHERE item_id=:i"), {"d": "approved" if decision == "approve" else "rejected",
                                                      "a": p.actor_id, "i": iid})
@@ -309,15 +319,20 @@ class KnowledgeStore:
     def revoke_client_item(self, p: Principal, tenant_id: str, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
         require_client_admin(p, tenant_id)
         iid = uuid_or_422(item_id, "item_id")
+        reason = (body.get("reason") or "").strip()[:500] or "no reason given"
         with self.db.scoped(tenant_id) as conn:
-            r = conn.execute(text("UPDATE client_intelligence_items SET status='revoked' WHERE item_id=:i AND"
+            _not_of_the_library(conn, "client_intelligence_items", iid)
+            r = conn.execute(text("UPDATE client_intelligence_items SET status='revoked', revoked_by=:a, revoked_at=now(), revoke_reason=:r WHERE item_id=:i AND"
                                   " tenant_id=:t AND status <> 'revoked' RETURNING item_id"),
-                             {"i": iid, "t": tenant_id}).first()
+                             {"i": iid, "t": tenant_id, "a": p.actor_id, "r": reason}).first()
             if r is None:
                 raise ClientError(404, "NOT_FOUND", "no live client intelligence item with this id")
             audit_both(conn, self.settings, p, tenant_id, "client.knowledge.item_revoked", iid,
-                       {"item_id": iid, "reason": body.get("reason")})
-        return {"item_id": iid, "status": "revoked"}
+                       {"item_id": iid, "reason": reason})
+            entries, held = withdrawals.hold_item(conn, self.settings, level="client", item_id=iid, tenant=tenant_id,
+                                                  actor_id=p.actor_id, reason=reason)
+        withdrawals.publish(self.settings, entries)
+        return {"item_id": iid, "status": "revoked", "held": held}
 
     def list_client_items(self, p: Principal, tenant_id: str, brand_id: str | None = None,
                           limit: int = 100) -> dict[str, Any]:
@@ -333,8 +348,9 @@ class KnowledgeStore:
             rows = [row(r) for r in conn.execute(text(
                 "SELECT item_id, node_id, title, left(content, 600) AS content, origin, source_id, source_label,"
                 " permission_basis, external_ref, published_at, collected_at, expires_at, review_state, reviewed_by,"
-                " reviewed_at, status, quarantine_reason, synthetic, created_by, created_at"
-                " FROM client_intelligence_items WHERE tenant_id=:t ORDER BY created_at DESC LIMIT :l"),
+                " reviewed_at, status, quarantine_reason, synthetic, created_by, created_at, revoked_by, revoked_at, revoke_reason"
+                " FROM client_intelligence_items WHERE tenant_id=:t" + (" AND entry_id IS NULL" if brand_id is None else "") +
+                " ORDER BY created_at DESC LIMIT :l"),
                 {"t": tenant_id, "l": max(1, min(limit, 500))}).mappings()]
         for r in rows:
             r["node_path"] = path_label(index, str(r["node_id"])) if r["node_id"] and str(r["node_id"]) in index \
@@ -408,6 +424,7 @@ class KnowledgeStore:
                 raise ClientError(403, SELF_APPROVAL, "the platform admin who added an item cannot review it")
             if cur["review_state"] != "unreviewed" or cur["status"] != "active":
                 raise ClientError(409, "INVALID_STATE", f"item is {cur['status']} / {cur['review_state']}")
+            _not_of_the_library(conn, "shared_knowledge_items", iid)
             conn.execute(text("UPDATE shared_knowledge_items SET review_state=:d, reviewed_by=:a, reviewed_at=now()"
                               " WHERE item_id=:i"), {"d": "approved" if decision == "approve" else "rejected",
                                                      "a": p.actor_id, "i": iid})
@@ -420,17 +437,22 @@ class KnowledgeStore:
         require_platform_admin(p)
         iid = uuid_or_422(item_id, "item_id")
         op = operator_tenant()
+        reason = (body.get("reason") or "").strip()[:500] or "no reason given"
         with self.db.scoped(op) as conn:
             claim(conn, op, platform=True)
-            r = conn.execute(text("UPDATE shared_knowledge_items SET status='revoked' WHERE item_id=:i AND"
+            _not_of_the_library(conn, "shared_knowledge_items", iid)
+            r = conn.execute(text("UPDATE shared_knowledge_items SET status='revoked', revoked_by=:a, revoked_at=now(), revoke_reason=:r WHERE item_id=:i AND"
                                   " tenant_id=:t AND status <> 'revoked' RETURNING item_id"),
-                             {"i": iid, "t": op}).first()
+                             {"i": iid, "t": op, "a": p.actor_id, "r": reason}).first()
             if r is None:
                 raise ClientError(404, "NOT_FOUND", "no live shared knowledge item with this id")
             audit_event(conn, self.settings, tenant=op, actor=p.actor_id,
                         event_type="platform.knowledge.shared_revoked", ref=iid,
-                        detail={"item_id": iid, "reason": body.get("reason")})
-        return {"item_id": iid, "status": "revoked"}
+                        detail={"item_id": iid, "reason": reason})
+            entries, held = withdrawals.hold_item(conn, self.settings, level="shared", item_id=iid, tenant=op,
+                                                  actor_id=p.actor_id, reason=reason)
+        withdrawals.publish(self.settings, entries)
+        return {"item_id": iid, "status": "revoked", "held": held}
 
     def list_shared(self, p: Principal, *, tenant_id: str | None = None, node_id: str | None = None,
                     limit: int = 100) -> dict[str, Any]:
@@ -454,7 +476,8 @@ class KnowledgeStore:
             rows = [] if nodes is not None and not nodes else [row(r) for r in conn.execute(text(
                 "SELECT item_id, node_id, title, left(content, 600) AS content, source_kind, source_label,"
                 " permission_basis, external_ref, published_at, collected_at, expires_at, review_state, status,"
-                " synthetic, created_at FROM shared_knowledge_items WHERE tenant_id=:t"
+                " synthetic, created_at, revoked_by, revoked_at, revoke_reason FROM shared_knowledge_items WHERE tenant_id=:t"
+                + (" AND entry_id IS NULL" if allowed is None else " AND (valid_from IS NULL OR valid_from <= now())")
                 + (" AND node_id = ANY(CAST(:nodes AS uuid[]))" if nodes is not None else "")
                 + (" AND status = 'active'" if allowed is not None else "")
                 + " ORDER BY created_at DESC LIMIT :l"),
@@ -662,6 +685,17 @@ _NOT_DUPLICATE = (" AND NOT EXISTS (SELECT 1 FROM {table} o WHERE o.item_id = i.
                   " AND (o.review_state = 'approved' OR i.review_state <> 'approved'))")
 
 
+# Mission 45: what an entry of the library carries. ``FILTERS`` holds one condition per filter a caller may set.
+TRUST = ("low", "normal", "high")
+_ENTRY = "i.entry_id, i.entry_version, i.section, i.agents, i.trust, i.valid_from"
+_LIVE = ("i.tenant_id=:t AND i.status='active' AND (i.expires_at IS NULL OR i.expires_at > :now)"
+         " AND (i.valid_from IS NULL OR i.valid_from <= :now)")
+FILTERS = {"agent": "(cardinality(i.agents) = 0 OR CAST(:role AS text) = ANY(i.agents))",
+           "trust": "i.trust = ANY(CAST(:trusts AS text[]))",
+           "age": "coalesce(i.published_at, i.collected_at) >= CAST(:oldest AS timestamptz)",
+           "category": "(i.node_id IS NULL OR i.node_id = ANY(CAST(:near AS uuid[])))"}
+
+
 # ---- the composer ----------------------------------------------------------------------------------------------------
 @dataclass
 class KnowledgeComposer:
@@ -671,9 +705,17 @@ class KnowledgeComposer:
     clock: Any = field(default=lambda: datetime.now(timezone.utc))
 
     def compose(self, p: Principal, tenant_id: str, brand_id: str, query: str, *, k: int = 8,
-                levels: tuple[str, ...] = LEVELS) -> dict[str, Any]:
+                levels: tuple[str, ...] = LEVELS, agent_role: str | None = None, node_id: str | None = None,
+                min_trust: str | None = None, max_age_days: int | None = None) -> dict[str, Any]:
+        """``agent_role`` / ``node_id`` / ``min_trust`` / ``max_age_days`` narrow what may come back (Mission 45);
+        ``left_out`` counts what matched the words of the question and was held back by each of them."""
         if not 1 <= k <= 30:
             raise ClientError(422, "VALIDATION_FAILED", "k must be 1..30")
+        if min_trust is not None and min_trust not in TRUST:
+            raise ClientError(422, "VALIDATION_FAILED", "min_trust must be low, normal or high")
+        if max_age_days is not None and not 1 <= max_age_days <= 36500:
+            raise ClientError(422, "VALIDATION_FAILED", "max_age_days must be 1..36500")
+        node_id = uuid_or_422(node_id, "node_id") if node_id else None
         bad = [lv for lv in levels if lv not in LEVELS]
         if bad or not levels:
             raise ClientError(422, "VALIDATION_FAILED", "levels must be a non-empty subset of shared, client, brand")
@@ -685,7 +727,24 @@ class KnowledgeComposer:
         qv = self.embedder.embed([query]).vectors[0]
         q, dim = vec_literal(qv, len(qv)), len(qv)
         per = max(k, 8)
-        live = "i.tenant_id=:t AND i.status='active' AND (i.expires_at IS NULL OR i.expires_at > :now)"
+        live = _LIVE
+        trusts = list(TRUST[TRUST.index(min_trust):]) if min_trust else list(TRUST)
+        oldest = now - timedelta(days=max_age_days) if max_age_days else None
+        asked_for = [n for n, on in (("agent", agent_role), ("trust", min_trust), ("age", max_age_days),
+                                     ("category", node_id)) if on]
+        narrow = "".join(f" AND {FILTERS[n]}" for n in asked_for)
+        given: dict[str, Any] = {"role": agent_role, "trusts": trusts, "oldest": oldest}
+        left_out = dict.fromkeys(("agent", "trust", "age", "category"), 0)
+
+        def held_back(conn: Connection, table: str, ids: list[str], tenant: str) -> None:
+            if not asked_for or not ids:
+                return
+            counts = conn.execute(text("SELECT " + ", ".join(f"count(*) FILTER (WHERE NOT {FILTERS[n]})" for n in asked_for)
+                                       + f" FROM {table} i WHERE i.tenant_id=:t AND i.item_id = ANY(CAST(:ids AS uuid[]))"),
+                                  {**given, "t": tenant, "ids": ids}).one()
+            for n, c in zip(asked_for, counts, strict=True):
+                left_out[n] += int(c)
+
         meaning = semantic.look(self.db, self.settings, bp, brand_id, query, levels=levels)
         # 1. authorization first: everything below is read under the client's own (tenant, brand) RLS claim
         with self.db.scoped(tenant_id, brand_id) as conn:
@@ -693,22 +752,29 @@ class KnowledgeComposer:
                             {"b": brand_id, "t": tenant_id}).first() is None:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
             index = node_index(conn)
+            if node_id is not None:
+                if node_id not in index:
+                    raise ClientError(404, "NOT_FOUND", "category not found")
+                given["near"] = sorted(set(lineage(index, node_id)) | subtree(index, node_id))
             allowed = authorized_set(index, authorized_roots(conn, tenant_id))
             selected = brand_selected_nodes(conn, index, tenant_id, brand_id)
             grants = [row(r) for r in conn.execute(text(
                 "SELECT grant_id, node_id FROM brand_knowledge_grants WHERE tenant_id=:t AND brand_id=:b"
                 " AND status='active'"), {"t": tenant_id, "b": brand_id}).mappings()]
+            withdrawn = revocation.withdrawn_items(conn, brand_id)
+            grants = [g for g in grants if str(g["grant_id"]) not in withdrawn]
             asked = search.Query.of(query, search.terms_in_force(conn))
-            first = [] if "client" not in levels or not grants else [*meaning.ids("client"), *search.candidates(
+            # without a grant the row policy still shows what was fed for this brand alone
+            first = [] if "client" not in levels else [*meaning.ids("client"), *search.candidates(
                 conn, "client_intelligence_items", asked, live, {"t": tenant_id, "now": now})]
-            client_rows = [] if "client" not in levels or not grants else [row(r) for r in conn.execute(text(
+            held_back(conn, "client_intelligence_items", first, tenant_id)
+            client_rows = [] if "client" not in levels else [row(r) for r in conn.execute(text(
                 "SELECT i.item_id, i.node_id, i.title, i.content, i.origin, i.source_label, i.permission_basis,"
                 " i.published_at, i.collected_at, i.expires_at, i.review_state, i.synthetic, i.embedding_synthetic,"
-                f" i.topics, {_BEST} FROM client_intelligence_items i {_CHUNK.format(level='client')}"
-                " WHERE i.tenant_id=:t AND i.status='active' AND i.space_id=:sp AND i.dim=:dim"
-                " AND (i.expires_at IS NULL OR i.expires_at > :now)"
+                f" i.topics, i.brand_id, {_ENTRY}, {_BEST} FROM client_intelligence_items i {_CHUNK.format(level='client')}"
+                f" WHERE {live}{narrow} AND i.space_id=:sp AND i.dim=:dim"
                 f"{_NOT_DUPLICATE.format(table='client_intelligence_items')} ORDER BY {_FIRST}, distance, i.item_id LIMIT :n"),
-                {"first": first, "q": q, "t": tenant_id, "sp": self.embedder.embedder_id, "dim": dim, "now": now,
+                {**given, "first": first, "q": q, "t": tenant_id, "sp": self.embedder.embedder_id, "dim": dim, "now": now,
                  "n": per + len(first)}).mappings()]
         kids = children_map(index)
         scope_nodes: set[str] = set()
@@ -718,20 +784,20 @@ class KnowledgeComposer:
         scope_nodes &= set(allowed)
         # 2. shared: the operator tenant's items, ONLY for the authorized + selected node set
         shared_rows: list[dict[str, Any]] = []
-        if "shared" in levels and scope_nodes:
+        if "shared" in levels:  # an entry without a category is for the whole platform
             with self.db.scoped(operator_tenant()) as conn:
                 nodes = {"t": operator_tenant(), "now": now, "nodes": sorted(scope_nodes)}
-                first = [*meaning.ids("shared"), *search.candidates(
-                    conn, "shared_knowledge_items", asked, live + " AND i.node_id = ANY(CAST(:nodes AS uuid[]))", nodes)]
+                mine = " AND (i.node_id IS NULL OR i.node_id = ANY(CAST(:nodes AS uuid[])))"
+                first = [*meaning.ids("shared"), *search.candidates(conn, "shared_knowledge_items", asked, live + mine, nodes)]
+                held_back(conn, "shared_knowledge_items", first, operator_tenant())
                 shared_rows = [row(r) for r in conn.execute(text(
                     "SELECT i.item_id, i.node_id, i.title, i.content, i.source_kind, i.source_label,"
                     " i.permission_basis, i.published_at, i.collected_at, i.expires_at, i.review_state, i.synthetic,"
-                    f" i.embedding_synthetic, i.topics, {_BEST} FROM shared_knowledge_items i"
+                    f" i.embedding_synthetic, i.topics, {_ENTRY}, {_BEST} FROM shared_knowledge_items i"
                     f" {_CHUNK.format(level='shared')}"
-                    " WHERE i.tenant_id=:t AND i.status='active' AND i.node_id = ANY(CAST(:nodes AS uuid[]))"
-                    " AND i.space_id=:sp AND i.dim=:dim AND (i.expires_at IS NULL OR i.expires_at > :now)"
+                    f" WHERE {live}{mine}{narrow} AND i.space_id=:sp AND i.dim=:dim"
                     f"{_NOT_DUPLICATE.format(table='shared_knowledge_items')} ORDER BY {_FIRST}, distance, i.item_id LIMIT :n"),
-                    {"first": first, "q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
+                    {**given, "first": first, "q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
                      "dim": dim, "now": now, "n": per + len(first)}).mappings()]
         # 3. brand memory (unchanged semantics)
         brand_items: list[dict[str, Any]] = []
@@ -740,19 +806,21 @@ class KnowledgeComposer:
 
             brand_items = MemoryIntelligence(self.db, self.settings).search(bp, brand_id, query, k=min(per, 50),
                                                                               meaning=meaning)
+        shared_rows = [x for x in shared_rows if str(x["item_id"]) not in withdrawn]
+        client_rows = [x for x in client_rows if str(x["item_id"]) not in withdrawn]
         items: list[dict[str, Any]] = []
         quarantined: list[str] = []
         for r in shared_rows:
-            nid = str(r["node_id"])
+            nid = str(r["node_id"]) if r["node_id"] else None
             ref = f"kn:shared:{r['item_id']}"
             if _instruction_like(f"{r['title']}\n{r['content']}"):
                 quarantined.append(ref)
                 continue
             fresh = freshness(_ts(r["published_at"]) or _ts(r["collected_at"]), now)
             items.append(self._item(ref, str(r["item_id"]), "shared", r, 1.0 - float(r["distance"]), fresh,
-                                    node=nid, node_path=path_label(index, nid),
-                                    source_kind=r["source_kind"], access=f"client_authorization:{allowed[nid]}",
-                                    claim_support=r["review_state"] == "approved"))
+                                    node=nid, node_path=path_label(index, nid) if nid else None, source_kind=r["source_kind"],
+                                    access=f"client_authorization:{allowed[nid]}" if nid else "platform_wide",
+                                    claim_support=r["review_state"] == "approved" and r["trust"] != "low"))
         for r in client_rows:
             nid = str(r["node_id"]) if r["node_id"] else None
             if nid is not None and (nid not in index or decorate(index, nid)["effective_status"] != "active"):
@@ -761,20 +829,29 @@ class KnowledgeComposer:
             if _instruction_like(f"{r['title']}\n{r['content']}"):
                 quarantined.append(ref)
                 continue
-            grant = next((g for g in grants if g["node_id"] is None or (
+            own = r["brand_id"] == brand_id
+            grant = None if own else next((g for g in grants if g["node_id"] is None or (
                 nid is not None and str(g["node_id"]) in lineage(index, nid))), None)
-            if grant is None:  # RLS already filtered; keep the code-side check as a second layer
+            if not own and (grant is None or r["brand_id"] is not None):  # RLS already filtered; keep the code-side check as a second layer
                 continue
             fresh = freshness(_ts(r["published_at"]) or _ts(r["collected_at"]), now)
             items.append(self._item(ref, str(r["item_id"]), "client", r, 1.0 - float(r["distance"]), fresh,
                                     node=nid, node_path=path_label(index, nid) if nid else None,
-                                    source_kind=r["origin"], access=f"brand_grant:{grant['grant_id']}",
-                                    claim_support=r["review_state"] == "approved"))
+                                    source_kind=r["origin"], access="brand_only" if own else f"brand_grant:{grant['grant_id']}",
+                                    claim_support=r["review_state"] == "approved" and r["trust"] != "low"))
         for b in brand_items:
             ref = f"mem:{b['chunk_id']}"
             prov = b.get("provenance") or {}
             fresh = freshness(_ts(prov.get("created_at")), now)
+            verified = b.get("verification") == "VERIFIED"
+            no = [n for n, bad in (("trust", ("high" if verified else "normal") not in trusts),
+                                   ("age", oldest is not None and (_ts(prov.get("created_at")) or now) < oldest)) if bad]
+            if no:
+                left_out[no[0]] += 1
+                continue
             items.append({
+                "entry_id": None, "version": None, "section": None, "trust": "high" if verified else "normal",
+                "brand_only": True, "valid_from": None,
                 "item_ref": ref, "item_id": b["chunk_id"], "level": "brand", "title": None,
                 "content": str(b["content"])[:SNIPPET], "relevance": max(0.0, 1.0 - float(b["distance"])),
                 "distance": float(b["distance"]), "whole": str(b["content"]), "near": b.get("near"),
@@ -817,7 +894,7 @@ class KnowledgeComposer:
             "candidates": {"shared": len(shared_rows) if "shared" in levels else None,
                            "client": len(client_rows) if "client" in levels else None,
                            "brand": len(brand_items) if "brand" in levels else None},
-            "items": ranked, "quarantined": quarantined, "weights": weights, "weights_source": weights_source,
+            "items": ranked, "left_out": left_out, "quarantined": quarantined, "weights": weights, "weights_source": weights_source,
             "embedding_space": self.embedder.embedder_id, "synthetic_embeddings": True, "label": LABEL,
             "search": {"mode": semantic.MODE if meaning.used else search.MODE, "code": meaning.code, "reason": meaning.reason,
                        "space_id": meaning.space_id, "test_vectors": meaning.synthetic}}
@@ -829,7 +906,9 @@ class KnowledgeComposer:
         body = str(r["content"])  # a long item is quoted at the passage that answers the question (``compose``)
         return {"item_ref": ref, "item_id": iid, "level": level, "title": r["title"],
                 "content": body[:SNIPPET], "whole": body, "relevance": max(0.0, relevance), "chunk_seq": r.get("chunk_seq"),
-                "topics": list(r.get("topics") or []),
+                "topics": list(r.get("topics") or []), "entry_id": str(r["entry_id"]) if r["entry_id"] else None,
+                "version": r["entry_version"], "section": r["section"], "trust": r["trust"],
+                "brand_only": r.get("brand_id") is not None, "valid_from": r["valid_from"],
                 "distance": float(r["distance"]), "claim_support": claim_support,
                 "provenance": {"level": level, "node_id": node, "node_path": node_path,
                                "source_label": r["source_label"], "source_kind": source_kind,
@@ -852,7 +931,7 @@ class CategoryKnowledgeAdapter:
     k: int = 6
 
     def context_value(self, p: Principal, brand_id: str, *, topic: str | None, keywords: tuple[str, ...] | list[str],
-                      objective_text: str) -> dict[str, Any] | None:
+                      objective_text: str, agent_role: str | None = None) -> dict[str, Any] | None:
         # Mission 44: the topic asks; the words of the whole order would only thin the question out
         query = " ".join(x for x in [topic or "", " ".join(keywords or ())] if x) or (objective_text or "")[:1000]
         if not query.strip():
@@ -861,18 +940,26 @@ class CategoryKnowledgeAdapter:
             has = conn.execute(text(
                 "SELECT EXISTS (SELECT 1 FROM brand_niche_selections WHERE tenant_id=:t AND brand_id=:b AND"
                 " status='active') OR EXISTS (SELECT 1 FROM brand_knowledge_grants WHERE tenant_id=:t AND"
-                " brand_id=:b AND status='active')"), {"t": p.scope.tenant_id, "b": brand_id}).scalar()
+                " brand_id=:b AND status='active') OR EXISTS (SELECT 1 FROM client_intelligence_items WHERE tenant_id=:t"
+                " AND brand_id=:b AND status='active')"), {"t": p.scope.tenant_id, "b": brand_id}).scalar()
+        if not has:  # knowledge for the whole platform reaches every brand
+            with self.db.scoped(operator_tenant()) as conn:
+                has = conn.execute(text("SELECT EXISTS (SELECT 1 FROM shared_knowledge_items WHERE tenant_id=:t AND node_id IS NULL"
+                                        " AND status='active')"), {"t": operator_tenant()}).scalar()
         if not has:
             return None
-        out = KnowledgeComposer(self.db, self.settings).compose(p, p.scope.tenant_id, brand_id, query, k=self.k,
-                                                                levels=("shared", "client"))
-        if not out["niches"] and not out["grants"]:
+        from brain_nexus.memory.find import find_knowledge
+
+        out = find_knowledge(self.db, self.settings, p, p.scope.tenant_id, brand_id, query, k=self.k,
+                             levels=("shared", "client"), agent_role=agent_role)
+        if not out["niches"] and not out["grants"] and not out["items"]:
             return None
         return {"composer_version": out["composer_version"], "query_sha256": out["query_sha256"],
                 "niches": out["niches"], "grant_count": len(out["grants"]),
                 "items": [{"item_id": it["item_ref"], "item_ref": it["item_ref"], "level": it["level"],
                            "title": it["title"], "content": it["content"], "score": it["score"],
                            "distance": it["distance"], "usage": it["usage"], "found_by": it["found_by"], "provenance": it["provenance"],
+                           "entry_id": it["entry_id"], "version": it["version"], "trust": it["trust"], "why": it["why"],
                            "synthetic": it["synthetic"]} for it in out["items"]],
                 "screened_ids": out["quarantined"], "weights_source": out["weights_source"],
                 "synthetic_embeddings": True, "search": out["search"]}

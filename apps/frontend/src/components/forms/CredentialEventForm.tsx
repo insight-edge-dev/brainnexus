@@ -13,7 +13,6 @@ import { humanize } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey } from "./shared";
 
 type Op = NonNullable<CredentialEventCreate["operations"]>[number];
@@ -40,6 +39,7 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
   const [ops, setOps] = useState<Op[]>([]);
   const [tools, setTools] = useState("");
   const [expires, setExpires] = useState("");
+  const [keep, setKeep] = useState("");
   const [method, setMethod] = useState<CredentialEventCreate["rotation_method"]>(null);
   const [surfaces, setSurfaces] = useState<Surface[]>([]);
   const [description, setDescription] = useState("");
@@ -53,10 +53,11 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
   const errors: string[] = [];
   if (!brandId) errors.push("No brand in scope");
   if (!PATTERNS.connector.test(connector)) errors.push("Connector ID: letters, digits, _ . - only");
-  if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Credential reference: a sandbox vault reference (tenant/brand/connector/name, lowercase), never a secret");
-  if (!PATTERNS.role.test(grantee)) errors.push("Grantee role: a registry role ID A01–A65");
+  if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Where the credential is kept (client/brand/connection/name, lowercase), never the secret itself");
+  if (!PATTERNS.role.test(grantee)) errors.push("Who receives it: the number of an agent, A01 to A65");
   if (toolList.length > 10 || toolList.some((t) => !TOOL.test(t))) errors.push("Tools: up to 10 names (letters, digits, spaces, hyphens)");
   if (expires && !PATTERNS.utcMinute.test(expires)) errors.push("Expires at: UTC like 2027-03-01T00:00Z");
+  if (keep && !(/^\d{1,4}$/.test(keep) && Number(keep) >= 1 && Number(keep) <= 3650)) errors.push("Days the data may be kept: a number from 1 to 3650");
   const d = lenErr("Description", description, 3, 500);
   if (d) errors.push(d);
   const ready = !offline && errors.length === 0;
@@ -75,6 +76,7 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
         operations: ops,
         tools: toolList,
         expires_at: expires || null,
+        retention_days: keep ? Number(keep) : null,
         rotation_method: method,
         exposure_surfaces: event === "suspected_leak" ? surfaces : [],
         description: description.trim(),
@@ -96,12 +98,11 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
       <div className="card-head">
         <div>
           <h2>Record a credential lifecycle event</h2>
-          <p>Runs W23 once. Supply a vault reference, never a secret value. Publishing and account administration are never granted: choosing them records a denied attempt.</p>
+          <p>Records one event. Enter where the secret is kept, never the secret itself. Publishing and account administration are never granted: choosing them records a denied attempt.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-event`}>Event</label>
@@ -153,6 +154,10 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
             <input id={`${id}-exp`} className="input" placeholder="2027-03-01T00:00Z" value={expires} disabled={dis} onChange={(e) => setExpires(e.target.value)} />
           </div>
           <div className="field">
+            <label htmlFor={`${id}-keep`}>Days the data read with it may be kept (optional)</label>
+            <input id={`${id}-keep`} className="input" inputMode="numeric" value={keep} disabled={dis} onChange={(e) => setKeep(e.target.value)} data-testid="w23-keep" />
+          </div>
+          <div className="field">
             <label htmlFor={`${id}-method`}>Rotation method (optional)</label>
             <select id={`${id}-method`} className="select" value={method ?? ""} disabled={dis} onChange={(e) => setMethod((e.target.value || null) as typeof method)}>
               <option value="">Not specified</option>
@@ -180,7 +185,7 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
         {!offline && <FormErrors errors={errors} testId="w23-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w23-submit">
-            <Icon name="lock" size={14} /> {busy ? "Running security workflow…" : "Run credential workflow (W23)"}
+            <Icon name="lock" size={14} /> {busy ? "Running security workflow…" : "Record this event"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

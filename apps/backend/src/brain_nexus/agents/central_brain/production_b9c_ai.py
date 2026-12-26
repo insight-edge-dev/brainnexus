@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import Any, Literal
 
+from brain_nexus.agents.central_brain import prompt_release
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, run_brain_task
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
@@ -261,7 +262,8 @@ class StageAI:
             binding=TaskBinding(tenant_id=self.scope.tenant_id, brand_id=self.scope.brand_id,
                                 workflow_id=att["workflow_id"], step_id=f"production-{stage_key}", run_id=self.run_id,
                                 correlation_id=self.run_id, provider_id=provider_id,
-                                mode="provider" if rec is not None else "deterministic"),
+                                mode="provider" if rec is not None else "deterministic",
+                                prompts=prompt_release.of_gateway(self.gateway, self.registry)),
             handle=rec, step=SimpleNamespace(role_id=att["role_id"], capability_id=att["capability_id"]))
         try:
             res = run_brain_task(spec, inp, rt, registry=self.registry)
@@ -277,7 +279,7 @@ class StageAI:
         else:
             kind = "mock"
         prov = {
-            "kind": kind, "task_kind": spec.task_kind,
+            "kind": kind, "task_kind": spec.task_kind, **({"prompt_version": v} if (v := res.record.prompt_version) else {}),
             "template": f"{p.template_id}@{p.template_version}", "template_sha256": p.template_sha256,
             "provider_id": p.provider_id if kind != "deterministic" else "none",
             "model_id": p.model_route if kind == "real" else ("mock" if kind == "mock" else "deterministic"),

@@ -53,7 +53,7 @@ function Runs({ runs }: { runs: CapabilityRun[] }) {
                   {r.execution_id ? ` · execution ${shortId(r.execution_id)}` : ""}
                   {r.evidence_id ? ` · evidence ${shortId(r.evidence_id)}` : ""}
                   {r.evidence_digest ? ` (${shortId(r.evidence_digest)})` : ""}
-                  {r.evidence_synthetic ? " · synthetic" : ""}
+                  {r.evidence_synthetic ? " · test data" : ""}
                   {r.tools_used.length ? ` · tools ${r.tools_used.join(", ")}` : ""}
                 </td>
                 <td className="small" data-testid="media-tool-loudness">
@@ -104,7 +104,7 @@ function Result({ r, brand }: { r: Record<string, unknown>; brand: string }) {
       <div className="stack" data-testid="media-tool-result" data-kind="delivery" data-status={d.status}>
         <p className="small" style={{ margin: 0 }}>
           <StatusBadge value={d.status} /> {d.reason}
-          {d.profile ? ` · ${d.profile.profile_id} (${d.profile.video_codec}/${d.profile.audio_codec}, licence ${d.profile.licence_decision ?? "PENDING_OWNER"})` : ""}
+          {d.profile ? ` · ${d.profile.profile_id} (${d.profile.video_codec}/${d.profile.audio_codec}, licence ${d.profile.licence_decision ?? "not decided yet"})` : ""}
         </p>
         {d.asset && <Assets items={[d.asset]} brand={brand} />}
       </div>
@@ -181,7 +181,7 @@ function Upload({ brand, offline }: { brand: string; offline: boolean }) {
   if (offline)
     return (
       <p className="small muted" data-testid="media-upload-offline">
-        Asset upload needs the backend media store (not available in Offline Demo Mode); no file picker is offered offline.
+        Files cannot be uploaded in the offline demonstration.
       </p>
     );
   async function submit() {
@@ -215,7 +215,7 @@ function Upload({ brand, offline }: { brand: string; offline: boolean }) {
           {busy ? "Uploading…" : "Upload to the brand store"}
         </button>
       </div>
-      {offline && <p className="small muted">Offline Demo Mode: uploading needs the backend media store.</p>}
+      {offline && <p className="small muted">Files cannot be uploaded in the offline demonstration.</p>}
       {tooBig && <p className="small muted">The file is larger than 64 MiB.</p>}
       {error && <Notice tone="bad">{error}</Notice>}
       {done && <Notice tone="ok">{done}</Notice>}
@@ -295,7 +295,7 @@ export function MediaTools({ mode, brand }: { mode: ApiMode; brand: string }) {
             </p>
           </div>
           <div className="field">
-            <label htmlFor={`${id}-b`}>Request (JSON; the backend re-validates)</label>
+            <label htmlFor={`${id}-b`}>Order (for technicians; it is checked again)</label>
             <textarea id={`${id}-b`} className="input mono" rows={8} value={raw} onChange={(e) => setRaw(e.target.value)} data-testid="media-tool-body" />
           </div>
         </div>
@@ -313,7 +313,7 @@ export function MediaTools({ mode, brand }: { mode: ApiMode; brand: string }) {
         </div>
         {offline && (
           <p className="small muted" data-testid="media-tool-offline">
-            Offline Demo Mode: media operations need the backend renderer and store. The request stays editable.
+            This is not possible in the offline demonstration; the order can still be edited.
           </p>
         )}
         {error && <Notice tone="bad">{error}</Notice>}

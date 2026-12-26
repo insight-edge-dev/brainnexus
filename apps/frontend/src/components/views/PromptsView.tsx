@@ -2,8 +2,8 @@
 
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { BrandList, PromptOptimizationList, PromptOptimizationResult, PromptRegistryOut, PromptRollbackResult } from "../../contracts/generated";
-import { MOCK_PROMPT_OPTIMIZATIONS, MOCK_PROMPT_REGISTRY, MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import type { BrandList, PromptOptimizationList, PromptOptimizationResult, PromptRegistryOut, PromptRollbackResult, PromptTargetList, PromptTargetOut } from "../../contracts/generated";
+import { MOCK_PROMPT_OPTIMIZATIONS, MOCK_PROMPT_REGISTRY, MOCK_PROMPT_TARGETS, MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
@@ -15,7 +15,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { PromptOptimizationForm } from "../forms/PromptOptimizationForm";
 import { useActor } from "../forms/shared";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -33,9 +33,9 @@ function num(v: unknown): string {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W21"
-      title="Prompt Optimization"
-      subtitle="A50 records the hypothesis (permitted evaluation data only), A51 builds a challenger with a limited, defect-mapped diff, A52 compares it with the incumbent on the same held-out fixtures (any regression or safety failure rejects), A53 classifies risk and holds it, A54 writes an immutable release with its rollback target and A40 the learning record. Nothing is promoted automatically: a human other than the requester approves in Approvals. Fixture results are synthetic; the sandbox runtime does not compose prompts from this registry."
+      eyebrow="Operations"
+      title="Instructions for the AI"
+      subtitle="The instructions the AI follows for each kind of work, and how to improve them. A proposal names the fault, changes one part of the instruction and is compared with the present version on the same test cases. Another person decides in Approvals. An approved version is used from the next piece of this brand on, and can be taken back at any time."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -47,26 +47,74 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
+/** "Editorial brief, Topic ideas": the kinds of work an instruction is used for, in words. */
+function targetTitle(t: { used_for?: string[]; role_name?: string } | undefined, fallback: string): string {
+  if (t?.used_for?.length) return t.used_for.join(", ");
+  return t?.role_name || fallback;
+}
+
+function Targets({ items, chosen, onChoose }: { items: PromptTargetOut[]; chosen: string; onChoose: (key: string) => void }) {
+  return (
+    <section className="card" data-testid="w21-targets">
+      <div className="card-head">
+        <div>
+          <h2>Instructions in use</h2>
+          <p>Every instruction the AI follows for this brand. The fixed rules always apply; an approved version adds to them.</p>
+        </div>
+      </div>
+      <div className="card-body table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th scope="col">Used for</th>
+              <th scope="col">Followed by</th>
+              <th scope="col">Version in use</th>
+              <th scope="col">History</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((t) => {
+              const key = `${t.role_id}/${t.capability_id}`;
+              return (
+                <tr key={key} data-testid="w21-target-row" data-target={key} data-active={t.active_version_id ? "release" : "rules"}>
+                  <td>{t.used_for.join(", ")}</td>
+                  <td>{t.role_name}</td>
+                  <td>{t.active_version_id ? <>Approved version <code>{t.active_version_id.split("@").pop()}</code></> : "Fixed rules only"}</td>
+                  <td>
+                    <button type="button" className="btn btn-sm" aria-pressed={chosen === key} onClick={() => onChoose(chosen === key ? "" : key)} data-testid="w21-target-open">
+                      {chosen === key ? "Hide" : "Show"} versions
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Scorecard({ s }: { s: Record<string, unknown> | null | undefined }) {
-  if (!s) return <p className="muted" data-testid="w21-scorecard">No held-out comparison was run (the run stopped earlier).</p>;
+  if (!s) return <p className="muted" data-testid="w21-scorecard">No comparison was made (the proposal was stopped earlier).</p>;
   return (
     <div className="table-wrap" data-testid="w21-scorecard">
       <table className="table">
-        <caption className="sr-only">Held-out comparison</caption>
+        <caption className="sr-only">Comparison on test cases that were kept aside</caption>
         <thead>
           <tr>
-            <th scope="col">Split</th>
+            <th scope="col">Compared on</th>
             <th scope="col">Cases</th>
-            <th scope="col">Incumbent mean</th>
-            <th scope="col">Challenger mean</th>
-            <th scope="col">Delta (± s.e.)</th>
-            <th scope="col">Pass rate incumbent / challenger</th>
+            <th scope="col">Present version, average</th>
+            <th scope="col">New version, average</th>
+            <th scope="col">Difference (± error)</th>
+            <th scope="col">Passed: present / new</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>{String(s.scored_split ?? "held_out")}{s.same_fixtures_for_both === true ? " (same fixtures for both)" : ""}</td>
-            <td>{num(s.held_out_n)} held-out · {num(s.train_n)} train</td>
+            <td>Cases kept aside{s.same_fixtures_for_both === true ? " (the same for both versions)" : ""}</td>
+            <td>{num(s.held_out_n)} kept aside · {num(s.train_n)} used while writing</td>
             <td>{num(s.baseline_mean)}</td>
             <td>{num(s.challenger_mean)}</td>
             <td>{num(s.mean_delta)} ± {num(s.standard_error)}</td>
@@ -74,52 +122,52 @@ function Scorecard({ s }: { s: Record<string, unknown> | null | undefined }) {
           </tr>
         </tbody>
       </table>
-      <p className="muted">{typeof s.note === "string" ? s.note : "Synthetic sandbox harness results; never gate evidence."}</p>
+      <p className="muted">The results were typed in by a person and are marked as synthetic; they are never proof for a release.</p>
     </div>
   );
 }
 
-function OptimizationDetail({ o }: { o: PromptOptimizationResult }) {
+function OptimizationDetail({ o, name }: { o: PromptOptimizationResult; name: string }) {
   return (
     <RunCard
       run={o}
       testId="w21-run"
-      title={<>{o.target_role_id} / {o.target_capability_id} <SyntheticLabel /></>}
-      approvalWhat="whether this release becomes the active version"
+      title={<>{name} <SyntheticLabel /></>}
+      approvalWhat="whether the AI uses this version from the next piece on"
     >
       <dl className="kv">
-        <dt>Research decision</dt>
+        <dt>Is the test data allowed?</dt>
         <dd>{humanize(o.research_decision) || "—"}</dd>
-        <dt>Incumbent</dt>
+        <dt>Present version</dt>
         <dd><code>{o.incumbent_version_id ?? "—"}</code></dd>
-        <dt>Challenger</dt>
-        <dd><code>{o.candidate_version_id ?? "not built"}</code></dd>
+        <dt>New version</dt>
+        <dd><code>{o.candidate_version_id ?? "not written"}</code></dd>
         <dt>Recommendation</dt>
-        <dd data-testid="w21-recommendation">{o.recommendation ?? "not reached"}{o.governance_decision ? ` · ${humanize(o.governance_decision)} (risk ${o.risk_class ?? "—"}, ${o.approval_level ?? "—"})` : ""}</dd>
-        <dt>Release</dt>
+        <dd data-testid="w21-recommendation">{o.recommendation ? humanize(o.recommendation) : "not reached"}{o.governance_decision ? ` · ${humanize(o.governance_decision)} (risk: ${o.risk_class ?? "—"})` : ""}</dd>
+        <dt>Written version</dt>
         <dd>
           {o.release_id ? (
             <>
-              <code>{o.release_id}</code> → <code>{o.version_id}</code> · rollback target <code data-testid="w21-rollback-target">{o.rollback_target_version_id}</code>
+              <code>{o.version_id}</code> · a rollback returns to <code data-testid="w21-rollback-target">{o.rollback_target_version_id}</code>
             </>
           ) : (
-            "no release written"
+            "none"
           )}
         </dd>
-        <dt>Active pointer</dt>
-        <dd>{o.active_pointer_moved ? "moved" : "unchanged by this run (a human approval moves it; it has no runtime effect in the sandbox)"}</dd>
+        <dt>In use</dt>
+        <dd>{o.approval_decision === "GO" ? "Approved: used from the next piece on, unless it was rolled back (see the versions above)." : "Not used. Only the approval of another person puts it in use."}</dd>
       </dl>
       <Scorecard s={o.scorecard} />
       <div className="stack">
-        <h3>Regressions</h3>
-        <ItemList none="No regression on the held-out fixtures." items={(o.regressions ?? []).map((r) => <code key={r}>{r}</code>)} />
-        {o.retest && <p className="muted">Bounded re-evaluation requested: {Object.entries(o.retest).map(([k, v]) => `${humanize(k)} ${v}`).join(", ")}.</p>}
+        <h3>What got worse</h3>
+        <ItemList none="Nothing got worse on the cases kept aside." items={(o.regressions ?? []).map((r) => <code key={r}>{r}</code>)} />
+        {o.retest && <p className="muted">A new test was asked for: {Object.entries(o.retest).map(([k, v]) => `${humanize(k)} ${v}`).join(", ")}.</p>}
       </div>
     </RunCard>
   );
 }
 
-function RegistryCard({ reg, brandId, offline, onDone }: { reg: PromptRegistryOut; brandId: string; offline: boolean; onDone: () => void }) {
+function RegistryCard({ reg, name, brandId, offline, onDone }: { reg: PromptRegistryOut; name: string; brandId: string; offline: boolean; onDone: () => void }) {
   const reasonId = useId();
   const [target, setTarget] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -153,44 +201,46 @@ function RegistryCard({ reg, brandId, offline, onDone }: { reg: PromptRegistryOu
       <div className="card-head">
         <div>
           <h2>
-            Registry lineage {reg.role_id} / {reg.capability_id} <SyntheticLabel />
+            Versions: {targetTitle(reg, name)} <SyntheticLabel />
           </h2>
           <p>{reg.note}</p>
         </div>
       </div>
       <div className="card-body stack">
         <dl className="kv">
-          <dt>Baseline</dt>
-          <dd><code>{reg.baseline.version_id}</code> ({reg.baseline.source})</dd>
-          <dt>Active version</dt>
-          <dd data-testid="w21-active"><code>{reg.active.version_id}</code> ({reg.active.source}) · sha <code title={reg.active.prompt_sha256}>{shortId(reg.active.prompt_sha256)}</code></dd>
+          <dt>Fixed rules</dt>
+          <dd><code>{reg.baseline.version_id}</code></dd>
+          <dt>Version in use</dt>
+          <dd data-testid="w21-active"><code>{reg.active.version_id}</code> ({reg.active.source === "release" ? "approved version" : "fixed rules only"}) · check sum <code title={reg.active.prompt_sha256}>{shortId(reg.active.prompt_sha256)}</code></dd>
         </dl>
         {reg.releases.length === 0 ? (
-          <p className="muted">No release for this instruction yet.</p>
+          <p className="muted">No other version of this instruction yet.</p>
         ) : (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th scope="col">Release</th>
+                  <th scope="col">Version</th>
                   <th scope="col">State</th>
-                  <th scope="col">Version → rollback target</th>
+                  <th scope="col">A rollback returns to</th>
+                  <th scope="col">Used by</th>
                   <th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {reg.releases.map((r) => (
                   <tr key={r.execution_id} data-testid="w21-release-row" data-state={r.state}>
-                    <td><code>{r.release_id ?? shortId(r.execution_id)}</code></td>
+                    <td><code>{r.version_id ?? shortId(r.execution_id)}</code></td>
                     <td><StatusBadge value={r.state === "APPROVED" ? "approved" : r.state === "PENDING_APPROVAL" ? "awaiting_approval" : r.state === "REJECTED" || r.state === "ROLLED_BACK" ? "rejected" : "idle"} label={humanize(r.state)} /></td>
-                    <td className="muted">{r.version_id ?? "—"} → {r.rollback_target_version_id ?? "—"}</td>
+                    <td className="muted">{r.rollback_target_version_id ?? "—"}</td>
+                    <td data-testid="w21-used-by">{r.used_by_runs ?? 0} {r.used_by_runs === 1 ? "run" : "runs"}</td>
                     <td>
                       {r.state === "APPROVED" ? (
                         <button type="button" className="btn btn-sm btn-danger" disabled={offline || busy} onClick={() => setTarget(r.execution_id)} data-testid="w21-rollback-button">
-                          Roll back (human action)
+                          Roll back
                         </button>
                       ) : (
-                        <span className="muted">{r.state === "PENDING_APPROVAL" ? "decide in Approvals" : "none"}</span>
+                        <span className="muted">{r.state === "PENDING_APPROVAL" ? "Decide in Approvals" : "none"}</span>
                       )}
                     </td>
                   </tr>
@@ -200,25 +250,25 @@ function RegistryCard({ reg, brandId, offline, onDone }: { reg: PromptRegistryOu
           </div>
         )}
         <p className="muted">
-          Rollback is the one action on this page: it quarantines an approved release and returns the pointer to its recorded rollback target. Gates: {reg.gates.join("; ")}.
+          Before a version can be approved: {reg.gates.join("; ")}.
         </p>
         {error && <Notice tone="bad">{error}</Notice>}
         {done && (
           <Notice tone="ok">
-            Release {done.release_id} quarantined; active pointer back to <code>{done.rolled_back_to}</code> (by {done.actor_id}).
+            The version was taken back. From the next piece on the AI follows <code>{done.rolled_back_to}</code> again.
           </Notice>
         )}
       </div>
       {target && (
         <ConfirmDialog
-          title="Roll back an approved prompt release"
-          confirmLabel="Roll back (W21)"
+          title="Take back an approved version"
+          confirmLabel="Roll back"
           confirmTone="danger"
           busy={busy}
           onConfirm={rollback}
           onCancel={() => setTarget(null)}
         >
-          <p>This quarantines the release and moves the sandbox active pointer back to its rollback target. It changes no runtime prompt (production HOLD) and is recorded with your identity.</p>
+          <p>From the next piece on the AI follows the version before this one again. Pieces already made stay as they are and keep naming the version they were made with. Your name and reason are recorded.</p>
           <div className="field">
             <label htmlFor={reasonId}>Reason (required)</label>
             <input id={reasonId} className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="w21-rollback-reason" />
@@ -230,14 +280,15 @@ function RegistryCard({ reg, brandId, offline, onDone }: { reg: PromptRegistryOu
   );
 }
 
-function Registry({ mode, brandId, roleId, capabilityId, onDone }: { mode: ApiMode; brandId: string; roleId: string; capabilityId: string; onDone: () => void }) {
+function Registry({ mode, name, brandId, roleId, capabilityId, onDone }: { mode: ApiMode; name: string; brandId: string; roleId: string; capabilityId: string; onDone: () => void }) {
   const load = useCallback(() => sandboxApi.promptRegistry(brandId, roleId, capabilityId), [brandId, roleId, capabilityId]);
   const reg = useConsoleResource<PromptRegistryOut>(mode, load, MOCK_PROMPT_REGISTRY);
   if (reg.state.status === "error" && reg.state.error) return <ConnectionError error={reg.state.error} onRetry={reg.retry} />;
-  if (!reg.state.data) return <LoadingState label="Loading registry lineage…" rows={1} />;
+  if (!reg.state.data) return <LoadingState label="Loading the versions…" rows={1} />;
   return (
     <RegistryCard
       reg={reg.state.data}
+      name={name}
       brandId={brandId}
       offline={mode === "offline-demo"}
       onDone={() => {
@@ -259,8 +310,11 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
     [brand],
   );
   const runs = useConsoleResource<PromptOptimizationList>(mode, load, MOCK_PROMPT_OPTIMIZATIONS);
-  const retryAll = useRetryAll(brands.retry, runs.retry);
-  const failed = [brands, runs].find((x) => x.state.status === "error");
+  const loadTargets = useCallback(() => (brand ? sandboxApi.promptTargets(brand) : Promise.resolve<PromptTargetList>({ items: [], synthetic: true })), [brand]);
+  const targets = useConsoleResource<PromptTargetList>(mode, loadTargets, MOCK_PROMPT_TARGETS);
+  const [open, setOpen] = useState("");
+  const retryAll = useRetryAll(brands.retry, runs.retry, targets.retry);
+  const failed = [brands, runs, targets].find((x) => x.state.status === "error");
   if (failed?.state.error) {
     return (
       <>
@@ -269,22 +323,29 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
       </>
     );
   }
-  if (!brands.state.data || !runs.state.data) {
+  if (!brands.state.data || !runs.state.data || !targets.state.data) {
     return (
       <>
         <Header />
-        <LoadingState label="Loading prompt optimizations…" rows={3} kpis={3} />
+        <LoadingState label="Loading the instructions…" rows={3} kpis={3} />
       </>
     );
   }
   const items = runs.state.data.items;
-  const targets = Array.from(new Set(items.filter((i) => i.target_role_id && i.target_capability_id).map((i) => `${i.target_role_id}/${i.target_capability_id}`)));
+  const known = targets.state.data.items;
+  const nameOf = (role?: string | null, cap?: string | null) => targetTitle(known.find((t) => t.role_id === role && t.capability_id === cap), "Another instruction");
+  const worked = items.filter((i) => i.target_role_id && i.target_capability_id).map((i) => `${i.target_role_id}/${i.target_capability_id}`);
+  const shown = Array.from(new Set([...(open ? [open] : []), ...worked]));
+  const refreshAll = () => {
+    runs.refresh();
+    targets.refresh();
+  };
   const pending = items.filter((i) => i.approval_id && (!i.approval_decision || i.approval_decision === "PENDING")).length;
   return (
     <>
-      <Header onRefresh={offline ? undefined : runs.refresh} />
+      <Header onRefresh={offline ? undefined : refreshAll} />
       <div className="stack">
-        {offline && <OfflineSampleNotice what="prompt optimization runs" />}
+        {offline && <OfflineSampleNotice what="proposals for instructions" />}
         {brands.state.data.items.length > 1 && (
           <div className="field">
             <label htmlFor="w21-brand">Brand</label>
@@ -294,25 +355,22 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
           </div>
         )}
         <div className="grid grid-kpi">
-          <KpiCard label="Runs listed" value={items.length} note="W21 runs of this brand" icon="refresh" />
-          <KpiCard label="Releases pending a human" value={pending} note="Never promoted automatically" icon="clock" tone={pending ? "amber" : ""} testId="kpi-w21-pending" />
-          <KpiCard label="Held" value={items.filter((i) => i.status === "HELD").length} note="Disallowed data, regression or protected edit" icon="ban" />
+          <KpiCard label="Proposals" value={items.length} note="For this brand" icon="refresh" />
+          <KpiCard label="Waiting for a decision" value={pending} note="Another person decides in Approvals" icon="clock" tone={pending ? "amber" : ""} testId="kpi-w21-pending" />
+          <KpiCard label="Stopped" value={items.filter((i) => i.status === "HELD").length} note="Data not allowed, something got worse, or a fixed rule was touched" icon="ban" />
         </div>
-        <Notice tone="info">
-          Submitting an optimization needs fixture results recorded by a sandbox harness for both versions (form below); this console never computes a score and offers only the human rollback of an approved release.{" "}
-          <KindBadge kind="NOT_ACTIVE" label="No runtime effect" />
-        </Notice>
-        {targets.map((t) => {
+        <Targets items={known} chosen={open} onChoose={setOpen} />
+        {shown.map((t) => {
           const [roleId, capabilityId] = t.split("/");
-          return <Registry key={`${brand}-${t}`} mode={mode} brandId={brand} roleId={roleId} capabilityId={capabilityId} onDone={runs.refresh} />;
+          return <Registry key={`${brand}-${t}`} mode={mode} name={nameOf(roleId, capabilityId)} brandId={brand} roleId={roleId} capabilityId={capabilityId} onDone={refreshAll} />;
         })}
-        <PromptOptimizationForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+        <PromptOptimizationForm brandId={brand} offline={offline} actorId={actorId} targets={known} onDone={refreshAll} />
         {items.length === 0 ? (
-          <EmptyState icon="refresh" title="No prompt optimization runs yet" testId="w21-empty">
-            A run starts from a measured defect and a held-out comparison; disallowed data sources are held before any candidate is built.
+          <EmptyState icon="refresh" title="No proposal yet" testId="w21-empty">
+            A proposal starts with a fault somebody has seen and a comparison on test cases. Use the form above.
           </EmptyState>
         ) : (
-          items.map((o) => <OptimizationDetail key={o.execution_id} o={o} />)
+          items.map((o) => <OptimizationDetail key={o.execution_id} o={o} name={nameOf(o.target_role_id, o.target_capability_id)} />)
         )}
       </div>
     </>

@@ -27,7 +27,7 @@ function adminGets(over: Record<string, unknown> = {}): Record<string, unknown> 
 
 async function noOutage(page: Page) {
   await expect(page.getByTestId("connection-error")).toHaveCount(0);
-  await expect(page.locator("main")).not.toContainText(/start the backend/i);
+  await expect(page.locator("main")).not.toContainText(/start the services/i);
 }
 
 test.describe("client and brand must be selected", () => {
@@ -138,7 +138,7 @@ test.describe("client and brand must be selected", () => {
     await noOutage(page);
     reply = err(503, "BACKEND_UNREACHABLE", "sandbox backend unreachable");
     await r.getByTestId("request-rejected-retry").click();
-    await expect(page.getByTestId("connection-error")).toContainText("Start the backend");
+    await expect(page.getByTestId("connection-error")).toContainText("start the services");
   });
 });
 
@@ -260,25 +260,21 @@ test.describe("a save confirmation survives the reload it causes", () => {
 });
 
 test.describe("overview pages say what is known", () => {
-  test("Super Admin home: its own organization's numbers are labelled, with the way to all clients", async ({ page }) => {
+  test("Super Admin home: the clients' numbers, never the empty ones of its own organization, and the way to the platform", async ({ page }) => {
     await installM37(page, { ...m41Gets("admin"), brands: NO_BRANDS });
     await page.goto("/");
-    await expect(page.getByTestId("home-scope-note")).toContainText("not your clients");
-    await page.getByTestId("home-scope-note").getByRole("link").click();
+    await expect(page.getByTestId("command-home")).toHaveAttribute("data-view", "owner");
+    await expect(page.getByTestId("brand-health-row")).toHaveCount(2);
+    await expect(page.getByTestId("kpi-grid")).toHaveCount(0);
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Platform Overview" }).click();
     await expect(page).toHaveURL(/\/platform$/);
   });
 
-  test("client team home has no such note", async ({ page }) => {
-    await installM37(page, m41Gets("editor"));
+  test("home: figures that cannot be read do not hide the records by state", async ({ page }) => {
+    await installM37(page, m41Gets("admin"), (c) => (c.path === "command-overview" ? err(500, "INTERNAL", "fixture failure") : undefined));
     await page.goto("/");
-    await expect(page.getByTestId("kpi-grid")).toBeVisible();
-    await expect(page.getByTestId("home-scope-note")).toHaveCount(0);
-  });
-
-  test("home: one failing console endpoint does not hide the content overview", async ({ page }) => {
-    await installM37(page, m41Gets("editor"), (c) => (c.path === "receipts" ? err(500, "INTERNAL", "fixture failure") : undefined));
-    await page.goto("/");
-    await expect(page.getByTestId("connection-error")).toContainText("INTERNAL");
+    await expect(page.getByTestId("command-state")).toContainText("INTERNAL");
+    await page.getByTestId("all-states").locator("summary").click();
     await expect(page.getByTestId("content-kpi-items")).toBeVisible();
   });
 
@@ -286,7 +282,7 @@ test.describe("overview pages say what is known", () => {
     const o = overview({ clients: ADMIN_CLIENTS });
     const status_counts = (o.status_counts as { status: string }[]).filter((x) => x.status !== "held" && x.status !== "scheduled");
     await installM37(page, m41Gets("admin", { "content/overview": { ...o, status_counts } }));
-    await page.goto("/");
+    await page.goto("/content");
     await expect(page.getByTestId("content-kpi-attention").locator(".kpi-value")).toHaveText("not reported");
     await expect(page.getByTestId("content-kpi-scheduled").locator(".kpi-value")).toHaveText("not reported");
     await expect(page.getByTestId("content-kpi-approval").locator(".kpi-value")).toHaveText("1");
@@ -294,7 +290,7 @@ test.describe("overview pages say what is known", () => {
 
   test("content overview: counts that leave out older records say so", async ({ page }) => {
     await installM37(page, m41Gets("admin", { "content/overview": overview({ clients: ADMIN_CLIENTS }) }));
-    await page.goto("/");
+    await page.goto("/content");
     await expect(page.getByTestId("content-kpi-items")).toBeVisible();
     await expect(page.getByTestId("content-overview-truncated")).toHaveCount(0);
     await installM37(page, m41Gets("admin", { "content/overview": overview({ clients: ADMIN_CLIENTS, truncated: true }) }));
@@ -379,7 +375,8 @@ test.describe("Super Admin pages without the platform_admin role", () => {
     const log = await installM37(page, m37Gets(VIEWER), (c) => (/^platform\/|^clients\//.test(c.path) ? err(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required") : undefined));
     for (const path of PAGES) {
       await page.goto(path);
-      await expect(page.getByText("PLATFORM_ADMIN_REQUIRED").first(), path).toBeVisible();
+      await expect(page.getByTestId("access-denied").first(), path).toBeVisible();
+      await expect(page.getByTestId("access-denied").first()).toContainText("PLATFORM_ADMIN_REQUIRED");
       await expect(page.locator("main").locator(WRITES).and(page.locator(":enabled")), path).toHaveCount(0);
       await noOutage(page);
     }
@@ -405,7 +402,7 @@ test.describe("Super Admin pages without the platform_admin role", () => {
         await page.getByTestId("brand-add-name").fill("New brand");
         await page.getByTestId("profile-name").fill("Another name");
       }
-      await expect(page.getByTestId("role-note").first()).toContainText("platform_admin role");
+      await expect(page.getByTestId("role-note").first()).toContainText("needs this role: Platform administrator");
       for (const id of ids) await expect(page.getByTestId(id).first(), `${path} ${id}`).toBeDisabled();
     }
     expect(posts(log.calls, "platform/plans", "PUT")).toEqual([]);

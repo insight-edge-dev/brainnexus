@@ -20,6 +20,7 @@ import { ConnectedOnly, Pager } from "../m37/common";
 import { ContentItems, ViewSwitch, type ItemsView } from "../m43/ContentItems";
 import { QuickView } from "../m43/QuickView";
 import { useShellStatus } from "../shell/ShellStatus";
+import { useChosen } from "../../lib/view-choice";
 import { Icon } from "../ui/Icon";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { SectionGate } from "./common";
@@ -32,9 +33,9 @@ type FacetKey = keyof ContentItemList["facets"];
 function Header({ admin }: { admin: boolean }) {
   return (
     <PageHeader
-      eyebrow={admin ? "Super Admin · every client" : "Client portal"}
-      title="Content Command Center"
-      subtitle="Every piece of content from research to publication: its lifecycle, versions, previews, approvals and schedule. Live publishing is OFF, so nothing here is published; scheduled content stays scheduled until a verified platform receipt exists."
+      eyebrow={admin ? "Every client" : "Your content"}
+      title="Content"
+      subtitle="Every piece of content from research to publication, with its versions, previews, approvals and planned time. Publishing is switched off: planned pieces stay planned."
       actions={
         <Link className="btn" href="/content/published" data-testid="content-published-link">
           <Icon name="check" size={15} /> Published library
@@ -44,16 +45,12 @@ function Header({ admin }: { admin: boolean }) {
   );
 }
 
-/** `initialStatuses` / `initialClient` come from the URL (`?status=…&client=…`, links from the overview). */
+/** The initial values come from the URL (`?status=…&client=…&brand=…&platform=…`, links from the overview). */
 export function ContentCenterView({
   mode,
   initialStatuses = [],
-  initialClient = null,
-}: {
-  mode: ApiMode;
-  initialStatuses?: readonly ContentStatus[];
-  initialClient?: string | null;
-}) {
+  ...initial
+}: { mode: ApiMode; initialStatuses?: readonly ContentStatus[] } & Start) {
   if (mode !== "connected-sandbox") {
     return (
       <>
@@ -62,17 +59,28 @@ export function ContentCenterView({
       </>
     );
   }
-  return <ConnectedCenter mode={mode} initialStatuses={initialStatuses} initialClient={initialClient} />;
+  return <ConnectedCenter mode={mode} initialStatuses={initialStatuses} {...initial} />;
 }
 
-function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMode; initialStatuses: readonly ContentStatus[]; initialClient: string | null }) {
+type Start = { initialClient?: string | null; initialBrand?: string | null; initialPlatform?: string | null };
+
+function ConnectedCenter({ mode, initialStatuses, initialClient, initialBrand, initialPlatform }: { mode: ApiMode; initialStatuses: readonly ContentStatus[] } & Start) {
   const { portal } = useShellStatus();
   const admin = portal.data?.platform_role === "platform_admin";
   const ids = { client: useId(), brand: useId(), platform: useId(), format: useId(), dest: useId(), auto: useId(), from: useId(), to: useId(), q: useId(), origin: useId(), release: useId(), language: useId(), provider: useId() };
   // The client filter is a platform administrator's choice; the backend pins anyone else to their own client.
-  const [client, setClient] = useState(initialClient ?? "");
-  const [brand, setBrand] = useState("");
-  const [platform, setPlatform] = useState("");
+  // A link names what it shows; without one the list keeps the client and brand chosen on the page before.
+  const [chosen, choose] = useChosen();
+  const named = !!(initialClient || initialBrand);
+  const [picked, setPicked] = useState<{ client: string; brand: string } | null>(null);
+  const client = picked?.client ?? (named ? initialClient : chosen.tenant) ?? "";
+  const brand = picked?.brand ?? (named ? initialBrand : chosen.brand) ?? "";
+  const pick = (c: string, b: string) => {
+    setPicked({ client: c, brand: b });
+    choose({ tenant: c || null, client: known.clients.get(c) ?? null, brand: b || null, brandName: known.brands.get(b) ?? null });
+  };
+  const setBrand = (b: string) => pick(client, b);
+  const [platform, setPlatform] = useState(initialPlatform ?? "");
   const [format, setFormat] = useState("");
   const [destination, setDestination] = useState("");
   const [automation, setAutomation] = useState("");
@@ -169,7 +177,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
   }
 
   function select(id: string, label: string, value: string, set: (v: string) => void, key: FacetKey, testId: string) {
-    const opts = [...known[key].entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    const opts = withChosen(known[key], value, key === "brands" ? chosen.brandName : null).sort((a, b) => a[1].localeCompare(b[1]));
     return (
       <div className="field">
         <label htmlFor={id}>{label}</label>
@@ -192,7 +200,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
       <section className="card" aria-labelledby="content-list-h">
         <div className="card-head">
           <h2 id="content-list-h">Content</h2>
-          <span className="small muted">Status, reason and next action are derived by the backend from the run, approval, schedule and publication records.</span>
+          <span className="small muted">Every piece shows its status, the reason and what comes next.</span>
           <ViewSwitch view={view} onChange={setView} />
         </div>
         <div className="toolbar" data-testid="content-filters" style={{ flexWrap: "wrap" }}>
@@ -205,13 +213,13 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
                 value={client}
                 data-testid="content-filter-client"
                 onChange={(e) => {
-                  setClient(e.target.value);
                   setKnown((prev) => ({ ...emptyFacets(), clients: prev.clients }));
                   reset();
+                  pick(e.target.value, "");
                 }}
               >
                 <option value="">All clients</option>
-                {[...known.clients.entries()].map(([v, l]) => (
+                {withChosen(known.clients, client, chosen.client).map(([v, l]) => (
                   <option key={v} value={v}>
                     {l} ({v})
                   </option>
@@ -293,6 +301,9 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
     </div>
   );
 }
+
+/** What is filtered by always stands in its list, also before (or without) a record of it. */
+const withChosen = (m: Map<string, string>, id: string, name: string | null): [string, string][] => (!id || m.has(id) ? [...m] : [[id, name ?? id], ...m]);
 
 function emptyFacets(): Record<FacetKey, Map<string, string>> {
   return { clients: new Map(), brands: new Map(), platforms: new Map(), formats: new Map(), destinations: new Map(), automations: new Map(), languages: new Map(), providers: new Map() };

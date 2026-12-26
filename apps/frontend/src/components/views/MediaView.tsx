@@ -66,9 +66,9 @@ const NO_BRAND: StoreResult<CreativeAssetList> = { state: "UNAVAILABLE", reason:
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Workspace · Media"
+      eyebrow="Media"
       title="Media Tools"
-      subtitle="Stored media for the brand in scope, inspected from file headers, with PROPOSED platform profiles and rights/subtitle checks. Nothing is rendered, played, uploaded, generated, licensed or published from this page."
+      subtitle="Look at the stored files of a brand in detail: format, size, sound, subtitles, rights and whether they fit each platform. For browsing, use the Media Library."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -103,7 +103,7 @@ function StoreState<T>({ r, what, contract, testId, children }: { r: StoreResult
       <div className="notice warn" data-testid={testId} data-state="STORE_NOT_CONFIGURED">
         <Icon name="database" size={16} />
         <div>
-          <strong>Media store not configured.</strong> The backend&apos;s media store is not available ({r.message}). Nothing is assumed and no sample is shown.
+          <strong>Media store not configured.</strong> The system&apos;s media store is not available ({r.message}). Nothing is assumed and no sample is shown.
         </div>
       </div>
     );
@@ -135,7 +135,7 @@ function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; of
   if (offline) {
     return (
       <p className="muted" data-testid="asset-preview" data-state="OFFLINE">
-        Preview and download need the backend media store (not available in Offline Demo Mode).
+        There is no preview or download in the offline demonstration.
       </p>
     );
   }
@@ -326,7 +326,7 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
   if (offline) {
     return (
       <p className="muted small" data-testid="asset-lifecycle" data-state="OFFLINE">
-        Lifecycle (retention, soft delete, purge request) needs the backend media register (not available in Offline Demo Mode).
+        How long a file is kept cannot be changed in the offline demonstration.
       </p>
     );
   }
@@ -427,13 +427,13 @@ function StorageSummary({ d }: { d: LifecycleListResponse }) {
   return (
     <div className="stack" data-testid="media-storage-summary" data-backend={d.store_backend}>
       <p style={{ margin: 0 }}>
-        Backend <strong data-testid="media-storage-backend">{BACKEND_LABEL[d.store_backend]}</strong>
+        System <strong data-testid="media-storage-backend">{BACKEND_LABEL[d.store_backend]}</strong>
         {d.store_backend === "cloudinary"
           ? ": authenticated delivery; PostgreSQL stays authoritative for ownership, lifecycle and rights; every real request needs the live human activation records."
           : "."}
       </p>
       <p className="small muted" style={{ margin: 0 }} data-testid="media-storage-counts">
-        {formatInt(d.items.length)} registered asset(s) listed · {formatInt(objs.length)} with a provider object ({formatInt(synthetic)} synthetic, {formatInt(objs.length - synthetic)} real)
+        {formatInt(d.items.length)} registered asset(s) listed · {formatInt(objs.length)} with a provider object ({formatInt(synthetic)} test data, {formatInt(objs.length - synthetic)} real)
       </p>
       {u ? (
         <dl className="kv" data-testid="media-storage-usage" data-state="RECORDED">
@@ -441,7 +441,7 @@ function StorageSummary({ d }: { d: LifecycleListResponse }) {
           <dd>
             {formatInt(u.uploads)} settled · {formatInt(u.uploads_uncertain)} uncertain outcome(s) (looked up before any retry) · {reported(u.uploaded_bytes, " bytes")}
           </dd>
-          <dt>Deliveries through the backend</dt>
+          <dt>Deliveries through the system</dt>
           <dd>
             {formatInt(u.deliveries)} · {reported(u.delivered_bytes, " bytes")} · {formatInt(u.client_urls_issued)} short-lived client URL(s) issued
           </dd>
@@ -464,7 +464,7 @@ function StorageSummary({ d }: { d: LifecycleListResponse }) {
       {objs.length > 0 && (
         <div className="table-wrap">
           <table>
-            <caption>Provider objects of registered assets (identity = public id + version + SHA-256)</caption>
+            <caption>Where each file is kept</caption>
             <thead>
               <tr>
                 {["Asset", "Public id", "Version", "Type", "Bytes", "Label", "State"].map((h) => (
@@ -511,10 +511,10 @@ function StorageCard({ mode, brand }: { mode: ApiMode; brand: string }) {
   const res = useConsoleResource<StoreResult<LifecycleListResponse>>(mode, load, STORAGE_OFFLINE);
   const s = res.state;
   return (
-    <Card title="Storage" sub="Where this brand's media bytes are kept and each registered asset's provider identity (GET /sandbox/v1/creative/lifecycle). Bytes are always served through the authorized backend routes; no URL is stored." testId="media-storage">
+    <Card title="Storage" sub="Where the files of this brand are kept. They are opened only through this application, never by a public address." testId="media-storage">
       {offline ? (
         <p className="muted small" data-testid="media-storage-state" data-state="OFFLINE">
-          The storage backend and provider identities need the backend media register (not available in Offline Demo Mode).
+          Where files are kept is not part of the offline demonstration.
         </p>
       ) : s.status === "error" && s.error ? (
         <div data-testid="media-storage-state" data-state="ERROR">
@@ -644,7 +644,7 @@ function SubtitleTool({ brand, offline }: { brand: string; offline: boolean }) {
   const dis = offline || busy;
   return (
     <Card title="Subtitle check" sub="Parses SRT/WebVTT text and checks ordering, overlap, cue length, line limits and reading speed. No speech recognition or machine translation." testId="subtitle-tool">
-      {offline && <Notice tone="warn">Offline Demo Mode: checks are disabled (no backend).</Notice>}
+      {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
       <div className="form-grid">
         <div className="field span-2">
           <label htmlFor={`${id}-t`}>Subtitle text</label>
@@ -717,10 +717,10 @@ function RightsTool({ brand, offline, defaultSha }: { brand: string; offline: bo
   const dis = offline || busy;
   return (
     <Card title="Rights check" sub="Deterministic publish-rights decision for one asset and one use. Anything not provably cleared — UNKNOWN included — is BLOCKED. A check grants nothing." testId="rights-tool">
-      {offline && <Notice tone="warn">Offline Demo Mode: checks are disabled (no backend).</Notice>}
+      {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
       <div className="form-grid">
         <div className="field span-2">
-          <label htmlFor={`${id}-s`}>Asset SHA-256</label>
+          <label htmlFor={`${id}-s`}>Asset checksum</label>
           <input id={`${id}-s`} className="input" maxLength={64} value={sha} disabled={dis} onChange={(e) => setSha(e.target.value)} data-testid="rights-sha" />
         </div>
         <div className="field">
@@ -805,20 +805,19 @@ export function MediaView({ mode }: { mode: ApiMode }) {
               <BrandSelect id="media-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
               <Notice tone="info" icon="info">
                 <span data-testid="media-render-scope">
-                  The library lists only files the backend actually stored. A preview is shown only for stored PNG/JPEG/GIF/WebP images, MP4/WebM videos and WAV audio once the
-                  backend serves the file; the header inspection itself does not decode or play media (playback tested: false).
+                  Only stored files are listed. Pictures, videos and sound have a preview; the check of a file reads its description and does not play it.
                 </span>
               </Notice>
               <OwnRecordsOnly>
                 <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />
               </OwnRecordsOnly>
-              <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
+              <Card title="Library" sub="The stored files of the brand." testId="media-library">
                 <div data-testid="media-library-state" data-state={r.state}>
                   <Library r={r} brand={brand} offline={offline} />
                 </div>
               </Card>
               <StorageCard key={brand} mode={mode} brand={brand} />
-              <Card title="Creative profiles" sub="YouTube Shorts and long-form profiles from GET /sandbox/v1/creative/profiles." testId="media-profiles" badge={<span className="badge badge-warn">PROPOSED</span>}>
+              <Card title="Creative profiles" sub="YouTube Shorts and long-form profiles." testId="media-profiles" badge={<span className="badge badge-warn">PROPOSED</span>}>
                 <SectionState state={profiles.state} retry={profiles.retry} what="Creative profiles" contract={C.profiles} testId="profiles-state">
                   {(p) => <Profiles p={p} />}
                 </SectionState>

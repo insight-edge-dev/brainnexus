@@ -17,9 +17,10 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, Pager, clientLabel } from "../m37/common";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { MediaBadge } from "../m44/MediaBadge";
+import { ReadyPieces } from "../m45/ReadyPieces";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
-import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { EmptyState, PageHeader } from "../ui/primitives";
 import { SectionGate } from "./common";
 
 const LIMIT = 25;
@@ -29,7 +30,7 @@ function Header({ admin }: { admin: boolean }) {
     <PageHeader
       eyebrow={admin ? "Super Admin · every client" : "Client portal"}
       title="Published Library"
-      subtitle="Content that a platform verifiably published: a real publication job with a platform reference and a receipt. Planned, private or synthetic deliveries are never listed here."
+      subtitle="Pieces that a platform has confirmed as published. Planned or private pieces and tests are never listed here."
       actions={
         <Link className="btn" href="/content" data-testid="published-content-link">
           <Icon name="inbox" size={15} /> Content Command Center
@@ -93,13 +94,13 @@ function Library({ mode }: { mode: ApiMode }) {
                 <EmptyState icon="check" title="Nothing has been published" testId="published-empty">
                   {d.explanation}
                 </EmptyState>
-                <div data-testid="published-not-publications">
-                  <Notice tone="info">
-                    <strong>What exists instead, none of it published:</strong> {d.not_publications.prepared_schedules} prepared schedule(s),{" "}
-                    {d.not_publications.synthetic_deliveries} synthetic delivery record(s) and {d.not_publications.synthetic_receipts} synthetic receipt(s), and{" "}
+                <details className="support small" data-testid="published-not-publications">
+                  <summary>What is not counted as published</summary>
+                  <p>
+                    {d.not_publications.prepared_schedules} prepared schedule(s), {d.not_publications.synthetic_deliveries} test delivery record(s), {d.not_publications.synthetic_receipts} test receipt(s) and{" "}
                     {d.not_publications.private_uploads} private upload(s) that the public cannot see. Rule: {d.rule}.
-                  </Notice>
-                </div>
+                  </p>
+                </details>
               </div>
             ) : (
               <>
@@ -153,6 +154,7 @@ function Library({ mode }: { mode: ApiMode }) {
           </section>
         )}
       </SectionGate>
+      {list.state.data?.items.length === 0 ? <ReadyPieces mode={mode} tenantId={tenantParam} admin={admin} /> : null}
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function InvitationView({ mode }: { mode: ApiMode }) {
     try {
       const r = await authApi.invitationStart({ tenant_id: i.client, redirect_uri: `${window.location.origin}/auth/callback` });
       const url = safeIdpUrl(r.authorization_url);
-      if (!url) throw new Error("The backend returned a sign-in address this console does not open.");
+      if (!url) throw new Error("The address of the sign-in service is not a safe one and was not opened.");
       keepInvitation(i);
       window.location.assign(url);
     } catch (e) {

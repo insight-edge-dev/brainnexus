@@ -33,6 +33,8 @@ const CLIENT_TABS = [
   ["/workspace/niches", "Brand niches"],
   ["/workspace/strategy", "Content strategy"],
   ["/intelligence/knowledge", "Knowledge levels"],
+  ["/intelligence/claims", "Claims"],
+  ["/intelligence/withdrawn", "Withdrawn"],
   ["/intelligence/why", "Why this topic"],
   ["/intelligence/brain", "Central Brain"],
   ["/learning", "Learning Center"],
@@ -58,7 +60,7 @@ export function LdError({ error, testId = "ld-error" }: { error: unknown; testId
     <div className="notice bad" role="alert" data-testid={testId} data-code={e.code}>
       <Icon name="alert" size={16} />
       <div>
-        <strong>{e.hint ?? "The backend refused the request."}</strong> {e.message} (<code>{e.code}</code>)
+        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
         {e.correlationId ? (
           <span className="small muted">
             {" "}· correlation <code>{e.correlationId}</code>
@@ -120,7 +122,7 @@ export function ScopeNote({ children }: { children: ReactNode }) {
 export function LabelLine() {
   return (
     <p className="small muted" data-testid="ld-label" style={{ margin: 0 }}>
-      Sandbox: real collectors, provider calls and publishing stay disabled.
+      Here real collectors, AI services and publishing stay switched off.
     </p>
   );
 }

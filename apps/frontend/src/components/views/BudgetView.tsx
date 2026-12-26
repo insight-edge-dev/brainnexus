@@ -32,9 +32,9 @@ const PROVIDERS_SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDER
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · Cost control"
+      eyebrow="Insights"
       title="Budget & Usage"
-      subtitle="Read-only summary of the zero-spend sandbox: real execution, approved caps, real spend and synthetic test credits, exactly as the backend reports them. Nothing here charges, tops up or raises a cap."
+      subtitle="What may be spent, what has been spent and what was refused. This page only reads: it cannot raise a limit or start a payment."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>

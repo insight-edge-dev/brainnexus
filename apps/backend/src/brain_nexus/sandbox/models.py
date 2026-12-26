@@ -544,6 +544,10 @@ class CalendarEntryOut(ResponseModel):
     test_run: bool = False  # Mission 44
     media_status: MediaStatus | None = None  # Mission 44: of the files made for it; None: none yet
     publication_progress: JobProgress | None = None  # Mission 45: the publication job of its piece, in plain words; None: none yet
+    # Mission 45, read from the stored times by the list and the detail:
+    conflicts: list[str] = Field(default_factory=list)  # entries on the same channel nearer than its smallest gap
+    time_passed: bool = False  # its time has gone by and nothing of it is published
+    publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
     synthetic: Literal[True] = True
 
 
@@ -551,6 +555,27 @@ class CalendarEntryList(Page):
     items: list[CalendarEntryOut]
     counts: dict[str, int]  # lower-case status -> count (snake_case wire keys)
     synthetic: Literal[True] = True
+
+
+class CalendarNeighbour(ResponseModel):
+    entry_id: str
+    topic: str
+    planned_date: str
+    slot_local: str
+    timezone: str
+    minutes: int  # between the two times
+
+
+class CalendarSlotCheck(ResponseModel):
+    """What a time means before somebody saves it. Writes nothing."""
+    channel_id: str
+    timezone: str
+    scheduled_at_utc: UtcTimestamp
+    notes: list[str]
+    past: bool
+    min_gap_minutes: int
+    conflicts: list[CalendarNeighbour]
+    taken: bool  # another active entry holds exactly this time: saving is refused
 
 
 class ScheduleIntentOut(ResponseModel):
@@ -1008,6 +1033,21 @@ class PromptReleaseOut(ResponseModel):
     approval_id: str | None = None
     reason: str | None = None
     created_at: str | None = None
+    used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
+
+
+class PromptTargetOut(ResponseModel):
+    """An instruction that model calls follow (Mission 45)."""
+    role_id: str
+    capability_id: str
+    role_name: str
+    used_for: list[str]
+    active_version_id: str | None = None  # None: the fixed rules alone
+
+
+class PromptTargetList(ResponseModel):
+    items: list[PromptTargetOut]
+    synthetic: Literal[True] = True
 
 
 class PromptRegistryOut(ResponseModel):
@@ -1018,6 +1058,7 @@ class PromptRegistryOut(ResponseModel):
     active: PromptVersionOut
     releases: list[PromptReleaseOut]
     implemented: bool
+    used_for: list[str] = []  # Mission 45: the model tasks that follow this instruction
     gates: list[str]
     note: str
     synthetic: Literal[True] = True
@@ -1102,6 +1143,7 @@ class CredentialEventCreate(RequestModel):
     rotation_method: Literal["provider_console", "oauth_reauthorization", "manual_vault_update"] | None = None
     exposure_surfaces: list[Literal["prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
                                     "outside_connector", "unknown"]] = Field(default_factory=list, max_length=8)
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
     description: str = Field(min_length=3, max_length=500)
     availability_overrides: list[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
                                          "disable_kill_switch", "reuse_exposed_credential"]] = Field(
@@ -2108,6 +2150,8 @@ class UsageRecordCreate(RequestModel):
     reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")] | None = None
     source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
     synthetic: bool = True
+    # the account at the provider, as a name or reference; never a key
+    provider_account_ref: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$")] | None = None
     occurred_at: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
 
 
@@ -2130,6 +2174,7 @@ class UsageRecordOut(ResponseModel):
     reservation_id: str | None
     source: str
     occurred_at: str | None
+    provider_account_ref: str | None = None
     record_sha256: str
     created_at: str | None
     duplicate: bool = False

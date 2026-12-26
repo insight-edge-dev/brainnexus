@@ -29,6 +29,7 @@ import type {
   CalendarEntryDetail,
   CalendarEntryList,
   CalendarEntryOut,
+  CalendarSlotCheck,
   CalendarExecutionSummary,
   CalendarList,
   CalendarPlanCreate,
@@ -85,6 +86,7 @@ import type {
   PromptRegistryOut,
   PromptRollbackCreate,
   PromptRollbackResult,
+  PromptTargetList,
   ReceiptList,
   ReconcileReport,
   RecoveryControlsOut,
@@ -153,7 +155,7 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
       cache: "no-store",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -266,7 +268,7 @@ async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, bo
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -338,6 +340,9 @@ export const sandboxApi = {
   calendarEntries: (brandId: string, start: string, end: string) =>
     sandboxGet<CalendarEntryList>(`calendar/entries?${new URLSearchParams({ brand_id: brandId, start, end })}`),
   calendarEntry: (entryId: string) => sandboxGet<CalendarEntryDetail>(`calendar/entries/${idSegment(entryId)}`),
+  /** What a time means before it is saved: the instant, what is too close, whether it has passed. */
+  calendarSlot: (q: { brand_id: string; channel_id: string; planned_date: string; slot_local: string; timezone?: string; entry_id?: string }) =>
+    sandboxGet<CalendarSlotCheck>(`calendar/slot?${new URLSearchParams(stripEmpty(q))}`),
   calendarSchedules: (brandId: string) =>
     sandboxGet<ScheduleIntentList>(`calendar/schedules?${new URLSearchParams({ brand_id: brandId })}`),
   calendarConfig: (brandId: string) => sandboxGet<ChannelConfigList>(`calendar/config?${new URLSearchParams({ brand_id: brandId })}`),
@@ -382,6 +387,7 @@ export const sandboxApi = {
   // W21 prompt optimization (a release pending a human; never promoted automatically)
   promptOptimizations: (brandId: string) =>
     sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
+  promptTargets: (brandId: string) => sandboxGet<PromptTargetList>(`prompts/targets?${new URLSearchParams({ brand_id: brandId })}`),
   promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
     sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
   rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>

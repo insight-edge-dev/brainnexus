@@ -10,11 +10,30 @@ STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_col
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 
 
+def drop_m45_conversions(engine) -> None:
+    """Journeys, sources and events: append-only, and the 0071 downgrade refuses while one exists."""
+    with engine.begin() as c:
+        if c.execute(text("SELECT to_regclass('conversion_events')")).scalar() is None:
+            return
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("conversion_events", "callback_accounts"):
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
+        c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
+
+
 def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
+    drop_m45_conversions(engine)
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
+        if c.execute(text("SELECT to_regclass('knowledge_entries')")).scalar() is not None:  # Mission 45: the library (0079)
+            for t in ("client_intelligence_items", "shared_knowledge_items"):
+                c.execute(text(f"DELETE FROM knowledge_chunks WHERE item_id IN (SELECT item_id FROM {t} WHERE entry_id IS NOT NULL)"))
+                c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+            for t in ("knowledge_tries", "knowledge_feed_jobs", "knowledge_entry_versions", "knowledge_entries"):
+                c.execute(text(f"DELETE FROM {t}"))
+        for t in ("competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

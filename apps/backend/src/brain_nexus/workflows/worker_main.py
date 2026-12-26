@@ -178,6 +178,8 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in MEDIA_CLOUDINARY_CREDENTIALS]
     if (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "").strip().lower() in TRUTHY:
         out.append("BN_YOUTUBE_CONNECT_ENABLED belongs to the API alone (connecting a channel is a person's action)")
+    if held := [k for k in names if k.upper().startswith("BN_CALLBACK_KEY_")]:
+        out.append("the keys of reporting sources belong to the API alone: " + ", ".join(held))
     if role == "publisher":
         cred = [k for k in cred if k not in PUBLISHER_CREDENTIALS]
         if (env.get(PUBLISHER_ENABLED_ENV) or "0").strip() != "1":
@@ -678,6 +680,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.agents.central_brain.production_b9c_handover import start_relay
 
             start_relay(getattr(workers[0], "_bn_db", None), pulse_stop, env.get)  # Mission 44: queued production runs
+            from brain_nexus.config.settings import load_settings
+            from brain_nexus.memory.feed_work import start_feed_loop
+
+            start_feed_loop(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop, env.get)  # Mission 45: fed knowledge
         if role == "publisher":
             from brain_nexus.publishing.engine.receipts import start_receipt_loop
 
