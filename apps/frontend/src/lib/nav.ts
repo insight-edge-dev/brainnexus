@@ -59,6 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/platform", label: "Platform Admin", icon: "server" },
       { href: "/platform/clients", label: "Clients", icon: "users" },
+      { href: "/platform/guardian", label: "Watch & Alerts", icon: "health" },
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/release", label: "Release Origin", icon: "shield" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
@@ -66,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/provider-selection", label: "Provider Selection", icon: "settings" },
       { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
+      { href: "/workspace/watch", label: "Queue & Connections", icon: "clock" },
       { href: "/settings/content", label: "Content Settings", icon: "settings" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
       { href: "/executions", label: "Executions", icon: "activity" },

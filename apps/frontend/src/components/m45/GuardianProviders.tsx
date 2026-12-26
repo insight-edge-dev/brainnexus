@@ -1,0 +1,189 @@
+"use client";
+
+/** Balances of the providers, their errors, backups and the receivers of alerts (Mission 45, T20, T21, T24). For the Super Admin. */
+import { useCallback, useId, useState } from "react";
+import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList } from "../../contracts/generated";
+import { formatUtc } from "../../lib/format";
+import { amountFrom, balanceText, guardianApi, valueText } from "../../lib/guardian-ops-client";
+import type { ApiMode } from "../../lib/mode";
+import { useSandbox } from "../../lib/use-sandbox";
+import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
+import { SectionGate } from "../m41/common";
+import { EmptyState, Notice } from "../ui/primitives";
+import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
+
+const NAME: Record<string, string> = { openai: "OpenAI", elevenlabs: "ElevenLabs", heygen: "HeyGen" };
+const CLASS: Record<string, string> = {
+  billing: "Payment", quota: "Credit used up", hard_limit: "Spending limit", sign_in: "Key refused", rate: "Too many at once", transient: "No answer or a short fault", order: "The order itself", own_stop: "Stopped by us", unknown: "Not known",
+};
+const pname = (p: string) => NAME[p] ?? p;
+
+export function ProviderHealthView({ mode }: { mode: ApiMode }) {
+  const r = useSandbox<ProviderHealth>(mode, guardianApi.providers);
+  const act = useAction();
+  const [stating, setStating] = useState<ProviderRunway | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <GuardianFrame mode={mode} section="providers" title="Providers" subtitle="How long each balance lasts and what went wrong with orders. Nothing is topped up automatically.">
+      <ActionStatus a={act} testId="balance" />
+      <SectionGate state={r.state} retry={r.retry} what="The balances" testId="runway-state">
+        {(d) => (
+          <Card id="runway" title="Balances" sub="A balance older than 7 days counts as not known.">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Balances">
+              <table>
+                <thead><tr><th>Provider</th><th>Left</th><th>Lasts</th><th>State</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {d.runway.map((x) => (
+                    <tr key={x.provider_id} data-testid="runway" data-provider={x.provider_id} data-state={x.state}>
+                      <td>{pname(x.provider_id)}<div className="small muted">{x.as_of ? `${x.source === "provider" ? "Read from the provider" : `Stated by ${x.person_name}`}, ${formatUtc(x.as_of)}` : "No balance stated"}</div></td>
+                      <td>{balanceText(x.left, x.unit)}{x.used_since ? <div className="small muted">{balanceText(x.used_since, x.unit)} used or held since then</div> : null}</td>
+                      <td>{x.days_left === null ? (x.state === "ok" ? "nothing used lately" : "not known") : `about ${x.days_left} day(s)`}{x.spike ? <div className="small">The last day used {x.spike} times more than usual.</div> : null}</td>
+                      <td><StateBadge state={x.state} /><div className="small muted">{x.reason}</div></td>
+                      <td>
+                        <div className="row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
+                          <button type="button" className="btn btn-sm" data-testid="balance-state" onClick={() => (act.reset(), setStating(x))}>State the balance…</button>
+                          <button type="button" className="btn btn-sm" aria-expanded={open === x.provider_id} onClick={() => setOpen(open === x.provider_id ? null : x.provider_id)}>Earlier</button>
+                        </div>
+                        {open === x.provider_id ? <Statements mode={mode} provider={x.provider_id} /> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
+      </SectionGate>
+      <Errors mode={mode} />
+      {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
+    </GuardianFrame>
+  );
+}
+
+function Statements({ mode, provider }: { mode: ApiMode; provider: string }) {
+  const load = useCallback(() => guardianApi.statements(provider), [provider]);
+  const s = useSandbox<BalanceStatementList>(mode, load);
+  return (
+    <SectionGate state={s.state} retry={s.retry} what="Earlier balances" testId="statements" rows={1}>
+      {(d) => d.items.length ? <ol className="small">{d.items.map((x) => <li key={x.recorded_at}>{formatUtc(x.as_of)} · {balanceText(x.amount, x.unit)} · {x.person_name} · {x.proof}</li>)}</ol> : <p className="small muted">None.</p>}
+    </SectionGate>
+  );
+}
+
+function BalanceForm({ x, busy, error, onCancel, onSend }: { x: ProviderRunway; busy: boolean; error: unknown; onCancel: () => void; onSend: (amount: number, name: string, at: string, proof: string) => void }) {
+  const id = useId();
+  const [amount, setAmount] = useState("");
+  const [name, setName] = useState("");
+  const [at, setAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const n = amountFrom(amount, x.unit);
+  const when = new Date(`${at}Z`);
+  return (
+    <ReasonDialog title={`Balance of ${pname(x.provider_id)}`} confirmLabel="Record it" minLength={5} reasonLabel="Proof: where did you see it? (page of the account, invoice)" busy={busy} confirmDisabled={n === null || name.trim().length < 3 || Number.isNaN(when.getTime())} testId="balance-dialog" onCancel={onCancel} onConfirm={(proof) => onSend(n!, name.trim(), when.toISOString(), proof)}>
+      <p>Open the account of the provider and copy what it says now. This buys nothing.</p>
+      <div className="field"><label htmlFor={`${id}-a`}>{x.unit === "credits" ? "Credits left" : "Money left, in US dollars"}</label><input id={`${id}-a`} className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={amount !== "" && n === null} data-testid="balance-amount" />{amount !== "" && n === null ? <span className="field-hint">Enter a number{x.unit === "credits" ? " without decimals" : ", for example 12.50"}.</span> : null}</div>
+      <div className="field"><label htmlFor={`${id}-t`}>Seen at (UTC)</label><input id={`${id}-t`} type="datetime-local" className="input" value={at} onChange={(e) => setAt(e.target.value)} /></div>
+      <div className="field"><label htmlFor={`${id}-n`}>Who read it</label><input id={`${id}-n`} className="input" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="balance-name" /></div>
+      {error ? <ActionError error={error} testId="balance-dialog-error" /> : null}
+    </ReasonDialog>
+  );
+}
+
+function Errors({ mode }: { mode: ApiMode }) {
+  const [days, setDays] = useState(7);
+  const load = useCallback(() => guardianApi.errors(days), [days]);
+  const e = useSandbox<ProviderErrorList>(mode, load);
+  return (
+    <Card id="errors" title="Errors of orders" sub="From the recorded orders. Test orders are left out." actions={<select className="select" aria-label="Period" value={days} onChange={(x) => setDays(Number(x.target.value))} style={{ width: "auto" }}><option value={1}>Last day</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select>}>
+      <SectionGate state={e.state} retry={e.retry} what="The errors" testId="errors-state">
+        {(d) => d.total ? (
+          <div className="stack">
+            <div className="row" style={{ flexWrap: "wrap", gap: "0.5rem" }}>{d.counts.map((c) => <span key={`${c.provider_id}-${c.error_class}`} className="badge badge-neutral" data-testid="error-count">{pname(c.provider_id)}: {CLASS[c.error_class] ?? c.error_class} · {c.count}</span>)}</div>
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Errors">
+              <table>
+                <thead><tr><th>When</th><th>Order</th><th>What</th><th>What the system did</th></tr></thead>
+                <tbody>{d.items.map((x) => (
+                  <tr key={x.request_id} data-testid="provider-error" data-class={x.error_class}>
+                    <td className="small">{formatUtc(x.at)}</td>
+                    <td>{pname(x.provider_id)} · {x.operation}<div className="small muted">{x.tenant_id}{x.brand_id ? ` · ${x.brand_id}` : ""}</div></td>
+                    <td>{CLASS[x.error_class] ?? x.error_class}<div className="small muted">{[x.provider_code, x.http_status ? `answer ${x.http_status}` : null].filter(Boolean).join(" · ") || "no code reported"}</div></td>
+                    <td>{x.what_happened}{x.needs_settling ? <div className="small"><strong>A person must settle it.</strong></div> : null}</td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+          </div>
+        ) : <EmptyState icon="check" title="No error in this period" />}
+      </SectionGate>
+    </Card>
+  );
+}
+
+const Q: [string, string, string][] = [["backup_age", "Newest backup", "hours"], ["restore_check", "Restore check", "days"], ["restore_time", "Time a restore takes", "minutes"], ["backup_away", "Copy away from the server", "yes"]];
+
+export function BackupsView({ mode }: { mode: ApiMode }) {
+  const b = useSandbox<BackupHealth>(mode, guardianApi.backups);
+  return (
+    <GuardianFrame mode={mode} section="backups" title="Backups" subtitle="Read from the records of the backup and restore scripts. A backup counts once a restore of it was checked.">
+      <SectionGate state={b.state} retry={b.retry} what="The backups" testId="backups-state">
+        {(d) => (
+          <Card id="backups" title="State of the backups">
+            <ul className="list">
+              {Q.map(([k, label, unit]) => { const a = d.answers[k]; return a ? (
+                <li key={k} className="list-row" data-testid="backup-answer" data-key={k} data-state={a.state}>
+                  <StateBadge state={a.state} />
+                  <div className="grow"><div className="list-title">{label}: {k === "backup_age" || k === "restore_check" ? (a.value === null ? "not known" : `${valueText(a.value, unit)} ago`) : valueText(a.value, unit)}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{a.text}</div></div>
+                </li>) : null; })}
+            </ul>
+            <p className="small muted">{d.backup_at ? `Newest backup: ${formatUtc(d.backup_at)}, ${d.backup_where}.` : "No backup found."}{d.failed_at ? ` Last failed attempt: ${formatUtc(d.failed_at)}.` : ""}{d.restore_at ? ` Last restore check: ${formatUtc(d.restore_at)}.` : ""}</p>
+            {d.restore_problems.length ? <Notice tone="bad">{d.restore_problems.join(" · ")}</Notice> : null}
+            <details className="small"><summary>How to make a backup and check it</summary><pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0" }}>./dev.sh sandbox backup{"\n"}./dev.sh sandbox restore-check</pre><p>The check restores the newest backup into a database of its own, compares it and removes that database again.</p></details>
+          </Card>
+        )}
+      </SectionGate>
+    </GuardianFrame>
+  );
+}
+
+export function ReceiversView({ mode }: { mode: ApiMode }) {
+  const l = useSandbox<ReceiverList>(mode, guardianApi.receivers);
+  const act = useAction();
+  const [adding, setAdding] = useState(false);
+  const change = (r: Receiver, enabled: boolean) => act.run(async () => { await guardianApi.changeReceiver(r.receiver_id, { version: r.version, enabled, min_severity: r.min_severity }); l.refresh(); return `${r.name} is switched ${enabled ? "on" : "off"}.`; });
+  return (
+    <GuardianFrame mode={mode} section="receivers" title="Alert receivers" subtitle="Where alerts go besides this application, so that they reach somebody who is not looking at it." actions={<button type="button" className="btn btn-primary" data-testid="receiver-add" onClick={() => (act.reset(), setAdding(true))}>Add a receiver</button>}>
+      <ActionStatus a={act} testId="receiver" />
+      <SectionGate state={l.state} retry={l.retry} what="The receivers" testId="receivers-state">
+        {(d) => (
+          <div className="stack">
+            {d.delivery_enabled ? null : <Notice tone="warn"><span data-testid="delivery-off">Sending is switched off on this server (BN_ALERT_DELIVERY_ENABLED). Alerts are only shown in the application.</span></Notice>}
+            <Card id="receivers" title="Receivers" sub="Only the title, the severity and the page are sent. No text of a client.">
+              {d.items.length ? <ul className="list">{d.items.map((r) => (
+                <li key={r.receiver_id} className="list-row" data-testid="receiver" style={{ flexWrap: "wrap" }}>
+                  <StateBadge state={r.enabled ? "ok" : "unknown"} label={r.enabled ? "On" : "Off"} />
+                  <div className="grow" style={{ minWidth: 200 }}><div className="list-title">{r.name} · {r.kind === "telegram" ? "Telegram" : "Webhook"}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{r.min_severity === "critical" ? "Only what needs action now" : "Every warning"} · setting {r.secret_name}{r.last_delivery ? ` · last: ${r.last_delivery.result === "delivered" ? "delivered" : `not delivered (${r.last_delivery.code})`}${r.last_delivery.at ? `, ${formatUtc(r.last_delivery.at)}` : ""}${r.last_delivery.stand_in ? ", test network" : ""}` : " · nothing sent yet"}</div></div>
+                  <button type="button" className="btn btn-sm" disabled={act.busy} onClick={() => void act.run(async () => { const x = await guardianApi.testReceiver(r.receiver_id); l.refresh(); if (x.result === "delivered") return `The test message arrived (${x.receipt}).`; throw new Error(x.code === "DELIVERY_OFF" ? "Not sent: sending is switched off on this server." : `Not delivered: ${x.code}.`); })}>Send a test</button>
+                  <button type="button" className="btn btn-sm" disabled={act.busy} data-testid="receiver-switch" onClick={() => void change(r, !r.enabled)}>{r.enabled ? "Switch off" : "Switch on"}</button>
+                </li>))}</ul> : <EmptyState icon="bell" title="No receiver yet">Alerts are shown only in this application.</EmptyState>}
+            </Card>
+          </div>
+        )}
+      </SectionGate>
+      {adding ? <ReceiverForm busy={act.busy} error={act.error} onCancel={() => (act.reset(), setAdding(false))} onSend={(b) => void act.run(async () => { await guardianApi.addReceiver(b); setAdding(false); l.refresh(); return `${b.name} is added and still off. Send a test, then switch it on.`; })} /> : null}
+    </GuardianFrame>
+  );
+}
+
+function ReceiverForm({ busy, error, onCancel, onSend }: { busy: boolean; error: unknown; onCancel: () => void; onSend: (b: ReceiverIn) => void }) {
+  const id = useId();
+  const [v, setV] = useState({ kind: "telegram" as ReceiverIn["kind"], secret: "BN_ALERT_SENDER", target: "BN_ALERT_CHAT", low: false });
+  const good = (s: string) => /^BN_ALERT_[A-Z0-9_]{2,60}$/.test(s);
+  return (
+    <ReasonDialog title="Add a receiver of alerts" confirmLabel="Add it" minLength={2} reasonLabel="Name" busy={busy} testId="receiver-dialog" confirmDisabled={!good(v.secret) || (v.kind === "telegram" && !good(v.target))} onCancel={onCancel} onConfirm={(name) => onSend({ kind: v.kind, name: name.slice(0, 120), secret_name: v.secret, target_name: v.kind === "telegram" ? v.target : null, min_severity: v.low ? "warning" : "critical" })}>
+      <Notice tone="info">Enter only the names of the settings. A person with access to the server puts the values there.</Notice>
+      <div className="field"><label htmlFor={`${id}-k`}>Kind</label><select id={`${id}-k`} className="select" value={v.kind} onChange={(e) => setV({ ...v, kind: e.target.value as ReceiverIn["kind"] })}><option value="telegram">Telegram</option><option value="webhook">Webhook (an address that takes messages)</option></select></div>
+      <div className="field"><label htmlFor={`${id}-s`}>{v.kind === "telegram" ? "Setting with the key of the sender" : "Setting with the address"}</label><input id={`${id}-s`} className="input" value={v.secret} onChange={(e) => setV({ ...v, secret: e.target.value })} /><span className="field-hint">Begins with BN_ALERT_.</span></div>
+      {v.kind === "telegram" ? <div className="field"><label htmlFor={`${id}-t`}>Setting with the chat</label><input id={`${id}-t`} className="input" value={v.target} onChange={(e) => setV({ ...v, target: e.target.value })} /></div> : null}
+      <label className="check-row"><input type="checkbox" checked={v.low} onChange={(e) => setV({ ...v, low: e.target.checked })} /> Send warnings too, not only what needs action now</label>
+      {error ? <ActionError error={error} testId="receiver-dialog-error" /> : null}
+    </ReasonDialog>
+  );
+}

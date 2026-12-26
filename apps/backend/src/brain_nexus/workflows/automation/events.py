@@ -85,7 +85,7 @@ def next_attempt(store: Any, tid: str, run_id: str) -> dict[str, Any] | None:
         run, _ = store._guard_and_queue(
             conn, runner_principal(tid, r["brand_id"], f"retry:{run_id}"), tid, a, trigger=r["trigger"],
             idem=f"{root}:auto:{n}", account_id=r["account_id"], schedule_id=r["schedule_id"],
-            scheduled_for=r["scheduled_for"], attempt=n, event=plan.get("event_context"),
+            scheduled_for=r["scheduled_for"], attempt=n, priority=int(r["priority"]), event=plan.get("event_context"),
             topic=None if plan.get("topic_selection") else plan.get("topic_hint"))
         return run
 

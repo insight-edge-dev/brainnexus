@@ -42,10 +42,12 @@ from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.contracts import EventStatus, format_utc
+from brain_nexus.core.guardian.inventory import blocked as ran_out
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import events as EV
+from brain_nexus.workflows.automation import places as PL
 from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
 
@@ -1108,7 +1110,7 @@ class AutomationStore:
     def _guard_and_queue(self, conn: Connection, p: Principal, tid: str, a: dict[str, Any], *, trigger: str,
                          idem: str, account_id: str | None, schedule_id: Any = None,
                          scheduled_for: datetime | None = None, attempt: int = 1, topic: str | None = None,
-                         event: dict[str, Any] | None = None, version: int | None = None
+                         event: dict[str, Any] | None = None, version: int | None = None, priority: int | None = None
                          ) -> tuple[dict[str, Any], bool]:
         """Every execution guard, under the per-client row lock. Returns (run, created). Mission 43: ``topic`` fixes
         the run's topic (a content request, or a retry of the same topic); ``event`` records what started it;
@@ -1129,6 +1131,8 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
+        if not test and (why := ran_out(conn, tid, a["brand_id"])) is not None:  # Mission 45 (T25)
+            raise ClientError(409, why, "something this client's work depends on ran out and its renewal is not recorded")
         if test and version is not None:
             if self._version(conn, a["automation_id"], version)["state"] not in ("VALIDATED", "APPROVED"):
                 raise ClientError(409, "NOT_VALIDATED", "a test run needs a validated version")
@@ -1203,11 +1207,12 @@ class AutomationStore:
         conn.execute(text(
             "INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, schedule_id,"
             " account_id, trigger, scheduled_for, idempotency_key, status, estimated_cost_microcredits, attempt,"
-            " detail, created_by) VALUES (:r, :t, :b, :a, :v, :s, :acc, :tr, :sf, :k, :st, :e, :at,"
-            " CAST(:d AS jsonb), :u)"),
+            " detail, created_by, priority) VALUES (:r, :t, :b, :a, :v, :s, :acc, :tr, :sf, :k, :st, :e, :at,"
+            " CAST(:d AS jsonb), :u, :pr)"),
             {"r": rid, "t": tid, "b": a["brand_id"], "a": uuid.UUID(a["automation_id"]), "v": version,
              "s": schedule_id, "acc": account_id, "tr": trigger, "sf": scheduled_for, "k": idem, "st": status,
              "e": ceiling, "at": attempt, "u": p.actor_id,
+             "pr": PL.priority_of(trigger, event) if priority is None else priority,  # Mission 45 (T09)
              "d": _json({"plan": plan, "warnings": res["warnings"], "takeover_fence": int(fence["fence"])})})
         self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.run_queued", str(rid),
                     {"automation_id": a["automation_id"], "version": version, "trigger": trigger,
@@ -1375,8 +1380,9 @@ class AutomationStore:
                 return row(r) if r else {}
             running = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND"
                                         " status='running'"), {"t": tid}).scalar_one()
-            if not resumed and running >= lim["max_concurrent_runs"]:
-                return row(r)  # stays queued; the next tick takes it
+            if not resumed and PL.why_wait(conn, tid, dict(r), running=running, client_limit=lim["max_concurrent_runs"],
+                                           lock=True) is not None:
+                return row(r)  # stays queued; the next tick or its own workflow tries again (Mission 45, T09)
             if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
             try:
@@ -1599,19 +1605,22 @@ class AutomationStore:
             self._audit(conn, tid, None, p.actor_id, "automation.scheduler_tick", tid,
                         {"queued": len(out["queued"]), "skipped": len(out["skipped"]), "missed": out["missed"]})
             queued = conn.execute(text(
-                "SELECT run_id, automation_id FROM automation_runs WHERE tenant_id=:t AND status='queued'"
-                " AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY created_at"), {"t": tid, "b": brand}).all()
+                "SELECT run_id, automation_id, priority FROM automation_runs WHERE tenant_id=:t AND status='queued'"
+                " AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY priority, created_at"), {"t": tid, "b": brand}).all()
         if executor is None:
             return out
-        # fairness inside a client: round-robin across automations; the client's own concurrency cap bounds it
-        by_auto: dict[str, list[str]] = {}
-        for rid, aid in queued:
-            by_auto.setdefault(str(aid), []).append(str(rid))
+        # fairness inside a client: urgent work first (Mission 45, T09), then round-robin across automations; the client's
+        # own concurrency cap bounds it
         order: list[str] = []
-        while any(by_auto.values()):
-            for k in list(by_auto):
-                if by_auto[k]:
-                    order.append(by_auto[k].pop(0))
+        for level in range(4):
+            by_auto: dict[str, list[str]] = {}
+            for rid, aid, pr in queued:
+                if pr == level:
+                    by_auto.setdefault(str(aid), []).append(str(rid))
+            while any(by_auto.values()):
+                for k in list(by_auto):
+                    if by_auto[k]:
+                        order.append(by_auto[k].pop(0))
         for rid in order[: max_execute if max_execute is not None else len(order)]:
             r = self.execute(p, tid, rid, executor)
             out["executed"].append({"run_id": rid, "status": r.get("status")})
