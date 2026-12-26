@@ -166,7 +166,7 @@ test("Content Command Center: the rows are this client's own backend records, la
     const it = byId.get(id);
     expect(it, `row ${id} is a record of this client`).toBeTruthy();
     const row = page.locator(`[data-testid=content-row][data-content-id="${id}"]`);
-    if (it!.synthetic) await expect(row.locator(".badge", { hasText: /^synthetic$/ }).first(), id).toBeVisible();
+    if (it!.synthetic) await expect(row.getByText(/^(synthetic|TEST FIXTURE)$/).first(), id).toBeVisible();
   }
   // scheduled is never shown as published; nothing is published while live publishing is OFF
   for (const r of await page.locator("[data-testid=content-row][data-status=scheduled] [data-testid=content-row-status]").all()) await expect(r).not.toHaveClass(/badge-ok/);

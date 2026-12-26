@@ -66,7 +66,7 @@ P05-10 | Live monitoring, history, retry limits | executions/\{kind\};automation
 P05-11 | Three clients run on their own Temporal schedules | automations/schedules | /automations | two_clients;three_clients;scheduler
 P06-01 | OpenAI text and structured output through the gateway | staging-eval | /providers | openai | adapter ready, never called for real | BLOCKED_AUTHORIZATION
 P06-02 | OpenAI pictures | media/generations | /providers;/benchmark | openai_image;image | adapter ready, never called for real | BLOCKED_AUTHORIZATION
-P06-03 | OpenAI image understanding for review of finished frames |  | /creative/qc | test_ | no code sends a picture to a model for review; asked of lane A | MISSING
+P06-03 | OpenAI image understanding for review of finished frames |  | /creative/qc | test_ | no code sends a picture to a model for review; not built: the price of picture input is not confirmed and the test budget's orders are used up. A person looks at every piece | MISSING
 P06-04 | OpenAI embeddings |  |  | embedding | see P04-09 | PARTIALLY_IMPLEMENTED
 P06-05 | ElevenLabs models, voices, previews, credits | studio/speech-models;studio/library-voices;elevenlabs/readiness | /studio | speech_models;elevenlabs
 P06-06 | ElevenLabs narration English and Hindi with timing | media/generations | /studio | speech | adapter ready, never called for real | BLOCKED_AUTHORIZATION
@@ -87,13 +87,13 @@ P07-07 | The stored choice is used by the run | production/runs | /studio;/produ
 P08-01 | Scene and shot plan, variety | creative/lab | /creative/briefs | m44_direction;media_quality | shot-by-shot edit is in the product and passes the repetition check with stand-in pictures; not yet judged with real pictures and a real voice | PARTIALLY_IMPLEMENTED
 P08-02 | Typography and composition at professional level | creative/lab | /creative/briefs | m44_static_pages;media_quality;required_notice | new type and layouts looked at with stand-in pictures; the owner's look at real pieces is still open | PARTIALLY_IMPLEMENTED
 P08-03 | Charts and figures from verified calculations | creative/lab | /creative/briefs | chart;calculation;dataset
-P08-04 | Presenter, B-roll and motion clips in the final cut | media/generations | /creative/briefs | presenter | Video 1 scenes not yet in the creative engine | PARTIALLY_IMPLEMENTED
+P08-04 | Presenter, B-roll and motion clips in the final cut | media/generations | /creative/briefs | presenter | clips of every kind can be scenes; the hybrid Short of the full test is still held by a check, and no real clip exists | PARTIALLY_IMPLEMENTED
 P08-05 | Audio mix, narration and caption timing | creative/audio;creative/subtitles | /content/[contentId] | speech;caption;subtitle
 P08-06 | Aspect ratios, thumbnails, carousels | creative/render | /creative/briefs | thumbnail;carousel;aspect
 P08-07 | Rights and disclosures | creative/assets/\{sha\}/rights;rights/check | /media/library | rights;disclosure
 P08-08 | A real run never contains a stand-in | production/runs |  | without_the_model_there_is_no_script;missing_asset_names_itself | 
-P09-01 | Real benchmark, small stage of four pieces | benchmark | /benchmark | real_benchmark | not generated: preparation in lane A, then the owner's authorization | BLOCKED_AUTHORIZATION
-P09-02 | Real benchmark, all formats | benchmark | /benchmark | real_benchmark | after the small stage is accepted | BLOCKED_AUTHORIZATION
+P09-01 | Real benchmark, small stage of four pieces | benchmark | /benchmark | real_benchmark | ready to start; it needs the owner's typed permission | BLOCKED_AUTHORIZATION
+P09-02 | Real benchmark, all formats | benchmark | /benchmark | real_benchmark | 16 of 18 pieces pass their checks with stand-ins; then after the small stage is accepted | BLOCKED_AUTHORIZATION
 P10-01 | Checks look at the finished file; a serious defect blocks | creative/lab/qc | /creative/qc | media_quality
 P10-02 | A person's acceptance is separate from the score | content/items/\{content_id\}/approve | /content/[contentId] | approve
 P11-01 | Request to archive: whole life of a piece | content/lifecycle;content/requests | /content;/content/requests | content_lifecycle;lifecycle

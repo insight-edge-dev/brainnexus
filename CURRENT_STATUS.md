@@ -1,4 +1,22 @@
-# Current Status — updated 2026-12-25 (Mission 44 PAUSED, not completed; Mission 43 integrated; Production HOLD)
+# Current Status — updated 2026-12-26 (Mission 44 integrated and running locally; Production HOLD)
+
+> **START HERE: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`** (what works, what waits for the owner, in which order).
+>
+> - Branch `development/dec21-home`, not pushed. Every lane of Mission 44 is merged here. Database at `0061_owner_test_budget`;
+>   next free number `0062`. The backup before the last upgrade is the newest folder in `.local/backups`.
+> - The app runs locally: frontend 3100, backend 8000, workers, development sign-in, simulated WhatsApp gateway. Three synthetic
+>   demo clients produce on their own Temporal schedules.
+> - **No real provider order was ever placed, USD 0 spent, nothing published or uploaded.** The small real test waits for the owner:
+>   `.\dev.ps1 activate-benchmark --guided --stage smoke` (at most USD 5.02). An AI session cannot give or type that permission.
+> - The full real test (18 pieces) must not be started yet: with stand-ins, D11, D12, D13 and D18 are held by their
+>   quality checks.
+> - Production HOLD: no server (T19), no independent review (T47), no named GO (T50), no canary (T51).
+> - Defects: `docs/sandbox/DEFECT_REGISTER_M44.md`. Features: `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv`. Tests: section B of the handoff.
+> - The owner keeps the existing provider keys (no rotation).
+>
+> Everything below is history.
+
+> ### Before: Mission 44 paused, 2026-12-25
 
 > **START HERE: `docs/sandbox/M44_PAUSE_AND_RESUME.md`.** Mission 44 was paused by the owner on 2026-12-25. Its work is committed on
 > `m44/real-generation` (`420ccce`, WIP), `m44/dashboards` (`9f09e66`, WIP), `m44/rc4` (`a840468`, finished) and

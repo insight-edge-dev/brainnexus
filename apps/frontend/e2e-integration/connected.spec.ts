@@ -24,9 +24,9 @@ test("connected mode indicator and backend health on dashboard", async ({ page }
   await expect(page.getByTestId("backend-health")).toContainText("database ok");
   await expect(page.getByTestId("backend-health")).toContainText("Temporal");
   await expect(page.getByTestId("actor-context")).toContainText("sandbox-operator");
-  await expect(page.getByTestId("scope-validation")).toContainText("scope validation: PASSED");
+  await expect(page.getByTestId("scope-validation")).toContainText("Access checked by the server");
   await expect(page.getByTestId("brand-list")).toContainText("Brand A (synthetic)");
-  await expect(page.getByTestId("approvals-waiting")).toContainText("pending");
+  await expect(page.getByTestId("approvals-waiting")).toContainText(/\d+ waits? for a decision/);
   expect(external).toEqual([]);
 });
 
@@ -46,7 +46,14 @@ test("connected approvals come from /sandbox/v1/approvals with HOLD signal", asy
   await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
   // The seeded queue has 3 items; drafts created in Content Studio add more.
   expect(await page.getByTestId("approval-row").count()).toBeGreaterThanOrEqual(3);
+  // Mission 44: newest first, 25 on a page; the seeded signal is the oldest of the queue
   const signal = page.locator("[data-testid=approval-row][data-kind=signal]");
+  const older = page.getByTestId("approvals-older");
+  for (let i = 0; i < 40 && (await signal.count()) === 0 && (await older.isEnabled()); i++) {
+    const first = await page.getByTestId("approval-row").first().innerText();
+    await older.click();
+    await expect.poll(async () => (await page.getByTestId("approval-row").first().innerText()) !== first, { timeout: 15_000 }).toBe(true);
+  }
   await expect(signal).toHaveCount(1);
   await expect(signal.getByTestId("hold-badge")).toHaveText("HOLD");
   await expect(signal.getByTestId("approve-button")).toBeDisabled();
@@ -88,20 +95,20 @@ test("approvals: the author's own pending items cannot be decided by the author 
   }
 });
 
-test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
+test("shell: primary navigation, no entry leads nowhere, live health indicator", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
+  await nav.getByText("Team tools").click(); // Mission 44: the technical pages are folded away for the people of a client
   for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
   // Batch 4: Analytics is implemented (/analytics), so it is a link now. Batch 6 lane G: Brand Memory is implemented
-  // (/memory, read-only views of /sandbox/v1/memory/*); Settings stays planned.
+  // (/memory, read-only views of /sandbox/v1/memory/*).
   await expect(nav.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
   await expect(nav.getByRole("link", { name: "Brand Memory" })).toHaveAttribute("href", "/memory");
-  for (const name of ["Settings"]) {
-    await expect(nav.getByRole("link", { name })).toHaveCount(0);
-    await expect(nav.locator(".is-planned", { hasText: name })).toContainText("Planned");
-  }
+  // Mission 44: a client's menu has the real settings page and no entry that leads nowhere
+  await expect(nav.getByRole("link", { name: "Content Settings" })).toHaveAttribute("href", "/settings/content");
+  await expect(nav.locator(".is-planned")).toHaveCount(0);
   await expect(page.getByTestId("health-indicator")).toContainText("All systems operational", { timeout: 15_000 });
   await expect(page.getByTestId("operator-profile")).toContainText("sandbox-operator");
   for (const t of ["Production HOLD", "Live publishing OFF", "Paid usage OFF", "Spend cap ₹0", "Test files marked TEST FIXTURE", "Sandbox prototype"]) {
@@ -350,6 +357,8 @@ test("content calendar loads real channels, config and entries (publishing block
   await expect(page.getByTestId("config-row")).toHaveCount(10, { timeout: 15_000 });
   await expect(page.locator("[data-testid=config-row][data-platform=whatsapp]")).toHaveCount(7);
   await expect(page.locator("[data-testid=config-row][data-platform=youtube]")).toHaveCount(3);
+  expect(await page.getByTestId("calendar-channel-row").count()).toBeLessThanOrEqual(10); // Mission 44: empty channels are folded
+  await page.getByTestId("calendar-all").check();
   await expect(page.getByTestId("calendar-channel-row")).toHaveCount(10);
   await expect(page.getByTestId("kpi-prepared")).toContainText("Prepared — not published");
   await expect(page.locator("main")).toContainText("A prepared schedule is never sent");
@@ -915,6 +924,8 @@ test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 st
   await submit.click();
   const run = page.getByTestId("production-latest").getByTestId("production-run");
   await expect(run).toBeVisible({ timeout: 200_000 });
+  // Mission 44: the request is accepted at once and a worker carries the run out; the page follows it
+  await expect(run).not.toHaveAttribute("data-status", /^(QUEUED|RUNNING)$/, { timeout: 200_000 });
   const status = (await run.getAttribute("data-status")) ?? "";
   expect(status).not.toMatch(/PUBLISHED/);
   expect(["AWAITING_APPROVAL", "COMPLETED_WITH_HOLDS", "AWAITING_EVIDENCE", "AWAITING_REVIEW"]).toContain(status);

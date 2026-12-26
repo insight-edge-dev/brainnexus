@@ -71,7 +71,9 @@ test("a Super Admin finds a look among all of them and opens it to one client; t
 
   await admin.goto(`/avatar-studio/presenters?tenant=${A}&brand=${A}-brand`);
   await expect(admin.getByTestId("avatar-total")).toContainText(looks.total.toLocaleString("en-US"), WAIT);
-  const target = looks.items.find((x) => !x.selectable) ?? looks.items[0];
+  // never one that the provider labels as a minor: such a look cannot be used at all (422 LABELLED_AS_MINOR)
+  const minor = (x: Person) => /minor|child|teen|kid|boy|girl|baby|year/i.test(JSON.stringify(x));
+  const target = looks.items.find((x) => !x.selectable && !minor(x)) ?? looks.items.find((x) => !minor(x))!;
   await admin.getByTestId("avatar-search").fill(target.name);
   await expect(admin.locator(`[data-testid=person][data-person="${target.person_id}"]`)).toBeVisible(WAIT);
 
@@ -158,7 +160,9 @@ test("a simulated run shows who presents, every studio step and its files", asyn
     expect(r.status, `${path} ${JSON.stringify(r.json).slice(0, 300)}`).toBe(want);
     return r.json;
   };
-  const made = await step(ed, "POST", AU, { brand_id: `${A}-brand`, name: `E2E studio ${Date.now()}`, template_id: "youtube_short_studio" }, 201);
+  // a topic of its own for every run: the calendar takes one active entry per topic and channel (TOPIC_ALREADY_PLANNED)
+  const topic = `How the spread changes the cost of a trade, lesson ${new Date().toISOString().slice(0, 16).replace(/[-T:]/g, "")}`;
+  const made = await step(ed, "POST", AU, { brand_id: `${A}-brand`, name: `E2E studio ${Date.now()}`, template_id: "youtube_short_studio", settings: { topic_hint: topic } }, 201);
   const id = String(made.automation_id);
   expect((await step(ed, "POST", `${AU}/${id}/versions/1/validate`, {}, 200)).valid).toBe(true);
   const approved = await step(ok, "POST", `${AU}/${id}/versions/1/approve`, { note: "E2E: independent review" }, 200);
@@ -173,7 +177,9 @@ test("a simulated run shows who presents, every studio step and its files", asyn
   const steps = graph.nodes.filter((n) => /^(select|generate|compose|quality|store|preview)_/.test(n.id));
   expect(steps).toHaveLength(10);
   // the design check may hold a piece (that is its work); anything else that did not finish is a defect
-  expect(steps.filter((n) => n.state !== "completed" && !/^DESIGN_QUALITY_HELD/.test(n.reason ?? "")).map((n) => [n.id, n.state, n.reason])).toEqual([]);
+  // a step this piece does not need says so (Mission 44); it is never shown as done
+  const unneeded = (n: { id: string; state: string; reason: string | null }) => n.state === "skipped" && /^generate_(b_roll|motion_graphics)_/.test(n.id) && !!n.reason;
+  expect(steps.filter((n) => n.state !== "completed" && !unneeded(n) && !/^DESIGN_QUALITY_HELD/.test(n.reason ?? "")).map((n) => [n.id, n.state, n.reason])).toEqual([]);
   expect(steps.filter((n) => /^(select|store|preview)_/.test(n.id)).map((n) => n.state)).toEqual(["completed", "completed", "completed", "completed"]);
   await expect(ed.getByTestId("run-cast").first()).toBeVisible(WAIT);
   await expect(ed.getByTestId("ex-files")).toBeVisible(WAIT);

@@ -15,7 +15,19 @@ For the owner. Night of 2026-12-26. One page per topic; the action list is secti
 
 ## B. What was checked
 
-@@B@@
+| What | Result |
+|---|---|
+| Both dashboards in a real browser, against the running application | 134 of 134 checks passed, none skipped |
+| Everything behind the pages, final state | 5,757 of 5,758 checks passed. The one that fails is the **full** paid test: four of its 18 pieces are held (section C) |
+| Client: approve, then calendar | a second person approved a piece; its entry is prepared for 1 January 2027; nothing was sent |
+| Automations on their own schedule | they started by themselves for all three clients during the night |
+| Three clients at once | nobody could read another client's data. One client was suspended and activated again |
+| Program stopped by force in the middle of a run | the run went on after the restart; nothing was made twice |
+| Secrets in the project files | none found |
+
+"Passed" means: it works on this computer with invented clients and stand-in media. It is not an RC4 acceptance and not an
+independent review. Nine features count as seen working from end to end ([record](../sandbox/ACCEPTANCE_M44.json)); all others
+stay "built, not verified" in the feature list.
 
 ## C. Content
 
@@ -23,7 +35,7 @@ For the owner. Night of 2026-12-26. One page per topic; the action list is secti
 |---|---|
 | Real pictures, voices, presenters | none yet; they wait for step 1 of section F |
 | Small real stage: financial graphic, thumbnail, English Short without presenter, English Short with presenter, one Hindi scene | ready to start |
-| Full real stage, 18 pieces in English and Hindi | built, its own complete test has not passed yet. Do not start it yet |
+| Full real stage, 18 pieces in English and Hindi | **do not start it yet.** With stand-ins all 18 pieces are made, but the checks hold four: the hybrid Short, the long video and two Hindi pieces |
 | Look of graphics, carousel, Shorts | new type, layouts and shot-by-shot editing. Judged only with neutral stand-in pictures. **You decide when you see real ones** |
 | Hindi risk notice | your draft wording, for tests only; a financial reviewer must approve it |
 
@@ -127,4 +139,26 @@ records the link. YouTube comes second. No date can be promised, because it depe
 
 ## H. What is left
 
-@@H@@
+**Needs you or an outside party:** everything in section F.
+
+**Needs more development:**
+
+| What | Effect today |
+|---|---|
+| Four pieces of the full test are held. Hybrid Short: contrast of the risk notice 4.4 instead of 4.5. Long video: one page with six points is too full. Two Hindi pieces: their topic is not recognised in the approved knowledge | the full test waits, the small one does not |
+| Real providers on a server | the server version cannot make real pieces yet |
+| WhatsApp job from an approved piece | only pieces with one file; no carousels, no text-only pieces |
+| No model looks at finished pictures or videos | a person must look at every piece |
+| The long real video: its facts hold about 195 words, its script needs 330 | the claim check may stop it; that would cost about USD 0.20 |
+| The notice "made with AI" stands on the files, not yet in the text under a post | add it before a first post |
+| 67 partial RC4 requirements | most need an independent reviewer or one of the 29 placement decisions |
+
+**Good to know:**
+
+- "Daily short lesson" of the forex demo is held each morning. Its fixed topics are used up and still wait for approval. Approve or
+  reject those pieces, or set "Topic" to "The brand's approved knowledge" in the automation.
+- One entry "Storing baked bread" of the bakery demo stays on "drafting". It is a leftover of a fault that was fixed tonight; it can be
+  cancelled in the calendar.
+
+All known faults: [defect register](../sandbox/DEFECT_REGISTER_M44.md). Every feature with its state:
+[feature list](../sandbox/PRODUCT_COMPLETION_MATRIX.csv).

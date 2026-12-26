@@ -54,5 +54,6 @@ S3 a limited fault. State: OPEN, IN WORK, FIXED (tested on its branch), CLOSED (
 | D-51 | S3 | A comparison card in a 16:9 video cut off its label; a low chart ran flat and its value past the edge | `media/creative/layouts.py`, `charts.py`; found by the final regression | FIXED: `test_m43_creative_design.py` |
 | D-52 | S2 | A scheduled publication could use up its six rounds when the clock of the Temporal server ran a little ahead | `workflows/publication.py`; found by the final regression | FIXED: the step waits for the last seconds; `test_m39_yt_api.py::test_a_step_that_is_nearly_due_waits_for_it_and_a_later_one_does_not` |
 | D-53 | S2 | The page of an item showed the sample words of the simulated draft instead of the script of the real run | `components/m41/ContentDetailView.tsx`, `core/content_items.py` | FIXED (50332ed): `test_m44_from_approved.py` |
+| D-54 | S2 | The full benchmark stage holds four of 18 pieces: D11 notice contrast 4.4:1 (4.5 needed), D12 a page with six points does not fit in 16:9, D13 and D18 the Hindi topic is not found in the approved knowledge | `test_m44_real_benchmark_db.py::test_the_full_stage_follows_a_good_small_stage` | OPEN: the full stage must not be started; the small stage is not affected |
 
 New findings of the browser walks and the final regression are added here and nowhere else.
