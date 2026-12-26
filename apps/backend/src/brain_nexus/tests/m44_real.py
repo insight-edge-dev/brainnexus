@@ -35,6 +35,24 @@ HINDI = {
     "closing": "शांत मन से सोचें, सीमा लिखें और जल्दबाज़ी में कोई फ़ैसला न लें।"}
 
 
+LONGER = (
+    "Take a sheet of paper and say this in your own words. When the sentence sounds clear to a friend who knows nothing "
+    "about it, you have understood it yourself.",
+    "Picture a quiet evening at your desk. Nobody is waiting for you, and there is time to go through the idea twice before "
+    "you do anything with it.",
+    "Many people hurry past this part because it looks simple. Stay here for a minute longer and ask yourself what it "
+    "changes in the way you plan.",
+    "Write down one question that is still open for you. Keep the note where you can see it, and come back to it at the end "
+    "of the week.",
+    "Read the sentence aloud once more, slowly. Then close your eyes and repeat it. What is missing is exactly the part "
+    "worth reading again.",
+    "Compare this with something from daily life, such as packing for a long journey. A little order at the start saves a "
+    "great deal of worry later.",
+    "Finish by looking back at the first step. The pieces belong together, and each one is easier when the one before it "
+    "is already in place.",
+    "Leave it for a day. A thought that still makes sense after a night of sleep is one that you can keep for a long time.")
+
+
 def script(request: Any) -> dict[str, Any]:
     """What a careful writer would answer: its points are the sentences of the evidence that was sent along."""
     said = "\n".join(p.text for m in request.messages for p in m.parts if p.text)
@@ -44,6 +62,8 @@ def script(request: Any) -> dict[str, Any]:
     pics = {"opening": SCENES[0], "points": list(SCENES[1:n + 1]), "closing": SCENES[-1]}
     if want("language") == "hi":
         x, ids = HINDI, [ev[0][0]]
+        if re.search(r"\bwords_opening_max=\W*\d", said):  # what a presenter says is short
+            x = {**x, "key": "लीवरेज फ़ायदे और नुकसान दोनों को बड़ा कर देता है।", "closing": "शांत मन से सोचें और सीमा लिखें।"}
         return {"title": x["title"], "hook": x["hook"], "key_message": {"text": x["key"], "evidence_ids": ids},
                 "points": [{"heading": h, "text": t, "evidence_ids": ids} for h, t in x["points"][:n]],
                 "closing": x["closing"], "pictures": pics}
@@ -57,6 +77,10 @@ def script(request: Any) -> dict[str, Any]:
         i, s = lines[k % len(lines)]
         words = s.rstrip(".").split()
         pts.append({"heading": heads[k], "text": " ".join(words[:per + 6]).rstrip(",") + ".", "evidence_ids": [i]})
+    if per >= 60:  # a long video: everything one fact says, and time to think about it
+        whole = dict(ev)
+        for p, more in zip(pts, LONGER, strict=False):
+            p["text"] = f"{whole[p['evidence_ids'][0]].strip()} {more}"
     key = ("One calm habit helps a beginner more than speed does. It takes a quiet minute, a pencil and some honesty before "
            "anything else happens.") if spoken else "One calm habit beats speed."
     if re.search(r"\bwords_opening_max=\W*\d", said):  # what a presenter says is short
@@ -163,6 +187,12 @@ def install(monkeypatch: Any, folder: Any) -> Fakes:
 
 def facts() -> list[tuple[str, str]]:
     """The seven facts of the internal test client."""
+    import sys
+    from pathlib import Path
+
+    folder = str(Path(__file__).resolve().parents[3] / "scripts")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
     import demo_clients
 
     return list(demo_clients.CLIENTS["demo-forex"]["facts"])
