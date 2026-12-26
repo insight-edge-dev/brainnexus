@@ -373,13 +373,21 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     dark = _dark(s)
     tones = s.under_tones or GREY
     ground = ""
+    share = s.share or H_FRAMED
     if s.presenter_framed:  # the clip fills the upper part, the brand's deep colour carries the words
-        ground = (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:'
-                  f'{_colours(s, 0)[0]}"></div>')
+        ground = _backing(s, 0) + (_melt(s, s.height * share) if s.environ is not None else "")
+    if sh.graphic and not wide:  # beside what they explain: the presenter above, the diagram below
+        top = s.height * share + (8 * u if s.presenter_framed else 0)
+        under = "" if s.presenter_framed else _shade(s, top + 60 * u, 0.94, fade=300 * u)
+        return ground + under + quiet(s, a, WHITE) + _chart(s, a.x - 12 * u, top, a.w + 24 * u, a.low - 14 * u - top)
+    if sh.graphic:
+        x = s.width * 0.5
+        return ground + _side_shade(s, s.width - x, 0.92, fade=s.width * 0.14, right=True) + quiet(s, a, WHITE) + _chart(
+            s, x, a.y + 20 * u, a.x + a.w - x, a.low - a.y - 40 * u)
     if not sh.head:
         return ground + ("" if ground else _shade(s, a.low, _strength(tones, dark), fade=260 * u)) + quiet(s, a, WHITE)
     tw = min(a.w, s.width * 0.42) if wide else a.w
-    top = s.height * (H_FRAMED if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
+    top = s.height * (share if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
     room = (a.low - a.y) * 0.8 if wide else a.low - 26 * u - top
     px = _largest(s, sh.head, tw, room, most=112 if s.presenter_framed else 96, least=58, lines=4, tight=1.0)
     need = _est_lines(sh.head, px * u, tw, em=0.55) * px * u * _lead(s, 1.0) * 1.04
@@ -403,11 +411,58 @@ H_FRAMED = 0.46  # the share of a tall frame a wide clip fills
 
 
 # ---- on the brand's colours ---------------------------------------------------------------------------------------
-def _field(s: PageSpec, colour: str, ink: str, inner: str, extra: str = "") -> str:
+def _field(s: PageSpec, colour: str, ink: str, inner: str, extra: str = "", *, tone: int | None = None) -> str:
     hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 4.0)[0]
     on = "#0B0F14" if luminance(hot) > 0.2 else WHITE
-    return (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:{colour}"></div>{extra}'
+    back = _backing(s, tone) if tone is not None and s.environ is not None else (
+        f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:{colour}"></div>')
+    return (f'{back}{extra}'
             f'<div style="--ink:{ink};--display:{ink};--ink-muted:{ink};--accent:{hot};--on-accent:{on}">{inner}</div>')
+
+
+def _backing(s: PageSpec, tone: int) -> str:
+    """What stands behind words and diagrams: the category's drawn environment, else the plain brand colour."""
+    colour = _colours(s, tone)[0]
+    drawn = s.environ(s.width, s.height, tone % 2 == 0, tone) if s.environ is not None else ""
+    return (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;overflow:hidden;background:{colour}">'
+            f'{drawn}</div>')
+
+
+def _melt(s: PageSpec, y: float) -> str:
+    """The lower edge of a framed clip runs out into the environment instead of ending in a hard line."""
+    u, d = _u(s), _colours(s, 0)[0]
+    h = 150 * u
+    return (f'<div class="scrim" data-layer="surface" data-el="shade" style="{_box(0, y - h, s.width, h + 2 * u)}background:linear-gradient('
+            f'to bottom,{_rgb(d, 0)} 0%,{_rgb(d, 0.55)} 55%,{_rgb(d, 1)} 100%)"></div>'
+            f'<div data-layer="surface" data-el="edge" style="{_box(0, y - 3 * u, s.width * 0.42, 6 * u)}position:absolute;'
+            f'background:linear-gradient(to right,{s.palette.accent},{_rgb(_hex6(s.palette.accent), 0)})"></div>')
+
+
+def _hex6(c: str) -> str:
+    return c if re.fullmatch(r"#[0-9A-Fa-f]{6}", c) else "#FFFFFF"
+
+
+def diagram(s: PageSpec, a: Area, sh: Shot) -> str:
+    """An animated diagram as the picture: the whole of it with the line of the scene above, or, closer, alone and larger."""
+    u = _u(s)
+    wide = _aspect(s) == "16:9"
+    colour, ink = _colours(s, sh.tone)
+    words, y = "", a.y + 16 * u
+    if sh.head and not wide:
+        px = _largest(s, sh.head, a.w, (a.low - a.y) * 0.25, most=118, least=64, lines=3, tight=0.98)
+        need = _est_lines(sh.head, px * u, a.w, em=0.55) * px * u * _lead(s, 0.98) * 1.05
+        bar = f'<div data-layer="surface" data-el="bar" style="width:{_px(120 * u)};height:{_px(12 * u)};background:var(--accent)"></div>'
+        words = _col(a.x, y, a.w, need + 44 * u, bar + _display(s, "headline", sh.head, px, lines=4, highlight=sh.highlight, tight=0.98),
+                     just="flex-start", gap=24 * u)
+        y += need + 74 * u
+    x, w = a.x - 12 * u, a.w + 24 * u
+    if wide and sh.head:
+        tw = a.w * 0.34
+        px = _largest(s, sh.head, tw, (a.low - a.y) * 0.7, most=104, least=56, lines=5, tight=0.98)
+        words = _col(a.x, a.y, tw, a.low - a.y, _display(s, "headline", sh.head, px, lines=6, highlight=sh.highlight, tight=0.98), just="center", gap=0)
+        x, w, y = a.x + tw + 50 * u, a.w - tw - 50 * u, a.y + 20 * u
+    chart = _chart(s, x, y, w, a.low - 18 * u - y)
+    return _field(s, colour, ink, words + quiet(s, a, ink), tone=sh.tone) + chart
 
 
 def _colours(s: PageSpec, tone: int) -> tuple[str, str]:
@@ -439,7 +494,7 @@ def type_(s: PageSpec, a: Area, sh: Shot) -> str:
            '</div>')
     inner = _col(a.x, a.y + 20 * u, tw, h, (_tag(s, f"{sh.kind}_label", tag, 44) if tag else bar) + _display(
         s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=3, tight=0.98), just="center", gap=40 * u)
-    return _field(s, colour, ink, inner + quiet(s, a, ink), _sweep(s, ink, sh.tone + len(sh.head)))
+    return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=sh.tone)
 
 
 def item(s: PageSpec, a: Area, sh: Shot) -> str:
@@ -589,6 +644,8 @@ def page(s: PageSpec) -> str:
         return picture(s, a, sh, tag=lang.label(s.language, "fact") if sh.label == "fact" else "")
     if sh.kind == "motion":
         return motion(s, a)
+    if sh.kind == "diagram":
+        return diagram(s, a, sh)
     if sh.kind == "fact":
         return picture(s, a, sh, tag=lang.label(s.language, "fact")) if s.image is not None else type_(s, a, sh)
     if sh.kind == "figure":

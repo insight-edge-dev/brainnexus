@@ -114,6 +114,8 @@ class PageSpec:
     half: bool = False  # the picture takes one half of the page, the words the other
     saves: bool = False  # the last page of a carousel: its line says what to do next
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
+    environ: Any = None  # ``(w, h, dark, tone) -> markup``: the category's own drawn environment behind the words (directed pieces)
+    share: float = 0.0  # of a tall frame that a framed presenter fills; 0: the usual share
 
 
 # ---- page API ---------------------------------------------------------------------------------------------------
