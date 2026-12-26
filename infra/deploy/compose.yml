@@ -93,6 +93,8 @@ services:
       # Media files and the artifacts of production runs, shared with the workers (compose.workers.yml).
       BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
       BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
+      # Mission 45: a visitor's address counts for the rate limit only as told by the frontend, on this network.
+      BN_RATE_LIMIT_TRUSTED_PROXIES: ${BN_EDGE_SUBNET:-172.30.240.0/24}
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
@@ -127,6 +129,9 @@ services:
       BN_API_MODE: connected-sandbox
       BN_SANDBOX_API_BASE: http://backend:8000
       BN_SANDBOX_API_ALLOWED_HOSTS: backend
+      # Mission 45: only the TLS proxy can reach this service (loopback port or edge network), so the last entry of its
+      # X-Forwarded-For is the visitor. Remove this line if anything else is ever allowed to reach it.
+      BN_TRUST_PROXY_CLIENT_ADDRESS: "1"
     env_file:
       - ${BN_FRONTEND_SECRETS_FILE:?path to the frontend server-side secrets env file (outside the repo)}
     depends_on:
@@ -271,6 +276,10 @@ networks:
   # The proxy-facing network: frontend, backend, watchdog.
   edge:
     name: brain-nexus-${BN_DEPLOY_ENV}-edge
+    # A known address range, so that the backend can tell its own frontend from others (BN_RATE_LIMIT_TRUSTED_PROXIES).
+    # Choose another private range if the host already uses this one, or for a second environment on the same host.
+    ipam:
+      config: [{ subnet: "${BN_EDGE_SUBNET:-172.30.240.0/24}" }]
   # Databases and Temporal: no route to the outside.
   data:
     name: brain-nexus-${BN_DEPLOY_ENV}-data

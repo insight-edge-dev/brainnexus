@@ -118,16 +118,16 @@ function Body({ o }: { o: PlatformOverview }) {
       <div className="grid grid-2 mt-2">
         <section className="card" aria-labelledby="credits-h" data-testid="platform-credits">
           <div className="card-head">
-            <h2 id="credits-h">Credit allocation</h2>
+            <h2 id="credits-h">Credits</h2>
           </div>
           <div className="card-body">
             <dl className="kv">
-              <dt>Allocated (all clients)</dt>
+              <dt>Given per month (all clients)</dt>
               <dd data-testid="credits-allocated">{microcredits(num(cr, "allocated_microcredits"))}</dd>
-              <dt>Monthly spend limits (all clients)</dt>
+              <dt>Spending limits per month (all clients)</dt>
               <dd data-testid="credits-limit">{microcredits(num(cr, "spend_limit_microcredits"))}</dd>
             </dl>
-            <p className="small muted">Sandbox microcredits are internal ceilings, not prices. Real prices are pending the owner.</p>
+            <p className="small muted">Credits are limits for planned work, not money and not prices. A run that would go over them does not start.</p>
           </div>
         </section>
         <section className="card" aria-labelledby="gov-h" data-testid="platform-governance">

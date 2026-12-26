@@ -150,5 +150,14 @@ export function findNav(pathname: string): { group: string; entry: NavEntry } | 
   return best;
 }
 
+/** Pages that only a development computer has (Mission 45). */
+export const DEV_PAGES: readonly string[] = ["/demo"];
+
+/** A menu without the pages of a development computer; the same menu there. */
+export function menuFor(groups: NavGroup[], dev: boolean): NavGroup[] {
+  if (dev) return groups;
+  return groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.href || !DEV_PAGES.includes(i.href)) })).filter((g) => g.items.length > 0);
+}
+
 export const PROTOTYPE_VERSION = "0.0.0-prototype";
 export const RELEASE_REF = "5.0.2-RC4";

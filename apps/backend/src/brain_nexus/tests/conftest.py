@@ -127,7 +127,7 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
 
 # Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
 # Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
-_GUARDED = ("manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+_GUARDED = ("platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
             "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
             "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
             "provider_request_links", "client_provider_choices")

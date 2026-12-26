@@ -15,6 +15,7 @@ import {
   CANCELLABLE_RUN_STATUSES,
   ERROR_TEXT,
   RETRYABLE_RUN_STATUSES,
+  automationHref,
   automationsApi,
   isRunMoving,
   microcredits,
@@ -49,7 +50,7 @@ function Header({ automationId, run, tenant = null }: { automationId: string; ru
               View as workflow
             </Link>
           ) : null}
-          <Link href={`/automations/${encodeURIComponent(automationId)}`} className="btn" data-testid="run-back">
+          <Link href={automationHref(automationId, tenant, run?.brand_id)} className="btn" data-testid="run-back">
             Back to automation
           </Link>
         </>
@@ -181,7 +182,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
         <div className="notice warn" data-testid="run-other-automation">
           <div>
             This run belongs to automation <code>{r.automation_id}</code>.{" "}
-            <Link href={`/automations/${encodeURIComponent(r.automation_id)}/runs/${encodeURIComponent(r.run_id)}`}>Open it there</Link>.
+            <Link href={automationHref(r.automation_id, scope.tenantParam, r.brand_id, `/runs/${encodeURIComponent(r.run_id)}`)}>Open it there</Link>.
           </div>
         </div>
       ) : null}

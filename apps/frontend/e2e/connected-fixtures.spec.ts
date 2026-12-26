@@ -148,7 +148,7 @@ test.describe("absent backend fields are 'not reported', never a policy-looking 
     await expect(page.getByTestId("watchdog-incident")).toHaveCount(1);
     await expect(page.getByTestId("watchdog-incident")).toContainText("SEV2");
     await expect(page.getByTestId("watchdog-incident")).toContainText("not acknowledged");
-    await expect(page.locator("main").getByRole("button", { name: /acknowledge|restart|unfreeze/i })).toHaveCount(0);
+    await expect(page.locator("main").getByRole("button", { name: /seen|acknowledge|restart|unfreeze/i })).toHaveCount(0); // Mission 45: only for a platform administrator
   });
 
   test("health: a backend without the watchdog endpoint shows it unavailable, not healthy", async ({ page }) => {

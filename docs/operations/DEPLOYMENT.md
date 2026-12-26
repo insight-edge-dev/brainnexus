@@ -35,7 +35,8 @@ Status: sandbox, pre-T00. **Production is on HOLD**: T19 staging → T47 indepen
 
 - **TLS:** terminate it at a reverse proxy (Caddy, nginx or the platform's load balancer) in front of `127.0.0.1:${BN_FRONTEND_HOST_PORT}`.
 - **Browser access:** the browser only ever talks to the frontend. The BFF calls the backend on the private network (`BN_SANDBOX_API_BASE=http://backend:8000`, with `BN_SANDBOX_API_ALLOWED_HOSTS=backend`).
-- **Backend headers:** the backend runs with `--proxy-headers`. It is never published.
+- **Backend headers:** the backend runs with `--no-proxy-headers`: only its rate limit reads a forwarded address, and only from trusted peers. It is never published.
+- **The visitor's address (Mission 45):** signed-out visitors are limited one by one, not all together. The proxy writes the address it sees into `X-Forwarded-For` and replaces what the visitor wrote there (`proxy/Caddyfile.example`; another proxy must do the same). The frontend passes on only that last entry (`BN_TRUST_PROXY_CLIENT_ADDRESS=1`), and the backend takes it only from the `edge` network (`BN_RATE_LIMIT_TRUSTED_PROXIES` = `BN_EDGE_SUBNET`). Never let anything but the proxy reach the frontend's port while this is on.
 - **Proxy settings:** HSTS, HTTP→HTTPS redirect, request size limits and timeouts above the app's 30 s.
 
 The certificate, domain and proxy choice are owner decisions (website scope pending).
@@ -84,6 +85,8 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
      --issuer <BN_OIDC_ISSUER> --subject <sub> --actor <actor id> --confirm-first-admin
    ```
    It writes one audited membership and no session. The person still signs in at the provider, with two steps.
+10. **Second administrator** (Mission 45, PROPOSED): `deploy_identity.py request-admin`, then the first one confirms at `/admin`. Lost administrators, and ending
+    every session of one from the server: `handover/SUPER_ADMIN_SETUP.md`, section 5.
 
 Staging and production use the **same images**. Only `deploy.env` and the secret files differ.
 

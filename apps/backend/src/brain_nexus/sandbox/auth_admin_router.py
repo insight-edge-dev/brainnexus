@@ -12,6 +12,13 @@ revocation on removal/role change/suspension, audit chain).
 * ``PUT  /accounts/{user_id}/status`` (active | suspended | disabled; disabled is terminal)
 * ``GET  /sessions``, ``POST /sessions/{session_id}/revoke``, ``POST /actors/{actor_id}/sessions/revoke``
 * ``GET  /login-denials``: recent ``auth.login_denied`` audit records (reason + subject hash only).
+
+Mission 45 (``core.platform_admins``): the platform administrators themselves. Same session rules, but the caller holds
+``platform_admin`` in the platform organization; ``tenant_admin`` is not enough there, and never sees these paths work.
+
+* ``GET  /platform-administrators``: who they are, their open sessions, and the requests for a further one
+* ``POST /platform-administrators/requests/{id}/decision`` (confirm | refuse; the request itself is made on the server)
+* ``POST /platform-administrators/{membership_id}/sessions/end`` and ``/remove`` (never oneself, never the last one)
 """
 
 from __future__ import annotations
@@ -23,8 +30,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import is_client
+from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, is_platform_admin
 from brain_nexus.core.contracts import UtcTimestamp
 from brain_nexus.core.identity_admin import ADMIN_ROLE, STATUSES, AdminContext, AdminError, IdentityAdmin
+from brain_nexus.core.platform_admins import PlatformAdmins
 from brain_nexus.core.sessions import SessionError
 from brain_nexus.sandbox.service import SandboxError
 
@@ -139,6 +148,50 @@ class LoginDenialList(BaseModel):
     items: list[LoginDenialOut]
 
 
+class PlatformAdminOut(BaseModel):
+    membership_id: str
+    actor_id: str
+    added_by: str
+    added_at: UtcTimestamp
+    last_sign_in_at: UtcTimestamp | None
+    account_status: str
+    open_sessions: int
+    you: bool
+
+
+class PlatformAdminRequestOut(BaseModel):
+    request_id: str
+    actor_id: str
+    person_name: str
+    requested_by: str
+    reason: str
+    requested_at: UtcTimestamp
+    expires_at: UtcTimestamp
+    server_confirmation_from: UtcTimestamp = Field(description="from then on a second person can confirm it on the server")
+    state: Literal["open", "confirmed", "refused", "expired"]
+    closed_by: str | None
+    closed_in: Literal["app", "server"] | None
+    closed_note: str | None
+    closed_at: UtcTimestamp | None
+    for_you: bool = Field(description="the signed-in person is the one it is for, and cannot confirm it")
+
+
+class PlatformAdminList(BaseModel):
+    items: list[PlatformAdminOut]
+    requests: list[PlatformAdminRequestOut]
+    able_to_act: int = Field(description="administrators with an active account; never less than one after a change")
+    wait_hours: int
+
+
+class PlatformAdminDecision(_In):
+    decision: Literal["confirm", "refuse"]
+    note: str = Field(min_length=5, max_length=500)
+
+
+class PlatformAdminReason(_In):
+    reason: str = Field(min_length=5, max_length=500)
+
+
 def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRouter:
     from brain_nexus.sandbox.auth_router import SAFE_METHODS, _REQUEST_AUTH
 
@@ -189,6 +242,19 @@ def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRoute
                 "ADMIN_SCOPE_REQUIRED": "tenant administration needs a tenant-wide membership (no brand)",
             }[why])
         p = rec.principal
+        return AdminContext(actor_id=p.actor_id, tenant_id=p.scope.tenant_id, user_id=rec.user_id,
+                            session_id=rec.session_id)
+
+    admins = PlatformAdmins(svc.db, svc.settings)
+
+    def _platform_admin(authorization: str | None) -> AdminContext:
+        rec = _session(authorization)
+        p = rec.principal
+        if rec.auth_method != "oidc" or not is_platform_admin(p):
+            held = [m for m in rt.sessions.memberships_view(rec) if m["current"] and PLATFORM_ADMIN_ROLE in m["roles"]]
+            if held and not rec.mfa:
+                raise SandboxError(403, "MFA_REQUIRED", "sign in again with MFA to administer the platform")
+            raise SandboxError(403, "PLATFORM_ADMIN_REQUIRED", "only a signed-in platform administrator may do this")
         return AdminContext(actor_id=p.actor_id, tenant_id=p.scope.tenant_id, user_id=rec.user_id,
                             session_id=rec.session_id)
 
@@ -260,6 +326,29 @@ def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRoute
     def denials(limit: int = 100, authorization: str | None = Header(default=None)):
         a = _admin(authorization)
         return {"items": admin.list_denials(a.tenant_id, limit=limit)}
+
+    # ---- Mission 45: platform administrators --------------------------------------------------------------------
+    @r.get("/platform-administrators", response_model=PlatformAdminList)
+    def platform_admins(authorization: str | None = Header(default=None)):
+        return _run(admins.view, _platform_admin(authorization))
+
+    @r.post("/platform-administrators/requests/{request_id}/decision", response_model=PlatformAdminList)
+    def decide_platform_admin(request_id: str, body: PlatformAdminDecision,
+                              authorization: str | None = Header(default=None)):
+        return _run(admins.decide, _platform_admin(authorization), request_id, confirm=body.decision == "confirm",
+                    note=body.note)
+
+    @r.post("/platform-administrators/{membership_id}/sessions/end", response_model=RevokeResult)
+    def end_platform_admin_sessions(membership_id: str, body: PlatformAdminReason,
+                                    authorization: str | None = Header(default=None)):
+        a = _platform_admin(authorization)
+        return {"revoked_sessions": _run(admins.end_sessions, membership_id=membership_id, by=a.actor_id,
+                                         reason=body.reason, admin=a)}
+
+    @r.post("/platform-administrators/{membership_id}/remove", response_model=PlatformAdminList)
+    def remove_platform_admin(membership_id: str, body: PlatformAdminReason,
+                              authorization: str | None = Header(default=None)):
+        return _run(admins.remove, _platform_admin(authorization), membership_id, reason=body.reason)
 
     return r
 

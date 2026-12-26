@@ -50,15 +50,15 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
       {foreign ? (
         <div data-testid="yt-foreign-tenant">
           <Notice tone="warn" icon="lock">
-            The YouTube and publishing routes act only in this principal&apos;s own tenant (they take no client parameter). A platform administrator addressing another
-            client cannot connect or manage its channels here; a member of that client must do it.
+            <strong>Only the client&apos;s own people connect its channels.</strong> The channel belongs to them: they sign in to YouTube or link WhatsApp themselves, in their own
+            dashboard under Channel connections. As Super Admin you prepare the accounts and invite the people; you never need their passwords.
           </Notice>
         </div>
       ) : (
         <YouTubeConnections mode={mode} scope={scope} brandId={brandId} />
       )}
       {foreign ? null : <Capabilities mode={mode} />}
-      <WhatsAppPanel mode={mode} scope={scope} brandId={brandId} />
+      {foreign ? null : <WhatsAppPanel mode={mode} scope={scope} brandId={brandId} />}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { PROTOTYPE_VERSION, RELEASE_REF } from "../../lib/nav";
+import { PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
 import { PORTAL_LABEL, findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import type { NavGroup } from "../../lib/nav";
 import { Icon } from "../ui/Icon";
@@ -30,10 +30,10 @@ function Group({ g, open, children }: { g: NavGroup; open: boolean; children: Re
 
 export function Sidebar() {
   const pathname = usePathname() ?? "/";
-  const { mode, health, portal } = useShellStatus();
+  const { mode, dev, health, portal } = useShellStatus();
   // Mission 41 lane A: the portal's navigation (Super Admin or Client); unknown portal = the full console. UX only.
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
-  const groups = portalNav(kind);
+  const groups = menuFor(portalNav(kind), dev);
   const active = findPortalNav(kind, pathname)?.entry.href;
   const conn = summarizeHealth(mode, health);
   const connLabel =
@@ -101,7 +101,7 @@ export function Sidebar() {
           </div>
           <div className="sidebar-meta-row">
             <span>Environment</span>
-            <strong>{mode === "offline-demo" ? "Offline demo" : "Local sandbox"}</strong>
+            <strong>{mode === "offline-demo" ? "Offline demo" : dev ? "Local sandbox" : "Server"}</strong>
           </div>
           <div className="sidebar-meta-row">
             <span>Connection</span>

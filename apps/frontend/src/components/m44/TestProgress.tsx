@@ -10,6 +10,7 @@ import type { ApiMode } from "../../lib/mode";
 import type { ExecutionGraphOut } from "../../contracts/generated";
 import { executionHref, executionsApi } from "../../lib/executions-client";
 import { flowState } from "../../lib/flow-graph";
+import { automationHref } from "../../lib/multiclient-client";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError } from "../m37/common";
@@ -40,7 +41,7 @@ export function TestProgress({ mode, test, tenant }: { mode: ApiMode; test: Star
         {s && !s.moving ? "See every step" : "Watch it live"}
       </Link>
       {test.kind === "automation" ? (
-        <Link className="btn" href={`/automations/${encodeURIComponent(test.automationId)}/runs/${encodeURIComponent(test.id)}`}>
+        <Link className="btn" href={automationHref(test.automationId, tenant, null, `/runs/${encodeURIComponent(test.id)}`)}>
           Open the test run
         </Link>
       ) : null}

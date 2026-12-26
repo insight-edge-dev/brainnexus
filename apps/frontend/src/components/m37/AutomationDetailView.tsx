@@ -24,6 +24,7 @@ import {
   ERROR_TEXT,
   INTERVALS,
   accountsApi,
+  automationHref,
   automationsApi,
   intentKey,
   microcredits,
@@ -50,7 +51,7 @@ import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
-function Header({ a }: { a?: AutomationDetail }) {
+function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | null }) {
   return (
     <PageHeader
       eyebrow="Automation Studio"
@@ -58,7 +59,7 @@ function Header({ a }: { a?: AutomationDetail }) {
       subtitle="Versions, approval, schedules and runs. Every version is checked and needs the approval of an independent person before it runs. Real publishing is switched off."
       actions={
         a ? (
-          <Link href={`/automations/${encodeURIComponent(a.automation_id)}/editor`} className="btn btn-primary" data-testid="open-editor">
+          <Link href={automationHref(a.automation_id, tenant, a.brand_id, "/editor")} className="btn btn-primary" data-testid="open-editor">
             Open workflow editor
           </Link>
         ) : undefined
@@ -124,9 +125,9 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
     a.status === "draft" ? ["active", "archived"] : a.status === "active" ? ["paused", "archived"] : a.status === "paused" ? ["active", "archived"] : [];
   return (
     <>
-      <Header a={a} />
+      <Header a={a} tenant={tp} />
       <p className="small">
-        <Link href="/automations">← All automations</Link>
+        <Link href={tp ? `/automations?tenant=${encodeURIComponent(tp)}&brand=${encodeURIComponent(a.brand_id)}` : "/automations"}>← All automations</Link>
       </p>
       <section className="card" aria-labelledby="ad-h" data-testid="auto-detail" data-status={a.status}>
         <div className="card-head">
@@ -210,7 +211,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
             void st.run(async () => {
               const r = await automationsApi.clone(tp, a.automation_id, name);
               setCloning(false);
-              router.push(`/automations/${encodeURIComponent(r.automation_id)}`);
+              router.push(automationHref(r.automation_id, tp, a.brand_id));
               return `Cloned as ${r.name}.`;
             })
           }
@@ -743,7 +744,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                 return (
                   <tr key={r.run_id} data-testid="run-row" data-run={r.run_id} data-status={r.status}>
                     <td>
-                      <Link href={`/automations/${encodeURIComponent(a.automation_id)}/runs/${encodeURIComponent(r.run_id)}`} data-testid="run-link" aria-label={`Run ${shortId(r.run_id)} details`}>
+                      <Link href={automationHref(a.automation_id, tp, a.brand_id, `/runs/${encodeURIComponent(r.run_id)}`)} data-testid="run-link" aria-label={`Run ${shortId(r.run_id)} details`}>
                         <code>{shortId(r.run_id)}</code>
                       </Link>
                       <div className="cell-sub">
@@ -841,6 +842,7 @@ const BUDGET_SCOPE: Record<string, string> = {
   account: "Account (monthly)",
   automation: "Automation (monthly)",
   automation_runs_per_day: "Automation runs per day",
+  client_credits: "Client credits for the month",
   brand: "Brand (monthly)",
   client: "Client spending limit (monthly)",
 };
@@ -944,7 +946,10 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
   const t = useSandbox<TakeoverState>(mode, load);
   const act = useAction();
   const [taking, setTaking] = useState(false);
-  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  // The backend refuses it too: only people of the client take over their brand, or hand it back.
+  const block = scope.admin
+    ? "You can see who has control. Taking over and handing back stay with the client's own people."
+    : roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const d = t.state.data;
   const done = () => {
     t.refresh();
@@ -973,7 +978,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
           <>
             <p className="small">
               {d.active
-                ? `Brand ${a.brand_id} is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked ; runs that were waiting do not start.`
+                ? `Brand ${a.brand_id} is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked; runs that were waiting do not start.`
                 : `Taking over brand ${a.brand_id} blocks every automation of the brand at once, holds runs already queued and voids the approval requests of automated runs still in flight. Hand back to resume.`}
             </p>
             <div className="btn-row">

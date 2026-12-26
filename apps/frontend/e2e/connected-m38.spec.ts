@@ -344,7 +344,7 @@ test.describe("Super Admin and client management (Mission 38)", () => {
     await expect(page.locator('[data-tenant="fx-client-n"]')).not.toContainText(/\b0\b/);
   });
 
-  test("client profile: PATCH display name and plan with expected_version; VERSION_CONFLICT explained", async ({ page }) => {
+  test("client profile: PATCH display name with expected_version; VERSION_CONFLICT explained", async ({ page }) => {
     let n = 0;
     const log = await installM37(page, m38Gets(CTX_ADMIN), (c) => {
       if (c.method === "PATCH" && c.path === "clients/fx-client-a") {
@@ -356,12 +356,11 @@ test.describe("Super Admin and client management (Mission 38)", () => {
     await page.goto("/platform/clients/fx-client-a");
     await expect(page.getByTestId("profile-save")).toBeDisabled();
     await page.getByTestId("profile-name").fill("Fixture Client A2");
-    await page.getByTestId("profile-plan").selectOption("");
     await page.getByTestId("profile-save").click();
     await expect(page.getByTestId("profile-error")).toHaveAttribute("data-code", "VERSION_CONFLICT");
     await page.getByTestId("profile-save").click();
     await expect(page.getByTestId("profile-done")).toContainText("version 4");
-    expect(posts(log.calls, "clients/fx-client-a", "PATCH")[0].body).toEqual({ expected_version: 3, display_name: "Fixture Client A2", plan_id: null });
+    expect(posts(log.calls, "clients/fx-client-a", "PATCH")[0].body).toEqual({ expected_version: 3, display_name: "Fixture Client A2" }); // the plan has its own form (Mission 45)
     await expect(page.locator("main")).not.toContainText(/₹|USD|INR/);
   });
 
