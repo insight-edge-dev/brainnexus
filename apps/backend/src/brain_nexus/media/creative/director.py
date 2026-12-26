@@ -109,14 +109,26 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
     return Direction(name, look, home, concept[:400], scenes, tuple(look.unrelated)[:24])
 
 
-def plan_units(units: tuple[ContentUnit, ...], *, category: str, topic: str, place: str) -> tuple[ContentUnit, ...]:
+STUDIO = ("A calm modern studio with a plain desk and soft lamps, shelves far out of focus behind it, warm light from one side")
+
+
+def plan_units(units: tuple[ContentUnit, ...], *, category: str, topic: str, place: str, background: str = "auto") -> tuple[ContentUnit, ...]:
     """Settles what a script asked for: its place when it belongs to the category, a diagram that exists for the words of
-    the scene (else the place carries it), and a picture idea from the category's own world for every scene."""
+    the scene (else the place carries it), and a picture idea from the category's own world for every scene.
+
+    ``background`` is a person's choice: a studio of the category, a working place of the category (never the script's own
+    idea), moving graphics (no photograph behind a diagram) or the plain colours of the brand."""
     from brain_nexus.media.creative import category as cat
     from brain_nexus.media.creative import diagrams as dia
 
     look = cat.look_for(category, " ".join([topic, *(u.headline for u in units)]))
     home = place if place and cat.relevance(look, place, topic).ok and not cat.readable(place) else cat.place_for(look, topic)
+    if background == "studio":
+        home = next((p for p in look.settings if "studio" in p.lower()), STUDIO)
+    elif background == "category_place":
+        home = next((p for p in look.settings if "studio" not in p.lower() and p == cat.place_for(look, topic)), next(
+            (p for p in look.settings if "studio" not in p.lower()), home))
+    chosen = "" if background == "auto" else background
     out, used = [], frozenset()
     for u in units:
         says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
@@ -125,7 +137,7 @@ def plan_units(units: tuple[ContentUnit, ...], *, category: str, topic: str, pla
             kind = dia.pick(f"{u.diagram} {says}", look.key, used) or dia.pick(says, look.key)
         treatment = "presenter" if u.presenter else "diagram" if kind else "place"
         out.append(u.model_copy(update={
-            "treatment": treatment, "diagram": kind, "setting": home,
+            "treatment": treatment, "diagram": kind, "setting": home, "backdrop": chosen,
             "picture_idea": cat.fitting(look, u.picture_idea, says, seed=topic, index=u.index)[:300]}))
         used |= {kind} if kind else set()
     return tuple(out)

@@ -46,6 +46,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import asset_roles
+from brain_nexus.media.creative.brief import Background, SceneDirection
 from brain_nexus.media.creative.dataset import DataRequest
 from brain_nexus.media.creative.qc import CreativeQcReport
 from brain_nexus.media.creative.repair import NewAssetRequest
@@ -78,6 +79,10 @@ class CreativeLabCopy(BaseModel):
         default_factory=list, max_length=10, description="what each scene's picture shows: opening, one per point, closing")
     sources: list[str] = Field(default_factory=list, max_length=3,
                                description="names of the sources the script rests on (shown on the page)")
+    place: str = Field(default="", max_length=300, description="the one place the piece plays in, in English")
+    scenes: list[SceneDirection] = Field(default_factory=list, max_length=10,
+                                         description="what carries each scene: opening, one per point, closing")
+    background: Background = Field(default="auto", description="what stands behind the presenter and the words")
 
 
 class CreativeLabItem(BaseModel):

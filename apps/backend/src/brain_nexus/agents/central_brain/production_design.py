@@ -469,6 +469,8 @@ def _real_item(ctx: Any, run_id: str, *, financial: bool) -> dict[str, Any]:
     if "pictures" not in CopyOverride.model_fields:
         copy.pop("pictures")
     ask = ctx.req.get("design") or {}
+    if ask.get("background"):  # "auto" is never stored
+        copy["background"] = ask["background"]
     return {**({"language": ctx.req["language"]} if ctx.req.get("language") else {}), "topic": str(ctx.req["topic"]).strip()[:120],
             "format_key": fmt, "platform": platform, "aspect": aspect, "category": "finance" if financial else "general",
             **{k: ask[k] for k in ("calc_kind", "calc_inputs") if ask.get(k)}, "copy_override": copy}

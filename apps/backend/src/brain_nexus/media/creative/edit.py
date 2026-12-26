@@ -153,7 +153,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
     if direction is not None:
-        spec.environ = _environment(brief, direction, t.unit.index)
+        spec.environ = None if t.unit.backdrop == "brand_colour" else _environment(brief, direction, t.unit.index)
         if spec.presenter_framed:
             spec.share = SPLIT if t.shot.graphic else ALONE
         if t.shot.graphic:

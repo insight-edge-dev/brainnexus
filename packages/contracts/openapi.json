@@ -20161,6 +20161,19 @@
         "additionalProperties": false,
         "description": "Caller copy (an approved script); checked by the same compliance rules and claim ledger as the playbook.",
         "properties": {
+          "background": {
+            "default": "auto",
+            "description": "what stands behind the presenter and the words",
+            "enum": [
+              "auto",
+              "studio",
+              "category_place",
+              "motion_graphics",
+              "brand_colour"
+            ],
+            "title": "Background",
+            "type": "string"
+          },
           "exact": {
             "default": false,
             "description": "a finished script: only these words, no sandbox playbook text",
@@ -20214,12 +20227,28 @@
             "title": "Pictures",
             "type": "array"
           },
+          "place": {
+            "default": "",
+            "description": "the one place the piece plays in, in English",
+            "maxLength": 300,
+            "title": "Place",
+            "type": "string"
+          },
           "points": {
             "items": {
               "type": "string"
             },
             "maxItems": 8,
             "title": "Points",
+            "type": "array"
+          },
+          "scenes": {
+            "description": "what carries each scene: opening, one per point, closing",
+            "items": {
+              "$ref": "#/components/schemas/SceneDirection"
+            },
+            "maxItems": 10,
+            "title": "Scenes",
             "type": "array"
           },
           "script_ref": {
@@ -62312,6 +62341,31 @@
           "duration_ms"
         ],
         "title": "Scene",
+        "type": "object"
+      },
+      "SceneDirection": {
+        "additionalProperties": false,
+        "description": "How the script wants one scene told (``director``): what carries it, and in words what its diagram shows.",
+        "properties": {
+          "diagram": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Diagram",
+            "type": "string"
+          },
+          "treatment": {
+            "default": "",
+            "enum": [
+              "",
+              "presenter",
+              "diagram",
+              "place"
+            ],
+            "title": "Treatment",
+            "type": "string"
+          }
+        },
+        "title": "SceneDirection",
         "type": "object"
       },
       "ScheduleAction": {

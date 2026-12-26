@@ -424,8 +424,8 @@ def _backing(s: PageSpec, tone: int) -> str:
     """What stands behind words and diagrams: the category's drawn environment, else the plain brand colour."""
     colour = _colours(s, tone)[0]
     drawn = s.environ(s.width, s.height, tone % 2 == 0, tone) if s.environ is not None else ""
-    wash = (f'<div style="position:absolute;inset:0;background:linear-gradient(160deg,{_rgb(colour, 0.9)} 0%,{_rgb(colour, 0.68)} 55%,'
-            f'{_rgb(colour, 0.5)} 100%)"></div>') if drawn and tone % 4 >= 2 else ""
+    wash = (f'<div style="position:absolute;inset:0;background:linear-gradient(160deg,{_rgb(colour, 0.94)} 0%,{_rgb(colour, 0.8)} 55%,'
+            f'{_rgb(colour, 0.62)} 100%)"></div>') if drawn and tone % 4 >= 2 else ""
     return (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;overflow:hidden;background:{colour}">'
             f'{drawn}{wash}</div>')
 
@@ -472,7 +472,7 @@ def _colours(s: PageSpec, tone: int) -> tuple[str, str]:
     if tone % 4 == 2:  # the closer view of a dark scene: the same place, lit in the brand's own colour
         return ensure_contrast(mix(s.palette.primary, "#05080C", 0.06), WHITE, 6.0)[0], WHITE
     if tone % 4 == 3:  # the closer view of a light one
-        return mix(s.palette.primary, "#FBFAF7", 0.78), mix(s.palette.primary, "#05080C", 0.66)
+        return mix(s.palette.primary, "#FBFAF7", 0.62), mix(s.palette.primary, "#05080C", 0.66)
     if tone % 2 == 0:
         deep = mix(s.palette.primary, "#05080C", 0.28)
         return ensure_contrast(deep, WHITE, 7.0)[0], WHITE

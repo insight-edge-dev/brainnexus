@@ -3027,6 +3027,8 @@ export interface CreativeLabBriefSummary {
 }
 
 export interface CreativeLabCopy {
+  /** what stands behind the presenter and the words */
+  "background"?: "auto" | "studio" | "category_place" | "motion_graphics" | "brand_colour";
   /** a finished script: only these words, no sandbox playbook text */
   "exact"?: boolean;
   "fact"?: string;
@@ -3037,7 +3039,11 @@ export interface CreativeLabCopy {
   "myth"?: string;
   /** what each scene's picture shows: opening, one per point, closing */
   "pictures"?: string[];
+  /** the one place the piece plays in, in English */
+  "place"?: string;
   "points"?: string[];
+  /** what carries each scene: opening, one per point, closing */
+  "scenes"?: SceneDirection[];
   "script_ref": string;
   /** names of the sources the script rests on (shown on the page) */
   "sources"?: string[];
@@ -9504,6 +9510,11 @@ export interface Scene {
   "scene_id": string;
   "transition"?: "cut" | "crossfade" | "none";
   "visual"?: string;
+}
+
+export interface SceneDirection {
+  "diagram"?: string;
+  "treatment"?: "" | "presenter" | "diagram" | "place";
 }
 
 export interface ScheduleAction {

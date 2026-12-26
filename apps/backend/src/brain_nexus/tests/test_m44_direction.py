@@ -270,3 +270,31 @@ def test_the_next_shot_of_the_same_photograph_is_a_new_picture_for_the_watcher(s
             seen.append(round(W.differs(art.part(tuple(before[1]), W.cells((1080, 1920))).tobytes(), now), 2))
         before = (art, spec.placed[0]["crop"])
     assert min(seen) >= W.CUT_SHARE, seen
+
+
+# ---- the way of a real script into the engine ------------------------------------------------------------------------------
+def test_the_production_path_accepts_what_a_script_directs_and_the_chosen_background():
+    from brain_nexus.agents.central_brain import production_script as PS
+    from brain_nexus.media.creative import asset_plan as A
+    from brain_nexus.media.creative import brief as B
+    from brain_nexus.sandbox.creative_lab_router import CreativeLabItem
+
+    script = {"title": "Where the stop belongs", "hook": "What makes a stop level more than a guess?", "key_message": "The stop belongs where the trade idea no longer holds.",
+              "points": [{"heading": "Define the exit", "text": "a stop-loss closes a forex position at a level that was set before."},
+                         {"heading": "Match size to distance", "text": "the distance to the stop and the size of the trade belong together."},
+                         {"heading": "Keep the risk", "text": "moving the stop away raises the risk beyond what was accepted."}],
+              "closing": "The stop is part of the plan, not a guess.", "pictures": [], "place": "A quiet trading desk at dusk with two monitors",
+              "scenes": [{"treatment": "diagram", "diagram": "a candle path with an entry and a stop-loss"}] * 4 + [{"treatment": "place", "diagram": ""}]}
+    seen = {}
+    for choice in ("auto", "studio", "category_place", "motion_graphics", "brand_colour"):
+        copy = {**PS.copy_of(script, "4803bf42"), "background": choice}
+        item = CreativeLabItem(topic="Placing a stop-loss for forex beginners", format_key="faceless_short", platform="youtube", copy_override=copy)
+        assert len(item.copy_override.scenes) == 5 and item.copy_override.place and item.copy_override.background == choice
+        req = B.BriefRequest.model_validate(item.model_dump(exclude_none=True))
+        b = B.build_batch(tenant_id="t", brand_id="b", seed="s", requests=[req]).briefs[0]
+        pics = [n for n in A.plan_assets(b, max_images=6) if n.role == "artwork"]
+        seen[choice] = (b.units[0].setting, b.units[0].backdrop, sum("a diagram will be placed there" in n.text for n in pics))
+    assert "quiet trading desk" in seen["auto"][0] and seen["auto"][1:] == ("", 1)
+    assert "studio" in seen["studio"][0].lower() and "studio" not in seen["category_place"][0].lower()
+    assert seen["category_place"][0] != seen["auto"][0] and seen["studio"][2] == 1
+    assert seen["motion_graphics"][1:] == ("motion_graphics", 0) and seen["brand_colour"][1:] == ("brand_colour", 0)

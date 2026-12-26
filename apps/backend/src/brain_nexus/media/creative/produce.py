@@ -568,9 +568,10 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                 scene = direction.of(unit.unit_id) if direction is not None else None
                 spec = ST.direct(spec, brief, unit, presenter=person, category=direction.category_key if direction is not None else "",
                                  params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)))
-                if (still := ST.of(spec)) is not None and still.diagram:
-                    chart = ch.ChartRender("", f"diagram:{still.diagram}", [still.diagram], params=still.params)
-            pages.append(R.Page(id=pid, html=H.page_html(spec), width=fr[0], height=fr[1], shots=_shots_static()))
+            html = H.page_html(spec)
+            if (still := ST.of(spec)) is not None and still.diagram:  # setting the page may change or drop the diagram
+                chart = ch.ChartRender("", f"diagram:{still.diagram}", [still.diagram], params=still.params)
+            pages.append(R.Page(id=pid, html=html, width=fr[0], height=fr[1], shots=_shots_static()))
             meta[pid] = (unit, a, fr, chart, spec.safe, list(spec.placed))
     res = R.render_pages(pages, work)
     outputs = []

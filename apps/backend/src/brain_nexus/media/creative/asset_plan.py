@@ -352,6 +352,8 @@ def plan_assets(brief: StructuredCreativeBrief, *, max_images: int, max_clips: i
                          width=max(256, min(4096, round(frame[0] * w))), height=max(256, min(4096, round(frame[1] * h))),
                          required=carried(u) != "diagram" and (u.index == 0 or (_picture_led(u) and not u.presenter)))
     wanted = [u for u in brief.units if not (video and u.presenter) or _seconds(brief, u) >= CUTAWAY_FROM_S]
+    # moving graphics or plain brand colours were asked for: a diagram has no photograph behind it
+    wanted = [u for u in wanted if not (carried(u) == "diagram" and u.backdrop in ("motion_graphics", "brand_colour"))]
     if video:  # what the presenter or a diagram carries has no picture of an object
         plates = [u for u in wanted if carried(u) == "diagram"][:1]
         wanted = [u for u in wanted if not carried(u) or u in plates]

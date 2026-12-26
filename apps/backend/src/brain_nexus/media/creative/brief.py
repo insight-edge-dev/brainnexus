@@ -110,6 +110,9 @@ class _M(BaseModel):
 
 
 # ---- request ----------------------------------------------------------------------------------------------------
+Background = Literal["auto", "studio", "category_place", "motion_graphics", "brand_colour"]
+
+
 class SceneDirection(_M):
     """How the script wants one scene told (``director``): what carries it, and in words what its diagram shows."""
     treatment: Literal["", "presenter", "diagram", "place"] = ""
@@ -134,6 +137,7 @@ class CopyOverride(_M):
         "point, the closing; only with ``exact``")
     place: str = Field(default="", max_length=300, description="the one place the piece plays in, in English")
     scenes: tuple[SceneDirection, ...] = Field(default=(), max_length=10)  # like ``pictures``: opening, points, closing
+    background: Background = "auto"  # what stands behind the presenter and the words (``director``)
 
 
 Category = Literal["finance", "education", "technology", "healthcare", "real_estate", "general"]
@@ -164,6 +168,8 @@ class BriefRequest(_M):
         for key in ("sources", "pictures", "exact", "place", "scenes"):
             if doc.get("copy_override") and not doc["copy_override"][key]:
                 del doc["copy_override"][key]
+        if doc.get("copy_override") and doc["copy_override"]["background"] == "auto":
+            del doc["copy_override"]["background"]
         return json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -380,6 +386,7 @@ class ContentUnit(_M):
     treatment: Literal["", "presenter", "diagram", "place"] = ""  # what carries the scene
     diagram: str = Field(default="", max_length=200)  # ``diagrams.KINDS``
     setting: str = Field(default="", max_length=300)  # the place or background, in the category's own world
+    backdrop: str = Field(default="", max_length=20)  # a person's choice of background; empty: the engine decides
 
 
 class TimingPlan(_M):
@@ -482,7 +489,7 @@ def brief_digest(b: StructuredCreativeBrief) -> str:
     for u in doc["units"]:  # a later field counts only when set: the digests of older briefs stay the same
         if not u["picture_idea"]:
             del u["picture_idea"]
-        for k in ("treatment", "diagram", "setting"):  # an undirected brief keeps its identity
+        for k in ("treatment", "diagram", "setting", "backdrop"):  # an undirected brief keeps its identity
             if not u.get(k):
                 u.pop(k, None)
     return hashlib.sha256(_canon(doc).encode("utf-8")).hexdigest()
@@ -1337,10 +1344,11 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
             if req.units or e.code != "SCRIPT_TOO_LONG_FOR_FORMAT" or n <= lo:
                 raise
             n -= 1
-    if req.copy_override is not None and (req.copy_override.scenes or req.copy_override.place):
+    if req.copy_override is not None and (req.copy_override.scenes or req.copy_override.place or req.copy_override.background != "auto"):
         from brain_nexus.media.creative.director import plan_units
 
-        units = plan_units(units, category=req.category, topic=req.topic, place=req.copy_override.place)
+        units = plan_units(units, category=req.category, topic=req.topic, place=req.copy_override.place,
+                           background=req.copy_override.background)
     shows_figures = isinstance(calc, dset.SourcedDataset) or any(u.figure or u.milestones or u.chart or any(sd.figure for sd in u.sides) for u in units)
     copy_ref = (f"script:{req.copy_override.script_ref}" if req.copy_override
                 else f"knowledge:sandbox_playbook:{topic.key}")
