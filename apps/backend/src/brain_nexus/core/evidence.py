@@ -10,6 +10,7 @@ normalised to "synthetic" and rejected: ``MOCK-`` ref prefix, ``VERIFIED_SYNTHET
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import BaseModel
@@ -48,10 +49,25 @@ def is_synthetic(receipt: EvidenceReceipt | Mapping[str, Any]) -> bool:
     return False
 
 
+def expired(receipt: EvidenceReceipt | Mapping[str, Any] | None, now: datetime | None = None) -> bool:
+    """A kept receipt counts until the end it names, also when nothing else about it is known. An end that nobody can read has
+    passed."""
+    end = _as_dict(receipt).get("expires_at") if receipt else None
+    if end is None:
+        return False
+    try:
+        at = datetime.fromisoformat(str(end).replace("Z", "+00:00"))
+        return at <= (now or datetime.now(timezone.utc))
+    except (ValueError, TypeError):
+        return True
+
+
 def validate_gate_evidence(receipts: Iterable[EvidenceReceipt | Mapping[str, Any]]) -> tuple[bool, str]:
     items = list(receipts)
     if not items:
         return False, "EVIDENCE_REQUIRED"
     if any(is_synthetic(r) for r in items):
         return False, "SYNTHETIC_EVIDENCE"
+    if any(expired(r) for r in items):
+        return False, "EVIDENCE_EXPIRED"
     return True, "ok"

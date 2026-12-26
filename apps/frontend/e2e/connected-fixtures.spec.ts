@@ -166,11 +166,11 @@ test.describe("absent backend fields are 'not reported', never a policy-looking 
     await expect(page.getByTestId("kpi-channels")).toContainText("2");
     await expect(page.getByTestId("approvals-waiting")).toContainText("1 wait for a decision (first page only; more exist)");
     await expect(page.getByTestId("brand-list")).toHaveText("Fixture Brand One");
-    await expect(page.getByTestId("dashboard-safety-flags")).toContainText("live publishing OFF");
-    await expect(page.getByTestId("platform-live-whatsapp")).toHaveText("Live OFF");
+    await expect(page.getByTestId("dashboard-safety-flags")).toContainText("live publishing OFF · paid usage OFF");
+    await expect(page.getByTestId("platform-live-whatsapp")).toHaveText("Publishing off");
   });
 
-  test("dashboard: a live channel record is shown as live, not as 'Live OFF'", async ({ page }) => {
+  test("dashboard: a live channel record is shown as live, not as 'Publishing off'", async ({ page }) => {
     const f = baseFixtures();
     const ch = f.channels as { items: Record<string, unknown>[] };
     ch.items[0] = { ...ch.items[0], live_enabled: true };
@@ -245,8 +245,8 @@ test.describe("production run detail: content pipeline fields from the API only"
     const panel = page.getByTestId("production-pipeline");
     await expect(panel.getByTestId("production-pipeline-stage")).toHaveCount(2);
     await expect(panel.getByTestId("production-pipeline-stage-error")).toContainText("FX_CLAIM_HELD: fx needs evidence");
-    await expect(page.getByTestId("production-cost")).toContainText("3 request(s) (3 mock, 0 real)");
-    await expect(page.getByTestId("production-cost-microcredits")).toContainText("money bound UNKNOWN (UNKNOWN)");
+    await expect(page.getByTestId("production-cost")).toContainText("3 request(s) (3 simulated, 0 real)");
+    await expect(page.getByTestId("production-cost-microcredits")).toContainText("highest cost not known (Unknown)");
     await expect(page.getByTestId("production-package")).toHaveAttribute("data-complete", "false");
     await expect(page.getByTestId("production-package")).toContainText("missing disclaimer");
     await expect(page.getByTestId("production-assets")).toContainText("none stored");
