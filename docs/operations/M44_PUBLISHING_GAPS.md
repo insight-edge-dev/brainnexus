@@ -2,6 +2,11 @@
 
 State 2026-12-26, found by reading the code and official pages only. Nothing was run, connected or published. **Publishing is OFF and stays OFF**; this file switches nothing on. Every change below is **PROPOSED (beyond RC4)**. The gates T19, T47, T50 and T51 still apply. `P/` = `apps/backend/src/brain_nexus/publishing/`. Line numbers are those of today; other files are being edited.
 
+**Update 2026-12-27 (Mission 45).** Closed in code, tested against stand-ins only: gaps 1, 4, 5, 6, 7, 8, 10 and 11. Gap 2: the release by hand
+exists for YouTube (closed by default); the live mode does not. Gap 3: the switch for connecting exists (off by default). Gap 9: title,
+description and language come from the approved piece, subscribers are not notified; the category is not set. Open: 12, 13. What is left before a live upload:
+[PUBLISHING_ACTIVATION_GUIDE.md](../../handover/PUBLISHING_ACTIVATION_GUIDE.md), section 2. The text below is the state before that.
+
 ## 1. The path today
 
 Enabled for planning: **WhatsApp Channels and YouTube** only. Off by scope: Instagram, X, Telegram, Google SEO. Excluded: Facebook. Website: waits for a scope decision (`P/platforms/descriptors.py:57-85`).

@@ -57,7 +57,7 @@ export function summary(over: Record<string, unknown> = {}) {
     format: "instagram_carousel", format_label: "Instagram carousel", language: "en", providers: null, holds: 0, origin: "manual", platform: "instagram", production_run_id: RUN, property_id: "fx-property-a1",
     published_at: null, real_asset_count: 0, required_action: "An independent approver reviews version 1.", scheduled_at: null, stalled: false,
     status: "awaiting_approval", status_label: "Awaiting approval", status_reason: "Waiting for an independent human approval of version 1.", synthetic: true,
-    tenant_id: "fx-client-a", thumbnail_sha256: SLIDE1, media_status: mediaStatus(), title: "Budgeting basics (fixture)", topic: "Budgeting basics", updated_at: T2, version: 1, versions_count: 1, ...over,
+    tenant_id: "fx-client-a", thumbnail_sha256: SLIDE1, media_status: mediaStatus(), publication_progress: null, title: "Budgeting basics (fixture)", topic: "Budgeting basics", updated_at: T2, version: 1, versions_count: 1, ...over,
   };
 }
 
@@ -107,7 +107,7 @@ export function detail(over: Record<string, unknown> = {}) {
       },
     },
     links: { automation: null, execution: `/executions/production/${RUN}`, production_run: `/production?run=${RUN}` }, live_publishing: "OFF",
-    performance: { note: "Performance needs verified platform analytics.", observations: [], reason: "live publishing and analytics are OFF", status: "NOT_REPORTED", synthetic: true, verified_analytics: false },
+    performance: { note: "Performance needs verified platform analytics.", figures: [], observations: [], reason: "live publishing and analytics are OFF", status: "NOT_REPORTED", synthetic: true, verified_analytics: false },
     publication: { jobs: [], note: "Live publishing is OFF: nothing is published until a verified platform receipt exists.", synthetic_deliveries: 0, verified: [] },
     publication_note: "Nothing is published until a verified platform receipt exists.",
     quality: {

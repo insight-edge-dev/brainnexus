@@ -15369,6 +15369,63 @@
         "title": "ContentFacets",
         "type": "object"
       },
+      "ContentFigures": {
+        "additionalProperties": false,
+        "description": "What the platform reported for one publication of this piece (Mission 45). A missing figure is null, never 0.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/ContentObservation"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "analytics_api",
+              "reporting_api"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "platform",
+          "video_id",
+          "source",
+          "period_start",
+          "period_end",
+          "synthetic",
+          "metrics"
+        ],
+        "title": "ContentFigures",
+        "type": "object"
+      },
       "ContentFinding": {
         "additionalProperties": false,
         "properties": {
@@ -16900,6 +16957,13 @@
       "ContentPerformance": {
         "additionalProperties": false,
         "properties": {
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFigures"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
           "note": {
             "title": "Note",
             "type": "string"
@@ -16936,6 +17000,7 @@
           }
         },
         "required": [
+          "figures",
           "status",
           "reason",
           "observations",
@@ -82101,6 +82166,7 @@
           "readiness": {
             "enum": [
               "SANDBOX_PUBLISH_READY",
+              "CONNECTED_PUBLISHING_OFF",
               "UNHEALTHY",
               "NOT_CONNECTED"
             ],
@@ -82911,6 +82977,11 @@
             "title": "Chunk Bytes",
             "type": "integer"
           },
+          "connect_enabled": {
+            "default": false,
+            "title": "Connect Enabled",
+            "type": "boolean"
+          },
           "credentials": {
             "additionalProperties": {
               "enum": [
@@ -83068,6 +83139,17 @@
             "title": "Account Id",
             "type": "string"
           },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
           "availability": {
             "additionalProperties": {
               "enum": [
@@ -83083,6 +83165,17 @@
           "content_sha256": {
             "title": "Content Sha256",
             "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "level": {
             "enum": [
@@ -83129,6 +83222,17 @@
           "synthetic": {
             "title": "Synthetic",
             "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "video_id": {
             "anyOf": [

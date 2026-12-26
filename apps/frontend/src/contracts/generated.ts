@@ -2330,6 +2330,17 @@ export interface ContentFacets {
   "providers"?: ContentFacet[];
 }
 
+export interface ContentFigures {
+  "job_id": string;
+  "metrics": ContentObservation[];
+  "period_end": string;
+  "period_start": string;
+  "platform": string;
+  "source": "analytics_api" | "reporting_api";
+  "synthetic": boolean;
+  "video_id": string;
+}
+
 export interface ContentFinding {
   "code": string | null;
   "level": "stops" | "note";
@@ -2521,6 +2532,7 @@ export interface ContentOverview {
 }
 
 export interface ContentPerformance {
+  "figures": ContentFigures[];
   "note": string;
   "observations": ContentObservation[];
   "reason": string | null;
@@ -12593,7 +12605,7 @@ export interface YouTubeHealthView {
   "connection": YouTubeConnectionView | null;
   "healthy": boolean;
   "live_enabled": false;
-  "readiness": "SANDBOX_PUBLISH_READY" | "UNHEALTHY" | "NOT_CONNECTED";
+  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "UNHEALTHY" | "NOT_CONNECTED";
   "transport": string;
 }
 
@@ -12732,6 +12744,7 @@ export interface YouTubeReachView {
 
 export interface YouTubeReadinessView {
   "chunk_bytes": number;
+  "connect_enabled"?: boolean;
   "credentials": Record<string, "present" | "absent">;
   "live_publishing_enabled"?: false;
   "owner_actions_pending": string[];
@@ -12762,8 +12775,10 @@ export interface YouTubeSnapshotList {
 
 export interface YouTubeSnapshotView {
   "account_id": string;
+  "approval_id"?: string | null;
   "availability": Record<string, "REPORTED" | "NOT_REPORTED" | "REPORTING_API_ONLY">;
   "content_sha256": string;
+  "job_id"?: string | null;
   "level": "channel" | "video";
   "metrics": Record<string, number | null>;
   "period_end": string;
@@ -12771,6 +12786,7 @@ export interface YouTubeSnapshotView {
   "snapshot_id": string;
   "source": "analytics_api" | "reporting_api";
   "synthetic": boolean;
+  "title"?: string | null;
   "video_id": string | null;
 }
 

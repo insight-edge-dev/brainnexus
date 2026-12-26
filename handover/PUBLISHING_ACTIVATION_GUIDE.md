@@ -9,8 +9,11 @@ publishing stays off until section 6 is fulfilled.** Setting names: `PRODUCTION_
 |---|---|---|
 | Plan, approve, schedule; content package for WhatsApp; receipts and history | **Supported** | works and is tested |
 | WhatsApp Channel, posted by hand with a recorded release | **Supported, closed** | the switch stays `0` until ADR-0075 is accepted |
-| YouTube: connect, private upload, receipt, retry, revoke | **Built, tested against a stand-in for Google only** | unavailable on a server today (section 2) |
+| YouTube: plan a video from an approved piece | **Supported** | works and is tested; nothing is uploaded |
+| YouTube: connect a channel; release of one private upload by hand | **Built, closed** | two switches, both off (section 2) |
+| YouTube: upload by the application, receipt, retry | **Built, tested against a stand-in for Google only** | refused everywhere (section 2) |
 | YouTube analytics | **Built, tested against a stand-in only** | needs a connected channel |
+| WhatsApp: one file, several pictures in a fixed order, or text only | **Supported, closed** | text only: no production format makes such a piece yet |
 | Automatic posting to a WhatsApp Channel | **Unavailable** | WhatsApp offers no official interface for Channels |
 | Unofficial WhatsApp gateway | **Experimental, development only** | refused on every server, can get a number blocked. **Never production-ready** |
 | Instagram, Facebook, Telegram, X, website | **Unavailable** | refused by the program |
@@ -18,21 +21,29 @@ publishing stays off until section 6 is fulfilled.** Setting names: `PRODUCTION_
 On a server, a job that was typed by hand and has no human publication approval is delivered to the stand-in and gets a receipt marked
 **synthetic**. Such a receipt is no proof of a post. Approved real pieces never go that way; they wait for a release.
 
-## 2. YouTube: what stops it today
+## 2. YouTube: what is built and what stops it
 
-| Stop | Where | Kind |
+| Part | State | Opened by |
 |---|---|---|
-| Even connecting needs `BN_YOUTUBE_REAL_TRANSPORT=1` **and** `BN_PROVIDER_REAL_ENABLED=1`; production refuses the second | `publishing/youtube/transport.py`, `config/settings.py` | missing engineering: a switch for connecting only |
-| No file gives the API the key for stored grants; in `app.env` it stops the core worker | `BN_YOUTUBE_TOKEN_KEY` | missing engineering: a secrets file for the API alone |
-| Every real upload is refused (`LIVE_PUBLISHING_OFF`, `REAL_SEND_REQUIRES_LIVE_GATE`) | `publishing/gate.py`, `publishing/engine/service.py` | by design, until T47, T50 and T51 |
-| The publisher worker has no way out and refuses real sending | `topology/compose.publisher.yml` | missing engineering plus a security review |
-| The release by hand accepts WhatsApp only | `publishing/manual_release.py` | not built for YouTube |
+| Connect a channel on a server | **built, off** (PROPOSED, Mission 45) | `BN_YOUTUBE_CONNECT_ENABLED=1` with `topology/compose.youtube-connect.yml` and `youtube-connect.env`, after a security review |
+| Plan a video from an approved piece, with a preview of exactly what would be sent | **works** | – |
+| Release by hand: a person uploads one **private** video in YouTube Studio and records its link | **built, closed** (PROPOSED, extends ADR-0075) | the same switch and gates as for WhatsApp (section 6) |
+| Upload by the application | **refused** (`LIVE_PUBLISHING_OFF`, `REAL_SEND_REQUIRES_LIVE_GATE`) | not possible with a setting; see below |
 
-(Python paths are below `apps/backend/src/brain_nexus/`.) In production, "Connect" therefore answers `REAL_CONNECTION_OFF`; it never pretends
-that a channel is connected. **Fallback today:** upload the finished file by hand in YouTube Studio, after the approvals of section 6. The
-application cannot record that post as a real receipt.
+Connecting is separate from publishing. With the connect switch the API can reach four things at Google only: exchange or renew a grant, end a
+grant, and ask which channel it belongs to. Uploads, statistics and every other address are refused inside the program. Paid providers stay
+off (`BN_PROVIDER_REAL_ENABLED=0`). The API alone gets the Google client and the key for stored grants; every worker refuses to start with
+the switch, and `tools/ci/topology_check.py` (rule P16) checks the files.
 
-Order of work: connect-only switch and API secrets file → decision record for a live mode → way out for the publisher → one private upload (T51).
+**Prepared for a live upload and tested against the stand-in:** visibility read back; waiting until YouTube has processed the video (a Short gets
+its cover only then); cover and captions; no second upload; a grant that can be ended. **Still missing for it:**
+
+1. an accepted decision record for a live mode, and signatures for T19, T47, T50 and T51;
+2. a live answer of the gate for one released job (`publishing/gate.py` refuses all of them today), and the engine and the adapter accepting a real connection for that job only;
+3. a real receipt from the engine: today only a person's record counts as real;
+4. a way out for the publisher worker, limited to Google's addresses, with a security review (`topology/compose.publisher.yml` has none);
+5. reading statistics of a real channel: the connect switch does not allow it;
+6. Google's own check of the project, and one real private upload that proves the behaviour the stand-in only imitates.
 
 ## 3. YouTube: preparation by the owner
 
@@ -97,6 +108,18 @@ its link `https://whatsapp.com/channel/…`. No password, key or connection is s
 - One release at a time in the whole installation. A posted file is never released again for that channel.
 - If the person is not sure whether the post went out, they look in the channel first and then record "posted" or "not posted".
 
+### The same way for YouTube (private upload by hand)
+
+Same steps, people, roles and time limits, with `/youtube` instead of `/whatsapp` in the addresses. What differs:
+
+- Plan: "Plan for YouTube" on the approved piece. The person answers three questions (made for kids, altered or synthetic, paid promotion), sees the
+  preview and plans exactly that. Words and files come from the approved piece and cannot be typed.
+- Ask for the release with the link `https://www.youtube.com/channel/UC…`.
+- Upload in YouTube Studio as **private**, with the title, description, cover and settings of the package.
+- Record the link of the video and confirm that it is private. The application checks the form of the link and that no video, file or release is used
+  twice. It cannot look at YouTube: whether the video is there is what the person states.
+- The piece then shows "Uploaded as private", not "Published". Making it public is a separate decision, not covered by this release.
+
 ## 6. The gates
 
 | Gate | Requires | Who |
@@ -114,6 +137,9 @@ It also needs a real, approved piece. A server cannot make one today (`PROVIDER_
 To stop everything: set `BN_MANUAL_RELEASE_ENABLED=0` and restart, revoke the open release, and use the emergency stop of the account.
 
 ## 7. Tested
+
+Mission 45 added `test_m45_youtube_release.py`, `test_m45_youtube_connect.py`, `test_m45_whatsapp_files.py`, `test_m45_progress.py`,
+`test_m45_client_view.py`, `test_m45_migration_0064.py` and `apps/frontend/e2e/connected-m45-publishing.spec.ts`. The numbers below are older.
 
 373 targeted tests passed on 2026-12-26 on the development computer, with stand-ins for Google and WhatsApp. No test reached a real platform.
 Main files in `apps/backend/src/brain_nexus/tests/`: `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`,
