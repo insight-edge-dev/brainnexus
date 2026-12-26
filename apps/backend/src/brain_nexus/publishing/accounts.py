@@ -31,6 +31,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, _json, is_platform_admin, row, target_tenant
+from brain_nexus.core.commercial import subscriptions
 from brain_nexus.core.contracts import EventStatus
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, PlatformDenied, require_enabled
@@ -184,6 +185,7 @@ class AccountStore:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
             if b == "archived":
                 raise ClientError(409, "BRAND_ARCHIVED", "an archived brand cannot add accounts")
+            subscriptions.check_platform(subscriptions.advance(conn, tid), body["platform"])
             lim = conn.execute(text("SELECT max_accounts FROM client_entitlements WHERE tenant_id=:t"),
                                {"t": tid}).scalar()
             have = conn.execute(text("SELECT count(*) FROM social_accounts WHERE tenant_id=:t AND status<>'archived'"),

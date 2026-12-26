@@ -16,10 +16,18 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core.guardian import checks as CH
 from brain_nexus.core.guardian import endings as EN
 from brain_nexus.core.guardian import incidents as INC
-from brain_nexus.tests.test_m45_guardian_db import (A, B, G, H, Switch, c, incident, no, ok, open_alerts, publish, q, world)  # noqa: F401
+from brain_nexus.tests.test_m45_guardian_db import (G, H, Switch, c, incident, no, ok, open_alerts, people, publish, q,
+                                                    two_clients)  # noqa: F401
 
 NOW = datetime.now(timezone.utc)
+A, B = "m45i", "m45j"
+people(A, B)
 PAST, SOON = NOW - timedelta(hours=2), NOW + timedelta(days=3)
+
+
+@pytest.fixture(scope="module")
+def world(c):  # noqa: F811
+    return two_clients(c, A, B)
 
 
 @pytest.fixture(scope="module")
@@ -28,14 +36,14 @@ def sweep(db, settings, c, world):  # noqa: F811
 
 
 @pytest.fixture(autouse=True)
-def clean(admin_engine):
+def clean(admin_engine, world):
     yield
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
         for t in ("guardian_end_items", "guardian_endings", "guardian_alert_events", "guardian_alerts", "publication_job_events",
                   "publication_jobs", "approvals", "media_rights_decisions", "media_assets"):
             x.execute(text(f"DELETE FROM {t} WHERE tenant_id IN (:a, :b)" if t != "approvals" else
-                           "DELETE FROM approvals WHERE author_id = 'm45e'"), {} if t == "approvals" else {"a": A, "b": B})
+                           "DELETE FROM approvals WHERE author_id = 'm45e'"), {} if t == "approvals" else dict(zip("ab", world, strict=True)))
 
 
 def sha(s: str) -> str:

@@ -132,6 +132,7 @@ class CreativeLabBatchBody(BaseModel):
     items: list[CreativeLabItem] = Field(min_length=1, max_length=12)
     use_research: bool = True
     use_dna: bool = True
+    use_references: bool = True
 
 
 class CreativeLabDnaBody(BaseModel):
@@ -595,6 +596,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
                idempotency_key: str | None, repair_of: str | None = None, **kw: Any) -> tuple[dict[str, Any], int]:
         from brain_nexus.media.creative import finance as fin
         from brain_nexus.media.creative import produce as cp
+        from brain_nexus.media.creative.references import logo_for
         from brain_nexus.media.render import remote
         from brain_nexus.media.render.pipelines import RenderContext
 
@@ -605,7 +607,8 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
             name = conn.execute(text("SELECT name FROM brands WHERE tenant_id=:t AND brand_id=:b"), {"t": p.scope.tenant_id, "b": b}).scalar()
         try:
             res = cp.dispatch(ctx, brief, artwork_results=artwork, idempotency_key=idempotency_key,
-                              repair_of=repair_of, brand_name=str(name or ""), **kw)
+                              repair_of=repair_of, brand_name=str(name or ""),
+                              brand_logo=logo_for(svc.db, p.scope.tenant_id, b, utc_now_ms().date()), **kw)
         except cp.CreativeProductionError as e:
             code = {"RENDERER_UNAVAILABLE": 503, "INPUT_ASSET_NOT_FOUND": 404}.get(e.code, 422)
             raise SandboxError(code, e.code, str(e)[:400], details=getattr(e, "details", None) or None) from e
@@ -655,7 +658,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
 
     @r.post("/briefs", response_model=CreativeLabBatchOut)
     def create_briefs(body: CreativeLabBatchBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        from brain_nexus.media.creative import dna
+        from brain_nexus.media.creative import dna, references
         from brain_nexus.media.creative.brief import BriefRefused, BriefRequest, build_batch
 
         p, b = scope(authorization, body.brand_id, write=True)
@@ -691,6 +694,11 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         try:
             plan = build_batch(tenant_id=t, brand_id=b, requests=reqs, seed=body.seed,
                                research_for=research_for if body.use_research else None, dna_hints=hints or None)
+            if body.use_references:  # approved references of the brand; a brief that exists keeps the guide it was made with
+                of = references.guide_for(svc.db, t, b, [x.brief_id for x in plan.briefs], utc_now_ms().date())
+                if any(of(x.brief_id, x.format_kind) is not None for x in plan.briefs):
+                    plan = build_batch(tenant_id=t, brand_id=b, requests=reqs, seed=body.seed, guide_for=of,
+                                       research_for=research_for if body.use_research else None, dna_hints=hints or None)
         except BriefRefused as e:
             raise SandboxError(422, e.code, e.message[:400], details=e.details or None) from e
         stored, existing, changed = [], [], []
