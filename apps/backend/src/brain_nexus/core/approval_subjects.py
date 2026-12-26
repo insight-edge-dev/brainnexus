@@ -1,6 +1,6 @@
 """What an approval is about (Mission 44, beyond RC4; sandbox, pre-T00). Read-only.
 
-``content``       a content item: the production run that waits for this approval names it
+``content``       a content item: the production run that waits for this approval names it; or its version for another platform (Mission 45)
 ``draft``         words or a package of a content workflow that is not a content item (Content Studio, earlier drafts)
 ``working_step``  anything else the Central Brain put before a person: a source import, an onboarding record, a report
 
@@ -57,6 +57,7 @@ def _later_versions(conn: Any, tenant: str, runs: dict[str, Any]) -> dict[str, s
 
 def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
     """Adds ``group``, ``display_title`` and ``about`` to approval items. ``conn`` is in the scope of the caller."""
+    from brain_nexus.core import native_versions
     from brain_nexus.core.content_items import AUTOMATION_PREFIX
 
     ids = [i["approval_id"] for i in items]
@@ -84,6 +85,10 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
             "workflow": ex["name"] if ex else None, "format_label": None, "status_label": None,
             "thumbnail_sha256": None, "media_status": None,
             "words": redact(ex["words"]) if ex and ex["words"] and ex["wf"] in CONTENT_WORKFLOWS else None}
+        n = native_versions.of_subject(conn, tenant, i["subject_ref"]) if (i["subject_ref"] or "").startswith("native:") else None
+        if n:
+            i["group"], i["about"]["content_id"] = "content", n["content_id"]
+            i["display_title"] = redact(native_versions.title_of(n))[:200]
 
 
 def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[dict[str, Any]]) -> None:
@@ -96,7 +101,9 @@ def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[di
         c = found.get((i.get("about") or {}).get("content_id") or "")
         if c:
             i["about"].update({k: c[k] for k in ("format_label", "status_label", "thumbnail_sha256", "media_status")})
-            if c["approval_id"] != i["approval_id"]:  # an earlier version: its own files are not the ones shown now
+            if (i.get("subject_ref") or "").startswith("native:"):  # a version of its own, with an approval of its own
+                i["about"].update(media_status=None, status_label=None)
+            elif c["approval_id"] != i["approval_id"]:  # an earlier version: its own files are not the ones shown now
                 i["about"].update(thumbnail_sha256=None, media_status=None, status_label="Earlier version")
 
 

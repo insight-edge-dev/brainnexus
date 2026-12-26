@@ -56,7 +56,7 @@ from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.connectors import client_spend
-from brain_nexus.core import brand_words, content_strategy, work_control
+from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -762,6 +762,12 @@ class ProductionCoordinator:
             theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
             if theme and len(theme.strip()) >= 3:
                 body = body.model_copy(update={"topic": theme.strip()[:200]})
+        with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:  # Mission 45: the switches of the property
+            may = property_gate.check(conn, p.scope.tenant_id, body.brand_id, "content", body.property_id,
+                                      rehearsal=test is not None)
+        if not may.allowed:
+            raise ProductionError(404 if may.code == property_gate.NO_PROPERTY and body.property_id else 409, str(may.code),
+                                  str(may.message))
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
         if test is not None and body.ai_mode != "mock":
@@ -1911,7 +1917,11 @@ class _Ctx:
         rec.evidence = {"capability_id": cap, "report_origin": origin, "mode": rep.get("mode"), "verdicts": verdicts,
                         "sources": len(rep.get("sources", [])), "summary": rep.get("summary"),
                         "requires_human_approval": rep.get("requires_human_approval"),
-                        "model_can_verify": rep.get("model_can_verify"), "report_sha256": rep.get("report_sha256")}
+                        "model_can_verify": rep.get("model_can_verify"), "report_sha256": rep.get("report_sha256"),
+                        # Mission 45: which statement rests on which knowledge entry (the content passport names them)
+                        "claims": [{"claim_id": c["claim_id"], "verdict": c["verdict"], "sources": [
+                            s["evidence_id"] for s in c.get("sources") or [] if s.get("usage") == "claim_support"][:10]}
+                            for c in rep.get("claims", [])[:60]]}
         self.runner._art(self.st, rec, "evidence_matching.json", rep)
         rec.reason = (f"{sum(verdicts.values())} claim(s) mapped {verdicts} by deterministic code; SUPPORTED means "
                       "approved evidence found, never independently verified; human approval still required")

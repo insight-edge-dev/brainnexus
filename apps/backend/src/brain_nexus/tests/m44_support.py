@@ -14,6 +14,9 @@ STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_col
           "studio_collections")
 M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes")
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
+CONTENT = ("content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
+           "delivery_profiles", "native_versions", "quality_ratings", "quality_examples", "quality_thresholds", "content_feedback", "content_derived", "quality_rubrics",
+           "search_observations", "search_runs", "search_connectors", "studio_receipts")  # Mission 45, migration 0070
 
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
@@ -97,7 +100,7 @@ def drop_m44_rows(engine) -> None:
             for t in ("knowledge_tries", "knowledge_feed_jobs", "knowledge_entry_versions", "knowledge_entries"):
                 c.execute(text(f"DELETE FROM {t}"))
         for t in ("work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
-                  *RELEASES, *GUARDIAN, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
+                  *RELEASES, *GUARDIAN, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

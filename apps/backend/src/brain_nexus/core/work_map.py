@@ -46,6 +46,12 @@ ADVICE = {
 }
 
 
+def _standing(conn: Connection, tid: str) -> str | None:
+    """``suspended`` or ``archived``: nothing starts for this client. None: it takes part."""
+    s = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
+    return s if s in ("suspended", "archived") else None
+
+
 def state_of(counts: dict[str, int], *, stopped: bool = False, complete: bool = True) -> str:
     if stopped:
         return "stopped"
@@ -143,17 +149,21 @@ class WorkMap:
                     "SELECT EXISTS (SELECT 1 FROM social_accounts WHERE tenant_id=:t AND platform=:p AND status NOT IN"
                     " ('disabled', 'archived'))"), {"t": tid, "p": platform}).scalar()
                 found = work_alerts.of(conn, tid, client_name=name or tid)
+                standing = _standing(conn, tid)
             mine = _zero()
             for k, (_, c) in here.items():
-                self._merge(by_platform.setdefault(k, _zero()), c)
                 if platform in (None, k):
                     self._merge(mine, c)
+                if standing:  # its old work has its own row and says nothing about the clients that take part
+                    continue
+                self._merge(by_platform.setdefault(k, _zero()), c)
+                if platform in (None, k):
                     self._merge(total, c)
             if not there:
                 continue
             troubles += found
-            kids.append(self._child("client", tid, name or tid, mine, stopped=stopped, complete=complete,
-                                    also=work_alerts.state_of(found)))
+            kids.append(self._child("client", tid, name or tid, mine, stopped=stopped or standing is not None,
+                                    complete=complete, also=work_alerts.state_of(found), standing=standing))
         with self.db.scoped(op) as conn:
             stop = work_control.stop(conn, op)
             troubles += work_alerts.of(conn, op)
@@ -173,7 +183,7 @@ class WorkMap:
             if is_platform_admin(p):
                 claim(conn, tid, given["brand"], platform=True)
             path = self._path(conn, p, tid, given)
-            stop = work_control.stop(conn, tid, given["brand"])
+            stop = self._ended(conn, tid) or work_control.stop(conn, tid, given["brand"])
             troubles = None if self._outside(p) else work_alerts.of(conn, tid, given["brand"])
             platforms, total = self._count(conn, tid, given, "platform")
             if below == "piece":
@@ -193,6 +203,12 @@ class WorkMap:
         orbit = self._orbit({k: c for k, (_, c) in platforms.items()}, accounts, total) if deepest <= 1 else []
         return {**self._out(path, kids, total, below, stop, complete, orbit, troubles, admin=is_platform_admin(p)), "plan": plan,
                 "money": money}
+
+    @staticmethod
+    def _ended(conn: Connection, tid: str) -> dict[str, Any] | None:
+        standing = _standing(conn, tid)
+        return None if standing is None else {
+            "level": standing, "message": f"This client is {standing}. No new work starts for it until it is active again."}
 
     @staticmethod
     def _sees_costs(p: Principal) -> bool:
@@ -340,7 +356,7 @@ class WorkMap:
             auto = it["automation"]["automation_id"] if it["automation"] else NONE
             path = self._path(conn, p, tid, {"brand": it["brand_id"] or NONE, "property": it["property_id"] or NONE,
                                             "platform": it["platform"] or NONE, "automation": auto})
-            stop = work_control.stop(conn, tid, it["brand_id"])
+            stop = self._ended(conn, tid) or work_control.stop(conn, tid, it["brand_id"])
             troubles = None if self._outside(p) else work_alerts.of(conn, tid, it["brand_id"] or NONE)
             orders = [] if self._outside(p) or not it["production_run_id"] else run_requests.of_run(
                 conn, tid, it["brand_id"], it["production_run_id"])
@@ -379,10 +395,11 @@ class WorkMap:
     # ---- shapes -----------------------------------------------------------------------------------------------------------------
     @staticmethod
     def _child(level: str, ref: str, label: str, c: dict[str, Any], *, stopped: bool = False, complete: bool = True,
-               also: str | None = None) -> dict[str, Any]:
+               also: str | None = None, standing: str | None = None) -> dict[str, Any]:
         state = state_of(c, stopped=stopped, complete=complete)
         return {"level": level, "id": ref, "label": label[:200], "state": min(state, also or state, key=STATES.index),
-                "counts": {k: c[k] for k in KEYS}, "last_news": format_utc(c["last"]) if c["last"] else None}
+                "counts": {k: c[k] for k in KEYS}, "last_news": format_utc(c["last"]) if c["last"] else None,
+                "standing": standing}
 
     def _orbit(self, by: dict[str, dict[str, Any]], accounts: dict[str, int], total: dict[str, Any]) -> list[dict[str, Any]]:
         """The picture of all platforms: which one is in which state. A connected platform without work is shown as empty."""
@@ -398,9 +415,13 @@ class WorkMap:
         state = state_of(total, stopped=stop is not None, complete=complete)
         also = work_alerts.state_of(troubles or [])
         # a stopped client is seen from the agency, a serious alert on the place it belongs to and above
-        worst = min([state, *(k["state"] for k in kids), *([also] if also else [])], key=STATES.index)
-        kids = sorted(kids, key=lambda k: (STATES.index(k["state"]), k["label"].lower()))
-        return {"path": path, "level": path[-1]["level"], "state": worst, "advice": advise(worst, alerts), "alerts": alerts,
+        worst = min([state, *(k["state"] for k in kids if not k["standing"]), *([also] if also else [])], key=STATES.index)
+        kids = sorted(kids, key=lambda k: (k["standing"] is not None, STATES.index(k["state"]), k["label"].lower()))
+        advice = advise(worst, alerts)
+        if stop and stop["level"] in ("suspended", "archived"):
+            advice = {"headline": f"This client is {stop['level']}", "text": "Make it active again on its page when that is agreed.",
+                      "may_go_on": False}
+        return {"path": path, "level": path[-1]["level"], "state": worst, "advice": advice, "alerts": alerts,
                 "stop": {"message": stop["message"], "level": stop["level"]} if stop else None,
                 "counts": {k: total[k] for k in KEYS}, "last_news": format_utc(total["last"]) if total["last"] else None,
                 "read_at": format_utc(datetime.now(timezone.utc)), "complete": complete, "below": below, "children": kids,

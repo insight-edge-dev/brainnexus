@@ -200,6 +200,12 @@ class Incidents:
     def view(i: dict[str, Any]) -> dict[str, Any]:
         return {**{k: v for k, v in row(i).items() if not k.endswith("_key") or k == "scope_key"}, "work_stopped": bool(i["pause_ref"])}
 
+    def _named(self, conn: Connection, i: dict[str, Any]) -> dict[str, Any]:
+        """The incident with the name of what it concerns, for a person to read."""
+        q = {"tenant": "SELECT coalesce(display_name, name) FROM tenants WHERE tenant_id=:t",
+             "brand": "SELECT name FROM brands WHERE tenant_id=:t AND brand_id=:k"}.get(i["scope_level"])
+        return {**self.view(i), "scope_name": conn.execute(text(q), {"t": i["tenant_id"], "k": i["scope_key"]}).scalar() if q else None}
+
     def _scope(self, p: Principal, tenant_id: str | None) -> list[str]:
         if is_platform_admin(p):
             return [tenant_id] if tenant_id else list(dict.fromkeys([operator_tenant(), *self.store.tenant_ids()]))
@@ -211,7 +217,7 @@ class Incidents:
         out: list[dict[str, Any]] = []
         for t in self._scope(p, tenant_id):
             with self.db.scoped(t) as conn:
-                out += [self.view(dict(r)) for r in conn.execute(text(
+                out += [self._named(conn, dict(r)) for r in conn.execute(text(
                     "SELECT * FROM guardian_incidents WHERE tenant_id=:t AND (:s = 'all' OR state=:s OR (:s = 'unfinished' AND state"
                     " <> 'closed')) ORDER BY opened_at DESC LIMIT 200"), {"t": t, "s": state}).mappings()]
         if p.scope.brand_id:
@@ -230,7 +236,8 @@ class Incidents:
                 ev = [row(e) for e in conn.execute(text("SELECT event, detail, actor, at FROM guardian_incident_events WHERE"
                                                         " tenant_id=:t AND incident_id=:i ORDER BY seq LIMIT 500"),
                                                    {"t": t, "i": i["incident_id"]}).mappings()]
-            return {**self.view(i), "events": ev}
+                i = self._named(conn, i)
+            return {**i, "events": ev}
         raise ClientError(404, "NOT_FOUND", "incident not found")
 
 

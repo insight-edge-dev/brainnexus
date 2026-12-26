@@ -9,8 +9,9 @@ import { useCallback, useId, useState } from "react";
 import type { LibraryEntries, PlaygroundAnswer, PlaygroundAsk, PlaygroundBrief, PlaygroundHit, PlaygroundTries } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
-import { dayOf, libraryApi, playgroundApi } from "../../lib/library-client";
+import { libraryApi, playgroundApi } from "../../lib/library-client";
 import type { ApiMode } from "../../lib/mode";
+import { dateText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
@@ -244,7 +245,7 @@ function Hit({ h, n }: { h: PlaygroundHit; n: number }) {
             {h.entry_id && h.level !== "shared" ? <Link href={`/intelligence/library?entry=${h.entry_id}`}>{source}</Link> : source}
             {h.version ? ` · version ${h.version}` : ""}
             {h.age_days === null || h.age_days === undefined ? "" : h.age_days === 0 ? " · from today" : ` · ${h.age_days} ${h.age_days === 1 ? "day" : "days"} old`}
-            {h.valid_until ? ` · valid until ${dayOf(h.valid_until)}` : ""}
+            {h.valid_until ? ` · valid until ${dateText(h.valid_until)}` : ""}
           </p>
         </div>
         <span className={`pill ${h.usage === "claim_support" ? "ok" : "warn"}`}>{h.usage === "claim_support" ? "May support a statement" : "Context only"}</span>

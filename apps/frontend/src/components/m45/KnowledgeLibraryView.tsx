@@ -14,6 +14,7 @@ import { BASIS_TEXT, ENTRY_STATE, KIND_TEXT, PURPOSE_TEXT, REVIEW_TEXT, SCOPE_TE
 import { toBase64 } from "../../lib/m43-ops";
 import { bytesText } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
+import { dateText } from "../../lib/studio-client";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, Pager, ReasonDialog, useAction } from "../m37/common";
@@ -87,7 +88,7 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
       {c && c.in_use + c.not_ready + c.expired + c.archived > 0 ? (
         <div className="pulse-tiles" role="group" aria-label="The library at a glance" data-testid="library-tiles">
           {TILES.map(([k, label]) => (
-            <button key={k} type="button" className="pulse-tile" aria-pressed={f.state === k} onClick={() => pick("state")(f.state === k ? "" : k)} data-testid={`library-tile-${k}`}>
+            <button key={k} type="button" className="pulse-tile" style={{ textAlign: "left" }} aria-pressed={f.state === k} onClick={() => pick("state")(f.state === k ? "" : k)} data-testid={`library-tile-${k}`}>
               <span>
                 <strong>{c[k] ?? 0}</strong>
                 <span className="small muted">{label}</span>
@@ -264,6 +265,7 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
                 {humanize(d.state)} by {d.ended_by}, {formatUtc(d.ended_at)}: {d.end_reason}
               </p>
             ) : null}
+            <AboutPersons d={d} />
             <Review d={d} busy={a.busy} onDecide={(v, decision, note) => act(() => api.review(d.entry_id, v, { decision, note: note || null }, ldKey("review")), decision === "approve" ? "Approved and stored." : "Refused. The text is no longer used.")} />
             {d.may.edit ? (
               <div className="btn-row" data-testid="entry-actions">
@@ -388,6 +390,22 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
   );
 }
 
+const ABOUT: [string, string, string][] = [["emails", "e-mail address", "e-mail addresses"], ["phones", "phone number", "phone numbers"], ["id_numbers", "identity number", "identity numbers"], ["card_numbers", "card number", "card numbers"]];
+
+/** Details of persons in the text: how many, never which. */
+function AboutPersons({ d }: { d: LibraryEntryDetail }) {
+  const p = d.history.find((x) => x.version === d.shown_version)?.measured?.personal as Record<string, number> | undefined;
+  const found = ABOUT.filter(([k]) => p?.[k]).map(([k, one, many]) => `${p![k]} ${p![k] === 1 ? one : many}`);
+  if (!found.length) return null;
+  return (
+    <div data-testid="entry-personal">
+      <Notice>
+        This text names {found.join(", ")}. {d.level === "shared" ? "It can reach the agents of every client in the subject. " : ""}If they belong to private persons, hand the text over again without them.
+      </Notice>
+    </div>
+  );
+}
+
 function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; onDecide: (version: number, decision: "approve" | "reject", note: string) => void }) {
   const id = useId();
   const [note, setNote] = useState("");
@@ -395,7 +413,8 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
   if (!v || (v.status !== "review" && v.status !== "current")) return null;
   const held = v.status === "review";
   const orders = held && d.sections.some((s) => s.status === "quarantined"); // it waits because of its text, not because of what it is for
-  const why = orders ? "This text reads like an instruction to an AI." : "Agents follow this at their work, so another person approves it before it is used.";
+  const number = orders && d.sections.some((s) => (s.quarantine_reason ?? "").startsWith("holds the number"));
+  const why = number ? "This text holds the number of an identity document or a payment card." : orders ? "This text reads like an instruction to an AI." : "Agents follow this at their work, so another person approves it before it is used.";
   if (v.review_state === "approved")
     return (
       <p className="small" data-testid="entry-approved">
@@ -415,7 +434,7 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
       <div className="stack" style={{ flex: 1 }}>
         <span>
           <strong>{orders ? why : "Is this text right?"}</strong>{" "}
-          {!orders && held ? `${why} An earlier approved version stays in use until then.` : orders ? "Read it below. If you approve it, it is used as information; what it orders is never carried out." : "Approved text may support a statement. Until then it is context only."}
+          {!orders && held ? `${why} An earlier approved version stays in use until then.` : number ? "Better refuse it and hand the text over without the number. If you approve it, everybody who may read this knowledge sees the number." : orders ? "Read it below. If you approve it, it is used as information; what it orders is never carried out." : "Approved text may support a statement. Until then it is context only."}
         </span>
         <div className="field">
           <label htmlFor={id}>{orders ? "Why may it be used? (needed to approve)" : "Remark (optional)"}</label>
@@ -483,7 +502,7 @@ function Facts({ d, place }: { d: LibraryEntryDetail; place: KnowledgePlace }) {
       <Kv label="Trust" value={TRUST_TEXT[d.trust]} />
       <Kv label="Why we may use it" value={BASIS_TEXT[d.permission_basis]} />
       <Kv label="Approval" value={d.current ? REVIEW_TEXT[d.current.review_state] : "nothing is in use yet"} />
-      <Kv label="Valid" value={d.valid_from || d.valid_until ? `${d.valid_from ? `from ${dayOf(d.valid_from)} ` : ""}${d.valid_until ? `until ${dayOf(d.valid_until)}` : ""}` : "always"} />
+      <Kv label="Valid" value={d.valid_from || d.valid_until ? `${d.valid_from ? `from ${dateText(d.valid_from)} ` : ""}${d.valid_until ? `until ${dateText(d.valid_until)}` : ""}` : "always"} />
       <Kv label="Added" value={`by ${d.created_by}, ${formatUtc(d.created_at)}`} />
       {measured.map(([k, v]) => (
         <Kv key={k} label={humanize(k)} value={String(v)} />

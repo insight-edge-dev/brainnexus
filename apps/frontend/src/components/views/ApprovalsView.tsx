@@ -195,7 +195,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
               Evidence, options and time limit
             </Link>
             {about?.content_id ? (
-              <Link className="btn btn-sm" href={contentHref(about.content_id, null)} data-testid="approval-open-content">
+              <Link className="btn btn-sm" href={contentHref(about.content_id, null, null, item.subject_ref.startsWith("native:") ? "platforms" : undefined)} data-testid="approval-open-content">
                 Open the content
               </Link>
             ) : null}

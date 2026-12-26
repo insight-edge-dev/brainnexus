@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -99,6 +100,12 @@ CONNECTORS: dict[str, ConnectorSpec] = {
                                       None, ("BN_COMMUNITY_QA_API_KEY_REF",)),
     "telegram_bot_api": ConnectorSpec("telegram_bot_api", "real", "Telegram (reporting-only)", "UNKNOWN_PENDING_OWNER",
                                       None, ("BN_TELEGRAM_BOT_TOKEN_REF",)),
+    # Mission 45 (T07): official Google figures of the client's own sites and accounts (``search_sources``). Each needs an approved
+    # registry entry, a registered right, an allowed address and a connected account before anything is sent.
+    **{k: ConnectorSpec(k, "real", c, "UNKNOWN_PENDING_OWNER", None) for k, c in (
+        ("google_search_console", "own search results"), ("google_url_inspection", "index state of own pages"),
+        ("google_rich_results", "rich results of own pages"), ("google_pagespeed", "speed and quality of own pages"),
+        ("google_trends", "search interest over time"), ("google_keyword_figures", "monthly searches of keywords"))},
     "serp_rank_api": ConnectorSpec("serp_rank_api", "real", "search rank checks", "UNKNOWN_PENDING_OWNER", None,
                                    ("BN_SERP_RANK_API_KEY_REF",)),
 }
@@ -171,6 +178,9 @@ class SourceConnectorGateway:
 
     connectors: dict[str, ConnectorSpec] = field(default_factory=lambda: dict(CONNECTORS))
     real_adapter_constructions: int = 0  # must stay 0 in the sandbox
+    registry: Mapping[str, Any] = field(default_factory=lambda: DEFAULT_REGISTRY)
+    # connector_id -> the adapter of an approved connector (Mission 45); without one a real connector stays disabled
+    real_adapters: Mapping[str, SourceConnectorPort] = field(default_factory=dict)
 
     def admit(self, connector_id: str, method: str) -> Admission:
         spec = self.connectors.get(connector_id)
@@ -181,12 +191,13 @@ class SourceConnectorGateway:
         if spec is None:
             return Admission(False, "UNKNOWN_CONNECTOR", f"connector {connector_id!r} is not registered", None)
         if spec.kind == "real":
-            pg = DEFAULT_REGISTRY.get(connector_id)
+            pg = self.registry.get(connector_id)
             if pg is None or pg.decision not in APPROVED_DECISIONS:
                 return Admission(False, "PROVIDER_NOT_APPROVED",
                                  f"{spec.provider_category}: entitlement {spec.entitlement}; no approved provider-gateway"
                                  " entry or spend cap (paid usage is never assumed); route to W04 manual evidence", spec)
-            return Admission(False, "REAL_CONNECTOR_DISABLED", "real source connectors ship disabled", spec)
+            if connector_id not in self.real_adapters:
+                return Admission(False, "REAL_CONNECTOR_DISABLED", "real source connectors ship disabled", spec)
         if spec.kind == "manual" and method not in ("export", "manual_upload"):
             return Admission(False, "METHOD_MISMATCH", "manual import accepts exports and manual uploads only", spec)
         return Admission(True, "ADMITTED", f"{spec.kind} connector ({spec.provider_category})", spec)
@@ -196,6 +207,8 @@ class SourceConnectorGateway:
             return ManualImportAdapter()
         if spec.kind == "mock":
             return SyntheticFixtureAdapter()
+        if spec.connector_id in self.real_adapters:  # admitted: approved in the registry
+            return self.real_adapters[spec.connector_id]
         self.real_adapter_constructions += 1
         return DisabledRealSourceAdapter(spec.connector_id)  # raises
 

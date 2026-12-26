@@ -26,9 +26,8 @@ Run these from the repository root in Git Bash. In PowerShell, use `.\dev.ps1 <s
 ```bash
 ./dev.sh infra up            # Postgres 16 + pgvector, Temporal, Garage (S3 mock); volumes are never deleted
 ./dev.sh idp up              # dev-only loopback OIDC provider on :8189 (writes .run/idp.env)
-./dev.sh up                  # migrate (never resets) + watchdog + backend + frontend; loads .run/idp.env
+./dev.sh up                  # migrate (never resets) + watchdog + workers + backend + frontend; loads .run/idp.env
 ./dev.sh idp seed            # grant the synthetic IdP users their memberships (idempotent)
-./dev.sh workers start all   # optional: Temporal workers core :8091 and media :8092
 ./dev.sh status              # health + DB revision, row counts, audit chain
 ```
 
