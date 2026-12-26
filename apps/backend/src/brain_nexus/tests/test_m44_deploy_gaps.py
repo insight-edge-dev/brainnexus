@@ -164,7 +164,10 @@ def test_the_development_sign_in_is_not_in_the_server_image():
     assert set(users) <= {"dev_oidc_provider.py", "dev_identity_seed.py", "demo_clients.py"}
     # the browser passes `as` on to a loopback address only
     view = (BACKEND.parent / "frontend/src/components/views/SignInView.tsx").read_text(encoding="utf-8")
-    assert view.index("if (!LOOPBACK.has(to.hostname)) return setReady(to.href);") < view.index('"login_hint"')
+    assert 'if (a.as && LOOPBACK.has(to.hostname)) to.searchParams.set("login_hint", a.as);' in view
+    assert view.count('"login_hint"') == 1
+    # and elsewhere nothing starts before the person presses the button
+    assert "if (!LOOPBACK.has(to.hostname) && !pressed) return setReady(to.href);" in view
 
 
 # ---- B2: the media image renders with an FFmpeg build that has no GPL parts --------------------------------------------

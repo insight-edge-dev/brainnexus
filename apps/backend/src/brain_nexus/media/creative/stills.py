@@ -721,8 +721,11 @@ def _brand(s: PageSpec, size: float, x: float | None = None, mid: float | None =
     if not name:
         return "", 0.0
     p = s.palette
-    size = min(size, (s.width * 0.34) / (_em(s, name, 720, 0) * 1.03 + 0.6))
+    least = min(size, 29.8 * _u(s)) if s.height > 1.5 * s.width else 0.0  # an upright page is read on a phone (V-PHONE-SIZE)
+    size = max(min(size, (s.width * 0.34) / (_em(s, name, 720, 0) * 1.03 + 0.6)), least)
     w = _em(s, name, 720, 0) * size * 1.03 + size * 0.6
+    if least and w > s.width - s.safe["left_px"] - s.safe["right_px"]:
+        return "", 0.0  # longer than the row: left off rather than unreadable
     left = x is not None
     x = s.width - s.safe["right_px"] - w if x is None else x
     side, just = ("left", "flex-start") if left else ("right", "flex-end")
