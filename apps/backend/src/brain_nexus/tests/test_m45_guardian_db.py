@@ -46,11 +46,17 @@ def _token(key: str, **spec) -> None:
 for _n in ("one", "two", "three"):
     _token(_n, actor_id=f"m45g-{_n}", roles=["platform_admin"], tenant_id=OP, human=True)
 _token("bot", actor_id="m45g-bot", roles=["platform_admin"], tenant_id=OP)
-for _c in (A, B):
-    _token(f"{_c}:admin", actor_id=f"{_c}-admin", roles=["tenant_admin"], tenant_id=_c, human=True)
-    _token(f"{_c}:author", actor_id=f"{_c}-author", roles=["brand_editor", "publisher"], tenant_id=_c, brand_id=f"{_c}-one", human=True)
-    _token(f"{_c}:approver", actor_id=f"{_c}-approver", roles=["sandbox_approver"], tenant_id=_c, brand_id=f"{_c}-one", human=True)
-    _token(f"{_c}:viewer", actor_id=f"{_c}-viewer", roles=["client_viewer"], tenant_id=_c, brand_id=f"{_c}-one", human=True)
+
+
+def people(*clients: str) -> None:
+    for n in clients:
+        _token(f"{n}:admin", actor_id=f"{n}-admin", roles=["tenant_admin"], tenant_id=n, human=True)
+        _token(f"{n}:author", actor_id=f"{n}-author", roles=["brand_editor", "publisher"], tenant_id=n, brand_id=f"{n}-one", human=True)
+        _token(f"{n}:approver", actor_id=f"{n}-approver", roles=["sandbox_approver"], tenant_id=n, brand_id=f"{n}-one", human=True)
+        _token(f"{n}:viewer", actor_id=f"{n}-viewer", roles=["client_viewer"], tenant_id=n, brand_id=f"{n}-one", human=True)
+
+
+people(A, B)
 G = "/sandbox/v1/guardian"
 
 
@@ -83,9 +89,13 @@ def no(r, status: int, code: str):
 
 @pytest.fixture(scope="module")
 def world(c):
-    """Two clients with an active automation each."""
+    return two_clients(c, A, B)
+
+
+def two_clients(c, *ids: str) -> dict[str, dict]:
+    """Clients with an active automation each. Every test file has its own: they may run one after the other in one database."""
     out = {}
-    for cid in (A, B):
+    for cid in ids:
         cr = ok(c.post("/sandbox/v1/platform/clients", headers=H("one"), json={
             "tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "brands": [{"brand_id": f"{cid}-one", "name": "One"}]}), 201)
         ok(c.post(f"/sandbox/v1/platform/clients/{cid}/status", headers=H("one"),
