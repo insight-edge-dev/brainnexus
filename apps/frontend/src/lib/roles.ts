@@ -5,6 +5,8 @@
  * Unknown roles (offline, or context not loaded) never disable anything by themselves.
  */
 
+import { roleText, rolesText } from "./role-names";
+
 /** Backend role requirements mirrored from the routers (keep in sync; the backend is authoritative). */
 export const ROLE_REQUIREMENTS = {
   /** sandbox/usage_router.py WRITE_ROLES: rate cards, FX records, invoice entries, usage lines. */
@@ -14,11 +16,11 @@ export const ROLE_REQUIREMENTS = {
   /** publishing/registries/store.py REVIEWER_ROLE (human, never the author). */
   registryReviewer: { anyOf: ["sandbox_approver"], what: "Reviewing a registry entry" },
   /** sandbox/platforms_router.py (fm-5): channel config, OAuth start, dispatch, receipts, requeue. */
-  platformPublisher: { anyOf: ["publisher"], what: "This platform action (config, OAuth, dispatch, receipt, requeue)" },
+  platformPublisher: { anyOf: ["publisher"], what: "This change of a channel" },
   /** sandbox/platforms_router.py: work orders, cancel, imports. */
-  platformEditor: { anyOf: ["publisher", "brand_editor"], what: "Creating or cancelling a work order or recording an import" },
+  platformEditor: { anyOf: ["publisher", "brand_editor"], what: "Preparing a delivery by hand or entering figures" },
   /** Mission 37 core/clients.py PLATFORM_ADMIN_ROLE (human, operator tenant, tenant-wide). */
-  platformAdmin: { anyOf: ["platform_admin"], what: "Platform administration (clients, lifecycle, limits, plans)" },
+  platformAdmin: { anyOf: ["platform_admin"], what: "Managing clients, limits and plans" },
   /** core/clients.py CLIENT_ADMIN_ROLE: client profile and brand changes (platform_admin also allowed). */
   clientAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Changing the client profile or its brands" },
   /** publishing/accounts.py ACCOUNT_ROLES. */
@@ -43,6 +45,6 @@ export type RoleRequirement = { anyOf: readonly string[]; what: string };
 export function roleBlock(roles: readonly string[] | null | undefined, req: RoleRequirement): string | null {
   if (!roles) return null;
   if (req.anyOf.some((r) => roles.includes(r))) return null;
-  const have = roles.length ? roles.join(", ") : "none";
-  return `${req.what} needs the ${req.anyOf.join(" or ")} role; this principal has: ${have}. The backend refuses it (403 FORBIDDEN).`;
+  const need = [...new Set(req.anyOf.map(roleText))].join(" or ");
+  return `${req.what} needs this role: ${need}. You have: ${rolesText(roles)}.`;
 }

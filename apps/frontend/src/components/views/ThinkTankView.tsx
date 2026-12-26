@@ -30,9 +30,9 @@ function errText(e: unknown): string {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W07"
+      eyebrow="Operations"
       title="Creative Think Tank"
-      subtitle="A03 plans a bounded session from the existing participant pool, A55 records one evidence-linked position per lens (the brand's approved knowledge only), A04 challenges every option (at most two rounds, a compliance veto, evidence leads, never a vote), A18 proposes one plan with alternatives and dissent, A44 reviews it independently and A48 keeps the record. The outcome is a recommendation: a named human other than the requester decides in Approvals. Nothing is produced or published."
+      subtitle="Several points of view on one creative question, based on the approved knowledge of the brand. The result is a recommendation with its alternatives and objections; a second person decides in Approvals."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -89,13 +89,12 @@ function SessionForm({ brandId, offline, pool, onDone }: { brandId: string; offl
         <div>
           <h2>Request a session</h2>
           <p>
-            Runs W07 once in the sandbox (deterministic lenses, no model call). A &quot;do nothing&quot; baseline is added. The result is a recommendation pending a human; this form cannot approve it.
+            Looks at the question from several sides with fixed rules, without an AI model. &quot;Do nothing&quot; is always one of the options. The result is advice; a person decides.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a session" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="grid grid-2">
           <div className="field span-2">
             <label htmlFor={ids.q}>Decision question</label>
@@ -134,7 +133,7 @@ function SessionForm({ brandId, offline, pool, onDone }: { brandId: string; offl
         </div>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="tt-submit">
-            <Icon name="users" size={14} /> {busy ? "Running session…" : "Run think tank session (W07)"}
+            <Icon name="users" size={14} /> {busy ? "Running session…" : "Start the session"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -225,7 +224,7 @@ function SessionDetail({ s }: { s: ThinkTankResult }) {
         </div>
       </div>
       {(s.unavailable_metrics ?? []).length > 0 && (
-        <p className="muted">Not measurable in the sandbox (shown as unavailable, never estimated): {(s.unavailable_metrics ?? []).join(", ")}.</p>
+        <p className="muted">Not measurable here (shown as unavailable, never estimated): {(s.unavailable_metrics ?? []).join(", ")}.</p>
       )}
     </RunCard>
   );
@@ -277,7 +276,7 @@ export function ThinkTankView({ mode }: { mode: ApiMode }) {
           </div>
         )}
         <div className="grid grid-kpi">
-          <KpiCard label="Sessions listed" value={items.length} note="W07 runs of this brand" icon="users" />
+          <KpiCard label="Sessions listed" value={items.length} note="Sessions of this brand" icon="users" />
           <KpiCard label="Pending a human" value={pending} note="Decided only in Approvals" icon="clock" tone={pending ? "amber" : ""} testId="kpi-tt-pending" />
           <KpiCard label="Held" value={items.filter((i) => i.status === "HELD").length} note="Blocked, thin knowledge or irresolvable" icon="ban" />
         </div>

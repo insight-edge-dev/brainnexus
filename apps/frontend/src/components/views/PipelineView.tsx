@@ -14,15 +14,15 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard, type StepRow } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard, type StepRow } from "../ui/workflow";
 import { BrandSelect, FormErrors, SubmissionOutcome, errText, newKey, useActor } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W06"
+      eyebrow="Operations"
       title="Standard Content Pipeline"
-      subtitle="For one approved calendar entry: A03 work plan and context passport, A14 editorial strategy, A15 draft, A16 fact-check (one bounded redraft at most), A18 creative package, A28 publish candidate and A41 the approval/hold record. The run ends pending an independent human approval of the exact hash. Step 8 stays blocked: after a human GO, scheduling can only be prepared through W14 (never submitted). Steps 9–10 need a real publication and are never produced."
+      subtitle="Takes one approved calendar entry through strategy, draft, fact check and creative work to a finished piece. The run stops there and waits for the approval of a second person. Nothing is published."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -67,7 +67,7 @@ function SchedulePrepare({ brandId, run, offline, onDone }: { brandId: string; r
     <div className="stack" data-testid="w06-schedule-state" data-state="APPROVED">
       <div className="btn-row">
         <button type="button" className="btn" disabled={busy || offline || !!out} onClick={prepare} data-testid="w06-schedule-button">
-          <Icon name="calendar" size={14} /> {busy ? "Preparing…" : "Prepare schedule via W14 (never submitted)"}
+          <Icon name="calendar" size={14} /> {busy ? "Preparing…" : "Prepare the date (never sent)"}
         </button>
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
@@ -113,7 +113,7 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
       </dl>
       {r.payload && (
         <div className="stack">
-          <h3>Candidate text (synthetic)</h3>
+          <h3>Candidate text (test data)</h3>
           <p className="muted" style={{ whiteSpace: "pre-wrap" }}>{r.payload}</p>
         </div>
       )}
@@ -169,13 +169,12 @@ function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; 
         <div>
           <h2>Run the pipeline for a calendar entry</h2>
           <p>
-            The entry must be approved (planned after a human GO of the W05 portfolio, or entered by a human). Find entry IDs in the <Link href="/calendar">Content Calendar</Link>.
+            The entry must be approved (planned from an approved month plan, or entered by a person). Find it in the <Link href="/calendar">Content Calendar</Link>.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="field">
           <label htmlFor={`${id}-entry`}>Calendar entry ID</label>
           <input id={`${id}-entry`} className="input" maxLength={120} value={entryId} disabled={busy || offline} onChange={(e) => setEntryId(e.target.value)} data-testid="w06-entry" />
@@ -183,7 +182,7 @@ function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; 
         {!offline && <FormErrors errors={errors} testId="w06-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w06-submit">
-            <Icon name="workflows" size={14} /> {busy ? "Running pipeline…" : "Run standard pipeline (W06)"}
+            <Icon name="workflows" size={14} /> {busy ? "Running pipeline…" : "Make the content"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -234,7 +233,7 @@ export function PipelineView({ mode }: { mode: ApiMode }) {
         {offline && <OfflineSampleNotice what="pipeline runs" />}
         <BrandSelect id="w06-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         <Notice tone="info">
-          <SyntheticLabel /> Outputs are synthetic (mock gateway, no provider call). Production HOLD: live publishing OFF, paid usage OFF.
+          <SyntheticLabel /> The result is test data; no AI service is used and nothing is published.
         </Notice>
         <PipelineForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
         {items.length === 0 ? (

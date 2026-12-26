@@ -27,7 +27,6 @@ import {
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { RowEditor, type Row } from "../forms/RowEditor";
 import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
@@ -70,7 +69,7 @@ function useSubmit<B extends { variant?: string | null }>(call: (body: B, key: s
   return { busy, error, result, asked, submit };
 }
 
-const OFFLINE = "Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked.";
+const OFFLINE = "This is not possible in the offline demonstration. The fields stay editable so the validation can be checked.";
 
 export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
@@ -87,16 +86,15 @@ export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
     <section className="card" data-testid="w16-form">
       <div className="card-head">
         <div>
-          <h2>Submit metric observations (W16)</h2>
-          <p>Recorded export, manual evidence or synthetic observations for one reporting window. Nothing is fetched from a platform.</p>
+          <h2>Submit metric observations</h2>
+          <p>Recorded export, manual evidence or test observations for one reporting window. Nothing is fetched from a platform.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
         <div className="form-grid">
           <div className="field">
-            <label htmlFor={`${id}-trigger`}>W16 trigger</label>
+            <label htmlFor={`${id}-trigger`}>Why now</label>
             <select id={`${id}-trigger`} className="select" value={trigger} onChange={(e) => setTrigger(e.target.value)}>
               {W16_TRIGGERS.map((t) => (
                 <option key={t} value={t}>
@@ -115,7 +113,7 @@ export function MetricsForm({ brandId, offline, actorId, onDone }: FormProps) {
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(metricsBody(draft))} data-testid="w16-submit">
-            <Icon name="analytics" size={14} /> {s.busy ? "Submitting…" : "Submit metrics (W16)"}
+            <Icon name="analytics" size={14} /> {s.busy ? "Submitting…" : "Submit metrics"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
@@ -146,16 +144,15 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
     <section className="card" data-testid="w17-form">
       <div className="card-head">
         <div>
-          <h2>Submit first-party events (W17)</h2>
-          <p>Manual evidence or synthetic events only (the website scope is PENDING). Events carry no identity; attribution is correlation, not causation.</p>
+          <h2>Submit first-party events</h2>
+          <p>Manual evidence or test events only (the website scope is PENDING). Events carry no identity; attribution is correlation, not causation.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
         <div className="form-grid">
           <div className="field">
-            <label htmlFor={`${id}-trigger`}>W17 trigger</label>
+            <label htmlFor={`${id}-trigger`}>Why now</label>
             <select id={`${id}-trigger`} className="select" value={trigger} onChange={(e) => setTrigger(e.target.value)}>
               {W17_TRIGGERS.map((t) => (
                 <option key={t} value={t}>
@@ -176,7 +173,7 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(attributionBody(draft))} data-testid="w17-submit">
-            <Icon name="analytics" size={14} /> {s.busy ? "Submitting…" : "Submit events (W17)"}
+            <Icon name="analytics" size={14} /> {s.busy ? "Submitting…" : "Submit events"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}

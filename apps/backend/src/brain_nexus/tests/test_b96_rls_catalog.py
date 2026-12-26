@@ -50,6 +50,9 @@ POLICY_EXCEPTIONS = {
     ("publication_jobs", "publication_jobs_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup"),
     ("publication_job_events", "publication_job_events_lookup"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                   "app.publication_lookup"),
+    # Mission 45 (0079): fed knowledge that waits for a worker is found across tenants. Owner-role only SELECT used solely
+    # inside the SECURITY DEFINER function knowledge_feed_waiting, which returns ids and no content (as in 0051 above).
+    ("knowledge_feed_jobs", "knowledge_feed_jobs_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.knowledge_feed_relay"),
     # Mission 41 Lane D (0042; operator-approved beyond RC4, OP-05): the Industry/Category/Subcategory/Niche taxonomy
     # is a platform-owned catalogue (names, slugs, keywords; never client data), like the plan catalogue above. Every
     # client may read it (a client's usable subtree comes from its own tenant-predicated authorizations, and the

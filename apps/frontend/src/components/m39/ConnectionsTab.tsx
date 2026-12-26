@@ -74,7 +74,7 @@ function YouTubeConnections({ mode, scope, brandId }: { mode: ApiMode; scope: Wo
       <div className="card-head">
         <div>
           <h2 id="yt-conn-h">YouTube channels</h2>
-          <p>One connection per physical channel. Every upload in this build goes to the mock Google transport; live uploads are OFF.</p>
+          <p>One connection per physical channel. Uploads go to a simulated Google connection until live uploads are switched on.</p>
         </div>
         <span className="badge badge-hold" data-testid="yt-live-off">Live uploads OFF</span>
       </div>
@@ -130,9 +130,9 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
       const s = await youtubeApi.startOAuth(acc.account_id, callbackRedirectUri(window.location.origin));
       if (s.transport === "mock" || s.synthetic) {
         setStart(s);
-        return "Sandbox consent session started (mock transport). Nothing was sent to Google.";
+        return "Simulated consent started. Nothing was sent to Google.";
       }
-      if (!isGoogleConsentUrl(s.authorization_url)) throw new Error("The backend returned an authorization URL that is not Google's consent endpoint; it was not followed.");
+      if (!isGoogleConsentUrl(s.authorization_url)) throw new Error("The address for the consent is not one of Google; it was not opened.");
       window.location.assign(s.authorization_url);
       return "Opening Google's consent screen…";
     });
@@ -155,7 +155,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
         </div>
         <div className="chip-row">
           {conn ? <StatusBadge value={conn.status === "connected" ? "ok" : conn.status} label={humanize(conn.status)} /> : <span className="badge badge-neutral">not connected</span>}
-          {conn ? <span className="badge badge-warn" data-testid="yt-transport">{conn.transport === "mock" ? "SANDBOX MOCK transport" : `transport ${conn.transport}`}</span> : null}
+          {conn ? <span className="badge badge-warn" data-testid="yt-transport">{conn.transport === "mock" ? "SIMULATED transport" : `transport ${conn.transport}`}</span> : null}
         </div>
       </div>
       {conn ? (
@@ -175,7 +175,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
             {conn.last_refresh_at ? formatUtc(conn.last_refresh_at) : NOT_REPORTED} · {reported(conn.last_health_code)}
           </dd>
           <dt>Refresh token</dt>
-          <dd>{conn.token_stored ? "stored encrypted by the backend (never sent to this browser)" : "not stored"}</dd>
+          <dd>{conn.token_stored ? "stored encrypted by the system (never sent to this browser)" : "not stored"}</dd>
           {conn.status === "revoked" ? (
             <>
               <dt>Revoked</dt>
@@ -223,7 +223,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
               const h = await youtubeApi.refresh(acc.account_id);
               setHealth(h);
               onChanged();
-              return `Grant refreshed by the backend: ${h.readiness}.`;
+              return `Grant refreshed by the system: ${h.readiness}.`;
             })
           }
         >
@@ -234,17 +234,16 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
         </button>
       </div>
       {start ? (
-        <div className="notice warn" data-testid="yt-mock-consent" role="region" aria-label="Sandbox mock consent">
+        <div className="notice warn" data-testid="yt-mock-consent" role="region" aria-label="Simulated consent">
           <div className="stack" style={{ gap: "0.5rem" }}>
-            <strong>SANDBOX MOCK — no Google consent screen.</strong>
+            <strong>SIMULATED: this is not Google&apos;s page.</strong>
             <span className="small">
-              The backend uses the mock Google transport: this step simulates the consent for the session it just started (state expires {formatUtc(start.expires_at)}). Requested
-              scopes: {start.scopes.map((s) => s.replace("https://www.googleapis.com/auth/", "")).join(", ")}. The simulated code goes to the callback page, which posts it to the
-              backend like a real redirect.
+              This step stands in for Google&apos;s page (it expires {formatUtc(start.expires_at)}). Requested
+              scopes: {start.scopes.map((s) => s.replace("https://www.googleapis.com/auth/", "")).join(", ")}. Afterwards you come back here as after the real page.
             </span>
             <div className="btn-row">
               <button type="button" className="btn btn-sm btn-primary" data-testid="yt-mock-consent-go" disabled={act.busy} onClick={() => simulate(start)}>
-                Simulate consent (SANDBOX MOCK)
+                Give the simulated consent
               </button>
               <button type="button" className="btn btn-sm" data-testid="yt-mock-consent-cancel" onClick={() => setStart(null)}>
                 Cancel
@@ -275,7 +274,7 @@ function YouTubeAccountRow({ acc, conn, block, onChanged }: { acc: AccountRow; c
               })
           }
         >
-          <p>The backend revokes the grant at the provider, destroys the stored tokens and pauses this account&apos;s schedules. Reconnecting needs a new consent.</p>
+          <p>The permission is withdrawn, the stored access is deleted and the schedules of this account pause. Connecting again needs a new consent.</p>
         </ReasonDialog>
       ) : null}
     </li>
@@ -369,7 +368,7 @@ function Capabilities({ mode }: { mode: ApiMode }) {
                           <td>{yesNo(c.oauth)}</td>
                           <td>
                             {c.transport}
-                            {c.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
+                            {c.synthetic ? <span className="badge badge-warn"> test data</span> : null}
                           </td>
                         </tr>
                       ))}

@@ -47,6 +47,7 @@ import type {
   RunList,
   RunOut,
   ScheduleIn,
+  ScheduleProposalOut,
   ScheduleOut,
   TakeoverOut,
   TickOut,
@@ -283,6 +284,7 @@ export type AccountRow = AccountOut & {
   language?: string | null;
   timezone?: string | null;
   target_audience?: string | null;
+  posting_frequency?: { per_day?: number };
   content_categories?: string[];
   approved_formats?: string[];
   instructions?: string | null;
@@ -574,6 +576,12 @@ export interface KnowledgeItem {
   trust?: string;
   source_ref?: string;
   created_at?: string;
+  /** Mission 45: what the person who added it stated, and whether it is used now. */
+  preview?: string;
+  confidence?: "low" | "medium" | "high" | null;
+  confidence_reason?: string | null;
+  expires_at?: string | null;
+  state?: "in_use" | "expired" | "replaced" | "withdrawn";
 }
 export interface KnowledgeChunk {
   chunk_id: string;
@@ -641,6 +649,7 @@ export const knowledgeApi = {
   ingest: (body: DocumentIn) => sandboxPost<IngestOut>("knowledge/documents", body, intentKey("kb-doc")),
   review: (chunkId: string, body: ReviewIn) => sandboxPost<ReviewOut>(`knowledge/chunks/${seg(chunkId)}/review`, body, intentKey("kb-review")),
   addItem: (body: ItemIn) => sandboxPost<ItemOut>("knowledge/items", body, intentKey("kb-item")),
+  withdrawItem: (itemId: string, body: { brand_id: string; reason: string }) => sandboxPost<ItemOut>(`knowledge/items/${seg(itemId)}/withdraw`, body, intentKey("kb-withdraw")),
 };
 
 export const automationsApi = {
@@ -668,6 +677,7 @@ export const automationsApi = {
   setStatus: (tenantId: string | null, id: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
     sandboxPost<AutomationDetail>(`automations/${seg(id)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("automation-status")),
   clone: (tenantId: string | null, id: string, name: string) => sandboxPost<AutomationDetail>(`automations/${seg(id)}/clone${qs(T(tenantId))}`, { name }, intentKey("clone")),
+  scheduleProposal: (tenantId: string | null, brandId: string, accountId?: string) => sandboxGet<ScheduleProposalOut>(`automations/schedule-proposal${qs({ ...T(tenantId), brand_id: brandId, account_id: accountId })}`),
   addSchedule: (tenantId: string | null, id: string, body: ScheduleIn) => sandboxPost<ScheduleOut>(`automations/${seg(id)}/schedules${qs(T(tenantId))}`, body, intentKey("schedule")),
   setScheduleStatus: (tenantId: string | null, scheduleId: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
     sandboxPost<ScheduleOut>(`automations/schedules/${seg(scheduleId)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("schedule-status")),
@@ -756,7 +766,7 @@ export const ERROR_TEXT: Record<string, string> = {
   UNKNOWN_PLATFORM: "Unknown platform.",
   BRAND_ARCHIVED: "An archived brand cannot add accounts.",
   HUMAN_REQUIRED: "This is a human action.",
-  VALIDATION_FAILED: "The backend rejected the input.",
+  VALIDATION_FAILED: "The system rejected the input.",
   // Mission 38 (lanes A and E)
   // Mission 45: platform administrators and seen incidents
   LAST_PLATFORM_ADMIN: "This is the last platform administrator who can act. Add another one first.",

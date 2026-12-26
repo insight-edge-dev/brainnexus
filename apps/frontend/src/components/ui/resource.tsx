@@ -13,6 +13,7 @@ import type { SandboxState } from "../../lib/use-sandbox";
 import { ConnectionError } from "../ConnectionError";
 import { Icon } from "./Icon";
 import { LoadingState } from "./primitives";
+import { SupportDetails } from "./SupportDetails";
 
 export interface GateResource {
   state: SandboxState<unknown>;
@@ -60,13 +61,13 @@ export function ApiUnavailable({ what, reason, contract, testId = "api-unavailab
     <div className="notice warn" data-testid={testId} data-state="UNAVAILABLE">
       <Icon name="ban" size={16} />
       <div>
-        <strong>{what} is not available in this build.</strong> {reason}.
+        <strong>{what} is not available in this version.</strong> {reason}.
         {contract ? (
-          <>
-            {" "}Needed contract: <code data-testid="api-unavailable-contract">{contract}</code>.
-          </>
-        ) : null}{" "}
-        Nothing is assumed and no sample data is shown in its place.
+          <details className="support small">
+            <summary>Details for support</summary>
+            <code data-testid="api-unavailable-contract">{contract}</code>
+          </details>
+        ) : null}
         {children}
       </div>
     </div>
@@ -101,7 +102,8 @@ export function SectionState<T>({
         <div className="notice warn" data-testid={testId} data-state="NOT_FOUND">
           <Icon name="search" size={16} />
           <div>
-            {what}: not found ({e.message}, <code>{e.error_code}</code>). Nothing is shown instead.
+            {what}: not found. {e.message}
+            <SupportDetails error={e} />
           </div>
         </div>
       );
@@ -111,14 +113,16 @@ export function SectionState<T>({
         <div>
           {forbidden ? (
             <>
-              {what}: not permitted for this principal ({e.message}). The backend decides scope; nothing is shown instead.
+              {what}: your account does not have the right for it. {e.message}
+              <SupportDetails error={e} />
             </>
           ) : (
             <>
-              {what} could not be loaded: {e.message} (<code>{e.error_code}</code>).{" "}
+              {what} could not be loaded: {e.message}{" "}
               <button type="button" className="btn btn-sm" onClick={retry}>
-                Retry
+                Try again
               </button>
+              <SupportDetails error={e} />
             </>
           )}
         </div>

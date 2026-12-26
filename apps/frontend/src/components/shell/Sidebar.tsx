@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
+import { joinMenu, tabsFor } from "../../lib/joined";
 import { PORTAL_LABEL, findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import type { NavGroup } from "../../lib/nav";
 import { Icon } from "../ui/Icon";
@@ -30,17 +31,43 @@ function Group({ g, open, children }: { g: NavGroup; open: boolean; children: Re
 
 export function Sidebar() {
   const pathname = usePathname() ?? "/";
-  const { mode, dev, health, portal } = useShellStatus();
+  const { mode, dev, health, portal, menuOpen, setMenuOpen } = useShellStatus();
   // Mission 41 lane A: the portal's navigation (Super Admin or Client); unknown portal = the full console. UX only.
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
-  const groups = menuFor(portalNav(kind), dev);
-  const active = findPortalNav(kind, pathname)?.entry.href;
+  const all = menuFor(portalNav(kind), dev);
+  // Mission 45: pages about one subject are one entry with tabs above the page. The menu waits until it is known whose it is.
+  const waiting = mode === "connected-sandbox" && (portal.status === "loading" || portal.status === "idle");
+  const groups = waiting ? [] : kind ? joinMenu(all) : all;
+  const active = (kind ? tabsFor(all, pathname)?.pages[0].href : undefined) ?? findPortalNav(kind, pathname)?.entry.href;
   const conn = summarizeHealth(mode, health);
   const connLabel =
     mode === "offline-demo" ? "Offline" : conn.tone === "bad" ? "Disconnected" : conn.tone === "idle" ? "Connecting…" : "Connected";
 
+  const box = useRef<HTMLElement>(null);
+  // Narrow screens: the menu lies over the page. Escape closes it, and the focus goes in with it and back out.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const before = document.activeElement as HTMLElement | null;
+    (box.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? box.current?.querySelector<HTMLElement>("a"))?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      before?.focus();
+    };
+  }, [menuOpen, setMenuOpen]);
+
   return (
-    <aside className="sidebar" aria-label="Sidebar">
+    <>
+    {menuOpen ? <button type="button" className="menu-shade" aria-label="Close the menu" tabIndex={-1} onClick={() => setMenuOpen(false)} /> : null}
+    <aside
+      ref={box}
+      id="app-menu"
+      className="sidebar"
+      aria-label="Sidebar"
+      data-open={menuOpen || undefined}
+      onClick={(e) => (e.target as HTMLElement).closest("a") && setMenuOpen(false)}
+    >
       <Link href="/" className="brand" aria-label="BRAIN NEXUS — Overview">
         <span className="brand-mark">
           <Icon name="logo" size={22} />
@@ -56,6 +83,7 @@ export function Sidebar() {
         </div>
       ) : null}
       <nav aria-label="Primary" data-portal={kind ?? "console"}>
+        {waiting ? <p className="nav-section" role="status">Loading the menu…</p> : null}
         {groups.map((g) => (
           <Group key={g.label} g={g} open={g.items.some((i) => i.href === active)}>
             <ul className="nav-list">
@@ -89,6 +117,8 @@ export function Sidebar() {
           </Group>
         ))}
       </nav>
+      {/* what is installed here is for the platform team, not for a client */}
+      {kind === "client" || kind === "client_viewer" ? null : (
       <div className="sidebar-foot">
         <div className="sidebar-meta" data-testid="sidebar-meta">
           <div className="sidebar-meta-row">
@@ -101,7 +131,7 @@ export function Sidebar() {
           </div>
           <div className="sidebar-meta-row">
             <span>Environment</span>
-            <strong>{mode === "offline-demo" ? "Offline demo" : dev ? "Local sandbox" : "Server"}</strong>
+            <strong>{mode === "offline-demo" ? "Offline demo" : dev ? "Local test" : "Server"}</strong>
           </div>
           <div className="sidebar-meta-row">
             <span>Connection</span>
@@ -112,6 +142,8 @@ export function Sidebar() {
           </div>
         </div>
       </div>
+      )}
     </aside>
+    </>
   );
 }

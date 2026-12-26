@@ -37,6 +37,8 @@ def run_create(plan: dict[str, Any], *, brand_id: str, property_id: str | None, 
                                # Mission 39 lane J: the automation's EN/HI narration voice (consent re-checked)
                                narration_language=(plan.get("narration") or {}).get("language"),
                                narration_voice_id=(plan.get("narration") or {}).get("voice_id"),
+                               # Mission 45: untrusted wishes about wording; ``brand_voice`` takes out what is none
+                               wishes=((about.get("content_instructions") or {}).get("text") or "").strip() or None,
                                studio=studio if any(v is not None for v in studio.values()) else None,
                                # Mission 43: the topic from the brand's approved knowledge, when configured
                                **({"topic_source": "knowledge", "on_no_topic": ts["on_no_topic"],
