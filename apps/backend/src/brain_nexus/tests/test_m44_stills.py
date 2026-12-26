@@ -1,0 +1,182 @@
+"""Mission 44 creative correction (beyond RC4): directed thumbnails and feed graphics (``stills``). No provider is called;
+the presenter's frame is a drawn test picture."""
+
+from __future__ import annotations
+
+import io
+
+import pytest
+
+from brain_nexus.media.creative import brief as B
+from brain_nexus.media.creative import html as H
+from brain_nexus.media.creative import produce as P
+from brain_nexus.media.creative import render as R
+from brain_nexus.media.creative import stills as ST
+from brain_nexus.media.creative.brief import CopyOverride
+from brain_nexus.media.creative.palette import contrast
+from brain_nexus.tests.test_m41_lc_produce import BR, T
+
+FOREX = dict(exact=True, headline="Position sizing: start with the loss you can accept", hook="How much of the account is at risk on one trade?",
+             key_message="Position size follows from the loss limit and the distance to the stop-loss level.",
+             points=("Loss limit: write down the most this trade may cost.", "Stop-loss level: where the idea is wrong.",
+                     "Trade size: what fits both numbers."), takeaway="Decide the loss first, then the size.")
+HEALTH = dict(exact=True, headline="Better sleep: what your evening does to your night", hook="Why do you wake up tired after eight hours?",
+              key_message="A steady evening routine helps many people fall asleep more easily.",
+              points=("Same bedtime: also at the weekend.", "Dim light: an hour before bed.", "No late coffee: caffeine stays for hours."),
+              takeaway="Change one habit this week.")
+HINDI = dict(exact=True, headline="पोज़िशन साइज़: पहले तय करें कितना नुकसान मंज़ूर है", hook="एक सौदे में कितना जोखिम है?",
+             key_message="सौदे का आकार नुकसान की सीमा और स्टॉप-लॉस की दूरी से तय होता है।",
+             points=("नुकसान की सीमा: पहले लिख लें।", "स्टॉप-लॉस स्तर: जहाँ सोच गलत साबित हो।", "सौदे का आकार: जो दोनों में बैठे।"),
+             takeaway="पहले नुकसान तय करें, फिर आकार।")
+COPY = {"forex": (FOREX, "Position sizing for forex beginners", "finance", "en"), "health": (HEALTH, "Better sleep habits", "healthcare", "en"),
+        "hindi": (HINDI, "पोज़िशन साइज़ की समझ", "finance", "hi")}
+
+
+def _brief(fmt: str, key: str, ref: str = "production-run:t1"):
+    copy, topic, cat, tongue = COPY[key]
+    return B.build_batch(tenant_id=T, brand_id=BR, seed="m44", requests=[B.BriefRequest(
+        topic=topic, format_key=fmt, platform="youtube", category=cat, language=tongue,
+        copy_override=CopyOverride(script_ref=ref, **copy))]).briefs[0]
+
+
+def _spec(brief, aspect: str, **kw):
+    thumb = brief.format_kind == "thumbnail"
+    fr = P.frame_for(brief, aspect, thumbnail=thumb)
+    plain, _c, _w = P.page_spec(brief, brief.units[0], aspect, fr, thumbnail=thumb)
+    return ST.direct(plain, brief, brief.units[0], **kw), fr
+
+
+def _frame() -> bytes:
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", (1280, 720), "#D8D4CC")
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 1280, 30), fill="#000")
+    d.rectangle((0, 690, 1280, 720), fill="#000")
+    d.ellipse((560, 110, 720, 320), fill="#A86B4A")
+    d.rectangle((500, 330, 780, 690), fill="#27455F")
+    b = io.BytesIO()
+    im.save(b, format="PNG")
+    return b.getvalue()
+
+
+# ---- which pieces -----------------------------------------------------------------------------------------------------
+def test_only_a_directed_piece_gets_the_new_layouts():
+    b = _brief("youtube_thumbnail", "forex")
+    s, _ = _spec(b, "16:9")
+    assert s.family == ST.FAMILY and ST.of(s).kind == "thumbnail" and 'data-env="markets"' in H.page_html(s)
+    old = _brief("youtube_thumbnail", "forex", ref="approved-script-1")
+    fr = P.frame_for(old, "16:9", thumbnail=True)
+    plain, _c, _w = P.page_spec(old, old.units[0], "16:9", fr, thumbnail=True)
+    before = H.page_html(plain)
+    same = ST.direct(plain, old, old.units[0], presenter=_frame())
+    assert same is plain and ST.of(plain) is None and H.page_html(plain) == before and "still_" not in before
+    unit = old.units[0].model_copy(update={"treatment": "diagram"})  # the direction of one unit is enough
+    assert ST.wanted(old, unit) and not ST.wanted(old, old.units[0])
+
+
+def test_a_page_with_figures_that_need_their_disclosure_keeps_its_layout():
+    b = _brief("educational_graphic", "forex")
+    u = b.units[0]
+    assert ST.wanted(b, u)
+    assert not ST.wanted(b, u.model_copy(update={"milestones": (("Y1", "10"),)})) and not ST.wanted(b, u.model_copy(update={"figure": "10"}))
+
+
+# ---- words ------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("sources,topic,line", [
+    (("How much of the account is at risk on one trade?", "Decide the loss first, then the size."), "Position sizing", "Decide the loss first"),
+    (("Position sizing: start with the loss you can accept",), "Position sizing", "The loss you can accept"),
+    (("Never risk money without the exit you planned",), "Exit planning", "Exit planning"),  # the end alone would say the opposite
+    (("Is it cheaper to rent?", "x"), "Rent or buy", "Is it cheaper to rent?"),
+])
+def test_the_line_of_a_thumbnail_is_short_and_made_of_approved_words(sources, topic, line):
+    assert ST.short_line(*sources, topic=topic) == line
+
+
+@pytest.mark.parametrize("key", COPY)
+def test_a_cover_says_two_to_five_words_from_the_copy(key):
+    b = _brief("youtube_thumbnail", key)
+    s, _ = _spec(b, "16:9")
+    n = len(s.headline.split())
+    assert 2 <= n <= 5, s.headline
+    said = " ".join(ST._bare_line(str(v)) for v in COPY[key][0].values()) + " " + ST._bare_line(COPY[key][1])
+    assert ST._bare_line(s.headline) in said and s.highlight and s.highlight in s.headline and not s.source_line
+
+
+def test_the_place_follows_the_category_and_never_falls_back_to_a_market():
+    assert [ST.kin(c) for c in ("forex education", "healthcare", "real_estate", "software", "pet grooming", "")] == [
+        "markets", "care", "city", "grid", "open", "open"]
+    pal = _brief("youtube_thumbnail", "health").visual.palette
+    a = ST.environment("healthcare", pal, 1280, 720, True, "s1")
+    assert a == ST.environment("healthcare", pal, 1280, 720, True, "s1") != ST.environment("healthcare", pal, 1280, 720, True, "s2")
+    assert "<text" not in a and "http" not in a.replace("http://www.w3.org/2000/svg", "")
+    for dark in (True, False):
+        p = ST.stage_palette(pal, dark)
+        assert contrast(p.display, p.background) >= 9 and contrast(p.ink_muted, p.background) >= 4.5 and contrast(p.on_accent, p.accent) >= 4.5
+
+
+def test_a_presenter_frame_loses_its_bars_and_fills_a_shape():
+    cut = ST.cut_presenter(_frame(), face=(560 / 1280, 110 / 720, 160 / 1280, 210 / 720))
+    assert cut.art.height < 670 and abs(cut.face[1] * cut.art.height - (110 - (720 - cut.art.height) / 2)) < 8
+    x, y, w, h = cut.crop(500, 720, face=0.4, at=(0.55, 0.33))
+    assert x <= cut.face[0] and x + w >= cut.face[0] + cut.face[2] and y >= 0 and y + h <= 1.0001
+
+
+# ---- the finished pages ---------------------------------------------------------------------------------------------------
+needs_browser = pytest.mark.skipif(not R.available(), reason="Node.js with Playwright/Chromium is needed")
+
+
+@pytest.fixture(scope="module")
+def pages(tmp_path_factory):
+    jobs = {f"cover_{k}": ("youtube_thumbnail", k, "16:9", {}) for k in COPY}
+    jobs["cover_presenter"] = ("youtube_thumbnail", "forex", "16:9", {"presenter": _frame()})
+    jobs["cover_tall"] = ("youtube_thumbnail", "forex", "9:16", {"presenter": _frame()})
+    for i, c in enumerate(ST.COMPOSITIONS):
+        for a, k in (("4:5", "forex"), ("1:1", "health"), ("9:16", "hindi")):
+            jobs[f"{c}_{k}"] = ("educational_graphic", k, a, {"composition": c, "dark": (i + len(a)) % 2 == 0})
+    out, meta = [], {}
+    for name, (fmt, key, a, kw) in jobs.items():
+        b = _brief(fmt, key)
+        s, fr = _spec(b, a, points=list(COPY[key][0]["points"]), **kw)
+        out.append(R.Page(id=name, html=H.page_html(s), width=fr[0], height=fr[1], shots=P._shots_static()))
+        meta[name] = (b, s, fr)
+    res = R.render_pages(out, tmp_path_factory.mktemp("stills"))
+    return {n: (*meta[n], res[n]) for n in meta}
+
+
+@needs_browser
+def test_words_fit_stay_apart_and_can_be_read(pages):
+    for name, (b, s, fr, r) in pages.items():
+        layers = {n: r.png(f"layer_{n}") for n in P.LAYERS}
+        m = P._metrics_summary(r.metrics, None, s.safe, fr, placed=s.placed, under=P.composite(layers, P.LAYERS[1:-1]))
+        assert not (m["collisions"] or m["clipped"] or m["outside_frame"] or m["outside_safe"]), (name, m["collisions"], m["clipped"], m["outside_safe"])
+        assert all(t["fit_ok"] and t["fit_scale"] >= 0.8 for t in m["texts"]), (name, [(t["id"], t["fit_scale"]) for t in m["texts"]])
+        assert not [c for c in m["contrast"] if c["ratio"] < (3.0 if c["font_px"] * 1080 / min(fr) >= 48 else 4.5)], (name, m["contrast"])
+        assert P.layer_consistency(P.composite(layers), r.png("full")) < 8.0, name
+        t = {x["id"]: x for x in m["texts"]}
+        want = next(d.text for d in b.disclaimers if d.kind in ("finance", "category"))
+        assert t["disclaimer"]["text"].strip() == P.lang.shown(s.language, want), name  # in full, never shortened
+        fine = min(t[i]["font_px"] * 1080 / min(fr) for i in ("disclaimer", "badge") if i in t)
+        assert fine >= (H.FINE_COVER_PX if s.thumb and fr[0] > fr[1] else H.FINE_VIDEO_PX if s.thumb else 26) - 0.1, (name, fine)
+
+
+@needs_browser
+def test_a_cover_is_a_poster_and_the_words_leave_the_face_free(pages):
+    for name in [n for n in pages if n.startswith("cover") and n != "cover_tall"]:
+        _b, s, fr, r = pages[name]
+        e = next(x for x in r.metrics["elements"] if x["id"] == "headline")
+        assert 0.12 <= e["box"]["h"] / e["lines"] / fr[1] <= 0.22 and e["lines"] <= 4, (name, e["box"], e["lines"])
+        assert r.metrics["elements"] and next(x for x in r.metrics["elements"] if x["id"] == "disclaimer")["lines"] <= 3
+    for name in ("cover_presenter", "cover_tall"):
+        _b, s, fr, r = pages[name]
+        (q,) = [x for x in s.placed if x["el"] == "presenter"]
+        assert not [x["id"] for x in r.metrics["elements"] if x.get("ink") and P._overlaps(x["ink"], q["face"], 12)], name
+        assert q["box"]["x"] + q["box"]["w"] >= fr[0] - 1  # it runs out of the frame
+
+
+@needs_browser
+def test_three_compositions_that_look_different(pages):
+    from brain_nexus.media.creative.produce import dhash
+
+    h = [dhash(pages[f"{c}_forex"][3].png("full")) for c in ST.COMPOSITIONS]
+    assert min(bin(int(a, 16) ^ int(b, 16)).count("1") for i, a in enumerate(h) for b in h[i + 1:]) >= 10, h
