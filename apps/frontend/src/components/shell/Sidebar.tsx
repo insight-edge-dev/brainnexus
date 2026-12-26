@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
+import { OUTSIDE_PAGES, PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
 import { areaAt, areasFor, viewKind, viewOf, type Area } from "../../lib/areas";
 import { findPortalNav, portalKind, portalNav } from "../../lib/portal";
+import { formatUtc } from "../../lib/format";
 import type { NavGroup } from "../../lib/nav";
 import { Icon } from "../ui/Icon";
 import { summarizeHealth, useShellStatus } from "./ShellStatus";
@@ -55,6 +56,20 @@ function Areas({ areas, active }: { areas: Area[]; active: { area: Area; href: s
         );
       })}
     </ul>
+  );
+}
+
+/** The build the server runs, as the server says; a version is never made up. */
+function Build() {
+  const { mode, context } = useShellStatus();
+  if (mode === "offline-demo") return <strong className="mono">{PROTOTYPE_VERSION}</strong>;
+  const b = context.data?.build;
+  if (!b?.commit) return <strong data-testid="build" data-source={b?.source ?? "unknown"}>{context.status === "loading" ? "…" : "not reported"}</strong>;
+  return (
+    <strong data-testid="build" data-source={b.source} title={`${b.source === "release" ? "From the release manifest" : "From the working copy on this computer"}${b.built_at ? `, ${formatUtc(b.built_at)}` : ""}${b.changed ? "; files were changed after this commit" : ""}`}>
+      <span className="mono">{b.commit}</span>
+      {b.built_at ? <span className="cell-sub">{formatUtc(b.built_at).split(",")[0]}{b.changed ? ", with changes" : ""}</span> : null}
+    </strong>
   );
 }
 
@@ -110,7 +125,7 @@ export function Sidebar() {
       <nav aria-label="Primary" data-portal={kind ?? "console"}>
         {waiting ? <p className="nav-section" role="status">Loading the menu…</p> : null}
         {view ? <Areas areas={areas} active={areaAt(areas, all, pathname)} /> : null}
-        {(waiting || view ? [] : all).map((g) => (
+        {(waiting || view || OUTSIDE_PAGES[pathname] ? [] : all).map((g) => (
           <Group key={g.label} g={g} open={g.items.some((i) => i.href === active)}>
             <ul className="nav-list">
               {g.items.map((item) =>
@@ -149,7 +164,7 @@ export function Sidebar() {
         <div className="sidebar-meta" data-testid="sidebar-meta">
           <div className="sidebar-meta-row">
             <span>Version</span>
-            <strong className="mono">{PROTOTYPE_VERSION}</strong>
+            <Build />
           </div>
           <div className="sidebar-meta-row">
             <span>Reference</span>

@@ -24,6 +24,7 @@ from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
 from brain_nexus.core import approval_subjects
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
+from brain_nexus.core.build_info import running_build
 from brain_nexus.core.clients import BRAND_REQUIRED
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
@@ -374,7 +375,7 @@ class SandboxService:
                     scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"], property_id=None))
         if not scopes:
             scopes.append(p.scope)
-        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "synthetic": True}
+        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "build": running_build(), "synthetic": True}
 
     def brands(self, p: Principal) -> list[dict[str, Any]]:
         out = []
@@ -721,13 +722,13 @@ class SandboxService:
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
         return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
 
-    def require_client_executable(self, tenant_id: str) -> None:
+    def require_client_executable(self, tenant_id: str, *, new_work: bool = True) -> None:
         """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""
         from brain_nexus.core.clients import ClientError, ClientStore
 
         try:
             with self.db.scoped(tenant_id) as conn:
-                ClientStore.require_executable(conn, tenant_id)
+                ClientStore.require_executable(conn, tenant_id, new_work=new_work)
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message) from None
 

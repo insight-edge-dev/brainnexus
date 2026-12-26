@@ -33,6 +33,7 @@ from brain_nexus.core.authz import Principal  # noqa: E402
 from brain_nexus.core.contracts import Scope  # noqa: E402
 from brain_nexus.infra import bootstrap  # noqa: E402
 from brain_nexus.infra.db import Database  # noqa: E402
+from brain_nexus.tests.m44_support import drop_commercial_rows  # noqa: E402
 
 T1, T2 = "tenant-a", "tenant-b"
 B1, B2, B3 = "brand-a1", "brand-a2", "brand-b1"
@@ -142,6 +143,7 @@ def downgradable(admin_engine):
 
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only triggers, this transaction only
+        drop_commercial_rows(c)
         for t in (*GUARDIAN, *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM semantic_vectors WHERE NOT synthetic"))

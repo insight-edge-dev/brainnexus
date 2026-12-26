@@ -599,6 +599,10 @@ class ProviderGateway:
     def _pr_update(conn: Connection, request_id: uuid.UUID, **cols: Any) -> None:
         sets = ", ".join(f"{k} = :{k}" for k in cols)
         conn.execute(text(f"UPDATE provider_requests SET {sets} WHERE request_id = :rid"), {"rid": request_id, **cols})
+        if cols.get("state") not in (None, "SENT"):  # T29: every ended order is a usage line (contract K19)
+            from brain_nexus.core.commercial.orders import record
+
+            record(conn, request_id)
 
     @staticmethod
     def _provider_said(err: ProviderError | None) -> dict[str, Any]:
@@ -1048,6 +1052,15 @@ class ProviderGateway:
                         stop = (ot.OFF_CODE, ErrorKind.PROVIDER_DISABLED, ot.refusal(off))
                     elif not adapter.synthetic and (ended := self._ended(conn, rid, request.provider_id)) is not None:
                         stop = (ended, ErrorKind.PROVIDER_DISABLED, "what allowed this order is no longer valid")
+                    elif self._given_back(conn, scope.tenant_id, request.run_id, rid):  # Mission 45: checked under its lock
+                        why = "what was reserved for this order was given back before it started"
+                        if conn.execute(text("SELECT state FROM provider_requests WHERE request_id=:r"), {"r": req_id}).scalar_one() \
+                                == "FAILED_NOT_CHARGED":  # ``cancel_unsent`` wrote the end of the order already
+                            if attempts == 0:
+                                breaker.release_probe()
+                            return GatewayOutcome(Decision.DENY, "RESERVATION_REVOKED", rid, request_id=req_id,
+                                                  error=ProviderError(ErrorKind.NOT_AUTHORIZED, f"RESERVATION_REVOKED: {why}"))
+                        stop = ("RESERVATION_REVOKED", ErrorKind.NOT_AUTHORIZED, why)
                     remaining = s.total_deadline_s - (self.clock() - started)
                     if stop is None and remaining > 0:
                         attempts += 1
@@ -1114,6 +1127,49 @@ class ProviderGateway:
                                                 ErrorKind.CIRCUIT_OPEN, "provider circuit opened", attempts,
                                                 sent_before=True, error=err)
             self.sleep(delay)
+
+    def _given_back(self, conn: Connection, tenant_id: str, run_id: str | None, rid: uuid.UUID) -> bool:
+        """The money of the order, or the client's credits of its piece, are not reserved any more. The row stays locked until
+        the start is written, so a cancellation comes before it (and refuses the start) or after it (and is refused)."""
+        from brain_nexus.core.commercial.run_credits import given_back
+
+        return self._lock_reservation(conn, rid)["state"] != "RESERVED" or given_back(conn, tenant_id, run_id)
+
+    def cancel_unsent(self, actor: Principal, tenant_id: str, request_id: uuid.UUID, reason: str) -> str:
+        """End an order that never went out and give its reservation back, once. Mission 45. ``CANCELLED``, ``NOT_FOUND``,
+        ``STARTED`` (it went out, or nobody knows: the money stays reserved until evidence settles it), ``SHARED`` (another
+        order used the same reservation) or ``ENDED``. The caller has checked who may do this."""
+        with self.db.scoped(tenant_id) as conn:
+            o = conn.execute(text("SELECT brand_id, reservation_id FROM provider_requests WHERE tenant_id=:t AND request_id=:r"),
+                             {"t": tenant_id, "r": request_id}).mappings().first()
+        if o is None:
+            return "NOT_FOUND"
+        with self.db.scoped(tenant_id, o["brand_id"]) as conn:
+            rid = o["reservation_id"]
+            self._lock_reservation(conn, rid)  # the same lock as the start of an attempt
+            row = conn.execute(text("SELECT state, attempts, idempotency_key, provider_id, correlation_id FROM provider_requests WHERE"
+                                    " request_id=:r FOR UPDATE"), {"r": request_id}).mappings().one()
+            if row["state"] in ("SENT", "UNCERTAIN"):
+                return "STARTED"
+            if row["state"] != "PENDING":
+                return "ENDED"
+            if conn.execute(text("SELECT 1 FROM provider_requests WHERE reservation_id=:v AND request_id<>:r AND state <> 'FAILED_NOT_CHARGED'"),
+                            {"v": rid, "r": request_id}).first():
+                return "SHARED"
+            released = self._release(conn, rid)
+            self._pr_update(conn, request_id, state="FAILED_NOT_CHARGED", error_kind=ErrorKind.CANCELLED.value, charge_status="NONE")
+            if self._is_real(row["provider_id"]):
+                su.record(conn, tenant_id, su.UsageEvent(
+                    kind="RELEASED", request_key=row["idempotency_key"], provider_id=row["provider_id"], actor_id=actor.actor_id,
+                    synthetic=False, brand_id=o["brand_id"], request_id=request_id, reservation_id=rid, charge_status="NONE",
+                    reason="CANCELLED_BEFORE_START"))
+            env = audit.audit_envelope(
+                tenant_id=tenant_id, brand_id=o["brand_id"], property_id=None, actor_id=actor.actor_id, event_type="provider.cancelled",
+                task_id=str(request_id), correlation_id=row["correlation_id"], idempotency_key=row["idempotency_key"],
+                payload_ref=f"provider_request:{request_id}", status=EventStatus.accepted)
+            audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env,
+                         {"request_id": str(request_id), "sent": False, "released": released, "reason": gp.safe_text(reason)})
+        return "CANCELLED"
 
     def _ended(self, conn: Connection, rid: uuid.UUID, provider_id: str) -> str | None:
         if not self.activation_required:

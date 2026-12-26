@@ -54,6 +54,22 @@ def cleared_build(engine, tenant: str, brand: str, places: list[tuple[str, str]]
                 c.execute(text(f"DELETE FROM {t} WHERE release_id = ANY(:i)"), {"i": ids})
 
 
+COMMERCIAL = ("billing_case_decisions", "billing_cases", "shared_cost_shares", "shared_costs", "plan_terms", "credit_price_versions",
+              "usage_price_locks", "payment_events", "payment_intents", "client_invoice_events", "client_invoices",
+              "client_subscription_events", "client_subscriptions", "privacy_requests", "legal_holds", "signup_requests")
+
+
+def drop_commercial_rows(c) -> None:
+    """Rows that make the 0065 downgrade refuse. ``c``: a transaction whose triggers are off."""
+    if c.execute(text("SELECT to_regclass('client_subscriptions')")).scalar() is None:
+        return
+    for t in COMMERCIAL:
+        c.execute(text(f"DELETE FROM {t}"))
+    for t in ("credit_ledger_entries", "credit_reservations", "credit_wallets"):
+        c.execute(text(f"DELETE FROM {t} WHERE brand_id IS NULL"))
+    c.execute(text("DELETE FROM usage_records WHERE source='PROVIDER_GATEWAY' OR replaces IS NOT NULL"))
+
+
 def drop_m45_conversions(engine) -> None:
     """Journeys, sources and events: append-only, and the 0071 downgrade refuses while one exists."""
     with engine.begin() as c:
@@ -71,6 +87,7 @@ def drop_m44_rows(engine) -> None:
     drop_m45_conversions(engine)
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
+        drop_commercial_rows(c)
         if c.execute(text("SELECT to_regclass('knowledge_entries')")).scalar() is not None:  # Mission 45: the library (0079)
             for t in ("client_intelligence_items", "shared_knowledge_items"):
                 c.execute(text(f"DELETE FROM knowledge_chunks WHERE item_id IN (SELECT item_id FROM {t} WHERE entry_id IS NOT NULL)"))

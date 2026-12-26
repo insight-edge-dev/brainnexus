@@ -344,3 +344,30 @@ def test_only_the_registered_page_itself_is_known(http, ready, db):
         ask = [PAGE, PAGE + "/?utm_medium=x", PAGE + "?id=2", "https://shop.example", "http://shop.example/course", "https://shop.example@evil.example/course"]
         assert D.unregistered(conn, T1, B, ask) == ask[2:]
         assert D.unregistered(conn, T1, "brand-nobody", [PAGE]) == [PAGE]
+
+
+# ---- what an entry is used by ------------------------------------------------------------------------------------------
+def test_an_entry_says_what_uses_it_and_only_for_its_own_brand(http, ready, admin_engine):
+    page = "https://shop.example/used-by"
+    entry(http, "destination", page, {"regulated": False})
+    entry(http, "destination", page, {"regulated": False}, brand="2")
+
+    def used(registry, subject, brand=""):
+        r = http.get(f"/sandbox/v1/registries/{registry}/entries", headers=H("ed" + brand), params={"subject_key": subject})
+        assert r.status_code == 200, r.text
+        return [x["used_by"] for x in r.json()["items"]]
+
+    none = {"published": 0, "waiting": 0, "journeys": 0, "sources": 0}
+    assert used("destination", page) == [none]
+    words = f"Read more: {page}/?utm_source=x"
+    real = piece(admin_engine, real=True, words=words)
+    piece(admin_engine, real=False, words=words)  # practice: no publication
+    piece(admin_engine, real=True, words=words, state="PENDING")
+    piece(admin_engine, real=True, words=words, state="CANCELLED")
+    entry(http, "journey", "used-by-journey", journey(real, destination=page, source=None))
+    assert used("destination", page) == [{"published": 1, "waiting": 1, "journeys": 1, "sources": 0}]
+    assert used("destination", page, "2") == [none]
+    assert used("callback_source", "shop-site")[0]["journeys"] >= 2 and used("consent", "website-visitors")[0]["journeys"] >= 3
+    entry(http, "destination", page, action="REVOKE")
+    assert used("destination", page) == [{"published": 1, "waiting": 1, "journeys": 1, "sources": 0}, None]  # only the current entry
+    assert used("journey", "used-by-journey") == [None]

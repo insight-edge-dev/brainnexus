@@ -18,6 +18,9 @@ export interface NavGroup {
   items: NavEntry[];
 }
 
+/** Pages for somebody who is not signed in: they have a name, and beside them no menu of the console. */
+export const OUTSIDE_PAGES: Record<string, string> = { "/sign-in": "Sign in", "/sign-up": "Become a client" };
+
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Workspace",
@@ -31,6 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/content/requests", label: "Content Requests", icon: "file" },
       { href: "/operations", label: "Operations Center", icon: "activity" },
       { href: "/activity", label: "Activity", icon: "clock" },
+      { href: "/universe", label: "Universe", icon: "globe" },
       { href: "/content/published", label: "Published Library", icon: "check" },
       // Mission 43: the library people browse comes first; /media keeps the file inspection and render tools.
       { href: "/media/library", label: "Media Library", icon: "database" },
@@ -73,6 +77,21 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/spending", label: "Spending Approvals", icon: "spend" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
       { href: "/executions", label: "Executions", icon: "activity" },
+    ],
+  },
+  // Mission 45 (T29 to T43): works completely, commercially switched off.
+  {
+    label: "Commercial",
+    items: [
+      { href: "/platform/commercial", label: "Clients & Credits", icon: "users" },
+      { href: "/platform/commercial/prices", label: "Prices & Plans", icon: "receipt" },
+      { href: "/platform/commercial/costs", label: "Supplier Costs", icon: "spend" },
+      { href: "/platform/commercial/rates", label: "Supplier Rates", icon: "database" },
+      { href: "/platform/commercial/supplier-bills", label: "Supplier Bills", icon: "file" },
+      { href: "/platform/commercial/applications", label: "Applications", icon: "inbox" },
+      { href: "/platform/commercial/data", label: "Clients' Data", icon: "shield" },
+      { href: "/plan", label: "Plan & Credits", icon: "receipt" },
+      { href: "/my-data", label: "Your Data", icon: "shield" },
     ],
   },
   // ---- Mission 41 Lane D (operator-approved beyond RC4): category intelligence. Begin. ----

@@ -83,6 +83,9 @@ POLICY_EXCEPTIONS = {
     # another client must be found. Owner-role only SELECT used solely inside the SECURITY DEFINER function
     # manual_releases_expire, which returns nothing and changes each row in the scope of its own client.
     ("manual_releases", "manual_releases_sweep"): ("SELECT", "{" + OWNER_ROLE + "}", "app.manual_release_sweep"),
+    # Mission 45 (0065): which tables a deletion of a client erases or keeps, and why (names of tables, no client data). Everyone
+    # reads it; nobody has a grant to write it: only migrations do.
+    ("privacy_rules", "privacy_rules_read"): ("SELECT", "{public}", "true"),
     ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                       "app.development_total"),
     # Mission 45 (0062): the spending limits of real client work count against the same wallets as the development tests. Owner-role
@@ -92,7 +95,8 @@ POLICY_EXCEPTIONS = {
        for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
-                        "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}
+                        "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data",
+                        "privacy_rules": "names of tables and what a deletion does with them (Mission 45); no tenant data"}
 
 
 def _tables(c) -> dict[str, tuple[bool, bool, str]]:

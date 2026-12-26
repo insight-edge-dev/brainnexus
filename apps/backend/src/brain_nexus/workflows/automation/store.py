@@ -42,6 +42,7 @@ from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
+from brain_nexus.core.commercial import subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
 from brain_nexus.infra.db import Database
@@ -77,6 +78,12 @@ EXPLAIN = {
     "VALIDATION_FAILED": "the approved definition no longer validates (limits, accounts or providers changed)",
     "ACCOUNT_BUDGET_EXCEEDED": "the account's monthly budget would be exceeded",
     "CLIENT_CREDITS_USED_UP": "the client's credits for this month would not be enough",
+    "SUBSCRIPTION_NOT_STARTED": "the client's subscription waits for its first payment",
+    "SUBSCRIPTION_SUSPENDED": "the client's subscription is suspended; nothing new starts until it is paid or restored",
+    "SUBSCRIPTION_ENDED": "the client's subscription has ended; nothing new starts",
+    "PLAN_KIND_NOT_INCLUDED": "the client's plan does not include this kind of content",
+    "PLAN_PLATFORM_NOT_INCLUDED": "the client's plan does not include this platform",
+    "CREDIT_PRICE_UNKNOWN": "no credits are agreed for this kind of content",
     "CLIENT_SPEND_LIMIT_EXCEEDED": "the client's monthly spending limit would be exceeded",
     "AUTOMATION_MONTHLY_BUDGET_EXCEEDED": "the automation's monthly budget limit would be exceeded",
     "AUTOMATION_DAILY_RUN_LIMIT": "the automation reached its maximum runs per day",
@@ -1053,6 +1060,13 @@ class AutomationStore:
             out.append(money("brand", a["brand_id"], "BRAND_BUDGET_EXCEEDED", "the brand's monthly budget would be"
                              " exceeded", brand_budget, used, "limit"))
         credits = lim.get("credit_allocation_microcredits") or 0
+        sub = None if test else subscriptions.advance(conn, tid)
+        if sub is not None and sub["state"] != "expired":  # its wallet decides (``hold_piece``), not the monthly allocation
+            credits, free = 0, wallet.available(conn, tid)
+            need = int(sub["charges"].get(D.FORMAT_PIPELINE.get((defn.get("settings") or {}).get("content_format") or "")) or 0)
+            out.append({"scope": "client_credits", "ref": tid, "code": "CLIENT_CREDITS_USED_UP", "status": 402,
+                        "message": "the client's credits are not enough for this piece", "limit": free, "reserved": 0, "ceiling": need,
+                        "remaining": free, "fits": need <= free, "details": {"needed": need, "available": free}})
         if lim["spend_limit_microcredits"] or credits:
             used = conn.execute(text(
                 "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
@@ -1209,6 +1223,11 @@ class AutomationStore:
             plan["topic_hint"] = rot[int(n) % len(rot)]
             plan["pipeline_inputs"]["topic"] = plan["topic_hint"]
             plan["topic_rotation_index"] = int(n) % len(rot)
+        if not test:  # Mission 45: the client's credits for this piece are held in the same transaction
+            platform = self._accounts(conn, tid, a["brand_id"])[account_id]["platform"] if account_id is not None else None
+            routed = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
+            subscriptions.hold_piece(conn, tid, a["brand_id"], idem, D.FORMAT_PIPELINE.get(routed or "", plan["pipeline"]), p.actor_id,
+                                     work_kind="automation_run", platform=platform)
         conn.execute(text(
             "INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, schedule_id,"
             " account_id, trigger, scheduled_for, idempotency_key, status, estimated_cost_microcredits, attempt,"
@@ -1391,7 +1410,7 @@ class AutomationStore:
             if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
             try:
-                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
+                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test", new_work=False)
             except ClientError as e:
                 if not resumed:
                     raise

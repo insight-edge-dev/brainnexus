@@ -1,5 +1,5 @@
 /** Mission 45: the overview and the activity history: reads and the words for their figures. */
-import type { ActivityList, CommandOverviewOut } from "../contracts/generated";
+import type { ActivityList, CommandOverviewOut, UniverseOut } from "../contracts/generated";
 import { platformLabel } from "./format";
 import { qs } from "./multiclient-client";
 import { sandboxGet } from "./sandbox-client";
@@ -7,6 +7,7 @@ import type { PeriodDays } from "./view-choice";
 
 export const commandApi = {
   overview: (q: { days: PeriodDays; tenant_id?: string | null; brand_id?: string | null }) => sandboxGet<CommandOverviewOut>(`command-overview${qs(q)}`),
+  universe: (q: { days: PeriodDays; tenant_id?: string | null; brand_id?: string | null; channel?: string | null }) => sandboxGet<UniverseOut>(`universe${qs(q)}`),
   activity: (q: { days: number; tenant_id?: string | null; actor?: string | null; limit: number; offset: number; technical?: boolean }) => sandboxGet<ActivityList>(`activity${qs(q)}`),
 };
 

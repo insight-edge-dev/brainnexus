@@ -52,6 +52,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { BrandWords } from "../m45/BrandWords";
 import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
@@ -252,9 +253,15 @@ function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: Workspa
   const load = useCallback(() => clientsApi.brand(tid, brandId), [tid, brandId]);
   const b = useSandbox<BrandOut>(mode, load);
   const saveAction = useAction(); // survives the BrandForm remount that a saved version causes
+  const wordAction = useAction();
   return (
     <ResourceGate resources={[b]} header={null} loadingLabel="Loading brand settings…" rows={1}>
-      {() => <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />}
+      {() => (
+        <>
+          <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />
+          <BrandWords tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={wordAction} onSaved={b.refresh} />
+        </>
+      )}
     </ResourceGate>
   );
 }

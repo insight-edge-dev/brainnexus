@@ -10,6 +10,8 @@ export interface JoinedPages {
   label: string;
   icon: IconName;
   pages: { href: string; tab: string }[];
+  /** only for a navigation that contains the first page: the set of the platform team, never of a client */
+  lead?: boolean;
 }
 
 const set = (label: string, icon: IconName, pages: Record<string, string>): JoinedPages => ({
@@ -19,16 +21,19 @@ const set = (label: string, icon: IconName, pages: Record<string, string>): Join
 });
 
 export const JOINED: JoinedPages[] = [
+  // before the sets it takes pages from: a page stands in the first set of the navigation that has it
+  { ...set("Intelligence", "cpu", { "/platform/feed": "Data Feed", "/platform/library": "Library", "/platform/taxonomy": "Categories", "/platform/taxonomy/authorizations": "Per client", "/prompts": "Agents and prompts", "/factory": "Agent proposals", "/benchmark": "Comparison", "/learning": "Learning", "/intelligence/playground": "Playground", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }), lead: true },
   set("Content", "inbox", { "/content": "All content", "/content/requests": "Requests", "/content/published": "Published", "/production": "Production" }),
   set("Media Library", "database", { "/media/library": "Library", "/media": "File checks" }),
   set("Runs", "activity", { "/executions": "All runs", "/recovery": "Repair a failed run", "/runs": "Start by hand", "/handoffs": "Handovers" }),
   set("Costs", "spend", { "/spend": "Spending", "/budget": "Limits", "/usage": "Usage", "/credits": "Credits" }),
+  set("Commercial", "receipt", {
+    "/platform/commercial": "Clients", "/platform/commercial/prices": "Prices and plans", "/platform/commercial/costs": "Supplier costs", "/platform/commercial/rates": "Supplier rates",
+    "/platform/commercial/supplier-bills": "Supplier bills", "/platform/commercial/applications": "Applications", "/platform/commercial/data": "Clients' data",
+  }),
   set("System Health", "health", { "/health": "Now", "/continuity": "Continuity", "/lifecycle": "Renewals", "/security": "Credentials" }),
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
-  set("AI Quality", "cpu", { "/benchmark": "Comparison", "/prompts": "Instructions", "/factory": "Proposals for agents" }),
-  set("Subject Areas", "layers", { "/platform/taxonomy": "Subject areas", "/platform/taxonomy/authorizations": "Per client", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }),
   set("Subjects & Strategy", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand" }),
-  set("Shared Knowledge", "database", { "/platform/feed": "Feed", "/platform/library": "Library" }),
   set("Knowledge", "globe", { "/intelligence/feed": "Feed", "/intelligence/library": "Library", "/intelligence/playground": "Ask", "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/claims": "Claims", "/intelligence/withdrawn": "Withdrawn", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),
   set("Trends & Research", "search", { "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
   set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
@@ -37,10 +42,16 @@ export const JOINED: JoinedPages[] = [
 
 const covers = (href: string, path: string) => path === href || path.startsWith(`${href}/`);
 
-/** The pages of a set that this navigation contains; null when the set does not apply (fewer than two are left). */
-function shown(j: JoinedPages, hrefs: Set<string>): JoinedPages["pages"] | null {
-  const pages = j.pages.filter((p) => hrefs.has(p.href));
-  return pages.length > 1 ? pages : null;
+/** The sets of this navigation with the pages it contains; a set of fewer than two pages does not apply. */
+function setsOf(hrefs: Set<string>): JoinedPages[] {
+  const taken = new Set<string>();
+  return JOINED.flatMap((j) => {
+    if (j.lead && !hrefs.has(j.pages[0].href)) return [];
+    const pages = j.pages.filter((p) => hrefs.has(p.href) && !taken.has(p.href));
+    if (pages.length < 2) return [];
+    pages.forEach((p) => taken.add(p.href));
+    return [{ ...j, pages }];
+  });
 }
 
 const hrefsOf = (groups: NavGroup[]) => new Set(groups.flatMap((g) => g.items.map((i) => i.href)).filter((h): h is string => !!h));
@@ -50,11 +61,9 @@ export function joinMenu(groups: NavGroup[]): NavGroup[] {
   const hrefs = hrefsOf(groups);
   const first = new Map<string, NavEntry>();
   const hidden = new Set<string>();
-  for (const j of JOINED) {
-    const pages = shown(j, hrefs);
-    if (!pages) continue;
-    first.set(pages[0].href, { href: pages[0].href, label: j.label, icon: j.icon });
-    pages.slice(1).forEach((p) => hidden.add(p.href));
+  for (const j of setsOf(hrefs)) {
+    first.set(j.pages[0].href, { href: j.pages[0].href, label: j.label, icon: j.icon });
+    j.pages.slice(1).forEach((p) => hidden.add(p.href));
   }
   return groups
     .map((g) => ({ ...g, items: g.items.filter((i) => !i.href || !hidden.has(i.href)).map((i) => (i.href && first.get(i.href)) || i) }))
@@ -67,9 +76,6 @@ export function tabsFor(groups: NavGroup[], pathname: string): { label: string; 
   // the longest address of the whole navigation decides, so /platform/clients never counts as a page of another set
   const active = [...hrefs].filter((h) => h !== "/" && covers(h, pathname)).sort((a, b) => b.length - a.length)[0];
   if (!active) return null;
-  for (const j of JOINED) {
-    const pages = shown(j, hrefs);
-    if (pages?.some((p) => p.href === active)) return { label: j.label, pages, active };
-  }
-  return null;
+  const set = setsOf(hrefs).find((j) => j.pages.some((p) => p.href === active));
+  return set ? { label: set.label, pages: set.pages, active } : null;
 }

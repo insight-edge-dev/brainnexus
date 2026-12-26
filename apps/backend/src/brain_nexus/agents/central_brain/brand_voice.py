@@ -140,6 +140,21 @@ def voice_of(settings: dict[str, str], wishes: list[dict[str, str]]) -> HouseVoi
                       focus=tuple(dict.fromkeys(focus))[:20], wishes=tuple(w["text"] for w in wishes))
 
 
+def _word_line(words: list[dict[str, str]]) -> str:
+    """The word list of the brand (``core.brand_words``) in one line, so that a writer knows it before it writes; every piece
+    is checked against the list afterwards, whatever was written."""
+    never = [w["word"] + (f" (write {w['instead']})" if w.get("instead") else "") for w in words if w.get("use") == "never"]
+    write = [w["word"] for w in words if w.get("use") == "write"]
+    return ", ".join((["never write: " + ", ".join(never)] if never else []) + (["write exactly like this: " + ", ".join(write)] if write else []))
+
+
+def _with_words(voice: HouseVoice, words: list[dict[str, str]]) -> HouseVoice:
+    never = [w for w in words if w.get("use") == "never"]
+    swap = [(w["instead"], w["word"]) for w in never if w.get("instead") and _harmless(w["instead"])]
+    return voice.model_copy(update={"avoid": tuple(dict.fromkeys((*(w["word"].lower() for w in never), *voice.avoid)))[:60],
+                                    "prefer": tuple(dict.fromkeys((*swap, *voice.prefer)))[:60]}) if never else voice
+
+
 def _run_of(conn: Any, brand: str, correlation_id: str | None) -> dict[str, Any]:
     """The request of the production run this work belongs to (its requests carry the run's id)."""
     m = re.match(r"^prod-([0-9a-f]{8})-", correlation_id or "")
@@ -181,16 +196,21 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
         ok, no = screen(source, t) if t else ([], [])
         wishes += ok
         left += no
+    words = own.get("words") or []
+    ok, no = screen("brand settings", _word_line(words), controls=False) if words else ([], [])
+    left += no
+    if ok:
+        settings["words"], sources["words"] = " ".join(x["text"] for x in ok), "brand settings"
     if not (settings or wishes or left):
         return None
     value = {"settings": settings, "sources": sources, "wishes": wishes[:MAX_WISHES], "not_followed": left[:MAX_WISHES],
              "account_id": acc["account_id"] if acc else None,
-             "voice": voice_of(settings, wishes[:MAX_WISHES]).model_dump(mode="json")}
+             "voice": _with_words(voice_of(settings, wishes[:MAX_WISHES]), words).model_dump(mode="json")}
     return {**value, "sha256": hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()}
 
 
 # ---- into the context and the steps ------------------------------------------------------------------------------------
-LABELS = {"tone": "Tone", "brand_voice": "Voice", "audience": "Written for"}
+LABELS = {"tone": "Tone", "brand_voice": "Voice", "audience": "Written for", "words": "Words of the brand"}
 
 
 def into_context(items: list[Any], value: dict[str, Any] | None, language: str | None) -> list[Any]:

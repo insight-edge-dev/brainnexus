@@ -17,6 +17,7 @@ import {
   versionAssets,
   type ContentAsset,
 } from "../src/lib/content-client";
+import { joinMenu } from "../src/lib/joined";
 import { NAV_GROUPS, findNav } from "../src/lib/nav";
 import { findPortalNav, isInstallationPage, portalKind, portalNav, routeBlock } from "../src/lib/portal";
 
@@ -56,14 +57,15 @@ test("navigation keeps the console entries: Command Center and Published Library
 test("Super Admin navigation: platform administration first, no console page lost", () => {
   const nav = portalNav("super_admin");
   expect(nav[0].label).toBe("Platform");
-  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"]);
+  expect(hrefs([nav[0]])).toEqual(["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"]);
   expect(nav[nav.length - 1].label).toBe("Administration");
   const got = hrefs(nav);
-  for (const h of ALL) expect(got, h).toContain(h);
+  // only the two pages about the signed-in client itself are left out: they have nothing to show to the platform
+  expect(ALL.filter((h) => !got.includes(h))).toEqual(["/plan", "/my-data"]);
   expect(new Set(got).size).toBe(got.length); // each page once
   // Mission 45: no entry without a page, and what is not used every day is folded
   expect(nav.flatMap((g) => g.items).filter((e) => e.planned || !e.href)).toEqual([]);
-  expect(hrefs(nav.filter((g) => !g.folded)).length).toBeLessThanOrEqual(24);
+  expect(hrefs(joinMenu(nav).filter((g) => !g.folded)).length).toBeLessThanOrEqual(24); // what the menu shows: pages of one subject are one entry
 });
 
 test("client team navigation: content first, a fixed list of real pages, nothing about the platform or its AI services", () => {
@@ -72,10 +74,10 @@ test("client team navigation: content first, a fixed list of real pages, nothing
   expect(hrefs([nav[0]]).slice(0, 2)).toEqual(["/", "/content"]);
   const got = hrefs(nav);
   for (const h of got) expect(ALL, h).toContain(h);
-  // pages that others replace (executions, the calendar), and the watch of the platform team
-  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x))).toEqual(["/workspace/watch", "/runs", "/pipeline"]);
+  // pages that others replace (executions, the calendar, plan and credits), and the watch of the platform team
+  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x))).toEqual(["/workspace/watch", "/runs", "/pipeline", "/credits"]);
   expect(got.filter((h) => isPlatform(h) || isInstallationPage(h))).toEqual([]);
-  expect(hrefs(nav.filter((g) => !g.folded)).length).toBeLessThanOrEqual(20);
+  expect(hrefs(joinMenu(nav).filter((g) => !g.folded)).length).toBeLessThanOrEqual(20);
   expect(new Set(got).size).toBe(got.length);
   // The links the connected console spec expects for a client-tenant operator stay present.
   const labels = nav.flatMap((g) => g.items.map((e) => e.label));
@@ -87,7 +89,7 @@ test("client team navigation: content first, a fixed list of real pages, nothing
 
 test("read-only client navigation: only pages whose endpoints accept a client principal", () => {
   const got = hrefs(portalNav("client_viewer"));
-  expect(got).toEqual(["/", "/content", "/activity", "/content/requests", "/content/published", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
+  expect(got).toEqual(["/", "/content", "/activity", "/content/requests", "/content/published", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/plan", "/session"]);
   for (const h of ["/approvals", "/studio", "/platform", "/spend", "/health", "/memory", "/credits"]) expect(got).not.toContain(h);
 });
 
