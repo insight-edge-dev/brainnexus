@@ -503,10 +503,19 @@ def test_watchdog_serve_registers_then_runs_in_one_process_and_exports_metrics(t
 
 
 def test_no_shell_entrypoints_remain_in_deploy_templates():
-    for f in [REPO / "infra" / "deploy" / "compose.yml", *sorted((REPO / "infra" / "deploy").rglob("*.yml"))]:
-        text = f.read_text(encoding="utf-8")
-        assert not re.search(r'entrypoint:\s*\[\s*"sh"', text), f
+    """The images of this project have no shell. One exception (Mission 44): the one-time set-up of the bundled Temporal
+    runs in Temporal's own admin-tools image, which has one, outside every normal start (profile, no restart)."""
     compose = (REPO / "infra" / "deploy" / "compose.yml").read_text(encoding="utf-8")
+    setup = re.search(r"^  temporal-schema:.*?(?=^  \S)", compose, re.S | re.M).group(0)
+    line = 'entrypoint: ["sh", "/setup/temporal-setup.sh"]'
+    for needed in (line, "profiles: [temporal-setup]", 'restart: "no"', "image: ${BN_TEMPORAL_ADMIN_TOOLS_IMAGE:?",
+                   "./topology/temporal-setup.sh:/setup/temporal-setup.sh:ro"):
+        assert needed in setup, needed
+    for f in sorted((REPO / "infra" / "deploy").rglob("*.yml")):
+        text = f.read_text(encoding="utf-8")
+        if f == REPO / "infra" / "deploy" / "compose.yml":
+            text = text.replace(setup, "")
+        assert not re.search(r'(entrypoint|command):\s*\[\s*"(/bin/)?(ba)?sh"', text), f
     assert '"brain_nexus.analytics.watchdog", "serve"' in compose
     host = (REPO / "infra" / "deploy" / "topology" / "compose.watchdog-host.yml").read_text(encoding="utf-8")
     assert '"brain_nexus.analytics.watchdog", "serve"' in host
