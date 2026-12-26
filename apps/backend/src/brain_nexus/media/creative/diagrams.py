@@ -720,9 +720,9 @@ def _risk_budget(s: _Stage) -> None:
         yn = H * 0.40
         s.add(_fade(0.6, 0.72, s.glow((x0 + s.w) / 2, yn, (s.w - x0) * 0.6, H * 0.4, s.acc, 0.3)),
               s.count(x0, yn, risk, fs, s.acc_ink, 0.60, 0.76, "start", post="%"),
-              _up(0.72, 0.82, s.label(x0, yn + fs * 0.5 + L * 1.7, s.word("at_risk"), s.w - x0, L * 1.2, s.ink, "start", 2)))
+              _up(0.72, 0.82, s.label(x0, yn + fs * 0.62 + L * 1.75, s.word("at_risk"), s.w - x0, L * 1.2, s.ink, "start", 2)))
         yl = pts[-1][1]
-        ya = yn + fs * 0.5 + L * 3.1
+        ya = yn + fs * 0.62 + L * 3.15
         if yl - ya > 30 * u:
             s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.56, 0.66)),
                   _fade(0.64, 0.68, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))

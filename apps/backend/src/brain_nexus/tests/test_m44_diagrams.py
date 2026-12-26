@@ -15,7 +15,7 @@ from brain_nexus.media.creative.palette import contrast, derive_palette
 BRANDS = {"blue": {"primary": "#17385B", "secondary": "#3E7CB1", "accent": "#D09A3A", "background": "#FFFFFF", "text": "#1F2933"},
           "green": {"primary": "#0F6B4F", "secondary": "#5DA88C", "accent": "#E4572E", "background": "#FFFFFF", "text": "#1F2933"}}
 PAL = derive_palette(BRANDS["blue"], "brand_dark")
-BOXES = ((960, 430, 1.0), (960, 850, 1.0), (1080, 1300, 1.0), (1080, 900, 1.0), (1760, 800, 1.0), (640, 600, 0.667))
+BOXES = ((960, 430, 1.0), (904, 603, 1.0), (960, 850, 1.0), (1080, 1300, 1.0), (1080, 900, 1.0), (1760, 800, 1.0), (640, 600, 0.667))
 TRADING = {k for k, d in D.KINDS.items() if d.categories}
 NS = "{http://www.w3.org/2000/svg}"
 
