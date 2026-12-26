@@ -165,8 +165,9 @@ def test_a_moved_stop_loses_more_with_the_same_size():
 def test_leverage_acts_on_the_whole_position():
     t = _texts(_draw("leverage").svg)
     assert {"1,000", "10,000", "× 10", "± 10", "± 100", "= 10% of the deposit"} <= set(t)
-    for w, h, p in ((960, 430, {}), (904, 603, {}), (960, 850, {"thumb": True})):  # a low picture says one thing
-        assert not any("±" in x or "%" in x for x in _texts(_draw("leverage", w, h, **p).svg))
+    for w, h, p in ((960, 430, {}), (904, 603, {}), (960, 850, {"thumb": True})):  # a low picture: the same move, never the share
+        low = _texts(_draw("leverage", w, h, **p).svg)
+        assert [x for x in low if "±" in x] in (["Same 1% move: ± 100"], ["± 10", "± 100"]) and not any("of the deposit" in x for x in low), (w, h, low)
     assert {"200", "4,000", "± 40", "= 20% of the deposit"} <= set(_texts(_draw("leverage", deposit=200, times=20, move_percent=1).svg))
     with pytest.raises(D.DiagramError):
         _draw("leverage", times=500)
@@ -204,6 +205,9 @@ def test_all_trading_pictures_of_a_piece_tell_one_example(risk: int, times: int,
     assert f"Same loss limit: {n}" in said["stop_distance"] and f"{n} planned" in said["stop_moved"] and f"{2 * limit:g} in total" in said["stop_moved"]
     assert n in said["position_size"].split(" | ")
     allowed = {1, 2, 3, 5, 10, 100, 1000, 1000 * times, times, risk, limit, 2 * limit, limit / 5, limit / 2, 10 * times}
+    if "position" in p["position_size"]:  # the units of the last picture make up the position of the first one
+        assert f"5 units × {200 * times:,} = position of {1000 * times:,}" in said["position_size"]
+        allowed.add(200 * times)
     for kind, words in said.items():
         assert {float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", words)} <= allowed, (kind, words)
 
@@ -356,9 +360,16 @@ def test_the_picture_takes_the_figure_the_voice_says():
     assert D.params_for("position_size", "Then the size follows.", "Risk 1% of the account on a trade.") == {"limit": 10, "distance": 2}
     assert D.params_for("leverage", "With leverage of 1:20 the position is far larger.") == {"times": 20}
     assert D.params_for("share_ring", "Most of the garden is shade.") == {"part": 70, "figure": False}
-    assert D.params_for("compare_bars", "Cooking at home costs less than ordering in.") == {"values": [35, 90]}
-    assert D.params_for("compare_bars", "An LED bulb lasts longer than an old one.") == {"values": [90, 35]}
+    assert D.params_for("compare_bars", "Cooking at home costs less than ordering in.") == {"values": [35, 90], "labels": ["Cooking at home", "Ordering in"]}
+    assert D.params_for("compare_bars", "An LED bulb lasts longer than an old one.") == {"values": [90, 35], "labels": ["LED bulb", "Old one"]}
+    assert D.params_for("compare_bars", "An LED bulb lasts longer than an old one and uses half as much power.")["values"] == [90, 35]
     assert D.params_for("steps_flow", "Do it in four easy steps.") == {"labels": ["Step 1", "Step 2", "Step 3", "Step 4"]}
     assert D.params_for("checklist_ticks", "Check these three things.") == {}
     for k in D.KINDS:
         assert D.params_for(k, "Nothing with a figure.") == {}
+
+
+@pytest.mark.parametrize("text", ["It costs more than you think.", "This takes longer than expected.", "Prices are higher than ever."])
+def test_bars_need_two_things_with_a_name(text):
+    """Bars called "Option A" and "Option B" say nothing; without two names in the sentence there is no such picture."""
+    assert D.sides_of(text) == [] and D.pick(text) != "compare_bars"

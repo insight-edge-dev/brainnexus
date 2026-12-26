@@ -46,7 +46,7 @@ def links(content: Any) -> list[str]:
 
 
 def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any]]:
-    """The approved pages of a brand by their one spelling: {page: {"url", "entry_id", "regulated"}}. The newest entry of a
+    """The approved pages of a brand by their one spelling: {page: {"url", "entry_id", "regulated", "purpose"}}. The newest entry of a
     page decides, so a revocation counts at once."""
     before = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
     conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
@@ -62,7 +62,8 @@ def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any
             continue
         seen.add(page)
         if r["action"] == "RECORD" and r["decision"] == "APPROVED":
-            out[page] = {"url": r["subject_key"], "entry_id": str(r["entry_id"]), "regulated": bool((r["value"] or {}).get("regulated"))}
+            out[page] = {"url": r["subject_key"], "entry_id": str(r["entry_id"]), "regulated": bool((r["value"] or {}).get("regulated")),
+                         "purpose": (r["value"] or {}).get("purpose")}
     return out
 
 

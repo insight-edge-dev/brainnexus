@@ -284,6 +284,14 @@ class ContentAsset(_Out):
     media_status: MediaStatus | None = None
 
 
+class ContentLink(_Out):
+    """Mission 45: the registered page the text of a real piece leads to, or why it has no link."""
+
+    code: str
+    text: str
+    page: str | None
+
+
 class ContentScript(_Out):
     generation_execution_id: str
     workflow_id: str | None
@@ -298,6 +306,7 @@ class ContentScript(_Out):
     tags: list[str]
     alt_texts: list[str]
     synthetic: bool
+    measured_link: ContentLink | None = None
 
 
 class ContentScore(_Out):

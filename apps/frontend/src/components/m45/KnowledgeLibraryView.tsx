@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { LibraryConsequence, LibraryEntries, LibraryEntry, LibraryEntryDetail, LibraryEntryVersion } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc, humanize } from "../../lib/format";
-import { BASIS_TEXT, ENTRY_STATE, KIND_TEXT, REVIEW_TEXT, SCOPE_TEXT, TRUST_TEXT, dayEnd, dayOf, dayStart, fileProblem, isOpen, libraryApi, words } from "../../lib/library-client";
+import { BASIS_TEXT, ENTRY_STATE, KIND_TEXT, PURPOSE_TEXT, REVIEW_TEXT, SCOPE_TEXT, TRUST_TEXT, dayEnd, dayOf, dayStart, fileProblem, isOpen, libraryApi, words } from "../../lib/library-client";
 import { toBase64 } from "../../lib/m43-ops";
 import { bytesText } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
@@ -22,10 +22,12 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { DataTable, Drawer, FilterRow, FilterSelect } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
 import { StageLine } from "./KnowledgeFeedView";
-import { DetailsFields, KnowledgePage, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
+import { BrandAccess, DetailsFields, KnowledgePage, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
 
 const PAGE = 25;
-const NONE = { q: "", state: "", kind: "", node_id: "", brand_id: "", trust: "", review: "" };
+const NONE = { q: "", state: "", kind: "", node_id: "", brand_id: "", trust: "", review: "", purpose: "", from: "", until: "" };
+
+const TILES = [["in_use", "in use"], ["to_approve", "wait for approval"], ["failed", "could not be read"], ["expired", "out of date"]] as const;
 
 export function KnowledgeLibraryView({ mode, area }: { mode: ApiMode; area: Area }) {
   return (
@@ -65,7 +67,10 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
     }, 300);
     return () => window.clearTimeout(t);
   }, [q]);
-  const load = useCallback(() => libraryApi(place.owner).list({ ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v || null])), limit: PAGE, offset }), [place.owner, f, offset]);
+  const load = useCallback(() => {
+    const { from, until, ...plain } = f;
+    return libraryApi(place.owner).list({ ...Object.fromEntries(Object.entries(plain).map(([k, v]) => [k, v || null])), changed_from: dayStart(from), changed_until: dayEnd(until), limit: PAGE, offset });
+  }, [place.owner, f, offset]);
   const list = useSandbox<LibraryEntries>(mode, load);
   usePoll(list.poll, 4_000, !!list.state.data?.entries.some((e) => e.last_job && isOpen(e.last_job.stage)));
   const pick = (k: keyof typeof NONE) => (v: string) => {
@@ -78,6 +83,19 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
   const feedHref = area === "platform" ? "/platform/feed" : "/intelligence/feed";
   return (
     <div className="stack section">
+      {list.state.data ? <BrandAccess place={place} d={list.state.data} onChanged={list.refresh} /> : null}
+      {c && c.in_use + c.not_ready + c.expired + c.archived > 0 ? (
+        <div className="pulse-tiles" role="group" aria-label="The library at a glance" data-testid="library-tiles">
+          {TILES.map(([k, label]) => (
+            <button key={k} type="button" className="pulse-tile" aria-pressed={f.state === k} onClick={() => pick("state")(f.state === k ? "" : k)} data-testid={`library-tile-${k}`}>
+              <span>
+                <strong>{c[k] ?? 0}</strong>
+                <span className="small muted">{label}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       <section className="card">
         <div className="card-body">
           <FilterRow
@@ -104,6 +122,8 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
               options={[
                 { value: "", label: "Every state" },
                 { value: "in_use", label: `In use${c ? ` (${c.in_use})` : ""}` },
+                { value: "to_approve", label: `Waits for approval${c ? ` (${c.to_approve ?? 0})` : ""}` },
+                { value: "failed", label: `Could not be read${c ? ` (${c.failed ?? 0})` : ""}` },
                 { value: "not_ready", label: `Not ready${c ? ` (${c.not_ready})` : ""}` },
                 { value: "not_yet_valid", label: `Not valid yet${c ? ` (${c.not_yet_valid})` : ""}` },
                 { value: "expired", label: `Out of date${c ? ` (${c.expired})` : ""}` },
@@ -116,6 +136,15 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
             {place.brands.length ? <FilterSelect label="Brand" value={f.brand_id} onChange={pick("brand_id")} testId="library-brand" options={[{ value: "", label: "Every brand" }, ...place.brands.map((b) => ({ value: b.brand_id, label: b.name }))]} /> : null}
             <FilterSelect label="Approval" value={f.review} onChange={pick("review")} testId="library-review" options={[{ value: "", label: "Approved or not" }, { value: "unreviewed", label: "Not approved yet" }, { value: "approved", label: "Approved" }]} />
             <FilterSelect label="Trust" value={f.trust} onChange={pick("trust")} testId="library-trust" options={[{ value: "", label: "Every trust" }, { value: "high", label: "High" }, { value: "normal", label: "Normal" }, { value: "low", label: "Low" }]} />
+            <FilterSelect label="What it is for" value={f.purpose} onChange={pick("purpose")} testId="library-purpose" options={[{ value: "", label: "For everything" }, ...Object.entries(PURPOSE_TEXT).map(([value, label]) => ({ value, label }))]} />
+            <label className="row small">
+              Changed from
+              <input type="date" className="input" style={{ width: "auto" }} value={f.from} onChange={(e) => pick("from")(e.target.value)} data-testid="library-from" />
+            </label>
+            <label className="row small">
+              to
+              <input type="date" className="input" style={{ width: "auto" }} min={f.from || undefined} value={f.until} onChange={(e) => pick("until")(e.target.value)} data-testid="library-until" />
+            </label>
           </FilterRow>
         </div>
         <SectionGate state={list.state} retry={list.retry} what="the library" testId="library-list-state" rows={4}>
@@ -144,7 +173,7 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
                       <>
                         {e.title} {e.synthetic ? <SyntheticLabel /> : null}
                         <div className="small muted" style={{ fontWeight: 400 }}>
-                          {KIND_TEXT[e.kind]} · version {e.current_version ?? e.versions}
+                          {e.purpose && e.purpose !== "facts" ? PURPOSE_TEXT[e.purpose] : KIND_TEXT[e.kind]} · version {e.current_version ?? e.versions}
                           {e.versions > (e.current_version ?? e.versions) ? ` of ${e.versions}` : ""}
                         </div>
                       </>
@@ -275,6 +304,20 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
                 </button>
               ))}
             </div>
+            {d.may.edit && d.may_belong_to?.length ? (
+              <div className="notice" data-testid="entry-suggestion">
+                <div className="stack" style={{ flex: 1, gap: "0.5rem" }}>
+                  <span>It has no subject area yet. By its words it may belong here:</span>
+                  <div className="btn-row">
+                    {d.may_belong_to.map((s) => (
+                      <button key={s.node_id} type="button" className="btn btn-sm" disabled={a.busy} title={`It speaks about: ${s.words.join(", ")}`} onClick={() => act(() => api.edit(d.entry_id, { ...detailsOf(d), node_id: s.node_id }), `Stored under ${s.path}.`)} data-testid="entry-suggested">
+                        {s.path} ({s.words.join(", ")})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : null}
             {part === "text" ? <TextPart d={d} href={api.originalHref(d.entry_id, d.shown_version)} /> : null}
             {part === "details" ? (
               editing ? (
@@ -346,6 +389,8 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
   const v = d.history.find((x) => x.version === d.shown_version);
   if (!v || (v.status !== "review" && v.status !== "current")) return null;
   const held = v.status === "review";
+  const orders = held && d.sections.some((s) => s.status === "quarantined"); // it waits because of its text, not because of what it is for
+  const why = orders ? "This text reads like an instruction to an AI." : "Agents follow this at their work, so another person approves it before it is used.";
   if (v.review_state === "approved")
     return (
       <p className="small" data-testid="entry-approved">
@@ -356,7 +401,7 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
   if (!d.may.review)
     return (
       <p className="small muted" data-testid="entry-review-waits">
-        {held ? "The text reads like an instruction to an AI and is not used. " : "Not approved yet: agents may read it, but it never proves a statement. "}
+        {held ? `${why} Until then it is not used. ` : "Not approved yet: agents may read it, but it never proves a statement. "}
         {d.may.edit ? `${v.created_by} added this version, so another person decides about it.` : "The administrator of the client or an editor of the brand decides."}
       </p>
     );
@@ -364,15 +409,15 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
     <div className="notice warn" data-testid="entry-review">
       <div className="stack" style={{ flex: 1 }}>
         <span>
-          <strong>{held ? "This text reads like an instruction to an AI." : "Is this text right?"}</strong>{" "}
-          {held ? "Read it below. If you approve it, it is used as information; what it orders is never carried out." : "Approved text may support a statement. Until then it is context only."}
+          <strong>{orders ? why : "Is this text right?"}</strong>{" "}
+          {!orders && held ? `${why} An earlier approved version stays in use until then.` : orders ? "Read it below. If you approve it, it is used as information; what it orders is never carried out." : "Approved text may support a statement. Until then it is context only."}
         </span>
         <div className="field">
-          <label htmlFor={id}>{held ? "Why may it be used? (needed to approve)" : "Remark (optional)"}</label>
+          <label htmlFor={id}>{orders ? "Why may it be used? (needed to approve)" : "Remark (optional)"}</label>
           <input id={id} className="input" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} data-testid="entry-review-note" />
         </div>
         <div className="btn-row">
-          <button type="button" className="btn btn-sm btn-success" disabled={busy || (held && note.trim().length < 10)} onClick={() => onDecide(v.version, "approve", note.trim())} data-testid="entry-approve">
+          <button type="button" className="btn btn-sm btn-success" disabled={busy || (orders && note.trim().length < 10)} onClick={() => onDecide(v.version, "approve", note.trim())} data-testid="entry-approve">
             Approve
           </button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onDecide(v.version, "reject", note.trim())} data-testid="entry-reject">
@@ -416,11 +461,18 @@ function TextPart({ d, href }: { d: LibraryEntryDetail; href: string }) {
   );
 }
 
+/** The stored details as they are, for a change of only one of them. */
+const detailsOf = (d: LibraryEntryDetail): Parameters<ReturnType<typeof libraryApi>["edit"]>[1] => ({
+  title: d.title, description: d.description ?? null, brand_id: d.brand_id ?? null, node_id: d.node_id ?? null, tags: d.tags, agents: d.agents, owner: d.owner, trust: d.trust, permission_basis: d.permission_basis, valid_from: d.valid_from ?? null, valid_until: d.valid_until ?? null,
+});
+const LANGUAGES: Record<string, string> = { en: "English", hi: "Hindi", ar: "Arabic or Urdu" };
+
 function Facts({ d, place }: { d: LibraryEntryDetail; place: KnowledgePlace }) {
   const measured = Object.entries(d.history.find((v) => v.version === d.shown_version)?.measured ?? {}).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v));
   return (
     <dl className="kv" data-testid="entry-facts">
       <Kv label="Description" value={d.description ?? "none"} />
+      <Kv label="Language" value={d.language ? (LANGUAGES[d.language] ?? d.language) : "not recognized"} />
       <Kv label="Keywords" value={d.tags.join(", ") || "none"} />
       <Kv label="For which agents" value={d.agents.length ? d.agents.map((x) => place.agents.find((y) => y.role_id === x)?.name ?? "an agent that no longer exists").join(", ") : "all"} />
       <Kv label="Trust" value={TRUST_TEXT[d.trust]} />
