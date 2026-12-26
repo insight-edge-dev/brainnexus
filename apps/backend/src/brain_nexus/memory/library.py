@@ -31,7 +31,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
 from brain_nexus.core.taxonomy import (audit_both, audit_event, authorized_roots, authorized_set, clean_keywords, decorate,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.memory import withdrawals
@@ -658,7 +658,7 @@ class Library:
                                   " FOR UPDATE"), {"e": e["entry_id"], "v": version}).mappings().first()
             if v is None:
                 raise ClientError(404, "NOT_FOUND", "this version does not exist")
-            if is_self_decision(v["created_by"], p.actor_id):
+            if is_same_person(conn, at.tenant, p, v["created_by"]):
                 raise ClientError(403, SELF_APPROVAL, "the person who added a version cannot decide about it")
             if v["status"] not in ("current", "review") or v["review_state"] != "unreviewed":
                 raise ClientError(409, "INVALID_STATE", "this version is not waiting for a decision")

@@ -33,7 +33,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import audit, brand_words
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
@@ -60,9 +60,14 @@ SETTINGS_KEYS = frozenset({"default_language", "default_timezone", "industry", "
 APPROVAL_POLICIES = ("single_independent", "dual_independent")
 # Mission 38 lane E: per-brand policies (validated; "" clears a key). Mission 39 lane H: approval_policy is enforced by
 # core.approval_decision (dual_independent = two distinct humans; docs/sandbox/ONBOARDING_AND_APPROVALS.md).
+# Mission 45: the brand's own colours, by the role they have in a layout (core.brand_basics.look)
+LOOK_KEYS = {f"color_{r}": r for r in ("primary", "secondary", "accent", "text", "background")}
+HEX_COLOUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 BRAND_SETTINGS_KEYS = frozenset({"approval_policy", "language", "tone", "timezone", "audience", "brand_voice",
                                  "content_pillars",
-                                 "monthly_budget_microcredits"})  # Mission 40 PB: brand budget (run guard)
+                                 "words",  # Mission 45: the brand's word list (core.brand_words)
+                                 "monthly_budget_microcredits",  # Mission 40 PB: brand budget (run guard)
+                                 *LOOK_KEYS})
 MAX_BRAND_BUDGET = 10**15
 LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 _TEXT_LIMITS = {"tone": 200, "audience": 1000, "brand_voice": 500}
@@ -195,6 +200,11 @@ def check_brand_settings(settings: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(v, list) and len(v) <= 20 and all(isinstance(x, str) and 1 <= len(x) <= 80
                                                                    for x in v)):
                 raise ClientError(422, "VALIDATION_FAILED", "content_pillars must be up to 20 short strings")
+        elif k == "words":
+            try:
+                v = brand_words.clean(v) or None
+            except ValueError as e:
+                raise ClientError(422, "VALIDATION_FAILED", str(e)) from None
         elif k == "monthly_budget_microcredits":  # Mission 40 PB: whole microcredits (a digit string is accepted)
             if isinstance(v, str) and v.strip().isdigit():
                 v = int(v.strip())
@@ -209,6 +219,10 @@ def check_brand_settings(settings: dict[str, Any]) -> dict[str, Any]:
             raise ClientError(422, "VALIDATION_FAILED", "language must be a language tag such as 'en' or 'hi-IN'")
         elif k == "timezone" and not _is_tz(v):
             raise ClientError(422, "VALIDATION_FAILED", "timezone is not an IANA time zone")
+        elif k in LOOK_KEYS:
+            if not HEX_COLOUR.match(v):
+                raise ClientError(422, "VALIDATION_FAILED", f"{k} must be a colour such as #1A2B3C")
+            v = v.upper()
         elif k in _TEXT_LIMITS and len(v) > _TEXT_LIMITS[k]:
             raise ClientError(422, "VALIDATION_FAILED", f"{k} is longer than {_TEXT_LIMITS[k]} characters")
         out[k] = v
@@ -392,10 +406,10 @@ class ClientStore:
                              {"b": bid, "t": tid, "n": b["name"], "s": _json(settings)})
         except IntegrityError:
             raise ClientError(409, "BRAND_EXISTS", f"brand {bid!r} already exists") from None
-        risk = "REGULATED" if b.get("regulated") else "STANDARD"
-        conn.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
-                          " VALUES (:p, :t, :b, :s, :r)"),
-                     {"p": f"{bid}-main", "t": tid, "b": bid, "s": f"{bid}-main", "r": risk})
+        from brain_nexus.core import access_grants, properties  # Mission 45: both use this module
+
+        properties.insert(conn, tid, bid, {"name": b["name"], "regulated": b.get("regulated")}, actor, property_id=f"{bid}-main")
+        access_grants.include_new_brand(conn, tid, bid, actor)
 
     def _event(self, conn: Connection, tid: str, frm: str | None, to: str, reason: str, actor: str,
                detail: dict[str, Any] | None = None) -> None:
@@ -502,6 +516,9 @@ class ClientStore:
         require_platform_admin(p)
         with self.db.scoped(tenant_id) as conn:
             ch, ent = self._plan_change(conn, tenant_id, body["plan_id"])
+            if conn.execute(text("SELECT 1 FROM client_subscriptions WHERE tenant_id=:t AND state <> 'expired'"), {"t": tenant_id}).first():
+                raise ClientError(409, "SUBSCRIPTION_DECIDES_PLAN", "this client has a subscription; change the plan there, so that the"
+                                  " price, the credits and the limits stay together")
             if (ch["client_version"], ch["limits_version"]) != (body["expected_client_version"], body["expected_limits_version"]):
                 raise ClientError(409, "VERSION_CONFLICT", "the client or its limits changed since they were read",
                                   {"client_version": ch["client_version"], "limits_version": ch["limits_version"]})
@@ -638,8 +655,8 @@ class ClientStore:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
             out = row(r)
             out["properties"] = [row(x) for x in conn.execute(text(
-                "SELECT property_id, slug, risk_class FROM properties WHERE tenant_id=:t AND brand_id=:b"
-                " ORDER BY property_id"), {"t": tid, "b": brand_id}).mappings()]
+                "SELECT property_id, slug, risk_class, coalesce(name, slug) AS name, kind, status FROM properties WHERE tenant_id=:t"
+                " AND brand_id=:b ORDER BY property_id"), {"t": tid, "b": brand_id}).mappings()]
             return out
 
     def update_brand(self, p: Principal, tenant_id: str, brand_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -741,7 +758,10 @@ class ClientStore:
         Automation numbers are the **reserved ceilings** of runs (estimates, never prices) and the actual cost the
         provider gateway recorded (mock runs record none: shown as ``None``, never 0). Supplier (provider) cost is
         returned only to platform admins and internal cost roles; everyone else gets ``supplier_costs: None``."""
+        from brain_nexus.core.access_grants import require_analyst  # Mission 45: it uses this module
+
         tid = target_tenant(p, tenant_id)
+        require_analyst(p)
         if month is not None and not re.match(r"^20[0-9]{2}-(0[1-9]|1[0-2])$", month):
             raise ClientError(422, "VALIDATION_FAILED", "month must be YYYY-MM")
         internal = is_platform_admin(p) or (bool(p.roles & self.INTERNAL_COST_ROLES) and not is_client(p))
@@ -753,6 +773,8 @@ class ClientStore:
         with self.db.scoped(tid, b) as conn:
             ent = conn.execute(text("SELECT credit_allocation_microcredits, spend_limit_microcredits FROM"
                                     " client_entitlements WHERE tenant_id=:t"), {"t": tid}).first()
+            if p.brands is not None:  # Mission 45: the limits belong to the whole client, the sums below to chosen brands
+                ent = None
 
             def grouped(col: str) -> list[dict[str, Any]]:
                 return [row(r) for r in conn.execute(text(
@@ -768,7 +790,7 @@ class ClientStore:
             allowed = client_spend.closed(None, self.settings) is None and client_spend.in_force(conn, tid)
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
-                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND {bf} ORDER BY brand_id"),
+                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT NULL AND {bf} ORDER BY brand_id"),
                 args).mappings()]
             supplier = None
             if internal:
@@ -796,8 +818,10 @@ class ClientStore:
 
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod
-    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False,
-                           brand: str | None = None) -> None:
+    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False, brand: str | None = None,
+                           new_work: bool = True) -> None:
+        """``new_work``: nothing new starts under a subscription that is over, suspended or not started (Mission 45); work that
+        was accepted before is finished. A test run is free and needs none."""
         st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
         if st is None:
             raise ClientError(404, "NOT_FOUND", "client not found")
@@ -805,6 +829,10 @@ class ClientStore:
             from brain_nexus.core import work_control
 
             work_control.require_running(conn, tenant_id, brand)  # Mission 45: a person stopped all, this client or brand
+            if new_work and not synthetic_test:
+                from brain_nexus.core.commercial import subscriptions
+
+                subscriptions.allowed(conn, tenant_id)
             return
         raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: new execution is refused")
 

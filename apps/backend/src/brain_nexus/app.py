@@ -210,6 +210,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.media_library_router import build_media_library_router
 
     app.include_router(build_media_library_router(sandbox))  # Mission 43: /sandbox/v1/media/library
+    from brain_nexus.sandbox.creative_references_router import build_creative_references_router
+
+    app.include_router(build_creative_references_router(sandbox))  # Mission 45: /sandbox/v1/creative/references
+    from brain_nexus.sandbox.creative_ratings_router import build_creative_ratings_router
+
+    app.include_router(build_creative_ratings_router(sandbox))  # Mission 45: /sandbox/v1/creative/ratings
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))
@@ -326,6 +332,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
     for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
         app.include_router(_r)
+    from brain_nexus.sandbox.properties_router import build_properties_router  # Mission 45: T16, T17, T42
+    app.include_router(build_properties_router(sandbox))  # …/clients/{id}/launch, properties, team access, export
     from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
     app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
     from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)
@@ -345,6 +353,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_release_router(sandbox))
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
+    from brain_nexus.sandbox.commercial_router import build_commercial_router
+    from brain_nexus.sandbox.my_plan_router import build_my_plan_router
+    _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
+    app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
+    app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
 
     @app.get("/healthz")
     def healthz() -> dict:

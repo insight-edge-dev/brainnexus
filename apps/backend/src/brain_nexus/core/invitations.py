@@ -51,6 +51,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
+from brain_nexus.core.access_grants import first_mode
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, require_client_admin, row, target_tenant
 from brain_nexus.core.identity_admin import subject_hash
@@ -94,6 +95,8 @@ def request_digest(body: dict[str, Any]) -> str:
 
     keys = ("actor_id", "display_name", "roles", "brand_id", "account_ids", "email", "subject", "expires_in_hours")
     material = {k: body.get(k) for k in keys}
+    if body.get("choose_access"):  # Mission 45; older requests keep their digest
+        material["choose_access"] = True
     if isinstance(material.get("roles"), list):
         material["roles"] = sorted(material["roles"])
     if isinstance(material.get("account_ids"), list):
@@ -233,13 +236,15 @@ class InvitationStore:
                          "ik": idempotency_key, "rs": digest})
                     conn.execute(text(
                         "INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, brand_id,"
-                        " account_ids, status, created_by, updated_by) VALUES (:t, :a, :n, :r, :b, :acc, 'invited',"
-                        " :by, :by)"), {"t": tid, "a": body["actor_id"], "n": body["display_name"], "r": roles,
+                        " account_ids, status, created_by, updated_by, access_mode, include_new_brands) VALUES (:t, :a, :n, :r,"
+                        " :b, :acc, 'invited', :by, :by, :m, :all)"),
+                                       {**dict(zip(("m", "all"), first_mode(roles, brand))), "t": tid, "a": body["actor_id"], "n": body["display_name"], "r": roles,
                                         "b": brand, "acc": accts, "by": p.actor_id})
             except IntegrityError:
                 raise ClientError(409, "INVITATION_EXISTS", "a pending invitation for this actor exists") from None
             TeamStore._event(conn, tid, body["actor_id"], None, "invited", 0, p.actor_id, "invitation created",
                              {"invitation_id": str(iid)})
+            TeamStore.first_access(conn, tid, body["actor_id"], roles, brand, p.actor_id, closed=bool(body.get("choose_access")))
             self._audit(conn, p, tid, "team.member_invited", {
                 "member": body["actor_id"], "invitation_id": str(iid), "roles": roles, "brand_id": brand,
                 "account_ids": accts, "kind": kind, "expires_in_hours": ttl,

@@ -56,17 +56,19 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
   // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
-  const session = req.cookies.get("__Host-bn_session")?.value;
+  // Mission 45: somebody who wants to become a client has no sign-in. These calls carry no identity at all.
+  const nobody = path[0] === "sign-up" && (path.length === 1 || (path.length === 2 && path[1] === "state"));
+  const session = nobody ? undefined : req.cookies.get("__Host-bn_session")?.value;
   if (sessionOnly()) {
-    if (!session) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
+    if (!session && !nobody) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
     if (!["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) {
       return unavailable("Same-origin request required.", 403, "ORIGIN_REQUIRED");
     }
   }
   // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
   // labels fall back to the default token). Each token is pinned to its own scope by the backend.
-  const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
-  if (!token && !session) {
+  const token = nobody ? undefined : tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
+  if (!token && !session && !nobody) {
     return unavailable(
       "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",
       503,
@@ -86,7 +88,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     headers.cookie = `__Host-bn_session=${session}`;
     const origin = sameOrigin(req);
     if (origin) headers.origin = origin;
-  } else {
+  } else if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
   withClientAddress(headers, req);
@@ -96,11 +98,16 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // passed through, and a full 200 is sliced here (the proxy buffers the body anyway) so <video>/<audio> can seek.
   const range = binary ? req.headers.get("range") : null;
   if (range) headers.Range = range;
+  // Mission 45: the brand and property that are open on the page. The backend checks them; they never give a right.
+  for (const h of ["X-BN-Brand", "X-BN-Property"]) {
+    const v = req.headers.get(h);
+    if (v && /^[A-Za-z0-9_.:-]{1,128}$/.test(v)) headers[h] = v;
+  }
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
   let body: string | ArrayBuffer | undefined;
-  // FM-6 pass 2: POST /creative/assets is a raw-bytes upload (no JSON body in the contract); forward the bytes as-is.
-  const rawUpload = req.method === "POST" && path.length === 2 && path[0] === "creative" && path[1] === "assets";
+  // FM-6 pass 2: POST /creative/assets and /creative/references/logo are raw-bytes uploads (no JSON body in the contract).
+  const rawUpload = req.method === "POST" && ["creative/assets", "creative/references/logo"].includes(path.join("/"));
   if (rawUpload) {
     headers["content-type"] = "application/octet-stream";
     body = await req.arrayBuffer();
