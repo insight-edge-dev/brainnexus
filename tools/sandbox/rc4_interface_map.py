@@ -357,6 +357,9 @@ def build() -> tuple[list[dict], dict]:
         path_pages = {"/" + p.strip()[len("apps/frontend/app/"):].removesuffix("/page.tsx") for p in row["source_paths"].split(";")
                       if p.strip().startswith("apps/frontend/app/")} & set(page_map)
         hrefs |= path_pages
+        # the page that serves the best endpoint first, and of those the page that is most about it: the list is cut
+        first = {h: n for n, rid in reversed(list(enumerate(ranked))) for h in pages_of[rid]}
+        paged = sorted(hrefs, key=lambda h: (first.get(h, len(ranked)), len(page_map[h]["routes"]), h))
         dep = [x for x in (row["remaining_technical_work"], row["external_dependency"], row["required_authorization"])
                if x not in ("-", "", "none in sandbox")]
         out.append({
@@ -366,8 +369,8 @@ def build() -> tuple[list[dict], dict]:
             "backend": short([p.strip() for p in row["source_paths"].split(";") if p.strip() not in ("", "-")], 4),
             "workflow_agent": short(sorted(ids)), "api": "every endpoint" if every else short(ranked),
             "link_rule": "every" if every else " ".join(k for k in RULES if k in rules) or "-",
-            "super_admin_pages": short(sorted(h for h in hrefs if page_map[h]["admin"])),
-            "client_pages": short(sorted(h for h in hrefs if page_map[h]["client"])),
+            "super_admin_pages": short([h for h in paged if page_map[h]["admin"]]),
+            "client_pages": short([h for h in paged if page_map[h]["client"]]),
             "permissions": "; ".join(sorted({by_id[x]["audience"] for x in api})) or ("team; client viewer reads; platform administrator" if every else "-"),
             "execution_evidence": "; ".join(f"{i} {state[kinds[i]][i]['state']}" for i in sorted(ids)) or "-",
             "test_evidence": short([p.strip().rsplit("/", 1)[-1] for p in row["test_evidence"].split(";") if p.strip() not in ("", "-")], 5),

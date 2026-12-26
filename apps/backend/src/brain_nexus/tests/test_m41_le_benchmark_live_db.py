@@ -542,7 +542,8 @@ def test_api_refuses_a_live_run_with_every_code_and_replays_the_refusal(db, sett
             "CLOUDINARY_NOT_SELECTED"} <= set(f["codes"])
     # the owner files hold no consent for these ids (none is assumed): the samples are held, never sent
     held = {(p["sample_id"], p["code"]) for p in f["problems"] if p["sample_id"]}
-    assert {("N1", "VOICE_CONSENT_MISSING"), ("H1", "AVATAR_CONSENT_MISSING")} <= held, held
+    codes = {(i.split(" ")[0], code) for i, code in held}  # the pieces of the small real stage (Mission 44)
+    assert {("D09", "VOICE_CONSENT_MISSING"), ("D10", "AVATAR_CONSENT_MISSING")} <= codes, sorted(held)
     assert "PIPELINE_PROVIDER_MISMATCH" not in f["codes"]  # the brand's pipeline selects ElevenLabs + HeyGen
     assert v["samples"] == [] and v["deliverables"] == [] and v["plan"]["preflight"]["network_calls"] == 0
     assert calls(adapters) == dict.fromkeys(PROVIDERS, 0) and gw.real_adapter_constructions == 0

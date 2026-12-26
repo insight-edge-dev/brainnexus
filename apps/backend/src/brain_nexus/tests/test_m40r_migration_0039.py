@@ -81,7 +81,7 @@ def _rls_flags(conn) -> dict[str, tuple[bool, bool]]:
 
 
 # ---- data migration: backfill, fail-closed guard, downgrade with data ------------------------------------------------
-def test_backfill_guard_and_downgrade_with_real_rows(settings, admin_engine):
+def test_backfill_guard_and_downgrade_with_real_rows(settings, admin_engine, downgradable):
     assert bootstrap.current_revision(settings) == TIP
     try:
         _alembic("downgrade", PREV)

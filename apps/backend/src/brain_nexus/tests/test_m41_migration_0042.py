@@ -142,7 +142,7 @@ def test_checks_idempotency_and_append_only(db, admin_engine, brands):
                 c.execute(text(sql), {"r": rid})
 
 
-def test_downgrade_drops_the_table_and_constraint_and_upgrade_restores(settings, admin_engine, brands):
+def test_downgrade_drops_the_table_and_constraint_and_upgrade_restores(settings, admin_engine, downgradable, brands):
     assert bootstrap.current_revision(settings) == TIP
     with admin_engine.begin() as c:
         kept = _run(c, T1, BA)

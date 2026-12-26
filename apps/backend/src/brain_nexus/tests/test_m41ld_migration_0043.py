@@ -273,7 +273,7 @@ def test_rls_scopes_the_new_tables_for_the_app_role(db, admin_engine, brands):
                                  " WHERE node_id = :n"), {"n": r["niche"]}).rowcount == 0
 
 
-def test_downgrade_to_0042_with_rows_and_upgrade_restores(settings, admin_engine, brands):
+def test_downgrade_to_0042_with_rows_and_upgrade_restores(settings, admin_engine, downgradable, brands):
     assert bootstrap.current_revision(settings) == TIP
     tag = uuid.uuid4().hex[:8]
     with admin_engine.begin() as c:

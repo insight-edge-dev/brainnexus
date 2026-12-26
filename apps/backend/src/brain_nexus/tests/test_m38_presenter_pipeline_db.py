@@ -464,8 +464,15 @@ def test_unsupported_financial_claim_holds_before_any_presenter_submission(env, 
     assert v["run_status"] == "AWAITING_APPROVAL" and v["package"]["complete"] is False
 
 
+@pytest.fixture
+def written(monkeypatch):
+    """Mission 44: a real run stops at its script when no model may write it (test_b9c_production_runs). These tests are
+    about the presenter's own gates behind it, so the run takes the seeded words here; nothing else is changed."""
+    monkeypatch.setattr(production_b9c._Ctx, "_is_real", lambda self: False)
+
+
 @needs_ffmpeg
-def test_real_provider_without_consent_holds_before_any_submission(env, monkeypatch):
+def test_real_provider_without_consent_holds_before_any_submission(env, monkeypatch, written):
     monkeypatch.setattr(pv, "_consents", lambda: {})
     before = non_mock(env)
     v = start(env, "shorts", tag="shorts-real-noconsent", topic="Tax basics for beginners", ai_mode="real",
@@ -479,7 +486,7 @@ def test_real_provider_without_consent_holds_before_any_submission(env, monkeypa
 
 
 @needs_ffmpeg
-def test_real_provider_with_consent_stays_refused_by_the_gates(env, monkeypatch):
+def test_real_provider_with_consent_stays_refused_by_the_gates(env, monkeypatch, written):
     ok = consent(brands=(BP,), allowed_uses=("short_presenter",))
     monkeypatch.setattr(pv, "_consents", lambda: {ok.avatar_id: ok})
     before = non_mock(env)

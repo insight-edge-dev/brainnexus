@@ -405,4 +405,4 @@ def test_the_guided_way_asks_only_what_the_owner_alone_can_say(desk, monkeypatch
     assert rc == 2 and went == [] and "we_may_use_the_voices_for_a_speaking_avatar is not confirmed" in out
     rc, out, left = go(["yes", "yes", "yes", "", ""])
     assert rc == 0 and left == [] and len(went) == 1 and went[0]["people"]["operator"]["full_name"] == "Olga Owner", out
-    assert went[0]["prices"]["checked_on"] == TODAY.isoformat() and cmd.problems(went[0], desk.env) == []
+    assert went[0]["prices"]["checked_on"] == datetime.now(timezone.utc).date().isoformat() and cmd.problems(went[0], desk.env) == []

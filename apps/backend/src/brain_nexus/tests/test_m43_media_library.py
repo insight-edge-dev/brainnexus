@@ -418,7 +418,7 @@ def test_store_health_names_the_refusal_and_contacts_nobody(api, monkeypatch, tm
 
 
 # ---- migration 0048 -------------------------------------------------------------------------------------------------
-def test_0048_round_trip_guards_and_refuses_to_drop_records(settings, db, world, brand, tmp_path):
+def test_0048_round_trip_guards_and_refuses_to_drop_records(downgradable, settings, db, world, brand, tmp_path):
     prev = "0047_intelligence_operations"
     b, st = brand(), LocalAssetStore(tmp_path / "s")
     sha = add(db, st, b, "video")

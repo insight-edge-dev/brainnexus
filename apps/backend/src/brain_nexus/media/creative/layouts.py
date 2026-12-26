@@ -552,6 +552,9 @@ def comparison(s: PageSpec, z: dict[str, float]) -> str:
             tb = f'left:{_px(pad)};right:{_px(pad)};top:{_px(ph + 20 * u)};bottom:{_px(pad * 0.7)}'
         elif vis:
             tb = f'left:{_px(pw + 24 * u)};right:{_px(pad)};top:{_px(pad * 0.7)};bottom:{_px(pad * 0.7)}'
+        elif not rows and len(ratios) == 2:  # a low card: label, figure and bar need its width; only the disc's side stays wide
+            tight, inner = 24 * u, pad
+            tb = (f'left:{_px(inner if i else tight)};right:{_px(tight if i else inner)};top:{_px(tight)};bottom:{_px(tight)}')
         else:
             tb = f'inset:{_px(pad)}'
         just = "flex-start" if vis and not rows else "center"

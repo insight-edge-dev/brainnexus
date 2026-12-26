@@ -8,6 +8,7 @@ run ceiling or a refused reservation falls back to the deterministic output, lab
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -122,7 +123,8 @@ def test_real_mode_without_run_ceiling_refuses_before_any_handle():
 
 def test_default_real_gate_is_closed_in_tests(tmp_path):
     gw = SimpleNamespace(approved_cap=lambda t, p: 0, staging_readiness=lambda t, p, m: [], _factories={},
-                         real_calls={})
+                         real_calls={}, db=SimpleNamespace(scoped=lambda t: nullcontext()),
+                         development=lambda conn, t, p: None)  # no development authorization of the owner either
     env = {"BN_ENV": "test", "BN_PROVIDER_CONFIG": str(tmp_path / "absent.json")}
     ai = StageAI(gw, PRINCIPAL, SCOPE, run_id="run-b9c-3", mode="real", max_microcredits=10_000, environ=env)
     codes = {r["code"] for r in ai.refusals}

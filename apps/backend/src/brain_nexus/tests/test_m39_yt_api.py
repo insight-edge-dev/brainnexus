@@ -664,6 +664,28 @@ def test_analytics_nulls_stay_null_and_insights_are_proposals_only(env, admin_en
 
 
 # ---- Temporal ------------------------------------------------------------------------------------------------
+def test_a_step_that_is_nearly_due_waits_for_it_and_a_later_one_does_not(monkeypatch):
+    """The clock of the Temporal server may be a little ahead: that must not use up the rounds of a publication."""
+    from brain_nexus.publishing.engine.service import EngineError
+    from brain_nexus.workflows import publication as pw
+
+    slept = []
+    monkeypatch.setattr(pw.time, "sleep", slept.append)
+    due, calls = datetime.now(timezone.utc) + timedelta(seconds=0.4), []
+
+    def call(at):
+        calls.append(1)
+        if len(slept) < 1:
+            raise EngineError(409, "NOT_DUE", "later", {"not_before": at.isoformat()})
+        return "done"
+
+    assert pw._when_due(lambda: call(due)) == "done" and len(calls) == 2 and 0 < slept[0] < 1
+    slept.clear()
+    with pytest.raises(EngineError):  # far away: the durable timer of the workflow waits, not this step
+        pw._when_due(lambda: call(datetime.now(timezone.utc) + timedelta(minutes=5)))
+    assert slept == []
+
+
 def test_publication_workflow_waits_and_reconciles_on_temporal(env, admin_engine):
     from temporalio.worker import Worker
 

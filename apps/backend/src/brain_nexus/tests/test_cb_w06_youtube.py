@@ -52,8 +52,11 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # "['W04', 'W16', 'W18', 'W19']" -> "['W04', 'W13', 'W16', 'W17', 'W18', 'W19']" (the W13/W17 metric-definition
 # variants) and A38 C103 "['W15']" -> "['W04', 'W15']" (the W04 WhatsApp Channel performance variant). Every selected
 # pair and disposition is unchanged (asserted below). Before: False dbeb2485..., True bde2a743....
-WHATSAPP_PLAN_DIGEST = {False: "f9cd2d4cc6b1d2f1053ea85849788ed63e759e4129d36cfbb988f5428d215f47",
-                        True: "a728fbe25cf4167c185b0aacdf71c6a133e1605826a3697f80e84aa758705d9c"}
+# Mission 44 (96b29ab, steps start when what they read is done): only ``depends_on`` of four steps changed, from "the step
+# before" to the steps each one really reads (step_dependencies), verified by a field diff of the plan of 9a20375 against
+# 96b29ab. Every selected pair, disposition and rejection text is unchanged. Before: False f9cd2d4c..., True a728fbe2....
+WHATSAPP_PLAN_DIGEST = {False: "aea0543a237b18d26832d89a986a1933b49672c871a359c9f6d6de9b64c51395",
+                        True: "26fca81a46ecd6b65c308fe57d3e716fe1d098485ecd250e7afbedc90ef1823b"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

@@ -166,8 +166,9 @@ def test_knowledge_and_history_are_each_brands_own(c, db, settings):
                     json={"decision": "approve", "note": "checked"}))
     got = {b: TC.choose(db, settings, W.p(f"{b}:editor"), T, b, theme, "whatsapp") for b, theme in (
         (ONE, "warm up before baking"), (TWO, "warm up before baking"))}
-    assert [x["topic"] for x in got[ONE]["candidates"]] == ["Feed the sourdough starter"]
-    assert [x["topic"] for x in got[TWO]["candidates"]] == ["Warm up before squats"]
+    # the approved knowledge of the platform on a niche is there for every client in it; the notes of a client are not
+    notes = {b: [x["topic"] for x in g["candidates"] if x["level"] != "shared"] for b, g in got.items()}
+    assert notes == {ONE: ["Feed the sourdough starter"], TWO: ["Warm up before squats"]}, got
 
 
 def test_provider_choices_are_each_brands_own(c):

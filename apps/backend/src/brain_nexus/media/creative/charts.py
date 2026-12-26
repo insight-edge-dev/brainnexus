@@ -125,7 +125,10 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
         else:
             py, ph = py + row * (len(series) - 1), ph - row * (len(series) - 1)
     low = h < 300 * u and len(series) == 1  # a low chart of one series: its label stands beside the chart, no legend
-    if low:
+    said = low and ends[0] == hero  # the page prints this figure large above the chart: the line gets the label's room
+    if said:
+        py, ph = 16 * u, h - 74 * u
+    elif low:
         py, ph = 36 * u, ph + 20 * u
     vmax = max(v for s in series for _, v in s.points)
     step, n = _nice(vmax)
@@ -215,7 +218,7 @@ def _area(calc: VerifiedCalculation, series: list, ends: list[str], pal: Palette
     for si, s in enumerate(series):
         col = pal.data[si % len(pal.data)]
         ex, ey, ly = X(m - 1), Y(s.points[-1][1]), end_y_used[si]
-        words = "" if in_legend else ends[si]
+        words = "" if in_legend or said else ends[si]
         out.append(f'<g data-anim="appear" data-at="0.98" style="opacity:1">'
                    f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="{9 * u:.1f}" fill="{pal.background}" stroke="{col}" '
                    f'stroke-width="{5 * u:.1f}"/>'

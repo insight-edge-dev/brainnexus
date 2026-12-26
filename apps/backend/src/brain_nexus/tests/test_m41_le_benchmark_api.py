@@ -28,7 +28,6 @@ from sqlalchemy import text
 
 from brain_nexus.media import asset_roles
 from brain_nexus.media.benchmark import NOT_REPORTED_MOCK
-from brain_nexus.media.benchmark import costs as C
 from brain_nexus.media.benchmark import readiness as rd
 from brain_nexus.media.benchmark.definition import definition
 from brain_nexus.media.creative import render as R
@@ -58,6 +57,10 @@ _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 _TS_KEY = re.compile(r"(_at|_until)$")
 _UTC_MS_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 SUMMARY: dict[str, object] = {}
+# The finished files each deliverable of the simulated run may hand to the managed store (Mission 43, D5). The real stage is
+# planned by piece (``costs.finals_of``, checked in test_m44_real_benchmark*).
+FINALS = {"D01": 1, "D02": 1, "D03": 1, "D04": 1, "D05": 4, "D06": 1, "D07": 1, "D08": 2, "D09": 2, "D10": 2, "D11": 2,
+          "D12": 2}
 
 
 def _wire(v, p: str = "$") -> list[str]:
@@ -209,7 +212,7 @@ def test_first_stage_mock_run_end_to_end(api, admin_engine):
     finals = {k: len(asset_roles.finals_of(x["assets"]))
               for k, x in [*((x["sample_id"], x) for x in v["samples"] if x["sample_id"] == "L4"),
                            *((x["deliverable_id"], x) for x in v["deliverables"])]}
-    assert finals["L4"] == C.FINALS["D10"] and all(n <= C.FINALS[k] for k, n in finals.items() if k != "L4"), finals
+    assert finals["L4"] == FINALS["D10"] and all(n <= FINALS[k] for k, n in finals.items() if k != "L4"), finals
     assert stored_objects(TN, BR) > 40 and v["result"]["managed_store"] is None  # a local store: nothing is uploaded
     assert v["synthetic"] is True and v["human_acceptance"] == "PENDING" and v["publish"] == "BLOCKED"
     assert v["approval_effect"] == "NONE" and v["definition_sha256"] == definition().definition_sha256
@@ -296,7 +299,7 @@ def test_full_stage_mock_run_produces_all_twelve(api):
     assert dl["D06"]["content"]["shared_with"] == "D12" and dl["D07"]["content"]["shared_with"] == "D09"
     statics = [dl[k]["brief"]["layout_family"] for k in ("D01", "D02", "D03")]
     assert len(set(statics)) == 3, statics  # three different layout families
-    assert all(len(asset_roles.finals_of(x["assets"])) <= C.FINALS[k] for k, x in dl.items())  # the upload bound holds
+    assert all(len(asset_roles.finals_of(x["assets"])) <= FINALS[k] for k, x in dl.items())  # the upload bound holds
     ev = _ok(api.get(f"{B}/runs/{v['run_id']}/evidence", headers=_h(ED_FULL)))
     assert len([i for i in ev["items"] if i["kind"] == "deliverable"]) == 12
 

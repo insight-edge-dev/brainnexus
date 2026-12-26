@@ -138,7 +138,7 @@ def test_raw_evidence_has_forced_rls_and_is_immutable_for_the_app_role(db, admin
                             {"r": r["raw"]}).rowcount == 1
 
 
-def test_downgrade_maps_new_values_with_real_rows_and_upgrade_restores(settings, admin_engine, brands):
+def test_downgrade_maps_new_values_with_real_rows_and_upgrade_restores(settings, admin_engine, downgradable, brands):
     assert bootstrap.current_revision(settings) == TIP
     with admin_engine.begin() as c:
         r = _rows(c, uuid.uuid4().hex[:8])

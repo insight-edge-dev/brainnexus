@@ -36,7 +36,7 @@ def rows(admin_engine):
     return {"node": node, "src": src}
 
 
-def test_round_trip_keeps_sources_and_restores_everything(settings, admin_engine, rows):
+def test_round_trip_keeps_sources_and_restores_everything(settings, admin_engine, downgradable, rows):
     q = text("SELECT collector, source_type, status FROM knowledge_sources WHERE source_id=:s")
     # 0048 refuses to go down while its records exist (test_m43_media_library covers that). Other files of the same run
     # leave such records in this throwaway database, so they are taken out before this test goes below 0048.

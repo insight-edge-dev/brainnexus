@@ -230,13 +230,20 @@ def test_real_mode_fails_closed_without_any_provider_request(env, admin_engine):
     codes = {x["code"] for x in v["ai"]["real_gate_refusals"]}
     assert v["ai"]["effective_mode"] == "deterministic" and "TEST_ENVIRONMENT" in codes, v["ai"]
     st = _st(v)
-    assert v["run_status"] == "AWAITING_APPROVAL", [(i, s["status"], s["reason"][:200]) for i, s in st.items()]
+    # Mission 44: a real run whose words no model may write stops at its script. It never goes on with sample words, and
+    # nothing of it waits for an approval.
+    assert v["run_status"] == "COMPLETED_WITH_HOLDS", [(i, s["status"], s["reason"][:200]) for i, s in st.items()]
+    assert st[6]["status"] == "BLOCKED" and st[6]["reason"].startswith("REAL_SCRIPT_MISSING"), st[6]
+    assert "TEST_ENVIRONMENT" in st[6]["reason"]
+    assert {s["status"] for i, s in st.items() if i > 6} == {"BLOCKED"}, {i: s["status"] for i, s in st.items()}
     for i in AI_STAGES:
-        p = st[i]["provenance"]
-        assert p["kind"] == "deterministic" and p["requests"] == [] and p["reservation"] is None, (i, p)
-        assert p["fallback_reason"].startswith("REAL_GATES_CLOSED"), p
-    assert st[12]["status"] == "HELD" and st[12]["reason"].startswith("IMAGE_GENERATION_REFUSED"), st[12]
-    assert st[12]["provenance"]["kind"] == "deterministic"
+        p = st[i]["provenance"] or {}
+        assert p.get("kind") in (None, "deterministic") and not p.get("requests") and p.get("reservation") is None, (i, p)
+        if i < 6 and p.get("fallback_reason"):
+            assert p["fallback_reason"].startswith("REAL_GATES_CLOSED"), p
+    with admin_engine.connect() as conn:
+        n = conn.execute(text("SELECT count(*) FROM provider_requests WHERE brand_id=:b AND NOT synthetic"), {"b": B}).scalar_one()
+    assert n == 0
 
 
 def test_database_confirms_no_publication_no_real_request_no_real_spend(runs, admin_engine):

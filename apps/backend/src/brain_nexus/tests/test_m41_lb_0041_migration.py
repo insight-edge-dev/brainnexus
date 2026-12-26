@@ -94,7 +94,7 @@ def _event(c, aid: str, event: str, state: str, *, human: bool, brand: str = BR)
               {"e": uuid.uuid4(), "a": aid, "t": TN, "b": brand, "ev": event, "st": state, "h": human})
 
 
-def test_round_trip_then_downgrade_refused_while_cloudinary_rows_exist(settings, admin_engine, scope_rows):
+def test_round_trip_then_downgrade_refused_while_cloudinary_rows_exist(settings, admin_engine, downgradable, scope_rows):
     assert bootstrap.current_revision(settings) == TIP
     try:
         _alembic("downgrade", PREV)

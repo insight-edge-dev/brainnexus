@@ -23,6 +23,7 @@ start with it. In ``inprocess`` mode (development / test) the API process runs t
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -174,7 +175,7 @@ class PublicationActivities:
         p = machine_principal(step.tenant_id, step.brand_id)
         try:
             with _alive():
-                job = getattr(svc.engine, fn)(p, step.job_id)
+                job = _when_due(lambda: getattr(svc.engine, fn)(p, step.job_id))
         except EngineError as e:
             if e.code in ("NOT_DUE", "RETRY_NOT_DUE"):
                 at = (e.details or {}).get("not_before") or (e.details or {}).get("next_attempt_at")
@@ -201,6 +202,27 @@ class PublicationActivities:
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+NEARLY_DUE_S = 5.0
+
+
+def _when_due(call: Any) -> Any:
+    """The timer of the workflow follows the clock of the Temporal server. When that clock is a little ahead, the engine says
+    "not due yet" and an immediate next round would use up the rounds of the job: the last seconds are waited for here."""
+    from brain_nexus.publishing.engine.service import EngineError
+
+    until = time.monotonic() + NEARLY_DUE_S
+    while True:
+        try:
+            return call()
+        except EngineError as e:
+            at = _parse((e.details or {}).get("not_before") or (e.details or {}).get("next_attempt_at")) if e.code in (
+                "NOT_DUE", "RETRY_NOT_DUE") else None
+            left = (at - now_utc()).total_seconds() if at is not None else None
+            if left is None or time.monotonic() + max(left, 0.0) >= until:
+                raise
+            time.sleep(max(left, 0.0) + 0.1)
 
 
 __all__ = ["machine_principal", "PublicationWorkflow", "PublicationActivities", "PublicationInput", "PublicationStep",

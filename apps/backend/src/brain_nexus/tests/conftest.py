@@ -123,3 +123,27 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
     with admin_engine.begin() as c:
         c.execute(text(f"INSERT INTO approvals ({cols}) VALUES ({vals})"), row)
     return aid
+
+
+# Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
+# Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
+_GUARDED = ("manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+            "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
+            "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
+            "provider_request_links", "client_provider_choices")
+
+
+@pytest.fixture(scope="module")
+def downgradable(admin_engine):
+    """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
+    migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only triggers, this transaction only
+        for t in _GUARDED:
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM semantic_vectors WHERE NOT synthetic"))
+        c.execute(text("UPDATE provider_requests SET credits_reserved = NULL WHERE credits_reserved IS NOT NULL"))
+        c.execute(text("DELETE FROM provider_selection_versions WHERE rule_id IN"
+                       " (SELECT rule_id FROM provider_selection_rules WHERE account_id IS NOT NULL)"))
+        c.execute(text("DELETE FROM provider_selection_rules WHERE account_id IS NOT NULL"))
+        c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND max_microcredits > 5000000"))

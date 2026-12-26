@@ -102,7 +102,7 @@ def _dna(c, sid: str, *, brand: str = BR) -> str:
     return pid
 
 
-def test_round_trip_then_downgrade_refused_while_creative_rows_exist(settings, admin_engine, scope_rows):
+def test_round_trip_then_downgrade_refused_while_creative_rows_exist(settings, admin_engine, downgradable, scope_rows):
     assert bootstrap.current_revision(settings) == TIP
     try:
         _alembic("downgrade", PREV)

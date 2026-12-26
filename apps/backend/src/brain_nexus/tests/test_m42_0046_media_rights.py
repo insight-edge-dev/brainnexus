@@ -89,7 +89,7 @@ def _raw(conn, **kw):
     return row["d"]
 
 
-def test_round_trip_and_the_downgrade_guard(settings, admin_engine, db, add):
+def test_round_trip_and_the_downgrade_guard(settings, admin_engine, downgradable, db, add):
     sha = add()
     try:
         _alembic("downgrade", PREV)
