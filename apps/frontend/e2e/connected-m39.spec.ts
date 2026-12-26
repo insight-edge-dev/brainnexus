@@ -525,8 +525,8 @@ test.describe("Team: invitations and lifecycle", () => {
   test("a client viewer cannot invite (reason shown)", async ({ page }) => {
     await installM37(page, m39Gets(CTX_VIEWER));
     await page.goto("/workspace?tab=team");
-    await expect(page.getByTestId("inv-create")).toBeDisabled();
-    await expect(page.getByTestId("inv-role-note")).toContainText("client_viewer");
+    await expect(page.getByTestId("team-role-note")).toContainText("client_viewer");
+    await expect(page.getByTestId("inv-create")).toHaveCount(0); // D-41: the list is not theirs to read, so nothing is offered
   });
 });
 
