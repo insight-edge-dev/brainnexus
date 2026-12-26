@@ -143,7 +143,7 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
     p = Principal(actor_id=runner_actor_id(brand_id), roles=frozenset(given["roles"]), human=False,
                   scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=given.get("property_id")))
     try:
-        svc.require_client_executable(tenant_id)
+        svc.require_client_executable(tenant_id, new_work=False)
     except Exception as e:  # noqa: BLE001 - a suspended client starts nothing; the run says so
         code = getattr(e, "error_code", None) or getattr(e, "code", None)
         if not code:

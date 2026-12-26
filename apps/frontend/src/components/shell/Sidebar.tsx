@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
+import { OUTSIDE_PAGES, PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
 import { areaAt, areasFor, viewKind, viewOf, type Area } from "../../lib/areas";
 import { findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import type { NavGroup } from "../../lib/nav";
@@ -110,7 +110,7 @@ export function Sidebar() {
       <nav aria-label="Primary" data-portal={kind ?? "console"}>
         {waiting ? <p className="nav-section" role="status">Loading the menu…</p> : null}
         {view ? <Areas areas={areas} active={areaAt(areas, all, pathname)} /> : null}
-        {(waiting || view ? [] : all).map((g) => (
+        {(waiting || view || OUTSIDE_PAGES[pathname] ? [] : all).map((g) => (
           <Group key={g.label} g={g} open={g.items.some((i) => i.href === active)}>
             <ul className="nav-list">
               {g.items.map((item) =>

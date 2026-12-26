@@ -60,7 +60,8 @@ SOURCES: dict[str, dict[str, str]] = {
         "artifact_refs": "media_assets.storage_key, media_storage_objects", "approval_refs": "approvals.asset_sha256",
         "publication_id": "publication_jobs.platform_ref", "metric_refs": "youtube_analytics_snapshots.video_id"},
     "K06": {
-        "lease_until": "steps.started_at plus the plan's timeout, while the step runs", "max_attempts": "plan.steps.max_attempts",
+        "leased": "brain_execution_events step_leased without a later step_started",
+        "lease_until": "the time the step was taken plus the plan's timeout, while a worker holds it", "max_attempts": "plan.steps.max_attempts",
         "priority": "content_calendar_entries.priority", "dependencies": "plan.steps.depends_on",
         "deadline": "content_calendar_entries.planned_date and slot", "approval_gates": "plan.steps.gate, plan.approval.level",
         "input_refs": "digest of each step this one depends on", "output_refs": "digest of the step's output",
@@ -91,7 +92,9 @@ SOURCES: dict[str, dict[str, str]] = {
         "fallback": "the manual evidence path of the source gateway"},
     "K16": {"limit": "youtube_analytics_snapshots.availability"},
     "K17": {
-        "event_id": "watchdog events.seq", "tenant_id": "the platform operator (services are platform-wide)",
+        "event_id": "watchdog events.seq, else automation_schedule_fires", "tenant_id": "the platform operator, or the client whose automation stopped",
+        "brand_id": "automation_schedule_fires.brand_id", "property_id": "brain_executions.property_id of the failed run",
+        "task_id": "automation_runs.production_run_id",
         "version": "number of journal events of the incident", "evidence_refs": "watchdog events.seq",
         "status": "an incident is a detected fact", "safe_action": "freezes.actions",
         "ack_deadline": "incidents.opened_at_ms plus services.ack_timeout_s"},
@@ -105,19 +108,24 @@ SOURCES: dict[str, dict[str, str]] = {
         "version": "append-only: a correction is a new line", "evidence_refs": "record_sha256, provider_requests",
         "status": "usage_records.source and quantity", "model_or_tool": "provider_requests.model_id",
         "attempt_id": "provider_requests.attempts", "workflow_id": "brain_executions.spec_workflow_id",
-        "platform": "content_calendar_entries.platform of the run", "native_currency": "usage_rate_cards",
-        "native_cost_microunits": "usage_meter.price_line", "inr_cost_micropaisa": "usage_meter.price_line with usage_fx_records",
-        "rate_version": "usage_rate_cards.version", "fx_ref": "usage_fx_records.fx_id",
+        "platform": "content_calendar_entries.platform of the run", "native_currency": "usage_rate_cards or provider_requests",
+        "native_cost_microunits": "commercial.orders.cost, else usage_meter.price_line",
+        "inr_cost_micropaisa": "usage_price_locks, else usage_meter.price_line with usage_fx_records",
+        "rate_version": "usage_price_locks or usage_rate_cards.version", "fx_ref": "usage_price_locks or usage_fx_records.fx_id",
         "valuation": "how the cost is known"},
     "K20": {
         "version": "append-only: a correction is a new entry", "evidence_refs": "reservation and run of the entry",
         "status": "the posting happened", "policy_version": "policy_versions in force at the time",
-        "approval_ref": "brain_executions.approval_id", "reservation_microcredits": "credit_reservations.amount_microcredits"},
+        "approval_ref": "brain_executions.approval_id", "reservation_microcredits": "credit_reservations.amount_microcredits",
+        "price_version": "credit_reservations.price_version"},
     "K21": {
-        "event_id": "client and version", "evidence_refs": "tenant_lifecycle_events", "status": "a recorded setting",
-        "plan_version": "subscription_plans.version", "state": "tenants.status",
+        "event_id": "client and version", "evidence_refs": "tenant_lifecycle_events, client_subscription_events",
+        "status": "a recorded setting", "plan_version": "client_subscriptions.plan_version, else subscription_plans.version",
+        "state": "client_subscriptions.state, else tenants.status", "valid_until": "client_subscriptions.period_end",
+        "payment_verification_ref": "payment_events of the subscription's documents (simulated)",
         "feature_ids": "subscription_plans.entitlements with client_entitlements.overrides",
-        "valid_from": "the first activation in tenant_lifecycle_events", "checkout_enabled": "no checkout exists in this system"},
+        "valid_from": "client_subscriptions.period_start, else the first activation in tenant_lifecycle_events",
+        "checkout_enabled": "no checkout exists in this system"},
     "K22": {
         "version": "immutable: a change is a new grant", "evidence_refs": "client_invitations", "status": "a recorded grant",
         "future_brands": "a grant without a brand covers later brands", "grant_approval_ref": "client_invitations"},
@@ -138,20 +146,6 @@ SOURCES: dict[str, dict[str, str]] = {
 
 # contract -> field -> why no value can exist today
 NO_SOURCE: dict[str, dict[str, str]] = {
-    "K03": {"confidence": "nobody rates how sure a memory entry is, and the system does not invent a rating",
-            "expires_at": "a memory entry has no end date: it counts until it is replaced or retracted",
-            "retention_rule": "the owner has not decided how long brand memory is kept"},
-    "K04": {"stream": "no step assigns one of the traffic streams"},
-    "K06": {"leased": "taking and starting a step is one moment here; no state lies between them"},
-    "K08": {"numerator_denominator": "the platforms' exports give the finished figure, never its two parts",
-            "confidence": "a recorded number is not an estimate; no confidence is made up"},
-    "K09": {"memory_scope": "a prompt release has no memory rule of its own; row security limits every step to its brand"},
-    "K11": {"retention_rule": "no retention rule is stored per connector grant"},
-    "K17": {k: "the watchdog watches services of the whole platform, not of one client's work"
-            for k in ("brand_id", "property_id", "task_id")},
-    "K19": {"provider_account_ref": "usage lines do not name the account at the provider"},
-    "K20": {"price_version": "an entry states an amount, not the unit price it came from"},
-    "K21": {"valid_until": "no end date is agreed with any client", "payment_verification_ref": "no payment is ever taken"},
     "K22": {"expires_at": "a grant does not end by itself; an administrator ends it",
             "future_policy_ref": "no policy for later brands is stored"},
     "K23": {"property_id": "the dashboards count per client and brand"}}
@@ -371,7 +365,8 @@ CLASS_OF = {"knowledge": "factual", "audience": "factual", "guideline": "procedu
 
 def _k03(q: Ask) -> Iterator[Record]:
     for m in _all(q.c, "SELECT item_id, tenant_id, brand_id, property_id, content, trust, created_at, kind, title, source_ref,"
-                       " version, supersedes, status, tags, content_sha256, created_by FROM memory_items WHERE " + IN_BRAND +
+                       " version, supersedes, status, tags, content_sha256, created_by, confidence, confidence_reason, expires_at,"
+                       " retention_rule FROM memory_items WHERE " + IN_BRAND +
                        " ORDER BY created_at DESC LIMIT :n", **q.p):
         r = Record("K03", f"memory:{m['item_id']}", m, False)
         r.put("classification", CLASS_OF.get(m["kind"]), "a free note belongs to no class")
@@ -379,6 +374,10 @@ def _k03(q: Ask) -> Iterator[Record]:
                         " CAST(:i AS uuid) ORDER BY created_at DESC", b=m["brand_id"], i=m["item_id"])
         r.put("owner", (rev or {}).get("created_by"), "nobody has reviewed this entry; its author is known, a reviewer is not")
         r.put("acl", {"read": {k: m[k] for k in ("tenant_id", "brand_id", "property_id")}, "enforced_by": "row security"})
+        r.put("confidence", {"level": m["confidence"], "reason": m["confidence_reason"]} if m["confidence"] else None,
+              "the person who added it did not say how sure it is")
+        r.put("expires_at", m["expires_at"], "it has no end date: it counts until it is replaced or withdrawn")
+        r.put("retention_rule", m["retention_rule"], "added before the rule was recorded")
         yield r
 
 
@@ -410,6 +409,8 @@ def _k04(q: Ask) -> Iterator[Record]:
             props = [run["property_id"]] if run["property_id"] else [x["property_id"] for x in _all(
                 q.c, "SELECT property_id FROM properties WHERE brand_id = :b ORDER BY 1", b=run["brand_id"])]
             r.put("target_properties", props or None, "the brand has no property")
+            r.put("stream", {"stream": o["stream"], "reason": o.get("stream_reason")} if o.get("stream") else None,
+                  "scored before traffic streams were assigned")
             r.put("constraints", {"risk": o["risk"], "claim_status": d.get("claim_status"), "next_action": d.get("next_action")})
             yield r
 
@@ -463,11 +464,12 @@ def _k05(q: Ask) -> Iterator[Record]:
 RETRY = ("TRANSIENT", "TIMEOUT")
 
 
-def _state(run: Row, step: Row | None, started: bool, plan: Row) -> str:
+def _state(run: Row, step: Row | None, started: bool, plan: Row, leased: bool = False) -> str:
     """One RC4 task state from what is stored; the first rule that fits decides."""
     if step is None:
         return ("cancelled" if run["status"] == "CANCELLED" else "running" if started and run["status"] == "RUNNING" else
-                "failed" if run["status"] == "FAILED" else "blocked" if run["status"] in ("HELD", "DENIED") else "queued")
+                "failed" if run["status"] == "FAILED" else "blocked" if run["status"] in ("HELD", "DENIED") else
+                "leased" if leased and run["status"] in ("PLANNED", "RUNNING") else "queued")
     code = (step.get("failure") or {}).get("failure_class")
     if step["status"] == "FAILED":
         left = int(step.get("attempt") or 1) < int(plan.get("max_attempts") or 1)
@@ -483,8 +485,10 @@ def _k06(q: Ask) -> Iterator[Record]:
                     **q.p):
         plan = run["plan"] or {}
         done = {s["step_id"]: s for s in run["steps"] or []}
-        began = {e["step_id"] for e in _all(q.c, "SELECT DISTINCT step_id FROM brain_execution_events WHERE execution_id ="
-                                                 " CAST(:e AS uuid) AND kind = 'step_started'", e=run["execution_id"])}
+        log = _all(q.c, "SELECT step_id, kind, payload, created_at FROM brain_execution_events WHERE execution_id = CAST(:e AS uuid)"
+                        " AND kind IN ('step_started', 'step_leased') ORDER BY seq", e=run["execution_id"])
+        began = {e["step_id"]: e for e in log if e["kind"] == "step_started"}  # the last one of each step
+        taken = {e["step_id"]: e for e in log if e["kind"] == "step_leased"}
         entry = _entry_of(q, run["execution_id"]) or (_one(
             q.c, "SELECT * FROM content_calendar_entries WHERE entry_id::text = :i", i=str((run["objective"] or {}).get("entry_id")))
             if (run["objective"] or {}).get("entry_id") else None)
@@ -498,12 +502,14 @@ def _k06(q: Ask) -> Iterator[Record]:
                 "task_id": ref, "workflow_version": f"{plan.get('workflow_id')}@{str(plan.get('registry_sha256') or '')[:12]}",
                 "role_id": p["role_id"], "worker_id": None, "lease_fence": (s or {}).get("attempt"),
                 "context_version": plan.get("context_version")}, run["synthetic"])
-            state = _state(run, s, p["step_id"] in began, p)
+            state = _state(run, s, p["step_id"] in began, p, p["step_id"] in taken)
             r.found["state"] = state
-            r.put("worker_id", None, "the stored step does not name its worker; the workflow history does")
-            at = (s or {}).get("started_at")
+            held = began.get(p["step_id"]) or taken.get(p["step_id"]) or {}
+            r.put("worker_id", (held.get("payload") or {}).get("worker_id"), "the step was recorded before its worker was kept"
+                  if held or s else "no worker has taken it")
+            at = held.get("created_at") if s is None else s.get("started_at")
             r.put("lease_until", format_utc(datetime.fromisoformat(at.replace("Z", "+00:00")) + timedelta(seconds=p["timeout_s"]))
-                  if state == "running" and at else None, "no worker holds this step now")
+                  if state in ("running", "leased") and at else None, "no worker holds this step now")
             r.put("max_attempts", p["max_attempts"])
             r.put("priority", f"P{entry['priority']}" if entry else None, "the work belongs to no calendar entry")
             r.put("dependencies", [f"{run['execution_id']}:{d}" for d in p["depends_on"]])
@@ -567,6 +573,11 @@ def _k08(q: Ask) -> Iterator[Record]:
             acc = access.get((f["platform"], f["channel_id"]))
             r.put("permission", {"access": acc["status"], "may_be_learned_from": acc["memory_eligible"]} if acc else None,
                   "the run kept no access row for this channel")
+            r.put("numerator_denominator", {"numerator": f["numerator"], "denominator": f["denominator"]}
+                  if f.get("denominator") is not None else None, "the source gave the finished rate only"
+                  if f["unit"] in ("percent", "ratio") else "this number is no rate")
+            r.put("confidence", {"level": f["confidence"], "reason": f["confidence_reason"]} if f.get("confidence") else None,
+                  "the estimate was given without one" if f["measure_class"] == "estimated" else "a reported number is no estimate")
             r.put("coverage", {"days": f["window_days"], "evidence": f["evidence_class"], "missing": f.get("missing_reason")})
             r.put("conversion_event_id", f["record_id"] if f["measure_class"] == "first_party" else None,
                   "the platform reports this number; it is no conversion on the client's own site")
@@ -584,6 +595,7 @@ def _output_records(q: Ask, contract: str, workflows: tuple[str, ...], fits: Cal
 def _k09(q: Ask) -> Iterator[Record]:
     for run, _s, p, r in _output_records(q, "K09", ("W21",), lambda o: "release_id" in o and "links" in o):
         r.put("approval_refs", [run["approval_id"]] if run["approval_id"] else [])
+        r.put("memory_scope", _get(r.base, "links.memory_scope"), "released before the memory rule was part of a release")
         r.put("worker_limits", {"attempts": p["max_attempts"], "seconds": p["timeout_s"], "units": p["max_units"]} if p else None,
               "the plan of the run is not stored")
         yield r
@@ -604,6 +616,7 @@ def _k11(q: Ask) -> Iterator[Record]:
         g = r.base["grant"]
         r.put("property_id", run["property_id"], "the grant covers the whole brand")
         r.put("role", "worker")
+        r.put("retention_rule", g.get("retention_rule"), "the request did not say how long the data may be kept")
         on = _one(q.c, "SELECT record_id FROM provider_activation_records a WHERE provider_id = :c AND kind = 'GO' AND NOT synthetic"
                        " AND expires_at > now() AND NOT EXISTS (SELECT 1 FROM provider_activation_records r WHERE r.kind = 'REVOKE'"
                        " AND r.provider_id = a.provider_id AND r.seq > a.seq)", c=g["connector_id"])
@@ -645,9 +658,38 @@ def _k16(q: Ask) -> Iterator[Record]:
 STATE_OF = {"OPEN": "open", "ACKED": "acknowledged", "RESOLVED": "resolved"}
 
 
+def _stopped_automations(q: Ask) -> Iterator[Record]:
+    """Mission 45: the incidents of one client: a schedule that the system stopped after repeated failures."""
+    for f in _all(q.c, "SELECT f.fire_id, f.tenant_id, f.brand_id, f.schedule_id, f.run_id, f.reason, f.updated_at, f.synthetic,"
+                       " s.status, s.status_reason, s.created_by, s.updated_at AS changed_at, r.detail->>'production_run_id' AS production_run_id, x.property_id"
+                       " FROM automation_schedule_fires f JOIN automation_schedules s ON s.schedule_id = f.schedule_id"
+                       " LEFT JOIN automation_runs r ON r.run_id = f.run_id LEFT JOIN brain_executions x ON"
+                       " x.execution_id::text = r.detail->>'production_run_id' WHERE f.escalated AND f.tenant_id = :t AND"
+                       " (CAST(:b AS text) IS NULL OR f.brand_id = :b) ORDER BY f.updated_at DESC LIMIT :n", **q.p):
+        r = Record("K17", f"stopped:{f['fire_id']}", {
+            "incident_id": f["fire_id"], "service_id": f"automation-schedule:{f['schedule_id']}", "kind": "automation_stopped",
+            "severity": "SEV2", "owner_role": f["created_by"]}, f["synthetic"])
+        still = f["status"] == "paused" and f["status_reason"] == "ESCALATED_CONSECUTIVE_FAILURES"
+        r.put("event_id", f"fire:{f['fire_id']}")
+        r.put("tenant_id", f["tenant_id"])
+        r.put("brand_id", f["brand_id"])
+        r.put("property_id", f["property_id"], "the automation works for the whole brand")
+        r.put("task_id", f["production_run_id"] or f["run_id"], "the last fire started no run")
+        r.put("version", "1")
+        r.put("occurred_at", f["updated_at"])
+        r.put("evidence_refs", [x for x in (f"fire:{f['fire_id']}", f["run_id"] and f"run:{f['run_id']}") if x])
+        r.put("status", "observed")
+        r.put("state", "open" if still else "resolved")
+        r.put("safe_action", "stopped: the schedule, until a person resumes it")
+        r.put("ack_deadline", None, "no time limit is set for a person's answer; the schedule stays stopped")
+        yield r
+
+
 def _k17(q: Ask) -> Iterator[Record]:
-    """The watchdog keeps its own file; the platform administrator reads it (its services are platform-wide)."""
+    """A client's stopped automations; and the watchdog's own file, which the platform administrator reads."""
     from brain_nexus.core.clients import operator_tenant
+
+    yield from _stopped_automations(q)
 
     path = os.environ.get("BN_WATCHDOG_STATE", "")
     if q.tenant != operator_tenant() or not path or not Path(path).is_file():
@@ -665,6 +707,8 @@ def _k17(q: Ask) -> Iterator[Record]:
             first = next((e["seq"] for e in seqs if e["kind"] == "incident.opened"), None)
             r.put("event_id", f"watchdog:{first}" if first else None, "the journal has no opening entry for this incident")
             r.put("tenant_id", q.tenant)
+            for k in ("brand_id", "property_id", "task_id"):
+                r.put(k, None, "the service belongs to the whole platform, not to one client's work")
             r.put("version", str(max(1, len(seqs))))
             r.put("occurred_at", _ms(i["opened_at_ms"]))
             r.put("evidence_refs", [f"watchdog:{e['seq']}" for e in seqs])
@@ -719,7 +763,7 @@ def _k19(q: Ask) -> Iterator[Record]:
     rates = _all(q.c, "SELECT * FROM usage_rate_cards WHERE tenant_id = :t", t=q.tenant)
     fx = _all(q.c, "SELECT * FROM usage_fx_records WHERE tenant_id = :t", t=q.tenant)
     for u in _all(q.c, "SELECT * FROM usage_records WHERE tenant_id = :t AND (CAST(:b AS text) IS NULL OR brand_id = :b OR brand_id"
-                       " IS NULL) ORDER BY occurred_at DESC LIMIT :n", **q.p):
+                       " IS NULL) ORDER BY created_at DESC, occurred_at DESC LIMIT :n", **q.p):
         r = Record("K19", f"usage:{u['usage_record_id']}", u, u["synthetic"])
         order = _one(q.c, "SELECT * FROM provider_requests WHERE request_id::text = :r OR provider_request_ref = :r ORDER BY"
                           " created_at DESC", r=u["request_id"])
@@ -731,30 +775,50 @@ def _k19(q: Ask) -> Iterator[Record]:
         why = "; ".join(priced["reasons"]) or "the amount is finer than a millionth"
         billed = _one(q.c, "SELECT entry_id FROM usage_invoice_entries WHERE provider_id = :p AND line_id = :l AND NOT synthetic",
                       p=u["provider_id"], l=u["line_id"])
+        currency, version, valued = priced["currency"] if rate else None, f"{rate['rate_card_id']}:v{rate['version']}" if rate else None, None
+        fx_ref, micro, micropaisa = (priced["fx"] or {}).get("fx_id"), _micro(money), _micro(inr) * 100 if _micro(inr) is not None else None  # type: ignore[operator]
+        if u["source"] == "PROVIDER_GATEWAY" and order is not None:  # the system's own line: what the gateway knows about the order
+            first = str(u["line_id"]).split("-")[0] == "order"
+            m = _order_cost(q, order) if first else {"class": "unknown", "currency": None, "micro": None, "inr_micropaisa": None,
+                                                    "rate_ref": None, "fx_ref": None}
+            why = "the cost is known for the whole order; it stands on the order's first line" if not first else (
+                "nobody knows yet what this order cost" if m["micro"] is None else "no exchange rate was recorded for that time")
+            valued = "reconciled" if m["class"] == "not_charged" else m["class"]
+            currency, version, fx_ref, micro, micropaisa = m["currency"], m["rate_ref"], m["fx_ref"], m["micro"], m["inr_micropaisa"]
         r.put("version", "1")
         r.put("evidence_refs", [f"record:{u['record_sha256']}", *([f"request:{order['request_id']}"] if order else [])])
         r.put("status", "unknown" if u["quantity"] is None else "reconciled" if billed else
-              "observed" if u["source"] == "RECORDED_EXPORT" else "estimated")
+              "observed" if u["source"] in ("RECORDED_EXPORT", "PROVIDER_GATEWAY") else "estimated")
         no_order = "the line belongs to no order placed by this system"
         r.put("model_or_tool", (order or {}).get("model_id"), "the order names no model" if order else no_order)
         r.put("attempt_id", f"{order['request_id']}:{order['attempts']}" if order else None, no_order)
         r.put("workflow_id", (run or {}).get("spec_workflow_id"), "the line belongs to no stored run")
         r.put("platform", (entry or {}).get("platform"), "the run belongs to no planned publication")
         r.put("quantity_microunits", _micro(u["quantity"]), "the quantity is unknown")
-        r.put("native_currency", priced["currency"] if rate else None, why)
-        r.put("native_cost_microunits", _micro(money), why)
-        r.put("inr_cost_micropaisa", _micro(inr) * 100 if _micro(inr) is not None else None, why)  # type: ignore[operator]
-        r.put("rate_version", f"{rate['rate_card_id']}:v{rate['version']}" if rate else None, why)
-        r.put("fx_ref", (priced["fx"] or {}).get("fx_id"), "no conversion was needed" if inr is not None else why)
+        r.put("native_currency", currency, why)
+        r.put("native_cost_microunits", micro, why)
+        r.put("inr_cost_micropaisa", micropaisa, why)
+        r.put("rate_version", version, "the service stated the cost itself" if valued and micro is not None else why)
+        r.put("fx_ref", fx_ref, "no conversion was needed" if micropaisa is not None else why)
         r.put("outcome", OUTCOME[u["outcome"]])
-        r.put("valuation", "unknown" if money is None else "reconciled" if billed else "estimated")
+        r.put("provider_account_ref", u["provider_account_ref"], "the line did not name the account at the provider")
+        r.put("valuation", valued or ("unknown" if money is None else "reconciled" if billed else "estimated"))
         yield r
+
+
+def _order_cost(q: Ask, order: Row) -> dict[str, Any]:
+    from brain_nexus.core.commercial import orders
+
+    key = order["idempotency_key"]
+    locks = {x["kind"]: x for x in _all(q.c, "SELECT * FROM usage_price_locks WHERE tenant_id = :t AND request_id = CAST(:r AS uuid)",
+                                        t=q.tenant, r=order["request_id"])}
+    return orders.money(*orders.cost(order, orders.staging_of(q.c, q.tenant, [key]).get(key)), locks)
 
 
 def _k20(q: Ask) -> Iterator[Record]:
     for e in _all(q.c, f"SELECT * FROM credit_ledger_entries WHERE {IN_BRAND} ORDER BY created_at DESC LIMIT :n", **q.p):
         r = Record("K20", f"credit:{e['transaction_id']}", e, e["synthetic"])
-        hold = _one(q.c, "SELECT amount_microcredits FROM credit_reservations WHERE reservation_id = CAST(:r AS uuid)",
+        hold = _one(q.c, "SELECT amount_microcredits, price_version FROM credit_reservations WHERE reservation_id = CAST(:r AS uuid)",
                     r=e["reservation_id"]) if e["reservation_id"] else None
         run = _one(q.c, "SELECT approval_id FROM brain_executions WHERE execution_id = CAST(:x AS uuid)", x=e["execution_id"]) \
             if e["execution_id"] else None
@@ -766,6 +830,8 @@ def _k20(q: Ask) -> Iterator[Record]:
         r.put("status", "observed")
         r.put("policy_version", f"v{pol['version']}:{pol['policy_sha256']}" if pol else None, "the brand has no policy version of its own")
         r.put("approval_ref", (run or {}).get("approval_id"), "the entry belongs to no approved run")
+        version = (hold or {}).get("price_version")
+        r.put("price_version", f"v{version}" if version else None, "the entry states an amount that a person or a plan set, not a price")
         r.put("reservation_microcredits", (hold or {}).get("amount_microcredits"), "a grant holds nothing back")
         yield r
 
@@ -782,14 +848,24 @@ def _k21(q: Ask) -> Iterator[Record]:
     life = _all(q.c, "SELECT event_id, to_status, created_at FROM tenant_lifecycle_events WHERE tenant_id = :t ORDER BY created_at",
                 t=q.tenant)
     ten = _one(q.c, "SELECT status FROM tenants WHERE tenant_id = :t", t=q.tenant) or {}
+    sub = _one(q.c, "SELECT * FROM client_subscriptions WHERE tenant_id = :t ORDER BY created_at DESC", t=q.tenant) or {}
+    steps = _all(q.c, "SELECT seq FROM client_subscription_events WHERE tenant_id = :t AND subscription_id = CAST(:s AS uuid)"
+                      " ORDER BY seq", t=q.tenant, s=str(sub["subscription_id"])) if sub else []
+    paid = _one(q.c, "SELECT ev.event_id FROM payment_events ev JOIN payment_intents p ON p.tenant_id = ev.tenant_id AND p.gateway ="
+                     " ev.gateway AND p.gateway_ref = ev.gateway_ref JOIN client_invoices i ON i.tenant_id = p.tenant_id AND i.invoice_id"
+                     " = p.invoice_id WHERE ev.tenant_id = :t AND i.subscription_id = CAST(:s AS uuid) AND p.state = 'succeeded' ORDER BY ev.received_at DESC",
+                t=q.tenant, s=str(sub["subscription_id"])) if sub else None
+    none = "the client has no subscription" if not sub else "the subscription has not started"
     r.put("event_id", f"{q.tenant}:v{e['version']}")
-    r.put("evidence_refs", [f"lifecycle:{x['event_id']}" for x in life])
+    r.put("evidence_refs", [f"lifecycle:{x['event_id']}" for x in life] + [f"subscription:{x['seq']}" for x in steps])
     r.put("status", "observed")
-    r.put("plan_version", f"v{plan['version']}" if plan else None, "no plan is assigned to the client")
-    r.put("state", LIFE.get(str(ten.get("status")).lower()), "the client's state has no counterpart in the contract")
+    r.put("plan_version", f"v{sub['plan_version']}" if sub else f"v{plan['version']}" if plan else None, "no plan is assigned to the client")
+    r.put("state", sub.get("state") or LIFE.get(str(ten.get("status")).lower()), "the client's state has no counterpart in the contract")
+    r.put("valid_until", sub.get("period_end"), none)
+    r.put("payment_verification_ref", f"simulated:{paid['event_id']}" if paid else None, "nothing was paid; payments are simulated only")
     on = {**((plan or {}).get("entitlements") or {}), **(e["overrides"] or {})}
     r.put("feature_ids", sorted(k for k, v in on.items() if v))
-    r.put("valid_from", next((x["created_at"] for x in life if str(x["to_status"]).lower() == "active"), None),
+    r.put("valid_from", sub.get("period_start") or next((x["created_at"] for x in life if str(x["to_status"]).lower() == "active"), None),
           "the client was never activated, or before activations were recorded")
     r.put("checkout_enabled", False)
     yield r

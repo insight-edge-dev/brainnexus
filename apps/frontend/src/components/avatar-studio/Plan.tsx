@@ -27,6 +27,7 @@ import { EmptyState, Notice } from "../ui/primitives";
 import { BackgroundField } from "../m44/BackgroundField";
 import type { Piece } from "../../lib/create-content";
 import type { Background } from "../../lib/storyboard";
+import { PieceCredits } from "../m45/commercial/PieceCredits";
 import { PersonDialog, PickDialog } from "./PeopleBrowser";
 import { Reasons, WideDialog, type Desk } from "./parts";
 
@@ -345,7 +346,8 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
                   {desk.author ? <button type="button" className="btn btn-primary" disabled={a.busy || topic.trim().length < 3 || result.piece.v !== piece.v} onClick={() => void start()} data-testid="plan-start">Start a simulated run</button> : null}
                   <button type="button" className="btn" disabled={a.busy} onClick={() => void keep()} data-testid="plan-keep">Keep this choice</button>
                 </span>
-                <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs nothing.{desk.author ? "" : " An editor or publisher of the client starts it."}</p>
+                <PieceCredits key={turn} pipeline={result.piece.pipeline} />
+                <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs no money.{desk.author ? "" : " An editor or publisher of the client starts it."}</p>
                 {started ? <span className="btn-row"><Link className="btn btn-primary" href={executionHref("production", started, tenant)} data-testid="plan-open-run">Follow the run</Link> <Link className="btn" href={contentHref(`pr-${started}`, tenant)} data-testid="plan-open-item">Review, approve and schedule it</Link></span> : null}
                 <ActionStatus a={a} testId="plan-use" />
               </div>

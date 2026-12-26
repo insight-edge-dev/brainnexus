@@ -49,13 +49,13 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import production_script, wording
+from brain_nexus.agents.central_brain import brand_voice, production_script, wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
-from brain_nexus.core import content_strategy
+from brain_nexus.core import brand_words, content_strategy
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -184,6 +184,8 @@ class ProductionRunCreate(_In):
     design: DesignAsk | None = None
     # what a real run asks the language model for: everything it can answer, or only the words of the piece
     ai_scope: Literal["all", "script"] = "all"
+    # Mission 45: how the client would like the piece (untrusted; ``brand_voice``): wording, emphasis and order only
+    wishes: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
@@ -724,6 +726,8 @@ class ProductionCoordinator:
         of a workflow definition tests (``workflows.automation.draft_test``); mock providers only."""
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
+        from brain_nexus.core.clients import ClientError
+        from brain_nexus.core.commercial import run_credits as CR
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
@@ -737,8 +741,12 @@ class ProductionCoordinator:
         drop = set() if body.automation_id else {"automation_id"}
         if test is not None and body.ai_mode != "mock":
             raise ProductionError(409, "TEST_IS_MOCK_ONLY", "a test run uses mock providers only")
+        if not body.language:  # Mission 45: not asked for: the brand's own language, when it writes another than English
+            body = brand_voice.in_brand_language(self.svc.db, p.scope.tenant_id, body)
         if not body.language:  # Mission 44: likewise
             drop |= {"language"}
+        if not body.wishes:
+            drop |= {"wishes"}
         if body.studio is None:
             drop |= {"studio"}
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
@@ -749,15 +757,22 @@ class ProductionCoordinator:
         if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
             objective["design"] = {k: v for k, v in objective["design"].items() if k != "background"}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
+        key = f"production-b9c:{idem}"
+        try:
+            credits = CR.hold_for_run(self.svc.db, p, body.brand_id, key, body.pipeline, test=test is not None)
+        except ClientError as e:
+            raise ProductionError(e.status, e.code, e.message) from None
         try:
             row, created = self.store.create(
                 tenant_id=p.scope.tenant_id, brand_id=body.brand_id, property_id=body.property_id,
-                actor_id=p.actor_id, correlation_id=correlation_id, idempotency_key=f"production-b9c:{idem}",
+                actor_id=p.actor_id, correlation_id=correlation_id, idempotency_key=key,
                 request_sha256=sha, objective=objective)
         except IdempotencyConflict as e:
             raise ProductionError(409, "IDEMPOTENCY_CONFLICT", str(e)) from e
         except Exception as e:  # noqa: BLE001 - RLS/scope refusal surfaces as a scope error
             raise ProductionError(403, "SCOPE_DENIED", f"brand not writable in this scope ({type(e).__name__})") from e
+        finally:
+            CR.keep_or_release(self.svc.db, p, key, credits)
         if not created:
             row = self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row
             if durable and row["status"] == "PLANNED" and HO.waits_for_worker(row):
@@ -1428,6 +1443,22 @@ class _Ctx:
         self.st["language_hold"] = why
         raise _Held(why, {**rec.evidence, "language": self.req.get("language"), "texts": bad[:5]})
 
+    def _brand_words(self, rec: StageRecord) -> None:
+        """Mission 45: before anything is made or bought, the words of the piece against the word list of its brand."""
+        words = brand_words.of_brand(self.co.svc.db, self.p.scope.tenant_id, self.runner.brand_id)
+        if not words:
+            return
+        found = brand_words.look(f"{self.st.get('title') or ''}\n{self._payload()}", words)
+        rec.evidence["brand_words"] = {"in_the_list": len(words), **found}
+        if found["written"]:
+            rec.reason += "; the brand writes it differently: " + ", ".join(f"{x['word']} (here: {x['found']})" for x in found["written"][:5])
+        if found["never"]:
+            why = "BRAND_WORD_NOT_ALLOWED: the brand never uses: " + ", ".join(
+                x["found"] + (f" (instead: {x['instead']})" if x["instead"] else "") for x in found["never"][:5])
+            self._withdraw(rec, "system:brand-words", why)
+            self.st["language_hold"] = why[:500]
+            raise _Held(why[:500], rec.evidence)
+
     def _media_language(self, rec: StageRecord) -> None:
         """Captions and picture texts of the finished media are in the requested language too."""
         lang = self.req.get("language")
@@ -1805,6 +1836,7 @@ class _Ctx:
     @_needs("full")
     def s_compliance(self, rec: StageRecord) -> dict[str, Any]:
         self._checked(self.runner._s6_compliance, rec)
+        self._brand_words(rec)
         # Mission 41 Lane G (finding 11): the advisory assist sees the run's own classification too (unknown: financial)
         out, prov = self._task(rec, "compliance", {"text": self._payload()[:20_000],
                                                    "financial": is_financial(self.st.get("full"))},

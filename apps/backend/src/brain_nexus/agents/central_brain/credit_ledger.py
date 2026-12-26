@@ -20,6 +20,9 @@ Tables (migration ``0009_credit_ledger``; forced RLS, brand-scoped):
   synthetic rate) or ``PENDING_OWNER`` (rate NULL). ``commercial`` is always false; ``effective_from >=
   recorded_at`` (prospective only). An entry is used for pricing only after a named human approved its run.
 
+Mission 45 (migration 0065): a wallet without a brand is the client's own (``brand=None``; contract K20 allows it), with the
+entries ``adjustment`` (a refund, or a correction by a named person) and ``expiry``. Its rules are in ``core.commercial.wallet``.
+
 Reconciliation compares the sums of the entries with the balance row and reports discrepancies; it never fixes.
 """
 
@@ -125,15 +128,22 @@ ENTRY_COLS = ("transaction_id, wallet_id, reservation_id, kind, idempotency_key,
               " reserved_delta, consumed_delta, reason, actor_id, execution_id, synthetic, created_at")
 
 
-def get_wallet(conn: Connection, tenant: str, brand: str, lock: bool = False) -> dict[str, Any] | None:
-    r = conn.execute(text(f"SELECT {WALLET_COLS} FROM credit_wallets WHERE tenant_id=:t AND brand_id=:b"
-                          + (" FOR UPDATE" if lock else "")), {"t": tenant, "b": brand}).mappings().first()
+def names_errors(tenant: str | None, key: str | None, brand: str | None) -> str | None:
+    """A missing or empty name never reaches the ledger (``brand`` None means the client's own wallet, "" means nothing)."""
+    if not (tenant or "").strip() or not (key or "").strip() or (brand is not None and not brand.strip()):
+        return "client, brand and key must be named"
+    return None
+
+
+def get_wallet(conn: Connection, tenant: str, brand: str | None, lock: bool = False) -> dict[str, Any] | None:
+    r = conn.execute(text(f"SELECT {WALLET_COLS} FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM"
+                          " CAST(:b AS text)" + (" FOR UPDATE" if lock else "")), {"t": tenant, "b": brand}).mappings().first()
     return dict(r) if r else None
 
 
-def open_wallet(conn: Connection, tenant: str, brand: str, actor: str) -> dict[str, Any]:
+def open_wallet(conn: Connection, tenant: str, brand: str | None, actor: str) -> dict[str, Any]:
     conn.execute(text("INSERT INTO credit_wallets (tenant_id, brand_id, created_by, synthetic)"
-                      " VALUES (:t, :b, :a, true) ON CONFLICT (tenant_id, brand_id) DO NOTHING"),
+                      " VALUES (:t, :b, :a, true) ON CONFLICT DO NOTHING"),
                  {"t": tenant, "b": brand, "a": actor})
     w = get_wallet(conn, tenant, brand)
     assert w is not None
@@ -141,15 +151,18 @@ def open_wallet(conn: Connection, tenant: str, brand: str, actor: str) -> dict[s
 
 
 def _entry(conn: Connection, w: dict[str, Any], kind: str, key: str, deltas: tuple[int, int, int, int], actor: str,
-           reason: str, execution_id: str | None, reservation_id: Any = None) -> dict[str, Any] | None:
+           reason: str, execution_id: str | None, reservation_id: Any = None, grant_kind: str | None = None,
+           expires_at: Any = None, expires_grant: Any = None) -> dict[str, Any] | None:
     r = conn.execute(text(
         "INSERT INTO credit_ledger_entries (tenant_id, brand_id, wallet_id, reservation_id, kind, idempotency_key,"
-        " granted_delta, available_delta, reserved_delta, consumed_delta, reason, actor_id, execution_id, synthetic)"
-        " VALUES (:t, :b, :w, :r, :k, :i, :g, :av, :rs, :c, :why, :a, CAST(:e AS uuid), true)"
+        " granted_delta, available_delta, reserved_delta, consumed_delta, reason, actor_id, execution_id, synthetic,"
+        " grant_kind, expires_at, expires_grant, created_at)"
+        " VALUES (:t, :b, :w, :r, :k, :i, :g, :av, :rs, :c, :why, :a, CAST(:e AS uuid), true, :gk, :ex, :eg,"
+        " clock_timestamp())"  # taken under the wallet's lock: the order of the entries is the order of the times
         " ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING " + ENTRY_COLS),
         {"t": w["tenant_id"], "b": w["brand_id"], "w": w["wallet_id"], "r": reservation_id, "k": kind, "i": key,
          "g": deltas[0], "av": deltas[1], "rs": deltas[2], "c": deltas[3], "why": reason[:300], "a": actor,
-         "e": execution_id}).mappings().first()
+         "e": execution_id, "gk": grant_kind, "ex": expires_at, "eg": expires_grant}).mappings().first()
     return dict(r) if r else None
 
 
@@ -164,14 +177,18 @@ def _apply(conn: Connection, wallet_id: Any, d: tuple[int, int, int, int]) -> bo
     return r is not None
 
 
-def grant(conn: Connection, tenant: str, brand: str, amount: int, key: str, actor: str,
-          execution_id: str | None = None, reason: str = "synthetic test credit grant") -> dict[str, Any]:
+def grant(conn: Connection, tenant: str, brand: str | None, amount: int, key: str, actor: str,
+          execution_id: str | None = None, reason: str = "synthetic test credit grant", *, grant_kind: str | None = None,
+          expires_at: Any = None) -> dict[str, Any]:
     """A SYNTHETIC test grant (no purchase, no top-up, no payment). Duplicate key -> no second credit."""
     if amount <= 0:
         return {"decision": "DENIED", "reason": "a grant must be a positive amount"}
+    if (why := names_errors(tenant, key, brand)) is not None:
+        return {"decision": "DENIED", "reason": why}
     w = open_wallet(conn, tenant, brand, actor)
     w = get_wallet(conn, tenant, brand, lock=True) or w
-    e = _entry(conn, w, "grant", key, (amount, amount, 0, 0), actor, reason, execution_id)
+    e = _entry(conn, w, "grant", key, (amount, amount, 0, 0), actor, reason, execution_id,
+               grant_kind=grant_kind, expires_at=expires_at)
     if e is None:
         return {"decision": "DUPLICATE", "reason": "idempotency key already used; no second grant"}
     _apply(conn, w["wallet_id"], (amount, amount, 0, 0))
@@ -184,14 +201,17 @@ def find_reservation(conn: Connection, tenant: str, key: str, lock: bool = False
     return dict(r) if r else None
 
 
-def reserve(conn: Connection, tenant: str, brand: str, amount: int, key: str, actor: str,
+def reserve(conn: Connection, tenant: str, brand: str | None, amount: int, key: str, actor: str,
             execution_id: str | None = None, spend_reservation_id: Any = None,
-            usage_record_id: str | None = None) -> dict[str, Any]:
+            usage_record_id: str | None = None, *, used_by_brand_id: str | None = None, work_kind: str | None = None,
+            pipeline: str | None = None, price_version: int | None = None) -> dict[str, Any]:
     """Atomic reservation. The wallet row lock serializes concurrent tasks; the conditional debit and the CHECK
     make an overspend impossible. Same key + same amount -> DUPLICATE (no second hold); different -> CONFLICT;
     insufficient available credits -> HELD_OVER_RESERVATION (nothing written)."""
     if amount <= 0:
         return {"decision": "DENIED", "reason": "a reservation must be a positive amount"}
+    if (why := names_errors(tenant, key, brand)) is not None:
+        return {"decision": "DENIED", "reason": why}
     w = get_wallet(conn, tenant, brand, lock=True)
     if w is None or w["tenant_id"] != tenant:
         return {"decision": "DENIED", "reason": "no credit wallet in this scope (cross-tenant/brand reserve denied)"}
@@ -212,10 +232,12 @@ def reserve(conn: Connection, tenant: str, brand: str, amount: int, key: str, ac
         return {"decision": "HELD_OVER_RESERVATION", "reason": "conditional debit refused (concurrent spend)"}
     r = conn.execute(text(
         "INSERT INTO credit_reservations (tenant_id, brand_id, wallet_id, idempotency_key, amount_microcredits,"
-        " spend_reservation_id, usage_record_id, created_by, execution_id, synthetic)"
-        " VALUES (:t, :b, :w, :k, :a, :s, :u, :by, CAST(:e AS uuid), true) RETURNING reservation_id"),
+        " spend_reservation_id, usage_record_id, created_by, execution_id, synthetic, used_by_brand_id, work_kind,"
+        " pipeline, price_version) VALUES (:t, :b, :w, :k, :a, :s, :u, :by, CAST(:e AS uuid), true, :ub, :wk, :pl, :pv)"
+        " RETURNING reservation_id"),
         {"t": tenant, "b": brand, "w": w["wallet_id"], "k": key, "a": amount, "s": spend_reservation_id,
-         "u": usage_record_id, "by": actor, "e": execution_id}).first()
+         "u": usage_record_id, "by": actor, "e": execution_id, "ub": used_by_brand_id, "wk": work_kind, "pl": pipeline,
+         "pv": price_version}).first()
     assert r is not None
     e = _entry(conn, w, "reserve", key, (0, -amount, amount, 0), actor, "reserve", execution_id, r[0])
     assert e is not None
@@ -223,7 +245,7 @@ def reserve(conn: Connection, tenant: str, brand: str, amount: int, key: str, ac
             "amount_microcredits": amount}
 
 
-def settle(conn: Connection, tenant: str, brand: str, reservation_key: str, amount: int | None, outcome: str,
+def settle(conn: Connection, tenant: str, brand: str | None, reservation_key: str, amount: int | None, outcome: str,
            actor: str, execution_id: str | None = None) -> dict[str, Any]:
     """Settle (accepted) or release (declined/cancelled) one reservation, once. A second settlement is a no-op
     (no second debit); a settlement above the reserved amount is HELD; a declined charge debits nothing."""
@@ -259,15 +281,16 @@ def settle(conn: Connection, tenant: str, brand: str, reservation_key: str, amou
             "debited_microcredits": debit, "counted": state == "SETTLED"}
 
 
-def entries(conn: Connection, tenant: str, brand: str, limit: int = 1000) -> list[dict[str, Any]]:
+def entries(conn: Connection, tenant: str, brand: str | None, limit: int = 1000) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(text(
-        f"SELECT {ENTRY_COLS} FROM credit_ledger_entries WHERE tenant_id=:t AND brand_id=:b"
+        f"SELECT {ENTRY_COLS} FROM credit_ledger_entries WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM CAST(:b AS text)"
         " ORDER BY created_at, transaction_id LIMIT :n"), {"t": tenant, "b": brand, "n": limit}).mappings()]
 
 
-def reservations(conn: Connection, tenant: str, brand: str, limit: int = 500) -> list[dict[str, Any]]:
+def reservations(conn: Connection, tenant: str, brand: str | None, limit: int = 500) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(text(
-        f"SELECT {RES_COLS} FROM credit_reservations WHERE tenant_id=:t AND brand_id=:b ORDER BY created_at LIMIT :n"),
+        f"SELECT {RES_COLS} FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM CAST(:b AS text)"
+        " ORDER BY created_at LIMIT :n"),
         {"t": tenant, "b": brand, "n": limit}).mappings()]
 
 
@@ -280,7 +303,7 @@ def price_book(conn: Connection, tenant: str, brand: str) -> list[dict[str, Any]
     return [dict(r) for r in rows.mappings()]
 
 
-def reconciliation(conn: Connection, tenant: str, brand: str) -> dict[str, Any]:
+def reconciliation(conn: Connection, tenant: str, brand: str | None) -> dict[str, Any]:
     return reconcile(get_wallet(conn, tenant, brand), entries(conn, tenant, brand, limit=100000))
 
 

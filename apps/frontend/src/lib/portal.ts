@@ -44,8 +44,9 @@ const SUPER_ADMIN: Layout = [
   { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/calendar", "/media/library", "/content/published"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
+  { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
   { label: "Installation", folded: true, items: ["/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
-  { label: "Subjects & knowledge", folded: true, items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   { label: "Tools of a brand's team", folded: true, items: ["/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
@@ -56,9 +57,9 @@ const CLIENT: Layout = [
   { label: "Automation", items: ["/automations", "/executions"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
-  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/brain", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/studio", "/production", "/creative/briefs", "/creative/qc", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/credits"] },
+  { label: "More tools", folded: true, items: ["/studio", "/production", "/creative/briefs", "/creative/qc", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
 ];
 
 /**
@@ -78,8 +79,11 @@ const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/a
 const VIEWER: Layout = [
   { label: "Workspace", items: ["/", "/content", "/activity", "/content/requests", "/content/published"] },
   { label: "Brand", items: ["/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit"] },
-  { label: "Account", items: ["/session"] },
+  { label: "Account", items: ["/plan", "/session"] },
 ];
+
+/** Pages about the signed-in client itself: the backend answers them for a client only. */
+const CLIENT_ONLY: readonly string[] = ["/plan", "/my-data"];
 
 function build(layout: Layout, cat: Map<string, NavEntry>): NavGroup[] {
   return layout
@@ -100,7 +104,7 @@ export function portalNav(kind: PortalKind | null): NavGroup[] {
   if (kind === "super_admin") {
     const groups = build(SUPER_ADMIN, cat);
     const seen = new Set(groups.flatMap((g) => g.items.map((e) => e.href)));
-    const rest = [...cat.values()].filter((e) => !seen.has(e.href));
+    const rest = [...cat.values()].filter((e) => !seen.has(e.href) && !CLIENT_ONLY.includes(e.href ?? ""));
     return rest.length ? [...groups.slice(0, -1), { label: "More", items: rest, folded: true }, groups[groups.length - 1]] : groups;
   }
   if (kind === "client_viewer") return build(VIEWER, cat);

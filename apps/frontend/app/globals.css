@@ -670,6 +670,12 @@ dialog.drawer::backdrop { background: rgba(3, 7, 13, 0.6); }
   .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .data-table tr { padding: 12px 14px; border-bottom: 1px solid #263646; } .data-table tr:last-child { border-bottom: 0; }
   .data-table tbody th, .data-table tbody td { padding: 3px 0; border: 0; text-align: left; }
-  .data-table td[data-label] { display: flex; justify-content: space-between; gap: 14px; } .data-table td[data-label]::before { content: attr(data-label); flex: none; color: var(--text-3); }
+  .data-table td[data-label] { display: flex; justify-content: space-between; gap: 14px; } .data-table td[data-label]::before { content: attr(data-label); flex: none; color: var(--text-3); } .data-table td[data-label] > * { min-width: 0; text-align: right; }
   .data-table td[data-wide] { display: none; } .data-table-open .btn { width: 100%; margin-top: 6px; }
 }
+
+/* ---------- feeding knowledge (Mission 45): the place for files and the steps of a job ---------- */
+.dropzone { display: grid; justify-items: center; gap: 8px; padding: 26px 18px; text-align: center; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-field); }
+.dropzone p { margin: 0; } .dropzone[data-over] { border-color: var(--cyan); background: var(--cyan-soft); }
+.step-dots { display: inline-flex; gap: 4px; } .step-dots i { width: 22px; height: 4px; border-radius: 4px; background: var(--border-strong); }
+.step-dots i[data-done] { background: var(--cyan); } .step-dots i[data-now] { background: var(--cyan-text); opacity: 0.55; }
