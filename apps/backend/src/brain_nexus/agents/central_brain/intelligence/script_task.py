@@ -21,6 +21,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
+from brain_nexus.agents.central_brain.brand_voice import WISH_USE
 from brain_nexus.agents.central_brain.intelligence.base import BrainContext, BrainTaskSpec, clean, first_sentence
 from brain_nexus.agents.central_brain.intelligence.tasks import EvIds, _knowledge_ev, _user_ev, _words
 from brain_nexus.agents.central_brain.prompt_assembly import _BRAIN_COMMON, BRAIN_TEMPLATES, TASK_INSTRUCTIONS
@@ -96,6 +97,8 @@ class ScriptIn(SkillModel):
     platform: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,30}$")] = "youtube"
     language: Literal["en", "hi"] = "en"
     knowledge: Annotated[tuple[KnowledgePoint, ...], Field(min_length=1, max_length=20)]
+    # Mission 45: what the client says about its content ("Tone: ...", wishes). Untrusted: it shapes the wording only
+    client_said: Annotated[tuple[Annotated[str, Field(max_length=500)], ...], Field(max_length=16)] = ()
 
 
 class Said(SkillModel):
@@ -187,8 +190,10 @@ def _prepare(i: ScriptIn, ctx: BrainContext):
     return ({"format": i.format, "platform": i.platform, "language": i.language, "spoken": s.spoken,
              "points_min": s.points[0], "points_max": s.points[1], "words_min": s.words[0], "words_max": s.words[1],
              "words_per_point": s.per_point, "title_words_max": s.title, **_world(i),
-             **({"words_opening_max": s.on_camera[0], "words_closing_max": s.on_camera[1]} if s.on_camera else {})},
-            (*_knowledge_ev(ctx, i.knowledge), _user_ev(ctx, "input.topic", i.topic)))
+             **({"words_opening_max": s.on_camera[0], "words_closing_max": s.on_camera[1]} if s.on_camera else {}),
+             **({"client_said": WISH_USE} if i.client_said else {})},
+            (*_knowledge_ev(ctx, i.knowledge), _user_ev(ctx, "input.topic", i.topic),
+             *(_user_ev(ctx, f"client.said.{n}", x) for n, x in enumerate(i.client_said, 1))))
 
 
 def _fallback(i: ScriptIn, ctx: BrainContext) -> ScriptOut:

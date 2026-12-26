@@ -11,6 +11,9 @@ endpoint observations (never probed; an unhealthy CTA destination blocks new pub
 subscription lifecycle (vault/env references only; revoked/expired halts the lane; no privilege expansion; no
 silent model downgrade) -> capacity and silent failures (stale vs true zero; no false green).
 
+With ``from_records`` (Mission 45) the server reads every observation from the stored records of the brand
+(``core.guardian.records``) and the caller sends none; otherwise they are what a person or a test sent.
+
 Each run ends PENDING an independent named human in Approvals (never the requester) or HELD. ``GET .../runs`` lists
 the brand's runs under the authenticated scope. Client principals are refused on every endpoint.
 """
@@ -28,6 +31,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import GuardianParams
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.guardian import records as guardian_records
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -43,7 +47,7 @@ def guardian_summary(view: dict[str, Any], decision: str | None = None) -> dict[
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "workflow": wf, "approval_id": view.get("approval_id"),
             "approval_decision": decision, "failure_code": fail.get("code") or fail.get("failure_class"),
-            "failure_message": fail.get("message"), "guardian_status": res.get("status"),
+            "failure_message": fail.get("message"), "guardian_status": res.get("status"), "from_records": bool(g.get("from_records")),
             "p0": list(res.get("p0") or []), "approval_level": res.get("approval_level"), "payload": res.get("payload"),
             "report": {k: res.get(k) for k in REPORT_KEYS.get(wf or "", ())} if res else None,
             "created_at": view.get("created_at"), "probed": False, "restored": False, "recharged": False,
@@ -74,8 +78,13 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", "Guardian runs need the publisher or brand_editor role")
         b = brand_of(p, body.brand_id)
+        given = body.model_dump(exclude={"brand_id"})
+        if body.from_records:
+            if any(v for k, v in given.items() if k not in ("trigger", "note", "from_records")):
+                raise SandboxError(422, "VALIDATION_FAILED", "from_records reads the observations itself: send none")
+            given |= guardian_records.read(svc.db, svc.settings, workflow, p.scope.tenant_id, b)
         try:
-            params = GuardianParams(workflow=workflow, **body.model_dump(exclude={"brand_id"}))
+            params = GuardianParams(workflow=workflow, **given)
         except ValidationError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "; ".join(
                 f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors()[:5])) from e

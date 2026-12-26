@@ -170,7 +170,7 @@ class CentralBrain:
             if req.article is not None:  # W11: approved knowledge, existing content, the request
                 extra = extra + article_pipeline.article_context(self, p, req)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
-                                               extra_items=extra, knowledge=knowledge)
+                                               extra_items=extra, knowledge=knowledge, correlation_id=row.get("correlation_id"))
             plan = self.planner.plan(obj, ctx)
         except ContextScopeError as e:
             row = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.DENIED, reason=e.message,
@@ -521,6 +521,18 @@ class CentralBrain:
                                      "qa_sha256": qa.get("qa_sha256", "")}}
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
 
+    def lease_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, attempt: int) -> None:
+        """Mission 45 (K06): this worker holds the step from now on. Recorded once per attempt and worker, also when the
+        step then has to wait for a free slot, so a worker that dies between taking and starting it leaves a trace."""
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            last = conn.execute(text(
+                "SELECT payload->>'attempt' AS attempt, payload->>'worker_id' AS worker FROM brain_execution_events WHERE"
+                " execution_id = CAST(:e AS uuid) AND step_id = :s AND kind = 'step_leased' ORDER BY seq DESC LIMIT 1"),
+                {"e": execution_id, "s": step_id}).mappings().first()
+        if last is None or (last["attempt"], last["worker"]) != (str(attempt), self.worker_id):
+            self.store.record(tenant_id, brand_id, execution_id, "step_leased",
+                              {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}, step_id=step_id)
+
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
         row = self._row(tenant_id, brand_id, execution_id)
@@ -554,7 +566,8 @@ class CentralBrain:
         step = next((s for s in plan.steps if s.step_id == step_id), None)
         if step is None:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
-        self.store.record(tenant_id, brand_id, execution_id, "step_started", {"attempt": attempt, "at": started_at},
+        self.store.record(tenant_id, brand_id, execution_id, "step_started",
+                          {"attempt": attempt, "at": started_at, "worker_id": self.worker_id},
                           step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
         inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])

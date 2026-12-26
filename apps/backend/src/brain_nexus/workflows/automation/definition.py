@@ -755,7 +755,8 @@ def compile_plan(raw: dict[str, Any], validation: dict[str, Any]) -> dict[str, A
                              "creative_profile_id": st.creative_profile_id,
                              "content_categories": list(st.content_categories),
                              "content_instructions": quarantine_instructions(st.content_instructions),
-                             "note": "recorded with the run; the production-run pipeline does not consume these yet"},
+                             "note": "language, audience and content instructions shape the piece; the instructions are untrusted "
+                                     "wishes about wording and emphasis and never change a control"},
             "providers": {"requested": prefs, "effective": {k: "mock" for k in prefs},
                           "held": sorted(f"{k}:{v}" for k, v in prefs.items() if v != "mock"),
                           "reason": "paid provider execution is OFF: every operation runs on the mock provider"},

@@ -21,6 +21,7 @@ os.environ["BN_CONFIG_FILES"] = "0"
 # Suites that test other stages of a production run use the plain layout cards (a full designed render takes minutes).
 # The product default is the creative engine: test_m43_production_design*.py run with it.
 os.environ.setdefault("BN_PRODUCTION_DESIGN", "layout")
+os.environ["BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT"] = "0"  # a full test machine must not hold test runs (Mission 45, T09)
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 os.environ.pop("LANGSMITH_API_KEY", None)
@@ -137,9 +138,11 @@ _GUARDED = ("platform_admin_requests", "incident_acknowledgements", "manual_rele
 def downgradable(admin_engine):
     """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
     migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
+    from brain_nexus.tests.m44_support import GUARDIAN
+
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only triggers, this transaction only
-        for t in _GUARDED:
+        for t in (*GUARDIAN, *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM semantic_vectors WHERE NOT synthetic"))
         c.execute(text("UPDATE provider_requests SET credits_reserved = NULL WHERE credits_reserved IS NOT NULL"))

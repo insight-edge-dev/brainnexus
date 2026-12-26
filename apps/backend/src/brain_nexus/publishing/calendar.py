@@ -178,16 +178,19 @@ class CalendarStore:
     # ---- posting configuration ----------------------------------------------------------------
     def config(self, tenant_id: str, brand_id: str, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Effective config for each authorized channel: stored values or documented sandbox defaults."""
+        from brain_nexus.agents.central_brain import brand_voice
+
         with self.db.scoped(tenant_id, brand_id) as conn:
             rows = {r["channel_id"]: dict(r) for r in conn.execute(text(
                 "SELECT channel_id, platform, timezone, posts_per_week, slots, min_gap_minutes, updated_by, updated_at"
                 " FROM channel_schedule_config WHERE brand_id=:b"), {"b": brand_id}).mappings()}
+            home = brand_voice.timezone_of(conn, tenant_id, brand_id) or DEFAULT_TIMEZONE  # Mission 45: the brand's time
         out = []
         for c in channels:
             r = rows.get(c["channel_id"])
             d = DEFAULT_CONFIG[c["platform"]]
             out.append({"channel_id": c["channel_id"], "platform": c["platform"], "label": c.get("label"),
-                        "timezone": r["timezone"] if r else DEFAULT_TIMEZONE,
+                        "timezone": r["timezone"] if r else home,
                         "posts_per_week": r["posts_per_week"] if r else d["posts_per_week"],
                         "slots": list(r["slots"]) if r else list(d["slots"]),
                         "min_gap_minutes": r["min_gap_minutes"] if r else DEFAULT_MIN_GAP_MINUTES,
@@ -252,10 +255,17 @@ class CalendarStore:
 
     def insert_entries(self, tenant_id: str, brand_id: str, actor: str, entries: list[dict[str, Any]], *,
                        status: str, source: str, correlation_id: str, **links: Any) -> list[str]:
-        """Inserts all entries or none (one transaction). Slot/topic collisions raise CONFLICT."""
+        """Inserts all entries or none (one transaction). Slot/topic collisions raise CONFLICT. An entry without a language
+        is in the language of its brand (Mission 45)."""
+        from brain_nexus.agents.central_brain import brand_voice
+
         ids: list[str] = []
         try:
             with self.db.scoped(tenant_id, brand_id) as conn:
+                try:
+                    home = brand_voice.piece_language(conn, tenant_id, brand_id) if any(not e.get("language") for e in entries) else None
+                except ValueError as ex:
+                    raise CalendarError(409, "LANGUAGE_UNSUPPORTED", str(ex)) from None
                 for e in entries:
                     eid = uuid.UUID(e["entry_id"]) if e.get("entry_id") else uuid.uuid4()
                     exists = conn.execute(text("SELECT 1 FROM content_calendar_entries WHERE entry_id=:e"),
@@ -284,7 +294,7 @@ class CalendarStore:
                          "tr": bool(e.get("trend_origin")), "ki": list(e.get("knowledge_item_ids", [])),
                          "kt": list(e.get("knowledge_tags", [])), "st": status, "so": source,
                          "sx": links.get("source_execution_id"), "ds": links.get("decision_sha256"),
-                         "pa": links.get("plan_approval_id"), "by": actor, "la": e.get("language"),
+                         "pa": links.get("plan_approval_id"), "by": actor, "la": e.get("language") or home,
                          "te": bool(e.get("test_run")), "sr": plan["ref"] if plan else None})
                     self._event(conn, tenant_id, brand_id, actor, "entry_created",
                                 {"source": source, **({"test_run": True} if e.get("test_run") else {}),

@@ -97,7 +97,8 @@ class AutomationRunWorkflow:
                 retry_policy=_policy())
         if inp.resume:
             return await workflow.execute_activity(
-                CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult, task_queue=queue,
+                CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult,
+                task_queue=f"{workflow.info().task_queue}-approvals",  # Mission 45 (T09): a slot no waiting run can take
                 start_to_close_timeout=timedelta(minutes=30), heartbeat_timeout=HEARTBEAT, retry_policy=_policy())
         out = await execute_run(RunRequest(inp.tenant_id, inp.run_id), queue)
         return out if out.retry_in_s is None else await retry_failed(inp.tenant_id, out.run_id, out.retry_in_s, queue)

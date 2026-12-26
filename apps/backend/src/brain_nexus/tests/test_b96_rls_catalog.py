@@ -46,10 +46,16 @@ POLICY_EXCEPTIONS = {
     # Mission 44 (0051): work a stopped worker left behind is found across tenants. Owner-role only SELECTs, switched on
     # solely inside the SECURITY DEFINER functions production_runs_to_hand_over and publication_jobs_to_look_up, which
     # return ids (tenant, brand, record) and no content; the worker then opens each record in its own tenant scope.
+    # Mission 45 (0069): places for automated work are shared by all clients. Owner-role only SELECT, switched on solely inside
+    # the SECURITY DEFINER function automation_load, which returns counts per priority and names no client.
+    ("automation_runs", "automation_runs_load"): ("SELECT", "{" + OWNER_ROLE + "}", "app.automation_load"),
     ("brain_executions", "brain_executions_production_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.production_relay"),
     ("publication_jobs", "publication_jobs_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup"),
     ("publication_job_events", "publication_job_events_lookup"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                   "app.publication_lookup"),
+    # Mission 45 (0079): fed knowledge that waits for a worker is found across tenants. Owner-role only SELECT used solely
+    # inside the SECURITY DEFINER function knowledge_feed_waiting, which returns ids and no content (as in 0051 above).
+    ("knowledge_feed_jobs", "knowledge_feed_jobs_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.knowledge_feed_relay"),
     # Mission 41 Lane D (0042; operator-approved beyond RC4, OP-05): the Industry/Category/Subcategory/Niche taxonomy
     # is a platform-owned catalogue (names, slugs, keywords; never client data), like the plan catalogue above. Every
     # client may read it (a client's usable subtree comes from its own tenant-predicated authorizations, and the

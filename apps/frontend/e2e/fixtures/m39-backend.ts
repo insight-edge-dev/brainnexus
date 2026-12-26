@@ -350,6 +350,7 @@ export function m39Gets(ctx: unknown): Record<string, unknown> {
     "publishing/jobs/fx-job-pub": JOBS.items[0],
     "publishing/jobs/fx-job-amb/history": HISTORY,
     "publishing/jobs/fx-job-pub/history": { items: [] },
+    "youtube/accounts/fx-acc-yt/analytics/pieces": { account_id: "fx-acc-yt", days: 7, enough: 5, timezone: "UTC", timezone_set: false, synthetic: true, waiting: 0, pieces: [], differences: [], fetched: null },
     "youtube/accounts/fx-acc-yt/analytics/compare": COMPARE,
     "youtube/accounts/fx-acc-yt/analytics/proposals": PROPOSALS,
     "youtube/accounts/fx-acc-yt/analytics/snapshots": SNAPSHOTS,
