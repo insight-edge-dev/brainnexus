@@ -28,7 +28,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
 from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.memory import revocation, withdrawals
 from brain_nexus.memory.embeddings import sha256
@@ -200,6 +200,11 @@ class Claims:
             c = self._read(conn, p, brand_id, claim_id)
             if decision not in c["options"]:
                 raise self._refusal(c, p, decision)
+            step_before = {"expert_confirmed": "supported", "rejected": "supported", "upheld": "challenged"}.get(decision)
+            others = [d["actor_id"] for d in c["decisions"] if d["decision"] == step_before]
+            if decision in ("supported", "expert_confirmed", "rejected", "upheld") and is_same_person(
+                    conn, p.scope.tenant_id, p, c["submitted_by"], *others):  # also under a second account of the same sign-in
+                raise ClientError(403, SELF_APPROVAL, "this step needs another person, not another account of the same one")
             if decision in ("supported", "expert_confirmed") and set(checked) != set(CHECKS):
                 raise ClientError(422, "CHECKS_REQUIRED", "confirm that you opened the sources, that their words support the statement and"
                                   " that the figures are correct")

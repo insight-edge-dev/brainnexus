@@ -380,7 +380,7 @@ function JobRow({ job, place, libraryHref, canChange, onChanged }: { job: Librar
             <strong>{job.error_text}</strong> {job.what_to_do}
           </p>
         ) : null}
-        {job.stage === "review" ? <p className="small">The text reads like an instruction to an AI. Another person than {job.created_by} decides in the library whether it may be used.</p> : null}
+        {job.stage === "review" ? <p className="small">It waits for a person, because the text reads like an instruction to an AI or holds an identity or card number. Another person than {job.created_by} decides in the library whether it may be used.</p> : null}
         <ActionStatus a={a} testId="job-action" />
       </div>
       {canChange ? (

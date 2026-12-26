@@ -26,6 +26,7 @@ export function PieceCredits({ pipeline }: { pipeline: string }) {
   const need = s.charges[pipeline] ?? null;
   const free = w.exists ? w.available_microcredits : 0;
   const short = need !== null && free !== null && free < need;
-  const words = need === null ? "The credits for this kind of piece are not known; the start is refused until they are." : `This piece holds ${creditsText(need)} until it is finished; ${creditsOrUnknown(free)} are free. A piece that fails or is rejected gives them back.`;
+  const known = w.exists && free === null ? "the start checks whether enough are free" : `${creditsOrUnknown(free)} are free`; // free ones are not shown to a person of chosen brands
+  const words = need === null ? "The credits for this kind of piece are not known; the start is refused until they are." : `This piece holds ${creditsText(need)} until it is finished; ${known}. A piece that fails or is rejected gives them back.`;
   return short || need === null ? <Notice tone="warn"><span data-testid="piece-credits">{short ? `Not enough credits: this piece needs ${creditsText(need)}, ${creditsOrUnknown(free)} are free.` : words} See {plan}.</span></Notice> : <p className="small muted" data-testid="piece-credits">{words}</p>;
 }

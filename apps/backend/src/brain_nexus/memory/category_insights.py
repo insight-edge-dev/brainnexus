@@ -25,7 +25,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
 from brain_nexus.core.contracts import format_utc
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorized_roots, authorized_set,
                                        brand_principal, brand_selected_nodes, children_map, lineage, node_index,
                                        path_label, subtree, tenant_reader, uuid_or_422)
@@ -242,7 +242,7 @@ def decide_quarantine(db: Database, settings: Settings, p: Principal, level: str
             raise ClientError(409, "DECIDE_IN_THE_LIBRARY", "this text belongs to an entry of the library; decide about the entry there")
         if cur["status"] != "quarantined":
             raise ClientError(409, "INVALID_STATE", f"the item is {cur['status']}")
-        if is_self_decision(cur["created_by"], p.actor_id):
+        if is_same_person(conn, tenant, p, cur["created_by"]):
             raise ClientError(403, SELF_APPROVAL, "the person who added the text cannot decide its quarantine")
         if decision == "release":
             body = (cleaned_content or cur["content"]).strip()
