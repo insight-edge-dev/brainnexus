@@ -421,7 +421,9 @@ def build_worker_host() -> SchedulerHost:
     from brain_nexus.sandbox.auth_router import RefuseBearerAuthenticator
 
     settings = load_settings()
-    app = create_app(settings=settings, db=Database(settings.app_dsn()), authn=RefuseBearerAuthenticator())
+    # signs_in=False: this process has no route to the identity provider and never signs anyone in
+    app = create_app(settings=settings, db=Database(settings.app_dsn()), authn=RefuseBearerAuthenticator(),
+                     signs_in=False)
     return SchedulerHost(svc=app.state.sandbox, app=app)
 
 

@@ -127,6 +127,7 @@ Checked by `./dev.sh config check` (`hardening` section; any refusal = invalid, 
 | `BN_TOMBSTONE_S3_BUCKET` / `BN_TOMBSTONE_S3_REGION` | | s3 | Bucket (enable object lock / versioning: WORM) and region |
 | `BN_TOMBSTONE_S3_ACCESS_KEY_ID` | S | s3 | Write-once credential of the ledger bucket (secret manager only) |
 | `BN_TOMBSTONE_S3_SECRET_ACCESS_KEY` | S | s3 | Its secret (secret manager only) |
+| `BN_MEDIA_ACCESS_SIGNING_KEY` | S | yes | Signs the short-lived links to protected media (≥ 32 characters; app secrets file). Staging/production refuse its absence here, and the API answers 503 for protected media without it |
 | `BN_LOG_FORMAT` / `BN_LOG_LEVEL` | | | `json` (default) or `text`; level (default `INFO`). API **and** workers (`worker_main run`, Mission 39) use the same JSON formatter and redaction |
 
 Provider credentials are reported as present/absent with their real-execution state ("present-or-disabled": a provider
@@ -212,7 +213,7 @@ Ordinary configuration needs no source change. Everything is injected from files
 |---|---|---|
 | `infra/deploy/deploy.env.example` / `deploy.production.env.example` | `/etc/brain-nexus/deploy.env` | Compose variables: image digests, addresses, file paths |
 | `infra/deploy/backend.config.env.example` | `BN_BACKEND_CONFIG_FILE` | Non-secret backend settings: `BN_OIDC_*`, `BN_AUTH_*`, `BN_BACKUP_DIR`, `BN_PROTO_REGULATED_PROPERTIES` |
-| `infra/deploy/secrets/app.env.example` | `BN_APP_SECRETS_FILE` | `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, the OIDC client secret named by `BN_OIDC_CLIENT_SECRET_REF`, later `OPENAI_API_KEY` |
+| `infra/deploy/secrets/app.env.example` | `BN_APP_SECRETS_FILE` | `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_MEDIA_ACCESS_SIGNING_KEY`, the OIDC client secret named by `BN_OIDC_CLIENT_SECRET_REF`, the off-host ledger and media store keys, later `OPENAI_API_KEY`. The workers load it too, but `compose.workers.yml` withholds the ledger, Cloudinary, provider and sign-in secrets from them |
 | `infra/deploy/secrets/migration.env.example` | `BN_MIGRATION_SECRETS_FILE` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only) |
 | `infra/deploy/secrets/frontend.env.example` | `BN_FRONTEND_SECRETS_FILE` | none today (`BN_SANDBOX_API_TOKEN` must stay empty: refused by the production image, K-S1) |
 | `infra/deploy/secrets/db-server.env.example`, `temporal.env.example` | bundled profiles only | server bootstrap / persistence settings |

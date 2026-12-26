@@ -1,0 +1,120 @@
+"""Mission 44, deployment gaps (docs/operations/M44_DEPLOYMENT_GAPS.md A1, A2, A6, B1): PREPARED, nothing deployed."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from brain_nexus.config import hardening
+from brain_nexus.config.environment import ConfigError, ConfigSources, Layer
+from brain_nexus.core import identity_admin, oidc
+from brain_nexus.core.clients import operator_tenant
+from brain_nexus.core.identity_store import DbMembershipStore
+
+BACKEND = Path(__file__).resolve().parents[3]
+ISSUER = "https://idp.example.invalid/realms/bn"
+OIDC = {"BN_OIDC_ISSUER": ISSUER, "BN_OIDC_CLIENT_ID": "bn", "BN_OIDC_ROLE_CLAIM": "groups", "BN_OIDC_DISCOVERY": "true",
+        "BN_OIDC_ROLE_MAP": '{"bn-platform-admins": ["platform_admin"]}',
+        "BN_OIDC_REDIRECT_ALLOWLIST": '["https://console.example.invalid/auth/callback"]'}
+
+
+def _src(env: dict[str, str]) -> ConfigSources:
+    return ConfigSources(env="staging", layers=(Layer("t", env),))
+
+
+# ---- A2: the core worker never asks the identity provider ----------------------------------------------------------
+class _NoNetwork:
+    def handle_request(self, request):
+        raise AssertionError(f"outbound request to {request.url}")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return None
+
+    def close(self):
+        return None
+
+
+def test_worker_app_builds_without_discovery_and_keeps_every_rule():
+    with pytest.raises(AssertionError, match="outbound"):  # the API does fetch it
+        oidc.build_authenticator(_src(OIDC), memberships=oidc.InMemoryMembershipStore(), transport=_NoNetwork())
+    auth = oidc.build_authenticator(_src(OIDC), memberships=oidc.InMemoryMembershipStore(), transport=_NoNetwork(),
+                                    signs_in=False)
+    assert auth.config.token_endpoint == f"{ISSUER}/.brain-nexus-no-sign-in"
+    assert oidc.DEFAULT_PRIVILEGED_ROLES <= auth.config.mfa.privileged_roles
+    explicit = {**OIDC, "BN_OIDC_TOKEN_ENDPOINT": f"{ISSUER}/token"}
+    auth = oidc.build_authenticator(_src(explicit), memberships=oidc.InMemoryMembershipStore(), signs_in=False)
+    assert auth.config.token_endpoint == f"{ISSUER}/token"
+    with pytest.raises(ConfigError):  # still no start without a provider, or with a reduced MFA list
+        oidc.build_authenticator(_src({}), memberships=oidc.InMemoryMembershipStore(), signs_in=False)
+    with pytest.raises(ConfigError):
+        oidc.build_authenticator(_src({**OIDC, "BN_OIDC_MFA_PRIVILEGED_ROLES": "[]"}),
+                                 memberships=oidc.InMemoryMembershipStore(), signs_in=False)
+
+
+# ---- A6 --------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("value,refused", [("", True), ("x" * 31, True), ("x" * 32, False)])
+def test_config_check_requires_the_media_signing_key_on_a_server(value, refused):
+    rep = hardening.check({"BN_ENV": "staging", "BN_MEDIA_ACCESS_SIGNING_KEY": value})
+    assert any("BN_MEDIA_ACCESS_SIGNING_KEY" in r for r in rep["refusals"]) is refused
+    assert not any("SIGNING_KEY" in r for r in hardening.check({"BN_ENV": "development"})["refusals"])
+
+
+# ---- B1: the server image has no apps/ level (config/environment.py REPO_ROOT handles both layouts) -------------------
+def test_no_module_counts_more_folders_than_the_image_has():
+    bad = [p.name for p in (BACKEND / "src").rglob("*.py")
+           if "tests" not in p.parts and re.search(r"parents\[([6-9]|\d\d)\]", p.read_text(encoding="utf-8"))]
+    assert bad == []
+
+
+# ---- A1: the first administrator --------------------------------------------------------------------------------------
+def _script():
+    spec = importlib.util.spec_from_file_location("bn_deploy_identity", BACKEND / "scripts" / "deploy_identity.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ARGS = ["bootstrap-admin", "--issuer", ISSUER, "--subject", "sub-first", "--actor", "first-admin"]
+
+
+def test_script_refuses_outside_a_server(capsys):
+    assert _script().main([*ARGS, "--confirm-first-admin"]) == 2
+    assert "staging/production only" in capsys.readouterr().err
+
+
+def test_first_administrator_is_created_once_and_audited(db, settings, monkeypatch):
+    # a separate operator tenant: other tests of the session may hold platform administrators
+    monkeypatch.setenv("BN_PLATFORM_OPERATOR_TENANT", "platform-operator-m44")
+    op = operator_tenant()
+    out = identity_admin.bootstrap_platform_admin(db, settings, issuer=ISSUER, subject="sub-first", actor_id="first-admin")
+    m = DbMembershipStore(db).memberships_for(ISSUER, "sub-first", tenant_id=op)
+    assert len(m) == 1 and m[0].roles == {"platform_admin"} and m[0].human and m[0].brand_id is None
+    with db.scoped(op) as conn:
+        events = [json.dumps(r[0]) for r in conn.execute(text("SELECT event FROM audit_log WHERE tenant_id = :t"), {"t": op})]
+    assert len(events) == 1 and "identity.platform_admin_bootstrapped" in events[0] and "sub-first" not in events[0]
+    DbMembershipStore(db).revoke(out["membership_id"], tenant_id=op, by="test")
+    for subject, actor in (("sub-first", "first-admin"), ("sub-second", "second-admin")):  # also after a revocation
+        with pytest.raises(identity_admin.AdminError) as e:
+            identity_admin.bootstrap_platform_admin(db, settings, issuer=ISSUER, subject=subject, actor_id=actor)
+        assert e.value.code == "PLATFORM_ADMIN_EXISTS"
+    assert DbMembershipStore(db).memberships_for(ISSUER, "sub-second", tenant_id=op) == []
+
+
+def test_no_audit_key_means_no_administrator(db, settings, monkeypatch):
+    from dataclasses import replace
+
+    from brain_nexus.core.audit import AuditUnavailable
+
+    monkeypatch.setenv("BN_PLATFORM_OPERATOR_TENANT", "platform-operator-m44b")
+    with pytest.raises(AuditUnavailable):
+        identity_admin.bootstrap_platform_admin(db, replace(settings, audit_hmac_key=None), issuer=ISSUER,
+                                                subject="sub-x", actor_id="x-admin")
+    assert DbMembershipStore(db).memberships_for(ISSUER, "sub-x", tenant_id="platform-operator-m44b") == []

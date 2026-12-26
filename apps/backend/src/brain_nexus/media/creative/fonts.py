@@ -25,8 +25,9 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-_REPO = Path(__file__).resolve().parents[6]
-_NEXT = _REPO / "apps" / "frontend" / "node_modules" / "next" / "dist"
+from brain_nexus.config.environment import REPO_ROOT
+
+_NEXT = REPO_ROOT / "apps" / "frontend" / "node_modules" / "next" / "dist"
 FAMILY = "BN Sans"
 FALLBACK_FAMILY = "BN Fallback"
 LATIN = ("U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, "

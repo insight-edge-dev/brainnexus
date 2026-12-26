@@ -818,16 +818,24 @@ def build_authenticator(src: ConfigSources, *, memberships: MembershipStore,
                         verifier: SignatureVerifier | None = None,
                         exchanger: TokenExchanger | None = None,
                         transport: Any = None, environ: Mapping[str, str] | None = None,
-                        clock: Callable[[], float] = time.time) -> OidcAuthenticator | None:
+                        clock: Callable[[], float] = time.time, signs_in: bool = True) -> OidcAuthenticator | None:
     """Startup hook. Deployed environments without an IdP refuse to start authentication; dev/test get ``None``
     (they keep the dev-token authenticator, which itself refuses to exist outside development/test).
 
     Batch 7 lane B: ``BN_OIDC_DISCOVERY=true`` fetches the issuer's discovery document (same origin only) to fill
     endpoints that are not configured explicitly; the default exchanger is ``HttpxTokenExchanger`` and the JWKS is
     fetched from ``jwks_uri`` when no static ``BN_OIDC_JWKS`` is configured. ``transport`` is an ``httpx``
-    transport used for every one of those requests (tests: MockTransport or a loopback test IdP)."""
+    transport used for every one of those requests (tests: MockTransport or a loopback test IdP).
+
+    ``signs_in=False`` (the core worker, which has no route to the provider and serves no HTTP): discovery is not
+    fetched. Endpoints only discovery would supply point at a path on the issuer's origin that serves nothing, so a
+    sign-in there could only fail; every configured rule (issuer, algorithms, MFA policy) is still loaded and checked."""
     discovered = None
-    if src.get("BN_OIDC_ISSUER") and (src.get("BN_OIDC_DISCOVERY") or "").lower() in ("1", "true", "yes"):
+    discovery = (src.get("BN_OIDC_DISCOVERY") or "").lower() in ("1", "true", "yes")
+    if src.get("BN_OIDC_ISSUER") and discovery and not signs_in:
+        dead = src.get("BN_OIDC_ISSUER").rstrip("/") + "/.brain-nexus-no-sign-in"
+        discovered = {k: dead for k in ("authorization_endpoint", "token_endpoint", "jwks_uri")}
+    elif src.get("BN_OIDC_ISSUER") and discovery:
         try:
             timeout = float(src.get("BN_OIDC_HTTP_TIMEOUT_S", "5"))
         except ValueError:
