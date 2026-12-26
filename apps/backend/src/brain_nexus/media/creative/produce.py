@@ -1595,6 +1595,22 @@ def draft_wording(brief: StructuredCreativeBrief) -> list[str]:
     return drafts
 
 
+def _says_why(make: Any) -> Any:
+    """A diagram that cannot be drawn refuses the piece with its reason; it never ends as an unexplained server error."""
+    from functools import wraps
+
+    from brain_nexus.media.creative.diagrams import DiagramError
+
+    @wraps(make)
+    def run(*a: Any, **kw: Any) -> dict[str, Any]:
+        try:
+            return make(*a, **kw)
+        except DiagramError as e:
+            raise CreativeProductionError("DIAGRAM_NOT_DRAWN", str(e)) from e
+    return run
+
+
+@_says_why
 def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...] | None = None,
                   scale: int = 1, artwork_results: dict[str, Any] | None = None, burn_in: bool = True,
                   overrides: dict[str, dict[str, Any]] | None = None, reuse: dict[str, dict[str, str]] | None = None,

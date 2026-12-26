@@ -16,6 +16,7 @@ import asyncio
 import contextvars
 import hashlib
 import json
+import logging
 import threading
 import uuid
 from typing import Any
@@ -95,6 +96,7 @@ class AsgiClient:
             try:
                 await self.app(scope, receive, send)
             except Exception:  # noqa: BLE001 - a server error after the 500 was sent stays a 500 response
+                logging.getLogger(__name__).exception("in-process request failed: %s %s", method, path.split("?", 1)[0])  # else nobody learns why
                 if not out.get("started"):
                     out["status"] = 500
                     out["chunks"] = [b'{"error_code":"INTERNAL","message":"internal error in a production stage"}']

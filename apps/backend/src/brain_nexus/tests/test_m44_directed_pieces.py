@@ -30,7 +30,7 @@ def directed(fmt: str, *, topic: str = "Placing a stop-loss for forex beginners"
               "key_message": "One calm habit helps a beginner more than speed does.",
               "points": [{"heading": h, "text": t} for h, t in zip(("Begin with the idea", "Keep it in writing", "Think it through"), POINTS, strict=True)],
               "closing": "Read it again tomorrow, slowly and without any hurry.", "pictures": [*MR.SCENES[:4], MR.SCENES[-1]], "place": MR.PLACE,
-              "scenes": [ends, *({"treatment": "diagram" if k % 2 else "place", "diagram": "the price reaches the stop level" if k % 2 else ""} for k in range(3)), ends]}
+              "scenes": [ends, *({"treatment": "diagram" if k % 2 or face else "place", "diagram": "the price reaches the stop level" if k % 2 or face else ""} for k in range(3)), ends]}
     item = CreativeLabItem(topic=topic, format_key=fmt, platform=platform, copy_override=PS.copy_of(script, "4803bf42"))
     return B.build_batch(tenant_id=T, brand_id=BR, seed="s", requests=[B.BriefRequest.model_validate(item.model_dump(exclude_none=True))]).briefs[0]
 
@@ -59,6 +59,17 @@ def test_a_presenter_piece_is_made_from_either_kind_of_clip(tmp_path, size):
     assert sum(u.presenter for u in b.units) == 3
     bad = {k: v for k, v in faults(b, res).items() if not k.startswith(("T-SCALE", "R-", "V-PLACEHOLDER"))}
     assert not bad, bad
+
+
+def test_a_diagram_that_cannot_be_drawn_says_why(tmp_path, monkeypatch):
+    from brain_nexus.media.creative import diagrams as DIA
+
+    def small(*_a, **_k):
+        raise DIA.DiagramError("no room")
+    monkeypatch.setattr(P, "_load_media", small)
+    with pytest.raises(P.CreativeProductionError) as e:
+        P.produce_brief(_ctx(tmp_path), directed("educational_graphic", platform="whatsapp"))
+    assert e.value.code == "DIAGRAM_NOT_DRAWN" and "no room" in e.value.message
 
 
 @needs_render

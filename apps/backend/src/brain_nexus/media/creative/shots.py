@@ -390,6 +390,7 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
         ground = _backing(s, 0) + (_melt(s, s.height * share) if s.environ is not None else "")
     if sh.graphic and not wide:  # beside what they explain: the presenter above, the diagram below
         top = s.height * share + (8 * u if s.presenter_framed else 0)
+        top = min(top, a.low - 14 * u - DIAGRAM_LOW * u)  # beside a clip filmed tall the fine print and the captions leave less
         under = "" if s.presenter_framed else _shade(s, top + 60 * u, 0.94, fade=300 * u)
         return ground + under + quiet(s, a, WHITE) + _chart(s, a.x - 12 * u, top, a.w + 24 * u, a.low - 14 * u - top)
     if sh.graphic:
@@ -419,6 +420,7 @@ def motion(s: PageSpec, a: Area) -> str:
     return _field(s, colour, ink, quiet(s, a, ink), "")
 
 
+DIAGRAM_LOW = 340  # px at 1080: the least height a diagram gets beside a presenter
 H_FRAMED = 0.46  # the share of a tall frame a wide clip fills
 
 
