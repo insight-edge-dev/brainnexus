@@ -6,6 +6,7 @@ Priority of a run: 0 urgent (a person said so), 1 a person waits for it, 2 on sc
 * ``BN_RESERVED_URGENT_RUNS`` of those places are kept for priority 0 and 1.
 * With places getting short, a client that already works leaves the last ones to clients that wait and have none; the same
   holds for the brands of one client (``AutomationStore._others_first``).
+* A brand with an approved number of its own (``core.brand_places``) never runs more than that.
 * Within one client a higher priority goes first. What has waited two hours counts as priority 1, so nothing waits forever.
 * Work that can wait is held while the memory of the server is almost full.
 
@@ -20,11 +21,13 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import brand_places
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, require_client_admin, row
 
 NAMES = {0: "Urgent", 1: "A person waits for it", 2: "On schedule", 3: "Can wait"}
 TEXT = {"CLIENT_LIMIT": "This client already runs as much as it may at the same time.",
+        "BRAND_LIMIT": "This brand already runs as many pieces as were approved for it at the same time.",
         "OTHER_BRAND_FIRST": "Another brand of this client waits and has nothing running.",
         "HIGHER_PRIORITY_FIRST": "More urgent work of this client goes first.",
         "ALL_PLACES_USED": "All places are in use.",
@@ -63,6 +66,8 @@ def why_wait(conn: Connection, tenant: str, run: dict[str, Any], *, running: int
     """The reason this run cannot start now, or ``None``. The caller has the client's claim; ``lock`` when it will start it."""
     if running >= client_limit:
         return "CLIENT_LIMIT"
+    if brand_places.full(conn, tenant, run["brand_id"]):  # Mission 45: what a second person approved for this brand
+        return "BRAND_LIMIT"
     mine = int(run["priority"])
     ahead = conn.execute(text(
         "SELECT count(*) FROM (SELECT CASE WHEN created_at < now() - interval '2 hours' THEN least(priority, 1) ELSE priority END AS p"

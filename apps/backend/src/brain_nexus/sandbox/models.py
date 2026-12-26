@@ -53,10 +53,20 @@ class HealthResponse(ResponseModel):
     spend_cap_minor: Literal[0] = 0
 
 
+class BuildOut(ResponseModel):
+    """Which build the server runs (Mission 45): from its release manifest, from its working copy, or not known."""
+
+    source: Literal["release", "checkout", "unknown"]
+    commit: str | None
+    built_at: UtcTimestamp | None
+    changed: bool | None
+
+
 class ContextResponse(ResponseModel):
     actor_id: str
     roles: list[str]
     scopes: list[Scope]
+    build: BuildOut | None = None
     synthetic: Literal[True] = True
 
 
@@ -1377,7 +1387,8 @@ class AgentFactoryResult(ResponseModel):
     approval_requirement: str | None = None
     capacity_label: str | None = None
     created_at: str | None = None
-    activated: Literal[False] = False
+    measured_here: bool = Field(default=False, description="this server counted the figures; an approval then takes effect")
+    activated: bool = Field(default=False, description="the approved number is in force in the queue of the brand")
     registry_changed: Literal[False] = False
     published: Literal[False] = False
     synthetic: Literal[True] = True

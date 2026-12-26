@@ -56,7 +56,7 @@ from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.connectors import client_spend
-from brain_nexus.core import content_strategy
+from brain_nexus.core import brand_words, content_strategy, work_control
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -751,6 +751,8 @@ class ProductionCoordinator:
         client with its own money; it is opened in the database first and only the generation worker carries it out."""
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
+        from brain_nexus.core.clients import ClientError
+        from brain_nexus.core.commercial import run_credits as CR
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
@@ -775,20 +777,30 @@ class ProductionCoordinator:
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
+        with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
+            if (no := work_control.stop(conn, p.scope.tenant_id, body.brand_id)) is not None:  # Mission 45
+                raise ProductionError(409, no["code"], no["message"])
         objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
                      **({"test": test} if test else {})}
         if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
             objective["design"] = {k: v for k, v in objective["design"].items() if k != "background"}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
+        key = f"production-b9c:{idem}"
+        try:
+            credits = CR.hold_for_run(self.svc.db, p, body.brand_id, key, body.pipeline, test=test is not None)
+        except ClientError as e:
+            raise ProductionError(e.status, e.code, e.message) from None
         try:
             row, created = self.store.create(
                 tenant_id=p.scope.tenant_id, brand_id=body.brand_id, property_id=body.property_id,
-                actor_id=p.actor_id, correlation_id=correlation_id, idempotency_key=f"production-b9c:{idem}",
+                actor_id=p.actor_id, correlation_id=correlation_id, idempotency_key=key,
                 request_sha256=sha, objective=objective)
         except IdempotencyConflict as e:
             raise ProductionError(409, "IDEMPOTENCY_CONFLICT", str(e)) from e
         except Exception as e:  # noqa: BLE001 - RLS/scope refusal surfaces as a scope error
             raise ProductionError(403, "SCOPE_DENIED", f"brand not writable in this scope ({type(e).__name__})") from e
+        finally:
+            CR.keep_or_release(self.svc.db, p, key, credits)
         if paid is not None and row["status"] == "RECEIVED":  # new, or an earlier request died before it was handed over
             return created, self.view(self._open_paid(p, row, objective, paid))
         if not created:
@@ -979,7 +991,8 @@ class ProductionCoordinator:
             st["media_cost"] = {"requests": len(used["items"]), "microcredits": used["cost_microcredits"] or 0}
         if st.get("paid") and (final or waiting.get("stage") in ("approval", "performance")):  # it orders nothing more
             client_spend.end_run(self.svc.db, row["tenant_id"], row["brand_id"], rid)
-        st["pass"] = {**this, "open": False}
+        # Mission 45: a stopped pass is not over; it goes on under its own number, so nothing is ordered twice
+        st["pass"] = {**this, "open": bool(waiting and waiting["stage"] in work_control.STOP_STAGES)}
         res.update(self._result(stages, st, ai, waiting, ctx, final=final))
         if not final:
             self._save(row, res)
@@ -1020,9 +1033,15 @@ class ProductionCoordinator:
             res.update(self._result(stages, st, ai, waiting, ctx))
             self._save(row, res)
 
+        def stopped() -> dict[str, Any] | None:
+            with self.svc.db.scoped(row["tenant_id"], row["brand_id"]) as conn:
+                return work_control.run_stop(conn, row["tenant_id"], row["brand_id"], str(row["execution_id"]))
+
         with ThreadPoolExecutor(limit, thread_name_prefix="production-stage") as pool, ExitStack() as held:
             while True:
                 fresh = False
+                if waiting is None and len(done) < len(stages):
+                    waiting = stopped()  # Mission 45: no new stage starts; what runs now is finished
                 for s in stages if waiting is None else ():
                     if s.key in done or any(r.key == s.key for r, _ in running.values()) \
                             or not set(waits[s.key]) <= done or len(running) >= limit:
@@ -1052,6 +1071,15 @@ class ProductionCoordinator:
                         setattr(s, k, getattr(got, k))
                     if s.status == "WAITING":
                         waiting = w
+                    elif s.status in ("FAILED", "HELD", "BLOCKED") and (no := stopped()) and no["stage"] == "paused":
+                        # the stop reached into this stage (every order is refused meanwhile): it runs again afterwards
+                        waiting = no
+                        if st.get("real_hold") == got.reason:  # a real piece remembers why it ended; a stop is no end
+                            st.pop("real_hold")
+                        for k, v in dataclasses.asdict(_Stage(s.index, s.key, s.name)).items():
+                            setattr(s, k, v)
+                        save()
+                        continue
                     else:
                         done.add(s.key)
                     self._event(row, s)
@@ -1232,7 +1260,9 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     """Final mission fm-3-brain: the run's current activity for the UI, derived only from the stored record."""
     waiting = res.get("waiting_for") or None
     by_key = {s["key"]: s for s in stages}
-    cur = by_key.get(waiting["stage"]) if waiting else next((s for s in stages if s["status"] == "PENDING"), None)
+    stop = waiting if waiting and waiting["stage"] in work_control.STOP_STAGES else None  # Mission 45
+    cur = by_key.get(waiting["stage"]) if waiting and not stop else \
+        next((s for s in stages if s["status"] == "PENDING"), None)
     finished = res.get("run_status") not in (None, "RUNNING") and not waiting and cur is None
     if waiting and waiting.get("kind") == "presenter_pipeline":
         phase = "running"  # Mission 38 lane F: presenter segments still rendering; no human action required
@@ -1244,7 +1274,7 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     last = done[-1] if done else None
     roles = ((by_key.get("agent_delegation") or {}).get("evidence") or {}).get("plan_steps") or []
     action = None
-    if waiting and waiting.get("kind") != "presenter_pipeline":
+    if waiting and not stop and waiting.get("kind") != "presenter_pipeline":
         aid = waiting.get("approval_id")
         if aid:
             action = {"kind": "independent_approval", "stage_key": waiting["stage"], "approval_id": aid,
@@ -1290,6 +1320,8 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     elif waiting and action:
         headline = (f"Waiting for {action['kind'].replace('_', ' ')} at stage {cur['index']} ({cur['name']})"
                     if cur else "Waiting")
+    elif stop:
+        headline = str(stop.get("message") or "Stopped")
     elif cur is not None:
         headline = f"Stage {cur['index']} of {len(STAGES)}: {cur['name']}"
     else:
@@ -1499,6 +1531,22 @@ class _Ctx:
         self._withdraw(rec, "system:language-check", why)
         self.st["language_hold"] = why
         raise _Held(why, {**rec.evidence, "language": self.req.get("language"), "texts": bad[:5]})
+
+    def _brand_words(self, rec: StageRecord) -> None:
+        """Mission 45: before anything is made or bought, the words of the piece against the word list of its brand."""
+        words = brand_words.of_brand(self.co.svc.db, self.p.scope.tenant_id, self.runner.brand_id)
+        if not words:
+            return
+        found = brand_words.look(f"{self.st.get('title') or ''}\n{self._payload()}", words)
+        rec.evidence["brand_words"] = {"in_the_list": len(words), **found}
+        if found["written"]:
+            rec.reason += "; the brand writes it differently: " + ", ".join(f"{x['word']} (here: {x['found']})" for x in found["written"][:5])
+        if found["never"]:
+            why = "BRAND_WORD_NOT_ALLOWED: the brand never uses: " + ", ".join(
+                x["found"] + (f" (instead: {x['instead']})" if x["instead"] else "") for x in found["never"][:5])
+            self._withdraw(rec, "system:brand-words", why)
+            self.st["language_hold"] = why[:500]
+            raise _Held(why[:500], rec.evidence)
 
     def _media_language(self, rec: StageRecord) -> None:
         """Captions and picture texts of the finished media are in the requested language too."""
@@ -1877,6 +1925,7 @@ class _Ctx:
     @_needs("full")
     def s_compliance(self, rec: StageRecord) -> dict[str, Any]:
         self._checked(self.runner._s6_compliance, rec)
+        self._brand_words(rec)
         # Mission 41 Lane G (finding 11): the advisory assist sees the run's own classification too (unknown: financial)
         out, prov = self._task(rec, "compliance", {"text": self._payload()[:20_000],
                                                    "financial": is_financial(self.st.get("full"))},

@@ -97,18 +97,18 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
             <div className="stack" data-testid="budget">
               {offline && <OfflineSampleNotice what="budget and usage values" />}
               <div className="grid grid-kpi">
-                <KpiCard label="Real execution" value={<span data-testid="budget-real-execution" data-state={realExec}>{realExec}</span>} note="From GET /sandbox/v1/providers" icon="lock" tone={realExec === "DISABLED" ? "green" : "red"} />
-                <KpiCard label="Real spend cap" value={<Num v={s.real_cap_microcredits} testId="budget-real-cap" />} note={<>W29 control: <Num v={c.real_spend_cap_microcredits} testId="budget-usage-cap" /></>} icon="shield" tone="amber" />
+                <KpiCard label="Real execution" value={<span data-testid="budget-real-execution" data-state={realExec}>{realExec}</span>} note="As the server reports it" icon="lock" tone={realExec === "DISABLED" ? "green" : "red"} />
+                <KpiCard label="Real spend cap" value={<Num v={s.real_cap_microcredits} testId="budget-real-cap" />} note={<>Limit in the use of AI: <Num v={c.real_spend_cap_microcredits} testId="budget-usage-cap" /></>} icon="shield" tone="amber" />
                 <KpiCard label="Real spend" value={<Num v={realSpend} testId="budget-real-spend" />} note={`${realRows.length} real provider row(s) in the spend ledger`} icon="spend" />
                 <KpiCard label="Denied attempts" value={<span data-testid="budget-denied">{formatInt(s.denied_attempts)}</span>} note="Calls refused by the gateway" icon="ban" tone="red" />
               </div>
               {nonZeroRealCap.length > 0 ? (
                 <Notice tone="bad">
-                  The backend reports a non-zero approved cap for {nonZeroRealCap.map((p) => p.provider_id).join(", ")}. This console offers no control over it; check the gateway configuration.
+                  The server reports an approved limit above zero for {nonZeroRealCap.map((p) => p.provider_id).join(", ")}. This console offers no control over it; check the gateway configuration.
                 </Notice>
               ) : (
                 <Notice tone="ok" icon="check">
-                  Zero spend: every real provider reports an approved cap of 0 and paid usage is OFF. Mock usage is metered in synthetic microcredits and never bills.
+                  Zero spend: every real provider reports an approved cap of 0 and paid usage is OFF. Simulated use is counted in test credits and never billed.
                 </Notice>
               )}
               {!pr.available && <ApiUnavailable what="Provider readiness" reason={pr.reason} contract="GET /sandbox/v1/providers" testId="budget-providers-unavailable" />}
@@ -116,9 +116,9 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
                 <div className="card-head">
                   <div>
                     <h2>
-                      Synthetic sandbox usage <SyntheticLabel />
+                      Simulated use <SyntheticLabel />
                     </h2>
-                    <p>Mock provider usage and W30 synthetic test credits. Not money, not spend, never gate evidence.</p>
+                    <p>Use of simulated services and test credits. It is not money and proves nothing about real costs.</p>
                   </div>
                 </div>
                 <div className="card-body stack">
@@ -166,7 +166,7 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
                 </div>
               </section>
               <p className="muted" data-testid="budget-links">
-                Details: <Link href="/spend">Spend &amp; Usage</Link> · <Link href="/usage">Usage Metering (W29)</Link> · <Link href="/credits">Credit Ledger (W30)</Link> ·{" "}
+                Details: <Link href="/spend">Spend &amp; Usage</Link> · <Link href="/usage">Usage</Link> · <Link href="/credits">Credits</Link> ·{" "}
                 <Link href="/providers">Provider Readiness</Link>.
               </p>
             </div>

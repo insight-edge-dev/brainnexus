@@ -266,6 +266,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
+    from brain_nexus.sandbox.work_control_router import build_work_control_router  # Mission 45
+    app.include_router(build_work_control_router(sandbox))  # /sandbox/v1/work/stops
+    from brain_nexus.sandbox.piece_control_router import build_piece_control_router
+
+    app.include_router(build_piece_control_router(sandbox))  # /sandbox/v1/work/pieces, runs and assignments
+    from brain_nexus.sandbox.work_map_router import build_work_map_router
+
+    app.include_router(build_work_map_router(sandbox))  # /sandbox/v1/work/map and /holds
     from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
 
     app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations
@@ -337,6 +345,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_release_router(sandbox))
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
+    from brain_nexus.sandbox.commercial_router import build_commercial_router
+    from brain_nexus.sandbox.my_plan_router import build_my_plan_router
+    _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
+    app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
+    app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
 
     @app.get("/healthz")
     def healthz() -> dict:

@@ -216,8 +216,9 @@ class WhatsAppGatewayStore:
         if r:
             return "KILL_SWITCH_TENANT" if r == "tenant" else "KILL_SWITCH_ACCOUNT"
         g = conn.execute(text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*') OR"
-                              " (level='tenant' AND key=:t) OR (level='platform' AND key='whatsapp'))"),
-                         {"t": tenant}).first()
+                              " (level='tenant' AND key=:t) OR (level='brand' AND key = (SELECT brand_id FROM"
+                              " social_accounts WHERE tenant_id=:t AND account_id=:a)) OR"
+                              " (level='platform' AND key='whatsapp'))"), {"t": tenant, "a": account_id}).first()
         return "KILL_SWITCH_PLATFORM" if g else None
 
     def set_kill(self, p: Principal, *, scope: str, account_id: str | None, engaged: bool, reason: str) -> dict:

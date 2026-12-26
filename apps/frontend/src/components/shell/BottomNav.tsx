@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { areaAt, areasFor, barOf, viewOf } from "../../lib/areas";
-import { menuFor } from "../../lib/nav";
+import { OUTSIDE_PAGES, menuFor } from "../../lib/nav";
 import { portalKind, portalNav } from "../../lib/portal";
 import { Icon } from "../ui/Icon";
 import { useShellStatus } from "./ShellStatus";
@@ -18,6 +18,7 @@ export function BottomNav() {
   const areas = view ? areasFor(view, nav) : [];
   const here = areaAt(areas, nav, pathname)?.area.id;
   const bar = barOf(areas);
+  if (!view && OUTSIDE_PAGES[pathname]) return null; // somebody from outside has no menu
   return (
     <nav className="bottom-nav" aria-label="Main areas" data-testid="bottom-nav">
       {bar.map((a) => (

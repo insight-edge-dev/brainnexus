@@ -58,7 +58,7 @@ function Budget({ desk }: { desk: Desk }) {
             </div>
           )}
         </SectionGate>
-        <p className="small"><Link href={desk.admin ? "/platform/clients" : "/credits"}>{desk.admin ? "Client credits and limits" : "Credits and usage"}</Link></p>
+        <p className="small"><Link href={desk.admin ? "/platform/clients" : "/plan"}>{desk.admin ? "Client credits and limits" : "Plan and credits"}</Link></p>
       </div>
       {ask ? <ReasonDialog title="Stop all real generation" confirmLabel="Stop now" tone="danger" busy={a.busy} onCancel={() => setAsk(false)} testId="test-stop-reason" onConfirm={(r) => void a.run(async () => (await studioApi.stopTestMode(tenant, r), t.refresh(), "Real generation is stopped.")).then(() => setAsk(false))}><p>No new paid request can start for this client. Only the owner can open it again. Simulated work goes on.</p></ReasonDialog> : null}
     </section>

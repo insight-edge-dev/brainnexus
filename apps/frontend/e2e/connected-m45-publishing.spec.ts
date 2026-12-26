@@ -33,16 +33,14 @@ const approved = (approver_kind: string, over: Record<string, unknown> = {}) => 
 };
 const accounts = (...items: unknown[]) => ({ items, total: items.length, limit: 50, offset: 0 });
 
-/** No sideways scrolling at a phone's width, and a picture of both widths when a folder is given. */
-async function bothWidths(page: Page, name: string, testId: string) {
-  for (const width of [1440, 390]) {
+/** No sideways scrolling at any of the widths we look at, and a picture of each when a folder is given. */
+async function allWidths(page: Page, name: string, testId: string) {
+  for (const width of [1920, 1366, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.getByTestId(testId).scrollIntoViewIfNeeded();
-    if (width === 390) {
-      const box = await page.getByTestId(testId).evaluate((e) => ({ own: e.scrollWidth - e.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }));
-      expect(box.own, `${name}: wider than its own box`).toBeLessThanOrEqual(1);
-      expect(box.page, `${name}: the page scrolls sideways`).toBeLessThanOrEqual(1);
-    }
+    const box = await page.getByTestId(testId).evaluate((e) => ({ own: e.scrollWidth - e.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }));
+    expect(box.own, `${name}: wider than its own box`).toBeLessThanOrEqual(1);
+    expect(box.page, `${name}: the page scrolls sideways`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId(testId).screenshot({ path: `${SHOTS}/${name}-${width}.png` });
   }
 }
@@ -70,7 +68,7 @@ test("YouTube: three answers, a preview of exactly what would be sent, then the 
   await expect(page.getByTestId("yt-sheet-description")).toHaveText(SHEET.description);
   await expect(page.getByTestId("content-yt-preview")).toContainText("The cover comes from another piece.");
   await expect(page.getByTestId("yt-sheet")).toContainText("Private");
-  await bothWidths(page, "plan-youtube", "content-yt-plan");
+  await allWidths(page, "plan-youtube", "content-yt-plan");
 
   await page.getByTestId("content-yt-paid-yes").check(); // a changed answer: the old preview is gone, and so is the button
   await expect(page.getByTestId("content-yt-plan-go")).toHaveCount(0);
@@ -125,7 +123,7 @@ test("YouTube release, closed: the package can be checked, and there is no way t
   await expect(page.getByTestId("yt-package-download")).toHaveAttribute("href", `/api/sandbox/youtube/jobs/${ID}/package/download`);
   await expect(page.getByTestId("wa-release-closed")).toContainText("Real uploads are closed here.");
   await expect(page.getByTestId("wa-release-next")).toHaveCount(0);
-  await bothWidths(page, "youtube-package", "yt-package");
+  await allWidths(page, "youtube-package", "yt-package");
 });
 
 test("YouTube release, open: the link counts only with the statement that the video is private", async ({ page }) => {
@@ -137,7 +135,7 @@ test("YouTube release, open: the link counts only with the statement that the vi
   await page.getByTestId("wa-release-reason").fill("seen in Studio");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await page.getByTestId("wa-release-private").check();
-  await bothWidths(page, "youtube-release", "wa-release");
+  await allWidths(page, "youtube-release", "wa-release");
   await page.getByTestId("wa-release-next").click();
   await expect.poll(() => posts(log.calls, `youtube/releases/${REL}/receipt`).length).toBe(1);
   expect(posts(log.calls, `youtube/releases/${REL}/receipt`)[0].body).toMatchObject({ placement_url: "https://youtu.be/fxvideo0001", visibility: "private", asset_sha256: placed.asset_sha256, note: "seen in Studio" });
@@ -187,5 +185,5 @@ test("calendar: a planned publication is called planned or waiting, never publis
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId("calendar-publications")).toContainText("Nothing goes out by itself");
   expect(await rows.getByTestId("publication-progress").allTextContents()).toEqual(["Planned", "Waiting for release"]);
-  await bothWidths(page, "calendar-publications", "calendar-publications");
+  await allWidths(page, "calendar-publications", "calendar-publications");
 });

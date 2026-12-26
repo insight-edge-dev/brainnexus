@@ -33,7 +33,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import audit, brand_words
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
@@ -62,6 +62,7 @@ APPROVAL_POLICIES = ("single_independent", "dual_independent")
 # core.approval_decision (dual_independent = two distinct humans; docs/sandbox/ONBOARDING_AND_APPROVALS.md).
 BRAND_SETTINGS_KEYS = frozenset({"approval_policy", "language", "tone", "timezone", "audience", "brand_voice",
                                  "content_pillars",
+                                 "words",  # Mission 45: the brand's word list (core.brand_words)
                                  "monthly_budget_microcredits"})  # Mission 40 PB: brand budget (run guard)
 MAX_BRAND_BUDGET = 10**15
 LANGUAGE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
@@ -195,6 +196,11 @@ def check_brand_settings(settings: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(v, list) and len(v) <= 20 and all(isinstance(x, str) and 1 <= len(x) <= 80
                                                                    for x in v)):
                 raise ClientError(422, "VALIDATION_FAILED", "content_pillars must be up to 20 short strings")
+        elif k == "words":
+            try:
+                v = brand_words.clean(v) or None
+            except ValueError as e:
+                raise ClientError(422, "VALIDATION_FAILED", str(e)) from None
         elif k == "monthly_budget_microcredits":  # Mission 40 PB: whole microcredits (a digit string is accepted)
             if isinstance(v, str) and v.strip().isdigit():
                 v = int(v.strip())
@@ -246,10 +252,14 @@ class ClientStore:
 
     def ensure_operator(self) -> None:
         with self.db.scoped(operator_tenant()) as conn:
-            conn.execute(text("INSERT INTO tenants (tenant_id, name, status, display_name, settings)"
-                              " VALUES (:t, 'Platform operator', 'active', 'Platform operator',"
-                              " '{\"kind\": \"platform_operator\"}'::jsonb) ON CONFLICT (tenant_id) DO NOTHING"),
-                         {"t": operator_tenant()})
+            self.ensure_operator_in(conn)
+
+    @staticmethod
+    def ensure_operator_in(conn: Connection) -> None:
+        conn.execute(text("INSERT INTO tenants (tenant_id, name, status, display_name, settings)"
+                          " VALUES (:t, 'Platform operator', 'active', 'Platform operator',"
+                          " '{\"kind\": \"platform_operator\"}'::jsonb) ON CONFLICT (tenant_id) DO NOTHING"),
+                     {"t": operator_tenant()})
 
     # ---- reads -----------------------------------------------------------------------------------------------
     def _tenant(self, conn: Connection, tenant_id: str) -> dict[str, Any]:
@@ -279,9 +289,12 @@ class ClientStore:
     def tenant_ids(self) -> list[str]:
         """Internal: ids of all client organizations (Mission 38: only via the 0029 directory function)."""
         with self.db.scoped(operator_tenant()) as conn:
-            claim(conn, operator_tenant(), platform=True)
-            return [r[0] for r in conn.execute(text("SELECT * FROM platform_client_ids(:op)"),
-                                               {"op": operator_tenant()})]
+            return self.tenant_ids_in(conn)
+
+    @staticmethod
+    def tenant_ids_in(conn: Connection) -> list[str]:
+        claim(conn, operator_tenant(), platform=True)
+        return [r[0] for r in conn.execute(text("SELECT * FROM platform_client_ids(:op)"), {"op": operator_tenant()})]
 
     def _audit_platform_read(self, p: Principal, event_type: str, detail: dict[str, Any]) -> None:
         """Mission 38: every platform-administrator read of client data is recorded in the operator chain."""
@@ -495,6 +508,9 @@ class ClientStore:
         require_platform_admin(p)
         with self.db.scoped(tenant_id) as conn:
             ch, ent = self._plan_change(conn, tenant_id, body["plan_id"])
+            if conn.execute(text("SELECT 1 FROM client_subscriptions WHERE tenant_id=:t AND state <> 'expired'"), {"t": tenant_id}).first():
+                raise ClientError(409, "SUBSCRIPTION_DECIDES_PLAN", "this client has a subscription; change the plan there, so that the"
+                                  " price, the credits and the limits stay together")
             if (ch["client_version"], ch["limits_version"]) != (body["expected_client_version"], body["expected_limits_version"]):
                 raise ClientError(409, "VERSION_CONFLICT", "the client or its limits changed since they were read",
                                   {"client_version": ch["client_version"], "limits_version": ch["limits_version"]})
@@ -761,7 +777,7 @@ class ClientStore:
             allowed = client_spend.closed(None, self.settings) is None and client_spend.in_force(conn, tid)
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
-                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND {bf} ORDER BY brand_id"),
+                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT NULL AND {bf} ORDER BY brand_id"),
                 args).mappings()]
             supplier = None
             if internal:
@@ -789,11 +805,21 @@ class ClientStore:
 
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod
-    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False) -> None:
+    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False, brand: str | None = None,
+                           new_work: bool = True) -> None:
+        """``new_work``: nothing new starts under a subscription that is over, suspended or not started (Mission 45); work that
+        was accepted before is finished. A test run is free and needs none."""
         st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
         if st is None:
             raise ClientError(404, "NOT_FOUND", "client not found")
         if st == "active" or (st == "onboarding" and synthetic_test):
+            from brain_nexus.core import work_control
+
+            work_control.require_running(conn, tenant_id, brand)  # Mission 45: a person stopped all, this client or brand
+            if new_work and not synthetic_test:
+                from brain_nexus.core.commercial import subscriptions
+
+                subscriptions.allowed(conn, tenant_id)
             return
         raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: new execution is refused")
 

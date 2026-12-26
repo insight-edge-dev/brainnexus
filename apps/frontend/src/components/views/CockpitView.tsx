@@ -21,6 +21,7 @@ import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { BrandSelect } from "../forms/shared";
 import { Icon, type IconName } from "../ui/Icon";
+import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 // Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four distinct states per governed scope
 import { OwnerTogglesPanel } from "../m41lh/OwnerTogglesPanel";
@@ -49,6 +50,8 @@ const STREAM_BADGE: Record<CockpitStream["stream_status"], string> = {
 };
 
 function Header({ actions }: { actions?: React.ReactNode }) {
+  const client = useShellStatus().portal.data?.portal === "client";
+  if (client) return <PageHeader eyebrow="Performance" title="Reports" subtitle="What was prepared from the stored figures and approved by a second person." actions={actions} />;
   return (
     <PageHeader
       eyebrow="Insights"
@@ -387,6 +390,7 @@ function PrepareReport({ windowDays, brandId, onDone, disabled }: { windowDays: 
 }
 
 function ConnectedCockpit() {
+  const client = useShellStatus().portal.data?.portal === "client";
   const [windowDays, setWindowDays] = useState<number>(7);
   // Mission 42: the cockpit reads one brand. A tenant-wide account names it (GET /brands lists only authorized
   // brands); without one the request goes out unscoped and the backend's own answer is shown.
@@ -437,10 +441,10 @@ function ConnectedCockpit() {
     <>
       <Header actions={controls} />
       <div className="stack" data-testid="cockpit" data-audience={snap.audience ?? "none"}>
-        <Notice tone={snap.scope.decision === "ALLOW" ? "info" : "bad"} icon="lock">
+        {client && snap.scope.decision !== "ALLOW" ? null : <Notice tone={snap.scope.decision === "ALLOW" ? "info" : "bad"} icon="lock">
           {humanize(snap.audience ?? "no audience")} view of <code>{snap.brand_id}</code> · as of <time dateTime={snap.as_of}>{formatUtc(snap.as_of)}</time> ·{" "}
           {snap.scope.decision === "ALLOW" ? `scope enforced by the ${snap.scope.enforced_by}` : `refused: ${snap.scope.reasons.join("; ")}`}
-        </Notice>
+        </Notice>}
         {internal && snap.scope.decision === "ALLOW" && (
           <>
             <Measures measures={snap.measures} />
