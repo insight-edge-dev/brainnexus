@@ -575,8 +575,9 @@ def relevance(look: Look, description: str, text: str = "") -> Relevance:
     core = _found(_escaped(look.vocabulary), seen)
     if look.derived:
         core += _found("|".join(map(re.escape, look.own_words)), seen, stem=True)
-    near = _found("|".join(_WORLDS[w][0] for w in look.near), seen)
-    usual = [w for w in dict.fromkeys([*_found(_escaped(look.usual), seen), *near]) if w not in core]
+    usual = [w for w in _found(_escaped(look.usual), seen) if w not in core]
+    # a related world supports a picture; it never makes one alone (a boat is no picture of food)
+    usual += [w for w in _found("|".join(_WORLDS[w][0] for w in look.near), seen) if w not in core and w not in usual][:1]
     wrong = _found(hard, seen)
     odd = _found(lies, seen)
     told = [w for w in _said_too(seen, _plain(text)) if w not in wrong and w not in odd]
