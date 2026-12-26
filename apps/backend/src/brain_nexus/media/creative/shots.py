@@ -499,13 +499,13 @@ def _sweep(s: PageSpec, ink: str, n: int) -> str:
             f'border:{_px(r * 0.17)} solid {ink};opacity:0.07"></div>')
 
 
-def _signed(s: PageSpec) -> str:
+def _signed(s: PageSpec, ink: str) -> str:
     """The brand signs the last page."""
     u = _u(s)
     return (f'<div data-layer="surface" style="display:flex;align-items:center;gap:{_px(20 * u)};margin-top:{_px(24 * u)}">'
             f'<span style="width:{_px(14 * u)};height:{_px(56 * u)};background:var(--accent);border-radius:{_px(4 * u)}"></span>'
             + _t("brand", "small", s.brand_name, layer="furniture", max_lines=2,
-                 style=f"font-size:{_px(54 * u)};font-weight:740;letter-spacing:-0.01em;line-height:1.1") + "</div>")
+                 style=f"color:{ink};font-size:{_px(54 * u)};font-weight:740;letter-spacing:-0.01em;line-height:1.1") + "</div>")
 
 
 def type_(s: PageSpec, a: Area, sh: Shot) -> str:
@@ -520,7 +520,7 @@ def type_(s: PageSpec, a: Area, sh: Shot) -> str:
     bar = (f'<div data-layer="surface" data-el="bar" style="width:{_px(150 * u)};height:{_px(14 * u)};background:var(--accent)">'
            '</div>')
     inner = _col(a.x, a.y + 20 * u, tw, h, (_tag(s, f"{sh.kind}_label", tag, 44) if tag else bar) + _display(
-        s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=3, tight=0.98) + (_signed(s) if s.brand_card and s.brand_name else ""),
+        s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=3, tight=0.98) + (_signed(s, ink) if s.brand_card and s.brand_name else ""),
                  just="center", gap=40 * u)
     return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=sh.tone)
 
