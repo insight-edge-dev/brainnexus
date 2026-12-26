@@ -35,12 +35,19 @@ const ROLE = {
   resolve: { anyOf: PUBLISH_ROLES.resolve, what: "Resolving a reconciliation (a human publisher action)" },
 };
 
-function stateBadge(s: string) {
+/** The technical state. A delivery to the stand-in is never called published. */
+function stateText(j: PublicationJobView): string {
+  if (j.state === "PUBLISHED" && j.synthetic) return "Delivered to the stand-in";
+  return j.state === "RECONCILE_REQUIRED" ? "Outcome unknown · reconcile" : humanize(j.state);
+}
+
+function stateBadge(j: PublicationJobView) {
+  const s = j.state;
   const cls =
-    s === "PUBLISHED" ? "badge-ok" : s === "RECONCILE_REQUIRED" ? "badge-warn" : ["FAILED_TERMINAL", "DENIED"].includes(s) ? "badge-bad" : ["HELD", "FAILED_RETRYABLE", "DELIVERING"].includes(s) ? "badge-warn" : "badge-neutral";
+    s === "PUBLISHED" ? (j.synthetic ? "badge-neutral" : "badge-ok") : s === "RECONCILE_REQUIRED" ? "badge-warn" : ["FAILED_TERMINAL", "DENIED"].includes(s) ? "badge-bad" : ["HELD", "FAILED_RETRYABLE", "DELIVERING"].includes(s) ? "badge-warn" : "badge-neutral";
   return (
     <span className={`badge ${cls}`} data-testid="pub-state" data-state={s}>
-      {s === "RECONCILE_REQUIRED" ? "Outcome unknown · reconcile" : humanize(s)}
+      {stateText(j)}
     </span>
   );
 }
@@ -124,7 +131,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
                           <td>
                             <ProgressBadge p={j.progress} />
                             <div className="cell-sub">
-                              {humanize(j.state)}
+                              <span data-testid="pub-state">{stateText(j)}</span>
                               {j.last_code ? ` · ${j.last_code}` : ""}
                             </div>
                           </td>
@@ -190,7 +197,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
               <>
                 <div className="chip-row">
                   <ProgressBadge p={j.progress} />
-                  {stateBadge(j.state)}
+                  {stateBadge(j)}
                   {j.synthetic ? <span className="badge badge-warn">synthetic</span> : null}
                   <span className="badge badge-hold">live OFF</span>
                 </div>

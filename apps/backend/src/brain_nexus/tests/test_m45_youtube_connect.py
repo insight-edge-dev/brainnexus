@@ -7,6 +7,7 @@ real one on purpose (that is what is tested) and ended again by its test.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 import pytest
 import yaml
@@ -172,9 +173,9 @@ def test_a_channel_is_connected_renewed_and_ended_while_nothing_can_be_published
                                    fmt="long_video", content=M._content(), content_version=1)
     out = s.engine.execute(who(), job["job_id"])
     assert created and out["state"] not in ("PUBLISHED", "DELIVERING") and out["platform_ref"] is None and len(google.seen) == sent
-    with pytest.raises(Exception) as e:
-        s.youtube_analytics.ingest(who(), acc, start="2026-01-01", end="2026-01-07")
-    assert getattr(e.value, "code", "") != "" and len(google.seen) == sent
+    with pytest.raises(YouTubeError) as e:
+        s.youtube_analytics.ingest(who(), acc, start=date(2026, 1, 1), end=date(2026, 1, 7))
+    assert e.value.code == "ANALYTICS_TRANSPORT_DISABLED" and len(google.seen) == sent
 
     ended = s.youtube.revoke(who(), acc, "test finished")
     assert (ended["status"], ended["provider_revocation"], ended["token_stored"]) == ("revoked", "REVOKED", False)

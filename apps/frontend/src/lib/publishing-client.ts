@@ -240,6 +240,8 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   SCOPES_INSUFFICIENT: "The grant lacks a required scope (youtube.upload and youtube.readonly).",
   ACCOUNT_NEEDS_REAUTH: "The grant expired or was revoked: reconnect the channel.",
   CHANNEL_ALREADY_CONNECTED: "That YouTube channel is already connected to another account.",
+  ANALYTICS_TRANSPORT_DISABLED: "This server may connect the channel, but it does not read its results yet.",
+  REPORTING_TRANSPORT_DISABLED: "This server may connect the channel, but it does not read its results yet.",
   VIDEO_NOT_FOUND: "No publication of this channel has this video.",
   CONNECTION_OF_ANOTHER_KIND: "This channel was connected in another way. Connect it again, or ask the administrator.",
   GOOGLE_CLIENT_SECRET_ABSENT: "The Google access of this server is not complete.",

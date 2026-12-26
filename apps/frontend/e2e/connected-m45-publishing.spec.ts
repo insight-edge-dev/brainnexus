@@ -87,7 +87,7 @@ test("YouTube: three answers, a preview of exactly what would be sent, then the 
 
 test("YouTube: a refusal is said in words and nothing is planned", async ({ page }) => {
   const log = await openPiece(page, approved("HUMAN_PUBLICATION"), (c) =>
-    c.path === "youtube/jobs/preview" ? { status: 409, body: { detail: { code: "NOT_ONE_FILE", message: "This piece has several files. One YouTube video is one file." } } } : undefined,
+    c.path === "youtube/jobs/preview" ? { status: 409, body: { error_code: "NOT_ONE_FILE", message: "This piece has several files. One YouTube video is one file.", retryable: false } } : undefined,
   );
   await answer(page);
   await page.getByTestId("content-yt-preview-go").click();
@@ -103,7 +103,7 @@ test("YouTube: a piece approved for the rehearsal only cannot be planned", async
 });
 
 // ---- release by hand ------------------------------------------------------------------------------------------------
-const YT_JOB = job(ID, "HELD", { format: "short_video", last_code: "WAITS_FOR_RELEASE", attempts: 0, progress: WAITING, content: { title: SHEET.title, privacy_status: "private" } });
+const YT_JOB = job(ID, "HELD", { format: "short_video", last_code: "WAITS_FOR_RELEASE", attempts: 0, progress: WAITING, content: { title: SHEET.title, privacy_status: "private", media_sha256: SLIDE1 } });
 const YT_PACK = { ...SHEET, job_id: ID, approval_id: "fx-ap", channel_url: null, may_post: false, test_material: true, notes: ["DO NOT UPLOAD. This package is for checking only."], steps: ["Compare the video.", "Do not upload."] };
 const STATUS = { open: false, reasons: [{ code: "NOT_DEPLOYED", message: "This is a development or test installation." }], release: null, roles: { review: "release_reviewer", go: "release_human", place: "publisher" } };
 const placed = {
