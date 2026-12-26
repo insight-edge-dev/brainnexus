@@ -673,3 +673,9 @@ dialog.drawer::backdrop { background: rgba(3, 7, 13, 0.6); }
   .data-table td[data-label] { display: flex; justify-content: space-between; gap: 14px; } .data-table td[data-label]::before { content: attr(data-label); flex: none; color: var(--text-3); }
   .data-table td[data-wide] { display: none; } .data-table-open .btn { width: 100%; margin-top: 6px; }
 }
+
+/* ---------- feeding knowledge (Mission 45): the place for files and the steps of a job ---------- */
+.dropzone { display: grid; justify-items: center; gap: 8px; padding: 26px 18px; text-align: center; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-field); }
+.dropzone p { margin: 0; } .dropzone[data-over] { border-color: var(--cyan); background: var(--cyan-soft); }
+.step-dots { display: inline-flex; gap: 4px; } .step-dots i { width: 22px; height: 4px; border-radius: 4px; background: var(--border-strong); }
+.step-dots i[data-done] { background: var(--cyan); } .step-dots i[data-now] { background: var(--cyan-text); opacity: 0.55; }

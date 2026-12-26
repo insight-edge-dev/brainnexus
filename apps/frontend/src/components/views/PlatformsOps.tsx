@@ -4,28 +4,29 @@
  * Final mission FM-6 (pass 2): platform connector operations on /platforms over fm-5's /sandbox/v1/platforms/*.
  * Connectors (with the exact blocker of every disabled platform and the website), readiness, channel health, channel
  * config (expected_version; vault reference names only), format limits + validation, YouTube quota check, work orders
- * (create, detail, manual receipt, requeue, cancel; dispatch shows its permanent 409 blocker), recorded imports, native
- * analytics/feedback views and YouTube OAuth start (exchange disabled). Nothing here sends or publishes anything.
+ * (create, detail, manual receipt, requeue, cancel), recorded imports and native analytics/feedback views. A channel is
+ * connected in the client workspace. Nothing here sends or publishes anything.
  */
+import Link from "next/link";
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type {
   BrandList,
   PlatformChannelConfigView,
-  PlatformOAuthStartView,
   PlatformWorkOrderView,
 } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
-import { DISPATCH_BLOCKER, OAUTH_CALLBACK_BLOCKER, parseCredentialRefs, parseObject, parseQuotaOps, platformsApi } from "../../lib/platforms-client";
+import { DISPATCH_BLOCKER, parseCredentialRefs, platformsApi } from "../../lib/platforms-client";
+import { commentRows, EMPTY_COMMENT, EMPTY_FIGURE, EMPTY_POST, figureRows, isoDay, postContent, postErrors, quotaOps, type PostPlatform } from "../../lib/platform-forms";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
-import { TS_MS } from "../../lib/validators";
 import { ConnectionError } from "../ConnectionError";
 import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { BrandSelect, errText, newKey, useActorRoles } from "../forms/shared";
+import { ChannelSelect, CommentLines, FigureLines, PostFields, useChannels } from "../m45/PlatformForms";
 
 function hostOf(u: string): string {
   try {
@@ -224,7 +225,6 @@ function ConfigEditor({ c, brand, block, act, onSaved }: { c: PlatformChannelCon
     set(e.target.value);
     if (act.result) act.clear();
   };
-  const oauth = useAction<PlatformOAuthStartView>();
   const parsedRefs = parseCredentialRefs(refs);
   const errors: string[] = [];
   if (!name.trim()) errors.push("Display name is required");
@@ -300,9 +300,9 @@ function ConfigEditor({ c, brand, block, act, onSaved }: { c: PlatformChannelCon
           {events ? "Hide history" : "Change history"}
         </button>
         {c.platform === "youtube" && (
-          <button type="button" className="btn" disabled={oauth.busy || block !== null} onClick={() => oauth.run(() => platformsApi.oauthStart(c.channel_id, brand, newKey()))} data-testid="platform-oauth-start">
-            Start YouTube OAuth (prepare only)
-          </button>
+          <Link className="btn" href="/workspace?tab=connections" data-testid="platform-connect-youtube">
+            Connect with YouTube
+          </Link>
         )}
       </div>
       <Block reason={block} testId="platform-config-block" />
@@ -312,17 +312,6 @@ function ConfigEditor({ c, brand, block, act, onSaved }: { c: PlatformChannelCon
           <Notice tone="ok">Saved as version {act.result.version}.</Notice>
         </div>
       )}
-      {oauth.error && <Notice tone="bad">{oauth.error}</Notice>}
-      {oauth.result && (
-        <Notice tone="warn">
-          <span data-testid="platform-oauth-result">
-            OAuth prepared (state {shortId(oauth.result.state_id)}, PKCE {oauth.result.code_challenge_method}, expires {formatUtc(oauth.result.expires_at)}). Client id reference{" "}
-            <code>{oauth.result.client_id_ref}</code> resolved: {String(oauth.result.client_id_resolved)}; token stored: {String(oauth.result.token_stored)}. Authorization URL template:{" "}
-            <code>{oauth.result.authorization_url_template}</code>. {OAUTH_CALLBACK_BLOCKER}
-          </span>
-        </Notice>
-      )}
-      {c.platform === "youtube" && !oauth.result && <p className="small muted">{OAUTH_CALLBACK_BLOCKER}</p>}
       {events && (
         <Load load={loadEvents} label="config history">
           {(d) =>
@@ -361,13 +350,13 @@ function Channels({ brand, block }: { brand: string; block: string | null }) {
 
 function FormatTools() {
   const id = useId();
-  const [platform, setPlatform] = useState("youtube");
-  const [content, setContent] = useState('{"title": "Sample title", "description": "Sample description"}');
-  const [ops, setOps] = useState("videos.insert 2026-12-22T09:00:00.000Z");
+  const [platform, setPlatform] = useState<PostPlatform>("youtube");
+  const [post, setPost] = useState(EMPTY_POST);
+  const [plan, setPlan] = useState(() => ({ day: isoDay(Date.now()), uploads: "1", covers: "1", captions: "1" }));
   const v = useAction<Awaited<ReturnType<typeof platformsApi.validate>>>();
   const qa = useAction<Awaited<ReturnType<typeof platformsApi.quota>>>();
-  const parsed = parseObject(content, "Content");
-  const parsedOps = parseQuotaOps(ops);
+  const missing = postErrors(platform, post);
+  const day = quotaOps(plan);
   return (
     <>
       <Load load={platformsApi.limits} label="format limits">
@@ -398,50 +387,59 @@ function FormatTools() {
           </div>
         )}
       </Load>
-      <div className="grid grid-2">
-        <div className="field">
-          <label htmlFor={`${id}-p`}>Validate for platform</label>
-          <select id={`${id}-p`} className="select" value={platform} onChange={(e) => setPlatform(e.target.value)} data-testid="platform-validate-platform">
-            {["youtube", "whatsapp", "instagram", "facebook", "x", "telegram", "website"].map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-c`}>Content (for technicians)</label>
-          <textarea id={`${id}-c`} className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} />
-        </div>
+      <h3>Check the words of a post</h3>
+      <div className="field">
+        <label htmlFor={`${id}-p`}>Platform</label>
+        <select id={`${id}-p`} className="select" value={platform} onChange={(e) => (setPlatform(e.target.value as PostPlatform), v.clear())} data-testid="platform-validate-platform">
+          <option value="youtube">YouTube</option>
+          <option value="whatsapp">WhatsApp Channel</option>
+        </select>
       </div>
-      {!parsed.ok && <p className="muted small">{parsed.error}</p>}
+      <PostFields platform={platform} d={post} onChange={(d) => (setPost(d), v.clear())} testId="platform-validate-post" words />
+      {missing.length > 0 && <p className="muted small">{missing.join(". ")}.</p>}
       <div className="btn-row">
-        <button type="button" className="btn" disabled={v.busy || !parsed.ok} onClick={() => parsed.ok && v.run(() => platformsApi.validate(platform, parsed.value, newKey()))} data-testid="platform-validate">
-          Validate format
+        <button type="button" className="btn" disabled={v.busy || missing.length > 0} onClick={() => v.run(() => platformsApi.validate(platform, postContent(platform, post), newKey()))} data-testid="platform-validate">
+          Check
         </button>
       </div>
-      {v.error && <Notice tone="bad">{v.error} (disabled platforms answer PLATFORM_DISABLED; the website answers WEBSITE_SCOPE_PENDING)</Notice>}
+      {v.error && <Notice tone="bad">{v.error}</Notice>}
       {v.result && (
         <Notice tone={v.result.verdict === "INVALID" ? "bad" : "ok"}>
           <span data-testid="platform-validate-result">
-            {v.result.verdict}: {v.result.issues.length ? v.result.issues.map((i) => `${i.severity} ${i.field} ${i.code} — ${i.message}`).join("; ") : "no issues"}
+            {v.result.verdict === "INVALID" ? "Not allowed on this platform. " : "Fits the documented rules. "}
+            {v.result.issues.map((i) => `${humanize(i.field)}: ${i.message}`).join("; ")}
           </span>
         </Notice>
       )}
-      <div className="field">
-        <label htmlFor={`${id}-q`}>YouTube quota check (one &quot;method UTC-timestamp&quot; per line)</label>
-        <textarea id={`${id}-q`} className="input" rows={2} value={ops} onChange={(e) => setOps(e.target.value)} />
+      <h3>Does one day of uploads fit?</h3>
+      <div className="grid grid-2">
+        {(
+          [
+            ["day", "Day", "date"],
+            ["uploads", "Videos", "number"],
+            ["covers", "Cover pictures", "number"],
+            ["captions", "Caption files", "number"],
+          ] as const
+        ).map(([k, label, type]) => (
+          <label key={k} className="field">
+            <span>{label}</span>
+            <input className="input" type={type} min={type === "number" ? 0 : undefined} value={plan[k]} onChange={(e) => (setPlan({ ...plan, [k]: e.target.value }), qa.clear())} data-testid={`platform-quota-${k}`} />
+          </label>
+        ))}
       </div>
-      {!parsedOps.ok && <p className="muted small">{parsedOps.error}</p>}
+      {day.error && <p className="muted small">{day.error}</p>}
       <div className="btn-row">
-        <button type="button" className="btn" disabled={qa.busy || !parsedOps.ok} onClick={() => parsedOps.ok && qa.run(() => platformsApi.quota(parsedOps.value, newKey()))} data-testid="platform-quota">
-          Check quota
+        <button type="button" className="btn" disabled={qa.busy || day.error !== null} onClick={() => qa.run(() => platformsApi.quota(day.ops, newKey()))} data-testid="platform-quota">
+          Check the day
         </button>
       </div>
       {qa.error && <Notice tone="bad">{qa.error}</Notice>}
       {qa.result && (
         <Notice tone={qa.result.ok ? "ok" : "warn"}>
-          {qa.result.code} ({qa.result.quota_source}): {qa.result.days.map((d) => `${d.day} ${d.units} units, ${d.uploads} upload(s) ${d.fits ? "fits" : "exceeds"}`).join("; ")}
+          <span data-testid="platform-quota-result">
+            {qa.result.days.map((d) => `${d.day}: ${d.uploads} upload(s) and ${d.units} further units ${d.fits ? "fit" : "do not fit"}`).join("; ")}. Compared with the standard allowance YouTube documents, not with
+            a figure of your own project.
+          </span>
         </Notice>
       )}
     </>
@@ -453,12 +451,12 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
   const [reason, setReason] = useState("");
   const [reconciled, setReconciled] = useState(false);
   const [kind, setKind] = useState<"PUBLISHED" | "FAILED">("PUBLISHED");
-  const [observedAt, setObservedAt] = useState(new Date().toISOString().replace(/\.\d{3}Z$/, ".000Z"));
+  const [observedAt, setObservedAt] = useState("");
   const [url, setUrl] = useState("");
   const [failure, setFailure] = useState("TIMEOUT");
   const act = useAction<PlatformWorkOrderView>();
   const reasonOk = reason.trim().length >= 3;
-  const tsOk = TS_MS.test(observedAt);
+  const tsOk = !Number.isNaN(Date.parse(observedAt));
   const done = w.state === "CANCELLED" || w.state === "RECEIPT_RECORDED" || w.state === "FAILED_TERMINAL";
   return (
     <div className="stack" data-testid="work-order-detail" data-state={w.state}>
@@ -492,8 +490,8 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
               </select>
             </div>
             <div className="field">
-              <label htmlFor={`${id}-o`}>Observed at (UTC)</label>
-              <input id={`${id}-o`} className="input" value={observedAt} onChange={(e) => setObservedAt(e.target.value)} />
+              <label htmlFor={`${id}-o`}>Seen at (your local time)</label>
+              <input id={`${id}-o`} className="input" type="datetime-local" value={observedAt} onChange={(e) => setObservedAt(e.target.value)} />
             </div>
             {kind === "PUBLISHED" ? (
               <div className="field">
@@ -526,7 +524,7 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
                         brand_id: brand || null,
                         kind,
                         asset_sha256: w.asset_sha256,
-                        observed_at: observedAt,
+                        observed_at: new Date(observedAt).toISOString(),
                         placement_url: kind === "PUBLISHED" ? url.trim() || null : null,
                         failure_code: kind === "FAILED" ? (failure as NonNullable<Parameters<typeof platformsApi.receipt>[1]["failure_code"]>) : null,
                         synthetic: true,
@@ -541,7 +539,7 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
               Record test receipt
             </button>
           </div>
-          {!tsOk && <p className="small muted">Observed at: UTC timestamp like 2026-12-22T09:00:00.000Z.</p>}
+          {!tsOk && <p className="small muted">Say when you saw it.</p>}
           <div className="field">
             <label htmlFor={`${id}-r`}>Reason (requeue / cancel, 3+ characters)</label>
             <input id={`${id}-r`} className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="work-order-reason" />
@@ -573,30 +571,25 @@ function WorkOrders({ brand, pub, editor }: { brand: string; pub: string | null;
   const [open, setOpen] = useState<string | null>(null);
   const [channel, setChannel] = useState("");
   const [sha, setSha] = useState("");
-  const [content, setContent] = useState('{"text": "Sample message (test data)"}');
+  const [post, setPost] = useState(EMPTY_POST);
+  const channels = useChannels(brand);
+  const platform = channels.state.data?.items.find((c) => c.channel_id === channel)?.platform;
   const create = useAction<PlatformWorkOrderView>();
   const load = useCallback(() => platformsApi.workOrders(brand), [brand]);
-  const parsed = parseObject(content, "Content");
   const errors: string[] = [];
-  if (!channel.trim()) errors.push("Channel id is required");
+  if (!platform) errors.push("Choose a channel");
   if (!/^[0-9a-f]{64}$/.test(sha.trim())) errors.push("Checksum of the file: copy it from the Media Library");
-  if (!parsed.ok) errors.push(parsed.error);
+  if (platform) errors.push(...postErrors(platform, post));
   return (
     <>
       <div className="grid grid-2">
-        <div className="field">
-          <label htmlFor={`${id}-c`}>Channel id</label>
-          <input id={`${id}-c`} className="input" value={channel} onChange={(e) => setChannel(e.target.value)} data-testid="work-order-channel" />
-        </div>
+        <ChannelSelect s={channels} value={channel} onChange={setChannel} testId="work-order-channel" />
         <div className="field">
           <label htmlFor={`${id}-s`}>Checksum of the approved file</label>
-          <input id={`${id}-s`} className="input" value={sha} onChange={(e) => setSha(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-j`}>Content (for technicians)</label>
-          <textarea id={`${id}-j`} className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} />
+          <input id={`${id}-s`} className="input" value={sha} onChange={(e) => setSha(e.target.value)} data-testid="work-order-sha" />
         </div>
       </div>
+      {platform ? <PostFields platform={platform} d={post} onChange={setPost} testId="work-order-post" /> : null}
       {errors.length > 0 && <ul className="muted small" data-testid="work-order-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <div className="btn-row">
         <button
@@ -604,7 +597,7 @@ function WorkOrders({ brand, pub, editor }: { brand: string; pub: string | null;
           className="btn btn-primary"
           disabled={create.busy || errors.length > 0 || editor !== null}
           data-testid="work-order-create"
-          onClick={() => parsed.ok && create.run(() => platformsApi.createWorkOrder({ brand_id: brand || null, channel_id: channel.trim(), asset_sha256: sha.trim(), content: parsed.value, intent_id: null }, newKey()), () => setN((x) => x + 1))}
+          onClick={() => platform && create.run(() => platformsApi.createWorkOrder({ brand_id: brand || null, channel_id: channel, asset_sha256: sha.trim(), content: postContent(platform, post, sha), intent_id: null }, newKey()), () => setN((x) => x + 1))}
         >
           Prepare work order (held, never sent)
         </button>
@@ -647,24 +640,16 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
   const [n, setN] = useState(0);
   const [channel, setChannel] = useState("");
   const [kind, setKind] = useState<"analytics" | "feedback">("analytics");
-  const [start, setStart] = useState("2026-12-01T00:00:00.000Z");
-  const [end, setEnd] = useState("2026-12-08T00:00:00.000Z");
-  const [rows, setRows] = useState('[{"metric": "views", "value": 10}]');
+  const [start, setStart] = useState(() => isoDay(Date.now() - 7 * 86_400_000));
+  const [end, setEnd] = useState(() => isoDay(Date.now() - 86_400_000));
+  const [figures, setFigures] = useState([EMPTY_FIGURE]);
+  const [comments, setComments] = useState([EMPTY_COMMENT]);
+  const channels = useChannels(brand);
   const create = useAction<Awaited<ReturnType<typeof platformsApi.createImport>>>();
   const load = useCallback(() => platformsApi.imports(brand), [brand]);
   const loadA = useCallback(() => Promise.all([platformsApi.nativeAnalytics("youtube", brand), platformsApi.nativeAnalytics("whatsapp", brand), platformsApi.nativeFeedback("youtube", brand), platformsApi.nativeFeedback("whatsapp", brand)]), [brand]);
-  let parsedRows: Record<string, unknown>[] | null = null;
-  try {
-    const v: unknown = JSON.parse(rows);
-    if (Array.isArray(v) && v.every((x) => x && typeof x === "object" && !Array.isArray(x))) parsedRows = v as Record<string, unknown>[];
-  } catch {
-    parsedRows = null;
-  }
-  const errors: string[] = [];
-  if (!channel.trim()) errors.push("Channel id is required");
-  if (!TS_MS.test(start) || !TS_MS.test(end)) errors.push("Period: UTC timestamps with milliseconds");
-  else if (Date.parse(end) <= Date.parse(start)) errors.push("Period end must be after period start");
-  if (!parsedRows) errors.push("Rows: not in the expected form");
+  const said = kind === "analytics" ? figureRows(figures) : commentRows(comments);
+  const errors = [...(channel ? [] : ["Choose a channel"]), ...(start && end && start <= end ? [] : ["Choose the first and the last day, in this order"]), ...said.errors];
   return (
     <>
       <Load load={loadA} label="native analytics and feedback">
@@ -681,37 +666,31 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
         )}
       </Load>
       <div className="grid grid-2">
-        <div className="field">
-          <label htmlFor={`${id}-c`}>Channel id</label>
-          <input id={`${id}-c`} className="input" value={channel} onChange={(e) => setChannel(e.target.value)} />
-        </div>
+        <ChannelSelect s={channels} value={channel} onChange={setChannel} testId="platform-import-channel" />
         <div className="field">
           <label htmlFor={`${id}-k`}>Kind</label>
-          <select id={`${id}-k`} className="select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            <option value="analytics">analytics</option>
-            <option value="feedback">feedback</option>
+          <select id={`${id}-k`} className="select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} data-testid="platform-import-kind">
+            <option value="analytics">Figures</option>
+            <option value="feedback">Comments</option>
           </select>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-s`}>Period start (UTC)</label>
-          <input id={`${id}-s`} className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+          <label htmlFor={`${id}-s`}>First day</label>
+          <input id={`${id}-s`} type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-e`}>Period end (UTC)</label>
-          <input id={`${id}-e`} className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-r`}>Rows (for technicians; personal data is removed)</label>
-          <textarea id={`${id}-r`} className="input" rows={2} value={rows} onChange={(e) => setRows(e.target.value)} />
+          <label htmlFor={`${id}-e`}>Last day</label>
+          <input id={`${id}-e`} type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
       </div>
+      {kind === "analytics" ? <FigureLines rows={figures} onChange={setFigures} /> : <CommentLines rows={comments} onChange={setComments} />}
       {errors.length > 0 && <ul className="muted small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <div className="btn-row">
         <button
           type="button"
           className="btn"
           disabled={create.busy || errors.length > 0 || editor !== null}
-          onClick={() => parsedRows && create.run(() => platformsApi.createImport({ brand_id: brand || null, channel_id: channel.trim(), kind, period_start: start, period_end: end, rows: parsedRows!, synthetic: true }, newKey()), () => setN((x) => x + 1))}
+          onClick={() => create.run(() => platformsApi.createImport({ brand_id: brand || null, channel_id: channel, kind, period_start: start, period_end: end, rows: said.rows, synthetic: true }, newKey()), () => setN((x) => x + 1))}
           data-testid="platform-import-create"
         >
           Record test import

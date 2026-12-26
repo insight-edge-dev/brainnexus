@@ -35,6 +35,7 @@ from typing import Any, Callable
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
+from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
@@ -48,6 +49,7 @@ from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import events as EV
 from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
+from brain_nexus.workflows.automation import schedule_proposal as SP
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"sandbox_approver", "tenant_admin"})
@@ -672,10 +674,12 @@ class AutomationStore:
     # ---- schedules -------------------------------------------------------------------------------------------
     def add_schedule(self, p: Principal, tenant_id: str | None, aid: str, body: dict[str, Any]) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
-        spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            if not body.get("timezone"):  # Mission 45: the local time of the account, else of the brand
+                body = {**body, "timezone": SP.local_timezone(conn, tid, a["brand_id"], body.get("account_id"))[0]}
+            spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
             if a["status"] == "archived":
                 raise ClientError(409, "AUTOMATION_ARCHIVED", "an archived automation cannot be scheduled")
             acc = body.get("account_id")
@@ -1172,6 +1176,7 @@ class AutomationStore:
                               {"max_concurrent_runs": lim["max_concurrent_runs"]})
         rid = uuid.uuid4()
         plan = D.compile_plan(v["definition"], res)
+        house_language(conn, tid, a["brand_id"], v["definition"], plan)
         if plan.get("narration"):  # Mission 39 lane J: voice consent recorded per run (re-checked before any request)
             nar = plan["narration"]
             if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
