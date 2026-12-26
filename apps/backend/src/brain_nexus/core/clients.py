@@ -51,6 +51,8 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "archived": frozenset(),
 }
 BRAND_STATUSES = ("active", "paused", "archived")
+# What a plan can set, with the highest value the client's row accepts (CHECK constraints of 0023)
+PLAN_LIMIT_MAX = {"max_brands": 1000, "max_accounts": 10000, "max_automations": 10000, "max_concurrent_runs": 100}
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 SETTINGS_KEYS = frozenset({"default_language", "default_timezone", "industry", "regulated", "approval_policy",
                            "brand_voice", "content_pillars", "notification_channels", "knowledge_base_enabled",
@@ -395,6 +397,9 @@ class ClientStore:
         require_client_admin(p, tid)
         if "plan_id" in body and not is_platform_admin(p):
             raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator changes the plan")
+        if tid == operator_tenant() and (body.get("settings") or {}).get("team_roster_required"):
+            raise ClientError(409, "PLATFORM_ADMIN_NOT_IN_TEAM", "the platform organization cannot require a team list: it"
+                              " would lock out its administrators")  # Mission 45
         with self.db.scoped(tid) as conn:
             cur = self._tenant(conn, tid)
             if cur["status"] == "archived":
@@ -402,13 +407,15 @@ class ClientStore:
             if cur["version"] != body["expected_version"]:
                 raise ClientError(409, "VERSION_CONFLICT", "client changed since it was read",
                                   {"version": cur["version"]})
+            if body.get("plan_id", cur["plan_id"]) != cur["plan_id"]:  # Mission 45: its limits would silently stay
+                raise ClientError(409, "PLAN_CHANGE_NEEDS_CONFIRMATION", "a new plan changes the limits: read them first and"
+                                  " confirm them (POST /platform/clients/{tenant_id}/plan)")
             settings = cur["settings"]
             if body.get("settings") is not None:
                 settings = {**settings, **_check_settings(dict(body["settings"]))}
-            conn.execute(text("UPDATE tenants SET display_name=:n, plan_id=:p, settings=CAST(:s AS jsonb),"
+            conn.execute(text("UPDATE tenants SET display_name=:n, settings=CAST(:s AS jsonb),"
                               " version=version+1, updated_at=now() WHERE tenant_id=:t"),
-                         {"n": body.get("display_name") or cur["display_name"], "p": body.get("plan_id",
-                          cur["plan_id"]), "s": _json(settings), "t": tid})
+                         {"n": body.get("display_name") or cur["display_name"], "s": _json(settings), "t": tid})
             self._audit_both(conn, p, tid, "client.updated", {"fields": sorted(k for k in body
                                                                               if k != "expected_version")})
         return self.get(p, tid)
@@ -436,6 +443,71 @@ class ClientStore:
                 {**new, "o": _json(body.get("overrides") or cur["overrides"]), "a": p.actor_id, "t": tenant_id})
             self._audit_both(conn, p, tenant_id, "client.limits_changed",
                              {"before": {f: cur[f] for f in fields}, "after": new})
+        return self.get(p, tenant_id)
+
+    # ---- plan change (Mission 45) ------------------------------------------------------------------------------
+    def _plan_change(self, conn: Connection, tid: str, plan_id: str | None) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What the change would do, read in this transaction. A plan sets only the limits it names; everything else, and
+        all of it when the client gets no plan, stays as it is."""
+        cur = self._tenant(conn, tid)
+        if cur["status"] == "archived":
+            raise ClientError(409, "CLIENT_ARCHIVED", "an archived client cannot be edited")
+        ent = conn.execute(text("SELECT * FROM client_entitlements WHERE tenant_id=:t FOR UPDATE"),
+                           {"t": tid}).mappings().first()
+        if ent is None:
+            raise ClientError(404, "NOT_FOUND", "client has no entitlements row")
+        plan = None
+        if plan_id is not None:
+            plan = conn.execute(text("SELECT plan_id, name, limits, active, version FROM subscription_plans WHERE plan_id=:p"),
+                                {"p": plan_id}).mappings().first()
+            if plan is None or not plan["active"]:
+                raise ClientError(422, "PLAN_UNAVAILABLE", "plan not found or inactive")
+        if plan and any(not 0 <= int(v) <= PLAN_LIMIT_MAX.get(k, 0) for k, v in plan["limits"].items()):
+            raise ClientError(422, "PLAN_UNAVAILABLE", "a limit of this plan is out of range; correct the plan first")
+        used = {"max_brands": "brands", "max_accounts": "social_accounts", "max_automations": "automations"}
+        limits = []
+        for f in PLAN_LIMIT_MAX:
+            now = conn.execute(text(f"SELECT count(*) FROM {used[f]} WHERE tenant_id=:t AND status <> 'archived'"),
+                               {"t": tid}).scalar_one() if f in used else None
+            new = int(plan["limits"].get(f, ent[f])) if plan else ent[f]
+            limits.append({"limit": f, "old": ent[f], "new": new, "in_use": now, "too_low": now is not None and now > new})
+        return ({"tenant_id": tid, "old_plan_id": cur["plan_id"], "new_plan_id": plan_id,
+                 "new_plan_name": plan["name"] if plan else None, "client_version": cur["version"],
+                 "limits_version": ent["version"], "limits": limits,
+                 "changes": sum(x["old"] != x["new"] for x in limits)}, dict(ent))
+
+    def plan_preview(self, p: Principal, tenant_id: str, plan_id: str | None) -> dict[str, Any]:
+        """The old and the new limits, side by side. Changes nothing."""
+        require_platform_admin(p)
+        with self.db.scoped(tenant_id) as conn:
+            return self._plan_change(conn, tenant_id, plan_id)[0]
+
+    def change_plan(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The plan and its limits together, only as they were shown: ``confirmed_limits`` are the new values the person
+        read. A plan, a client or limits that changed in between are refused. What a client already has stays, also above
+        a lower limit; only new ones are refused then."""
+        require_platform_admin(p)
+        with self.db.scoped(tenant_id) as conn:
+            ch, ent = self._plan_change(conn, tenant_id, body["plan_id"])
+            if (ch["client_version"], ch["limits_version"]) != (body["expected_client_version"], body["expected_limits_version"]):
+                raise ClientError(409, "VERSION_CONFLICT", "the client or its limits changed since they were read",
+                                  {"client_version": ch["client_version"], "limits_version": ch["limits_version"]})
+            new = {x["limit"]: x["new"] for x in ch["limits"]}
+            if body["confirmed_limits"] != new:
+                raise ClientError(409, "PLAN_LIMITS_CHANGED", "the limits of the plan are not the ones that were confirmed;"
+                                  " read them again", {"limits": new})
+            if ch["old_plan_id"] == ch["new_plan_id"] and not ch["changes"]:
+                raise ClientError(409, "NOTHING_TO_CHANGE", "the client has this plan and its limits already")
+            conn.execute(text("UPDATE tenants SET plan_id=:p, version=version+1, updated_at=now() WHERE tenant_id=:t"),
+                         {"p": body["plan_id"], "t": tenant_id})
+            conn.execute(text(
+                "UPDATE client_entitlements SET plan_id=:p, max_brands=:max_brands, max_accounts=:max_accounts,"
+                " max_automations=:max_automations, max_concurrent_runs=:max_concurrent_runs, version=version+1,"
+                " updated_by=:a, updated_at=now() WHERE tenant_id=:t"),
+                {**new, "p": body["plan_id"], "a": p.actor_id, "t": tenant_id})
+            self._audit_both(conn, p, tenant_id, "client.plan_changed", {
+                "plan_before": ch["old_plan_id"], "plan_after": ch["new_plan_id"], "reason": body["reason"][:500],
+                "before": {f: ent[f] for f in PLAN_LIMIT_MAX}, "after": new})
         return self.get(p, tenant_id)
 
     # ---- lifecycle -------------------------------------------------------------------------------------------
@@ -618,10 +690,12 @@ class ClientStore:
         require_platform_admin(p)
         if not SLUG.match(body["plan_id"]):
             raise ClientError(422, "VALIDATION_FAILED", "plan_id must be a lowercase slug")
-        bad = {k for k in body.get("limits") or {} if k not in ("max_brands", "max_accounts", "max_automations",
-                                                                  "max_concurrent_runs")}
+        bad = set(body.get("limits") or {}) - set(PLAN_LIMIT_MAX)
         if bad:
             raise ClientError(422, "VALIDATION_FAILED", "unknown plan limits", {"unknown": sorted(bad)})
+        over = {k: PLAN_LIMIT_MAX[k] for k, v in (body.get("limits") or {}).items() if not 0 <= v <= PLAN_LIMIT_MAX[k]}
+        if over:  # Mission 45: such a plan could never be given to a client
+            raise ClientError(422, "VALIDATION_FAILED", "a plan limit is out of range", {"highest": over})
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
             cur = conn.execute(text("SELECT version FROM subscription_plans WHERE plan_id=:p FOR UPDATE"),

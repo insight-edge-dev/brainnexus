@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { automationsApi, microcredits, type Template } from "../../lib/multiclient-client";
+import { automationHref, automationsApi, microcredits, type Template } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { countText } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -124,7 +124,7 @@ function List({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; 
                     {l.items.map((a) => (
                       <tr key={a.automation_id} data-testid="auto-row" data-status={a.status}>
                         <td>
-                          <Link href={`/automations/${encodeURIComponent(a.automation_id)}`} className="cell-title" data-testid="auto-link">
+                          <Link href={automationHref(a.automation_id, tp, brandId)} className="cell-title" data-testid="auto-link">
                             {a.name}
                           </Link>
                           <div className="cell-sub">{humanize(a.template_id)}</div>
@@ -176,7 +176,7 @@ function CreateFromTemplate({ mode, tp, brandId }: { mode: ApiMode; tp: string |
         void a.run(async () => {
           const settings = { ...(topic.trim() ? { topic_hint: topic.trim() } : {}), ...(accountIds.length ? { account_ids: accountIds } : {}) };
           const r = await automationsApi.create(tp, { brand_id: brandId, name: name.trim(), template_id: tpl, ...(Object.keys(settings).length ? { settings } : {}) });
-          router.push(`/automations/${encodeURIComponent(r.automation_id)}`);
+          router.push(automationHref(r.automation_id, tp, brandId));
           return `Automation ${r.name} created as draft v${r.latest_version}.`;
         });
       }}

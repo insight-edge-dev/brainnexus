@@ -100,6 +100,16 @@ class ClientLimits(_In):
     overrides: dict[str, Any] | None = None
 
 
+class PlanChangeIn(_In):
+    """Mission 45: what the person read before confirming. Anything else since then is refused."""
+
+    plan_id: str | None = Field(max_length=63, description="null: no plan; the limits then stay as they are")
+    confirmed_limits: dict[str, int] = Field(description="the new values of plan-preview, exactly")
+    expected_client_version: int = Field(ge=0)
+    expected_limits_version: int = Field(ge=0)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class BrandUpdate(_In):
     expected_version: int = Field(ge=0)
     name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -266,6 +276,25 @@ class EntitlementsOut(_Out):
     max_automations: int
     max_concurrent_runs: int
     version: int
+
+
+class PlanLimitChange(BaseModel):
+    limit: Literal["max_brands", "max_accounts", "max_automations", "max_concurrent_runs"]
+    old: int
+    new: int
+    in_use: int | None = Field(description="what the client has now; null where nothing is counted")
+    too_low: bool = Field(description="the client has more than the new limit: it stays, but nothing can be added")
+
+
+class PlanChangePreview(BaseModel):
+    tenant_id: str
+    old_plan_id: str | None
+    new_plan_id: str | None
+    new_plan_name: str | None
+    client_version: int
+    limits_version: int
+    limits: list[PlanLimitChange]
+    changes: int
 
 
 class ClientOut(_Out):
@@ -632,6 +661,16 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     @plat.put("/clients/{tenant_id}/limits", response_model=ClientOut)
     def limits(tenant_id: str, body: ClientLimits, authorization: str | None = Header(default=None)):
         return call(clients.set_limits, svc.principal(authorization), tenant_id, body.model_dump())
+
+    @plat.get("/clients/{tenant_id}/plan-preview", response_model=PlanChangePreview)
+    def plan_preview(tenant_id: str, plan_id: str | None = None, authorization: str | None = Header(default=None)):
+        """Mission 45: the old and the new limits of a plan change. Changes nothing. Without ``plan_id``: no plan."""
+        return call(clients.plan_preview, svc.principal(authorization), tenant_id, plan_id)
+
+    @plat.post("/clients/{tenant_id}/plan", response_model=ClientOut)
+    def change_plan(tenant_id: str, body: PlanChangeIn, authorization: str | None = Header(default=None)):
+        """Mission 45: the plan and its limits, as confirmed (``PLAN_LIMITS_CHANGED`` / ``VERSION_CONFLICT`` otherwise)."""
+        return call(clients.change_plan, svc.principal(authorization), tenant_id, body.model_dump())
 
     @plat.get("/plans", response_model=PlanList)
     def plans(authorization: str | None = Header(default=None)):

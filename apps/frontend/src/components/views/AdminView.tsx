@@ -12,7 +12,8 @@ import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { errText } from "../forms/shared";
+import { errText, useActorRoles } from "../forms/shared";
+import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
 import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 
@@ -29,6 +30,7 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   const access = useConnected(offline, useCallback(() => adminApi.access(), []));
   const a = access.state.data;
   const can = !!a?.can_administer;
+  const platform = !!useActorRoles(mode)?.includes("platform_admin");
   const disabledReason = offline
     ? "Offline Demo Mode: administration needs the connected backend."
     : a && !a.can_administer
@@ -38,6 +40,22 @@ export function AdminView({ mode }: { mode: ApiMode }) {
           ? "Signed out: sign in as a tenant admin."
           : `Access check failed: ${access.state.error?.message ?? "unknown error"}`
         : "Checking access…";
+  // Mission 45: the Super Admin manages the administrators of the platform. The people of a client are managed by that
+  // client's own administrator, so the cards for them would only be refusals here.
+  if (platform && !can)
+    return (
+      <>
+        <PageHeader
+          eyebrow="Administration"
+          title="Administrators"
+          subtitle="Who can manage the whole platform. The people of a client are managed in that client's workspace, under Team."
+        />
+        <div className="stack" data-testid="admin-page" data-can-administer="platform">
+          <PlatformAdminsCard mode={mode} />
+          <AccessCard offline={offline} access={a} reason={null} platform onChange={access.refresh} />
+        </div>
+      </>
+    );
   return (
     <>
       <PageHeader
@@ -55,7 +73,7 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   );
 }
 
-function AccessCard({ offline, access, reason, onChange }: { offline: boolean; access: AdminAccess | null; reason: string | null; onChange: () => void }) {
+function AccessCard({ offline, access, reason, platform = false, onChange }: { offline: boolean; access: AdminAccess | null; reason: string | null; platform?: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shell = useShellStatus();
@@ -109,7 +127,7 @@ function AccessCard({ offline, access, reason, onChange }: { offline: boolean; a
           <dd>{access.mfa ? "Verified for this session" : "Not verified"}</dd>
         </dl>
       )}
-      {reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may administer this tenant. Changes to your own access are refused.</Notice>}
+      {platform ? null : reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may administer this tenant. Changes to your own access are refused.</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}
       <div className="row">
         {!signedInOidc && (
@@ -121,7 +139,7 @@ function AccessCard({ offline, access, reason, onChange }: { offline: boolean; a
             title={loginAvailable ? "" : "Sign-in unavailable: no identity provider configured"}
             onClick={signIn}
           >
-            Sign in as tenant admin (tenant-wide)
+            {platform ? "Sign in" : "Sign in as tenant admin (tenant-wide)"}
           </button>
         )}
         {signedInOidc && (

@@ -41,6 +41,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.platform_admins import not_in_a_team_list
 from brain_nexus.infra.db import Database
 
 TEAM_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "viewer",
@@ -189,6 +190,7 @@ class TeamStore:
             if self._writable(conn, tid) == "suspended":
                 raise ClientError(403, "CLIENT_SUSPENDED", "a suspended client cannot add team members")
             self._lock(conn, tid)
+            not_in_a_team_list(conn, tid, body["actor_id"])
             self._brand_ok(conn, tid, brand)
             accts = check_accounts(conn, tid, brand, body.get("account_ids"))
             try:
@@ -220,6 +222,7 @@ class TeamStore:
             if cur["version"] != body["expected_version"]:
                 raise ClientError(409, "VERSION_CONFLICT", "team member changed since it was read",
                                   {"version": cur["version"]})
+            not_in_a_team_list(conn, tid, actor_id)
             brand = body["brand_id"] if "brand_id" in body else cur["brand_id"]
             roles = check_roles(body["roles"], brand) if body.get("roles") is not None else sorted(cur["roles"])
             if body.get("roles") is None and "brand_id" in body:
@@ -293,6 +296,7 @@ class TeamStore:
             if cur["version"] != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "team member changed since it was read",
                                   {"version": cur["version"]})
+            not_in_a_team_list(conn, tid, actor_id, cur["user_id"])
             if to not in LIFECYCLE.get(cur["status"], frozenset()):
                 raise ClientError(409, "INVALID_TRANSITION", f"{cur['status']} -> {to} is not allowed",
                                   {"allowed": sorted(LIFECYCLE.get(cur["status"], frozenset()))})

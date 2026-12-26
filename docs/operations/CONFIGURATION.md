@@ -236,6 +236,7 @@ Validate both templates: `./dev.sh deploy check` (= `tools/ci/deploy_check.sh`).
 |---|---|---|
 | `BN_SANDBOX_API_BASE` | | Backend base URL for the BFF (loopback, or an allow-listed internal host) |
 | `BN_SANDBOX_API_ALLOWED_HOSTS` | | Comma list of internal backend host names the BFF may call (deployment: `backend`) |
+| `BN_TRUST_PROXY_CLIENT_ADDRESS` | | `1` only where nothing but the TLS proxy reaches this server (deployment): the last `X-Forwarded-For` entry is passed to the backend's rate limit. Default: nothing is passed on |
 | `BN_SANDBOX_API_TOKEN` | S | Backend bearer token. **Server-only**, never `NEXT_PUBLIC_*`, never sent to the browser. |
 | `BN_API_MODE` | | `connected-sandbox` or offline mock |
 | `NEXT_PUBLIC_BN_API_MODE` | | Public mode flag (inlined into the bundle; never a secret) |

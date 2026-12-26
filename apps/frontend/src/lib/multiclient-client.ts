@@ -37,6 +37,8 @@ import type {
   KnowledgeOut,
   LifecycleList,
   PlanIn,
+  PlanChangeIn,
+  PlanChangePreview,
   PlanList,
   PlanOut,
   PlatformOverview,
@@ -419,11 +421,18 @@ export function runDetailFromWire(w: RunDetailWire): RunDetail {
     published: w.published,
   };
 }
+/** A page of one automation. `tenant` is set only for a platform administrator who looks at a client: the address then names
+ * the client, so the page opens on it in a new tab, after a reload and from a shared link too. */
+export function automationHref(automationId: string, tenant: string | null, brandId?: string | null, page = ""): string {
+  const q = tenant ? `?tenant=${encodeURIComponent(tenant)}${brandId ? `&brand=${encodeURIComponent(brandId)}` : ""}` : "";
+  return `/automations/${encodeURIComponent(automationId)}${page}${q}`;
+}
+
 /** Mission 38 central: the brand's manual-takeover fence (GET/POST /automations/takeovers/{brand_id}). */
 export type TakeoverState = TakeoverOut;
 /** Mission 40 PB: GET /automations/{id}/budget (read-only preflight: nothing is reserved). */
 export interface BudgetCheck {
-  scope: "account" | "automation" | "automation_runs_per_day" | "brand" | "client" | string;
+  scope: "account" | "automation" | "automation_runs_per_day" | "brand" | "client_credits" | "client" | string;
   ref?: string | null;
   code: string;
   limit: number;
@@ -589,6 +598,9 @@ export const platformApi = {
   transition: (tenantId: string, body: ClientTransition) => sandboxPost<ClientOut>(`platform/clients/${seg(tenantId)}/status`, body, intentKey("client-status")),
   setLimits: (tenantId: string, body: ClientLimits) => sandboxPut<ClientOut>(`platform/clients/${seg(tenantId)}/limits`, body),
   plans: () => sandboxGet<PlanList>("platform/plans"),
+  // Mission 45: the old and the new limits of a plan change, and the change with exactly those numbers.
+  planPreview: (tenantId: string, planId: string | null) => sandboxGet<PlanChangePreview>(`platform/clients/${seg(tenantId)}/plan-preview${qs({ plan_id: planId })}`),
+  changePlan: (tenantId: string, body: PlanChangeIn) => sandboxPost<ClientOut>(`platform/clients/${seg(tenantId)}/plan`, body, intentKey("client-plan")),
   savePlan: (body: PlanIn) => sandboxPut<PlanOut>("platform/plans", body),
 };
 
@@ -702,6 +714,9 @@ export function monthValid(m: string): boolean {
 export const ERROR_TEXT: Record<string, string> = {
   CLIENT_SUSPENDED: "This client is suspended: nothing new can be created or run until a platform administrator reactivates it.",
   CLIENT_ARCHIVED: "This client is archived: it is read-only.",
+  PLAN_LIMITS_CHANGED: "The plan was edited while you were reading it. The limits are shown again: check them and confirm once more.",
+  PLAN_UNAVAILABLE: "This plan cannot be used: it is switched off, or one of its limits is out of range. Correct it under Plans.",
+  NOTHING_TO_CHANGE: "The client has this plan and these limits already.",
   LIMIT_EXCEEDED: "The client's plan limit is reached. A platform administrator can raise the limit.",
   VERSION_CONFLICT: "Someone changed this record after you loaded it. Reload, review the latest version and try again.",
   SELF_APPROVAL: "The author of a version cannot approve it: an independent human approver must decide.",
@@ -710,6 +725,7 @@ export const ERROR_TEXT: Record<string, string> = {
   APPROVAL_REQUIRED: "Activation and manual runs need an approved version.",
   BRAND_SCOPED_PRINCIPAL_REQUIRED: "Execution needs a principal scoped to this brand (a tenant-wide principal cannot execute).",
   ACCOUNT_BUDGET_EXCEEDED: "The account's monthly budget would be exceeded. Nothing was run.",
+  CLIENT_CREDITS_USED_UP: "The client's credits for this month would not be enough. Nothing was run. A Super Admin can raise them.",
   CLIENT_SPEND_LIMIT_EXCEEDED: "The client's monthly spending limit would be exceeded. Nothing was run.",
   CONCURRENCY_LIMIT: "The client's concurrent-run limit is reached. Wait for a run to finish.",
   PLATFORM_DISABLED: "This platform is disabled by the client scope; it cannot be connected or published to.",
@@ -742,6 +758,15 @@ export const ERROR_TEXT: Record<string, string> = {
   HUMAN_REQUIRED: "This is a human action.",
   VALIDATION_FAILED: "The backend rejected the input.",
   // Mission 38 (lanes A and E)
+  // Mission 45: platform administrators and seen incidents
+  LAST_PLATFORM_ADMIN: "This is the last platform administrator who can act. Add another one first.",
+  SELF_ADMINISTRATION: "Nobody changes their own access: another administrator has to do this.",
+  REQUEST_CLOSED: "This request was answered already or has expired. A new one can be made on the server.",
+  MEMBERSHIP_INACTIVE: "This administrator was removed already.",
+  PLATFORM_ADMIN_NOT_IN_TEAM: "Platform administrators are managed under Administrators, not in a team list.",
+  PLAN_CHANGE_NEEDS_CONFIRMATION: "A new plan changes the limits. Change it under Plan, where both are shown.",
+  ALREADY_ACKNOWLEDGED: "Somebody acknowledged this incident already.",
+  WATCHDOG_STATE_UNAVAILABLE: "The incidents cannot be read right now, so nothing was recorded. Try again later.",
   LAST_ADMIN: "This is the client's last active administrator: add or promote another tenant_admin first.",
   ROLE_NOT_ALLOWED: "That role cannot be granted here (platform roles and machine identities are not client team roles).",
   MEMBER_EXISTS: "That actor is already a member of this client.",

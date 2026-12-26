@@ -72,6 +72,7 @@ EXPLAIN = {
     "REQUEST_FORMAT_UNSUPPORTED": "the automation does not produce the requested content format",
     "VALIDATION_FAILED": "the approved definition no longer validates (limits, accounts or providers changed)",
     "ACCOUNT_BUDGET_EXCEEDED": "the account's monthly budget would be exceeded",
+    "CLIENT_CREDITS_USED_UP": "the client's credits for this month would not be enough",
     "CLIENT_SPEND_LIMIT_EXCEEDED": "the client's monthly spending limit would be exceeded",
     "AUTOMATION_MONTHLY_BUDGET_EXCEEDED": "the automation's monthly budget limit would be exceeded",
     "AUTOMATION_DAILY_RUN_LIMIT": "the automation reached its maximum runs per day",
@@ -994,7 +995,7 @@ class AutomationStore:
                        account_ids: list[str], *, test: bool, lim: dict[str, Any]) -> list[dict[str, Any]]:
         """Every limit that bounds one more run, in the guard's order: account budget(s), automation monthly
         budget, automation runs per day, brand monthly budget (``brands.settings.monthly_budget_microcredits``),
-        client spending limit. Month-to-date sums are the reserved ceilings of runs not cancelled / skipped."""
+        client credits of the month, client spending limit. Month-to-date sums are the reserved ceilings of runs not cancelled / skipped."""
         out: list[dict[str, Any]] = []
 
         def money(scope: str, ref: str | None, code: str, message: str, limit: int, used: int, key: str
@@ -1045,13 +1046,20 @@ class AutomationStore:
                 " AND created_at >= date_trunc('month', now())"), {"t": tid, "b": a["brand_id"]}).scalar_one()
             out.append(money("brand", a["brand_id"], "BRAND_BUDGET_EXCEEDED", "the brand's monthly budget would be"
                              " exceeded", brand_budget, used, "limit"))
-        if lim["spend_limit_microcredits"]:
+        credits = lim.get("credit_allocation_microcredits") or 0
+        if lim["spend_limit_microcredits"] or credits:
             used = conn.execute(text(
                 "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
                 " AND status NOT IN ('cancelled','skipped') AND created_at >= date_trunc('month', now())"),
                 {"t": tid}).scalar_one()
-            out.append(money("client", tid, "CLIENT_SPEND_LIMIT_EXCEEDED", "the client's monthly spending limit"
-                             " would be exceeded", lim["spend_limit_microcredits"], used, "limit"))
+            # Mission 45: the credits a client gets for a month are used here, where a run sets its limit aside. 0 = none
+            # given, no limit (like the spending limit). Real money has its own budget at the provider gateway.
+            if credits:
+                out.append(money("client_credits", tid, "CLIENT_CREDITS_USED_UP", "the client's credits for this month"
+                                 " would not be enough", credits, used, "credits"))
+            if lim["spend_limit_microcredits"]:
+                out.append(money("client", tid, "CLIENT_SPEND_LIMIT_EXCEEDED", "the client's monthly spending limit"
+                                 " would be exceeded", lim["spend_limit_microcredits"], used, "limit"))
         return out
 
     def budget(self, p: Principal, tenant_id: str | None, aid: str, *, account_id: str | None = None

@@ -107,7 +107,7 @@ class RunDetailOut(_Out):
 
 class BudgetCheckOut(BaseModel):
     """One limit that bounds one more run (Mission 40 PB): reserved = month-to-date reserved ceilings."""
-    scope: Literal["account", "automation", "automation_runs_per_day", "brand", "client"]
+    scope: Literal["account", "automation", "automation_runs_per_day", "brand", "client_credits", "client"]
     ref: str | None
     code: str
     limit: int

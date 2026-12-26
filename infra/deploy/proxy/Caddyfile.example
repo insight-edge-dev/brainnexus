@@ -57,8 +57,12 @@ import /etc/caddy/sites/*.caddy
 	# Health probes of the backend are internal (watchdog/Prometheus over the private network); not routed here.
 
 	handle {
-		# Caddy sets X-Forwarded-For/-Proto/-Host itself; the frontend trusts only this loopback hop.
+		# Caddy sets X-Forwarded-Proto/-Host itself; the frontend trusts only this hop.
 		reverse_proxy {$BN_FRONTEND_UPSTREAM:127.0.0.1:3000} {
+			# The visitor as Caddy sees the connection; whatever the visitor wrote in this header is replaced (Mission 45:
+			# the rate limit of signed-out visitors). Behind a CDN this is the CDN: configure trusted_proxies first and
+			# use {client_ip} here.
+			header_up X-Forwarded-For {remote_host}
 			transport http {
 				dial_timeout 5s
 				response_header_timeout 60s

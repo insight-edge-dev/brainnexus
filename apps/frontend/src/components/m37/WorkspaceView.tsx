@@ -194,7 +194,7 @@ function Overview({ c }: { c: ClientOut }) {
       <section className="grid grid-kpi">
         <KpiCard testId="ws-kpi-status" label="Status" icon="shield" value={<StatusBadge value={c.status} />} note={c.status_reason ?? undefined} />
         <KpiCard testId="ws-kpi-brands" label="Brands" icon="brand" value={countText(c.brands.length)} note={e ? `limit ${e.max_brands}` : "limit not reported"} />
-        <KpiCard testId="ws-kpi-credit" label="Credit allocation" icon="spend" value={e ? microcredits(e.credit_allocation_microcredits) : "not reported"} note={e ? `monthly limit ${microcredits(e.spend_limit_microcredits)}` : undefined} />
+        <KpiCard testId="ws-kpi-credit" label="Credits per month" icon="spend" value={e ? (e.credit_allocation_microcredits ? microcredits(e.credit_allocation_microcredits) : "no limit") : "not reported"} note={e ? `spending limit ${e.spend_limit_microcredits ? microcredits(e.spend_limit_microcredits) : "none"}` : undefined} />
         <KpiCard testId="ws-kpi-plan" label="Plan" icon="layers" value={c.plan_id ?? "no plan"} note="price pending owner" />
       </section>
       <section className="card">
@@ -1199,7 +1199,7 @@ function BillingBody({ d }: { d: UsageOut }) {
   return (
     <>
       <section className="grid grid-kpi">
-        <KpiCard testId="billing-allocation" label="Credit allocation" icon="spend" value={microcredits(d.credit_allocation_microcredits)} />
+        <KpiCard testId="billing-allocation" label="Credits per month" icon="spend" value={d.credit_allocation_microcredits === 0 ? "no limit" : microcredits(d.credit_allocation_microcredits)} note="a run over them does not start" />
         <KpiCard testId="billing-limit" label="Monthly spend limit" icon="shield" value={microcredits(d.spend_limit_microcredits)} />
         <KpiCard testId="billing-reserved" label="Reserved ceilings" icon="layers" value={microcredits(d.reserved_ceiling_microcredits)} note={d.month ? `month ${d.month}` : "current month"} />
         <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={`real spend ${d.real_spend_authorized === false ? "not authorized" : "not reported"}`} />

@@ -228,7 +228,7 @@ export function onboardErrors(d: OnboardDraft, step: number): string[] {
   }
   if (step >= 3) {
     const lim: [string, string, number][] = [
-      ["Credit allocation", d.credit, 10 ** 12],
+      ["Credits per month", d.credit, 10 ** 12],
       ["Monthly spend limit", d.spend, 10 ** 12],
       ["Max brands", d.max_brands, 1000],
       ["Max accounts", d.max_accounts, 10000],
@@ -362,7 +362,7 @@ function OnboardForm({ plans, plansState, onRetryPlans, onCreated }: { plans: { 
         <div className="form-grid">
           {(
             [
-              ["credit", "Credit allocation (credits; for information, stops nothing)"],
+              ["credit", "Credits per month (0 = no limit)"],
               ["spend", "Monthly spend limit (credits; 0 = no limit)"],
               ["max_brands", "Max brands (blank = plan default)"],
               ["max_accounts", "Max accounts (blank = plan default)"],

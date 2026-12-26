@@ -1164,7 +1164,7 @@ export interface BudgetCheckOut {
   "ref": string | null;
   "remaining": number;
   "reserved": number;
-  "scope": "account" | "automation" | "automation_runs_per_day" | "brand" | "client";
+  "scope": "account" | "automation" | "automation_runs_per_day" | "brand" | "client_credits" | "client";
 }
 
 export interface BudgetOut {
@@ -4592,6 +4592,27 @@ export interface ImageTask {
   "width": number;
 }
 
+export interface IncidentAckIn {
+  "incident_id": string;
+  "reason": string;
+}
+
+export interface IncidentAckList {
+  "items": IncidentAckOut[];
+}
+
+export interface IncidentAckOut {
+  "acknowledged_at": string;
+  "acknowledged_by": string;
+  "incident_id": string;
+  "kind": string;
+  "opened_at": string;
+  "reason": string;
+  "service_id": string;
+  /** whether the service was working again when it was acknowledged */
+  "service_recovered": boolean;
+}
+
 export interface IngestOut {
   "approval_state": string;
   "brand_id": string;
@@ -6899,6 +6920,27 @@ export interface PlanCatalogueOut {
   "price_status": "PENDING_OWNER";
 }
 
+export interface PlanChangeIn {
+  /** the new values of plan-preview, exactly */
+  "confirmed_limits": Record<string, number>;
+  "expected_client_version": number;
+  "expected_limits_version": number;
+  /** null: no plan; the limits then stay as they are */
+  "plan_id": string | null;
+  "reason": string;
+}
+
+export interface PlanChangePreview {
+  "changes": number;
+  "client_version": number;
+  "limits": PlanLimitChange[];
+  "limits_version": number;
+  "new_plan_id": string | null;
+  "new_plan_name": string | null;
+  "old_plan_id": string | null;
+  "tenant_id": string;
+}
+
 export interface PlanIn {
   "active"?: boolean;
   "description"?: string | null;
@@ -6907,6 +6949,16 @@ export interface PlanIn {
   "limits"?: Record<string, number>;
   "name": string;
   "plan_id": string;
+}
+
+export interface PlanLimitChange {
+  /** what the client has now; null where nothing is counted */
+  "in_use": number | null;
+  "limit": "max_brands" | "max_accounts" | "max_automations" | "max_concurrent_runs";
+  "new": number;
+  "old": number;
+  /** the client has more than the new limit: it stays, but nothing can be added */
+  "too_low": boolean;
 }
 
 export interface PlanList {
@@ -6922,6 +6974,53 @@ export interface PlanOut {
   "plan_id": string;
   "price_status": "PENDING_OWNER";
   "version": number;
+}
+
+export interface PlatformAdminDecision {
+  "decision": "confirm" | "refuse";
+  "note": string;
+}
+
+export interface PlatformAdminList {
+  /** administrators with an active account; never less than one after a change */
+  "able_to_act": number;
+  "items": PlatformAdminOut[];
+  "requests": PlatformAdminRequestOut[];
+  "wait_hours": number;
+}
+
+export interface PlatformAdminOut {
+  "account_status": string;
+  "actor_id": string;
+  "added_at": UtcTimestamp;
+  "added_by": string;
+  "last_sign_in_at": UtcTimestamp | null;
+  "membership_id": string;
+  "open_sessions": number;
+  "you": boolean;
+}
+
+export interface PlatformAdminReason {
+  "reason": string;
+}
+
+export interface PlatformAdminRequestOut {
+  "actor_id": string;
+  "closed_at": UtcTimestamp | null;
+  "closed_by": string | null;
+  "closed_in": "app" | "server" | null;
+  "closed_note": string | null;
+  "expires_at": UtcTimestamp;
+  /** the signed-in person is the one it is for, and cannot confirm it */
+  "for_you": boolean;
+  "person_name": string;
+  "reason": string;
+  "request_id": string;
+  "requested_at": UtcTimestamp;
+  "requested_by": string;
+  /** from then on a second person can confirm it on the server */
+  "server_confirmation_from": UtcTimestamp;
+  "state": "open" | "confirmed" | "refused" | "expired";
 }
 
 export interface PlatformBlockerView {

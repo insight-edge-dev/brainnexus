@@ -7,6 +7,7 @@ import { PortalGuard } from "../src/components/m41/PortalGuard";
 import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
 import { Sidebar } from "../src/components/shell/Sidebar";
 import { Topbar } from "../src/components/shell/Topbar";
+import { sessionOnly } from "../src/lib/dev-principal";
 import { getApiMode } from "../src/lib/mode";
 import { PROTOTYPE_VERSION, RELEASE_REF } from "../src/lib/nav";
 
@@ -25,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <a className="skip-link" href="#main">Skip to main content</a>
-        <ShellStatusProvider mode={mode}>
+        <ShellStatusProvider mode={mode} dev={!sessionOnly()}>
           <div className="app">
             <Sidebar />
             <div className="workspace">

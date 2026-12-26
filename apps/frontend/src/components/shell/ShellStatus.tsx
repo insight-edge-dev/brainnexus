@@ -14,6 +14,8 @@ import { useSandbox, type SandboxState } from "../../lib/use-sandbox";
  */
 interface ShellStatusValue {
   mode: ApiMode;
+  /** Mission 45: a development computer, not a server (lib/dev-principal.sessionOnly); decides only what the menu offers. */
+  dev: boolean;
   health: SandboxState<HealthResponse>;
   context: SandboxState<ContextResponse>;
   /** Browser sign-in session (GET /auth/v1/session via the /api/auth BFF); idle in Offline Demo Mode. */
@@ -26,7 +28,7 @@ interface ShellStatusValue {
 const Ctx = createContext<ShellStatusValue | null>(null);
 const POLL_MS = 30_000;
 
-export function ShellStatusProvider({ mode, children }: { mode: ApiMode; children: ReactNode }) {
+export function ShellStatusProvider({ mode, dev, children }: { mode: ApiMode; dev: boolean; children: ReactNode }) {
   const health = useSandbox<HealthResponse>(mode, sandboxApi.systemHealth);
   const context = useSandbox<ContextResponse>(mode, sandboxApi.context);
   const auth = useSandbox<SessionResult>(mode, authApi.session);
@@ -45,7 +47,7 @@ export function ShellStatusProvider({ mode, children }: { mode: ApiMode; childre
     return () => window.clearInterval(t);
   }, [mode, refresh]);
   return (
-    <Ctx.Provider value={{ mode, health: health.state, context: context.state, auth: auth.state, refreshAuth, portal: portal.state }}>
+    <Ctx.Provider value={{ mode, dev, health: health.state, context: context.state, auth: auth.state, refreshAuth, portal: portal.state }}>
       {children}
     </Ctx.Provider>
   );

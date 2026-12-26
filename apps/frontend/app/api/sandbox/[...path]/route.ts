@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
+import { withClientAddress } from "../../../../src/lib/client-address";
 import { DEV_PRINCIPAL_COOKIE, sessionOnly, tokenFor } from "../../../../src/lib/dev-principal";
 import { proxyRange } from "../../../../src/lib/http-range";
 
@@ -88,6 +89,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   } else {
     headers.Authorization = `Bearer ${token}`;
   }
+  withClientAddress(headers, req);
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
   // FM-6: media seeking. The Range header is forwarded on binary reads; a backend that already answers 206/416 is
