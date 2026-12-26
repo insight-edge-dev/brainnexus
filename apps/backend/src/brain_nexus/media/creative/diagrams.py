@@ -38,21 +38,39 @@ class DiagramError(ValueError):
     code = "DIAGRAM_PARAMS"
 
 
+# ---- one worked example for a whole piece --------------------------------------------------------------------------
+def worked_example(risk_percent: int = 2, times: float = 10) -> dict[str, float]:
+    """Every figure of the trading pictures, worked out from one account of 1,000, so that no two of them disagree:
+    2% of 1,000 is a loss limit of 20; with a stop 4 away that is a trade size of 5; a stop moved to 8 loses 40."""
+    limit = 10 * risk_percent
+    return {"balance": 1000, "deposit": 1000, "times": times, "move_percent": 1, "risk_percent": risk_percent, "limit": limit, "size": 5,
+            "distance": limit / 5, "tight_distance": limit / 5, "wide_distance": limit / 2, "first_distance": limit / 5, "moved_distance": 2 * limit / 5}
+
+
+EXAMPLE = worked_example()
+
+
+def _of(*keys: str) -> dict[str, float]:
+    return {k: EXAMPLE[k] for k in keys}
+
+
 # ---- words --------------------------------------------------------------------------------------------------------
 WORDS: dict[str, tuple[str, str]] = {
     "illustrative": ("Illustrative", "केवल उदाहरण"),
     "entry": ("Entry", "एंट्री"), "stop": ("Stop-loss", "स्टॉप-लॉस"), "zone": ("Planned loss", "तय नुकसान"),
     "exit": ("Exit", "एग्ज़िट"), "tight": ("Tight stop", "पास का स्टॉप"), "wide": ("Wide stop", "दूर का स्टॉप"),
-    "same_loss": ("Same loss limit", "नुकसान की सीमा समान"), "size": ("Trade size", "ट्रेड साइज़"),
+    "same_loss": ("Same loss limit: {m}", "नुकसान की सीमा वही: {m}"), "size": ("Trade size", "ट्रेड साइज़"),
     "limit": ("Loss limit", "नुकसान की सीमा"), "distance": ("Stop distance", "स्टॉप की दूरी"),
-    "account": ("Whole account", "पूरा खाता"), "at_risk": ("At risk on one trade", "एक ट्रेड में जोखिम"),
+    "account": ("Whole account: {m}", "पूरा खाता: {m}"), "at_risk": ("{m} at risk on one trade", "एक ट्रेड में जोखिम: {m}"),
+    "of": ("{a} of {b}", "{b} में से {a}"), "example": ("Example: ", "उदाहरण: "), "units": ("units", "यूनिट"), "per_unit": ("per unit", "प्रति यूनिट"),
+    "limit_unit": ("money you accept to lose", "जितना नुकसान मंज़ूर हो"), "distance_unit": ("loss per unit at the stop", "स्टॉप पर प्रति यूनिट नुकसान"),
     "deposit": ("Deposit", "जमा राशि"), "position": ("Position", "पोज़िशन"),
     "move": ("Same {m}% move", "वही {m}% बदलाव"), "of_deposit": ("{m}% of the deposit", "जमा राशि का {m}%"),
     "plan1": ("Exit", "एग्ज़िट"), "plan2": ("Distance", "दूरी"), "plan3": ("Size", "साइज़"),
     "hint1": ("Where the idea is wrong", "जहाँ सोच गलत साबित हो"), "hint2": ("From entry to stop-loss", "एंट्री से स्टॉप-लॉस तक"),
     "hint3": ("Fits the loss limit", "नुकसान की सीमा के अंदर"),
     "first_stop": ("First stop", "पहला स्टॉप"), "moved_stop": ("Moved stop", "खिसका स्टॉप"),
-    "larger": ("Larger loss", "ज़्यादा नुकसान"), "same_size": ("Same trade size: {m}", "ट्रेड साइज़ वही: {m}"),
+    "planned": ("{m} planned", "तय: {m}"), "total": ("{m} in total", "कुल {m}"), "same_size": ("Same trade size: {m} units", "ट्रेड साइज़ वही: {m} यूनिट"),
     "trend": ("Trend", "ट्रेंड"), "range": ("Range", "रेंज"),
     "start": ("Start", "शुरुआत"), "later": ("Over time", "समय के साथ"), "part": ("This part", "यह हिस्सा"),
     "whole": ("The whole", "पूरा"), "before": ("Before", "पहले"), "after": ("After", "बाद में"),
@@ -135,6 +153,15 @@ def _ease(a: float, b: float) -> str:
     a, b = _t(a), _t(b)
     u = f"clamp(0,({b:.3f} - var(--p,1))*{1 / max(0.001, b - a):.3f},1)"
     return f"(1 - {u}*{u}*{u})"
+
+
+# light that swells and sinks for as long as the picture is shown, and is at rest at p = 1
+_BREATH = "0.76 + 0.24*cos(var(--p,1)*5turn)"
+
+
+def _breathe(body: str, by: float = 0.05, axis: str = "") -> str:
+    """A small steady movement of one piece; at p = 1 it has its own size again."""
+    return (f'<g style="transform-box:fill-box;transform-origin:50% 50%;transform:scale{axis}(calc(1 + {by:g}*sin(var(--p,1)*5turn)))">{body}</g>')
 
 
 def _an(kind: str, a: float, b: float, body: str, extra: str = "") -> str:
@@ -345,7 +372,7 @@ class _Stage:
     def glow(self, x: float, y: float, rx: float, ry: float, col: str, a: float = 0.4) -> str:
         name = f"gl{len(self.defs)}"
         g = self.grad(name, [(0, col, a), (0.45, col, a * 0.38), (1, col, 0)], radial=True)
-        return f'<ellipse cx="{_n(x)}" cy="{_n(y)}" rx="{_n(rx)}" ry="{_n(ry)}" fill="{g}"/>'
+        return f'<ellipse cx="{_n(x)}" cy="{_n(y)}" rx="{_n(rx)}" ry="{_n(ry)}" fill="{g}" style="opacity:calc({_BREATH})"/>'
 
     def backdrop(self, *, grid: int = 0, y0: float = 0, y1: float = 0) -> None:
         """Depth behind the picture that fades out before the edges of its box: no panel, no frame."""
@@ -412,6 +439,13 @@ class _Stage:
         self.grad("cu", [(0, up[0], 1), (1, up[1], 1)])
         self.grad("cd", [(0, down[0], 1), (1, down[1], 1)])
 
+    def light(self) -> None:
+        """A soft light that passes over the finished picture: it starts before the build-up ends and is gone at p = 1."""
+        g = self.grad("lt", [(0, "#FFFFFF", 0.20 if self.dark else 0.42), (0.5, "#FFFFFF", 0.08), (1, "#FFFFFF", 0)], radial=True)
+        span = "clamp(0,(var(--p,1) - 0.62)/0.38,1)"
+        self.add(f'<ellipse cx="0" cy="{_n(self.h * 0.45)}" rx="{_n(self.w * 0.15)}" ry="{_n(self.h * 0.44)}" fill="{g}" data-light="1" style="'
+                 f'opacity:calc(min(1,{span}*6,(1 - {span})*6));transform:translateX(calc({_n(self.w * 0.16)}px + {span}*{_n(self.w * 0.68)}px))"/>')
+
     def done(self) -> str:
         w, h = _n(self.w), _n(self.h)
         return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
@@ -454,7 +488,8 @@ def _candles_stop(s: _Stage) -> None:
     # the plan stands before the market moves: lines first, the later candles after them
     for i, (o, c, h, low) in enumerate(path):
         a = 0.02 + i * 0.04 if i < first else 0.52 + (i - first) * 0.043
-        s.add(s.candle(xs[i], bw, Y(o), Y(c), Y(h), Y(low), a, a + 0.07))
+        body = s.candle(xs[i], bw, Y(o), Y(c), Y(h), Y(low), a, a + 0.07)
+        s.add(_breathe(body, 0.035, "Y") if i == len(path) - 1 else body)
     s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(s.w - 8 * s.u)}", s.ink, 6 * s.u, at=(0.20, 0.31)),
           _path(f"M{_n(x0)} {_n(ys)} H{_n(s.w - 8 * s.u)}", s.acc, 10 * s.u, at=(0.32, 0.43)))
     s.add(_up(0.25, 0.33, s.tag(s.w - 4 * s.u, ye, words[0], size, room=gutter - 6 * s.u)),
@@ -468,8 +503,8 @@ def _candles_stop(s: _Stage) -> None:
         s.add(_fade(0.58, 0.66, s.label(xa + 26 * s.u, (ye + ys) / 2, s.word("zone"), s.w - xa - 34 * s.u, size, s.ink,
                                         "start", 2)))
     ex, r = xs[-1], bw * 0.42
-    s.add(_pop(0.90, 0.98, s.glow(ex, ys, r * 3.6, r * 3.6, s.acc_l, 0.7) + _circ(ex, ys, r, s.base) + _circ(ex, ys, r * 0.62, s.acc)
-               + _circ(ex, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(5 * s.u)}"')))
+    s.add(_breathe(_pop(0.90, 0.98, s.glow(ex, ys, r * 3.6, r * 3.6, s.acc_l, 0.7) + _circ(ex, ys, r, s.base) + _circ(ex, ys, r * 0.62, s.acc)
+               + _circ(ex, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(5 * s.u)}"')), 0.12))
 
 
 # open, close, high, low of each candle, in planned losses below the entry (minus: above it)
@@ -518,7 +553,8 @@ def _stop_moved(s: _Stage) -> None:
 
     for i, (o, cl, h, low) in enumerate(_SLIDE):
         a = 0.02 + i * 0.03 if i < 2 else 0.24 + (i - 2) * 0.05 if i < 6 else 0.64 + (i - 6) * 0.07
-        s.add(s.candle(s.pad + step * (i + 0.5), bw, Y(o), Y(cl), Y(h), Y(low), a, a + 0.08))
+        body = s.candle(s.pad + step * (i + 0.5), bw, Y(o), Y(cl), Y(h), Y(low), a, a + 0.08)
+        s.add(_breathe(body, 0.035, "Y") if i == len(_SLIDE) - 1 else body)
     s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(end)}", s.ink, 6 * u, at=(0.04, 0.14)))
     s.add(_path(f"M{_n(x0)} {_n(ya)} H{_n(end)}", s.acc, 8 * u, at=(0.12, 0.22)))
     s.add(_fade(0.44, 0.46, _slide(0.46, 0.64, _path(f"M{_n(x0)} {_n(yb)} H{_n(end)}", s.warn, 11 * u), dy=ya - yb)))
@@ -526,25 +562,16 @@ def _stop_moved(s: _Stage) -> None:
     s.add(_up(0.06, 0.14, s.tag(end, ye, s.word("entry"), size, room=room)), _up(0.16, 0.24, s.tag(end, ya, s.word("first_stop"), size, accent=True, room=room)))
     s.add(_fade(0.44, 0.48, _slide(0.46, 0.64, s.tag(end, yb, s.word("moved_stop"), size, warn=True, room=room), dy=ya - yb)))
     # what stands to be lost, measured from the entry both times
-    x1, x2 = left + 26 * u, left + 26 * u + (34 if s.band else 44) * u
-    s.add(s.arrow(x1, ye + 16 * u, x1, ya - 14 * u, s.acc, 8 * u, (0.24, 0.36)), s.arrow(x2, ye + 16 * u, x2, yb - 16 * u, s.warn, 8 * u, (0.60, 0.74)))
-    tx = x2 + 30 * u
-    for k, (v, name, y0, y1, ink, a) in enumerate(((first, s.word("zone"), ye, ya, s.ink, 0.28), (larger, s.word("larger"), ya, yb, s.ink, 0.66))):
-        free = y1 - y0 - size * 1.75  # between the two name plates
-        fs = min((end - tx) / (max(len(_num(first)), len(_num(larger))) * 0.64), (y1 - y0) * 0.42, 190 * u)
-        if not s.band:
-            fs = min(fs, (free - size * 1.2) / 0.86)
-        if not s.band and fs >= size * 1.15:  # the figure over its name, both clear of the name plates
-            y = (y0 + y1) / 2 - size * 0.68
-            s.add(s.count(tx, y, v, fs, ink, a, a + 0.12, "start"),
-                  _fade(a + 0.04, a + 0.12, s.label(tx, y + fs * 0.44 + size * 0.98, name, end - tx, size, ink, "start")))
-            continue
-        fs = min(fs, free * 1.15)
-        y = (y0 + y1) / 2
-        nx = tx + text_width(_num(v), fs) + 18 * u
-        s.add(s.count(tx, y, v, fs, ink, a, a + 0.12, "start"))
-        if s.fit(name, end - nx, size, 1)[1] >= LABEL_MIN * u * 0.98:
-            s.add(_fade(a + 0.04, a + 0.12, s.label(nx, y, name, end - nx, size, ink, "start")))
+    x1, x2 = left + 26 * u, left + 26 * u + (36 if s.band else 48) * u
+    s.add(s.arrow(x1, ye + 16 * u, x1, ya - 14 * u, s.acc, 8 * u, (0.24, 0.36)))
+    # the total starts at the entry: a cap on the entry line, one arrow through both zones
+    s.add(_path(f"M{_n(x2 - 15 * u)} {_n(ye + 10 * u)} H{_n(x2 + 15 * u)}", s.warn, 10 * u, at=(0.58, 0.62)),
+          s.arrow(x2, ye + 10 * u, x2, yb - 16 * u, s.warn, 11 * u, (0.60, 0.74)))
+    tx = x2 + 32 * u
+    told = [s.word("planned", m=_num(first)), s.word("total", m=_num(larger))]
+    fs = s.same(told, end - tx - 6 * u, min(ya - ye - size * 1.75, (yb - ya) - size * 1.75, 120 * u) * 0.94, 1)
+    for t, y0, y1, a in ((told[0], ye, ya, 0.28), (told[1], ya, yb, 0.66)):
+        s.add(_up(a, a + 0.12, s.label(tx, (y0 + y1) / 2, t, end - tx, fs, s.ink, "start", weight=800)))
 
 
 def _stop_distance(s: _Stage) -> None:
@@ -574,36 +601,41 @@ def _stop_distance(s: _Stage) -> None:
         s.add(_fade(a + 0.04, a + 0.16, s.glow(bx + bw / 2, y0 + bh / 2, bw * 0.9, bh * 0.75, s.acc if i else s.mid, 0.4)))
         s.add(_pop(a, a + 0.14, s.slab(bx, y0, bw, bh, tone, 16 * u, f"s{i}"), "50% 0%", "Y"))
         s.add(s.arrow(cx + dim * 0.80, y0 + 10 * u, cx + dim * 0.80, ys - 12 * u, s.ink, 6 * u, (a + 0.12, a + 0.22), both=True))
-        s.add(s.count(cx + dim * 0.62, y0 + bh / 2, dist, size, s.ink, a + 0.13, a + 0.24, "end"))
+        per, ps = s.fit(s.word("per_unit"), dim * 0.62, size * 0.8, 2)
+        tells = bh > size * 4.4 and ps >= LABEL_MIN * u  # what the distance is counted in, where it has room
+        s.add(s.count(cx + dim * 0.62, y0 + bh / 2 - (size * 0.9 if tells else 0), dist, size * 1.15, s.ink, a + 0.13, a + 0.24, "end"))
+        if tells:
+            s.add(_fade(a + 0.16, a + 0.26, s.label(cx + dim * 0.62, y0 + bh / 2 + size * 0.75, s.word("per_unit"), dim * 0.62, ps, s.soft, "end", 2)))
         lines = _path(f"M{_n(cx)} {_n(ys)} H{_n(cx + half)}", s.acc, 9 * u, at=(a + 0.08, a + 0.18))
         s.add(lines)
         inside = bw - 24 * u
-        name_in = not s.thumb and bh > size * 5.2  # a low block carries its number alone
-        flat = not s.thumb and bh < size * 3.4 and bw > size * 7  # a low block: the number and its name stand side by side
+        us = max(LABEL_MIN * u, size * 0.92)
+        uw = text_width(s.word("units"), us)
+        name_in = bh > size * 3.4 and uw <= inside  # the unit under its number
+        flat = not name_in and bw > size * 6  # a low block: number and unit side by side
         if flat:
             fs = min(bh * 0.62, size * 2)
-            nw, tw = text_width(_num(vol), fs), min(text_width(s.word("size"), size), inside - text_width(_num(vol), fs) - 24 * u)
+            nw, tw = text_width(_num(vol), fs), min(text_width(s.word("units"), size), inside - text_width(_num(vol), fs) - 24 * u)
             left = bx + (bw - nw - tw - 24 * u) / 2
             s.add(s.count(left, y0 + bh / 2, vol, fs, s.on(tone), a + 0.16, a + 0.28, "start"),
-                  _fade(a + 0.2, a + 0.28, s.label(left + nw + 24 * u, y0 + bh / 2, s.word("size"), tw + 2, size, s.on(tone), "start")))
-        fs = min(bh * (0.42 if name_in else 0.6), inside / max(1.1, len(_num(vol)) * 0.66), size * 3.2)
-        ty = y0 + bh / 2 - (size * 0.42 if name_in else 0)
+                  _fade(a + 0.2, a + 0.28, s.label(left + nw + 24 * u, y0 + bh / 2, s.word("units"), tw + 2, size, s.on(tone), "start")))
+        fs = min((bh - size * 1.5) * 0.62 if name_in else bh * 0.6, inside / max(1.1, len(_num(vol)) * 0.66), size * 3.2)
+        ty = y0 + bh / 2 - (size * 0.62 if name_in else 0)
         if not flat:
             s.add(s.count(bx + bw / 2, ty, vol, fs, s.on(tone), a + 0.16, a + 0.28))
         if name_in and not flat:
-            s.add(_fade(a + 0.2, a + 0.28, s.label(bx + bw / 2, ty + fs * 0.5 + size * (0.75 if text_width(s.word("size"), size * 0.92) <= inside else 1.35), s.word("size"),
-                                                         inside, size * 0.92, s.on(tone), lines=2)))
+            s.add(_fade(a + 0.2, a + 0.28, s.label(bx + bw / 2, ty + fs * 0.5 + size * 0.78, s.word("units"), inside, us, s.on(tone))))
         s.add(_up(a + 0.16, a + 0.24, s.tag(cx + half * 0.5, ys + tag_h * 0.62, name, size, accent=True,
                                             anchor="middle", room=half)))
     s.add(_path(f"M{_n(s.pad)} {_n(y0)} H{_n(s.w - s.pad)}", s.ink, 6 * u, at=(0.0, 0.12)))
     if not s.thumb:
-        s.add(_up(0.04, 0.12, s.tag(s.w - 4 * u, y0, s.word("entry"), size * 0.92, room=half)))
+        s.add(_up(0.04, 0.12, s.tag(s.w - 4 * u, y0, s.word("entry"), max(LABEL_MIN * u, size * 0.92), room=half)))
     yb = s.h - keep - size * (0.45 if s.wide else 2.05)
     if beside:
         y1 = y0 + near * kh + tag_h * 1.2
-        s.add(_up(0.78, 0.88, s.label(half / 2, (y1 + s.h - keep) / 2, s.word("same_loss"), half * 0.94, size * 1.45, s.acc_ink, lines=1 if s.band else 2)))
+        s.add(_up(0.78, 0.88, s.label(half / 2, (y1 + s.h - keep) / 2, s.word("same_loss", m=_num(limit)), half * 0.94, size * 1.45, s.acc_ink, lines=1 if s.band else 2)))
         return
-    s.add(_up(0.70, 0.80, s.label(s.w / 2, yb, s.word("same_loss"), s.w * 0.4 if s.wide else s.w - 40 * u, size * 1.22, s.acc_ink)))
+    s.add(_up(0.70, 0.80, s.label(s.w / 2, yb, s.word("same_loss", m=_num(limit)), s.w * 0.4 if s.wide else s.w - 40 * u, size * 1.22, s.acc_ink)))
     for i, (dist, vol, a) in enumerate(((near, big, 0.80), (far, small, 0.86))):
         t = f"{_num(dist)} × {_num(vol)} = {_num(limit)}"
         s.add(_up(a, a + 0.08, s.label(s.w * (0.15 + 0.70 * i), yb, t, s.w * 0.28, size * 1.1, s.ink) if s.wide
@@ -620,6 +652,7 @@ def _position_size(s: _Stage) -> None:
     u, L = s.u, s.L * 1.12
     parts = int(size_v) if size_v == int(size_v) and 2 <= size_v <= 10 else 1
     names = (s.word("limit"), s.word("distance"), s.word("size"))
+    units = (s.word("limit_unit"), s.word("distance_unit"), s.word("units"))
     rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.30), (size_v, names[2], "acc", 0.52))
     H = s.h - keep
 
@@ -638,26 +671,32 @@ def _position_size(s: _Stage) -> None:
         return got
 
     if s.wide:
-        opw = 96 * u
+        opw = (58 if s.w < 1100 * u else 96) * u
         col = (s.w - 2 * opw - 2 * s.pad) / 3
         fs = min(H * 0.42, col / (max(len(_num(v)) for v, *_ in rows) * 0.76))
-        bh = min(H * 0.24, 170 * u)
+        bh = min(H * 0.20, 170 * u)
         y1 = H - bh - 12 * u
         yl = L * 0.7
-        yn = (yl + L * 0.6 + y1) / 2
         L = s.same([n for _, n, *_ in rows], col, L, 1)
+        us = max(LABEL_MIN * u, L * 0.78)
+        us = s.same(list(units), col, us, 2)
+        yh = yl + L * 0.62  # the unit stands under the name
+        yb = yh + us * 1.16 * max(len(s.fit(t, col, us, 2)[0]) for t in units) + us * 0.2
+        yn = (yb + y1 - 10 * u) / 2
+        fs = min(fs, (y1 - 10 * u - yb) * (0.80 if s.band else 0.98))
         for k, (v, name, tone, a) in enumerate(rows):
             x = s.pad + k * (col + opw)
             c = s.acc_ink if k == 2 else s.ink
             if k == 2:
                 s.add(_fade(0.6, 0.75, s.glow(x + col / 2, yn, col * 0.6, H * 0.42, s.acc, 0.42)))
-            s.add(_up(a, a + 0.08, s.label(x + col / 2, yl, name, col, L, s.soft if k < 2 else c)),
+            s.add(_up(a, a + 0.08, s.label(x + col / 2, yl, name, col, L, s.ink if k < 2 else c)),
+                  _up(a + 0.03, a + 0.11, s.label(x + col / 2, (yh + yb) / 2, units[k], col, us, s.soft, lines=2, weight=600)),
                   s.count(x + col / 2, yn, v, fs, c, a + 0.04, a + 0.2 + 0.08 * k), bar(k, x, y1, col, bh, a, tone))
             if k:
                 s.add(_pop(a, a + 0.06, s.text(x - opw / 2, yn, "÷=" [k - 1], fs * 0.62, s.soft, weight=600)))
         return
     rh = H / 3
-    nl = L * (1.05 if s.thumb else 1.2)
+    nl, us = min(L * (1.05 if s.thumb else 1.2), rh * 0.22), max(LABEL_MIN * u, min(L * 0.8, rh * 0.15))
     for k, (v, name, tone, a) in enumerate(rows):
         y = k * rh
         fs = min(rh * 0.54, 230 * u)
@@ -670,30 +709,33 @@ def _position_size(s: _Stage) -> None:
             s.add(_pop(a, a + 0.06, s.text(x + fs * 0.26, ty, "÷="[k - 1], fs * 0.72, s.soft, weight=600)))
             x += fs * 0.66
         nw = text_width(_num(v), fs)
-        s.add(_up(a, a + 0.08, s.label(x, ty, name, s.w - x - nw - 30 * u, nl, s.ink if k < 2 else c, "start", 1 if rh < 330 * u else 2)),
+        s.add(_up(a, a + 0.08, s.label(x, ty - us * 0.68, name, s.w - x - nw - 30 * u, nl, s.ink if k < 2 else c, "start")),
+              _up(a + 0.03, a + 0.11, s.label(x, ty + nl * 0.68, units[k], s.w - x - nw - 30 * u, us, s.soft, "start", weight=600)),
               s.count(s.w - s.pad, ty, v, fs, c, a + 0.04, a + 0.2 + 0.08 * k, "end"))
         by = ty + fs * 0.355 + 28 * u
         s.add(bar(k, s.pad, by, s.w - 2 * s.pad, y + rh - by - 22 * u, a, tone))
 
 
 def _risk_budget(s: _Stage) -> None:
-    risk = _figure(s.p, "risk_percent")
+    risk, balance = _figure(s.p, "risk_percent"), _figure(s.p, "balance")
     if risk != int(risk) or risk > 20:
         raise DiagramError("risk_percent is a whole number from 1 to 20")
     n = int(risk)
+    said = s.word("example") + f"{n}%"  # one unit: a bare "2%" would read as advice
+    part = s.word("at_risk", m=s.word("of", a=_num(round(balance * risk / 100, 2)), b=_num(balance)))
     keep = s.mark()
     s.backdrop()
     u, L = s.u, s.L * 1.12
     H = s.h - keep
     if s.wide:
         cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
-        gw, gh = s.w * 0.56, H - gy - 4 * u
+        gw, gh = s.w * 0.46, H - gy - 4 * u
     else:
         cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
-        gw, gh = s.w, H - gy - max(L * 3.7, 160 * u) - 16 * u
+        gw, gh = s.w, H - gy - max(L * 4.3, 190 * u) - 16 * u
     g = 10 * u
     cw, ch = (gw - 2 * s.pad - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows
-    s.add(_up(0.0, 0.08, s.label(s.pad, L * 0.62, s.word("account"), gw - 2 * s.pad, L, s.ink, "start")))
+    s.add(_up(0.0, 0.08, s.label(s.pad, L * 0.62, s.word("account", m=_num(balance)), gw - 2 * s.pad, L, s.ink, "start")))
     cool = s.grad("cl", [(0, mix(s.mid, "#FFFFFF", 0.12), 1), (1, s.low, 1)], box=(0, gy, gw, gy + gh))
     hot = s.grad("ht", [(0, s.acc_l, 1), (1, s.acc, 1)])
     lit = {(rows - 1 - k // cols, cols - 1 - k % cols) for k in range(n)}
@@ -715,29 +757,31 @@ def _risk_budget(s: _Stage) -> None:
               _pop(a, a + 0.12, s.glow(x, y, cw * 1.5, ch * 1.5, s.acc, 0.6) + _rect(x - cw / 2 - 3 * u, y - ch / 2 - 3 * u, cw + 6 * u, ch + 6 * u, hot, 10 * u)))
     mx = sum(x for x, _ in pts) / len(pts)
     if s.wide:
-        x0 = gw + 60 * u
-        fs = min((s.w - x0) / (len(_num(risk)) * 0.62 + 0.95), H * 0.46)
-        yn = H * 0.40
+        x0 = gw + 54 * u
+        fs = s.fit(said, s.w - x0 - 4 * u, H * 0.3, 1)[1]
+        got, px = s.fit(part, s.w - x0, L * 1.2, 2)
+        tall = fs * 1.3 + px * 1.2 * len(got) + L * 0.3
+        yn = max(fs * 0.7, (H - tall) * 0.42 + fs * 0.5)
+        yt = yn + fs * 0.7 + L * 0.3 + px * 0.6 * len(got)
         s.add(_fade(0.6, 0.72, s.glow((x0 + s.w) / 2, yn, (s.w - x0) * 0.6, H * 0.4, s.acc, 0.3)),
-              s.count(x0, yn, risk, fs, s.acc_ink, 0.60, 0.76, "start", post="%"),
-              _up(0.72, 0.82, s.label(x0, yn + fs * 0.62 + L * 1.75, s.word("at_risk"), s.w - x0, L * 1.2, s.ink, "start", 2)))
-        yl = pts[-1][1]
-        ya = yn + fs * 0.62 + L * 3.15
+              _up(0.60, 0.72, s.label(x0, yn, said, s.w - x0, fs, s.acc_ink, "start", weight=800)),
+              _up(0.72, 0.82, s.label(x0, yt, part, s.w - x0, px, s.ink, "start", 2)))
+        yl, ya = pts[-1][1], yt + px * 0.6 * len(got) + 24 * u
         if yl - ya > 30 * u:
             s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.56, 0.66)),
                   _fade(0.64, 0.68, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
     else:
         y1 = gy + gh
-        fs = min((H - y1 - 14 * u) / 1.16, 210 * u)
-        yn = H - fs * 0.60
-        nw = text_width(f"{_num(risk)}%", fs) * 1.06
-        room = mx - 60 * u - nw - s.pad - 34 * u
-        got, px = s.fit(s.word("at_risk"), room, L * 1.15, 2)
-        xt = s.pad + nw + 30 * u + max(text_width(g_, px) for g_ in got)
-        s.add(_fade(0.64, 0.68, _circ(xt + 14 * u, yn, 11 * u, s.acc)) if xt < mx - 30 * u else "")
-        s.add(_path(f"M{_n(mx)} {_n(y1 + 12 * u)} V{_n(yn)} H{_n(min(mx - 24 * u, xt + 14 * u))}", s.acc, 7 * u, at=(0.56, 0.66)),
-              s.count(s.pad, yn, risk, fs, s.acc_ink, 0.60, 0.76, "start", post="%"),
-              _up(0.72, 0.82, s.label(s.pad + nw + 10 * u, yn, s.word("at_risk"), room, L * 1.15, s.ink, "start", 2)))
+        room = mx - 60 * u - s.pad
+        px = s.fit(part, s.w - 2 * s.pad, L * 1.1, 1)[1]
+        fs = s.fit(said, room, min((H - y1 - px * 1.35 - 20 * u) / 1.12, 190 * u), 1)[1]
+        yt = H - px * 0.72
+        yn = (y1 + 20 * u + yt - px * 0.7) / 2
+        xt = s.pad + text_width(said, fs) + 26 * u
+        s.add(_path(f"M{_n(mx)} {_n(y1 + 12 * u)} V{_n(yn)} H{_n(min(mx - 24 * u, xt))}", s.acc, 7 * u, at=(0.56, 0.66)),
+              _fade(0.64, 0.68, _circ(min(mx - 24 * u, xt), yn, 11 * u, s.acc)),
+              _up(0.60, 0.72, s.label(s.pad, yn, said, room, fs, s.acc_ink, "start", weight=800)),
+              _up(0.72, 0.82, s.label(s.pad, yt, part, s.w - 2 * s.pad, px, s.ink, "start")))
 
 
 def _leverage(s: _Stage) -> None:
@@ -755,13 +799,14 @@ def _leverage(s: _Stage) -> None:
     H = s.h - keep
     d = 20 * u
     # upper (or left) part: two blocks whose front areas stand in the true ratio
-    aw, ah = (s.w * 0.50, H) if s.wide and not s.thumb else (s.w, H * (1.0 if s.thumb else 0.56))
+    alone = s.thumb or s.h < 0.8 * s.w  # a low picture says one thing: how much larger the position is
+    aw, ah = s.w, H * (1.0 if alone else 0.56)
     foot = L * 1.55
-    side = min((ah - foot - d), (aw - 80 * u) / (1 + 1 / math.sqrt(times)) * (0.88 if s.wide else 0.92)) if not (s.thumb and s.wide) else ah - foot - d
+    side = min((ah - foot - d), (aw - 80 * u) / (1 + 1 / math.sqrt(times)) * 0.92) if not s.wide else ah - foot - d
     sw = side
     if not s.wide and side < aw * 0.62:  # a low place: the big block may be wider than high, the area stays true
         sw = min(aw * 0.62, side * 1.35)
-    if s.thumb and s.wide:
+    if s.wide:
         sw = min(aw * 0.60, side * 2.1)
     area = sw * side / times
     ds = math.sqrt(area)
@@ -779,11 +824,11 @@ def _leverage(s: _Stage) -> None:
     s.add(s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.22, 0.42),
           _fade(0.40, 0.46, s.text(px + sw / 2, ground - side * 0.60 + fs * 0.66 + L * 1.0, f"× {_num(times)}", min(L * 1.5, side * 0.19), s.on("acc"))))
     s.ends.append(f"× {_num(times)}")
-    if s.thumb:
+    if alone:
         return
-    # lower (or right) part: the same small move, both ways, on each of them
-    bx, by, bw, bh = (s.w * 0.56, 0.0, s.w * 0.44 - s.pad, H) if s.wide else (s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
-    s.add(_up(0.50, 0.58, s.label(bx if not s.wide else bx, by + L * 0.75, s.word("move", m=_num(move)), bw, L * 1.18, s.ink, "start")))
+    # lower part: the same small move, both ways, on each of them
+    bx, by, bw, bh = (s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
+    s.add(_up(0.50, 0.58, s.label(bx, by + L * 0.75, s.word("move", m=_num(move)), bw, L * 1.18, s.ink, "start")))
     y = by + L * 1.75
     rh = (by + bh - y) / 2
     longest = f"± {_num(large)}"
@@ -800,7 +845,7 @@ def _leverage(s: _Stage) -> None:
               _pop(a + 0.02, a + 0.18, _rect(cx - w / 2, yy, w, hb, fill, hb * 0.18), axis="X"),
               s.count(bx + bw, yy + hb / 2, v, L * 1.5, s.acc_ink if k else s.ink, a + 0.02, a + 0.18, "end", pre="± "))
     share_text = "= " + s.word("of_deposit", m=_num(share))
-    if s.fit(share_text, bx + bw - cx - 20 * u, L * 0.92)[1] >= LABEL_MIN * u * 0.9:
+    if s.fit(share_text, bx + bw - cx - 20 * u, L * 0.92)[1] >= LABEL_MIN * u:
         s.add(_fade(0.88, 0.95, s.label(cx + 18 * u, y + rh + L * 0.6, share_text, bx + bw - cx - 20 * u, L * 0.92, s.acc_ink, "start")))
 
 
@@ -846,14 +891,14 @@ def _risk_plan(s: _Stage) -> None:
     H = s.h - keep
     names, hints = [s.word(f"plan{i}") for i in (1, 2, 3)], [s.word(f"hint{i}") for i in (1, 2, 3)]
     if s.wide:
-        gap = 90 * u
+        gap = (64 if s.w < 1100 * u else 90) * u
         col = (s.w - 2 * gap) / 3
         nl = s.same([f"{i + 1}. {t}" for i, t in enumerate(names)], col, L * 1.55, 1)
         q = min(col * 0.80, H - (L * 5.0 if not s.thumb and not s.band else L * 2.7))
         for k in range(3):
             a = 0.06 + 0.29 * k
             cx = k * (col + gap) + col / 2
-            y = 26 * u
+            y = max(26 * u, (H - q - (L * 5.0 if not s.thumb and not s.band else L * 2.7)) * 0.5)
             s.add(s.glow(cx, y + q / 2, q * 0.95, q * 0.85, s.acc if k == 2 else s.mid, 0.28), _plan_icon(s, k, cx - q / 2, y, q, a))
             s.add(_tick(s, cx + q * 0.47, y + q * 0.04 + 12 * u, q * 0.15, a + 0.19))
             if k:
@@ -1059,7 +1104,7 @@ def _share_ring(s: _Stage) -> None:
         for k, (t, c, a) in enumerate(((word, s.acc, 0.66), (whole, s.mid, 0.14))):
             y = H * (0.36 if k == 0 else 0.66)
             s.add(_slide(a, a + 0.12, _fade(a, a + 0.1, _rect(x, y - L * 0.75, 14 * u, L * 1.5, c, 7 * u)
-                                            + s.label(x + 46 * u, y, t, room, L * (2.1 if k == 0 else 1.4), s.ink if k == 0 else s.soft, "start", 1 if s.band else 2)), dx=70 * u))
+                                            + s.label(x + 46 * u, y, t, room, L * (2.1 if k == 0 else 1.4), s.ink if k == 0 else s.soft, "start", 1 if s.fit(t, room, L * 1.4, 1)[1] >= LABEL_MIN * u * 1.1 else 2)), dx=70 * u))
         return
     y = H - L * 0.85
     q = L * 0.8
@@ -1251,16 +1296,16 @@ _ALL: tuple[tuple[Diagram, _Dr], ...] = (
              (r"position[- ]siz", r"trade[- ]siz", r"lot[- ]siz", r"siz(e|ing) (of )?(a|the|your|each|every) (trade|position)",
               r"how (big|large) (a|the|your|should).{0,20}(trade|position)", r"पो[जज़]़?िशन (का )?सा[इई][जज़]", r"ट्रेड (का )?सा[इई][जज़]",
               r"लॉट सा[इई][जज़]", r"divid\w+ .{0,40}(stop|distance|risk)"),
-             (r"\bsiz(e|ing)\b", r"loss limit", r"calculat", r"सा[इई][जज़]", r"हिसाब"), _T, (_ANY_MOVE,), {"limit": 100, "distance": 20}, ("limit_label", "distance_label", "size_label")), _position_size),
+             (r"\bsiz(e|ing)\b", r"loss limit", r"calculat", r"सा[इई][जज़]", r"हिसाब"), _T, (_ANY_MOVE,), _of("limit", "distance"), ("limit_label", "distance_label", "size_label", "limit_unit", "distance_unit", "units")), _position_size),
     (Diagram("stop_distance", "a tight and a wide stop: the same loss limit, another trade size", ("comparison", "stop", "size"),
              (r"(tight|wid|near|clos|far)\w* (the )?stop.{0,70}(siz|small|larg|big|same (loss|risk)|limit)", r"(siz|small|larg|big|same (loss|risk)).{0,70}(tight|wid|near|clos|far)\w* (the )?stop",
               r"stop(-loss)? (is |sits |lies )?(further|farther|wider|closer|tighter).{0,70}(siz|small|larg|big|same (loss|risk))",
               r"(tight|clos|near)\w* .{0,40}\b(wid|far)\w* stop", r"stop(-loss)? distance.{0,70}(small|larg|big)\w* (trade|position|siz)", r"स्टॉप.{0,20}(दूर|पास|करीब).{0,50}(सा[इई][जज़]|छोट|बड़)"),
-             (r"\bdistance\b", r"same (loss|risk)", r"दूरी"), _T, (_ANY_MOVE,), {"limit": 100, "tight_distance": 20, "wide_distance": 50},
+             (r"\bdistance\b", r"same (loss|risk)", r"दूरी"), _T, (_ANY_MOVE,), _of("limit", "tight_distance", "wide_distance"),
              ("tight", "wide", "same_loss", "size", "entry")), _stop_distance),
     (Diagram("stop_moved", "a stop that is moved farther away in an open trade: the same size now loses more than was planned", ("stop", "warning", "risk"),
              _MOVED, (r"while (the|a|your) (trade|position) is open", r"more than (was |you )?planned", r"larger loss", r"raises? the risk", r"खुले ट्रेड"), _T, (),
-             {"size": 5, "first_distance": 20, "moved_distance": 40}, ("entry", "first_stop", "moved_stop", "zone", "larger", "same_size")), _stop_moved),
+             _of("size", "first_distance", "moved_distance"), ("entry", "first_stop", "moved_stop", "planned", "total", "same_size")), _stop_moved),
     (Diagram("candles_stop", "a market path with an entry, a stop-loss below it and the planned loss between them", ("market", "stop", "exit"),
              (r"stop[- ]loss(es)?\b(?! of)", r"(set|place|put|respect|honou?r)\w* (a|the|your|their) stop\b", r"स्टॉप[- ]?लॉस",
               r"exit (level|point|price)", r"(define|decide|plan|know|set)\w* (the|your|an|their) exit"),
@@ -1270,13 +1315,13 @@ _ALL: tuple[tuple[Diagram, _Dr], ...] = (
              (r"\bleverag", r"\bmargin (trad|account|requirement|deposit)", r"small deposit", r"(control|open)s? (a )?(much )?(bigger|larger|full) position",
               r"full (position|trade) (value|size|matters)", r"लीवरेज|लेवरेज", r"मार्जिन"),
              (r"\bdeposit", r"\bmargin\b", r"(gains?|profits?) and .{0,20}loss", r"magnif|amplif", r"full position", r"जमा"), _T, (r"margin call|मार्जिन कॉल",),
-             {"deposit": 100, "times": 10, "move_percent": 1}, ("deposit_label", "position")), _leverage),
+             _of("deposit", "times", "move_percent"), ("deposit_label", "position")), _leverage),
     (Diagram("risk_budget", "a whole account in a hundred parts with the few parts at risk lit up", ("account", "risk", "share"),
              (r"risk\w*.{0,40}(per ?cent|%|small (part|share|fraction|amount|portion|slice)).{0,40}(account|capital|balance)?",
               r"(per ?cent|%|small (part|share|fraction|amount|portion)) of (the|your|an|their) (trading )?(account|capital|balance)",
               r"risk per trade", r"(risk|loss) (budget|limit)", r"नुकसान की सीमा", r"(खाते|अकाउंट|कैपिटल|पूंजी|पूँजी) का .{0,20}(हिस्सा|प्रतिशत|%)", r"प्रति ट्रेड (जोखिम|रिस्क)"),
              (r"\baccount\b", r"\brisk", r"afford to lose", r"max\w* loss", r"जोखिम|रिस्क", r"खात[ाे]|अकाउंट"), _T, (_ANY_MOVE, r"\b(demo|practi[cs]e) account|without (any )?risk|risk[- ]free|\braises? the risk|डेमो"),
-             {"risk_percent": 2}, ("account", "at_risk")), _risk_budget),
+             _of("risk_percent", "balance"), ("account", "at_risk")), _risk_budget),
     (Diagram("risk_plan", "a plan in three steps: the exit, the distance to it, then the size", ("plan", "steps", "risk"),
              (r"(trad\w+|risk) plan", r"plan (the|your|every|each|a) trade",
               r"(exit|stop).{0,60}distance.{0,60}size", r"ट्रेडिंग प्लान|ट्रेड (का|की) (प्लान|योजना)"),
@@ -1365,15 +1410,16 @@ def pick(text: str, category: str = "", used: frozenset[str] = frozenset()) -> s
     return next((k for _, k in ranked(text, category) if k not in used), "")
 
 
-_FEW = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_FEW = {"twenty": 20, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 
 
 def _few(t: str) -> int:
     return _FEW.get(t.lower(), int(t) if t.isdigit() else 0)
 
 
-def params_for(kind: str, text: str) -> dict[str, Any]:
-    """The figures the sentence itself names, so that the picture never contradicts the voice ({} when it names none)."""
+def params_for(kind: str, text: str, piece: str = "") -> dict[str, Any]:
+    """``piece``: the whole script. A trading picture takes the account share and the leverage named anywhere in it, so that all of them agree.
+    The figures the sentence itself names, so that the picture never contradicts the voice ({} when it names none)."""
     t = text or ""
     if kind == "share_ring":
         num = "|".join(_FEW)
@@ -1406,11 +1452,16 @@ def params_for(kind: str, text: str) -> dict[str, Any]:
         if re.search(r"\b(more|longer|bigger|larger|higher|faster|heavier|costlier|twice|double|times)\b", t, re.I):
             return {"values": [90, 35]}
         return {}
-    if kind == "risk_budget" and (m := re.search(r"\b(\d+|one|two|three|five|ten) ?(?:%|per ?cent|प्रतिशत)", t, re.I)):
-        return {"risk_percent": _few(m[1])} if 1 <= _few(m[1]) <= 20 else {}
-    if kind == "leverage" and (m := re.search(r"\b1 ?(?::|to) ?(\d+)\b|\b(\d+|ten|five) ?(?:times|x)\b|\b(\d+) ?: ?1\b", t, re.I)):
-        v = _few(next(g for g in m.groups() if g))
-        return {"times": v} if 2 <= v <= 50 and _round_number(v) else {}
+    if kind in KINDS and KINDS[kind].categories:
+        both = (t, piece or "")
+        risk = next((m for x in both if (m := re.search(r"\brisk\w*.{0,40}?\b(\d+|one|two|three|five|ten) ?(?:%|per ?cent)|\b(\d+|one|two|three|five|ten) ?(?:%|per ?cent) (?:risk|of (?:the|your|an|their) (?:trading )?(?:account|capital|balance))|(\d+) ?(?:%|प्रतिशत)", x, re.I))), None)
+        lev = next((m for x in both if (m := re.search(r"\b1 ?(?::|to) ?(\d+)\b|\b(\d+|ten|five|twenty) ?(?:times|x)\b|\b(\d+) ?: ?1\b", x, re.I))), None)
+        n = _few(next(g for g in risk.groups() if g)) if risk else 0
+        v = _few(next(g for g in lev.groups() if g)) if lev else 0
+        n, v = n if 1 <= n <= 20 else 0, v if 2 <= v <= 50 and _round_number(v) else 0
+        if n or v:
+            made, own = worked_example(n or 2, v or 10), KINDS[kind].defaults
+            return {k: x for k, x in made.items() if k in own and x != own[k]}
     return {}
 
 
@@ -1429,6 +1480,7 @@ def render(kind: str, palette: Palette, w: int, h: int, *, unit_px: float, dark:
     s = _Stage(kind, palette, w, h, unit_px, dark, {**KINDS[kind].defaults, **{k: v for k, v in (params or {}).items() if v is not None}},
                "hi" if str(language).lower().startswith("hi") else "en")
     _DRAW[kind](s)
+    s.light()
     if KINDS[kind].invented and not s.marked:
         raise DiagramError(f"{kind} was drawn without its Illustrative mark")
     return ChartRender(svg=s.done(), kind=f"diagram:{kind}", series=[kind], end_labels=list(dict.fromkeys(s.ends)))

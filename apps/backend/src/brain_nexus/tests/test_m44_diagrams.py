@@ -43,7 +43,7 @@ def test_every_kind_is_valid_marked_and_repeatable_in_every_box(kind: str, lang:
         for brand in BRANDS.values():
             for dark in (True, False):
                 pal = derive_palette(brand, "brand_dark" if dark else "brand_light")
-                p = {"thumb": True} if w in (640, 960) else None
+                p = {"thumb": True} if w in (640, 904, 960) else None
                 r = D.render(kind, pal, w, h, unit_px=u, dark=dark, params=p, language=lang)
                 root = ET.fromstring(r.svg)
                 assert root.get("viewBox") == f"0 0 {w} {h}"
@@ -108,7 +108,7 @@ def test_no_word_touches_another_or_leaves_its_picture(tmp_path, lang: str):
     fonts, pages = F.resolve(), []
     for w, h, u in BOXES[:3] if lang == "en" else BOXES[:1]:
         for kind in D.KINDS:
-            svg = D.render(kind, PAL, w, h, unit_px=u, dark=True, params={"thumb": True} if w in (640, 960) else None, language=lang).svg
+            svg = D.render(kind, PAL, w, h, unit_px=u, dark=True, params={"thumb": True} if w in (640, 904, 960) else None, language=lang).svg
             page = (f"<!DOCTYPE html><html><head><meta charset=utf-8><style>{fonts.css(hindi=lang == 'hi')} *{{margin:0}} .chart svg{{display:block}}"
                     f"</style></head><body><div class=chart data-layer=chart>{svg}</div><script>{H._SCRIPT}</script></body></html>")
             pages.append(RD.Page(f"{kind}_{w}_{h}", page, w, h, [RD.Shot(f"{kind}_{w}_{h}")]))
@@ -116,36 +116,57 @@ def test_no_word_touches_another_or_leaves_its_picture(tmp_path, lang: str):
     assert {k: v.metrics["chart_collisions"] for k, v in res.items() if v.metrics["chart_collisions"]} == {}
 
 
+@pytest.mark.skipif(not RD.available(), reason="needs Node with Playwright/Chromium")
+def test_no_picture_ever_stands_still(tmp_path):
+    from io import BytesIO
+
+    from PIL import Image, ImageChops
+
+    steps = [i / 20 for i in range(21)]  # a scene of 8 s: a picture every 0.4 s
+    pages = []
+    for kind in D.KINDS:
+        svg = D.render(kind, PAL, 480, 430, unit_px=0.5, dark=True, params={"thumb": True}).svg
+        page = (f"<!DOCTYPE html><html><head><meta charset=utf-8><style>*{{margin:0}} body{{background:{PAL.background}}} .chart svg{{display:block}}"
+                f"</style></head><body><div class=chart data-layer=chart>{svg}</div><script>{H._SCRIPT}</script></body></html>")
+        pages.append(RD.Page(kind, page, 480, 430, [RD.Shot(f"{kind}_{i}", progress=p) for i, p in enumerate(steps)]))
+    for kind, res in RD.render_pages(pages, tmp_path).items():
+        shots = [Image.open(BytesIO(res.png(f"{kind}_{i}"))).convert("L") for i in range(len(steps))]
+        change = [sum(ImageChops.difference(a, b).histogram()[4:]) / (480 * 430) for a, b in zip(shots, shots[1:], strict=False)]
+        assert min(change) > 0.004, (kind, [round(c, 4) for c in change])
+
+
 # ---- sums --------------------------------------------------------------------------------------------------------
 def test_position_size_prints_a_sum_that_is_right():
-    assert {"100", "20", "5"} <= set(_texts(_draw("position_size").svg))
+    assert {"20", "4", "5", "units", "money you accept to lose", "loss per unit at the stop"} <= set(_texts(_draw("position_size").svg))
     assert {"300", "50", "6"} <= set(_texts(_draw("position_size", limit=300, distance=50).svg))
-    for bad in ({"limit": 100, "distance": 30}, {"limit": 100, "distance": 20, "size": 6}, {"limit": 0}, {"distance": -5}, {"limit": 123}):
+    for bad in ({"limit": 100, "distance": 30}, {"limit": 100, "distance": 20, "size": 6}, {"limit": 0}, {"distance": -5}, {"limit": 123}, {"distance": 3}):
         with pytest.raises(D.DiagramError):
             _draw("position_size", **bad)
 
 
 def test_stop_distance_keeps_the_loss_equal_in_numbers_and_in_area():
     svg = _draw("stop_distance").svg
-    assert {"20 × 5 = 100", "50 × 2 = 100"} <= set(_texts(svg))
+    assert {"4 × 5 = 20", "10 × 2 = 20", "Same loss limit: 20"} <= set(_texts(svg))
     with pytest.raises(D.DiagramError):
-        _draw("stop_distance", tight_distance=50, wide_distance=20)
+        _draw("stop_distance", tight_distance=10, wide_distance=4)
     with pytest.raises(D.DiagramError):
-        _draw("stop_distance", wide_distance=30)
+        _draw("stop_distance", wide_distance=7)
 
 
 def test_a_moved_stop_loses_more_with_the_same_size():
     t = _texts(_draw("stop_moved").svg)
-    assert {"100", "200", "Same trade size: 5", "Entry", "First stop", "Moved stop", "Planned loss", "Larger loss"} <= set(t)
-    assert {"300", "450"} <= set(_texts(_draw("stop_moved", size=15, first_distance=20, moved_distance=30).svg))
-    for bad in ({"first_distance": 40}, {"moved_distance": 10}, {"size": 7, "moved_distance": 45}):
+    assert {"20 planned", "40 in total", "Same trade size: 5 units", "Entry", "First stop", "Moved stop"} <= set(t)
+    assert {"300 planned", "450 in total"} <= set(_texts(_draw("stop_moved", size=15, first_distance=20, moved_distance=30).svg))
+    for bad in ({"first_distance": 8}, {"moved_distance": 2}, {"size": 7, "moved_distance": 45}):
         with pytest.raises(D.DiagramError):
             _draw("stop_moved", **bad)
 
 
 def test_leverage_acts_on_the_whole_position():
     t = _texts(_draw("leverage").svg)
-    assert {"100", "1,000", "× 10", "± 1", "± 10", "= 10% of the deposit"} <= set(t)
+    assert {"1,000", "10,000", "× 10", "± 10", "± 100", "= 10% of the deposit"} <= set(t)
+    for w, h, p in ((960, 430, {}), (904, 603, {}), (960, 850, {"thumb": True})):  # a low picture says one thing
+        assert not any("±" in x or "%" in x for x in _texts(_draw("leverage", w, h, **p).svg))
     assert {"200", "4,000", "± 40", "= 20% of the deposit"} <= set(_texts(_draw("leverage", deposit=200, times=20, move_percent=1).svg))
     with pytest.raises(D.DiagramError):
         _draw("leverage", times=500)
@@ -154,10 +175,46 @@ def test_leverage_acts_on_the_whole_position():
 def test_risk_budget_lights_the_stated_part():
     for n in (1, 2, 5):
         r = _draw("risk_budget", risk_percent=n)
-        assert f"{n}%" in _texts(r.svg)
+        assert f"Example: {n}%" in _texts(r.svg) and f"{n}%" not in _texts(r.svg)  # never a bare figure that reads as advice
         assert r.svg.count('stroke-opacity="0.5"') == n
+    assert "उदाहरण: 2%" in _texts(_draw("risk_budget", lang="hi").svg)
     with pytest.raises(D.DiagramError):
         _draw("risk_budget", risk_percent=60)
+
+
+def _story(risk: int, times: int, piece: str) -> dict[str, dict[str, object]]:
+    return {k: {**D.KINDS[k].defaults, **D.params_for(k, "", piece)} for k in TRADING}
+
+
+@pytest.mark.parametrize(("risk", "times", "piece"), [(2, 10, ""), (1, 20, "Leverage of 1:20 is large. Risk 1% of the account on a trade."), (5, 10, "Some risk 5% of the account.")])
+def test_all_trading_pictures_of_a_piece_tell_one_example(risk: int, times: int, piece: str):
+    p = _story(risk, times, piece)
+    if not piece:
+        assert all(v == D.EXAMPLE[k] for kind in p.values() for k, v in kind.items())
+    account = p["risk_budget"]["balance"]
+    limit = account * p["risk_budget"]["risk_percent"] / 100
+    assert p["risk_budget"]["risk_percent"] == risk and p["leverage"]["times"] == times and p["leverage"]["deposit"] == account == 1000
+    assert limit == p["position_size"]["limit"] == p["stop_distance"]["limit"] == p["stop_moved"]["size"] * p["stop_moved"]["first_distance"]
+    size = limit / p["position_size"]["distance"]
+    assert size == p["stop_moved"]["size"] == limit / p["stop_distance"]["tight_distance"] == 5
+    assert p["position_size"]["distance"] == p["stop_moved"]["first_distance"] == p["stop_distance"]["tight_distance"]
+    said = {k: " | ".join(_texts(_draw(k, **p[k]).svg)) for k in TRADING}
+    n = f"{limit:g}"
+    assert f"{n} of 1,000" in said["risk_budget"] and "1,000" in said["leverage"] and f"{1000 * times:,}" in said["leverage"]
+    assert f"Same loss limit: {n}" in said["stop_distance"] and f"{n} planned" in said["stop_moved"] and f"{2 * limit:g} in total" in said["stop_moved"]
+    assert n in said["position_size"].split(" | ")
+    allowed = {1, 2, 3, 5, 10, 100, 1000, 1000 * times, times, risk, limit, 2 * limit, limit / 5, limit / 2, 10 * times}
+    for kind, words in said.items():
+        assert {float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", words)} <= allowed, (kind, words)
+
+
+@pytest.mark.parametrize("lang", ["en", "hi"])
+@pytest.mark.parametrize("kind", list(D.KINDS))
+def test_no_small_word_in_a_low_picture(kind: str, lang: str):
+    for w, h, p in ((960, 430, {"thumb": True}), (904, 603, {"thumb": True}), (904, 603, {})):
+        for t in ET.fromstring(_draw(kind, w, h, lang=lang, **p).svg).iter(f"{NS}text"):
+            size = float(re.search(r"font-size:([\d.]+)px", t.get("style"))[1])
+            assert size >= 33.9 or t.get("data-mark"), (kind, w, h, p, t.text, size)
 
 
 def test_no_real_looking_figure_and_no_instrument():
@@ -296,6 +353,7 @@ def test_the_picture_takes_the_figure_the_voice_says():
     third = D.params_for("share_ring", "One third of your plate should be vegetables.")
     assert round(third["part"], 2) == 33.33 and not any("%" in t for t in _texts(_draw("share_ring", **third).svg))
     assert D.params_for("risk_budget", "Risk 1% of the account on a trade.") == {"risk_percent": 1}
+    assert D.params_for("position_size", "Then the size follows.", "Risk 1% of the account on a trade.") == {"limit": 10, "distance": 2}
     assert D.params_for("leverage", "With leverage of 1:20 the position is far larger.") == {"times": 20}
     assert D.params_for("share_ring", "Most of the garden is shade.") == {"part": 70, "figure": False}
     assert D.params_for("compare_bars", "Cooking at home costs less than ordering in.") == {"values": [35, 90]}
