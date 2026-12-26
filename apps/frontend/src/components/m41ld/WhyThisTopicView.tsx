@@ -79,7 +79,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                   <div className="card-body stack">
                     {runs.state.status === "error" && runs.state.error ? (
                       <p className="small muted" data-testid="why-runs-error">
-                        The execution list is not available to this principal ({runs.state.error.error_code}). Enter an execution id instead.
+                        The execution list is not available to your account ({runs.state.error.error_code}). Enter an execution id instead.
                       </p>
                     ) : !runs.state.data ? (
                       <p className="small muted">Loading recent executions…</p>
@@ -167,7 +167,7 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
   );
 }
 
-const VOICE_LABEL: Record<string, string> = { tone: "Tone", brand_voice: "Voice", audience: "Written for" };
+const VOICE_LABEL: Record<string, string> = { tone: "Tone", brand_voice: "Voice", audience: "Written for", words: "Words of the brand" };
 
 /** What the client said about its content, what was followed and what was not (stored with the piece). */
 function ClientVoice({ x }: { x: WhyClientVoiceOut }) {

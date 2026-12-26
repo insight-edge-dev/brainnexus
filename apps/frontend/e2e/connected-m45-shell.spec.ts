@@ -324,6 +324,44 @@ test.describe("the shell", () => {
   }
 });
 
+test("with the keyboard alone: past the menu, to the piece that waits, open it, close it, and stand where one was", async ({ page }) => {
+  await installM37(page, m41Gets("editor"));
+  await serveMedia(page);
+  await page.goto("/");
+  const review = page.getByTestId("activity-review").getByTestId("content-quick").first();
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".skip-link")).toBeFocused();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 40 && !(await review.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(review).toBeFocused();
+  // the place where one stands can be seen
+  expect(await review.evaluate((e) => { const s = getComputedStyle(e); return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2) || s.boxShadow !== "none"; })).toBe(true);
+  await page.keyboard.press("Enter");
+  const view = page.getByTestId("quick-view");
+  await expect(view).toBeVisible();
+  await expect.poll(() => view.evaluate((e) => e.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await expect(review).toBeFocused();
+});
+
+for (const width of [1440, 390]) {
+  test(`sixty brands stay readable at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const o = command(true) as { brands: Record<string, unknown>[] };
+    const brands = Array.from({ length: 60 }, (_, i) => ({ ...o.brands[0], brand_id: `fx-many-${i}`, brand_name: `Brand number ${i + 1}` }));
+    const parts = brands.map((b, i) => ({ accounts: null, at: "2026-12-21T10:00:00.000Z", id: b.brand_id, kind: "brand", made: 60 - i, name: b.brand_name, running: 0, status: null, status_label: null, stuck: 0, tenant_id: "fx-client-a", test_fixture: false, waiting: 0 }));
+    await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands, brands_total: 60 } }), (c) => (c.path === "universe" ? { status: 200, body: { days: 7, level: "brand", parts, path: [{ id: null, kind: "all", name: null }, { id: "fx-client-a", kind: "client", name: "Fixture Client A" }], total: 60, truncated: false } } : undefined));
+    await page.goto("/");
+    await expect(page.getByTestId("brand-health-row").first()).toBeVisible();
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    await page.goto("/universe?client=fx-client-a");
+    await expect(page.getByRole("link", { name: "Brand number 60" })).toBeVisible(); // the list names all, the map the first ones
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+  });
+}
+
 test.describe("the activity history", () => {
   test("names person, action and time; person and days are asked of the server", async ({ page }) => {
     const log = await installM37(page, m41Gets("admin"));

@@ -13,7 +13,7 @@ import { useCallback } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { platformApi, microcredits, type PlatformOverview } from "../../lib/multiclient-client";
 import { NOT_REPORTED, countText, flagText, reported } from "../../lib/reported";
-import { formatUtc, humanize } from "../../lib/format";
+import { formatUtc } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
@@ -23,10 +23,12 @@ import { WorkMap } from "../m45/WorkMap";
 import { StopPanel } from "../m45/WorkStops";
 import { ConnectedOnly, clientLabel } from "./common";
 
+const PARTS = { status: "Altogether", database: "Database", temporal: "Work queue", objectstore: "File store", worker_heartbeat: "Worker" } as const;
+
 function Header() {
   return (
     <PageHeader
-      eyebrow="Platform · Super Admin"
+      eyebrow="Platform"
       title="Platform overview"
       subtitle="All clients, brands, connected accounts, automations and runs on this platform."
       actions={<PlatformTabs current="/platform" />}
@@ -164,7 +166,7 @@ function Body({ o }: { o: PlatformOverview }) {
             <dl className="kv">
               {(["status", "database", "temporal", "objectstore", "worker_heartbeat"] as const).map((k) => (
                 <div key={k} style={{ display: "contents" }}>
-                  <dt>{humanize(k)}</dt>
+                  <dt>{PARTS[k]}</dt>
                   <dd data-testid={`infra-${k}`}>{typeof infra?.[k] === "string" ? <StatusBadge value={infra[k] as string} /> : NOT_REPORTED}</dd>
                 </div>
               ))}

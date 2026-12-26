@@ -329,7 +329,7 @@ function SourceRuns({ mode, level, tenantKey, sourceId, onRetry }: { mode: ApiMo
         <p className="small muted">Schedule: {sched.state.error.message}</p>
       ) : sc ? (
         <p className="small" data-testid="source-schedule">
-          Temporal schedule <code>{sc.temporal_schedule_id}</code>: desired {humanize(sc.desired_state)}, recorded {sc.recorded_state ? humanize(sc.recorded_state) : "not reported"}, every {sc.interval_seconds} s · sync{" "}
+          Timetable <code>{sc.temporal_schedule_id}</code>: desired {humanize(sc.desired_state)}, recorded {sc.recorded_state ? humanize(sc.recorded_state) : "not reported"}, every {sc.interval_seconds} s · sync{" "}
           {sc.sync_enabled ? "enabled" : "disabled in this environment"}
           {sc.schedule_error ? <> · last error {sc.schedule_error}</> : null}
         </p>

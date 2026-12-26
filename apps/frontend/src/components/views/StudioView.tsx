@@ -482,7 +482,7 @@ function ConnectedStudio() {
                       {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
                       {busy ? "Running workflow…" : "Generate sample content"}
                     </button>
-                    <span className="small muted">Runs {engine === "central_brain" ? "CentralBrainWorkflow" : "ContentTaskWorkflow"} on local Temporal · zero spend · no delivery</span>
+                    <span className="small muted">{engine === "central_brain" ? "All steps of the Central Brain" : "One short order"} · costs nothing · nothing is delivered</span>
                   </div>
                 </div>
               )}

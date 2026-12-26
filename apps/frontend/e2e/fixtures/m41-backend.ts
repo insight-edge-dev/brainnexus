@@ -220,7 +220,7 @@ export const ADMIN_CLIENTS = [
 
 export function published(over: Record<string, unknown> = {}) {
   return {
-    explanation: "Live publishing is OFF in this sandbox, so no platform has published anything. Scheduled and synthetic deliveries are not publications.",
+    explanation: "Live publishing is switched off, so no platform has published anything and none can have confirmed it. A planned time is a plan, not a publication.",
     items: [], limit: 25, live_publishing: "OFF", not_publications: { prepared_schedules: 2, synthetic_deliveries: 1, synthetic_receipts: 1, private_uploads: 0 }, offset: 0,
     rule: "a non-synthetic job in state PUBLISHED with a platform reference and a receipt", total: 0, ...over,
   };

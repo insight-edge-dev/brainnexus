@@ -317,7 +317,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
           <>
             <Header />
             <div className="stack" data-testid="session">
-              {offline && <OfflineSampleNotice what="principal values" />}
+              {offline && <OfflineSampleNotice what="data of the account" />}
               <DevPrincipalSwitch mode={mode} />
               <section className="card" data-testid="session-principal" data-actor={c.actor_id}>
                 <div className="card-head">
