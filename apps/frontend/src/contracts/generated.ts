@@ -5596,6 +5596,8 @@ export interface GuardianIncident {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -5622,6 +5624,8 @@ export interface GuardianIncidentDetail {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -7077,6 +7081,7 @@ export interface LibraryFeedIn {
   "node_id"?: string | null;
   "owner"?: string | null;
   "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license" | null;
+  "purpose"?: "facts" | "competitors";
   "synthetic"?: boolean;
   "tags"?: string[] | null;
   "text"?: string | null;
@@ -7644,6 +7649,8 @@ export interface MapNode {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -7700,6 +7707,8 @@ export interface MapPlatform {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -8292,6 +8301,7 @@ export interface MyPlan {
   "history": SubscriptionEvent[];
   "limits": LimitUse[];
   "monthly_credit_limit_microcredits": number | null;
+  "own_brands_only": boolean;
   "payments_on": boolean;
   "sees_documents": boolean;
   "subscription": SubscriptionOut | null;
