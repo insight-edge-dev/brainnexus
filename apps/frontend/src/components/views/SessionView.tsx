@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import { formatRemaining, mfaRequiredHeld, type MfaState } from "../../lib/session-reader";
-import { CLIENT_ID, rememberNext } from "../../lib/sign-in-link";
+import { CLIENT_ID, askedFor, rememberNext } from "../../lib/sign-in-link";
 import { useShellStatus } from "../shell/ShellStatus";
 import type { ApiMode } from "../../lib/mode";
 import type { AuthStatus } from "../../contracts/generated";
@@ -150,6 +150,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
   async function signIn(scope?: { tenant: string; brand: string | null }) {
     const tenant = scope ? scope.tenant : client.trim();
     if (!tenant) return;
+    askedFor(tenant, scope ? scope.brand : brand.trim() || null);
     setBusy(true);
     setError(null);
     try {

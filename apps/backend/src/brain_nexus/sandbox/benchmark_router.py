@@ -289,6 +289,34 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             status = 409  # the live preflight refused: every code is in failure.codes; network_calls 0
         return JSONResponse(status_code=status, content=out(view))
 
+    def finished_later(p: Any, view: dict[str, Any]) -> None:
+        """A piece the run paid for but could not put together, and that was put together afterwards from the same brief and
+        the same bought files: shown with that file, its report and its open checks. Only a real one; the run's own record
+        stays as it is (``finished_after_run``)."""
+        from brain_nexus.agents.central_brain.production_design import deliverable_files, findings
+
+        stopped = {str(r): d for d in view["deliverables"] if d.get("status") == "BLOCKED"
+                   and (r := (d.get("content") or {}).get("production_run_id"))}
+        if not stopped:
+            return
+        with svc.db.scoped(p.scope.tenant_id, view["brand_id"]) as conn:
+            left = {b: stopped[e] for e, b in conn.execute(_sql(  # the brief its files were ordered for
+                "SELECT DISTINCT CAST(execution_id AS text), brief_id FROM provider_request_links WHERE tenant_id=:t AND "
+                "brand_id=:b AND CAST(execution_id AS text)=ANY(:e) AND asset_sha256 IS NOT NULL"),
+                {"t": p.scope.tenant_id, "b": view["brand_id"], "e": list(stopped)})}
+            rows = conn.execute(_sql(
+                "SELECT DISTINCT ON (brief_id) brief_id, report_id, verdict, score, report FROM creative_qc_reports WHERE "
+                "tenant_id=:t AND brand_id=:b AND brief_id=ANY(:i) AND NOT synthetic ORDER BY brief_id, created_at DESC"),
+                {"t": p.scope.tenant_id, "b": view["brand_id"], "i": list(left)}).all()
+        for brief, report_id, verdict, score, report in rows:
+            made, d = report.get("production") or {}, left[brief]
+            files = deliverable_files(made.get("assets") or [])
+            if made.get("synthetic") is not False or made.get("fixture") or not files or any(f["synthetic"] for f in files):
+                continue
+            d.update(status="PRODUCED", verdict=verdict, score=None if score is None else float(score), report_id=report_id,
+                     primary_sha256=made.get("primary_sha256") or files[0]["sha256"], assets=files, finished_after_run=True,
+                     mandatory_holds=findings(report, simulated=False)[0], synthetic=False)
+
     def recorded(p: Any, view: dict[str, Any]) -> None:
         """What the records of the same client know about the pieces of this run and the run itself did not keep: the type of
         a file, and the words that were written and paid for (also of a piece that could not be finished)."""
@@ -298,6 +326,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             for d in view["deliverables"]:
                 if (piece := BY_ID.get(str(d.get("deliverable_id")))) is not None:
                     d.setdefault("title", piece.title)
+            finished_later(p, view)
         files = [a for s in (*view["samples"], *view["deliverables"]) for a in s.get("assets") or []
                  if a.get("sha256") and not a.get("mime_type")]
         made = {str((d.get("content") or {}).get("production_run_id") or ""): d for d in view["deliverables"]}

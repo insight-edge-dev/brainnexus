@@ -17,6 +17,9 @@ from typing import Literal
 SIDE = 96  # cells along the long side
 SAMPLES = 24
 STILL = 1.6  # mean change (0..255) below which a cell is background, whatever the encoder does to it
+FLAT = 14  # the most a colour changes along a line of a bar (0..255), encoder noise included
+BAR = 0.02  # a bar is at least this share of the frame, on both sides
+EDGE = 6  # pixels cut off with a bar: its edge is soft, and a video is cut at even lines
 FACE_TALL = 1.4  # a face is at most so much taller than wide; skin below that is the neck
 
 
@@ -178,6 +181,41 @@ CLOSE_HEAD = 0.34  # how much of the height a head fills in the close framing
 MOST = 1.6  # closer than this the picture of a 1080p clip gets soft
 
 
+def _bars(lines: list[list[bytes]]) -> tuple[int, int]:
+    """How many lines at the start and at the end are one flat colour across, in every frame."""
+    flat = [all(max(max(x[c::3]) - min(x[c::3]) for c in range(3)) <= FLAT for x in same) for same in zip(*lines, strict=True)]
+    first = next((i for i, x in enumerate(flat) if not x), len(flat))
+    last = next((i for i, x in enumerate(reversed(flat)) if not x), len(flat))
+    return first, last
+
+
+def picture_box(video: Path, work: Path) -> tuple[float, float, float, float]:
+    """The part (x, y, w, h as shares) of a clip that holds its picture. A provider that is asked for a tall clip of a wide
+    look puts the wide picture between flat bars; they are never shown. Bars stand on both sides: a plain wall above a
+    speaker is no bar, because the speaker reaches the lower edge."""
+    from PIL import Image
+
+    from brain_nexus.media.render import video as rvideo
+
+    shots = [Image.open(rvideo.poster_frame(video, at_ms=at, out_name=f"bars_{video.stem}_{at}.png")).convert("RGB")
+             for at in (400, 1200, 2000)]
+    w, h = shots[0].size
+    x0, y0, x1, y1 = 0, 0, w, h
+    a, b = _bars([[im.crop((0, y, w, y + 1)).tobytes() for y in range(h)] for im in shots])
+    if min(a, b) >= BAR * h and a + b < 0.85 * h:
+        y0, y1 = a + EDGE, h - b - EDGE
+    a, b = _bars([[im.crop((x, y0, x + 1, y1)).tobytes() for x in range(w)] for im in shots])
+    if min(a, b) >= BAR * w and a + b < 0.85 * w:
+        x0, x1 = a + EDGE, w - b - EDGE
+    return round(x0 / w, 5), round(y0 / h, 5), round((x1 - x0) / w, 5), round((y1 - y0) / h, 5)
+
+
+def inside(part: tuple[float, float, float, float], v: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """The view ``v`` of a part of a clip, as a view of the whole clip."""
+    return (round(part[0] + v[0] * part[2], 5), round(part[1] + v[1] * part[3], 5), round(v[2] * part[2], 5),
+            round(v[3] * part[3], 5))
+
+
 def view(head: Head, clip: tuple[int, int], box: tuple[float, float], *, close: bool = False, face_at: float = 0.5
          ) -> tuple[float, float, float, float]:
     """The part (x, y, w, h as shares) of the clip that fills ``box``: the head near the top, never cut, the face at
@@ -210,4 +248,4 @@ def on_page(head: Head, v: tuple[float, float, float, float], box: tuple[float, 
             "h": round(max(0.0, y1 - y0) * box[3])}
 
 
-__all__ = ["Head", "find", "measure", "on_page", "small_frames", "view"]
+__all__ = ["Head", "find", "measure", "inside", "on_page", "picture_box", "small_frames", "view"]

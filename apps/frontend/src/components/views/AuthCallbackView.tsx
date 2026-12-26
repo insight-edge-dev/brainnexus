@@ -9,12 +9,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
+import { SandboxApiError } from "../../lib/sandbox-client";
 import { authApi } from "../../lib/auth-client";
 import { errText } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Notice, PageHeader } from "../ui/primitives";
 import { LOGIN_BUILD_NOTE } from "./SessionView";
-import { takeNext } from "../../lib/sign-in-link";
+import { takeAsked, takeNext } from "../../lib/sign-in-link";
 import { sessionDisplayName } from "../../lib/session-reader";
 import { useShellStatus } from "../shell/ShellStatus";
 
@@ -30,6 +31,7 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
     if (offline || ran.current) return;
     ran.current = true;
     const q = new URLSearchParams(window.location.search);
+    const asked = takeAsked();
     const code = q.get("code");
     const st = q.get("state");
     // Drop code/state from the address bar and history before anything else.
@@ -46,7 +48,11 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
         const next = takeNext();
         if (next) router.replace(next);
       },
-      (e: unknown) => setState({ kind: "error", message: errText(e) }),
+      (e: unknown) =>
+        setState({
+          kind: "error",
+          message: `${errText(e)}${asked && e instanceof SandboxApiError && e.status === 403 ? ` This person is not a member of ${asked}, the client this sign-in asked for.` : ""}`,
+        }),
     );
   }, [offline, refreshAuth, router]);
   return (
@@ -62,7 +68,7 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
         ) : (
           <p className="muted" role="status">Completing sign-in…</p>
         )}
-        {state.kind !== "done" && <p className="muted">{LOGIN_BUILD_NOTE}</p>}
+        {state.kind !== "done" && state.kind !== "error" && <p className="muted">{LOGIN_BUILD_NOTE}</p>}
         <p>
           <Link href="/session">Back to Session &amp; Sign-in</Link>
         </p>

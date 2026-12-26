@@ -65,10 +65,10 @@ class MediaStatus(BaseModel):
 
 _LINEAGE = """
 WITH RECURSIVE up AS (
-  SELECT a.sha256 AS root, a.sha256, a.source, a.synthetic, a.provenance, 0 AS n FROM media_assets a
+  SELECT a.sha256 AS root, a.sha256, a.source, a.synthetic, a.provenance, a.asset_role, 0 AS n FROM media_assets a
    WHERE a.tenant_id = :t AND a.brand_id = :b AND a.sha256 = ANY(:s)
   UNION
-  SELECT up.root, p.sha256, p.source, p.synthetic, p.provenance, up.n + 1 FROM up
+  SELECT up.root, p.sha256, p.source, p.synthetic, p.provenance, p.asset_role, up.n + 1 FROM up
     CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(up.provenance->'derived_from') = 'array'
                                                       THEN up.provenance->'derived_from' ELSE '[]'::jsonb END) d(ref)
     JOIN media_assets p ON p.tenant_id = :t AND p.brand_id = :b AND p.sha256 = d.ref
@@ -82,7 +82,10 @@ WITH RECURSIVE up AS (
 )
 SELECT up.root,
        -- a layer that an earlier sandbox render also used may carry its flag; a render with a stand-in carries its own
-       bool_or(source = 'synthetic' OR (synthetic AND (n = 0 OR source <> 'sandbox_rendered'))
+       -- (the same bytes are stored once: a drawn text, chart or plain layer that names no provider is this system's own work,
+       -- also when a test render made it first; a picture, a presenter or a voice never is)
+       bool_or((source = 'synthetic' AND NOT (n > 0 AND coalesce(provenance->>'provider_id', '') = '' AND coalesce(asset_role, '') IN
+                ('layer:chart', 'layer:surface', 'layer:background', 'layer:typography'))) OR (synthetic AND (n = 0 OR source NOT IN ('sandbox_rendered', 'synthetic')))
                OR coalesce(provenance->>'provider_id', '') ~ '^(mock|fixture)') AS fixture,
        bool_or(source = 'provider_generated') AS ai,
        bool_or(source = 'provider_generated' AND (coalesce(provenance->>'provider_id', '') = ''

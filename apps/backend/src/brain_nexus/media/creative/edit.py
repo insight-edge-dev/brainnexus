@@ -31,6 +31,8 @@ from brain_nexus.media.creative.palette import mix
 from brain_nexus.media.creative.provider_media import Box
 
 CAPTION_PX = {"9:16": 62, "16:9": 46}  # at the 1080 reference; a phone shows a third of it
+WHOLE: Box = (0.0, 0.0, 1.0, 1.0)
+ENLARGED = 2.2  # a presenter filmed smaller than this never fills a tall frame: it would be soft
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
 RISE_S = 0.16  # words arrive quickly and then stand still
 
@@ -111,7 +113,8 @@ def foot_px(specs: list[H.PageSpec], width: float, u: float) -> float:
 
 
 def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int, int], *, media: PM.ProviderMedia,
-            overrides: dict[str, Any], counter: str, wide_clip: bool, last: bool) -> tuple[H.PageSpec, Any]:
+            overrides: dict[str, Any], counter: str, wide_clip: bool, last: bool,
+            small_clip: bool = False) -> tuple[H.PageSpec, Any]:
     """The page of one shot. The note of a calculation stands where its figures are, the names of a script's sources
     once, at the end; supplied data is named in every shot."""
     from brain_nexus.media.creative.produce import page_spec
@@ -142,7 +145,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.source_line = ""
     spec.shot, spec.presenter, spec.lower_third = t.shot, None, None
     spec.presenter_full = False
-    spec.presenter_framed = face and wide_clip and aspect != "16:9" and t.shot.kind == "wide" and (
+    spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip) and (
         overrides.get("presenter_look") != "full")
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
@@ -164,6 +167,17 @@ def framing(head: HD.Head, clip: tuple[int, int], shot: D.Shot, box: tuple[float
     the face stands to the right of them."""
     beside = bool(shot.head) and wide_frame and clip[0] > clip[1]
     return HD.view(head, clip, box, close=shot.kind == "close", face_at=0.68 if beside else 0.5)
+
+
+def _without_bars(clip: Path, part: Box) -> Path:
+    from brain_nexus.media.render import engine
+    from brain_nexus.media.render.ffmpeg_caps import encoder_args
+
+    out = clip.with_name(f"{clip.stem}_picture.mp4")
+    engine.run_ffmpeg(["-y", "-i", clip.name, "-an", "-vf", f"crop=2*floor(iw*{part[2]}/2):2*floor(ih*{part[3]}/2):"
+                       f"iw*{part[0]}:ih*{part[1]},setsar=1", *encoder_args(engine.h264_encoder(), width=1080, height=1080, fps=30, crf=16,
+                       preset="veryfast", still=False), "-pix_fmt", "yuv420p", out.name], cwd=clip.parent, timeout_s=300)
+    return out
 
 
 # ---- one shot as a clip -------------------------------------------------------------------------------------------
@@ -361,6 +375,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     files: dict[str, Path] = {}
     heads: dict[str, HD.Head] = {}
     sizes: dict[str, tuple[int, int]] = {}
+    parts_of: dict[str, Box] = {}  # where the picture stands in the clip
     (work / "clips").mkdir(exist_ok=True)
     moving = _moving_clips(media, work, fr)
     for uid, i in media.of("presenter").items():
@@ -368,8 +383,10 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             continue
         files[uid] = work / "clips" / f"{uid}.mp4"
         files[uid].write_bytes(media.data[i.asset_sha256])
-        looks[uid] = rvideo.poster_frame(files[uid], at_ms=400, out_name=f"{uid}.png").read_bytes()
-        heads[uid] = HD.find(files[uid], work / "clips")
+        parts_of[uid] = HD.picture_box(files[uid], work / "clips")
+        shown = files[uid] if parts_of[uid] == WHOLE else _without_bars(files[uid], parts_of[uid])  # measured only
+        looks[uid] = rvideo.poster_frame(shown, at_ms=400, out_name=f"{uid}.png").read_bytes()
+        heads[uid] = HD.find(shown, work / "clips")
         sizes[uid] = Image.open(io.BytesIO(looks[uid])).size
     plan = takes(brief, sb, counts, fps, voice, media, overrides)
     many = brief.format_key == "longform_education"
@@ -379,6 +396,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             seen = looks.get(t.unit.unit_id)
             spec, chart = spec_of(brief, t, aspect, fr, media=media, overrides=overrides.get(t.unit.unit_id) or {},
                                   counter=f"{i + 1}/{len(plan)}" if many else "", wide_clip=_is_wide(seen),
+                                  small_clip=fr[1] > ENLARGED * sizes.get(t.unit.unit_id, fr)[1],
                                   last=i == len(plan) - 1 and k == len(scene) - 1)
             specs.append((t, spec, chart))
     u = min(fr) / 1080
@@ -400,7 +418,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             box = (0, 0, fr[0], 2 * round(fr[1] * SH.H_FRAMED / 2) if spec.presenter_framed else fr[1])
             v = framing(heads[uid], sizes[uid], t.shot, (box[2], box[3]), wide_frame=fr[0] > fr[1])
             face = HD.on_page(heads[uid], v, box)
-            views[-1] = v, box, face
+            views[-1] = HD.inside(parts_of[uid], v), box, face
             spec.face_low = (face["y"] + face["h"]) / fr[1]
         elif t.shot.kind in ("clip", "motion"):
             c = moving[("b_roll" if t.shot.kind == "clip" else "motion", uid)]

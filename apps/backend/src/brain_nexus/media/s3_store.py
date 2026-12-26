@@ -39,7 +39,7 @@ from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import (
     _SCOPE_ID as _JOB_ID,
     _SHA,
-    MAX_ASSET_BYTES,
+    MAX_WORK_BYTES,
     AssetCorrupted,
     AssetNotFound,
     MediaStoreError,
@@ -175,7 +175,7 @@ class S3AssetStore:
 
     # -- interface
     def put(self, tenant_id: str, brand_id: str, data: bytes, provenance: Provenance, *, label: str = "") -> StoredAsset:
-        if len(data) > MAX_ASSET_BYTES:
+        if len(data) > MAX_WORK_BYTES:
             raise ValueError("asset exceeds the sandbox size bound")
         info = inspect_bytes(data)
         okey, mkey = self._obj_keys(tenant_id, brand_id, info.sha256)

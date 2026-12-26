@@ -540,6 +540,7 @@ function Finished({ rows, brand, onOpen }: { rows: DeliverableRow[]; brand: stri
               {r.platform} · {r.aspect} · {r.files.length} file{r.files.length === 1 ? "" : "s"}
             </span>
             <Origin o={r.origin} />
+            {r.finishedLater ? <span className="small muted">Put together after the run, from the files the run had already bought.</span> : null}
             <span className="btn-row">
               {r.contentId ? (
                 <Link className="btn btn-sm btn-primary" href={contentHref(r.contentId, null)} aria-label={`Open the content of ${r.title}`}>

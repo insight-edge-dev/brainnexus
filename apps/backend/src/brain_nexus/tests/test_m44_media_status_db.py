@@ -96,7 +96,8 @@ def says(c, run, origin):
         " WITH ORDINALITY x(s, n))) WHERE execution_id = :r"), {"r": run, "o": origin})
 
 
-def store(engine, run, brand, *, tenant=T1, provenance=None, synthetic=False, source="provider_generated", only=None):
+def store(engine, run, brand, *, tenant=T1, provenance=None, synthetic=False, source="provider_generated", only=None,
+          role="provider_artwork_image"):
     """Write the run's files as a provider would leave them."""
     prov = {"provider_id": "openai", "request_id": "req-1"} if provenance is None else provenance
     with engine.begin() as c:
@@ -112,9 +113,9 @@ def store(engine, run, brand, *, tenant=T1, provenance=None, synthetic=False, so
                 "INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, mime_type, byte_size,"
                 " label, source, license_status, synthetic, asset_role, provenance, rights_status, retention_days, expires_at,"
                 " registered_by, registered_human, created_at) VALUES (:i, :t, :b, :s, 'local', :s, 'image/png', 10, 'm44s file',"
-                " :src, :lic, :syn, 'provider_artwork_image', CAST(:p AS jsonb), 'BLOCKED', 30, now() + interval '30 days',"
+                " :src, :lic, :syn, :role, CAST(:p AS jsonb), 'BLOCKED', 30, now() + interval '30 days',"
                 " 'x', true, now() - interval '1 minute')"),
-                {"i": uuid.uuid4(), "t": tenant, "b": brand, "s": sha, "src": source, "syn": synthetic,
+                {"i": uuid.uuid4(), "t": tenant, "b": brand, "s": sha, "src": source, "syn": synthetic, "role": role,
                  "lic": "SYNTHETIC" if synthetic else "PENDING", "p": json.dumps(prov)})
         # the index of the Content Command Center is told by the run's own record
         c.execute(text("INSERT INTO content_index_dirty (tenant_id, kind, ref) VALUES (:t, 'run', :r)"), {"t": tenant, "r": run})
@@ -189,6 +190,20 @@ def test_one_stand_in_part_makes_the_whole_piece_a_fixture(env, runs, admin_engi
     assert status_of(env, "real", runs["real"])["origin"] == "TEST_FIXTURE"
     store(admin_engine, runs["real"], REAL, only=[part])
     assert status_of(env, "real", runs["real"])["origin"] == "REAL_AI_GENERATED"
+
+
+@pytest.mark.parametrize("role,prov,origin", [
+    ("layer:chart", {}, "REAL_AI_GENERATED"), ("layer:typography", {}, "REAL_AI_GENERATED"),
+    ("layer:artwork", {}, "TEST_FIXTURE"), ("video", {}, "TEST_FIXTURE"),
+    ("layer:chart", {"provider_id": "mock-image"}, "TEST_FIXTURE")])
+def test_a_drawn_layer_a_test_render_made_first_does_not_make_a_real_piece_a_fixture(env, runs, admin_engine, role, prov, origin):
+    shas = store(admin_engine, runs["real"], REAL)
+    part, real = "ce" * 32, "cf" * 32
+    store(admin_engine, runs["real"], REAL, only=[part], synthetic=True, source="synthetic", provenance=prov, role=role)
+    store(admin_engine, runs["real"], REAL, only=[real])
+    store(admin_engine, runs["real"], REAL, only=shas[:1], source="sandbox_rendered", provenance={"derived_from": [part, real]})
+    assert status_of(env, "real", runs["real"])["origin"] == origin
+    store(admin_engine, runs["real"], REAL, only=[part])  # no fixture stays behind
 
 
 def test_a_run_that_calls_itself_a_fixture_is_one_and_its_word_never_makes_a_file_real(env, runs, admin_engine):

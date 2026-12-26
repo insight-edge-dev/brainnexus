@@ -332,6 +332,17 @@ def media_origin(production: dict[str, Any]) -> str:
     return "REAL_AI_GENERATED" if production.get("synthetic") is False and not production.get("fixture") else "TEST_FIXTURE"
 
 
+def deliverable_files(assets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The finished files among the assets of a render, as the records name them (nothing is read or copied)."""
+    out: list[dict[str, Any]] = []
+    for a in assets:
+        role, sha = _KEEP.get(str(a.get("role"))), a.get("asset_sha256")
+        if role and sha and all(f["sha256"] != sha for f in out):
+            out.append({"role": role, "sha256": sha, "mime_type": a.get("mime_type"), "duration_ms": a.get("duration_ms"),
+                        "byte_size": a.get("bytes"), "synthetic": bool(a.get("synthetic", True))})
+    return out
+
+
 def _files(ctx: Any, assets: list[dict[str, Any]], out_dir: Path, aspect: str) -> list[dict[str, Any]]:
     """The deliverable assets, read back from the brand's store, their sha256 checked, with a copy in the run folder."""
     from brain_nexus.media.media_jobs import job_store
@@ -519,7 +530,9 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     production, (holds, notes) = rep.get("production") or {}, findings(rep, simulated=simulated)
     origin = media_origin(production)
     fixture = origin == "TEST_FIXTURE"
-    if not _covers(item["topic"], item["copy_override"]["points"]):
+    # what the piece says about its topic: its points, and of a written script the key message that ties them together
+    said = [*item["copy_override"]["points"], *([str((ctx.st.get("script") or {}).get("key_message") or "")] if must else [])]
+    if not _covers(item["topic"], said):
         holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
                         "approve knowledge on it, or choose another topic")
     if must and ((rep.get("production") or {}).get("synthetic", True) or (rep.get("summary") or {}).get("synthetic", True)):

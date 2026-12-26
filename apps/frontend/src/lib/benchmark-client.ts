@@ -256,6 +256,8 @@ export interface DeliverableRow {
   humanAcceptance: "PENDING";
   /** Why it was not finished, and the words that were written for it. */
   blocked: string | null;
+  /** Put together after the run, from the files the run had bought. */
+  finishedLater: boolean;
   words: PieceWords | null;
 }
 
@@ -343,6 +345,7 @@ export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> |
       repair: repair ? (num(repair.attempts_used) !== null ? `${num(repair.attempts_used)} of ${num(repair.max_attempts) ?? NOT_REPORTED} attempt(s)` : `repair ${str(repair.status) ?? NOT_REPORTED}`) : null,
       humanAcceptance: "PENDING",
       blocked: s && s.status === "BLOCKED" ? (str(s.message) ?? str(s.error_code)) : null,
+      finishedLater: !!s && s.finished_after_run === true,
       words: s ? wordsOf(s.words) : null,
     };
   });
