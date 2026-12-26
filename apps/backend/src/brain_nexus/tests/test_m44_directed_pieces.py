@@ -35,7 +35,7 @@ def directed(fmt: str, *, topic: str = "Placing a stop-loss for forex beginners"
     return B.build_batch(tenant_id=T, brand_id=BR, seed="s", requests=[B.BriefRequest.model_validate(item.model_dump(exclude_none=True))]).briefs[0]
 
 
-def made(tmp, b, *, size=(960, 540), scale=2):
+def made(tmp, b, *, size=(960, 540), scale=2, aspects=None):
     ctx, given = _ctx(tmp), []
     for i, n in enumerate(x for x in plan_assets(b, max_images=99) if x.role == "artwork"):
         given.append(_put(ctx, "artwork", M.photo(i + 1, (1536, 1024) if b.format_kind == "thumbnail" else (1024, 1536), subject=SUBJECTS[i % 4]), n.unit_id))
@@ -43,7 +43,7 @@ def made(tmp, b, *, size=(960, 540), scale=2):
         wav, words = M.speech(B.timed_text(u, True), seed=i + 1)
         given.append(_put(ctx, "presenter", M.head(wav, tmp / "fx", name=u.unit_id, size=size), u.unit_id) if u.presenter
                      else _put(ctx, "narration", wav, u.unit_id, words=tuple(words)))
-    return P.produce_brief(ctx, b, provider_inputs=given, scale=scale, brand_name="Northlight FX School 24")  # a figure in a name is no claim
+    return P.produce_brief(ctx, b, provider_inputs=given, scale=scale, aspects=aspects, brand_name="Northlight FX School 24")  # a figure in a name is no claim
 
 
 def faults(b, res):
@@ -73,8 +73,9 @@ def test_a_diagram_that_cannot_be_drawn_says_why(tmp_path, monkeypatch):
 
 
 @needs_render
-@pytest.mark.parametrize("fmt,platform", [("educational_graphic", "whatsapp"), ("youtube_thumbnail", "youtube")])
-def test_a_still_with_a_paid_picture_has_no_fault_of_its_own(tmp_path, fmt, platform):
+@pytest.mark.parametrize("fmt,platform,aspect", [("educational_graphic", "whatsapp", "1:1"), ("educational_graphic", "whatsapp", "4:5"),
+                                                 ("youtube_thumbnail", "youtube", "16:9")])
+def test_a_still_with_a_paid_picture_has_no_fault_of_its_own(tmp_path, fmt, platform, aspect):
     b = directed(fmt, platform=platform, topic="Position sizing for forex beginners" if fmt == "youtube_thumbnail" else "Risk per trade for forex beginners")
-    bad = {k: v for k, v in faults(b, made(tmp_path, b, scale=1)).items() if not k.startswith(("R-", "V-PLACEHOLDER"))}  # the media here are fixtures, and are called that
+    bad = {k: v for k, v in faults(b, made(tmp_path, b, scale=1, aspects=(aspect,))).items() if not k.startswith(("R-", "V-PLACEHOLDER"))}  # the media here are fixtures, and are called that
     assert not bad, bad

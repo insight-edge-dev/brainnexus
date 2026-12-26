@@ -1,4 +1,21 @@
-# Current Status — updated 2026-12-26 (Mission 44 integrated and running locally; Production HOLD)
+# Current Status — updated 2026-12-26 (Mission 44: creative correction, owner review pending; Production HOLD)
+
+> ### Creative correction and deployment preparation, 2026-12-26 evening
+>
+> - The owner ran the small real test (USD 3.42 in total: HeyGen 1.90, OpenAI 1.473, ElevenLabs 0.048) and **rejected the creative
+>   quality** of its four pieces. They are kept as the "before" versions.
+> - Reworked for every piece, not for these four: a creative director with a storyboard before any order, category places, drawn
+>   animated diagrams with one worked example, presenter beside the diagram, brand mark and closing card, new covers and graphics.
+>   Old pictures of other trades are left out of a piece and named as such.
+> - The four pieces were composed again from the paid voice and presenter files at no cost. **Creative acceptance by the owner: PENDING.**
+>   The presenter Short needs a third clip (30 % of the time on screen, 45 % asked for), so it stays HELD.
+> - New real versions: `./dev.sh activate-benchmark --stage smoke --again D01,D06,D09,D10`, typed by the owner, at most USD 6.52.
+>   Without `--again` finished pieces are used again.
+> - Deployment: `docs/operations/M44_DEPLOY_RUNBOOK.md`. The whole stack starts under production rules on this computer; nothing is
+>   deployed. Server, domain, sign-in provider, off-host backup and the named people are missing.
+> - Not pushed. Production HOLD (T19, T47, T50, T51).
+
+> ### Before: Mission 44 integrated, 2026-12-26 morning
 
 > **START HERE: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`** (what works, what waits for the owner, in which order).
 >

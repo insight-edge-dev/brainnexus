@@ -983,7 +983,8 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
             u = ContentUnit(**base, headline=head or topic.headline,
                             highlight=topic.highlight if (head or topic.headline) == topic.headline else "",
                             body=topic.key_message,  # a supplied script's points are told by the units that follow
-                            points=() if supplied else tuple(p.title for p in topic.points[:3]),
+                            points=tuple(p.title for p in topic.points[:3]) if not supplied or (  # on a single page nothing follows
+                                len(roles) == 1 and all(p.text for p in topic.points[:3])) else (),
                             narration=(f"{say} " if i == 0 else "") + topic.key_message)
         elif role == "figure" and calc is not None and hero_key:
             f = calc.figure(hero_key)
