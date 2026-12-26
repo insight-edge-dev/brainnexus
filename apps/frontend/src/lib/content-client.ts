@@ -18,6 +18,7 @@ import type {
   ContentOverview,
   ContentRegenerateIn,
   ContentRevisionIn,
+  ContentStoryboard,
   ContentTextPreview,
   PortalMe,
   PublishedList,
@@ -146,6 +147,7 @@ export const contentApi = {
     if (!CONTENT_ID.test(itemId.replace(/^rq-/, "pr-"))) throw new SandboxApiError("content item not found", 404, "NOT_FOUND", null, false);
     return sandboxGet<ContentLifecycle>(`content/lifecycle/${itemId}${qs({ ...T(tenantId), version: version ?? undefined })}`);
   },
+  storyboard: (contentId: string, tenantId: string | null, version: number) => sandboxGet<ContentStoryboard>(`content/items/${cid(contentId)}/storyboard${qs({ ...T(tenantId), version })}`),
   text: (contentId: string, sha: string, tenantId: string | null) => sandboxGet<ContentTextPreview>(`content/items/${cid(contentId)}/media/${sha}/text${qs(T(tenantId))}`),
   published: (tenantId: string | null, limit = 25, offset = 0) => sandboxGet<PublishedList>(`content/published${qs({ ...T(tenantId), limit, offset })}`),
   overview: (tenantId: string | null) => sandboxGet<ContentOverview>(`content/overview${qs(T(tenantId))}`),

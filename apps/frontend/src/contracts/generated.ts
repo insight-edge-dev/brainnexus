@@ -2329,6 +2329,12 @@ export interface ContentFacets {
   "providers"?: ContentFacet[];
 }
 
+export interface ContentFinding {
+  "code": string | null;
+  "level": "stops" | "note";
+  "text": string;
+}
+
 export interface ContentHold {
   "reason": string;
   "stage_index": number;
@@ -2570,6 +2576,7 @@ export interface ContentQuality {
   "checks": ContentCheck[];
   "evaluation_reason": string | null;
   "evaluation_status": string | null;
+  "findings"?: ContentFinding[];
   "holds": ContentHold[];
   "note": string;
   "package_complete": boolean | null;
@@ -2758,6 +2765,12 @@ export interface ContentStatusCount {
   "count": number;
   "label": string;
   "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
+}
+
+export interface ContentStoryboard {
+  "content_id": string;
+  "storyboard": PieceStoryboard | null;
+  "version": number;
 }
 
 export interface ContentTextPreview {
@@ -3646,6 +3659,7 @@ export interface DeliveryBody {
 }
 
 export interface DesignAsk {
+  "background"?: "auto" | "studio" | "category_place" | "motion_graphics" | "brand_colour";
   "calc_inputs"?: Record<string, number> | null;
   "calc_kind"?: string | null;
   "format"?: "faceless_short" | "presenter_short" | "hybrid_short" | "motion_graphic" | "longform_education" | "carousel" | "educational_graphic" | "social_static" | "financial_infographic" | "youtube_thumbnail" | null;
@@ -6748,6 +6762,11 @@ export interface PersonConsent {
   "expires_on": string | null;
   /** IN_FORCE, or why this avatar or voice cannot be used for this brand yet */
   "status": string;
+}
+
+export interface PieceStoryboard {
+  "direction": StoryboardDirection;
+  "scenes": StoryboardScene[];
 }
 
 export interface Pillar {
@@ -10294,6 +10313,20 @@ export interface Storyboard {
   "version"?: number;
 }
 
+export interface StoryboardDirection {
+  "audience": string | null;
+  "cta": string | null;
+  "disclosures": string[];
+  "hook": string | null;
+  "motion": string | null;
+  "narrative": string | null;
+  "objective": string | null;
+  "presenter": string | null;
+  "prohibited": string[];
+  "setting": string | null;
+  "visual_concept": string | null;
+}
+
 export interface StoryboardOutput {
   "checks": Record<string, boolean>;
   "destination_profile": string;
@@ -10304,6 +10337,43 @@ export interface StoryboardOutput {
   "storyboard_sha256": string;
   "style_notes": string[];
   "third_party_media": string[];
+}
+
+export interface StoryboardPresenter {
+  "framing": string | null;
+  "position": string | null;
+  "seconds": number | null;
+  "visible": boolean | null;
+}
+
+export interface StoryboardRelevance {
+  "ok": boolean;
+  "reasons": string[];
+  "score": number | null;
+}
+
+export interface StoryboardScene {
+  "background": string | null;
+  "carried_by": string | null;
+  "end_s": number | null;
+  "foreground": string | null;
+  "narration": string | null;
+  "objective": string | null;
+  "presenter": StoryboardPresenter | null;
+  "relevance": StoryboardRelevance | null;
+  "scene_id": string;
+  "shots": StoryboardShot[];
+  "start_s": number | null;
+  "subject": string | null;
+  "transition": string | null;
+}
+
+export interface StoryboardShot {
+  "end_s": number | null;
+  "kind": string | null;
+  "motion": string | null;
+  "start_s": number | null;
+  "words": string | null;
 }
 
 export interface Strategy {

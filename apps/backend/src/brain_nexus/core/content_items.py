@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import content_about, content_index
+from brain_nexus.core import content_about, content_index, storyboard_view
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
@@ -870,6 +870,29 @@ class ContentCenter:
                "live_publishing": "OFF", "publication_note": LIVE_OFF}
         return out
 
+    def storyboard(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
+                   ) -> dict[str, Any]:
+        """The storyboard kept with one version of the item (``None``: none was kept). It is read from the production
+        record of the report that the run itself names, in the item's own tenant and brand."""
+        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid, "part": "storyboard"})
+        n = len(versions) if version is None else version
+        if not 1 <= n <= len(versions):
+            raise ContentError(404, "NOT_FOUND", f"version {version} does not exist (1..{len(versions)})")
+        run = versions[n - 1].prun
+        full = self._full_run(d.tid, run) if run else None
+        stages = _norm_stages(((full or {}).get("result") or {}).get("stages"))
+        report = next((r for s in reversed(stages) if isinstance(made := (s.get("evidence") or {}).get("design"), dict)
+                       and isinstance(r := made.get("report_id"), str)), None)
+        raw = None
+        if run and report:
+            with self.db.scoped(d.tid, run["brand_id"]) as conn:
+                raw = conn.execute(text(
+                    "SELECT COALESCE(report->'production'->'storyboard', report->'production'->'video'->'storyboard') "
+                    "FROM creative_qc_reports WHERE tenant_id=:t AND brand_id=:b AND report_id=:r"),
+                    {"t": d.tid, "b": run["brand_id"], "r": report}).scalar()
+        return {"content_id": cid, "version": n, "storyboard": storyboard_view.storyboard_view(raw)}
+
     def lifecycle(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
                   ) -> dict[str, Any]:
         """Where the item is (``content_lifecycle.phases``) and which outputs of each phase this caller can open."""
@@ -1061,6 +1084,7 @@ class ContentCenter:
                            for i in (pkg or {}).get("items") or [] if isinstance(i, dict)][:40],
                 "holds": [{"stage_index": s["index"], "stage_key": s["key"], "status": s["status"],
                            "reason": s["reason"][:300]} for s in stages if s["status"] in ("HELD", "BLOCKED")],
+                "findings": [f for s in stages for f in storyboard_view.findings(s.get("evidence"))][:40],
                 "note": "evaluation scores are advisory (never a gate or an approval); package checks are "
                         "deterministic"}
 
