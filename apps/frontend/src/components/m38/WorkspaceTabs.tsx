@@ -295,7 +295,7 @@ function MemberForm({
           ))}
         </div>
         {extra.length ? <span className="field-hint">Also holds {extra.join(", ")} (not editable here).</span> : null}
-        <span className="field-hint">Approvers must be different people from authors; the backend refuses self-approval whatever the roles.</span>
+        <span className="field-hint">Approvers must be different people from authors; the system refuses self-approval whatever the roles.</span>
       </fieldset>
       {errs.length ? (
         <ul className="muted small" data-testid="team-errors">
@@ -407,7 +407,7 @@ export function MediaTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope
                     <Preview m={m} tenantId={tid} />
                     <div className="media-meta">
                       <div>
-                        <strong>{m.kind ? humanize(m.kind) : NOT_REPORTED}</strong> {m.synthetic === true ? <span className="badge badge-neutral">synthetic</span> : null}
+                        <strong>{m.kind ? humanize(m.kind) : NOT_REPORTED}</strong> {m.synthetic === true ? <span className="badge badge-neutral">test data</span> : null}
                       </div>
                       <div className="muted">
                         {reported(m.mime)} · {bytesText(m.bytes)}
@@ -598,7 +598,7 @@ export function AuditTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope
         }
       </SectionState>
       <div className="card-body">
-        <p className="small muted">The audit trail is append-only and hash-chained on the backend; this view only reads it.</p>
+        <p className="small muted">The audit trail is complete: nobody can change or remove an entry.</p>
       </div>
     </section>
   );
@@ -693,7 +693,7 @@ export function AnalyticsTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceS
                           <th scope="col" className="num">Held</th>
                           <th scope="col" className="num">Packages</th>
                           <th scope="col" className="num">Approvals pending</th>
-                          <th scope="col" className="num">Mock requests</th>
+                          <th scope="col" className="num">Simulated requests</th>
                           <th scope="col" className="num">Real requests</th>
                         </tr>
                       </thead>
@@ -713,7 +713,7 @@ export function AnalyticsTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceS
                     </table>
                   </div>
                 )}
-                <div className="card-foot">Counts are synthetic sandbox activity. A value the backend did not report is shown as “not reported”, never as 0. {countText(brands?.length)} brand(s).</div>
+                <div className="card-foot">A value that was not reported is shown as “not reported”, never as 0. {countText(brands?.length)} brand(s).</div>
               </section>
             </>
           );

@@ -39,7 +39,7 @@ export function WhatsAppReceipt({ jobId, assetSha256, roles, onDone }: { jobId: 
               synthetic: true,
               note: note.trim() || null,
             });
-            return `Receipt recorded (${r.state}${r.synthetic ? ", synthetic" : ""}). Reconcile the job to confirm it.`;
+            return `Receipt recorded (${r.state}${r.synthetic ? ", test data" : ""}). Reconcile the job to confirm it.`;
           })
           .then((ok) => {
             if (ok) onDone();
@@ -47,7 +47,7 @@ export function WhatsAppReceipt({ jobId, assetSha256, roles, onDone }: { jobId: 
       }}
     >
       <h3 id={`wa-rc-${jobId}`}>Manual placement receipt (WhatsApp work order)</h3>
-      <p className="small">A human publisher posted the update by hand and records where it appeared. Sandbox receipts are synthetic; a real receipt is refused while live publishing is OFF.</p>
+      <p className="small">A human publisher posted the update by hand and records where it appeared. While live publishing is off, only a test receipt can be recorded.</p>
       <label className="field" htmlFor={`wa-rc-url-${jobId}`}>
         <span>Channel update URL</span>
         <input id={`wa-rc-url-${jobId}`} className="input" data-testid="wa-receipt-url" value={url} placeholder="https://whatsapp.com/channel/…" onChange={(e) => setUrl(e.target.value)} />
@@ -61,7 +61,7 @@ export function WhatsAppReceipt({ jobId, assetSha256, roles, onDone }: { jobId: 
         <input id={`wa-rc-note-${jobId}`} className="input" data-testid="wa-receipt-note" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <p className="small muted" data-testid="wa-receipt-hash">
-        Asset hash (from the job): <code>{assetSha256}</code> · synthetic: yes (fixed)
+        Asset hash (from the job): <code>{assetSha256}</code> · test data: yes (fixed)
       </p>
       {errors.length ? (
         <ul className="small" data-testid="wa-receipt-errors" aria-live="polite">
@@ -72,7 +72,7 @@ export function WhatsAppReceipt({ jobId, assetSha256, roles, onDone }: { jobId: 
       ) : null}
       <div className="btn-row">
         <button type="submit" className="btn btn-sm btn-primary" data-testid="wa-receipt-submit" disabled={act.busy || !!block || errors.length > 0}>
-          Record synthetic receipt
+          Record test receipt
         </button>
       </div>
       <RoleNote reason={block} testId="wa-receipt-role-note" />

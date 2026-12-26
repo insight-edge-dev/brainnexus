@@ -31,7 +31,7 @@ function Header() {
     <LdHeader
       area="platform"
       title="Shared industry knowledge"
-      subtitle="Curated platform sources and consented client promotions, each approved by an independent platform reviewer before any client can read it. No client's private data is shared without its consent."
+      subtitle="Knowledge every client may use: the platform's own sources, and items a client agreed to share. A second reviewer approves each one."
       actions={<LdTabs area="platform" current="/platform/knowledge" />}
     />
   );
@@ -236,7 +236,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                   });
                 }}
               >
-                {dialog.decision === "approve" ? <p>Your decision is recorded with your identity. The backend refuses it if you added or proposed this knowledge (SELF_APPROVAL).</p> : null}
+                {dialog.decision === "approve" ? <p>Your decision is recorded with your identity. The system refuses it if you added or proposed this knowledge.</p> : null}
               </ReasonDialog>
             ) : null}
           </>
@@ -309,7 +309,7 @@ function AddSharedItem({ mode, blocked, onAdded }: { mode: ApiMode; blocked: str
               <textarea id={`${id}-c`} className="textarea" value={content} maxLength={20000} onChange={(e) => setContent(e.target.value)} />
             </div>
             <label className="check-row span-2">
-              <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} /> Synthetic sandbox test data (labelled SYNTHETIC; never real evidence)
+              <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} /> Test data (never real evidence)
             </label>
           </div>
           <FormErrors errors={errors} testId="shared-add-errors" />

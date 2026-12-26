@@ -832,6 +832,111 @@
         "title": "ActivationPhaseIn",
         "type": "object"
       },
+      "ActivityEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "tenant_id",
+          "client_name",
+          "action",
+          "actor_id",
+          "brand_id",
+          "subject",
+          "at"
+        ],
+        "title": "ActivityEntry",
+        "type": "object"
+      },
+      "ActivityList": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "people",
+          "days"
+        ],
+        "title": "ActivityList",
+        "type": "object"
+      },
       "AdminAccess": {
         "properties": {
           "actor_id": {
@@ -7239,6 +7344,103 @@
         "title": "BrandNichesIn",
         "type": "object"
       },
+      "BrandNow": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_name": {
+            "title": "Brand Name",
+            "type": "string"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "integer"
+          },
+          "health": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health"
+          },
+          "last_change_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Change At"
+          },
+          "made": {
+            "title": "Made",
+            "type": "integer"
+          },
+          "manual_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual By"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "stuck": {
+            "title": "Stuck",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "client_name",
+          "brand_id",
+          "brand_name",
+          "made",
+          "health",
+          "ended",
+          "running",
+          "stuck",
+          "waiting",
+          "manual_by",
+          "last_change_at"
+        ],
+        "title": "BrandNow",
+        "type": "object"
+      },
       "BrandOut": {
         "additionalProperties": true,
         "properties": {
@@ -10078,6 +10280,48 @@
           "items"
         ],
         "title": "ChannelList",
+        "type": "object"
+      },
+      "ChannelNow": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "made": {
+            "title": "Made",
+            "type": "integer"
+          },
+          "platform": {
+            "enum": [
+              "youtube",
+              "instagram",
+              "x",
+              "whatsapp",
+              "telegram",
+              "google"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "stuck": {
+            "title": "Stuck",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "platform",
+          "accounts",
+          "active",
+          "stuck",
+          "made"
+        ],
+        "title": "ChannelNow",
         "type": "object"
       },
       "Check": {
@@ -13268,6 +13512,107 @@
           "created_at"
         ],
         "title": "CollectionRun",
+        "type": "object"
+      },
+      "CommandOverviewOut": {
+        "additionalProperties": false,
+        "properties": {
+          "brands": {
+            "items": {
+              "$ref": "#/components/schemas/BrandNow"
+            },
+            "title": "Brands",
+            "type": "array"
+          },
+          "brands_total": {
+            "title": "Brands Total",
+            "type": "integer"
+          },
+          "bucket": {
+            "enum": [
+              "hour",
+              "day"
+            ],
+            "title": "Bucket",
+            "type": "string"
+          },
+          "buckets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelNow"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "clients": {
+            "title": "Clients",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "decisions_total": {
+            "title": "Decisions Total",
+            "type": "integer"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "health": {
+            "$ref": "#/components/schemas/HealthFigure"
+          },
+          "made": {
+            "$ref": "#/components/schemas/MadeFigure"
+          },
+          "now": {
+            "$ref": "#/components/schemas/RightNow"
+          },
+          "reach": {
+            "$ref": "#/components/schemas/ReachFigure"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "from",
+          "to",
+          "bucket",
+          "buckets",
+          "made",
+          "health",
+          "reach",
+          "now",
+          "channels",
+          "brands",
+          "brands_total",
+          "decisions",
+          "decisions_total",
+          "truncated",
+          "clients"
+        ],
+        "title": "CommandOverviewOut",
         "type": "object"
       },
       "CommercialGate": {
@@ -29687,6 +30032,50 @@
         "title": "HandoffRefOut",
         "type": "object"
       },
+      "HealthFigure": {
+        "additionalProperties": false,
+        "description": "Of the pieces of the period that ended or wait for a person: the share that did not fail and was not stopped.",
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "ended": {
+            "title": "Ended",
+            "type": "integer"
+          },
+          "good": {
+            "title": "Good",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "before",
+          "good",
+          "ended"
+        ],
+        "title": "HealthFigure",
+        "type": "object"
+      },
       "HealthResponse": {
         "additionalProperties": false,
         "properties": {
@@ -37521,6 +37910,46 @@
           "logout_url"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MadeFigure": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "series": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "series_before": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Series Before",
+            "type": "array"
+          },
+          "test_fixture": {
+            "title": "Test Fixture",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "before",
+          "series",
+          "series_before",
+          "test_fixture"
+        ],
+        "title": "MadeFigure",
         "type": "object"
       },
       "ManualEntry": {
@@ -57721,6 +58150,44 @@
         "title": "RawEvidenceView",
         "type": "object"
       },
+      "ReachFigure": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "before",
+          "reason"
+        ],
+        "title": "ReachFigure",
+        "type": "object"
+      },
       "ReadinessCheck": {
         "additionalProperties": false,
         "properties": {
@@ -61976,6 +62443,45 @@
           "posts_per_week"
         ],
         "title": "Rhythm",
+        "type": "object"
+      },
+      "RightNow": {
+        "additionalProperties": false,
+        "properties": {
+          "manual": {
+            "title": "Manual",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "scheduled": {
+            "title": "Scheduled",
+            "type": "integer"
+          },
+          "silent": {
+            "title": "Silent",
+            "type": "integer"
+          },
+          "stuck": {
+            "title": "Stuck",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "silent",
+          "stuck",
+          "waiting",
+          "scheduled",
+          "manual"
+        ],
+        "title": "RightNow",
         "type": "object"
       },
       "RightsBody": {
@@ -80777,6 +81283,97 @@
         "title": "VoiceoverBody",
         "type": "object"
       },
+      "WaitingDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "brand_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Name"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "high",
+              "normal"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "test_fixture": {
+            "title": "Test Fixture",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_id",
+          "title",
+          "status",
+          "tenant_id",
+          "client_name",
+          "brand_id",
+          "brand_name",
+          "level",
+          "since",
+          "test_fixture"
+        ],
+        "title": "WaitingDecision",
+        "type": "object"
+      },
       "WatchdogFreezeOut": {
         "additionalProperties": false,
         "properties": {
@@ -85154,6 +85751,193 @@
         "summary": "Account Status",
         "tags": [
           "accounts"
+        ]
+      }
+    },
+    "/sandbox/v1/activity": {
+      "get": {
+        "operationId": "activity_sandbox_v1_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Activity",
+        "tags": [
+          "overview"
         ]
       }
     },
@@ -101913,6 +102697,169 @@
           }
         },
         "summary": "Get Snapshot"
+      }
+    },
+    "/sandbox/v1/command-overview": {
+      "get": {
+        "operationId": "command_overview_sandbox_v1_command_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandOverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Command Overview",
+        "tags": [
+          "overview"
+        ]
       }
     },
     "/sandbox/v1/content-requests": {
