@@ -12,6 +12,7 @@ import hashlib
 import json
 from typing import Any
 
+ASSET_GONE = "REAL_ASSET_MISSING"
 HOLD = "real_hold"  # state: why this real run stopped; every later stage is BLOCKED with it
 
 
@@ -47,13 +48,30 @@ def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
     return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice")) if x)
 
 
+def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: str) -> tuple[dict[str, Any], str] | None:
+    """The newest script that was paid for the same piece and never became one, because a picture, voice or clip was missing
+    (Mission 44, D-56). Only for the same topic, format, language and exactly the facts as they are approved now."""
+    store = getattr(getattr(ctx, "co", None), "store", None)
+    if store is None:
+        return None
+    now = {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts}
+    for row in store.list(ctx.p.scope.tenant_id, ctx.runner.brand_id, limit=200):
+        o, st = row.get("objective") or {}, (row.get("result") or {}).get("state") or {}
+        s = st.get("script")
+        if not isinstance(s, dict) or not str(st.get(HOLD) or "").startswith(ASSET_GONE) or o.get("ai_mode") != "real" \
+                or str(row["execution_id"]) == ctx.runner.out_dir.name:
+            continue
+        if o.get("topic") == ctx.req["topic"] and (s.get("format"), s.get("language")) == (format_key, language) \
+                and s.get("facts_sha256") == now and s.get("sha256") == hashlib.sha256(text_of(s).encode()).hexdigest():
+            return s, str(row["execution_id"])
+    return None
+
+
 def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) -> dict[str, Any]:
     """Ask for the script; ``rec`` is filled. Raises ``_Held``; the caller remembers why for the later stages."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
     from brain_nexus.agents.central_brain.intelligence.script_task import SHAPES
     from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
-    from brain_nexus.media.creative.language import prohibited
-    from brain_nexus.scenarios import claims_adapter
     from brain_nexus.scenarios.runner import _Held, is_financial
 
     facts = ctx._facts()
@@ -66,6 +84,11 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
     if not facts:
         raise _Held(f"NO_APPROVED_FACTS: nothing approved is known about '{str(ctx.req['topic'])[:80]}'; add and approve "
                     "knowledge on it", {"asset": "script"})
+    if (old := unused(ctx, facts, format_key=format_key, language=language)) is not None:
+        s, run = {**old[0], "first_run": old[0].get("first_run") or old[1]}, old[1]  # its design follows from the first try
+        prov = {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False, "ai_generated": True,
+                "written_for_run": run, "note": "written and paid for in an earlier try of this piece; not ordered again"}
+        return _take(ctx, rec, s, prov, f"script of the earlier try {run[:8]}, not ordered again: ")
     try:
         out, prov = ctx.ai.run("script", {"topic": str(ctx.req["topic"])[:200], "format": format_key, "platform": platform,
                                           "language": language, "knowledge": facts})
@@ -82,12 +105,20 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
          "language": language, "format": format_key, "model_id": prov.get("model_id"),
          "sources": sorted({x for p in out["points"] for x in p["evidence_ids"]} | set(out["key_message"]["evidence_ids"])),
          "facts_sha256": {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts}}
-    financial = is_financial(ctx.st["full"])
-    if financial:  # the notice the engine puts on every page of a financial piece belongs to its words
+    if is_financial(ctx.st["full"]):  # the notice the engine puts on every page of a financial piece belongs to its words
         s["notice"] = FINANCE_DISCLAIMER
     s["sha256"] = hashlib.sha256(text_of(s).encode()).hexdigest()
+    return _take(ctx, rec, s, prov, "")
+
+
+def _take(ctx: Any, rec: Any, s: dict[str, Any], prov: dict[str, Any], head: str) -> dict[str, Any]:
+    """These are the words of the run, if the content policy lets them through."""
+    from brain_nexus.media.creative.language import prohibited
+    from brain_nexus.scenarios import claims_adapter
+    from brain_nexus.scenarios.runner import _Held, is_financial
+
     ctx.runner._art(ctx.st, rec, "script.json", {"script": s, "provenance": prov})
-    bad = [f for f in claims_adapter.policy_findings(text_of(s), financial=financial)
+    bad = [f for f in claims_adapter.policy_findings(text_of(s), financial=is_financial(ctx.st["full"]))
            if f["severity"] == "BLOCK"]
     if bad or (hi := prohibited(text_of(s))):
         raise _Held("REAL_SCRIPT_REFUSED: the content policy refuses these words: " + ", ".join(
@@ -95,10 +126,10 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
             {"provider_id": "openai", "asset": "script", "policy": bad})
     rec.evidence.update(script={k: v for k, v in s.items() if k != "facts_sha256"}, title=s["title"],
                         payload_sha256=s["sha256"], sources=s["sources"])
-    rec.reason = (f"script written by {s['model_id']} from {len(s['sources'])} approved fact(s): {len(s['points'])} points, "
+    rec.reason = (f"{head}script written by {s['model_id']} from {len(s['sources'])} approved fact(s): {len(s['points'])} points, "
                   f"one picture idea per scene; every claim UNVERIFIED until a person has read it")
     ctx.remember("script", s)
     return prov
 
 
-__all__ = ["HOLD", "copy_of", "description", "overlay", "piece_sha", "text_of", "write"]
+__all__ = ["HOLD", "copy_of", "description", "overlay", "piece_sha", "text_of", "unused", "write"]

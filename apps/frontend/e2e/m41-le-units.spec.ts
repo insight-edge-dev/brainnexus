@@ -273,3 +273,12 @@ test("nav: the Lane E benchmark entry resolves; the other lanes' entries are unt
   const hrefs = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.href).filter(Boolean));
   expect(new Set(hrefs).size).toBe(hrefs.length);
 });
+
+test("a piece that was not finished keeps its reason and its words, under the title of the piece that was made", () => {
+  const def = { deliverables: [{ deliverable_id: "D09", title: "old title", category: "short", format_key: "faceless_short", platform: "youtube", aspect: "9:16", stages: ["full"] }] };
+  const run = { mode: "live", stage: "smoke", deliverables: [{ deliverable_id: "D09", title: "Leverage", status: "BLOCKED", message: "REAL_ASSET_MISSING: artwork", synthetic: false, words: { title: "T", hook: "H", points: [{ heading: "A", text: "B" }], pictures: ["p"] } }] };
+  const [r] = deliverableRows(def as never, run as never);
+  expect([r.title, r.blocked, r.words?.points[0].text, r.words?.pictures.length]).toEqual(["Leverage", "REAL_ASSET_MISSING: artwork", "B", 1]);
+  const [s] = sampleRows({ mode: "live", samples: [{ sample_id: "V1", status: "READY", synthetic: false, assets: [{ sha256: "a".repeat(64), mime_type: "audio/mpeg" }] }] } as never);
+  expect(s.preview?.kind).toBe("audio");
+});

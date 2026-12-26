@@ -259,6 +259,8 @@ def _brief(ctx: Any, item: dict[str, Any], run_id: str, *, whole: bool = False) 
     """The stored brief. A script longer than the format allows loses its last points (named in the record), never
     half a sentence. ``whole``: a script written for this format is used as it is or not at all."""
     copy = item["copy_override"]
+    # another try of a piece looks the same as the first and so asks for the same pictures (``brief.build_batch``)
+    seed = (ctx.st.get("script") or {}).get("first_run") or run_id
     pts = list(copy["points"])
     one_each = item["format_key"] in ("carousel", "faceless_short", "longform_education") or (
         whole and item["format_key"] in ("presenter_short", "hybrid_short", "motion_graphic"))
@@ -268,7 +270,7 @@ def _brief(ctx: Any, item: dict[str, Any], run_id: str, *, whole: bool = False) 
             it = {**item, "units": units, "copy_override": {**copy, "points": pts}}
             try:
                 r = _call(ctx, "/sandbox/v1/creative/lab/briefs",
-                          {"brand_id": ctx.runner.brand_id, "seed": f"run-{run_id}", "items": [it]},
+                          {"brand_id": ctx.runner.brand_id, "seed": f"run-{seed}", "items": [it]},
                           key=f"prod-{run_id}-brief-{len(pts)}-{units or 'auto'}")
                 return {**r["briefs"][0], "_points_left_out": [p.split(":", 1)[0] for p in copy["points"][len(pts):]]}
             except Declined as e:

@@ -430,7 +430,7 @@ class BenchmarkRunner:
             view |= {k: v for k, v in it.view().items() if v is not None}
             if it.asset_sha256:
                 view["assets"] = [{"role": gen.ASSET_ROLE[it.role], "sha256": it.asset_sha256, "synthetic": False,
-                                   "duration_ms": it.duration_ms}]
+                                   "mime_type": "audio/mpeg", "duration_ms": it.duration_ms}]
         except gen.GenerationRefused as e:
             view |= {"status": "FAILED", "reason": ", ".join(sorted({str(x.get("code")) for x in e.problems}) or [e.code])[:300]}
         self.store.record(t, b, eid, "step", {"sample_id": P.SAMPLE_ID, "status": view["status"]}, step_id="s100", step_view=view)

@@ -158,6 +158,12 @@ class BenchmarkReadinessOut(_Open):
     network_calls: int = 0
 
 
+def _sql(q: str) -> Any:
+    from sqlalchemy import text
+
+    return text(q)
+
+
 def _ts(v: Any) -> str:
     """UTC ms-Z (the console's wire rule for every *_at value)."""
     from datetime import datetime
@@ -283,6 +289,36 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             status = 409  # the live preflight refused: every code is in failure.codes; network_calls 0
         return JSONResponse(status_code=status, content=out(view))
 
+    def recorded(p: Any, view: dict[str, Any]) -> None:
+        """What the records of the same client know about the pieces of this run and the run itself did not keep: the type of
+        a file, and the words that were written and paid for (also of a piece that could not be finished)."""
+        if view["mode"] == "live":  # a live run makes its own pieces, not those of the mock definition
+            from brain_nexus.media.benchmark.pieces import BY_ID
+
+            for d in view["deliverables"]:
+                if (piece := BY_ID.get(str(d.get("deliverable_id")))) is not None:
+                    d.setdefault("title", piece.title)
+        files = [a for s in (*view["samples"], *view["deliverables"]) for a in s.get("assets") or []
+                 if a.get("sha256") and not a.get("mime_type")]
+        made = {str((d.get("content") or {}).get("production_run_id") or ""): d for d in view["deliverables"]}
+        if not files and not any(made):
+            return
+        with svc.db.scoped(p.scope.tenant_id, view["brand_id"]) as conn:
+            types = {r[0]: r[1:] for r in conn.execute(_sql(
+                "SELECT sha256, mime_type, duration_ms FROM media_assets WHERE tenant_id=:t AND brand_id=:b AND sha256=ANY(:s)"),
+                {"t": p.scope.tenant_id, "b": view["brand_id"], "s": [a["sha256"] for a in files]})}
+            words = conn.execute(_sql(
+                "SELECT CAST(execution_id AS text), result->'state'->'script' FROM brain_executions WHERE tenant_id=:t AND "
+                "brand_id=:b AND CAST(execution_id AS text)=ANY(:e)"),
+                {"t": p.scope.tenant_id, "b": view["brand_id"], "e": [e for e in made if e]}).all()
+        for a in files:
+            if a["sha256"] in types:
+                a["mime_type"], a["duration_ms"] = types[a["sha256"]][0], a.get("duration_ms") or types[a["sha256"]][1]
+        for e, s in words:
+            if isinstance(s, dict) and (made[e].get("script") or {}).get("sha256") == s.get("sha256"):
+                made[e]["words"] = {k: s.get(k) for k in ("title", "hook", "key_message", "closing", "notice", "pictures")} | {
+                    "points": [{k: x.get(k) for k in ("heading", "text")} for x in s.get("points") or []]}
+
     @r.get("/runs", response_model=BenchmarkRunList)
     def runs(request: Request, limit: int = Query(default=50, ge=1, le=100),
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -296,6 +332,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         v = out(guarded(lambda: runner(request).get(p, run_id)))
+        recorded(p, v)
         return {**v, "asset_statuses": statuses(p, v)}
 
     @r.get("/runs/{run_id}/evidence", response_model=BenchmarkEvidenceOut)

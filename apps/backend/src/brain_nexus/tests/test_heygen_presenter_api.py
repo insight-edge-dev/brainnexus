@@ -16,6 +16,7 @@ from brain_nexus.tests.wire_rules import wire_errors
 @pytest.fixture(autouse=True)
 def _store(tmp_path, monkeypatch):
     monkeypatch.setenv(STORE_ENV, str(tmp_path))
+    monkeypatch.setenv("BN_PROVIDER_CONFIG", str(tmp_path / "none.json"))  # not the settings of the machine it runs on
 
 
 SCRIPT = "Mutual funds pool money from many investors. Returns are not guaranteed; read the scheme documents."

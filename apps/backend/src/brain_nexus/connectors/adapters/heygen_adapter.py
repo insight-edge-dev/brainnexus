@@ -735,12 +735,13 @@ class HeyGenAdapter:
     def __init__(self, config: HeyGenAdapterConfig | None = None, *, client: HeyGenClient | None = None,
                  asset_sink: AssetSink | None = None, sleeper: Sleeper | None = None, clock: Clock | None = None,
                  environ: Mapping[str, str] | None = None,
-                 audio_source: Callable[[str], tuple[bytes, str]] | None = None):
+                 audio_source: Callable[[str], tuple[bytes, str]] | None = None,
+                 asset_store: MockAssetStore | None = None):
         self.config = config or HeyGenAdapterConfig()
         self.provider_id = self.config.provider_id
         self.client = client or HeyGenClient(self.config, environ=environ)
-        self._store = MockAssetStore(synthetic=False, max_bytes=self.config.max_video_bytes) if asset_sink is None \
-            else None
+        self._store = (asset_store or MockAssetStore(synthetic=False, max_bytes=self.config.max_video_bytes)) \
+            if asset_sink is None else None
         self._sink: AssetSink = asset_sink or self._store.sink  # type: ignore[union-attr]
         self._sleep = sleeper or time.sleep
         self._clock = clock or time.monotonic

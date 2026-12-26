@@ -6,6 +6,7 @@
  * page never stores or displays a token or the code. In this build the backend always refuses (no verifier).
  */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
@@ -13,6 +14,7 @@ import { errText } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Notice, PageHeader } from "../ui/primitives";
 import { LOGIN_BUILD_NOTE } from "./SessionView";
+import { takeNext } from "../../lib/sign-in-link";
 import { sessionDisplayName } from "../../lib/session-reader";
 import { useShellStatus } from "../shell/ShellStatus";
 
@@ -22,6 +24,7 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const [state, setState] = useState<State>({ kind: "idle" });
   const ran = useRef(false);
+  const router = useRouter();
   const { refreshAuth } = useShellStatus();
   useEffect(() => {
     if (offline || ran.current) return;
@@ -40,10 +43,12 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
       (s) => {
         setState({ kind: "done", actor: sessionDisplayName(s) });
         refreshAuth();
+        const next = takeNext();
+        if (next) router.replace(next);
       },
       (e: unknown) => setState({ kind: "error", message: errText(e) }),
     );
-  }, [offline, refreshAuth]);
+  }, [offline, refreshAuth, router]);
   return (
     <>
       <PageHeader eyebrow="Administration · Access" title="Completing sign-in" subtitle="Exchanging the identity provider response for a server-side session." />

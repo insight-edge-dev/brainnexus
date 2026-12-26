@@ -34,6 +34,8 @@ import {
   type BenchmarkRunList,
   type BenchmarkRunOut,
   type DeliverableRow,
+  type PieceWords,
+  type SampleRow,
   type OriginView,
   type Preview,
   type Stage,
@@ -88,8 +90,9 @@ function PreviewMedia({ brand, p, label, origin }: { brand: string; p: Preview |
     );
   return (
     <figure className="media-tile" style={{ margin: 0 }} data-testid="benchmark-preview" data-kind={p.kind}>
-      <div className="with-badge" style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.4rem", minHeight: 60 }}><MediaBadge of={origin} corner />{media}</div>
+      <div className="with-badge" style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.4rem", minHeight: 60 }}>{p.kind === "audio" ? null : <MediaBadge of={origin} corner />}{media}</div>
       <figcaption className="media-meta">
+        {p.kind === "audio" ? <MediaBadge of={origin} /> : null}
         <code className="muted" title={p.sha}>
           {shortId(p.sha, 12)}
         </code>
@@ -99,13 +102,13 @@ function PreviewMedia({ brand, p, label, origin }: { brand: string; p: Preview |
   );
 }
 
-function Header({ onRefresh }: { onRefresh?: () => void }) {
+function Header({ onRefresh, real = false }: { onRefresh?: () => void; real?: boolean }) {
   return (
     <PageHeader
       eyebrow={LANE_E_LABEL}
       title={
         <>
-          Provider Benchmark <SyntheticLabel />
+          Provider Benchmark {real ? null : <SyntheticLabel />}
         </>
       }
       subtitle="The twelve financial-education deliverables through the product pipeline (Central Brain run, creative brief, composition, QC, bounded repair, media store), with the evidence record of each. Mock runs only from this console; a live run is human only and refused without every activation record."
@@ -453,6 +456,74 @@ function DeliverableDetail({ row, brand, ev }: { row: DeliverableRow; brand: str
   );
 }
 
+/** The words of a piece, as they were written for it. */
+function Words({ w }: { w: PieceWords }) {
+  return (
+    <div className="stack" style={{ gap: "0.4rem" }} data-testid="benchmark-words">
+      {w.hook ? <p style={{ margin: 0 }}><strong>{w.hook}</strong></p> : null}
+      {w.keyMessage ? <p className="small" style={{ margin: 0 }}>{w.keyMessage}</p> : null}
+      <ol className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        {w.points.map((p, i) => (
+          <li key={i}>
+            {p.heading ? <strong>{p.heading}: </strong> : null}
+            {p.text}
+          </li>
+        ))}
+      </ol>
+      {w.closing ? <p className="small" style={{ margin: 0 }}>{w.closing}</p> : null}
+      {w.notice ? <p className="small muted" style={{ margin: 0 }}>{w.notice}</p> : null}
+      {w.pictures.length ? (
+        <details className="small">
+          <summary>{w.pictures.length === 1 ? "The picture idea" : `The ${w.pictures.length} picture ideas`}</summary>
+          <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
+            {w.pictures.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+/** What is left of the pieces that were not finished: the voice that can be heard, the scripts, and the reason. */
+function Unfinished({ rows, samples, brand }: { rows: DeliverableRow[]; samples: SampleRow[]; brand: string }) {
+  const left = rows.filter((r) => r.blocked);
+  const heard = samples.filter((s) => s.preview);
+  if (!left.length) return null;
+  return (
+    <div data-testid="benchmark-unfinished">
+      <h3>What this run paid for and kept</h3>
+      <ul className="benchmark-made" aria-label="Kept from unfinished pieces" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))" }}>
+        {heard.map((s) => (
+          <li key={s.sampleId} className="card" data-testid="benchmark-heard">
+            <strong>Voice sample</strong>
+            <PreviewMedia brand={brand} p={s.preview} label="Voice sample" origin={s.origin} />
+          </li>
+        ))}
+        {left.map((r) => (
+          <li key={r.deliverableId} className="card" data-testid="benchmark-left" data-deliverable={r.deliverableId}>
+            <span className="small muted">
+              {r.deliverableId} · {r.title}
+            </span>
+            <strong>{r.words ? r.words.title : "No script was kept"}</strong>
+            {r.words ? <Words w={r.words} /> : null}
+            <details className="small">
+              <summary>Why it is not finished</summary>
+              <p style={{ margin: "0.3rem 0 0", overflowWrap: "anywhere" }}>{r.blocked}</p>
+            </details>
+            {r.productionRunId ? (
+              <Link className="btn btn-sm" href={executionHref("production", r.productionRunId)}>
+                See every step
+              </Link>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** What the run made, first: each finished piece with its player, its content item and its workflow. */
 function Finished({ rows, brand, onOpen }: { rows: DeliverableRow[]; brand: string; onOpen: (id: string) => void }) {
   const made = rows.filter((r) => r.inRun && (r.preview || r.files.length));
@@ -524,6 +595,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
           </div>
         ) : null}
         <Finished rows={rows} brand={run.brand_id} onOpen={setOpen} />
+        <Unfinished rows={rows} samples={samples} brand={run.brand_id} />
         {samples.length ? (
           <div className="table-wrap">
             <table data-testid="benchmark-samples">
@@ -581,7 +653,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {(run.mode === "live" ? rows.filter((r) => r.inRun) : rows).map((r) => (
                 <DeliverableRows key={r.deliverableId} r={r} brand={run.brand_id} open={open === r.deliverableId} onToggle={() => setOpen(open === r.deliverableId ? null : r.deliverableId)} ev={ev} />
               ))}
             </tbody>
@@ -674,7 +746,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
     <ResourceGate resources={[def, plan, list]} header={<Header />} loadingLabel="Loading the benchmark…" rows={2}>
       {() => (
         <>
-          <Header onRefresh={refresh} />
+          <Header onRefresh={refresh} real={run.state.data?.some === true && run.state.data.d.mode === "live"} />
           <div className="stack">
             <div className="notice info" data-testid="benchmark-scope">
               <Icon name="shield" size={16} />

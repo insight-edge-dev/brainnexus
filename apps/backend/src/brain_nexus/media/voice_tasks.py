@@ -377,10 +377,11 @@ def cache_entry(key: str, *, sha256: str, mime: str, duration_ms: int | None, re
 
 # ---- narration run (one prepared segment through the gateway, with cache reuse) ------------------------------------
 def gateway_reader(gateway: Any, provider_id: str = PROVIDER_ID) -> Any:
-    """The constructed real adapter's asset reader (same process), or None."""
-    adapters = getattr(gateway, "_real_adapters", None) or {}
-    a = adapters.get(provider_id)
-    return getattr(a, "asset_reader", None) if a is not None else None
+    """The bytes behind a real answer: the adapter that got it, else the paid files kept on disk (an answer of an earlier
+    process), or None."""
+    a = (getattr(gateway, "_real_adapters", None) or {}).get(provider_id)
+    got = getattr(a, "asset_reader", None) if a is not None else None
+    return got if got is not None else getattr(getattr(gateway, "paid_files", None), "reader", None)
 
 
 def run_narration(gateway: Any, principal: Any, prepared: PreparedTask, *, store: Any, tenant_id: str,

@@ -3,7 +3,7 @@
 ``brain_script_writing``: the words of the whole piece (opening, main message, points, closing) and, for every scene, what its
 picture shows. The approved knowledge is the only source: each part names the items it rests on, a figure that is not in
 them and any promise, signal or advice stops the task (``claim_gate`` financial). An answer that breaks a rule of form is
-sent back once; after that the piece is held. There is no other text to use instead (``production_script``).
+sent back once, with what exactly is wrong; after that the piece is held. There is no other text to use instead (``production_script``).
 
 A Hindi piece may be written from English facts: the model says them in Hindi, and a person who reads Hindi reviews it.
 """
@@ -13,9 +13,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_nexus.agents.central_brain.intelligence.base import BrainContext, BrainTaskSpec, clean, first_sentence
 from brain_nexus.agents.central_brain.intelligence.tasks import EvIds, _knowledge_ev, _user_ev, _words
@@ -26,7 +26,7 @@ from brain_nexus.connectors.provider_types import Complexity, Operation
 TASK = "brain_script_writing"
 PURPOSE = "script_writing"
 TEMPLATE = (
-    "cb.script_writing", "1.0.0",
+    "cb.script_writing", "1.1.0",
     "Task: write the finished script of one piece for the format, language and platform parameters, like an experienced "
     "financial editor: concrete, warm, in plain spoken sentences, one thought per point, no filler, no repeated sentence, "
     "no greeting. The words are shown and, in a video, spoken as written. hook: one line that makes a beginner curious, a "
@@ -44,7 +44,8 @@ TEMPLATE = (
     "the idea, the place, the moment of the day and the mood. Every picture has another subject, distance and angle than "
     "the others. Never a cliche (piles of coins, bulls and bears, rockets, handshakes, light bulbs), never readable text, "
     "numbers, charts, screens, logos, banknotes, flags, famous or recognisable people; hands or a person seen from behind "
-    "are fine. title: at most eight words.")
+    "are fine. pictures.points has exactly as many entries as points; every description is one full sentence of 12 to 35 "
+    "words (at most 300 characters). Each point says what the evidence it names says, in that evidence's own key words. title: at most eight words.")
 BRAIN_TEMPLATES.setdefault(TASK, TEMPLATE)
 TASK_INSTRUCTIONS.setdefault(TASK, f"{_BRAIN_COMMON} {TEMPLATE[2]}")
 
@@ -98,6 +99,17 @@ class ScriptPictures(SkillModel):
 
 
 class ScriptOut(SkillModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _no_picture_without_a_point(cls, v: Any) -> Any:
+        """A picture belongs to a point. One more than there are points is for nothing (D-57: such a stray entry held a
+        paid script); a missing one is still refused."""
+        try:
+            n, have = len(v["points"]), list(v["pictures"]["points"])
+        except (KeyError, TypeError):
+            return v
+        return {**v, "pictures": {**v["pictures"], "points": have[:n]}} if 0 < n < len(have) else v
+
     title: Annotated[str, Field(min_length=3, max_length=90)]
     hook: Line
     key_message: Said
@@ -185,7 +197,8 @@ def _checks(o: ScriptOut, i: ScriptIn, ctx: BrainContext) -> list[str]:
         for k, p in enumerate(o.points):
             have = {w for x in p.evidence_ids for w in facts.get(x, ())}
             if len(_stems(f"{p.heading} {p.text}") & have) < 2:
-                errs.append(f"$.points[{k}]: says something else than the evidence it names")
+                errs.append(f"$.points[{k}]: says something else than the evidence it names; use the key words of that "
+                            "evidence, or name the evidence that says this")
     pics = [("opening", o.pictures.opening), *((f"points[{k}]", x) for k, x in enumerate(o.pictures.points)),
             ("closing", o.pictures.closing)]
     for name, x in pics:
