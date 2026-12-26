@@ -228,3 +228,27 @@ with milliseconds (`…000Z`), including the Temporal times in the state endpoin
   rotation also repeats after `len` runs. Proposed: an opportunity-driven topic choice per run. It is not built.
 - The escalation notification is a hook. Lane E registers it in both the API and the core worker, and it writes in-app
   notifications (`schedule escalation`). There is still no email or chat delivery.
+
+## Places, priority and what waits (Mission 45)
+
+- `workflows/automation/places.py` decides before a run starts whether it gets a place. Every waiting run is asked in the
+  order of its priority: 0 urgent, 1 next (a person waits for it), 2 on schedule (default), 3 can wait.
+- `BN_MAX_RUNNING_RUNS` places in all (default 8), of which `BN_RESERVED_URGENT_RUNS` (default 2) are for urgent runs only. The
+  limit of the client's plan still holds. When places are scarce, a client without one goes before a client that has some.
+- From `BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT` of the memory on, work that can wait is not started.
+- A run that waits says why (page Queue). The Guardian checks start a run again whose own workflow gave up waiting.
+- **Approvals never wait for a place.** What follows a decision of a person runs on its own task queue,
+  `<core queue>-approvals`, served by the core worker with three places of its own. The two passes of the Guardian run there too, so a
+  full server can still say that it is full.
+
+## Approvals and rights that end (Mission 45)
+
+- Every pass also reads the decided records of access keys (page Security): a key that ends within 14 days, one that ended, one that is
+  due for renewal, and a possible leak that waits for a decision each raise an alert. A renewal counts when a second person approved it.
+- Every pass of the Guardian also looks at the imports of knowledge: one that nobody has worked on for 30 minutes warns as critical,
+  because the core worker then stands still; one that failed for good warns its own client until it was tried again and arrived.
+- The schedule `bn-guardian-endings` runs every minute. A post that has not started waits when its approval ended or when the
+  right to a file in it ended. A pass that did not run is made up for by the next one; doing it twice changes nothing.
+- The gate asks the same two questions right before a post is sent, so a stopped schedule lets nothing through.
+- A post that is public already is never changed here. It stands on the page Ended rights until one person reports what was
+  done on the platform and another person confirms it.

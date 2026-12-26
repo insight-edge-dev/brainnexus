@@ -763,6 +763,28 @@ class OpportunityInput(SkillModel):
     audience: AudienceContext
 
 
+# Mission 45: the twelve traffic streams an opportunity can belong to (contract K04)
+Stream = Literal["evergreen", "seasonal", "monthly_trends", "weekly_trends", "breaking_trends", "predictive",
+                 "adjacent_audiences", "general_mass", "underserved_questions", "community_led", "commercial_intent",
+                 "original_resources"]
+
+
+def traffic_stream(kind: str, observed_at: str, expires_at: str) -> tuple[Stream, str]:
+    """The stream of one verified signal, from what was observed: its kind and how long it lasts. No model decides."""
+    days = (parse_ts(expires_at) - parse_ts(observed_at)).total_seconds() / 86400
+    if kind == "scheduled_release":
+        return "predictive", "a scheduled release that is known in advance"
+    if kind == "community_question":
+        return "underserved_questions", "a question the audience asked"
+    if kind == "news_event" or days <= 2:
+        return "breaking_trends", f"{kind.replace('_', ' ')}, current for {days:.0f} day(s)"
+    if days <= 10:
+        return "weekly_trends", f"{kind.replace('_', ' ')}, current for {days:.0f} days"
+    if days <= 45:
+        return "monthly_trends", f"{kind.replace('_', ' ')}, current for {days:.0f} days"
+    return "seasonal", f"{kind.replace('_', ' ')}, current for {days:.0f} days"
+
+
 class Opportunity(SkillModel):
     opportunity_id: str
     signal_id: str
@@ -777,6 +799,8 @@ class Opportunity(SkillModel):
     auto_publish: Literal[False] = False
     ranking_claim: None = None
     status: Literal["PROPOSED"] = "PROPOSED"
+    stream: Stream | None = None  # None only on records made before Mission 45
+    stream_reason: str | None = None
 
 
 class Opportunities(SkillModel):
@@ -813,7 +837,8 @@ def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult
                      ("aggregate audience context: " + ", ".join(seg)) if seg else
                      "no admissible audience context (not inferred)",
                      f"expires {c.expires_at}: revalidate or archive after expiry")
-        opps.append(Opportunity(opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
+        stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
+        opps.append(Opportunity(stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
                                 dossier_id=d.dossier_id, topic=d.topic, rationale=rationale, score=score, risk=c.risk,
                                 urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic))
     res = seal(Opportunities, {"opportunities": tuple(sorted(opps, key=lambda o: (-o.score, o.opportunity_id))),

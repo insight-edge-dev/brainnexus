@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.contracts import format_utc
 
 # provenance kinds of a production stage that mean "a provider answered" (production_b9c StageOut.provenance)
 _KINDS = {"real": "real", "real_provider": "real", "mock": "simulated", "mock_provider": "simulated"}
@@ -66,11 +67,16 @@ def about(db: Any, p: Principal, tid: str, brand: str | None, *, raw_stages: lis
             if not is_client(p) and execution_ids:
                 research = [{"title": _s(r["title"], 300) or r["item_id"], "source": r["source_label"],
                              "source_kind": r["source_kind"], "level": r["level"], "usage": r["usage"],
-                             "freshness": r["freshness"], "category": r["node_path"], "synthetic": bool(r["synthetic"])}
+                             "freshness": r["freshness"], "category": r["node_path"], "synthetic": bool(r["synthetic"]),
+                             "item_id": r["item_id"], "supports_claims": bool(r["claim_support"]),
+                             "permission": r["permission_basis"], "used_at": format_utc(r["used_at"]),
+                             "used_by": sorted({x for x in r["used_by"] if x})[:20]}
                             for r in conn.execute(text(
                                 "SELECT DISTINCT ON (item_ref) item_ref, item_id, title, source_label, source_kind, level,"
-                                " usage, freshness, node_path, synthetic FROM knowledge_references WHERE tenant_id = :t"
-                                " AND brand_id = :b AND execution_id = ANY(:e)"
+                                " usage, freshness, node_path, synthetic, permission_basis,"
+                                " bool_or(claim_support) OVER w AS claim_support, max(created_at) OVER w AS used_at,"
+                                " array_agg(role_id) OVER w AS used_by FROM knowledge_references WHERE tenant_id = :t"
+                                " AND brand_id = :b AND execution_id = ANY(:e) WINDOW w AS (PARTITION BY item_ref)"
                                 " ORDER BY item_ref, (usage = 'cited') DESC LIMIT 50"),
                                 {"t": tid, "b": brand, "e": [uuid.UUID(x) for x in execution_ids]}).mappings()]
     providers = _providers(raw_stages)

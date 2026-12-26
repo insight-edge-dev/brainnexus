@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from brain_nexus.app import create_app
+from brain_nexus.core import rc4_projection as rp
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.core.redaction import scan
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
@@ -92,7 +93,7 @@ def test_controls_are_labelled_sandbox_config(client):
 
 
 def test_onboarding_needs_an_independent_approver_then_is_active(client):
-    r = _post(client, H_BOTH)
+    r = _post(client, H_BOTH, retention_days=30)
     assert r.status_code == 202, r.text
     out = r.json()
     assert out["status"] == "AWAITING_APPROVAL" and out["spec_workflow_id"] == "W23", out
@@ -114,6 +115,10 @@ def test_onboarding_needs_an_independent_approver_then_is_active(client):
     ev = next(x for x in client.get(f"{SEC}/events", headers=H).json()["items"]
               if x["execution_id"] == out["execution_id"])
     assert ev["approval_decision"] == "GO"
+    # Mission 45 (contract K11): how long data read with this access may be kept, as the requester stated it
+    with client.app.state.sandbox.db.scoped(T1, B) as conn:
+        k11 = [x for x in rp.records(conn, T1, B, "K11", limit=50) if "delete_after_days:30" in str(x)]
+    assert len(k11) == 1
     dup = _post(client)  # the connector already has an approved credential
     assert dup.json()["status"] == "HELD" and dup.json()["grant_decision"] == "DENY"
 
@@ -153,6 +158,40 @@ def test_unauthorized_attempts_are_denied_and_logged(client, admin_engine):
                                " AND event->'envelope'->>'event_type' = 'brain.step.held'"),
                           {"e": out["execution_id"]}).scalar_one()
         assert n >= 1  # deny and log
+
+
+def test_the_guardian_warns_about_the_dates_of_a_decided_key_and_an_undecided_leak(client, db):
+    """Mission 45, T27: read from the decided records. A plan nobody decided changes nothing; a renewal ends the alert."""
+    from brain_nexus.core.guardian import access_records as AR
+
+    cid = f"{B}-youtube-2"
+    ref = f"vault://sandbox/{T1}/{B}/{cid}/yt-oauth-"
+
+    def kinds(at: datetime) -> list[str]:
+        AR.check(db, T1, at)
+        with db.scoped(T1) as conn:
+            rows = conn.execute(text("SELECT kind, title, detail, link FROM guardian_alerts WHERE tenant_id=:t AND source=:s AND state='open'"
+                                     " AND subject_id=:c ORDER BY kind"), {"t": T1, "s": AR.SOURCE, "c": cid}).all()
+        assert "vault://" not in str(rows) and all(r[3] == "/security" for r in rows)
+        return [r[0] for r in rows]
+
+    first = _post(client, connector_id=cid, credential_ref=ref + "a").json()
+    assert first["status"] == "AWAITING_APPROVAL", first
+    later = NOW + timedelta(days=61)
+    assert kinds(later) == []  # nobody decided: there is no key yet
+    assert _decide(client, first["approval_id"], H_APP).status_code == 200
+    assert kinds(NOW) == [] and kinds(NOW + timedelta(days=50)) == ["access.ends"] and kinds(later) == ["access.ended"]
+    assert kinds(NOW + timedelta(days=95)) == ["access.ended", "access.old"]
+    renewed = _post(client, event="rotation", connector_id=cid, credential_ref=ref + "b", issued_at=ISSUED, rotation_method="provider_console",
+                    expires_at=(NOW + timedelta(days=400)).strftime("%Y-%m-%dT%H:%MZ")).json()
+    assert kinds(later) == ["access.ended"]  # asked for, not decided
+    assert _decide(client, renewed["approval_id"], H_APP).status_code == 200
+    assert kinds(later) == []
+    leak = _post(client, event="suspected_leak", connector_id=cid, credential_ref=None, operations=[], exposure_surfaces=["log"],
+                 description="Reference seen in a debug log line").json()
+    assert kinds(NOW) == ["access.leak"]
+    assert _decide(client, leak["approval_id"], H_APP).status_code == 200
+    assert kinds(later) == []  # withdrawn: no key is left that could end
 
 
 def test_raw_secret_is_refused_and_stored_nowhere(client, admin_engine):

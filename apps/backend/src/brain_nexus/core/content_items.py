@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -45,7 +46,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0071_conversions"
+SCHEMA_REVISION = "0074_release_records"
 
 
 def run_root(key: str) -> str:
@@ -94,10 +95,14 @@ SUBTITLE_MIMES = ("text/vtt", "application/x-subrip", "text/srt")
 PREVIEWABLE = frozenset({"image/png", "image/jpeg", "image/gif", "video/mp4", "audio/wav", "text/vtt", "audio/mpeg",
                          "video/webm"})  # the creative preview route's set (sandbox/media_router._PREVIEWABLE)
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})  # = workflows.automation.store.AUTHOR_ROLES
+FACETS = ("clients", "brands", "platforms", "formats", "destinations", "automations", "languages", "providers")
 # a regeneration plans a calendar entry and releases the previous one: the calendar writer roles (calendar_router)
 REGEN_ROLES = frozenset({"publisher", "brand_editor"})
 REGENERATE_FROM = frozenset({"revision_required", "failed", "held"})
+# nobody works on such a piece: it may leave the lists. It is back by itself as soon as it moves or gets a new version.
+ARCHIVE_FROM = frozenset({"revision_required", "approved", "published", "failed", "held", "cancelled"})
 MAX_LIST = 100
+IN_ARCHIVE = "This piece is in the archive. Bring it back first."
 LIVE_OFF = ("Live publishing is OFF in this sandbox: publication jobs are constrained to live_enabled = false, so no "
             "verified platform receipt can exist. Scheduled content is a prepared schedule intent, never a "
             "publication.")
@@ -382,6 +387,7 @@ class _Tenant:
     intents: dict[str, dict[str, Any]]
     pubs: list[dict[str, Any]]
     accounts: dict[str, dict[str, Any]]
+    archive: dict[str, dict[str, Any]]    # content_id -> its last archive event
 
 
 def _costs_visible(p: Principal) -> bool:
@@ -459,12 +465,17 @@ class ContentCenter:
                                   ).mappings():
                 prod[str(r["execution_id"])] = dict(r)
         revisions: list[dict[str, Any]] = []
+        archive: dict[str, dict[str, Any]] = {}
         for b in sorted({r["brand_id"] for r in (*auto.values(), *prod.values()) if r["brand_id"]}):
             with self.db.scoped(tid, b) as conn:  # content_revisions has a brand policy: read it per brand
                 revisions += [dict(r) for r in conn.execute(text(
                     "SELECT * FROM content_revisions WHERE tenant_id=:t AND brand_id=:b AND (content_id = ANY(:c) OR"
                     " new_run_id = ANY(:e)) ORDER BY created_at"),
                     {"t": tid, "b": b, "c": content_ids, "e": [uuid.UUID(e) for e in prod]}).mappings()]
+                archive.update({r["content_id"]: dict(r) for r in conn.execute(text(
+                    "SELECT DISTINCT ON (content_id) content_id, event, content_version, reason, actor_id, created_at"
+                    " FROM content_archive_events WHERE tenant_id=:t AND brand_id=:b AND content_id = ANY(:c)"
+                    " ORDER BY content_id, seq DESC"), {"t": tid, "b": b, "c": content_ids}).mappings()})
         wanted = set(content_ids)
         regen_runs = [u for u in (r["new_run_id"] for r in revisions if r["content_id"] in wanted) if u]
         with self.db.scoped(tid) as conn:
@@ -498,7 +509,7 @@ class ContentCenter:
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
                 "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
-        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts)
+        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive)
 
     def summaries(self, p: Principal | None, tid: str, content_ids: list[str], *, brand: str | None = None
                   ) -> dict[str, dict[str, Any]]:
@@ -669,6 +680,8 @@ class ContentCenter:
         return (slides or imgs or [{"sha256": None}])[0]["sha256"]
 
     def _summary(self, p: Principal | None, d: _Tenant, cid: str, versions: list[_Version]) -> dict[str, Any]:
+        from brain_nexus.core.content_lifecycle import phases
+
         cur = versions[-1]
         facts, ctx = self._facts(d, cid, cur, len(versions))
         status, reason, action = derive(facts)
@@ -680,6 +693,10 @@ class ContentCenter:
         brand = (r or a or {}).get("brand_id")
         pipeline = obj.get("pipeline") or (a or {}).get("pipeline")
         assets = self._assets(ctx["stages"], state, len(versions)) if cur.prun else []
+        where = phases(facts, ctx["stages"], requested_at=None, requested_by=None)
+        gone = d.archive.get(cid)
+        archived = bool(gone and gone["event"] == "archive" and gone["content_version"] == len(versions)
+                        and status in ARCHIVE_FROM and not self._works(cur, facts))
         acc = d.accounts.get((a or {}).get("account_id") or "") if a else None
         channel = state.get("channel") if isinstance(state.get("channel"), str) else None
         if acc:
@@ -707,6 +724,10 @@ class ContentCenter:
                            if a else None),
             "origin": first.origin, "status": status, "status_label": STATUS_LABELS[status],
             "status_reason": reason[:400], "required_action": action, "stalled": facts.stalled,
+            "phase": where["current"], "phase_label": where["current_label"], "stopped_label": where["stopped_label"],
+            "archived": archived, "archived_at": _ts(gone["created_at"]) if archived else None,
+            "archived_by": gone["actor_id"] if archived else None, "archive_reason": gone["reason"] if archived else None,
+            "media_kind": next((k for k in ("video", "image", "audio") if any(x["kind"] == k and x["previewable"] for x in assets)), None),
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
@@ -715,7 +736,9 @@ class ContentCenter:
             "published_at": None,
             "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
             "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
-            "synthetic": not assets or any(x["synthetic"] for x in assets),
+            # without a file its run decides: a run with real AI is no simulation, even when it stored nothing (D-65)
+            "synthetic": any(x["synthetic"] for x in assets) if assets else
+            ((cur.prun or {}).get("objective") or {}).get("ai_mode") != "real",
             "_files": {x["sha256"]: x["synthetic"] for x in assets}, "holds": holds, "created_at": _ts(first.created_at),
             "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
                 "finished_at"), cur.created_at] if _dt(x))),
@@ -725,43 +748,31 @@ class ContentCenter:
             out["published_at"] = _ts(max(_dt(pb["updated_at"]) for pb in verified))
         return out
 
+    @staticmethod
+    def _works(v: _Version, f: Facts) -> bool:
+        """A run of this version goes on right now, whatever its last step says."""
+        return bool((v.prun and v.prun["status"] == "RUNNING" and not v.prun["waiting_for"] and not f.stalled)
+                    or (v.arun and v.arun["status"] in ("queued", "running") and not v.prun))
+
     # ---- list --------------------------------------------------------------------------------------------------
     def list(self, p: Principal, *, tenant_id: str | None = None, brand_id: str | None = None,
-             platform: str | None = None, destination: str | None = None, fmt: str | None = None,
-             origin: str | None = None, release: str | None = None, language: str | None = None, provider: str | None = None,
-             status: list[str] | None = None, automation_id: str | None = None, created_from: datetime | None = None,
-             created_to: datetime | None = None, q: str | None = None, limit: int = 25, offset: int = 0
-             ) -> dict[str, Any]:
+             status: list[str] | None = None, phase: str | None = None, archived: bool = False, limit: int = 25,
+             offset: int = 0, **narrow: Any) -> dict[str, Any]:
         for s in status or []:
             if s not in STATUSES:
                 raise ContentError(422, "VALIDATION_FAILED", "status must be one of " + ", ".join(STATUSES))
-        if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
-            raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
-        if provider and is_client(p):
-            raise ContentError(403, "SCOPE_DENIED", "which providers are used is visible to operators only")
+        filters = {**self._filters(p, brand_id, **narrow), "phase": phase, "archived": archived}
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
-        scopes = self.scopes(p, tenant_id, all_clients=True)
-        strict = not is_platform_admin(p) or tenant_id is not None
-        prop = None if is_platform_admin(p) else p.scope.property_id
-        filters = {"platform": platform or None, "destination": destination or None, "fmt": fmt or None,
-                   "automation": automation_id or None, "origin": origin, "release": release,
-                   "language": language or None, "provider": provider or None,
-                   "since": created_from, "until": created_to, "q": q or None}
-        facets: dict[str, dict[str, str | None]] = {k: {} for k in ("clients", "brands", "platforms", "formats",
-                                                                    "destinations", "automations", "languages", "providers")}
+        facets: dict[str, dict[str, str | None]] = {k: {} for k in FACETS}
         found: list[tuple[datetime, str, str, str | None]] = []
         counts = {s: 0 for s in STATUSES}
-        truncated = False
-        for tid, scope_brand in scopes:
-            brand = brand_id or scope_brand
-            with self.db.scoped(tid) as conn:
-                facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
-            if brand is not None and brand not in brands:
-                continue
-            truncated = not content_index.refresh(self, tid) or truncated
+        truncated, put_away = False, 0
+        for tid, brand, prop, brands, complete in self._searched(p, tenant_id, brand_id, facets):
+            truncated = truncated or not complete
             with self.db.scoped(tid) as conn:
                 page, per_status, combos = content_index.search(conn, tid, brand=brand, prop=prop, filters=filters,
                                                                 status=status or (), top=off + lim)
+                put_away += content_index.archived_count(conn, tid, brand=brand, prop=prop, filters=filters)
                 self._facet_labels(conn, tid, brands, combos, facets)
             for s, n in per_status.items():
                 counts[s] += n
@@ -770,18 +781,115 @@ class ContentCenter:
             facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
         shown = found[off:off + lim]
-        live: dict[tuple[str, str], dict[str, Any]] = {}
-        for tid, brand in dict.fromkeys((f[2], f[3]) for f in shown):
-            got = self.summaries(p, tid, [f[1] for f in shown if f[2] == tid], brand=brand)
-            live.update({(tid, cid): it for cid, it in got.items() if self._visible(p, it)})
+        live = self._live(p, shown)
         rows = [live[(f[2], f[1])] for f in shown if (f[2], f[1]) in live]
         if is_platform_admin(p):
             self._audit(p, "platform.content.listed", {"client": tenant_id, "brand": brand_id, "returned": len(rows)})
         return {"items": rows, "total": sum(n for s, n in counts.items() if not status or s in status), "limit": lim,
                 "offset": off,
                 "status_counts": [{"status": s, "label": STATUS_LABELS[s], "count": counts[s]} for s in STATUSES],
-                "facets": {k: [{"id": i, "label": v or i} for i, v in sorted(m.items()) if i]
-                           for k, m in facets.items()},
+                "facets": self._facet_view(facets), "archived_count": put_away,
+                "truncated": truncated, "live_publishing": "OFF", "synthetic": True}
+
+    @staticmethod
+    def _facet_view(facets: dict[str, dict[str, str | None]]) -> dict[str, list[dict[str, str]]]:
+        return {k: [{"id": i, "label": v or i} for i, v in sorted(m.items()) if i] for k, m in facets.items()}
+
+    @staticmethod
+    def _filters(p: Principal, brand_id: str | None, *, platform: str | None = None, destination: str | None = None,
+                 fmt: str | None = None, origin: str | None = None, release: str | None = None, language: str | None = None,
+                 provider: str | None = None, automation_id: str | None = None, created_from: datetime | None = None,
+                 created_to: datetime | None = None, q: str | None = None) -> dict[str, Any]:
+        """What narrows a list or the board, after the checks that belong to it."""
+        if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
+            raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        if provider and is_client(p):
+            raise ContentError(403, "SCOPE_DENIED", "which providers are used is visible to operators only")
+        return {"platform": platform or None, "destination": destination or None, "fmt": fmt or None,
+                "automation": automation_id or None, "origin": origin, "release": release,
+                "language": language or None, "provider": provider or None,
+                "since": created_from, "until": created_to, "q": q or None}
+
+    def _searched(self, p: Principal, tenant_id: str | None, brand_id: str | None, facets: dict[str, dict[str, str | None]]
+                  ) -> Iterator[tuple[str, str | None, str | None, dict[str, str], bool]]:
+        """Every client in scope with its index up to date: (tenant, brand, property, brand names, complete)."""
+        strict = not is_platform_admin(p) or tenant_id is not None
+        prop = None if is_platform_admin(p) else p.scope.property_id
+        for tid, scope_brand in self.scopes(p, tenant_id, all_clients=True):
+            brand = brand_id or scope_brand
+            with self.db.scoped(tid) as conn:
+                facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+            if brand is None or brand in brands:
+                yield tid, brand, prop, brands, content_index.refresh(self, tid)
+
+    def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
+        """The found pieces (updated, piece, tenant, brand) as they are now, read again from their records."""
+        live: dict[tuple[str, str], dict[str, Any]] = {}
+        for tid, brand in dict.fromkeys((f[2], f[3]) for f in found):
+            got = self.summaries(p, tid, [f[1] for f in found if f[2] == tid], brand=brand)
+            live.update({(tid, cid): it for cid, it in got.items() if self._visible(p, it)})
+        return live
+
+    # ---- the board: from the idea to what was learned ------------------------------------------------------------
+    def board(self, p: Principal, *, tenant_id: str | None = None, brand_id: str | None = None, per_phase: int = 6,
+              **narrow: Any) -> dict[str, Any]:
+        """The pieces in scope at each step of the one lifecycle, newest first, and the open requests (ideas nobody has
+        started yet). Counts are complete; ``per_phase`` limits only the cards."""
+        from brain_nexus.core.content_lifecycle import PHASES
+
+        wanted = self._filters(p, brand_id, **narrow)
+        filters, top = {**wanted, "phase": None, "archived": False}, max(1, min(int(per_phase), 24))
+        # a request has no destination, automation, origin, release or engine: such a filter leaves none of them
+        ideas_match = not any(wanted[k] for k in ("destination", "automation", "origin", "release", "provider"))
+        facets: dict[str, dict[str, str | None]] = {k: {} for k in FACETS}
+        counts = {k: 0 for k, _ in PHASES}
+        found: dict[str, list[tuple[datetime, str, str, str | None]]] = {k: [] for k in counts}
+        ideas: list[dict[str, Any]] = []
+        n_ideas = put_away = 0
+        truncated = False
+        for tid, brand, prop, brands, complete in self._searched(p, tenant_id, brand_id, facets):
+            truncated = truncated or not complete
+            with self.db.scoped(tid) as conn:
+                per, rows = content_index.by_phase(conn, tid, brand=brand, prop=prop, filters=filters, top=top)
+                put_away += content_index.archived_count(conn, tid, brand=brand, prop=prop, filters=filters)
+                self._facet_labels(conn, tid, brands, content_index.choices(conn, tid, brand=brand, prop=prop), facets)
+                if ideas_match:
+                    open_ = conn.execute(text(
+                        "SELECT request_id, brand_id, topic, format, language, wanted_by, requested_by, created_at,"
+                        " count(*) OVER () AS n FROM client_content_requests WHERE tenant_id = :t AND state = 'SUBMITTED'"
+                        " AND (CAST(:b AS text) IS NULL OR brand_id = :b) AND (CAST(:fmt AS text) IS NULL OR format = :fmt)"
+                        " AND (CAST(:formats AS text[]) IS NULL OR format = ANY(:formats))"
+                        " AND (CAST(:language AS text) IS NULL OR language = :language)"
+                        " AND (CAST(:since AS timestamptz) IS NULL OR created_at >= :since)"
+                        " AND (CAST(:until AS timestamptz) IS NULL OR created_at < :until)"
+                        " AND (CAST(:q AS text) IS NULL OR strpos(lower(topic), lower(:q)) > 0)"
+                        " ORDER BY created_at DESC, request_id DESC LIMIT :top"),
+                        {**{k: wanted[k] for k in ("fmt", "language", "since", "until", "q")}, "t": tid, "b": brand, "top": top,
+                         "formats": [f for f, pl in FORMAT_PLATFORM.items() if pl == wanted["platform"]] if wanted["platform"] else None}
+                        ).mappings().all()
+                    n_ideas += open_[0]["n"] if open_ else 0
+                    ideas += [{**r, "tenant_id": tid, "client_name": facets["clients"][tid] if is_platform_admin(p) else None,
+                               "brand_name": brands.get(r["brand_id"])} for r in open_]
+            for k, n in per.items():
+                counts[k] += n
+            for k, updated, cid in rows:
+                found[k].append((updated, cid, tid, brand))
+        if is_client(p):
+            facets["providers"] = {}
+        shown = {k: sorted(v, key=lambda f: (f[0], f[1]), reverse=True)[:top] for k, v in found.items()}
+        live = self._live(p, [f for v in shown.values() for f in v])
+        ideas.sort(key=lambda r: (r["created_at"], str(r["request_id"])), reverse=True)
+        if is_platform_admin(p):
+            self._audit(p, "platform.content.listed", {"client": tenant_id, "brand": brand_id, "returned": len(live), "view": "board"})
+        return {"ideas_count": n_ideas,
+                "ideas": [{"request_id": str(r["request_id"]), "tenant_id": r["tenant_id"], "client_name": r["client_name"],
+                           "brand_id": r["brand_id"], "brand_name": r["brand_name"], "topic": r["topic"],
+                           "format_label": FORMAT_LABELS[r["format"]], "requested_by": r["requested_by"],
+                           "wanted_by": r["wanted_by"].isoformat() if r["wanted_by"] else None,
+                           "created_at": _ts(r["created_at"])} for r in ideas[:top]],
+                "columns": [{"phase": k, "label": label, "count": counts[k],
+                             "items": [live[(f[2], f[1])] for f in shown[k] if (f[2], f[1]) in live]} for k, label in PHASES],
+                "total": sum(counts.values()), "archived_count": put_away, "facets": self._facet_view(facets),
                 "truncated": truncated, "live_publishing": "OFF", "synthetic": True}
 
     @staticmethod
@@ -1213,13 +1321,13 @@ class ContentCenter:
         def total(k: str) -> int | None:
             vals = [int(c[k]) for c in cs if isinstance(c.get(k), int)]
             return sum(vals) if vals else None
-        a = v.arun or {}
+        a, state = v.arun or {}, (v.prun or {}).get("state") or {}
         return {"provider_requests": total("provider_requests"), "mock_requests": total("mock_requests"),
                 "real_requests": total("real_requests"), "real_spent_microcredits": total("real_spent_microcredits"),
                 "estimated_upper_bound_units": total("estimated_upper_bound_units"),
                 "automation_estimated_microcredits": a.get("estimated_cost_microcredits"),
                 "automation_actual_microcredits": a.get("actual_cost_microcredits"),
-                "real_spend_authorized": False}
+                "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
     def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
@@ -1292,12 +1400,51 @@ class ContentCenter:
             res = no("The run waits for the independent approval decision.")
         else:
             res = yes
-        return {"approve": decide, "reject": decide, "request_revision": decide, "regenerate": regen,
+        gone = summary["archived"]
+        if gone and regen["allowed"]:
+            regen = no(IN_ARCHIVE)
+        if gone and rt["allowed"]:
+            rt = no(IN_ARCHIVE)
+        if outside or is_client(p):
+            keep = no("Only the client's own team moves a piece into or out of the archive.")
+        elif not p.human:
+            keep = no("A person moves a piece into or out of the archive.")
+        elif not p.roles & AUTHOR_ROLES:
+            keep = no("Needs the tenant_admin, brand_editor or publisher role.")
+        else:
+            keep = yes
+        put = (keep if not keep["allowed"] else no("The piece is already in the archive.") if gone else
+               no("Its run is still at work.") if self._works(cur, facts) else
+               no(f"Only a piece that nobody works on can be archived (now {STATUS_LABELS[status]}).")
+               if status not in ARCHIVE_FROM else yes)
+        intent = ctx["intent"]
+        if intent is None or intent["state"] != "PREPARED":
+            stop = no("Nothing is scheduled for this version.")
+        elif outside or is_client(p):
+            stop = no("Only the client's own team changes its schedule.")
+        elif not p.roles & REGEN_ROLES:
+            stop = no("Needs the publisher or brand_editor role.")
+        elif p.scope.brand_id != intent["brand_id"]:
+            stop = no(f"Needs a membership of the brand {intent['brand_id']}.")
+        else:
+            stop = yes
+        return {"archive": put, "restore": keep if not keep["allowed"] or gone else no("The piece is not in the archive."),
+                "cancel_schedule": {**stop, "intent_id": str(intent["intent_id"]) if intent else None},
+                "approve": decide, "reject": decide, "request_revision": decide, "regenerate": regen,
                 "retry_automation": {**rt, "run_id": retry["automation_run_id"]},
                 "resume": {**res, "run_id": str(run["execution_id"]) if run else None},
                 "asset_hash": ap["asset_sha256"] if ap else None,
                 "content_version": int(ap["content_version"] or 1) if ap else None,
                 "expected_version": len(versions)}
+
+    def record_archive(self, p: Principal, d: _Tenant, content_id: str, versions: list[_Version], *, event: str,
+                       reason: str | None) -> None:
+        cur = versions[-1].prun or versions[-1].arun or {}
+        with self.db.scoped(d.tid, cur["brand_id"]) as conn:
+            conn.execute(text("INSERT INTO content_archive_events (tenant_id, brand_id, content_id, event, content_version,"
+                              " reason, actor_id, actor_human) VALUES (:t, :b, :c, :e, :v, :r, :u, :h)"),
+                         {"t": d.tid, "b": cur["brand_id"], "c": content_id, "e": event, "v": len(versions), "r": reason,
+                          "u": p.actor_id[:200], "h": bool(p.human)})
 
     def current_for_action(self, p: Principal, content_id: str, tenant_id: str | None = None
                            ) -> tuple[_Tenant, list[_Version], dict[str, Any], dict[str, Any]]:

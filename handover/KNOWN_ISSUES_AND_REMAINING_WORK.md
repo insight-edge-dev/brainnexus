@@ -29,8 +29,8 @@ value (`B/config/settings.py`).
 
 **Engineering, in this order:**
 
-1. **Generation:** a purpose for a client's normal spending (`B/connectors/provider_gateway.py`, `staging_usage.py`); a worker for real orders on a server (`B/workflows/worker_main.py`
-   allows it with `BN_ENV=dev` only); mounts for the provider settings and for paid media.
+1. **Generation:** built (M45, PROPOSED ADR-0076), closed. What is left is for people: accept the decision, register the signers, sign the gate record,
+   set the firewall (`D/topology/compose.generation.yml`).
 2. **Cloudinary:** reviewed way out for the media worker.
 3. **YouTube:** connecting only and the release by hand are built and off; open: reviewed way out for the publisher, a live upload mode.
 4. **WhatsApp Channels:** posting by hand is built; it stays closed until ADR-0075 is accepted.
@@ -39,7 +39,7 @@ value (`B/config/settings.py`).
 
 | # | Issue and effect | How to see it | Recommended fix | File |
 |---|---|---|---|---|
-| 1 | **No real generation on a server.** Production refuses the switch, the worker for real orders runs only with `BN_ENV=dev`, and the workers have no way out | `python -m brain_nexus.workflows.worker_main check --role generation` with server settings | an accepted ADR, then: a server mode for this worker with keys in its own secrets file, limited egress, budgets and approvals per client; security review; T19 and T47 for it | `B/workflows/worker_main.py` (`guard`), `B/config/settings.py`, `B/connectors/development_mode.py` |
+| 1 | **No real generation on a server yet: prepared (M45), closed.** The server mode of the worker, its overlay with its own secrets file and way out, and the client budgets are built. It stays refused until ADR-0076 is accepted and named people sign the gate record; no signer is registered | `python tools/ci/topology_check.py` (rule P16); `python -m brain_nexus.workflows.worker_main check --role generation` with server settings | owner decision on ADR-0076, security review, registered signers, host firewall, T19, T47 and T50; then staging first | `B/config/generation_gate.py`, `D/topology/compose.generation.yml` |
 | 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. Open defects: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
 | 3 | **The stop-loss presenter Short is held:** presenter visible 29.6 % of the time, 45 % needed, and absent for 24.7 s in a row; rights also open. The leverage Short (98 points) is held for the rights decision | check `P-PRESENTER-TIME` | a third presenter clip and the rights decision. A new paid version: `./dev.sh activate-benchmark --stage smoke --again D01,D06,D09,D10`, at most USD 6.52, **typed by the owner only**, on the development computer | `B/media/creative/qc.py` (`PRESENTER_MIN_SHARE`) |
 | 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
@@ -63,8 +63,8 @@ value (`B/config/settings.py`).
 | 17 | **Cloudinary is not usable on a server yet**; media stays on the volume | `BN_MEDIA_STORE_BACKEND` unset | named security review, host firewall, then the overlay | `D/topology/compose.media-egress.yml` |
 | 18 | **No model looks at finished pictures or videos** (D-10) | – | until then a person looks at every piece | `B/connectors/provider_gateway.py` |
 | 19 | **Alerts reach nobody** until a receiver is set; the watchdog has test receivers only | send a test alert | owner names the channel | `D/monitoring/alertmanager.yml.example`, `infra/watchdog/deploy.json` |
-| 20 | **Studio requests and repeat protection of older API routes live in the memory of the API** | restart the API: open requests of this kind are gone | one API process only; later move them to the database | `B/sandbox/service.py` |
-| 21 | **The dashboard starts simulated runs only**, also with "Create content" and "Plan"; real runs start from the guarded command | start a run in the app: marked TEST FIXTURE | part of item 1 | `B/agents/central_brain/production_b9c.py` |
+| 20 | **Done (M45): studio requests and the repeat protection of the older routes are in the database** and survive a restart of the API | restart the API: open requests are still there | – | `B/sandbox/api_state.py`, migration 0062 |
+| 21 | **Built (M45), off by default: "Create content" can make the real piece.** The page shows the highest cost and what is missing, and a person confirms the amount. The money is allowed on the page "Spending approvals". Proved with stand-in providers only; no real order was made this way | `/spending`, `/avatar-studio/plan` | the owner allows a first small budget and starts one piece in development, with `BN_CLIENT_SPENDING_ENABLED=1` and the generation worker | `B/media/client_spending.py`, `F/src/components/m45/` |
 | 22 | **Releases are unsigned** | `/platform/release` | the owner makes and registers a key | `tools/release/manifest.py`, `D/release/signers.json` |
 | 23 | **A managed database cannot be reached** by the migration and the core worker: internal networks only | use an outside `BN_PG_HOST` | bundled database for now, or a reviewed overlay | `D/compose.yml`, `D/topology/compose.workers.yml` |
 
@@ -76,7 +76,7 @@ value (`B/config/settings.py`).
 | 25 | Proxy accepts 50 MB, the app 64 MB | set about 70 MB after review | `D/proxy/Caddyfile.example`, `F/src/lib/media-tools.ts` |
 | 26 | The API has no FFmpeg by design: it stores new provider speech without measuring it, and `/render/renderer` says unavailable | keep; say so on the page | `B/media/render/engine.py` |
 | 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
-| 28 | The entry of a real run that stored no file is labelled TEST FIXTURE (D-65) | correct the label | `B/core/content_items.py` |
+| 28 | **Done (M45):** a real run that stored no file says NO FILE YET instead of TEST FIXTURE | – | – | `B/core/content_items.py` |
 | 29 | WhatsApp jobs: several pictures and text-only pieces are built (Mission 45). **No production format makes a text-only piece yet**: a run without files is held as `NOTHING_TO_REVIEW` | production run without files | a text-only format that sets `text_only` in its state | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
 | 30 | Hindi risk notice is a draft (D-13) | a financial reviewer approves it | `B/media/creative/wording.json` |
 | 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |

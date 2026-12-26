@@ -38,7 +38,9 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
   const [grantee, setGrantee] = useState("");
   const [ops, setOps] = useState<Op[]>([]);
   const [tools, setTools] = useState("");
+  const [issued, setIssued] = useState("");
   const [expires, setExpires] = useState("");
+  const [keep, setKeep] = useState("");
   const [method, setMethod] = useState<CredentialEventCreate["rotation_method"]>(null);
   const [surfaces, setSurfaces] = useState<Surface[]>([]);
   const [description, setDescription] = useState("");
@@ -55,7 +57,9 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
   if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Where the credential is kept (client/brand/connection/name, lowercase), never the secret itself");
   if (!PATTERNS.role.test(grantee)) errors.push("Who receives it: the number of an agent, A01 to A65");
   if (toolList.length > 10 || toolList.some((t) => !TOOL.test(t))) errors.push("Tools: up to 10 names (letters, digits, spaces, hyphens)");
+  if (issued && !PATTERNS.utcMinute.test(issued)) errors.push("In use since: UTC like 2026-12-01T00:00Z");
   if (expires && !PATTERNS.utcMinute.test(expires)) errors.push("Expires at: UTC like 2027-03-01T00:00Z");
+  if (keep && !(/^\d{1,4}$/.test(keep) && Number(keep) >= 1 && Number(keep) <= 3650)) errors.push("Days the data may be kept: a number from 1 to 3650");
   const d = lenErr("Description", description, 3, 500);
   if (d) errors.push(d);
   const ready = !offline && errors.length === 0;
@@ -73,7 +77,9 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
         grantee_role_id: grantee,
         operations: ops,
         tools: toolList,
+        issued_at: issued || null,
         expires_at: expires || null,
+        retention_days: keep ? Number(keep) : null,
         rotation_method: method,
         exposure_surfaces: event === "suspected_leak" ? surfaces : [],
         description: description.trim(),
@@ -147,8 +153,16 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
             <input id={`${id}-tools`} className="input" value={tools} disabled={dis} onChange={(e) => setTools(e.target.value)} />
           </div>
           <div className="field">
+            <label htmlFor={`${id}-iss`}>In use since (UTC, optional)</label>
+            <input id={`${id}-iss`} className="input" placeholder="2026-12-01T00:00Z" value={issued} disabled={dis} onChange={(e) => setIssued(e.target.value)} data-testid="w23-issued" />
+          </div>
+          <div className="field">
             <label htmlFor={`${id}-exp`}>Expires at (UTC, optional)</label>
             <input id={`${id}-exp`} className="input" placeholder="2027-03-01T00:00Z" value={expires} disabled={dis} onChange={(e) => setExpires(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-keep`}>Days the data read with it may be kept (optional)</label>
+            <input id={`${id}-keep`} className="input" inputMode="numeric" value={keep} disabled={dis} onChange={(e) => setKeep(e.target.value)} data-testid="w23-keep" />
           </div>
           <div className="field">
             <label htmlFor={`${id}-method`}>Rotation method (optional)</label>
