@@ -166,7 +166,17 @@ function progress(p){const q=Math.max(0,Math.min(1,p));document.documentElement.
  document.querySelectorAll('[data-anim="rise"]').forEach(n=>{const a=parseFloat(n.dataset.at||'0')*0.7;
   const t=Math.max(0,Math.min(1,(q-a)/0.3));if(t>=1){n.style.transform='';n.style.opacity='';return;}
   const e=1-Math.pow(1-t,3);n.style.opacity=String(Math.min(1,t*2.5));n.style.transform='translateY('+((1-e)*46)+'px) scale('+(0.72+0.28*e)+')';});
- document.querySelectorAll('[data-anim="appear"]').forEach(n=>{n.style.opacity=(q>=parseFloat(n.dataset.at||'1')-1e-6)?'1':'0';});}
+ document.querySelectorAll('[data-anim="appear"]').forEach(n=>{n.style.opacity=(q>=parseFloat(n.dataset.at||'1')-1e-6)?'1':'0';});
+ // from data-at to data-end (shares of the whole build-up): fade, up, draw (a path draws itself), count (a number runs up)
+ document.querySelectorAll('[data-anim="fade"],[data-anim="up"],[data-anim="draw"],[data-anim="count"],[data-anim="slide"]').forEach(n=>{
+  const a=parseFloat(n.dataset.at||'0'),z=parseFloat(n.dataset.end||String(Math.min(1,a+0.18)));
+  const t=Math.max(0,Math.min(1,(q-a)/Math.max(0.001,z-a))),e=1-Math.pow(1-t,3),k=n.dataset.anim;
+  if(k==='fade'){n.style.opacity=String(e);}
+  else if(k==='up'){n.style.opacity=String(Math.min(1,t*2));n.style.transform=t>=1?'':'translateY('+((1-e)*parseFloat(n.dataset.by||'40'))+'px)';}
+  else if(k==='slide'){n.style.transform=t>=1?'':'translate('+((1-e)*parseFloat(n.dataset.dx||'0'))+'px,'+((1-e)*parseFloat(n.dataset.dy||'0'))+'px)';}
+  else if(k==='draw'){n.setAttribute('pathLength','1');n.style.strokeDasharray=t>=1?'':'1 1';n.style.strokeDashoffset=t>=1?'':String(1-e);n.style.opacity=t<=0?'0':'';}
+  else{const f=parseFloat(n.dataset.from||'0'),to=parseFloat(n.dataset.to),d=parseInt(n.dataset.digits||'0');if(!n.dataset.final)n.dataset.final=n.textContent;
+   n.textContent=t>=1?n.dataset.final:(n.dataset.pre||'')+(f+(to-f)*e).toLocaleString(n.dataset.locale||'en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+(n.dataset.post||'');}});}
 window.__bn={
  async prepare(){const all=document.body.innerText;for(const w of [300,400,500,600,700,800,900]){try{await document.fonts.load(w+" 48px 'BN Sans'",all);}catch(e){}}
   await document.fonts.ready;fit();hold();progress(1);},
