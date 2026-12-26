@@ -85,6 +85,7 @@ import type {
   PromptRegistryOut,
   PromptRollbackCreate,
   PromptRollbackResult,
+  PromptTargetList,
   ReceiptList,
   ReconcileReport,
   RecoveryControlsOut,
@@ -153,7 +154,7 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
       cache: "no-store",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -266,7 +267,7 @@ async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, bo
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -382,6 +383,7 @@ export const sandboxApi = {
   // W21 prompt optimization (a release pending a human; never promoted automatically)
   promptOptimizations: (brandId: string) =>
     sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
+  promptTargets: (brandId: string) => sandboxGet<PromptTargetList>(`prompts/targets?${new URLSearchParams({ brand_id: brandId })}`),
   promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
     sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
   rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>

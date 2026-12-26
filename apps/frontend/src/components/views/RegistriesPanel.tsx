@@ -94,7 +94,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
   const errors = registryDraftErrors(draft);
   const meta = REGISTRIES.find((r) => r.id === registry)!;
   const set = (p: Partial<RegistryDraft>) => setD((x) => ({ ...x, ...p }));
-  const disabledReason = offline ? "Offline Demo Mode: submitting is disabled (no backend)." : authorBlock;
+  const disabledReason = offline ? "This is not possible in the offline demonstration." : authorBlock;
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
     if (errors.length || disabledReason) return;
@@ -179,7 +179,7 @@ function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { regis
   if (s.state.data.items.length === 0)
     return (
       <EmptyState icon="file" title="No entries yet" testId="registry-empty">
-        Nothing is recorded for this registry and brand. W15 treats a missing entry as not consented / not verified.
+        Nothing is recorded for this registry and brand. A missing entry counts as: no consent, not checked.
       </EmptyState>
     );
   return (
@@ -217,7 +217,7 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
       <div className="card-head">
         <div>
           <h2>Consent, destination &amp; link-rule registries</h2>
-          <p>Append-only evidence used by audience journeys (W15). An entry counts only when approved by a different human; revocations apply at once.</p>
+          <p>Used when messages follow a person&apos;s steps. An entry counts only when a second person approved it; a withdrawal counts at once.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -229,7 +229,7 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
           ))}
         </div>
         {offline ? (
-          <Notice tone="warn">Registry entries are stored by the local backend; Offline Demo Mode lists none.</Notice>
+          <Notice tone="warn">The offline demonstration has no entries.</Notice>
         ) : (
           <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} actorId={actorId} reviewerBlock={reviewerBlock} />
         )}

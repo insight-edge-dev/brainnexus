@@ -12,6 +12,8 @@ import hashlib
 import json
 from typing import Any
 
+from brain_nexus.agents.central_brain import brand_voice
+
 MADE_WITH_AI = {"en": "Made with AI.", "hi": "AI की मदद से बनाया गया।"}  # the last line under every real piece
 ASSET_GONE = "REAL_ASSET_MISSING"
 HOLD = "real_hold"  # state: why this real run stopped; every later stage is BLOCKED with it
@@ -51,9 +53,11 @@ def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
     return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice"), ai) if x)
 
 
-def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: str) -> tuple[dict[str, Any], str] | None:
+def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: str,
+           said: list[str] | None = None) -> tuple[dict[str, Any], str] | None:
     """The newest script that was paid for the same piece and never became one, because a picture, voice or clip was missing
-    (Mission 44, D-56). Only for the same topic, format, language and exactly the facts as they are approved now."""
+    (Mission 44, D-56). Only for the same topic, format, language, the same words of the client about its content and exactly
+    the facts as they are approved now."""
     store = getattr(getattr(ctx, "co", None), "store", None)
     if store is None:
         return None
@@ -65,7 +69,7 @@ def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: 
                 or str(row["execution_id"]) == ctx.runner.out_dir.name:
             continue
         if o.get("topic") == ctx.req["topic"] and (s.get("format"), s.get("language")) == (format_key, language) \
-                and s.get("facts_sha256") == now and s.get("sha256") == hashlib.sha256(text_of(s).encode()).hexdigest():
+                and s.get("facts_sha256") == now and (s.get("client_said") or []) == (said or []) and s.get("sha256") == hashlib.sha256(text_of(s).encode()).hexdigest():
             return s, str(row["execution_id"])
     return None
 
@@ -87,14 +91,15 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
     if not facts:
         raise _Held(f"NO_APPROVED_FACTS: nothing approved is known about '{str(ctx.req['topic'])[:80]}'; add and approve "
                     "knowledge on it", {"asset": "script"})
-    if (old := unused(ctx, facts, format_key=format_key, language=language)) is not None:
+    said = brand_voice.lines_for_model(brand_voice.of_execution(ctx.st["full"]))  # Mission 45: tone, audience, wishes
+    if (old := unused(ctx, facts, format_key=format_key, language=language, said=said)) is not None:
         s, run = {**old[0], "first_run": old[0].get("first_run") or old[1]}, old[1]  # its design follows from the first try
         prov = {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False, "ai_generated": True,
                 "written_for_run": run, "note": "written and paid for in an earlier try of this piece; not ordered again"}
         return _take(ctx, rec, s, prov, f"script of the earlier try {run[:8]}, not ordered again: ")
     try:
         out, prov = ctx.ai.run("script", {"topic": str(ctx.req["topic"])[:200], "format": format_key, "platform": platform,
-                                          "language": language, "knowledge": facts,
+                                          "language": language, "knowledge": facts, **({"client_said": said} if said else {}),
                                           "category": str((ctx.st["full"].get("intent") or {}).get("domain") or "")})
     except ModelTaskHeld as e:
         raise _Held(f"REAL_SCRIPT_MISSING: {str(e.reason)[:300]}", {"provider_id": "openai", "asset": "script",
@@ -109,7 +114,8 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
          "place": pics.get("place") or "", "scenes": [{"treatment": x["treatment"], "diagram": x["diagram"]} for x in out.get("scenes") or ()],
          "language": language, "format": format_key, "model_id": prov.get("model_id"),
          "sources": sorted({x for p in out["points"] for x in p["evidence_ids"]} | set(out["key_message"]["evidence_ids"])),
-         "facts_sha256": {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts}}
+         "facts_sha256": {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts},
+         **({"client_said": said} if said else {})}
     if is_financial(ctx.st["full"]):  # the notice the engine puts on every page of a financial piece belongs to its words
         s["notice"] = FINANCE_DISCLAIMER
     s["sha256"] = hashlib.sha256(text_of(s).encode()).hexdigest()

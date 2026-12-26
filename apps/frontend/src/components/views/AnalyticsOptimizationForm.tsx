@@ -13,7 +13,6 @@ import { W18_VARIANTS, analyticsApi, optimizationErrors, parseSourceIds } from "
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
 
@@ -60,16 +59,14 @@ export function AnalyticsOptimizationForm({ brandId, offline, actorId, onDone }:
     <section className="card" data-testid="w18-form">
       <div className="card-head">
         <div>
-          <h2>Request an optimization proposal (W18)</h2>
+          <h2>Request an optimization proposal</h2>
           <p>
-            Name the W16/W17 reports a named human approved. The backend refuses unapproved, self-approved, insufficient or synthetic-only sources. The result is a proposal
-            pending a human; it is never applied.
+            Name the reports that a person approved. Reports without an approval, approved by their author, too thin or made only of test data are refused. The result is a proposal for a person; nothing is changed.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-sources`}>Approved source execution IDs (1-4, comma or space separated)</label>
@@ -99,7 +96,7 @@ export function AnalyticsOptimizationForm({ brandId, offline, actorId, onDone }:
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w18-submit">
-            <Icon name="analytics" size={14} /> {busy ? "Requesting…" : "Request diagnostics (W18)"}
+            <Icon name="analytics" size={14} /> {busy ? "Requesting…" : "Request diagnostics"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

@@ -11,7 +11,7 @@
  * The panel is exported for reuse in an execution detail page.
  */
 import { useCallback, useId, useState } from "react";
-import type { BrainExecutionList, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
+import type { BrainExecutionList, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
 import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -28,7 +28,7 @@ function Header() {
     <LdHeader
       area="client"
       title="Why this topic"
-      subtitle="The knowledge the Central Brain actually used for one execution, step by step, with each reference's level, source, permission basis and freshness, and a rationale built only from those records."
+      subtitle="Why a topic was chosen: the knowledge that was used for it, step by step, with its source and age."
       actions={<LdTabs area="client" current="/intelligence/why" />}
     />
   );
@@ -161,7 +161,37 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
           <li key={g}>Writing guidance: {g}</li>
         ))}
         {x.measured_results.length ? <li>Measured earlier pieces used: {x.measured_results.length}</li> : null}
-        {x.synthetic_numbers_ignored ? <li>Synthetic numbers left out: {x.synthetic_numbers_ignored}</li> : null}
+        {x.synthetic_numbers_ignored ? <li>Numbers from test data left out: {x.synthetic_numbers_ignored}</li> : null}
+      </ul>
+    </div>
+  );
+}
+
+const VOICE_LABEL: Record<string, string> = { tone: "Tone", brand_voice: "Voice", audience: "Written for" };
+
+/** What the client said about its content, what was followed and what was not (stored with the piece). */
+function ClientVoice({ x }: { x: WhyClientVoiceOut }) {
+  return (
+    <div className="stack" data-testid="why-voice">
+      <h3 className="small" style={{ margin: 0 }}>
+        What the client said about its content
+      </h3>
+      <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
+        {x.settings.map((s) => (
+          <li key={s.name ?? s.text}>
+            {VOICE_LABEL[s.name ?? ""] ?? humanize(s.name ?? "setting")}: {s.text} <span className="muted">({s.source})</span>
+          </li>
+        ))}
+        {x.wishes.map((w) => (
+          <li key={w.text} data-testid="why-wish">
+            Wish: {w.text} <span className="muted">({w.source})</span>
+          </li>
+        ))}
+        {x.not_followed.map((w, i) => (
+          <li key={`${i}-${w.text}`} data-testid="why-wish-refused">
+            Not followed: {w.text || "a line with a secret in it"}. <span className="muted">Why: {w.why}.</span>
+          </li>
+        ))}
       </ul>
     </div>
   );
@@ -228,6 +258,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
           </p>
         ) : null}
         {w.influence ? <Influence x={w.influence} /> : null}
+        {w.client_voice ? <ClientVoice x={w.client_voice} /> : null}
         <div className="grid grid-kpi">
           <KpiCard icon="layers" label="Assembled as context" value={countText(countOf(w.counts, "context"))} />
           <KpiCard icon="file" label="Provided to a step" value={countText(countOf(w.counts, "provided"))} />

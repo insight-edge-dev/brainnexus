@@ -29,5 +29,5 @@ test("offline: the console navigation lists the Command Center and the Published
   await expect(page.getByTestId("portal-label")).toHaveCount(0);
   await expect(page.getByTestId("portal-indicator")).toHaveCount(0);
   await expect(page.getByTestId("home-content")).toHaveCount(0);
-  await expect(page.getByText("Offline demo: local mock data, backend not connected")).toBeVisible();
+  await expect(page.getByText("Offline demonstration: sample data, system not connected")).toBeVisible();
 });

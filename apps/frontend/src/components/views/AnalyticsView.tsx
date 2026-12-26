@@ -19,6 +19,7 @@ import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { PeriodResults } from "../m45/PeriodResults";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
@@ -31,21 +32,21 @@ import { ApprovalStatus, AttributionReport, MetricReport, OptimizationProposal, 
 const EMPTY: AnalyticsRunList = { items: [], next_cursor: null, synthetic: true };
 
 const RULES = [
-  "Only recorded exports, manual evidence or explicitly synthetic observations are reported; nothing is fetched from a platform.",
+  "These reports use exports, figures entered by hand and test data; nothing is fetched from a platform.",
   "A missing value is shown as Missing with its reason: never as 0 and never interpolated.",
   "Conflicting sources are annotated with every reported value: never averaged or picked.",
   "Reported per platform and channel: no totals, no cross-platform rank, no summed reach or followers.",
-  "Telegram metrics are reporting-only and never AI-memory eligible; the website scope is PENDING (manual evidence or synthetic only).",
+  "Figures of Telegram are only reported and never learned from; the website is not connected (entries by hand or test data only).",
   "Attribution is correlation, not causation; every claim carries a confidence and its evidence ids. Comparisons are like-for-like periods only.",
-  "W18 uses only W16/W17 reports a named human approved; hypotheses stay UNTESTED and an approved proposal is recorded, never applied.",
+  "Proposals use only reports that a person approved. An idea stays UNTESTED, and an approved proposal is recorded, not carried out.",
 ];
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · W16 · W17 · W18"
+      eyebrow="Insights"
       title="Analytics"
-      subtitle="Recorded performance metrics (W16), first-party attribution (W17) and controlled optimization proposals (W18), exactly as the sandbox backend reported them. Every report and proposal waits for a named human other than the requester in Approvals; this page cannot approve, apply or publish anything."
+      subtitle="How published pieces performed, which visits and enquiries they brought, and what to improve next. A report counts only after a second person has approved it in Approvals. Figures nobody reported stay marked as missing."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -68,7 +69,7 @@ function RunMeta({ r }: { r: AnalyticsRunResult }) {
       <dd data-testid="run-verdict">{r.verdict ? humanize(r.verdict) : "not reached"}</dd>
       <dt>Evidence</dt>
       <dd data-testid="run-evidence">
-        {r.insufficient_evidence ? "Insufficient evidence (nothing estimated)" : r.evidence_synthetic_only ? "Synthetic only (cannot be used as real evidence)" : r.verdict ? "Includes recorded or manual evidence" : "not assessed"}
+        {r.insufficient_evidence ? "Insufficient evidence (nothing estimated)" : r.evidence_synthetic_only ? "Test data only (cannot be used as real evidence)" : r.verdict ? "Includes recorded or manual evidence" : "not assessed"}
         {r.evidence_synthetic_only ? (
           <>
             {" "}
@@ -96,10 +97,10 @@ function MetricRun({ r }: { r: AnalyticsRunResult }) {
       testId="w16-run"
       title={
         <>
-          Metric report (W16) <SyntheticLabel />
+          Metric report <SyntheticLabel />
         </>
       }
-      approvalWhat="whether this metric report is verified for W18 diagnostics (approval applies nothing)"
+      approvalWhat="whether this performance report may be used for improvement proposals (approval changes nothing else)"
       stepsFallback={NO_STEPS}
     >
       <RunMeta r={r} />
@@ -116,10 +117,10 @@ function AttributionRun({ r }: { r: AnalyticsRunResult }) {
       testId="w17-run"
       title={
         <>
-          Attribution report (W17) <SyntheticLabel />
+          Attribution report <SyntheticLabel />
         </>
       }
-      approvalWhat="whether this attribution report is verified for W18 diagnostics (approval applies nothing)"
+      approvalWhat="whether this attribution report may be used for improvement proposals (approval changes nothing else)"
       stepsFallback={NO_STEPS}
     >
       <RunMeta r={r} />
@@ -214,56 +215,50 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
         {offline && <OfflineSampleNotice what="analytics runs" />}
+        <PeriodResults mode={mode} />
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-        <section className="card" data-testid="analytics-rules">
-          <div className="card-head">
-            <div>
-              <h2>
-                How this page reports <SyntheticLabel />
-              </h2>
-              <p>Sandbox runs only: every value below is a sandbox record, and synthetic data can never satisfy a gate.</p>
-            </div>
-          </div>
-          <div className="card-body">
-            <ItemList none="" items={RULES} />
-          </div>
-        </section>
-        <Group testId="analytics-w16" title="Performance metrics (W16)" note="Per platform and channel, with entitlement, evidence provenance, missing values and conflicts as recorded.">
+        <Group testId="analytics-w16" title="Performance metrics" note="Per platform and channel, with entitlement, evidence provenance, missing values and conflicts as recorded.">
           <OwnRecordsOnly>
             <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           </OwnRecordsOnly>
           {w16.length === 0 ? (
             <EmptyState icon="analytics" title="No metric reports yet" testId="w16-empty">
-              A W16 run records exported, manual or synthetic observations for one reporting window.
+              Enter the figures of one period, from an export or by hand.
             </EmptyState>
           ) : (
             w16.map((r) => <MetricRun key={r.execution_id} r={r} />)
           )}
         </Group>
-        <Group testId="analytics-w17" title="First-party attribution (W17)" note="Funnels, attribution claims with confidence and evidence, and like-for-like period comparisons as returned.">
+        <Group testId="analytics-w17" title="First-party attribution" note="Funnels, attribution claims with confidence and evidence, and like-for-like period comparisons as returned.">
           <OwnRecordsOnly>
             <AttributionForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           </OwnRecordsOnly>
           {w17.length === 0 ? (
             <EmptyState icon="analytics" title="No attribution reports yet" testId="w17-empty">
-              A W17 run takes manually evidenced or synthetic first-party events (the website scope is PENDING).
+              Enter visits and enquiries by hand; the website is not connected.
             </EmptyState>
           ) : (
             w17.map((r) => <AttributionRun key={r.execution_id} r={r} />)
           )}
         </Group>
-        <Group testId="analytics-w18" title="Optimization proposals (W18)" note="Hypotheses stay UNTESTED; each proposal waits for a named human in Approvals and is never applied automatically.">
+        <Group testId="analytics-w18" title="Optimization proposals" note="Hypotheses stay UNTESTED; each proposal waits for a named human in Approvals and is never applied automatically.">
           <OwnRecordsOnly>
             <AnalyticsOptimizationForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           </OwnRecordsOnly>
           {w18.length === 0 ? (
             <EmptyState icon="analytics" title="No optimization proposals yet" testId="w18-empty">
-              A W18 run names W16/W17 reports that a named human approved.
+              Choose the reports a person approved.
             </EmptyState>
           ) : (
             w18.map((r) => <ProposalRun key={r.execution_id} r={r} />)
           )}
         </Group>
+        <details className="card fold" data-testid="analytics-rules">
+          <summary>How these reports are made</summary>
+          <div className="card-body">
+            <ItemList none="" items={RULES} />
+          </div>
+        </details>
       </div>
     </>
   );

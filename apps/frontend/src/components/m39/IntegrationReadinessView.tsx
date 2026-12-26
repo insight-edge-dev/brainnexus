@@ -35,7 +35,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Super Admin"
       title="Integration readiness"
-      subtitle="Provider, YouTube and infrastructure readiness as the backend reports it. READY means configuration is present; it never authorizes a paid call or a live publication. Production HOLD."
+      subtitle="What is set up and what is still missing for AI services, YouTube, WhatsApp and the servers. Ready means that everything is set up; it does not start anything paid and publishes nothing."
       actions={<PlatformTabs current="/platform/readiness" />}
     />
   );
@@ -53,7 +53,7 @@ export function IntegrationReadinessView({ mode }: { mode: ApiMode }) {
     <>
       <Header />
       <div className="notice warn mt-1" data-testid="ir-safety">
-        <span className="badge badge-hold">Live publishing OFF</span> <span className="badge badge-hold">Paid execution OFF</span> <span className="badge badge-hold">Production HOLD</span>
+        <span className="badge badge-hold">Live publishing OFF</span> <span className="badge badge-hold">Paid execution OFF</span> <span className="badge badge-hold">Publishing stopped</span>
         <span className="small"> Credentials are checked by name only; no value is ever shown.</span>
       </div>
       <div className="grid grid-2 mt-2">
@@ -263,7 +263,7 @@ function WhatsApp({ mode }: { mode: ApiMode }) {
               <dd>{r.default_path ?? NOT_REPORTED}</dd>
               <dt>Experimental engines</dt>
               <dd>
-                {r.experimental_allowed === true ? "allowed (sandbox, test accounts)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{reported(r.experimental_reason)}</code>
+                {r.experimental_allowed === true ? "allowed with test accounts" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{reported(r.experimental_reason)}</code>
               </dd>
               <dt>Transport</dt>
               <dd>{reported(r.transport)}</dd>
@@ -294,7 +294,7 @@ function YouTube({ mode }: { mode: ApiMode }) {
           {(d) => (
             <>
               <p data-testid="ir-yt-status" data-status={d.status}>
-                {d.status === "READY_FOR_SANDBOX" ? <span className="badge badge-ok">READY FOR SANDBOX</span> : <span className="badge badge-hold">NOT READY</span>}{" "}
+                {d.status === "READY_FOR_SANDBOX" ? <span className="badge badge-ok">READY FOR TESTS</span> : <span className="badge badge-hold">NOT READY</span>}{" "}
                 <span className="small muted">transport {d.transport} · real transport flag {d.real_transport_flag ? "set" : "not set"} · real transport usable: no</span>
               </p>
               {d.reasons.length ? (

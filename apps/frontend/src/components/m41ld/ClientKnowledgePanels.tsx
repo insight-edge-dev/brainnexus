@@ -14,6 +14,7 @@ import type { ClientIntelItem, ClientIntelList, KnowledgeGrantList, PromotionCre
 import { KNOWLEDGE_PERMISSION_BASES, clientKnowledgeApi, ldKey, reviewTone, strippedText, type KnowledgePermissionBasis } from "../../lib/category-intel";
 import { formatUtc, humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
+import { trustApi } from "../../lib/trust-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors } from "../forms/shared";
 import { ReasonDialog, RoleNote, useAction } from "../m37/common";
@@ -49,7 +50,7 @@ export function ClientIntelPanel({ mode, tenant, brand, nodes, blocked }: { mode
   const refreshItems = items.refresh;
   const refreshPromos = promos.refresh;
   const [adding, setAdding] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: "reject" | "revoke"; item: ClientIntelItem } | { kind: "consent"; promotionId: string; title: string } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "reject" | "revoke" | "restore"; item: ClientIntelItem } | { kind: "consent"; promotionId: string; title: string } | null>(null);
   const [proposal, setProposal] = useState<PromotionCreated | null>(null);
   const a = useAction();
   const l = items.state.data;
@@ -192,6 +193,11 @@ export function ClientIntelPanel({ mode, tenant, brand, nodes, blocked }: { mode
                               Revoke
                             </button>
                           ) : null}
+                          {i.status === "revoked" && i.revoked_by ? (
+                            <button type="button" className="btn btn-sm" disabled={!!blocked || a.busy} onClick={() => setDialog({ kind: "restore", item: i })} title={`Withdrawn by ${i.revoked_by}: ${i.revoke_reason ?? ""}`} data-testid="ci-restore">
+                              Put back
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -259,9 +265,9 @@ export function ClientIntelPanel({ mode, tenant, brand, nodes, blocked }: { mode
       </section>
       {dialog ? (
         <ReasonDialog
-          title={dialog.kind === "consent" ? `Consent to share "${dialog.title}"?` : dialog.kind === "reject" ? `Reject "${dialog.item.title}"?` : `Revoke "${dialog.item.title}"?`}
-          confirmLabel={dialog.kind === "consent" ? "Record consent" : dialog.kind === "reject" ? "Reject item" : "Revoke item"}
-          tone={dialog.kind === "consent" ? "success" : "danger"}
+          title={dialog.kind === "consent" ? `Consent to share "${dialog.title}"?` : dialog.kind === "reject" ? `Reject "${dialog.item.title}"?` : dialog.kind === "restore" ? `Put "${dialog.item.title}" back?` : `Revoke "${dialog.item.title}"?`}
+          confirmLabel={dialog.kind === "consent" ? "Record consent" : dialog.kind === "reject" ? "Reject item" : dialog.kind === "restore" ? "Put back" : "Revoke item"}
+          tone={dialog.kind === "consent" || dialog.kind === "restore" ? "success" : "danger"}
           busy={a.busy}
           minLength={dialog.kind === "consent" ? 10 : 3}
           reasonLabel={dialog.kind === "consent" ? "Consent statement (recorded with your identity)" : "Reason (recorded in the audit trail)"}
@@ -281,9 +287,14 @@ export function ClientIntelPanel({ mode, tenant, brand, nodes, blocked }: { mode
                 refreshItems();
                 return `Rejected "${d.item.title}".`;
               }
-              await clientKnowledgeApi.revokeItem(tenant, d.item.item_id, { reason: text }, ldKey("ci-revoke"));
+              if (d.kind === "restore") {
+                await trustApi.restoreClient(tenant, d.item.item_id, text, ldKey("ci-restore"));
+                refreshItems();
+                return `"${d.item.title}" is back and the pieces that waited go on. It needs a new review before it supports a statement.`;
+              }
+              const r = await clientKnowledgeApi.revokeItem(tenant, d.item.item_id, { reason: text }, ldKey("ci-revoke"));
               refreshItems();
-              return `Revoked "${d.item.title}": no brand reads it any more.`;
+              return `Revoked "${d.item.title}": no brand reads it any more.${r.held ? ` ${r.held} runs and approvals made from it now wait; see "Withdrawn".` : ""}`;
             });
           }}
         >
@@ -354,7 +365,7 @@ function AddClientItem({ nodes, blocked, busy, onAdd }: { nodes: TaxonomyNodeOut
           </select>
         </div>
         <label className="check-row span-2">
-          <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} data-testid="ci-synthetic" /> Synthetic sandbox test data (labelled SYNTHETIC; never real evidence)
+          <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} data-testid="ci-synthetic" /> Test data (never real evidence)
         </label>
       </div>
       <p className="small muted">Text that looks like a credential is refused (SECRET_REFUSED); instruction-like text is quarantined and never reaches an agent.</p>
@@ -458,9 +469,9 @@ export function BrandGrantsPanel({ mode, tenant, brand, nodes, blocked }: { mode
                 refresh();
                 return r.created ? "Granted. The brand reads only approved, active items in scope." : "That grant already exists (no change).";
               }
-              await clientKnowledgeApi.revokeGrant(tenant, brand, d.grantId, { reason }, ldKey("grant-revoke"));
+              const r = await clientKnowledgeApi.revokeGrant(tenant, brand, d.grantId, { reason }, ldKey("grant-revoke"));
               refresh();
-              return "Grant revoked: the brand no longer reads that intelligence.";
+              return `Grant revoked: the brand no longer reads that intelligence.${r.held ? ` ${r.held} runs and approvals made from it now wait; see "Withdrawn".` : ""}`;
             });
           }}
         />

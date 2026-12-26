@@ -99,6 +99,13 @@
           "title": "Manifest Version",
           "type": "string"
         },
+        "memory_scope": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Memory Scope",
+          "type": "object"
+        },
         "model_route": {
           "title": "Model Route",
           "type": "string"
@@ -142,7 +149,8 @@
         "implementation_version",
         "evaluation_sha256",
         "governance_receipt_sha256",
-        "dossier_sha256"
+        "dossier_sha256",
+        "memory_scope"
       ],
       "title": "K09Links",
       "type": "object"

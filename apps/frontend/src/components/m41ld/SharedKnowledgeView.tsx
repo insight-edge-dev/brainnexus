@@ -14,6 +14,7 @@ import { formatUtc, humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { countText } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
+import { trustApi } from "../../lib/trust-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, useActorRoles } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
@@ -31,7 +32,7 @@ function Header() {
     <LdHeader
       area="platform"
       title="Shared industry knowledge"
-      subtitle="Curated platform sources and consented client promotions, each approved by an independent platform reviewer before any client can read it. No client's private data is shared without its consent."
+      subtitle="Knowledge every client may use: the platform's own sources, and items a client agreed to share. A second reviewer approves each one."
       actions={<LdTabs area="platform" current="/platform/knowledge" />}
     />
   );
@@ -59,7 +60,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   const block = roleBlock(roles, ADMIN);
   const refreshQueue = queue.refresh;
   const refreshItems = items.refresh;
-  const [dialog, setDialog] = useState<{ kind: "promotion"; p: PromotionRow; tenant: string; decision: "approve" | "reject" } | { kind: "item"; i: SharedKnowledgeItem; decision: "approve" | "reject" | "revoke" } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "promotion"; p: PromotionRow; tenant: string; decision: "approve" | "reject" } | { kind: "item"; i: SharedKnowledgeItem; decision: "approve" | "reject" | "revoke" | "restore" } | null>(null);
   const a = useAction();
   return (
     <ResourceGate resources={[queue, items, nodes]} header={<Header />} loadingLabel="Loading shared knowledge…" rows={2} kpis={3}>
@@ -184,6 +185,11 @@ function Connected({ mode }: { mode: ApiMode }) {
                                     Revoke
                                   </button>
                                 ) : null}
+                                {i.status === "revoked" && i.revoked_by ? (
+                                  <button type="button" className="btn btn-sm" disabled={!!block || a.busy} onClick={() => setDialog({ kind: "item", i, decision: "restore" })} title={`Withdrawn by ${i.revoked_by}: ${i.revoke_reason ?? ""}`} data-testid="shared-restore">
+                                    Put back
+                                  </button>
+                                ) : null}
                               </div>
                             </td>
                           </tr>
@@ -207,12 +213,12 @@ function Connected({ mode }: { mode: ApiMode }) {
                 title={
                   dialog.kind === "promotion"
                     ? `${dialog.decision === "approve" ? "Approve" : "Reject"} the promotion "${dialog.p.title}"?`
-                    : `${humanize(dialog.decision)} "${dialog.i.title}"?`
+                    : `${dialog.decision === "restore" ? "Put back" : humanize(dialog.decision)} "${dialog.i.title}"?`
                 }
-                confirmLabel={dialog.kind === "promotion" ? humanize(dialog.decision) : humanize(dialog.decision)}
-                tone={dialog.decision === "approve" ? "success" : "danger"}
+                confirmLabel={dialog.decision === "restore" ? "Put back" : humanize(dialog.decision)}
+                tone={dialog.decision === "approve" || dialog.decision === "restore" ? "success" : "danger"}
                 busy={a.busy}
-                reasonLabel={dialog.decision === "revoke" ? "Reason (recorded in the audit trail)" : "Review note (recorded with your decision)"}
+                reasonLabel={dialog.decision === "revoke" || dialog.decision === "restore" ? "Reason (recorded in the audit trail)" : "Review note (recorded with your decision)"}
                 testId="shared-dialog"
                 onCancel={() => setDialog(null)}
                 onConfirm={(note) => {
@@ -226,9 +232,14 @@ function Connected({ mode }: { mode: ApiMode }) {
                       return d.decision === "approve" ? `Approved: shared item ${r.shared_item_id ?? "not reported"} is now readable by clients authorized for the node.` : "Promotion rejected: nothing is shared.";
                     }
                     if (d.decision === "revoke") {
-                      await sharedKnowledgeAdminApi.revoke(d.i.item_id, { reason: note }, ldKey("shared-revoke"));
+                      const r = await sharedKnowledgeAdminApi.revoke(d.i.item_id, { reason: note }, ldKey("shared-revoke"));
                       refreshItems();
-                      return `Revoked "${d.i.title}": no client reads it any more.`;
+                      return `Revoked "${d.i.title}": no client reads it any more.${r.held ? ` ${r.held} runs and approvals of the clients now wait.` : ""}`;
+                    }
+                    if (d.decision === "restore") {
+                      const r = await trustApi.restoreShared(d.i.item_id, note, ldKey("shared-restore"));
+                      refreshItems();
+                      return `"${d.i.title}" is back and needs a new review. Pieces of ${r.brands_released} brands go on.`;
                     }
                     await sharedKnowledgeAdminApi.review(d.i.item_id, { decision: d.decision, note }, ldKey("shared-review"));
                     refreshItems();
@@ -236,7 +247,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                   });
                 }}
               >
-                {dialog.decision === "approve" ? <p>Your decision is recorded with your identity. The backend refuses it if you added or proposed this knowledge (SELF_APPROVAL).</p> : null}
+                {dialog.decision === "approve" ? <p>Your decision is recorded with your identity. The system refuses it if you added or proposed this knowledge.</p> : null}
               </ReasonDialog>
             ) : null}
           </>
@@ -309,7 +320,7 @@ function AddSharedItem({ mode, blocked, onAdded }: { mode: ApiMode; blocked: str
               <textarea id={`${id}-c`} className="textarea" value={content} maxLength={20000} onChange={(e) => setContent(e.target.value)} />
             </div>
             <label className="check-row span-2">
-              <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} /> Synthetic sandbox test data (labelled SYNTHETIC; never real evidence)
+              <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} /> Test data (never real evidence)
             </label>
           </div>
           <FormErrors errors={errors} testId="shared-add-errors" />

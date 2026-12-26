@@ -28,6 +28,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import brand_voice
 from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.taxonomy import LABEL, brand_principal, uuid_or_422
@@ -224,8 +225,14 @@ def install(cls: Any) -> None:
             from brain_nexus.agents.central_brain.service import b7f_with_memory_knowledge
 
             ctx = topic_first(with_category_knowledge(b7f_with_memory_knowledge(ctx)), obj.intent.topic)
+        if plan.workflow_id in REFERENCE_WORKFLOWS and (voice := brand_voice.of_context(ctx)) and voice.focus:
+            from brain_nexus.agents.central_brain.service import B7F_WORKFLOWS, b7f_with_memory_knowledge
+
+            ctx = brand_voice.focus_first(b7f_with_memory_knowledge(ctx) if plan.workflow_id in B7F_WORKFLOWS else ctx)
         inputs = build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
-        inputs, learned = _with_learning(ctx, next(s for s in plan.steps if s.step_id == step_id), inputs)
+        step = next(s for s in plan.steps if s.step_id == step_id)
+        inputs, learned = _with_learning(ctx, step, inputs)
+        inputs = brand_voice.with_voice(ctx, step.capability_id, inputs)  # Mission 45: tone, audience and wishes
         if execution_id:
             cands = candidates(ctx)
             used = _found(json.dumps(inputs, default=str, sort_keys=True), cands)
@@ -362,7 +369,7 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
             "rationale": " ".join(parts), "references": refs,
             "counts": {"context": sum(1 for r in refs if r["usage"] == "context"),
                        "provided": sum(1 for r in refs if r["usage"] == "provided"), "cited": cited},
-            "influence": influence, "synthetic": any(r["synthetic"] for r in refs) if refs else None,
+            "influence": influence, "client_voice": brand_voice.for_people(brand_voice.of_execution({"context": context})), "synthetic": any(r["synthetic"] for r in refs) if refs else None,
             "rationale_method": "deterministic summary of recorded references (no model)", "label": LABEL}
 
 

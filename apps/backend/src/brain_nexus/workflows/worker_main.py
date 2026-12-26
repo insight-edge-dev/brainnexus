@@ -678,6 +678,10 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.agents.central_brain.production_b9c_handover import start_relay
 
             start_relay(getattr(workers[0], "_bn_db", None), pulse_stop, env.get)  # Mission 44: queued production runs
+            from brain_nexus.config.settings import load_settings
+            from brain_nexus.memory.feed_work import start_feed_loop
+
+            start_feed_loop(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop, env.get)  # Mission 45: fed knowledge
         if role == "publisher":
             from brain_nexus.publishing.engine.receipts import start_receipt_loop
 

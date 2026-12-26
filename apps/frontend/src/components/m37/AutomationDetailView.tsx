@@ -18,7 +18,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useId, useRef, useState } from "react";
-import type { ScheduleIn } from "../../contracts/generated";
+import type { ScheduleIn, ScheduleProposalOut } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import {
   ERROR_TEXT,
@@ -191,7 +191,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
         >
           <p>
             {confirm === "active"
-              ? `Activation runs approved version v${a.approved_version ?? "?"} on its schedules, synthetic only; every output still waits for an independent human approval.`
+              ? `Activation runs approved version v${a.approved_version ?? "?"} on its schedules; every piece still waits for the approval of a second person.`
               : confirm === "paused"
                 ? "Paused automations keep their schedules but start no runs."
                 : "Archiving is terminal: the automation can no longer change or run."}
@@ -399,7 +399,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
               })
           }
         >
-          <p>Approval lets this version run (synthetic only). Every produced item still needs its own independent human approval before anything is scheduled; publication stays held.</p>
+          <p>Approval lets this version run. Every piece still needs the approval of a second person before anything is planned; nothing is published.</p>
           {a.approval_policy?.policy === "dual_independent" ? (
             <p className="small" data-testid="ver-dual-note">
               This brand uses <strong>dual independent</strong> approval: every item this automation produces needs two different human approvers, neither the author, before it can be scheduled.
@@ -420,11 +420,24 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
   const [weekdays, setWeekdays] = useState<number[]>([0]);
   const [every, setEvery] = useState<number>(240);
   const [anchor, setAnchor] = useState("06:00");
-  const [tz, setTz] = useState("Asia/Kolkata");
+  const [typedTz, setTz] = useState<string | null>(null);
   const [missed, setMissed] = useState<"skip" | "run_once">("skip");
   const [account, setAccount] = useState("");
   const act = useAction();
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  // The account's (else the brand's) local time and posting frequency; only an author may ask for it.
+  const propose = useCallback(() => (block ? Promise.resolve(null) : automationsApi.scheduleProposal(tp, a.brand_id, account || undefined)), [tp, a.brand_id, account, block]);
+  const p = useSandbox<ScheduleProposalOut | null>(mode, propose).state.data;
+  const tz = typedTz ?? p?.timezone ?? "";
+  const applyProposal = () => {
+    if (!p?.spec) return;
+    setTz(p.timezone);
+    setKind(p.kind);
+    if (p.kind === "interval") {
+      setEvery(Number(p.spec.every_minutes));
+      setAnchor(String(p.spec.anchor ?? "00:00"));
+    } else setTimes((p.spec.times as string[]).join(", "));
+  };
   const errs = scheduleErrors(kind, kind === "interval" ? anchor : times, weekdays, tz);
   const schedules = a.schedules ?? [];
   const set = a.latest_definition?.settings;
@@ -549,6 +562,11 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
             <div className="field">
               <label htmlFor={`${id}-tz`}>Timezone (IANA)</label>
               <input id={`${id}-tz`} className="input" data-testid="sched-tz" value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
+              {p && typedTz === null ? (
+                <span className="field-hint" data-testid="sched-tz-from">
+                  {p.timezone_from === "default" ? "Neither the account nor the brand has a time zone yet." : `The local time of the ${p.timezone_from}.`}
+                </span>
+              ) : null}
             </div>
             {kind !== "interval" ? (
               <div className="field">
@@ -604,6 +622,16 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               </fieldset>
             ) : null}
           </div>
+          {p ? (
+            <div className="btn-row" data-testid="sched-proposal">
+              <button type="button" className="btn btn-sm" data-testid="sched-suggest" disabled={!p.spec || !!block} onClick={applyProposal}>
+                Use the proposed times
+              </button>
+              <span className="small muted">
+                {p.reason} {p.spec ? `${describeSpec(p.kind, p.spec)}. Nothing starts before you add the schedule.` : ""}
+              </span>
+            </div>
+          ) : null}
           {errs.length ? (
             <ul className="muted" data-testid="sched-errors">
               {errs.map((x) => (
@@ -646,7 +674,7 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
       const r = await automationsApi.startRun(tp, a.automation_id, trigger, k, account || null);
       delete keys.current[`${trigger}|${account}`];
       onStarted();
-      return `${humanize(trigger)} run ${shortId(r.run_id)} recorded with status ${humanize(r.status)} (synthetic; nothing is published).`;
+      return `${humanize(trigger)} run ${shortId(r.run_id)} recorded with status ${humanize(r.status)} (nothing is published).`;
     });
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-run-now">
@@ -809,7 +837,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
         </div>
       )}
       <div className="card-body">
-        <p className="small muted">This automation&apos;s latest 100 runs (filtered by the backend). Open a run for stage-level progress and recovery.</p>
+        <p className="small muted">This automation&apos;s latest 100 runs. Open one to see its steps and to repair it.</p>
         <ActionStatus a={act} testId="runs" />
       </div>
       {cancelling ? (

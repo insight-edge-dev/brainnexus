@@ -44,6 +44,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import brand_voice
 from brain_nexus.agents.central_brain.compliance import (
     CTA_PATTERNS,
     FINANCE_DISCLAIMER,
@@ -304,6 +305,7 @@ class DraftInput(SkillModel):
     brief: BriefOutput
     existing: tuple[ExistingContent, ...] = ()
     financial: bool
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class DraftOutput(SkillModel):
@@ -331,7 +333,8 @@ def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     if b.hold_code is not None:
         raise PermissionError("the knowledge brief is held: nothing to draft")
     facts = {k.item_id: k for k in b.knowledge}
-    intro = INTRO  # fixed framing: caller text (audience, purpose) never becomes article copy
+    # fixed framing: caller text (audience, purpose) never becomes article copy; an audience is one of a short list
+    intro = brand_voice.say(inp.voice, "article_intro", INTRO)
     lines: list[DraftSentence] = [DraftSentence(text=b.title, support=("template:title",)),
                                   DraftSentence(text=intro, support=("template:intro",))]
     sections: list[ArticleSection] = []
