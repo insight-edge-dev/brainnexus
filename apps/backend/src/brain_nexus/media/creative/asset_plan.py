@@ -122,6 +122,9 @@ UNREADABLE = ("Every screen, page and sign in the picture is out of focus or tur
 AVOID_DIRECTED = ("Do not draw any text, letters, numbers, prices, currency symbols, chart labels, logos, brand marks or watermarks. No "
                   "faces turned to the camera, no recognisable people, no extra fingers. No banknotes, coins or piles of money. No borders, "
                   "no collage, no illustration, no visual metaphor.")
+_FINE_DETAIL = " Fine natural detail, because the picture is also shown closer."
+_BELIEVABLE = ": real materials, natural imperfections, believable work, nothing staged"
+CLIP_MOST = 2000  # ``clip_tasks.ClipNeed``
 _LIGHT = ("wide-angle lens, the foreground sharp, clear depth behind it", "short telephoto lens, very shallow depth of field",
           "standard lens at eye level, background softly out of focus", "wide-angle lens from low down, something near the camera out of focus",
           "portrait lens in a three-quarter view, soft background")
@@ -185,8 +188,8 @@ def _directed_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: 
                 f"{colours}. Every picture of this series is taken in the same place, in the same light and grade.")
         scenes = [""]
     else:
-        base = (f" The place: {place[0].lower()}{place[1:]}. Realistic editorial photography on a full-frame camera: real "
-                f"materials, natural imperfections, believable work, nothing staged; {{view}}. The light of the place itself "
+        base = (f" The place: {place[0].lower()}{place[1:]}. Realistic editorial photography on a full-frame camera"
+                f"{_BELIEVABLE}; {{view}}. The light of the place itself "
                 f"with one clear direction, soft shadows, a foreground, a middle and a deep background. {room} {colours}. Every "
                 "picture of this series is taken in the same place, on the same day, with the same light and grade; only the view "
                 "and the distance change.")
@@ -260,7 +263,7 @@ def _scene_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, scene: str 
         where, free = ("the right third", "the left half") if aspect == "16:9" else ("the upper half", "the lower half")
         return _directed_prompt(brief, unit, aspect, f"What matters stands in {where} of the frame, complete and not cut off, with a "
                                 f"little space around it; {free} must stay calm, evenly toned and empty, because words will be placed "
-                                "there. Fine natural detail, because the picture is also shown closer.", wide=False)
+                                f"there.{_FINE_DETAIL}", wide=False)
     if unit.picture_idea:
         subject = unit.picture_idea.rstrip(" .")
     else:
@@ -310,8 +313,15 @@ CLIP_S = 6  # seconds of one ordered clip: longer than any single shot of it
 def clip_prompt(brief: StructuredCreativeBrief, unit: ContentUnit, scene: str | None, aspect: str) -> str:
     """The same scene as its picture order, with what moves in it."""
     base = _scene_prompt(brief, unit, scene, aspect)
-    return (base + f" As a film clip of {CLIP_S} seconds: {MOVES[unit.index % len(MOVES)]}, natural speed, one take without a cut, "
-            "no text and no sound.")[:4000]
+    film = (f" As a film clip of {CLIP_S} seconds: {MOVES[unit.index % len(MOVES)]}, natural speed, one take without a cut, "
+            "no text and no sound.")
+    if not is_directed(brief, unit):
+        return (base + film)[:4000]
+    out = base.replace(" Realistic editorial photography", f"{film} Realistic editorial photography", 1)
+    for less in (_FINE_DETAIL, _BELIEVABLE):  # an order for a clip is shorter than one for a picture; its limits stay in it
+        if len(out) > CLIP_MOST:
+            out = out.replace(less, "")
+    return out[:4000]
 
 
 def plan_assets(brief: StructuredCreativeBrief, *, max_images: int, max_clips: int = 0) -> tuple[AssetNeed, ...]:
