@@ -151,7 +151,7 @@ def stage(v, n):
 def real_media(v):
     s = stage(v, 14)
     got = (s["evidence"].get("design") or {}).get("real_media") or s["evidence"].get("real_media")
-    assert got, (s["status"], s["reason"], s["evidence"])
+    assert got, [(x["index"], x["status"], x["reason"]) for x in v["stages"] if x["status"] not in ("PASS", "PENDING")]
     return got
 
 

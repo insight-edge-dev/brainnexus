@@ -231,6 +231,18 @@
           "title": "Removed",
           "type": "object"
         },
+        "retention_rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retention Rule"
+        },
         "secret_value_seen": {
           "const": false,
           "default": false,

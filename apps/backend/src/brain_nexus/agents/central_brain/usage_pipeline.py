@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 MAX_LINES = 2000
 LINE_COLS = ("usage_record_id, tenant_id, brand_id, property_id, provider_id, request_id, line_id, meter, unit,"
              " quantity, outcome, execution_id, task_id, step_id, role_id, capability_id, asset_sha256,"
-             " reservation_id, source, synthetic, occurred_at, record_sha256")
+             " reservation_id, source, synthetic, occurred_at, provider_account_ref, record_sha256")
 
 
 def _now() -> str:

@@ -56,7 +56,7 @@ test("navigation keeps the console entries: Command Center and Published Library
 test("Super Admin navigation: platform administration first, no console page lost", () => {
   const nav = portalNav("super_admin");
   expect(nav[0].label).toBe("Platform");
-  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"]);
+  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"]);
   expect(nav[nav.length - 1].label).toBe("Administration");
   const got = hrefs(nav);
   for (const h of ALL) expect(got, h).toContain(h);
@@ -72,8 +72,8 @@ test("client team navigation: content first, a fixed list of real pages, nothing
   expect(hrefs([nav[0]]).slice(0, 2)).toEqual(["/", "/content"]);
   const got = hrefs(nav);
   for (const h of got) expect(ALL, h).toContain(h);
-  // three pages other pages replace: executions, the calendar
-  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x))).toEqual(["/runs", "/pipeline"]);
+  // pages that others replace (executions, the calendar), and the watch of the platform team
+  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x))).toEqual(["/workspace/watch", "/runs", "/pipeline"]);
   expect(got.filter((h) => isPlatform(h) || isInstallationPage(h))).toEqual([]);
   expect(hrefs(nav.filter((g) => !g.folded)).length).toBeLessThanOrEqual(20);
   expect(new Set(got).size).toBe(got.length);

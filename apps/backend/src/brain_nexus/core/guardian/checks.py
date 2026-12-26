@@ -1,0 +1,143 @@
+"""One pass of every Guardian check (Mission 45, T20 to T28; sandbox, pre-T00).
+
+Temporal starts it every ``BN_GUARDIAN_CHECK_MINUTES`` (``workflows.guardian_schedule``); a platform administrator can start it
+by hand. Each check stands alone: one that fails warns by itself, closes no alert, and the others go on. The pass records its own
+time, so a page can say that the checks do not run instead of showing an old value as if it were new.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from brain_nexus.core.clients import ClientStore, operator_tenant
+from brain_nexus.core.guardian import alerts as AL
+from brain_nexus.core.guardian import backups, connections, feed
+from brain_nexus.core.guardian import measure as ME
+from brain_nexus.core.guardian.capacity import Capacity
+from brain_nexus.core.guardian.destinations import Destinations
+from brain_nexus.core.guardian.endings import Endings
+from brain_nexus.core.guardian.inventory import Inventory
+from brain_nexus.core.guardian.provider_errors import ProviderErrors
+from brain_nexus.core.guardian.receivers import Receivers
+from brain_nexus.core.guardian.runway import Runway
+
+EVERY_ENV = "BN_GUARDIAN_CHECK_MINUTES"
+SOURCE = "check"
+LOG = logging.getLogger("brain_nexus.guardian")
+NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "missed_runs": "Automations that did not run",
+         "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "runway": "Balances of the providers", "provider_errors": "Errors of the providers",
+         "backups": "Backups", "capacity": "Server and workers", "reminders": "Reminders", "receivers": "Sending of alerts"}
+
+
+def every_minutes() -> int:
+    try:
+        return max(1, min(60, int(os.environ.get(EVERY_ENV) or 5)))
+    except ValueError:
+        return 5
+
+
+def fresh_s() -> float:
+    """How long a measurement counts: three missed passes make it old."""
+    return every_minutes() * 60 * 3 + 60
+
+
+def relaunch_waiting(db: Any, tenant: str, now: datetime, start: Callable[[str, str], Any] | None = None) -> int:
+    """A run whose own workflow gave up waiting for a place gets a new one (T09: nothing that waits is lost)."""
+    from brain_nexus.workflows.automation.runs import start_run_workflow
+
+    with db.scoped(tenant) as conn:
+        ids = [str(r[0]) for r in conn.execute(text(
+            "SELECT run_id FROM automation_runs WHERE tenant_id=:t AND status='queued' AND created_at < :n ORDER BY priority,"
+            " created_at LIMIT 20"), {"t": tenant, "n": now - timedelta(minutes=20)})]
+    return sum(1 for r in ids if (start or start_run_workflow)(tenant, r))
+
+
+class Checks:
+    """``parts``: stand-ins for tests, by name."""
+
+    def __init__(self, db: Any, settings: Any, **parts: Any):
+        self.db, self.store = db, ClientStore(db, settings)
+        self.inventory = Inventory(db, settings)
+        self.links = parts.get("links") or Destinations(db)
+        self.runway, self.errors = Runway(db, settings), ProviderErrors(db, settings)
+        self.capacity = parts.get("capacity") or Capacity(db, settings)
+        self.receivers = parts.get("receivers") or Receivers(db, settings)
+        self.endings = Endings(db, settings)
+        self.start_run = parts.get("start_run")
+
+    def _one(self, name: str, tenant: str, fn: Callable[[], Any], failed: list[str]) -> Any:
+        t0, error = time.monotonic(), None
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001 - said to a person below; the other checks go on
+            error = type(e).__name__
+            failed.append(f"{name}:{tenant}")
+            LOG.exception("guardian check failed", extra={"event": "guardian_check_failed", "check": name})
+            return None
+        finally:
+            with self.db.scoped(tenant) as conn:
+                if error:
+                    ME.store(conn, tenant, "check", name, None, "seconds", "unknown", "the check itself", error=error,
+                             after_s=round(time.monotonic() - t0, 3))
+                fp = f"check:{name}"
+                if error:
+                    AL.raise_alert(conn, tenant, AL.Finding(
+                        SOURCE, "check.failed", fp, "critical", f"A check could not run: {NAMES[name]}",
+                        f"It stopped with {error}. What it watches is unknown until it runs again.", "Look at the log of the worker.",
+                        "/platform/guardian"))
+                else:
+                    AL.resolve(conn, tenant, fp, "the check runs again")
+
+    def _brands(self, tenant: str) -> list[str]:
+        with self.db.scoped(tenant) as conn:
+            return [r[0] for r in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t AND status='active' ORDER BY brand_id"),
+                                               {"t": tenant})]
+
+    def run(self, now: datetime | None = None) -> dict[str, Any]:
+        at, op = now or datetime.now(timezone.utc), operator_tenant()
+        self.store.ensure_operator()
+        failed: list[str] = []
+        tenants = [t for t in self.store.tenant_ids() if t != op]
+        for t in [op, *tenants]:
+            self._one("renewals", t, lambda t=t: self.inventory.check(t, at), failed)
+            self._one("knowledge_feed", t, lambda t=t: feed.check(self.db, t, at), failed)
+        for t in tenants:
+            self._one("links", t, lambda t=t: [self.links.check_due(t, b, at) for b in self._brands(t)], failed)
+            self._one("connections", t, lambda t=t: connections.check(self.db, t), failed)
+            self._one("missed_runs", t, lambda t=t: self.capacity.check_missed(t, at), failed)
+            self._one("waiting_runs", t, lambda t=t: relaunch_waiting(self.db, t, at, self.start_run), failed)
+        self._one("runway", op, lambda: self.runway.check(at), failed)
+        self._one("provider_errors", op, lambda: self.errors.check(at), failed)
+        self._one("backups", op, lambda: backups.check(self.db, at), failed)
+        self._one("capacity", op, lambda: self.capacity.check(at), failed)
+        for t in [op, *tenants]:
+            self._one("reminders", t, lambda t=t: self._remind(t, at), failed)
+        self._one("receivers", op, self.receivers.deliver, failed)
+        with self.db.scoped(op) as conn:
+            ME.store(conn, op, "check_pass", "all", float(len(failed)), "failed", "critical" if failed else "ok", "the pass itself",
+                     clients=len(tenants))
+        return {"clients": len(tenants), "failed": failed}
+
+    def _remind(self, tenant: str, now: datetime) -> None:
+        with self.db.scoped(tenant) as conn:
+            AL.remind(conn, tenant, now)
+            ME.prune(conn, tenant)
+
+    def last_pass(self, now: datetime | None = None) -> dict[str, Any]:
+        """When the checks last ran. ``running`` False: what the pages show is old."""
+        at = now or datetime.now(timezone.utc)
+        with self.db.scoped(operator_tenant()) as conn:
+            r = conn.execute(text("SELECT measured_at, value FROM guardian_measurements WHERE tenant_id=:t AND measure='check_pass'"
+                                  " ORDER BY measured_at DESC LIMIT 1"), {"t": operator_tenant()}).first()
+        return {"at": r[0].isoformat() if r else None, "every_minutes": every_minutes(), "failed": int(r[1]) if r else None,
+                "running": bool(r and (at - r[0]).total_seconds() <= fresh_s())}
+
+
+__all__ = ["Checks", "EVERY_ENV", "every_minutes", "fresh_s", "relaunch_waiting"]

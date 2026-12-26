@@ -10,6 +10,7 @@ import { formatUtc, relativeTime, shortId } from "../../lib/format";
 import { MediaBadge } from "../m44/MediaBadge";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { Icon } from "../ui/Icon";
+import "../m45/content-board.css";
 
 export type ItemsView = "list" | "grid";
 
@@ -25,10 +26,15 @@ export function ViewSwitch({ view, onChange }: { view: ItemsView; onChange: (v: 
   );
 }
 
-function Thumb({ it, tenant }: { it: ContentItemSummary; tenant: string | null }) {
+export function Thumb({ it, tenant }: { it: ContentItemSummary; tenant: string | null }) {
   const url = it.thumbnail_sha256 ? contentMediaUrl(it.content_id, it.thumbnail_sha256, "preview", tenant) : null;
-  // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item
-  return url ? <img src={url} alt="" loading="lazy" /> : <Icon name="file" size={16} />;
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element -- same-origin BFF preview, authorized per item */}
+      {url ? <img src={url} alt="" loading="lazy" /> : <Icon name="file" size={16} />}
+      {it.media_kind === "video" || it.media_kind === "audio" ? <span className="play-mark" aria-hidden="true" data-testid="play-mark"><Icon name="play" size={13} /></span> : null}
+    </>
+  );
 }
 
 function Status({ it }: { it: ContentItemSummary }) {

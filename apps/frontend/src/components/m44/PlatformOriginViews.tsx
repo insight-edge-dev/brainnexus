@@ -10,6 +10,7 @@ import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly } from "../m37/common";
 import { ToneBadge } from "../m41ld/common";
+import { ReleaseRecords } from "../m45/ReleaseRecords";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -81,6 +82,7 @@ export function ReleaseView({ mode }: { mode: ApiMode }) {
               {rows.length ? <dl className="kv">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl> : null}
               <p className="small muted" style={{ margin: 0 }}>A signature shows who vouches for this build. It approves no release: that stays a decision of named people.</p>
             </section>
+            <ReleaseRecords mode={mode} />
           </>
         );
       }}
