@@ -73,7 +73,7 @@ def pictures(b, n=9, **kw):
 
 # ---- the look -----------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("category,topic,key", [
-    ("finance.forex", "", "forex"), ("finance", "Placing a stop-loss for beginners", "forex"), ("finance", "Leverage in practice", "forex"),
+    ("finance.forex", "", "forex"), ("finance", "Placing a stop-loss for beginners", "forex"), ("finance", "Leverage in practice", "forex"), ("", "Keeping losses small", "forex"),
     ("finance", "Portfolio rebalancing", "investing"), ("finance", "Inflation and your savings", "investing"), ("finance", "", "investing"),
     ("finance", "Do not put all eggs in one basket: diversification", "investing"), ("finance", "Financial health check-up", "investing"),
     ("general", "Health insurance explained", "insurance"), ("banking", "", "insurance"), ("healthcare", "Better sleep", "health"),
@@ -130,6 +130,7 @@ def test_pictures_of_the_trade_itself_are_welcome(idea):
     ("education", "", "A trader before candlestick charts at a trading desk", False), ("insurance", "", "A family with a folder on a sofa", True),
     ("technology", "", "An aisle of a dark server room", True), ("finance", "Diversification: eggs in one basket", "Three woven baskets of fruit", False),
     ("finance.forex", "", "An empty chair by an open window at dusk", False), ("finance.forex", "", "A calm street in a small town", False),
+    ("finance", "Long-term investing", "A trader seen from behind before a candlestick chart on a laptop", True), ("food", "", "A small sailing boat", False),
     ("finance.forex", "", "पुराने घर की खिड़की", False), ("finance.forex", "", "", False)])
 def test_the_same_picture_is_right_for_one_category_and_wrong_for_another(category, topic, idea, ok):
     assert C.relevance(C.look_for(category, topic), idea).ok is ok
