@@ -87,7 +87,7 @@ P07-07 | The stored choice is used by the run | production/runs | /studio;/produ
 P08-01 | Scene and shot plan, variety | creative/lab | /creative/briefs | m44_direction;media_quality | shot-by-shot edit is in the product and passes the repetition check with stand-in pictures; not yet judged with real pictures and a real voice | PARTIALLY_IMPLEMENTED
 P08-02 | Typography and composition at professional level | creative/lab | /creative/briefs | m44_static_pages;media_quality;required_notice | new type and layouts looked at with stand-in pictures; the owner's look at real pieces is still open | PARTIALLY_IMPLEMENTED
 P08-03 | Charts and figures from verified calculations | creative/lab | /creative/briefs | chart;calculation;dataset
-P08-04 | Presenter, B-roll and motion clips in the final cut | media/generations | /creative/briefs | presenter | clips of every kind can be scenes; the hybrid Short of the full test is still held by a check, and no real clip exists | PARTIALLY_IMPLEMENTED
+P08-04 | Presenter, B-roll and motion clips in the final cut | media/generations | /creative/briefs | presenter | clips of every kind can be scenes; no real clip exists | PARTIALLY_IMPLEMENTED
 P08-05 | Audio mix, narration and caption timing | creative/audio;creative/subtitles | /content/[contentId] | speech;caption;subtitle
 P08-06 | Aspect ratios, thumbnails, carousels | creative/render | /creative/briefs | thumbnail;carousel;aspect
 P08-07 | Rights and disclosures | creative/assets/\{sha\}/rights;rights/check | /media/library | rights;disclosure

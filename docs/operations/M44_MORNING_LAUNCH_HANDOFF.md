@@ -18,7 +18,7 @@ For the owner. Night of 2026-12-26. One page per topic; the action list is secti
 | What | Result |
 |---|---|
 | Both dashboards in a real browser, against the running application | 134 of 134 checks passed, none skipped |
-| Everything behind the pages, final state | 5,757 of 5,758 checks passed. The one that fails is the **full** paid test: four of its 18 pieces are held (section C) |
+| Everything behind the pages, final state | 5,757 of 5,758 checks passed. The one that failed was the **full** paid test, four of its 18 pieces were held. That was repaired in the morning: that test and 557 checks of the creative engine then passed; the other checks were not repeated |
 | Client: approve, then calendar | a second person approved a piece; its entry is prepared for 1 January 2027; nothing was sent |
 | Automations on their own schedule | they started by themselves for all three clients during the night |
 | Three clients at once | nobody could read another client's data. One client was suspended and activated again |
@@ -35,7 +35,7 @@ stay "built, not verified" in the feature list.
 |---|---|
 | Real pictures, voices, presenters | none yet; they wait for step 1 of section F |
 | Small real stage: financial graphic, thumbnail, English Short without presenter, English Short with presenter, one Hindi scene | ready to start |
-| Full real stage, 18 pieces in English and Hindi | **do not start it yet.** With stand-ins all 18 pieces are made, but the checks hold four: the hybrid Short, the long video and two Hindi pieces |
+| Full real stage, 18 pieces in English and Hindi | ready, but **only after you have seen the small stage and are satisfied**. With stand-ins all 18 pieces are made and pass the automatic checks |
 | Look of graphics, carousel, Shorts | new type, layouts and shot-by-shot editing. Judged only with neutral stand-in pictures. **You decide when you see real ones** |
 | Hindi risk notice | your draft wording, for tests only; a financial reviewer must approve it |
 
@@ -145,7 +145,6 @@ records the link. YouTube comes second. No date can be promised, because it depe
 
 | What | Effect today |
 |---|---|
-| Four pieces of the full test are held. Hybrid Short: contrast of the risk notice 4.4 instead of 4.5. Long video: one page with six points is too full. Two Hindi pieces: their topic is not recognised in the approved knowledge | the full test waits, the small one does not |
 | Real providers on a server | the server version cannot make real pieces yet |
 | WhatsApp job from an approved piece | only pieces with one file; no carousels, no text-only pieces |
 | No model looks at finished pictures or videos | a person must look at every piece |
