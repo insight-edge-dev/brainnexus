@@ -424,7 +424,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await expect(page.getByTestId("team-edit").first()).toBeDisabled();
     await expect(page.getByTestId("team-disable").first()).toBeDisabled();
     await expect(page.getByTestId("team-add")).toBeDisabled();
-    await expect(page.getByTestId("team-role-note")).toContainText("needs the tenant_admin or platform_admin role");
+    await expect(page.getByTestId("team-role-note")).toContainText("needs this role: Administrator or Platform administrator");
   });
 
   test("team: 403 from the backend is 'not permitted', never an empty list", async ({ page }) => {

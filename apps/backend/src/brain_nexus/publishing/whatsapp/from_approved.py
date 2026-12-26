@@ -133,7 +133,7 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
     t = p.scope.tenant_id
     with engine.db.scoped(t) as conn:
         try:
-            ClientStore.require_executable(conn, t)
+            ClientStore.require_executable(conn, t, new_work=False)
         except ClientError as e:
             raise EngineError(e.status, e.code, "This client is not active, so nothing new can be planned.") from None
         row = AD.load(conn, approval_id)

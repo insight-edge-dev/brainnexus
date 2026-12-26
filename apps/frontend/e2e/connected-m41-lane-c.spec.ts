@@ -489,7 +489,7 @@ test("connected /creative/briefs: stored AI media shows its rights; an approver 
   const item = page.getByTestId("creative-media-rights-item");
   await expect(item).toContainText("Rights not decided");
   await expect(item.getByRole("button", { name: "Decide rights" })).toBeDisabled(); // a publisher may not decide
-  await expect(page.getByTestId("creative-media-rights")).toContainText("needs the sandbox_approver role");
+  await expect(page.getByTestId("creative-media-rights")).toContainText("needs this role: Approver");
   roles = ["sandbox_approver"];
   await page.reload();
   await item.getByRole("button", { name: "Decide rights" }).click();

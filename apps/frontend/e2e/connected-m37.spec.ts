@@ -55,7 +55,7 @@ test.describe("Super Admin dashboard", () => {
     // Mission 38 closure: a 403 is an authorization decision, shown as "not permitted" (not a connection error).
     await expect(page.getByTestId("access-denied")).toContainText("platform_admin");
     await expect(page.getByTestId("access-denied")).toContainText("PLATFORM_ADMIN_REQUIRED");
-    await expect(page.getByTestId("access-denied")).toContainText("Not permitted");
+    await expect(page.getByTestId("access-denied")).toContainText("You cannot open this");
     await expect(page.getByTestId("connection-error")).toHaveCount(0);
     await expect(page.getByTestId("retry-button")).toHaveCount(0);
   });
@@ -144,10 +144,10 @@ test.describe("client management", () => {
     expect(posts(log.calls, "platform/clients/fx-client-a/limits", "PUT")[0].body).toMatchObject({ expected_version: 4, max_accounts: 40 });
   });
 
-  test("plans: no price field anywhere; PENDING_OWNER badge; save uses expected_version", async ({ page }) => {
+  test("plans: limits only, the price is entered under Prices and plans; save uses expected_version", async ({ page }) => {
     const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => (c.method === "PUT" && c.path === "platform/plans" ? { body: { ...(c.body as object), price_status: "PENDING_OWNER", version: 3, entitlements: {}, description: null } } : undefined));
     await page.goto("/platform/plans");
-    await expect(page.getByTestId("plan-price-status")).toHaveText("Pending owner");
+    await expect(page.getByTestId("plan-price-status")).toHaveAttribute("href", "/platform/commercial/prices");
     await page.getByTestId("plan-edit").click();
     await expect(page.getByTestId("plan-form").locator("input")).not.toHaveCount(0);
     await expect(page.getByTestId("plan-form").getByLabel(/price/i)).toHaveCount(0);
@@ -215,7 +215,7 @@ test.describe("client workspace", () => {
     await expect(page.getByTestId("acc-edit").first()).toBeDisabled();
     await page.goto("/automations");
     await expect(page.getByTestId("auto-create-open")).toBeDisabled();
-    await expect(page.getByTestId("auto-role-note")).toContainText("needs the tenant_admin or brand_editor or publisher or platform_admin role");
+    await expect(page.getByTestId("auto-role-note")).toContainText("needs this role: Administrator or Editor or Publisher or Platform administrator");
   });
 
   test("knowledge: own chunk needs an independent reviewer; review note required; ingest posts the document", async ({ page }) => {
