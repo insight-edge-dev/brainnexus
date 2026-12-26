@@ -34,7 +34,7 @@ COMPOSITIONS = ("summit", "panel", "diagonal")  # feed graphics; "photo" when a 
 THUMB_WORDS = (2, 5)
 LEAST = 0.36  # the visual of a graphic is at least so tall, as a share of the page's width
 SCRIPT = "production-run:"
-FINE = 26.0  # fine print of a graphic at the 1080 reference: the required finance notice on one line of the page
+FINE = H.NOTICE_MIN_PX  # fine print of a graphic at the 1080 reference: the least size of a required notice
 
 Box = tuple[float, float, float, float]
 
@@ -436,7 +436,7 @@ class Still:
     dark: bool
     seed: str
     diagram: str = ""
-    params: dict[str, Any] | None = None
+    params: dict[str, Any] | None = None  # everything ``diagrams.render`` gets: a check draws the same picture again
     points: list[str] = field(default_factory=list)
     cta: str = ""
     presenter: Cut | None = None
@@ -582,10 +582,9 @@ def _visual(s: PageSpec, st: Still, box: Box, *, size: float, css: str = "", glo
     if h < (LEAST * s.width if st.kind == "graphic" and _aspect(s) != "16:9" else 170 * u) or w < 260 * u:
         st.low = True  # ``_graphic`` then takes another composition; a flat strip explains nothing
         return ""
-    low = {"thumb": True} if h < 470 * u and st.diagram not in _LISTS else {}  # a low picture says it with fewer words
-    if low:
-        size = min(size, 1.05)
-    r = diagrams.render(st.diagram, s.palette, round(w), round(h), unit_px=size * u, dark=st.dark, params={**low, **(st.params or {})}, language=s.language)
+    if h < 470 * u and st.diagram not in _LISTS:  # a low picture says it with fewer words
+        size, st.params = min(size, 1.05), {"thumb": True, **(st.params or {})}
+    r = diagrams.render(st.diagram, s.palette, round(w), round(h), unit_px=size * u, dark=st.dark, params=st.params, language=s.language)
     lit = (f"filter:drop-shadow(0 {_px(10 * u)} {_px(18 * u)} rgba(0,0,0,{0.55 if st.dark else 0.16}));" if glow else "")
     return (f'<div class="art still_dia" data-layer="artwork" data-el="diagram" style="{_box(x, y, w, h)}overflow:visible;{lit}{css}">{r.svg}</div>')
 
@@ -637,12 +636,12 @@ def _cover_wide(s: PageSpec, st: Still) -> str:
     elif face:
         out.append(_presenter(s, st, (W * 0.585, 0, W * 0.415, H_), face=0.4, at=(0.56, 0.33), shape="slant"))
         if st.diagram:
-            out.append(_visual(s, st, (W * 0.475, H_ * 0.55, W * 0.5, H_ * 0.425), size=1.6))
+            out.append(_visual(s, st, (W * 0.53, H_ * 0.55, W * 0.445, H_ * 0.425), size=1.6))
     elif st.diagram:
-        out.append(_visual(s, st, (W * 0.475, H_ * 0.05, W * 0.51, H_ * 0.9), size=1.9,
+        out.append(_visual(s, st, (W * 0.485, H_ * 0.05, W * 0.5, H_ * 0.9), size=1.9,
                            css=f"transform:perspective({_px(W * 1.3)}) rotateY(-9deg);transform-origin:100% 50%;"))
     out.append(_shade(s, f"linear-gradient(90deg,color-mix(in srgb,{bg} 78%,transparent) 0%,color-mix(in srgb,{bg} 45%,transparent) 34%,transparent 50%)", "shade_words"))
-    foot, fh = _notice(s, x0, y1, min(tw, 560 * u * 1.5), H.FINE_COVER_PX * u, badge=False)
+    foot, fh = _notice(s, x0, y1, W * 0.47, H.notice_px(s) * u, badge=False)
     ty = y0
     if s.kicker:
         k, _kw, kh = _pill(s, "kicker", s.kicker, x0, y0, min(44 * u, tw / (_em(s, s.kicker.upper(), 750, 0.05) * 1.03 + 1.4)))
@@ -662,20 +661,22 @@ def _cover_tall(s: PageSpec, st: Still) -> str:
     u, W, H_ = _u(s), float(s.width), float(s.height)
     x0, y0, x1, y1 = s.safe["left_px"], s.safe["top_px"], W - s.safe["right_px"], H_ - s.safe["bottom_px"]
     bg = s.palette.background
-    out = [_place(s, st)]
-    if st.presenter is not None:
-        out.append(_presenter(s, st, (0, H_ * 0.31, W, H_ * 0.52), face=0.3, at=(0.62, 0.3), shape="rise"))
-    elif s.image is not None:
-        from brain_nexus.media.creative import photo as PH
-
-        pic, _c = PH.place(s, 0, H_ * 0.3, W, H_ * 0.7, css="mask-image:linear-gradient(180deg,transparent 0%,#000 22%);")
-        out.append(pic)
     foot, fh = _notice(s, x0, y1, x1 - x0, H.FINE_VIDEO_PX * u * (1.1 if s.language == "hi" else 1))
     ty, kick = y0, ""
     if s.kicker:
         kick, _kw, kh = _pill(s, "kicker", s.kicker, x0, y0, 40 * u)
         ty += kh + 22 * u
     head, need = _headline(s, x0, ty, x1 - x0, H_ * 0.3, most=4, top=H_ * 0.1, upper=True)
+    out = [_place(s, st)]
+    if st.presenter is not None:
+        py = ty + need + 8 * u  # the head starts under the last line of the headline
+        out.append(_presenter(s, st, (0, py, W, H_ * 0.86 - py), face=0.5, at=(0.5, 0.36), shape="rise"))
+        st.diagram, st.params = "", None  # no room beside the face: the person is the one visual
+    elif s.image is not None:
+        from brain_nexus.media.creative import photo as PH
+
+        pic, _c = PH.place(s, 0, H_ * 0.3, W, H_ * 0.7, css="mask-image:linear-gradient(180deg,transparent 0%,#000 22%);")
+        out.append(pic)
     out.append(_shade(s, f"linear-gradient(180deg,color-mix(in srgb,{bg} 60%,transparent),transparent 40%,transparent 62%,color-mix(in srgb,{bg} 88%,transparent) 76%)"))
     if st.diagram:
         dy = ty + need + 40 * u if st.presenter is None and s.image is None else y1 - fh - 40 * u - LEAST * W
@@ -733,7 +734,7 @@ def _rows(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> str
         size = min(rh * 0.92, 92 * u)
         num = (f'<span class="still_num" data-layer="typography" data-el="point_{i + 1}_n1" style="font-size:{_px(size)};min-width:{_px(size * 0.86)}">{i + 1}</span>' if _numbers(s, st) else "")
         out.append(f'<div class="col still_row" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(x, y1, w, rh)}gap:{_px(16 * u)}">{num}'
-                   + _t(f"point_{i + 1}", "subhead", t, max_lines=2, inner=_keep(t), style=f"flex:1 1 0;min-width:0;font-size:{_px(min(54 * u, rh * 0.6))};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=2, inner=_keep(t), style=f"flex:1 1 0;min-width:0;font-size:{_px(min(54 * u, rh * 0.6, w * 0.1))};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
     return "".join(out)
 
 
@@ -752,22 +753,30 @@ def _flow(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> str
         bg, fg = (p.accent, p.on_accent) if last else (deep, ensure_contrast(p.surface_ink, deep, 5)[0])
         out.append(f'<div class="still_step" data-layer="surface" data-el="step_{i + 1}" style="{_box(px, y, cw, h)}background:{bg};clip-path:polygon(0 0,{tip},0 100%{notch})"></div>'
                    f'<div class="col" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(px + (22 * u if i == 0 else k + 20 * u), y + 8 * u, cw - k - (30 * u if i == 0 else k + 24 * u), h - 16 * u)}justify-content:center">'
-                   + _t(f"point_{i + 1}", "subhead", t, max_lines=4, inner=_keep(t), style=f"color:{fg};font-size:{_px(37 * u)};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:720") + "</div>")
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=4, inner=_keep(t), style=f"color:{fg};font-size:{_px(32 * u)};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:720") + "</div>")
     return "".join(out)
 
 
 def _low(s: PageSpec, st: Still, x: float, bottom: float, w: float) -> tuple[str, float]:
     """The closing strip of a graphic: what to do next, then the fine print. (html, height)"""
     u = _u(s)
-    foot, fh = _notice(s, x, bottom, w, FINE * u * (1.06 if s.language == "hi" else 1))
+    fine = FINE * u * (1.06 if s.language == "hi" else 1)
+    size = 33 * u
+    beside = _em(s, st.cta, 720, 0) * size + size * 1.6 if st.cta and _aspect(s) == "1:1" else 0.0
+    if 0 < beside < w * 0.42:  # a square has no height to give away: what to do next stands beside the fine print
+        foot, fh = _notice(s, x, bottom, w - beside - 30 * u, fine)
+        return foot + _cta(s, st, x + w - beside, bottom - fh / 2 - size * 0.7, beside, size), fh
+    foot, fh = _notice(s, x, bottom, w, fine)
     if not st.cta:
         return foot, fh
-    size = 33 * u
     row = size * 1.4 + 20 * u
+    return _cta(s, st, x, bottom - fh - row, w, size) + foot, fh + row
+
+
+def _cta(s: PageSpec, st: Still, x: float, y: float, w: float, size: float) -> str:
     icon = (f'<svg width="{_f(size * 0.86)}" height="{_f(size)}" viewBox="0 0 24 28" aria-hidden="true" style="flex:0 0 auto"><path d="M4 2h16v23l-8-6-8 6z" fill="var(--accent)"/></svg>')
-    cta = (f'<div class="still_cta" style="{_box(x, bottom - fh - row, w, size * 1.4)}">{icon}'
+    return (f'<div class="still_cta" style="{_box(x, y, w, size * 1.4)}">{icon}'
            + _t("cta", "body", st.cta, fit=False, style=f"font-size:{_px(size)};line-height:1.3;font-weight:720;color:var(--display);white-space:nowrap") + "</div>")
-    return cta + foot, fh + row
 
 
 def _graphic(s: PageSpec, st: Still) -> str:
@@ -796,7 +805,7 @@ def _composed(s: PageSpec, st: Still) -> str:
     end = y1 - lh - (34 if st.points else 60) * u  # where the content ends
     ch = end - y0
     pts, square = bool(st.points), asp == "1:1"
-    most, share = (2, 0.18) if square else (3, 0.25)  # the headline leaves the larger part to the visual
+    most, share = (2, 0.175) if square else (3, 0.24)  # the headline leaves the larger part to the visual
     kick, kh = "", 0.0
     fall = f"linear-gradient(180deg,transparent {(end - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 78%,transparent) {(end + 40 * u) / H_ * 100:.1f}%)"
     ksize = 32 * u
@@ -804,19 +813,26 @@ def _composed(s: PageSpec, st: Still) -> str:
     if st.composition == "photo":
         ph = y0 + ch * (0.5 if square else 0.56)
         if st.presenter is not None:
-            out.append(_presenter(s, st, (0, 0, W, ph * 1.12), face=0.5, at=(0.76 if st.diagram else 0.5, 0.36), shape="melt"))
+            out.append(_presenter(s, st, (0, 0, W, ph * 1.12), face=0.5, at=(0.8 if st.diagram else 0.5, 0.36), shape="melt"))
         elif s.image is not None:
             from brain_nexus.media.creative import photo as PH
 
             pic, _c = PH.place(s, 0, 0, W, ph * 1.1, at=(0.64 if st.diagram else 0.5, 0.5), css="mask-image:linear-gradient(180deg,#000 66%,transparent 99%);")
             out += [pic, _shade(s, f"linear-gradient(180deg,color-mix(in srgb,{bg} 60%,transparent) 0%,transparent {ph * 0.35 / H_ * 100:.0f}%)")]
         gh = LEAST * W + 32 * u
-        if st.diagram and ph - gh > y0 + 90 * u:  # otherwise the person or the picture is the one visual
-            dw = W * 0.56
+        face = next((q["face"]["x"] for q in s.placed if q["el"] == "presenter"), W)
+        dw = min(W * 0.56, face - 30 * u - (x0 - 14 * u))  # the sheet ends before the face
+        if st.diagram and dw >= 380 * u and ph - gh > y0 + 90 * u:  # otherwise the person or the picture is the one visual
             out.append(_glass(s, (x0 - 14 * u, ph - gh, dw, gh)))
             out.append(_visual(s, st, (x0 + 8 * u, ph - gh + 16 * u, dw - 44 * u, gh - 31 * u), size=1.15, glow=False))
+        else:
+            st.diagram, st.params = "", None  # the record names only what is shown
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize) if s.kicker else ("", 0, 0)
         ph += 30 * u
+        if kh and st.presenter is not None:  # over the headline, never on the head
+            ph -= 0 if st.diagram else kh
+            kick = _pill(s, "kicker", s.kicker, x0, ph, ksize)[0]
+            ph += kh + 20 * u
         rest = end - ph
         rows = min(rest * 0.6, _point_h(s, st, w, u)) if pts else 0
         if square and pts:
@@ -860,9 +876,9 @@ def _composed(s: PageSpec, st: Still) -> str:
                    f'<svg viewBox="0 0 {_f(W)} {_f(a)}" preserveAspectRatio="none"><path d="M0 0H{_f(W)}V{_f(b)}L0 {_f(a)}Z" fill="{field_c}"/>'
                    f'<path d="M{_f(W * 0.62)} 0H{_f(W)}V{_f(b)}L{_f(W * 0.3)} {_f(b + (a - b) * 0.7)}Z" fill="{mix(field_c, "#FFFFFF", 0.12)}" opacity="0.6"/>'
                    f'<path d="M0 {_f(a - 5 * u)}L{_f(W)} {_f(b - 5 * u)}" stroke="{p.accent if st.dark else p.display}" stroke-width="{_f(10 * u)}"/></svg></div>')
-        rows = (96 if square else 120) * u if pts else 0
-        dy = hy + need + (64 if square else 112) * u
-        out.append(_visual(s, st, (x0, dy, w, end - rows - (22 * u if pts else 0) - dy), size=1.4))
+        rows = (88 if square else 108) * u if pts else 0
+        dy = hy + need + (60 if square else 108) * u
+        out.append(_visual(s, st, (x0, dy, w, end - rows - (16 * u if pts else 0) - dy), size=1.4))
         out += [head, _flow(s, st, x0, end - rows, w, rows) if pts else ""]
     return "".join(out) + kick + low
 
