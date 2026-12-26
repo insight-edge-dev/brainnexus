@@ -49,13 +49,16 @@ test.describe("content page", () => {
   });
 
   test("publication history: every delivery with its state; a simulated one is never a publication", async ({ page }) => {
-    const job = (job_id: string, state: string, over: Record<string, unknown>) => ({ job_id, platform: "youtube", state, synthetic: true, attempts: 1, last_code: null, updated_at: T, ...over });
-    const publication = { ...detail().publication, synthetic_deliveries: 1, jobs: [job("j1", "PUBLISHED", {}), job("j2", "RECONCILE_REQUIRED", { synthetic: false, attempts: 2, last_code: "TIMEOUT", updated_at: null })] };
+    const job = (job_id: string, state: string, over: Record<string, unknown>) => ({ job_id, platform: "youtube", state, synthetic: true, attempts: 1, last_code: null, planned_for: null, updated_at: T, ...over });
+    const test = { key: "TEST_ONLY", label: "Test run, not published", text: "This job goes to a stand-in. Nothing reaches a platform." };
+    const unknown = { key: "UNKNOWN", label: "Result not known", text: "It is not known whether this arrived. A person has to look at the channel." };
+    const publication = { ...detail().publication, synthetic_deliveries: 1, jobs: [job("j1", "PUBLISHED", { progress: test }), job("j2", "RECONCILE_REQUIRED", { progress: unknown, synthetic: false, attempts: 2, last_code: "TIMEOUT", updated_at: null })] };
     await installM37(page, { ...m41Gets("editor"), [`content/items/${CID}`]: detail({ publication }) });
     await page.goto(`/content/${CID}`);
     const rows = page.getByTestId("content-publication-job");
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toContainText("Delivered (simulated, not a publication)");
+    await expect(rows.nth(0)).toContainText("Test run, not published");
+    await expect(rows.nth(0)).not.toContainText(/published on|delivered/i);
     await expect(rows.nth(1)).toContainText(/Result not known.*time not reported · 2 attempts/);
     await expect(page.getByTestId("content-publication")).toContainText("Not published.");
   });
