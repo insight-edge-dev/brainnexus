@@ -49,7 +49,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import production_script, wording
+from brain_nexus.agents.central_brain import brand_voice, production_script, wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
@@ -184,6 +184,8 @@ class ProductionRunCreate(_In):
     design: DesignAsk | None = None
     # what a real run asks the language model for: everything it can answer, or only the words of the piece
     ai_scope: Literal["all", "script"] = "all"
+    # Mission 45: how the client would like the piece (untrusted; ``brand_voice``): wording, emphasis and order only
+    wishes: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
@@ -737,8 +739,12 @@ class ProductionCoordinator:
         drop = set() if body.automation_id else {"automation_id"}
         if test is not None and body.ai_mode != "mock":
             raise ProductionError(409, "TEST_IS_MOCK_ONLY", "a test run uses mock providers only")
+        if not body.language:  # Mission 45: not asked for: the brand's own language, when it writes another than English
+            body = brand_voice.in_brand_language(self.svc.db, p.scope.tenant_id, body)
         if not body.language:  # Mission 44: likewise
             drop |= {"language"}
+        if not body.wishes:
+            drop |= {"wishes"}
         if body.studio is None:
             drop |= {"studio"}
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())

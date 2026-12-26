@@ -14,6 +14,12 @@ def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
+        if c.execute(text("SELECT to_regclass('knowledge_entries')")).scalar() is not None:  # Mission 45: the library (0079)
+            for t in ("client_intelligence_items", "shared_knowledge_items"):
+                c.execute(text(f"DELETE FROM knowledge_chunks WHERE item_id IN (SELECT item_id FROM {t} WHERE entry_id IS NOT NULL)"))
+                c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+            for t in ("knowledge_tries", "knowledge_feed_jobs", "knowledge_entry_versions", "knowledge_entries"):
+                c.execute(text(f"DELETE FROM {t}"))
         for t in ("platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))

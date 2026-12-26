@@ -1549,6 +1549,85 @@ export interface ChunkView {
   "sha256": string;
 }
 
+export interface ClaimCalculationIn {
+  "expression": string;
+  "result": number | string;
+}
+
+export interface ClaimCalculationOut {
+  "expression": string;
+  "result": string;
+}
+
+export interface ClaimDecisionIn {
+  "brand_id": string;
+  "checked"?: ("sources_opened" | "words_support_it" | "figures_correct")[];
+  "decision": "supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn";
+  "note": string;
+}
+
+export interface ClaimDecisionOut {
+  "actor_id": string;
+  "checked": string[];
+  "decided_at": string;
+  "decision": "supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn";
+  "note": string;
+}
+
+export interface ClaimIn {
+  "brand_id": string;
+  "calculation"?: ClaimCalculationIn | null;
+  "expires_at"?: UtcTimestamp | null;
+  "jurisdiction"?: string | null;
+  "kind": "fact" | "number" | "regulated";
+  "sources": ClaimSourceIn[];
+  "statement": string;
+  "topic"?: string | null;
+}
+
+export interface ClaimList {
+  "brand_id": string;
+  "items": ClaimOut[];
+}
+
+export interface ClaimOut {
+  "brand_id": string;
+  "calculation"?: ClaimCalculationOut | null;
+  "chunk_id": string;
+  "claim_id": string;
+  "decisions": ClaimDecisionOut[];
+  "expires_at"?: string | null;
+  "jurisdiction"?: string | null;
+  "kind": "fact" | "number" | "regulated";
+  /** what the person asking may do with it now */
+  "options": ("supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn")[];
+  "sources": ClaimSourceOut[];
+  "state": "waiting_for_review" | "waiting_for_second_review" | "in_use" | "challenged" | "expired" | "rejected" | "withdrawn";
+  "statement": string;
+  "submitted_at": string;
+  "submitted_by": string;
+  "topic"?: string | null;
+  /** runs that were given or cited it */
+  "used_by": number;
+  /** runs that wait because of it */
+  "waiting": number;
+}
+
+export interface ClaimSourceIn {
+  "published_on"?: string | null;
+  /** the words of the source that support the statement */
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
+export interface ClaimSourceOut {
+  "published_on"?: string | null;
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
 export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
@@ -1663,6 +1742,9 @@ export interface ClientIntelItem {
   "published_at"?: string | null;
   "review_state": string;
   "reviewed_at"?: string | null;
+  "revoke_reason"?: string | null;
+  "revoked_at"?: string | null;
+  "revoked_by"?: string | null;
   "source_label": string;
   "status": string;
   "synthetic": boolean;
@@ -3368,6 +3450,7 @@ export interface CredentialEventCreate {
   "grantee_role_id": string;
   "issued_at"?: string | null;
   "operations"?: ("read_metadata" | "read_insights" | "prepare_drafts" | "prepare_schedule" | "publish" | "account_admin")[];
+  "retention_days"?: number | null;
   "rotation_method"?: "provider_console" | "oauth_reauthorization" | "manual_vault_update" | null;
   "tools"?: string[];
 }
@@ -4547,6 +4630,13 @@ export interface HealthResponse {
   "worker_heartbeat": string;
 }
 
+export interface HeldPieceOut {
+  "created_at": string;
+  "execution_id": string;
+  "status": string;
+  "title"?: string | null;
+}
+
 export interface IdpReadiness {
   "checks": ReadinessCheck[];
   "env": string;
@@ -4750,8 +4840,12 @@ export interface InvoiceChange {
 
 export interface ItemIn {
   "brand_id": string;
+  "confidence"?: "low" | "medium" | "high" | null;
+  "confidence_reason"?: string | null;
   "content": string;
+  "expires_at"?: UtcTimestamp | null;
   "kind": "knowledge" | "guideline" | "tone" | "audience";
+  "replaces"?: string | null;
   "source_ref": string;
   "tags"?: string[];
   "title": string;
@@ -5090,6 +5184,7 @@ export interface KnowledgeSourceStatusIn {
 }
 
 export interface KnowledgeStatusOut {
+  "held"?: number | null;
   "status": string;
 }
 
@@ -8028,6 +8123,7 @@ export interface ProductionRunCreate {
   "studio"?: StudioRun | null;
   "topic"?: string;
   "topic_source"?: "requested" | "knowledge";
+  "wishes"?: string | null;
 }
 
 export interface ProductionRunList {
@@ -8260,6 +8356,7 @@ export interface PromptRegistryOut {
   "releases": PromptReleaseOut[];
   "role_id": string;
   "synthetic"?: true;
+  "used_for"?: string[];
 }
 
 export interface PromptReleaseOut {
@@ -8274,6 +8371,7 @@ export interface PromptReleaseOut {
   "rollback_target_version_id"?: string | null;
   "state": "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ROLLED_BACK" | "NOT_RELEASED";
   "status": string;
+  "used_by_runs"?: number;
   "version_id"?: string | null;
 }
 
@@ -8291,6 +8389,19 @@ export interface PromptRollbackResult {
   "rolled_back_to": string;
   "rolled_back_to_sha256": string;
   "synthetic"?: true;
+}
+
+export interface PromptTargetList {
+  "items": PromptTargetOut[];
+  "synthetic"?: true;
+}
+
+export interface PromptTargetOut {
+  "active_version_id"?: string | null;
+  "capability_id": string;
+  "role_id": string;
+  "role_name": string;
+  "used_for": string[];
 }
 
 export interface PromptVersionOut {
@@ -9033,8 +9144,9 @@ export interface ReleaseDecision {
   "reason": string;
 }
 
-export interface ReleaseIn {
-  "expected_fence": number;
+export interface ReleaseOut {
+  "released_by": string;
+  "tombstone_id": string;
 }
 
 export interface ReleasePlaceBody {
@@ -9386,8 +9498,11 @@ export interface ResolvedTemplate {
   "template_id": string;
 }
 
-export interface RestoreIn {
-  "expected_latest_version": number;
+export interface RestoreOut {
+  "brands_released": number;
+  "item_id": string;
+  "review_state": string;
+  "status": string;
 }
 
 export interface RetentionPolicy {
@@ -9661,7 +9776,7 @@ export interface ScheduleIn {
   "missed_policy"?: "skip" | "run_once";
   "overlap_policy"?: "skip" | "buffer_one" | "cancel_other";
   "spec": Record<string, unknown>;
-  "timezone": string;
+  "timezone"?: string | null;
 }
 
 export interface ScheduleIntentList {
@@ -9713,6 +9828,17 @@ export interface SchedulePatch {
   "overlap_policy"?: "skip" | "buffer_one" | "cancel_other" | null;
   "spec"?: Record<string, unknown> | null;
   "timezone"?: string | null;
+}
+
+export interface ScheduleProposalOut {
+  "account_id"?: string | null;
+  "brand_id": string;
+  "kind": "daily" | "interval";
+  "per_day"?: number | null;
+  "reason": string;
+  "spec"?: Record<string, unknown> | null;
+  "timezone": string;
+  "timezone_from": "account" | "brand" | "client" | "default";
 }
 
 export interface ScheduleStateOut {
@@ -9964,6 +10090,9 @@ export interface SharedKnowledgeItem {
   "permission_basis": string;
   "published_at"?: string | null;
   "review_state": string;
+  "revoke_reason"?: string | null;
+  "revoked_at"?: string | null;
+  "revoked_by"?: string | null;
   "source_kind": string;
   "source_label": string;
   "status": string;
@@ -12215,6 +12344,7 @@ export interface UsageRecordCreate {
   "meter": string;
   "occurred_at": string;
   "outcome": "SUCCEEDED" | "FAILED" | "INCOMPLETE";
+  "provider_account_ref"?: string | null;
   "provider_id": string;
   "quantity"?: string | null;
   "request_id": string;
@@ -12244,6 +12374,7 @@ export interface UsageRecordOut {
   "meter": string;
   "occurred_at": string | null;
   "outcome": string;
+  "provider_account_ref"?: string | null;
   "provider_id": string;
   "quantity": string;
   "record_sha256": string;
@@ -12536,6 +12667,12 @@ export interface WhatsAppSwitchBody {
   "reason": string;
 }
 
+export interface WhyClientVoiceOut {
+  "not_followed": WhySaidOut[];
+  "settings": WhySaidOut[];
+  "wishes": WhySaidOut[];
+}
+
 export interface WhyInfluenceOut {
   "changed": string[];
   "effect"?: Record<string, unknown> | null;
@@ -12554,8 +12691,16 @@ export interface WhyLearningOut {
   "uses"?: string[] | null;
 }
 
+export interface WhySaidOut {
+  "name"?: string | null;
+  "source": string;
+  "text": string;
+  "why"?: string | null;
+}
+
 export interface WhyThisTopic {
   "brand_id": string;
+  "client_voice"?: WhyClientVoiceOut | null;
   "counts": Record<string, number>;
   "execution_id": string;
   "influence"?: WhyInfluenceOut | null;
@@ -12569,6 +12714,30 @@ export interface WhyThisTopic {
   "tenant_id": string;
   "topic"?: string | null;
   "workflow_id"?: string | null;
+}
+
+export interface WithdrawIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface WithdrawalList {
+  "brand_id": string;
+  "items": WithdrawalOut[];
+}
+
+export interface WithdrawalOut {
+  "actor_id": string;
+  "approvals_waiting": number;
+  "can_release": boolean;
+  "created_at": string;
+  "pieces": HeldPieceOut[];
+  "released_at"?: string | null;
+  "released_by"?: string | null;
+  "subject_kind": string;
+  "title"?: string | null;
+  "tombstone_id": string;
+  "what": string;
 }
 
 export interface WorkflowExecutionItem {
@@ -12913,6 +13082,14 @@ export interface brain_nexus__media__rights__Provenance {
   "uses"?: string[];
 }
 
+export interface brain_nexus__sandbox__automation_router__ReleaseIn {
+  "expected_fence": number;
+}
+
+export interface brain_nexus__sandbox__automation_router__RestoreIn {
+  "expected_latest_version": number;
+}
+
 export interface brain_nexus__sandbox__models__AuditItem {
   "actor_id": string;
   "brand_id": string | null;
@@ -12932,4 +13109,13 @@ export interface brain_nexus__sandbox__multiclient_router__AuditItem {
   "seq": number;
   "subject_id": string | null;
   "subject_type": string | null;
+}
+
+export interface brain_nexus__sandbox__trust_router__ReleaseIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface brain_nexus__sandbox__trust_router__RestoreIn {
+  "reason": string;
 }

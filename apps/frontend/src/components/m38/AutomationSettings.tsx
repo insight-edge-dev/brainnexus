@@ -162,13 +162,14 @@ export function SettingsFields({
           onChange={(e) => set({ content_instructions: e.target.value || undefined })}
         />
         <span id={`${id}-ci-h`} className="field-hint">
-          {(s.content_instructions ?? "").length}/2000 · guidance for the writer; financial claims are still validated and every item needs human approval.
+          {(s.content_instructions ?? "").length}/2000 · wishes for the writer: wording, emphasis and order. They never change a fact, an approval, a budget or a notice; a wish about one of these is left out.
         </span>
       </div>
       <div className="form-grid">
         <div className="field">
           <label htmlFor={`${id}-l`}>Language</label>
-          <input id={`${id}-l`} className="input" data-testid={`${p}-language`} disabled={readOnly} maxLength={16} value={s.language ?? ""} placeholder="en" onChange={(e) => set({ language: e.target.value.trim() || undefined })} />
+          <input id={`${id}-l`} className="input" data-testid={`${p}-language`} disabled={readOnly} maxLength={16} value={s.language ?? ""} placeholder="as the brand" onChange={(e) => set({ language: e.target.value.trim() || undefined })} />
+          <span className="field-hint">en or hi. Blank = the language of the brand.</span>
         </div>
         <div className="field">
           <label htmlFor={`${id}-cp`}>Creative profile</label>

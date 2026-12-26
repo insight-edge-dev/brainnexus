@@ -45,7 +45,7 @@ const SUPER_ADMIN: Layout = [
   { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },
   { label: "Intelligence & automation", items: ["/intelligence", "/intelligence/brain", "/research", "/automations", "/executions", "/workflows", "/memory", "/articles"] },
   // Mission 41 central merge: Lane D category intelligence pages (platform taxonomy and shared-knowledge review first)
-  { label: "Category intelligence", items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Category intelligence", items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   { label: "Insights & costs", items: ["/analytics", "/cockpit", "/spend", "/usage", "/credits", "/budget"] },
   {
     label: "System",
@@ -58,7 +58,7 @@ const CLIENT: Layout = [
   { label: "Workspace", items: ["/", "/content", "/operations", "/content/requests", "/studio", "/media/library", "/media", "/content/published", "/calendar", "/approvals"] },
   { label: "Brand & intelligence", items: ["/workspace", "/settings/content", "/avatar-studio", "/platforms", "/intelligence", "/intelligence/brain", "/memory"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
-  { label: "Category intelligence", items: ["/workspace/strategy", "/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Category intelligence", items: ["/workspace/strategy", "/workspace/niches", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   { label: "Automation", items: ["/automations", "/executions", "/runs", "/workflows"] },
   { label: "Insights", items: ["/analytics", "/cockpit", "/budget"] },
 ];

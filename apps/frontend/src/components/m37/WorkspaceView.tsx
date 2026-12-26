@@ -7,7 +7,8 @@
  * - Overview        GET /clients/{tenant_id}
  * - Brand settings  GET/PATCH /clients/{tenant_id}/brands/{brand_id} (expected_version)
  * - Accounts        GET/POST /accounts, PATCH /accounts/{id}, POST /accounts/{id}/status; GET /platforms/connectors
- * - Knowledge base  GET /knowledge?brand_id, POST /knowledge/documents, /knowledge/chunks/{id}/review, /knowledge/items
+ * - Knowledge base  GET /knowledge?brand_id, POST /knowledge/documents, /knowledge/chunks/{id}/review, /knowledge/items,
+ *                   /knowledge/items/{id}/withdraw
  * - Activity        GET /clients/{tenant_id}/lifecycle, GET /automations/runs?brand_id
  * - Billing & Credits GET /clients/{tenant_id}/usage?month (reserved ceilings, wallets, alerts; supplier costs only when
  *                   the backend marks them visible; prices PENDING_OWNER: no price is ever shown)
@@ -41,6 +42,7 @@ import {
   microcredits,
   type AccountRow,
   type KnowledgeChunk,
+  type KnowledgeItem,
 } from "../../lib/multiclient-client";
 import { platformsApi } from "../../lib/platforms-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
@@ -223,6 +225,14 @@ function Overview({ c }: { c: ClientOut }) {
 // ---- brand settings -------------------------------------------------------------------------------------------
 // Mission 39 lane G: brand_voice and approval_policy (core/clients.py BRAND_SETTINGS_KEYS; "" clears a key).
 const SETTING_KEYS = ["language", "timezone", "audience", "tone", "brand_voice", "approval_policy"] as const;
+/** What each setting does to a piece, in the words of the person who fills it in. */
+const SETTING_HINTS: Partial<Record<(typeof SETTING_KEYS)[number], string>> = {
+  language: "en or hi. A piece or an automation that names no language is made in this one. Other languages cannot be made yet.",
+  timezone: "For example Asia/Kolkata. New schedules and planned times are in this local time.",
+  audience: "Who the pieces are for, for example beginners or parents. It is said in the first line and shown to the writer.",
+  tone: "For example friendly, calm, formal or energetic. It decides how every piece opens and closes, and the writer follows it.",
+  brand_voice: "For example: Say \u2018learners\u2019 instead of \u2018beginners\u2019. Avoid \u2018hurry\u2019. It changes the wording, never a fact.",
+};
 const APPROVAL_POLICY_TEXT: Record<string, string> = {
   "": "Inherit (client setting, else single independent)",
   single_independent: "Single independent approver",
@@ -319,7 +329,12 @@ function BrandForm({ tid, b, roles, a, onSaved }: { tid: string; b: BrandOut; ro
           ) : (
             <div className="field" key={k}>
               <label htmlFor={`${id}-${k}`}>{humanize(k)}</label>
-              <input id={`${id}-${k}`} className="input" data-testid={`brand-setting-${k}`} value={settings[k]} maxLength={k === "brand_voice" ? 500 : 200} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} />
+              <input id={`${id}-${k}`} className="input" data-testid={`brand-setting-${k}`} value={settings[k]} maxLength={k === "brand_voice" ? 500 : k === "audience" ? 1000 : 200} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} aria-describedby={SETTING_HINTS[k] ? `${id}-${k}-h` : undefined} />
+              {SETTING_HINTS[k] ? (
+                <span id={`${id}-${k}-h`} className="field-hint">
+                  {SETTING_HINTS[k]}
+                </span>
+              ) : null}
             </div>
           ),
         )}
@@ -702,9 +717,12 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
   const [lang, setLang] = useState(acc.language ?? "");
   const [cred, setCred] = useState("");
   const [instr, setInstr] = useState(acc.instructions ?? "");
+  const [aud, setAud] = useState(acc.target_audience ?? "");
+  const stated = acc.posting_frequency?.per_day;
+  const [perDay, setPerDay] = useState(stated === undefined ? "" : String(stated));
   const [budget, setBudget] = useState(acc.budget_microcredits === null || acc.budget_microcredits === undefined ? "" : String(acc.budget_microcredits));
   const a = useAction();
-  const errs = [textSecretErr("Display name", name), textSecretErr("Instructions", instr), credentialErr(cred), budget.trim() && !(Number.isInteger(Number(budget)) && Number(budget) >= 0) ? "Budget: whole number ≥ 0" : null].filter((x): x is string => !!x);
+  const errs = [textSecretErr("Display name", name), textSecretErr("Instructions", instr), perDay.trim() && !(/^\d+$/.test(perDay.trim()) && Number(perDay) <= 48) ? "Posts per day: a whole number from 0 to 48" : null, credentialErr(cred), budget.trim() && !(Number.isInteger(Number(budget)) && Number(budget) >= 0) ? "Budget: whole number ≥ 0" : null].filter((x): x is string => !!x);
   return (
     <form
       className="card card-pad stack"
@@ -719,6 +737,8 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
         if (lang.trim() !== (acc.language ?? "")) body.language = lang.trim() || null;
         if (cred.trim()) body.credential_ref = cred.trim();
         if (instr !== (acc.instructions ?? "")) body.instructions = instr || null;
+        if (aud.trim() !== (acc.target_audience ?? "")) body.target_audience = aud.trim() || null;
+        if (perDay.trim() !== (stated === undefined ? "" : String(stated))) body.posting_frequency = perDay.trim() ? { per_day: Number(perDay) } : {};
         if (budget.trim() !== (acc.budget_microcredits == null ? "" : String(acc.budget_microcredits))) body.budget_microcredits = budget.trim() ? Number(budget) : null;
         void a.run(async () => {
           const r = await accountsApi.update(tp, acc.account_id, body);
@@ -753,7 +773,20 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
         </div>
         <div className="field span-2">
           <label htmlFor={`${id}-i`}>Content instructions</label>
-          <textarea id={`${id}-i`} className="textarea" value={instr} maxLength={4000} onChange={(e) => setInstr(e.target.value)} />
+          <textarea id={`${id}-i`} className="textarea" data-testid="acc-edit-instructions" value={instr} maxLength={4000} onChange={(e) => setInstr(e.target.value)} aria-describedby={`${id}-i-h`} />
+          <span id={`${id}-i-h`} className="field-hint">
+            Wishes for the pieces of this account: wording, emphasis and order. They never change a fact, an approval, a budget or a notice; a wish about one of these is left out, and the page &ldquo;Why this topic&rdquo; says so.
+          </span>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-au`}>Written for</label>
+          <input id={`${id}-au`} className="input" data-testid="acc-edit-audience" value={aud} maxLength={1000} placeholder="for example beginners" onChange={(e) => setAud(e.target.value)} />
+          <span className="field-hint">Blank = the audience of the brand.</span>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-pd`}>Posts per day</label>
+          <input id={`${id}-pd`} className="input" data-testid="acc-edit-perday" inputMode="numeric" value={perDay} maxLength={2} onChange={(e) => setPerDay(e.target.value)} />
+          <span className="field-hint">It starts nothing. An automation proposes its schedule from it.</span>
         </div>
       </div>
       {errs.length ? (
@@ -782,7 +815,9 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
   const kb = useSandbox(mode, load);
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.knowledgeEditor);
   const [reviewing, setReviewing] = useState<{ c: KnowledgeChunk; decision: "APPROVED" | "REJECTED" } | null>(null);
+  const [item, setItem] = useState<{ i: KnowledgeItem; act: "withdraw" | "replace" } | null>(null);
   const a = useAction();
+  const w = useAction();
   return (
     <div className="stack" data-testid="ws-knowledge">
       <SectionState state={kb.state} retry={kb.retry} what="Knowledge base" contract="GET /sandbox/v1/knowledge?brand_id" testId="kb-state">
@@ -791,7 +826,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
             <section className="grid grid-kpi">
               <KpiCard testId="kb-chunks" label="Document chunks" icon="file" value={countText(d.chunks_total)} />
               <KpiCard testId="kb-pending" label="Awaiting independent review" icon="approvals" tone="amber" value={countText(d.pending_review)} />
-              <KpiCard testId="kb-items" label="Trusted items" icon="brand" value={countText(d.items.length)} />
+              <KpiCard testId="kb-items" label="Trusted items" icon="brand" value={countText(d.items.filter((i) => (i.state ?? "in_use") === "in_use").length)} />
             </section>
             <section className="card" aria-labelledby="kb-q-h">
               <div className="card-head">
@@ -861,16 +896,35 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
                 </div>
                 <ul className="list card-body">
                   {d.items.map((i) => (
-                    <li key={i.item_id} className="list-row" data-testid="kb-item-row">
+                    <li key={i.item_id} className="list-row" data-testid="kb-item-row" data-state={i.state ?? ""}>
                       <div>
                         <div className="list-title">{i.title}</div>
+                        {i.preview ? <div className="small">{i.preview}</div> : null}
                         <div className="list-sub">
-                          {humanize(i.kind)} · {reported(i.status)} · {reported(i.trust)} · {reported(i.source_ref)}
+                          {humanize(i.kind)} · source: {reported(i.source_ref)}
+                          {i.confidence ? ` · ${i.confidence} confidence: ${reported(i.confidence_reason)}` : ""}
+                          {i.expires_at ? ` · counts until ${formatUtc(i.expires_at)}` : ""}
                         </div>
+                      </div>
+                      <div className="btn-row">
+                        <span className={`badge ${i.state === "in_use" ? "badge-ok" : "badge-neutral"}`}>{ITEM_STATE[i.state ?? "in_use"]}</span>
+                        {i.state === "in_use" ? (
+                          <>
+                            <button type="button" className="btn btn-sm" data-testid="kb-item-replace" disabled={!!block || w.busy} onClick={() => setItem({ i, act: "replace" })}>
+                              Replace
+                            </button>
+                            <button type="button" className="btn btn-sm btn-danger" data-testid="kb-item-withdraw" disabled={!!block || w.busy} onClick={() => setItem({ i, act: "withdraw" })}>
+                              Withdraw
+                            </button>
+                          </>
+                        ) : null}
                       </div>
                     </li>
                   ))}
                 </ul>
+                <div className="card-body">
+                  <ActionStatus a={w} testId="kb-withdraw" />
+                </div>
               </section>
             ) : null}
           </>
@@ -900,9 +954,43 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
           <p>Only approved chunks may support a claim. The backend refuses a review by the chunk&apos;s own author.</p>
         </ReasonDialog>
       ) : null}
+      {item?.act === "withdraw" ? (
+        <ReasonDialog
+          title={`Withdraw "${item.i.title}"?`}
+          confirmLabel="Withdraw"
+          tone="danger"
+          reasonLabel="Why"
+          busy={w.busy}
+          testId="kb-withdraw-dialog"
+          onCancel={() => setItem(null)}
+          onConfirm={(reason) =>
+            void w
+              .run(async () => {
+                await knowledgeApi.withdrawItem(item.i.item_id, { brand_id: brandId, reason });
+                return "Withdrawn. New content no longer uses it.";
+              })
+              .then(() => {
+                setItem(null);
+                kb.refresh();
+              })
+          }
+        >
+          <p>From now on no new content uses this entry. It stays in the history with your reason. Content already made with it keeps its record.</p>
+        </ReasonDialog>
+      ) : null}
       <div className="grid grid-2">
         <IngestForm brandId={brandId} onDone={kb.refresh} />
-        <ItemForm brandId={brandId} block={block} onDone={kb.refresh} />
+        <ItemForm
+          key={item?.act === "replace" ? item.i.item_id : "new"}
+          brandId={brandId}
+          block={block}
+          replaces={item?.act === "replace" ? item.i : null}
+          onCancelReplace={() => setItem(null)}
+          onDone={() => {
+            setItem(null);
+            kb.refresh();
+          }}
+        />
       </div>
     </div>
   );
@@ -979,14 +1067,20 @@ function IngestForm({ brandId, onDone }: { brandId: string; onDone: () => void }
   );
 }
 
-function ItemForm({ brandId, block, onDone }: { brandId: string; block: string | null; onDone: () => void }) {
+const ITEM_STATE = { in_use: "In use", expired: "Expired", replaced: "Replaced", withdrawn: "Withdrawn" } as const;
+type ItemKind = "knowledge" | "guideline" | "tone" | "audience";
+
+function ItemForm({ brandId, block, replaces, onCancelReplace, onDone }: { brandId: string; block: string | null; replaces: KnowledgeItem | null; onCancelReplace: () => void; onDone: () => void }) {
   const id = useId();
-  const [kind, setKind] = useState<"knowledge" | "guideline" | "tone" | "audience">("guideline");
-  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<ItemKind>((replaces?.kind as ItemKind | undefined) ?? "guideline");
+  const [title, setTitle] = useState(replaces?.title ?? "");
   const [content, setContent] = useState("");
   const [source, setSource] = useState("");
+  const [sure, setSure] = useState<"" | "low" | "medium" | "high">("");
+  const [why, setWhy] = useState("");
+  const [until, setUntil] = useState("");
   const a = useAction();
-  const ok = title.trim().length >= 3 && content.trim().length >= 3 && source.trim().length >= 3;
+  const ok = title.trim().length >= 3 && content.trim().length >= 3 && source.trim().length >= 3 && (!sure || why.trim().length >= 3);
   return (
     <form
       className="card card-pad stack"
@@ -996,18 +1090,32 @@ function ItemForm({ brandId, block, onDone }: { brandId: string; block: string |
         e.preventDefault();
         if (!ok || block) return;
         void a.run(async () => {
-          const r = await knowledgeApi.addItem({ brand_id: brandId, kind, title: title.trim(), content: content.trim(), source_ref: source.trim() });
+          const r = await knowledgeApi.addItem({ brand_id: brandId, kind, title: title.trim(), content: content.trim(), source_ref: source.trim(),
+            ...(sure ? { confidence: sure, confidence_reason: why.trim() } : {}),
+            ...(until ? { expires_at: new Date(`${until}T23:59:59`).toISOString() } : {}),
+            ...(replaces ? { replaces: replaces.item_id } : {}) });
           setTitle("");
           setContent("");
+          setSure("");
+          setWhy("");
+          setUntil("");
           onDone();
           return `${humanize(r.kind)} item added.`;
         });
       }}
     >
-      <h2 id={`${id}-h`}>Add trusted knowledge</h2>
+      <h2 id={`${id}-h`}>{replaces ? "Replace an entry" : "Add trusted knowledge"}</h2>
+      {replaces ? (
+        <p className="small" data-testid="kb-item-replacing">
+          The new text takes the place of &quot;{replaces.title}&quot; at once; the old one stays in the history.{" "}
+          <button type="button" className="btn btn-sm" onClick={onCancelReplace}>
+            Add a new entry instead
+          </button>
+        </p>
+      ) : null}
       <div className="field">
         <label htmlFor={`${id}-k`}>Kind</label>
-        <select id={`${id}-k`} className="select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+        <select id={`${id}-k`} className="select" value={kind} disabled={!!replaces} onChange={(e) => setKind(e.target.value as typeof kind)}>
           {["guideline", "tone", "audience", "knowledge"].map((k) => (
             <option key={k} value={k}>
               {k}
@@ -1027,6 +1135,27 @@ function ItemForm({ brandId, block, onDone }: { brandId: string; block: string |
         <label htmlFor={`${id}-s`}>Source reference</label>
         <input id={`${id}-s`} className="input" data-testid="kb-item-source" value={source} maxLength={300} onChange={(e) => setSource(e.target.value)} />
       </div>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${id}-f`}>How sure is this? (optional)</label>
+          <select id={`${id}-f`} className="select" data-testid="kb-item-confidence" value={sure} onChange={(e) => setSure(e.target.value as typeof sure)}>
+            <option value="">not stated</option>
+            <option value="high">sure</option>
+            <option value="medium">fairly sure</option>
+            <option value="low">not sure</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-u`}>Counts until (optional)</label>
+          <input id={`${id}-u`} type="date" className="input" data-testid="kb-item-until" value={until} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setUntil(e.target.value)} />
+        </div>
+      </div>
+      {sure ? (
+        <div className="field">
+          <label htmlFor={`${id}-w`}>What makes you say so</label>
+          <input id={`${id}-w`} className="input" data-testid="kb-item-why" value={why} maxLength={500} onChange={(e) => setWhy(e.target.value)} />
+        </div>
+      ) : null}
       <RoleNote reason={block} />
       <div>
         <button type="submit" className="btn btn-primary" data-testid="kb-item-submit" disabled={a.busy || !ok || !!block}>

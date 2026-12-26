@@ -85,6 +85,7 @@ import type {
   PromptRegistryOut,
   PromptRollbackCreate,
   PromptRollbackResult,
+  PromptTargetList,
   ReceiptList,
   ReconcileReport,
   RecoveryControlsOut,
@@ -382,6 +383,7 @@ export const sandboxApi = {
   // W21 prompt optimization (a release pending a human; never promoted automatically)
   promptOptimizations: (brandId: string) =>
     sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
+  promptTargets: (brandId: string) => sandboxGet<PromptTargetList>(`prompts/targets?${new URLSearchParams({ brand_id: brandId })}`),
   promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
     sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
   rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>

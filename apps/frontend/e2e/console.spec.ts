@@ -255,16 +255,18 @@ test("prompts (W21): held-out comparison, rollback target, release pending a hum
   const runs = page.getByTestId("w21-run");
   await expect(runs).toHaveCount(2);
   const pending = runs.nth(0);
-  await expect(pending.getByTestId("w21-recommendation")).toContainText("PROMOTE");
-  await expect(pending.getByTestId("w21-scorecard")).toContainText("held_out (same fixtures for both)");
-  await expect(pending.getByTestId("w21-scorecard")).toContainText("never gate evidence");
+  await expect(pending.getByTestId("w21-recommendation")).toContainText(/promote/i);
+  await expect(pending.getByTestId("w21-scorecard")).toContainText("Cases kept aside (the same for both versions)");
+  await expect(pending.getByTestId("w21-scorecard")).toContainText("never proof for a release");
   await expect(pending.getByTestId("w21-rollback-target")).toHaveText("A14/C018@2.0.0+registry.sample");
-  await expect(pending).toContainText("unchanged by this run");
+  await expect(pending).toContainText("Only the approval of another person puts it in use");
   await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
-  await expect(runs.nth(1).getByTestId("w21-scorecard")).toContainText("No held-out comparison");
+  await expect(runs.nth(1).getByTestId("w21-scorecard")).toContainText("No comparison was made");
+  await expect(page.getByTestId("w21-target-row")).toHaveCount(2); // each instruction with the version in use
+  await expect(page.getByTestId("w21-target-row").first()).toContainText("Fixed rules only");
   const reg = page.getByTestId("w21-registry");
   await expect(reg.getByTestId("w21-active")).toContainText("A14/C018@2.0.0+registry.sample");
-  await expect(reg.locator("[data-testid=w21-release-row][data-state=PENDING_APPROVAL]")).toContainText("decide in Approvals");
+  await expect(reg.locator("[data-testid=w21-release-row][data-state=PENDING_APPROVAL]")).toContainText("Decide in Approvals");
   await expect(reg.getByTestId("w21-rollback-button")).toHaveCount(0); // only an APPROVED release can be rolled back
   expect(calls).toEqual([]);
 });
