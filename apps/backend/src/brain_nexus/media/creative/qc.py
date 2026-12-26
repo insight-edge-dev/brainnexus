@@ -37,7 +37,8 @@ from brain_nexus.media.creative.brief import _NUM, SCENE_CAP_MS, StructuredCreat
 from brain_nexus.media.creative.provider_media import WPS_RANGE
 
 SCHEMA_ID = "bn.creative_qc.v1"
-RUBRIC_VERSION = "op16.v3"  # v2 (Mission 44): blocking defects cap the shown score; v3: stand-ins and repetition block
+RUBRIC_VERSION = "op16.v4"  # v2 (Mission 44): blocking defects cap the shown score; v3: stand-ins and repetition block
+#                             v4: a picture from another world and a presenter who is hardly seen block
 RUBRIC: tuple[tuple[str, str, int], ...] = (
     ("visual_design", "Visual design", 20), ("financial_accuracy", "Factual and financial accuracy", 20),
     ("professional_presentation", "Professional presentation", 15), ("originality", "Originality", 15),
@@ -57,6 +58,8 @@ LAYER_STRONG_PCT = 0.05  # % of pixels allowed to differ strongly (a missing or 
 EMPTY_MAX = 0.24  # largest flat rectangle inside the safe area: more reads as an unfinished design
 EMPTY_MAX_WIDE = 0.32  # scenes and thumbnails are read at a glance and hold less
 DHASH_MIN_DISTANCE = 10  # of 64 bits: closer than this to another item of the batch = near-duplicate visual
+PRESENTER_MIN_SHARE = 0.45  # of a presenter video: the presenter is visible for at least this part of it ...
+PRESENTER_OPENING_MS, PRESENTER_OPENING_SEEN_MS = 3000, 1500  # ... and for at least so long within the first seconds
 Verdict = Literal["QC_PASSED_PENDING_HUMAN_REVIEW", "REPAIR_REQUIRED", "HELD"]
 Component = Literal["typography", "chart", "artwork", "layout", "subtitle", "audio", "render", "copy", "calculation",
                     "rights", "compliance", "authorization", "presenter", "narration", "plan", "none"]
@@ -203,6 +206,99 @@ def _ham(a: str, b: str) -> int:
 
 def _ref_px(font_px: float | None, frame: list[int] | tuple[int, ...]) -> float:
     return float(font_px or 0) * 1080.0 / max(1, min(frame))
+
+
+# ---- the direction of a piece: its pictures belong to its subject, its presenter is really there ------------------------
+def _ordered_as(production: dict[str, Any], unit_id: str) -> list[str]:
+    """What is recorded about the picture made for this unit: its order and, where one was stored, its description."""
+    out: list[str] = []
+    pics = [x for x in (production.get("artwork") or {}).get("units") or [] if x.get("unit_id") == unit_id]
+    made = [i for i in production.get("provider_inputs") or [] if i.get("role") == "artwork" and i.get("unit_id") == unit_id]
+    for rec in (*pics, *made):
+        out += [str(rec[k]) for k in ("prompt", "description") if rec.get(k)]
+    return list(dict.fromkeys(out))
+
+
+def picture_problems(brief: StructuredCreativeBrief, production: dict[str, Any]) -> tuple[dict[str, str], str, list[str]]:
+    """({unit: what is wrong with its picture}, the category in words, the units looked at) of a directed or real piece."""
+    from brain_nexus.media.creative import asset_plan as ap
+    from brain_nexus.media.creative import category as cat
+    from brain_nexus.media.creative.brief import timed_text
+
+    look = ap.look_of(brief)
+    lent = {u["unit_id"] for u in (production.get("artwork") or {}).get("units") or [] if u.get("source") == "borrowed"}
+    bad: dict[str, str] = {}
+    seen: list[str] = []
+    for u in brief.units:
+        if not ap.is_directed(brief, u) or u.unit_id in lent or ap.carried(u) == "presenter":
+            continue
+        told = _ordered_as(production, u.unit_id)
+        if not told:  # the order follows from the brief; without a direction it was the script's idea, word for word
+            told = [u.setting] if ap.carried(u) == "diagram" and u.setting else \
+                [u.picture_idea] if u.picture_idea and not u.setting else [ap.scene_of(brief, u, look)]
+        seen.append(u.unit_id)
+        text = timed_text(u, True) or u.headline
+        for t in told:
+            got = cat.relevance(look, t, text)
+            if not got.ok:
+                bad[u.unit_id] = (f"the picture of {u.unit_id} ({u.headline[:60]!r}) {got.reasons[0]}. Repair: order a new picture for "
+                                  f"this scene only, for example: {cat.own_scene(look, brief.topic, u.index)[:130]}")
+                break
+    return bad, look.label, seen
+
+
+def presenter_seen(production: dict[str, Any]) -> list[tuple[int, int]]:
+    """From when to when (ms) the presenter is in the picture, from the shots that were rendered."""
+    from brain_nexus.media.creative.direct import FACE
+
+    spans: list[tuple[int, int]] = []
+    for sc in (production.get("video") or {}).get("scenes") or []:
+        a, b = int(sc.get("start_ms") or 0), int(sc.get("start_ms") or 0) + int(sc.get("duration_ms") or 0)
+        if sc.get("shots"):
+            spans += [(int(s["start_ms"]), int(s["end_ms"])) for s in sc["shots"]
+                      if (s["presenter_visible"] if s.get("presenter_visible") is not None else s.get("kind") in FACE or bool(s.get("sync")))]
+        elif sc.get("presenter"):
+            cut = sc.get("cutaway_ms")
+            spans += [(a, a + int(cut[0])), (a + int(cut[1]), b)] if cut else [(a, b)]
+    out: list[tuple[int, int]] = []
+    for a, b in sorted(x for x in spans if x[1] > x[0]):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _direction_checks(add: Any, brief: StructuredCreativeBrief, production: dict[str, Any]) -> None:
+    from brain_nexus.media.creative import asset_plan as ap
+    from brain_nexus.media.creative.formats import FORMATS
+
+    if not any(ap.is_directed(brief, u) for u in brief.units):
+        return
+    if (production.get("artwork") or {}).get("used_in_render"):  # a drawn stand-in is refused as such already
+        bad, world, seen = picture_problems(brief, production)
+        for unit, detail in bad.items():
+            add(f"V-WORLD:{unit}", "visual_design", False, "blocker", "artwork", detail, target=unit)
+        if not bad and seen:
+            add("V-WORLD", "visual_design", True, "blocker", "artwork", f"every picture belongs to {world}")
+    video = production.get("video") or {}
+    fmt = FORMATS.get(brief.format_key)
+    if not video or fmt is None or fmt.presenter == "none":
+        return
+    spans, total = presenter_seen(production), int(video.get("duration_ms") or 0)
+    first = sum(max(0, min(b, PRESENTER_OPENING_MS) - a) for a, b in spans if a < PRESENTER_OPENING_MS)
+    add("P-PRESENTER-OPENING", "professional_presentation", first >= PRESENTER_OPENING_SEEN_MS, "blocker", "presenter",
+        f"the presenter opens the video ({first / 1000:.1f} s of the first {PRESENTER_OPENING_MS // 1000} s)"
+        if first >= PRESENTER_OPENING_SEEN_MS else
+        f"the presenter is visible for {first / 1000:.1f} s of the first {PRESENTER_OPENING_MS // 1000} s (at least "
+        f"{PRESENTER_OPENING_SEEN_MS / 1000:.1f} s): open the video with the presenter")
+    if fmt.presenter == "full":
+        there = sum(b - a for a, b in spans)
+        share = there / total if total else 0.0
+        add("P-PRESENTER-TIME", "professional_presentation", share >= PRESENTER_MIN_SHARE, "blocker", "presenter",
+            f"the presenter is visible for {share:.0%} of the video" + ("" if share >= PRESENTER_MIN_SHARE else
+            f" ({there / 1000:.0f} of {total / 1000:.0f} s), at least {PRESENTER_MIN_SHARE:.0%} is needed in a presenter video: let the "
+            "presenter carry more scenes, beside the diagram or full frame"))
 
 
 # ---- checks -----------------------------------------------------------------------------------------------------
@@ -359,6 +455,7 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         text += "\n" + "\n".join(f"{s.get('on_screen', '')}\n{s.get('narration', '')}"
                                  for s in production["script"].get("sections", []))
     qm.piece_checks(add, brief, production, allowed=allowed, percents=percents)
+    _direction_checks(add, brief, production)
     # financial accuracy: the calculation itself
     if calc is not None:
         try:
@@ -665,5 +762,5 @@ def evaluate(brief: StructuredCreativeBrief, production: dict[str, Any], *, tena
 
 
 __all__ = ["Advisory", "BLOCKED_SCORE", "Check", "CreativeQcDefect", "CreativeQcAdvisory", "CreativeQcCheck", "CreativeQcCriterion",
-           "CreativeQcReport", "Criterion", "MANDATORY", "PASS_SCORE", "QcReport", "RUBRIC", "SCHEMA_ID",
-           "advisory_evaluation", "decide", "evaluate", "rendered_text", "report_digest", "surfaces"]
+           "CreativeQcReport", "Criterion", "MANDATORY", "PASS_SCORE", "PRESENTER_MIN_SHARE", "QcReport", "RUBRIC", "SCHEMA_ID",
+           "advisory_evaluation", "decide", "evaluate", "picture_problems", "presenter_seen", "rendered_text", "report_digest", "surfaces"]

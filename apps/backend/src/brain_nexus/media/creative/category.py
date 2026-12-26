@@ -252,9 +252,9 @@ _LOOKS: dict[str, _Def] = {
          "thumbs": ("One pair of dumbbells on a dark studio floor in hard side light, a training person soft behind",
                     "A runner from behind against a low orange sun on a park path")}),
     "education": _Def(
-        "education and learning", "education|schools?|students?|teach\\w*|exams?|stud(?:y|ying)|learning|college|university|homework|"
+        "education and learning", "schools?|students?|teach\\w*|exams?|stud(?:y|ying)|college|university|homework|"
         "tuition|scholarships?|spoken english|language learning|mathematics|maths|science|grammar|revision|board exams?",
-        "course|lesson|memory|reading|career|skills?", ("शिक्षा", "पढ़ाई", "परीक्षा", "छात्र", "स्कूल", "कॉलेज", "विद्यार्थी", "सीख"),
+        "education|learning|course|lesson|memory|reading|career|skills?", ("शिक्षा", "पढ़ाई", "परीक्षा", "छात्र", "स्कूल", "कॉलेज", "विद्यार्थी", "सीख"),
         ("classroom",),
         {"settings": (
             "A sunlit classroom before the lesson, rows of wooden desks leading to a clean board, open windows on the left, dust in the "
@@ -597,7 +597,10 @@ def relevance(look: Look, description: str, text: str = "") -> Relevance:
 def own_scene(look: Look, seed: str, index: int, *, thumb: bool = False) -> str:
     """The look's own scene for one unit: another one for every unit, and another order for every piece."""
     pool = look.thumbnail_ideas if thumb and look.thumbnail_ideas else look.subjects
-    return pool[(int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) + index) % len(pool)]
+    more = (*look.settings, *look.thumbnail_ideas)  # a long piece has more scenes than that
+    if not thumb and len(pool) <= index % (len(pool) + len(more)):
+        return more[index % (len(pool) + len(more)) - len(pool)]
+    return pool[(int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) + index % (len(pool) + len(more))) % len(pool)]
 
 
 def place_for(look: Look, seed: str) -> str:
