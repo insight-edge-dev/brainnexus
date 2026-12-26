@@ -228,8 +228,8 @@ def test_presenter_flags_and_hybrid_alternation():
     plan = _batch([_req("Goal planning", "presenter_short", "youtube"),
                    _req("Emergency fund", "hybrid_short", "youtube")], seed="presenter")
     full, hybrid = plan.briefs
-    on = [i for i, u in enumerate(full.units) if u.presenter]  # opening, closing and at most one in between (Mission 44)
-    assert on[0] == 0 and on[-1] == len(full.units) - 1 and len(on) == (3 if len(full.units) >= 5 else 2)
+    on = [i for i, u in enumerate(full.units) if u.presenter]  # a presenter video opens, returns to the presenter once and closes (owner, 2026-12-26)
+    assert on[0] == 0 and on[-1] == len(full.units) - 1 and len(on) == (3 if len(full.units) >= 4 else 2)
     flags = [u.presenter for u in hybrid.units]
     assert any(flags) and not all(flags)
     assert all(not u.presenter for u in hybrid.units if u.role in ("figure", "comparison", "timeline"))
