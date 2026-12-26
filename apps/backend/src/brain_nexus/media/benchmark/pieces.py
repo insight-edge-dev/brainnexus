@@ -9,7 +9,8 @@ What a script will need is not known before it is written, so a person approves 
 (``media.piece_limits``) that ``costs`` adds up here. Topics are covered by the facts named in ``KNOWLEDGE``.
 
 ``smoke`` is the small stage: four pieces and one Hindi speech. ``full`` is every piece. A piece the small stage made is used
-again. The Hindi presenter is made with Avatar 3: the owner's USD 10 for HeyGen do not reach for a third Avatar 6 video.
+again. The presenter Short of the small stage is made with Avatar 6 (three clips). The hybrid and the Hindi presenter are made
+with Avatar 3: the owner's USD 10 for HeyGen do not reach for more Avatar 6 videos.
 """
 
 from __future__ import annotations
@@ -74,7 +75,8 @@ PIECES: tuple[Piece, ...] = (
     Piece("D13", "Hindi faceless Short: what leverage does", "faceless_short", "shorts", "faceless_short", _YT, "9:16",
           "लीवरेज क्या करता है", ("Leverage in practice",), language="hi"),
     Piece("D11", "Hybrid Short: reading a currency pair", "hybrid_short", "shorts", "hybrid_short", _YT, "9:16",
-          "Reading a currency pair for forex beginners", ("Reading a currency pair",), steps={"broll": "video_1"}),
+          "Reading a currency pair for forex beginners", ("Reading a currency pair",),
+          steps={"broll": "video_1", "presenter_engine": "avatar_3"}),
     Piece("D18", "Hindi presenter Short: placing a stop-loss", "presenter_short", "shorts", "presenter_short", _YT, "9:16",
           "स्टॉप-लॉस कहाँ लगाएँ", ("Placing a stop-loss", "Stop-loss discipline"), language="hi",
           steps={"presenter_engine": "avatar_3"}),

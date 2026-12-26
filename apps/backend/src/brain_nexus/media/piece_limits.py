@@ -38,7 +38,7 @@ MOST: dict[str, Most] = {
     "educational_graphic": Most(), "social_static": Most(), "financial_infographic": Most(), "youtube_thumbnail": Most(),
     "carousel": Most(pictures=6),
     "faceless_short": Most(pictures=6, speeches=6, speech_characters=1_600),
-    "presenter_short": Most(pictures=5, speeches=5, speech_characters=1_500, clips=3, clip_seconds=30, longest_clip=16),
+    "presenter_short": Most(pictures=5, speeches=5, speech_characters=1_500, clips=3, clip_seconds=45, longest_clip=18),
     "hybrid_short": Most(pictures=7, speeches=7, speech_characters=1_600, clips=2, clip_seconds=30, longest_clip=16,
                          scenes=2, scene_seconds=14),
     "motion_graphic": Most(pictures=6, motion=2, motion_seconds=20),
