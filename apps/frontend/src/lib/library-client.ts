@@ -3,6 +3,8 @@
  * knowledge of one client. What a person may do comes with every answer (`may_feed`, `may`), the backend decides.
  */
 import type {
+  CompetitorBook,
+  GuideIn,
   LibraryConsequence,
   LibraryDecisionIn,
   LibraryDeleted,
@@ -19,6 +21,9 @@ import type {
   PlaygroundAnswer,
   PlaygroundAsk,
   PlaygroundTries,
+  RivalIn,
+  RivalNoteIn,
+  SubjectGuides,
 } from "../contracts/generated";
 import { qs, seg } from "./category-intel";
 import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
@@ -32,6 +37,8 @@ export function libraryApi(owner: Owner) {
   return {
     list: (f: Record<string, string | number | null | undefined>) => sandboxGet<LibraryEntries>(`${base}${qs(f)}`),
     feed: (body: LibraryFeedIn, key: string) => sandboxPost<LibraryFed>(base, body, key),
+    guides: () => sandboxGet<SubjectGuides>(`${base}/guides`),
+    saveGuide: (body: GuideIn, key: string) => sandboxPost<LibraryFed>(`${base}/guides`, body, key),
     jobs: (limit = 30) => sandboxGet<LibraryJobs>(`${base}/jobs${qs({ limit })}`),
     retry: (jobId: string, key: string) => sandboxPost<LibraryFed>(`${base}/jobs/${seg(jobId)}/retry`, {}, key),
     stop: (jobId: string, key: string) => sandboxPost<LibraryJob>(`${base}/jobs/${seg(jobId)}/stop`, {}, key),
@@ -54,6 +61,19 @@ export const playgroundApi = {
   ask: (body: PlaygroundAsk, key: string) => sandboxPost<PlaygroundAnswer>("knowledge-playground/tries", body, key),
   tries: (tenant: string, brand: string) => sandboxGet<PlaygroundTries>(`knowledge-playground/tries${qs({ tenant_id: tenant, brand_id: brand, limit: 15 })}`),
 };
+
+/** What a brand sees at its competitors. Every change answers with the whole book as it is stored now. */
+export function bookApi(tenant: string, brand: string) {
+  const base = `clients/${seg(tenant)}/brands/${seg(brand)}/competitor-book`;
+  return {
+    read: () => sandboxGet<CompetitorBook>(base),
+    add: (body: RivalIn, key: string) => sandboxPost<CompetitorBook>(`${base}/competitors`, body, key),
+    edit: (id: string, body: RivalIn) => sandboxPut<CompetitorBook>(`${base}/competitors/${seg(id)}`, body),
+    note: (body: RivalNoteIn, key: string) => sandboxPost<CompetitorBook>(`${base}/notes`, body, key),
+    withdraw: (noteId: string, reason: string, key: string) => sandboxPost<CompetitorBook>(`${base}/notes/${seg(noteId)}/withdraw`, { reason }, key),
+    study: (key: string) => sandboxPost<LibraryFed>(`${base}/study`, {}, key),
+  };
+}
 
 export const libraryOptions = () => sandboxGet<LibraryOptions>("library/options");
 
@@ -105,6 +125,7 @@ export function stepsDone(job: { stage: Stage; history?: { stage: string }[] }):
 export const KIND_TEXT: Record<LibraryEntry["kind"], string> = { file: "Document", text: "Text", address: "Web page", image: "Picture", transcript: "Transcript" };
 export const SCOPE_TEXT: Record<LibraryEntry["scope"], string> = { platform: "Everyone", category: "One subject area", client: "Whole client", brand: "One brand" };
 export const TRUST_TEXT: Record<LibraryEntry["trust"], string> = { high: "High: checked or official", normal: "Normal", low: "Low: a hint only, never proof" };
+export const PURPOSE_TEXT = { facts: "Knowledge", guide: "Guide of a subject area", competitors: "Study of competitors" } as const;
 export const REVIEW_TEXT = { unreviewed: "Not approved yet: context only", approved: "Approved: may support a statement", rejected: "Refused" } as const;
 export const BASIS_TEXT: Record<LibraryEntry["permission_basis"], string> = {
   client_supplied: "The client gave it to us",

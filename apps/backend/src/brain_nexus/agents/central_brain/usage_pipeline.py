@@ -1,7 +1,7 @@
 """W29 universal usage metering and cost DNA: context facts, step inputs, finalizer, approval hook.
 
 Context (prepare), read in the requester's tenant/brand scope (forced RLS) from the append-only usage tables of
-migration 0008 (written only by ``sandbox/usage_router``):
+migration 0008 (written by ``sandbox/usage_router`` and, for its own orders, by the provider gateway):
 
 * ``usage_request``: the window, trace target and the explicit allocation basis.
 * ``usage_lines``: ``usage_records`` of the brand plus tenant-level shared lines (``brand_id IS NULL``) whose
@@ -103,6 +103,7 @@ def usage_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[C
         lines = [_plain(dict(r)) for r in conn.execute(text(
             f"SELECT {LINE_COLS} FROM usage_records WHERE tenant_id=:t AND (brand_id=:b OR brand_id IS NULL)"
             " AND occurred_at >= CAST(:s AS timestamptz) AND occurred_at < CAST(:e AS timestamptz)"
+            " AND NOT EXISTS (SELECT 1 FROM usage_records n WHERE n.replaces = usage_records.usage_record_id)"
             " ORDER BY occurred_at, usage_record_id LIMIT :n"),
             {"t": tenant, "b": brand, "s": fact["period_start"], "e": fact["period_end"], "n": MAX_LINES}).mappings()]
         rids = sorted({ln["reservation_id"] for ln in lines if ln.get("reservation_id")})
