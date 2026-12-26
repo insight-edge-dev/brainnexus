@@ -14,6 +14,8 @@ import type {
   PublicationJobList,
 } from "../../contracts/generated";
 import { MediaBadge } from "../m44/MediaBadge";
+import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
+import { MonthGrid } from "./MonthGrid";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
@@ -47,12 +49,6 @@ function newKey(): string {
 
 function isoDay(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-}
-
-function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return isoDay(d);
 }
 
 function errText(e: unknown): string {
@@ -494,7 +490,7 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
       <div className="card-head">
         <div>
           <h2>Posting frequency</h2>
-          <p>Per channel. Defaults are documented sandbox values until you save a configuration.</p>
+          <p>Per channel. Until you save your own, the usual values are used.</p>
         </div>
       </div>
       <div className="table-wrap">
@@ -522,7 +518,7 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
                 <td className="num">{c.posts_per_week}</td>
                 <td className="mono">{c.slots.join(", ")}</td>
                 <td className="num">{c.min_gap_minutes} min</td>
-                <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "sandbox default"}</td>
+                <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
                 <td><button type="button" className="btn btn-sm btn-ghost" onClick={() => edit(c)}>Edit</button></td>
               </tr>
             ))}
@@ -562,25 +558,24 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
 }
 
 /** Publications planned for this week, also those of pieces without a calendar entry. A plan is not a publication. */
-function PlannedPublications({ brandId, start }: { brandId: string; start: string }) {
+function PlannedPublications({ brandId, from, to, month }: { brandId: string; from: string; to: string; month: boolean }) {
   const load = useCallback(() => (brandId ? publishingApi.jobs({ brand_id: brandId, limit: 500 }) : Promise.resolve({ items: [] })), [brandId]);
   const { state } = useSandbox<PublicationJobList>("connected-sandbox", load);
-  const end = addDays(start, 7);
   const rows = (state.data?.items ?? [])
-    .filter((j) => j.not_before && j.not_before.slice(0, 10) >= start && j.not_before.slice(0, 10) < end)
+    .filter((j) => j.not_before && j.not_before.slice(0, 10) >= from && j.not_before.slice(0, 10) <= to)
     .sort((a, b) => (a.not_before ?? "").localeCompare(b.not_before ?? ""));
   return (
     <section className="card" data-testid="calendar-publications" aria-labelledby="calendar-publications-h">
       <div className="card-head">
         <div>
-          <h2 id="calendar-publications-h">Publications planned for this week</h2>
+          <h2 id="calendar-publications-h">Publications planned for this {month ? "month" : "week"}</h2>
           <p>Approved pieces with a planned time (UTC). Nothing goes out by itself: people release each one by hand.</p>
         </div>
       </div>
       <div className="card-body">
         {state.error ? <Notice tone="warn">The planned publications could not be read. {errText(state.error)}</Notice> : null}
         {!state.data && !state.error ? <p className="small muted" role="status">Loading the planned publications…</p> : null}
-        {state.data && !rows.length ? <p className="small muted" style={{ margin: 0 }}>No publication is planned for this week.</p> : null}
+        {state.data && !rows.length ? <p className="small muted" style={{ margin: 0 }}>No publication is planned for this {month ? "month" : "week"}.</p> : null}
         {rows.length ? (
           <ul className="list" style={{ margin: 0, padding: 0 }}>
             {rows.map((j) => (
@@ -664,7 +659,9 @@ function WeekGrid({ days, config, entries, selected, onSelect }: {
 }
 
 function ConnectedCalendar() {
-  const [start, setStart] = useState(() => isoDay(new Date()));
+  const [today] = useState(() => isoDay(new Date()));
+  const [start, setStart] = useState(today);
+  const [month, setMonth] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   const [brandId, setBrandId] = useState("");
@@ -672,9 +669,14 @@ function ConnectedCalendar() {
   const brand = brandId || brands.state.data?.items[0]?.brand_id || "";
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
 
+  const [from, to] = useMemo(() => {
+    const d = month ? monthDays(start) : [start, addDays(start, 6)];
+    return [d[0], d[d.length - 1]];
+  }, [month, start]);
+  const move = (n: number) => setStart(month ? monthStart(start, n) : addDays(start, 7 * n));
   const loadEntries = useCallback(
-    () => (brand ? sandboxApi.calendarEntries(brand, start, addDays(start, 6)) : Promise.resolve<CalendarEntryList>({ items: [], counts: {}, next_cursor: null })),
-    [brand, start],
+    () => (brand ? sandboxApi.calendarEntries(brand, from, to) : Promise.resolve<CalendarEntryList>({ items: [], counts: {}, next_cursor: null })),
+    [brand, from, to],
   );
   const loadConfig = useCallback(
     () => (brand ? sandboxApi.calendarConfig(brand) : Promise.resolve<ChannelConfigList>({ items: [] })),
@@ -709,35 +711,40 @@ function ConnectedCalendar() {
       <Header onRefresh={refreshAll} />
       <div className="stack">
         <Notice tone="info" icon="lock">
-          Planning and scheduling preparation only. A prepared schedule is never sent: live publishing is OFF, paid usage is OFF and
-          production is on HOLD. Approvals here are sandbox decisions, not the human release GO.
+          This page plans. Nothing is sent from it, also not a piece with a publishing time.
         </Notice>
         <div className="grid grid-kpi">
-          <KpiCard label="Entries this week" value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${start} → ${addDays(start, 6)}`} icon="calendar" />
-          <KpiCard label="Waiting for a human" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="Portfolio or draft approvals" icon="approvals" tone="amber" />
-          <KpiCard label="Approved" value={count("APPROVED")} note="Ready to prepare a schedule" icon="check" tone="green" />
+          <KpiCard label={month ? "Entries this month" : "Entries this week"} value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${from} → ${to}`} icon="calendar" />
+          <KpiCard label="Waiting for a decision" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="A plan or a draft" icon="approvals" tone="amber" />
+          <KpiCard label="Approved" value={count("APPROVED")} note="Ready for a publishing time" icon="check" tone="green" />
           <KpiCard label="Prepared — not published" value={count("SCHEDULE_PREPARED")} note="Time is set; publishing is off" icon="lock" testId="kpi-prepared" />
         </div>
 
         <section className="card">
           <div className="card-head">
             <div>
-              <h2>Week of {start} <SyntheticLabel /></h2>
+              <h2>{month ? monthName(start) : `Week of ${start}`}</h2>
               <p>WhatsApp and YouTube. Times are the local times of each channel.</p>
             </div>
-            <div className="row" style={{ flexWrap: "nowrap" }}>
+            <div className="row">
+              <div className="tabs" role="group" aria-label="What to show">
+                <button type="button" className="tab" aria-pressed={!month} onClick={() => setMonth(false)} data-testid="calendar-week-tab">Week</button>
+                <button type="button" className="tab" aria-pressed={month} onClick={() => setMonth(true)} data-testid="calendar-month-tab">Month</button>
+              </div>
               {brands.state.data.items.length > 1 && (
                 <select className="select" aria-label="Brand" value={brand} onChange={(e) => { setBrandId(e.target.value); setSelected(null); }}>
                   {brands.state.data.items.map((b) => <option key={b.brand_id} value={b.brand_id}>{b.name}</option>)}
                 </select>
               )}
-              <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week">←</button>
-              <input className="input" type="date" style={{ width: "10.5rem" }} aria-label="Week start" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
-              <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, 7))} aria-label="Next week">→</button>
+              <button type="button" className="btn btn-sm" onClick={() => move(-1)} aria-label={month ? "Previous month" : "Previous week"}>←</button>
+              <input className="input" type="date" style={{ width: "10.5rem" }} aria-label={month ? "A day of the month" : "Week start"} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
+              <button type="button" className="btn btn-sm" onClick={() => move(1)} aria-label={month ? "Next month" : "Next week"}>→</button>
             </div>
           </div>
           {config.state.data.items.length === 0 ? (
-            <EmptyState icon="calendar" title="No authorized channels">No WhatsApp or YouTube channel is in the planning scope for this brand.</EmptyState>
+            <EmptyState icon="calendar" title="No channels yet">This brand has no WhatsApp or YouTube channel to plan for. Connect one under Platforms &amp; Channels.</EmptyState>
+          ) : month ? (
+            <MonthGrid day={start} today={today} entries={items} selected={selected} onSelect={setSelected} />
           ) : (
             <>
               <WeekGrid days={days} config={shownRows(config.state.data.items, items, all)} entries={items} selected={selected} onSelect={setSelected} />
@@ -746,10 +753,10 @@ function ConnectedCalendar() {
               </label>
             </>
           )}
-          {items.length === 0 && <p className="small muted card-pad">No entries in this week yet. Propose a plan below or move to another week.</p>}
+          {items.length === 0 && <p className="small muted card-pad">Nothing is planned here yet. Let Brain Nexus propose a plan below, or add an entry yourself.</p>}
         </section>
 
-        <PlannedPublications brandId={brand} start={start} />
+        <PlannedPublications brandId={brand} from={from} to={to} month={month} />
         {selected && <EntryDetail key={selected} entryId={selected} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlanPanel brandId={brand} start={start} onDone={refreshAll} />
         <AddEntryPanel brandId={brand} start={start} config={config.state.data.items} onDone={refreshAll} />
@@ -764,7 +771,7 @@ export function CalendarView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">The content calendar is stored by the local backend. Offline Demo Mode has no calendar to show.</Notice>
+        <Notice tone="warn">The offline demonstration has no calendar.</Notice>
       </>
     );
   }

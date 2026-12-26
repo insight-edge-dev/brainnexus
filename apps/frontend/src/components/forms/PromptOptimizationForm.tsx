@@ -12,7 +12,6 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, numOrNull } from "./shared";
 
 const TRIGGERS: PromptOptimizationCreate["trigger"][] = ["quality_regression", "new_task_capability", "drift", "scheduled_review"];
@@ -59,7 +58,7 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
 
   const errors: string[] = [];
   if (!brandId) errors.push("No brand in scope");
-  if (!PATTERNS.role.test(role)) errors.push("Target role: a registry role ID A01–A65");
+  if (!PATTERNS.role.test(role)) errors.push("Agent: its number, A01 to A65");
   if (!PATTERNS.capability.test(cap)) errors.push("Target capability: Cnnn, Onn or V4Cnn");
   const h = lenErr("Hypothesis", hypothesis, 10, 500);
   if (h) errors.push(h);
@@ -113,14 +112,13 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
         <div>
           <h2>Submit a prompt optimization</h2>
           <p>
-            Runs W21 once. Fixture outcomes are recorded by your sandbox harness for both versions on the same cases (synthetic, never gate evidence). Production user data and unknown sources are held.
+            Compares two versions once, with results for the same cases (test data, no evidence). Production user data and unknown sources are held.
             Protected sections are accepted only so a weakening edit is refused with a reason.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-role`}>Target role ID</label>
@@ -216,13 +214,13 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
         </div>
         {!offline && mh !== null && heldOut < mh && (
           <p className="muted" data-testid="w21-heldout-warning">
-            {heldOut} held-out case(s) entered; the backend holds a run with fewer than {mh} (no comparison is made). You can still submit to record that outcome.
+            {heldOut} held-out case(s) entered; the system holds a run with fewer than {mh} (no comparison is made). You can still submit to record that outcome.
           </p>
         )}
         {!offline && <FormErrors errors={errors} testId="w21-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w21-submit">
-            <Icon name="refresh" size={14} /> {busy ? "Running optimization…" : "Run prompt optimization (W21)"}
+            <Icon name="refresh" size={14} /> {busy ? "Running optimization…" : "Run prompt optimization"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

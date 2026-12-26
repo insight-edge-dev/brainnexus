@@ -55,7 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
-from brain_nexus.core import takeover
+from brain_nexus.core import brand_places, takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
@@ -869,6 +869,8 @@ class CentralBrain:
             return
         if row.get("spec_workflow_id") == "W22":
             out = factory_pipeline.on_factory_decision(row, decision)
+            if factory_pipeline.takes_effect(row):  # Mission 45: figures of this server, a real change of the queue
+                out = {"candidate_id": out["candidate_id"], **brand_places.on_decision(self.db, self.settings, row, decision, p.actor_id)}
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "factory": out},
                               audit_type="brain.approval.recorded")

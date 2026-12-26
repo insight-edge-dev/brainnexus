@@ -506,7 +506,7 @@ export function countOf(counts: Record<string, number> | null | undefined, key: 
 
 // ---- knowledge sources --------------------------------------------------------------------------------------------
 export const COLLECTORS = [
-  { value: "fixture", label: "Synthetic fixture (sandbox)", real: false },
+  { value: "fixture", label: "Test data", real: false },
   { value: "manual", label: "Manual entry", real: false },
   { value: "rss", label: "RSS feed (real collector: disabled)", real: true },
   { value: "website_fetch", label: "Website fetch (real collector: disabled)", real: true },
@@ -681,7 +681,7 @@ export function fromExecutionForm(f: { executionId: string; mix: string; cadence
 } {
   const errors: string[] = [];
   const executionId = f.executionId.trim();
-  if (!UUID_RE.test(executionId)) errors.push("Execution id: the id of a W16 metric report or W18 optimization proposal of this brand.");
+  if (!UUID_RE.test(executionId)) errors.push("The number of a performance report or an improvement proposal of this brand.");
   const tm = parseTopicMix(f.mix);
   errors.push(...tm.errors);
   const cad = f.cadence.trim();
@@ -709,7 +709,7 @@ export function seedSourceText(payload: Record<string, unknown> | null | undefin
     typeof approval.decision === "string" ? `${approval.decision} by ${typeof approval.approver_id === "string" ? approval.approver_id : "not reported"}` : "decision not reported",
     refs,
   ];
-  if (s.result_synthetic === true || s.evidence_synthetic_only === true) parts.push("synthetic, never evidence");
+  if (s.result_synthetic === true || s.evidence_synthetic_only === true) parts.push("test data, no evidence");
   return parts.join(" · ");
 }
 
@@ -750,7 +750,7 @@ export function proposalTone(status: string): Tone {
 }
 
 export const ACTION_TEXT: Record<LearningAction, { label: string; tone: "primary" | "success" | "danger"; needsReason: boolean }> = {
-  evaluate: { label: "Run synthetic evaluation", tone: "primary", needsReason: false },
+  evaluate: { label: "Run test evaluation", tone: "primary", needsReason: false },
   approve: { label: "Approve", tone: "success", needsReason: false },
   activate: { label: "Activate", tone: "success", needsReason: false },
   rollback: { label: "Roll back", tone: "danger", needsReason: true },
@@ -777,23 +777,23 @@ export const LD_ERROR_TEXT: Record<string, string> = {
   DUPLICATE: "The same knowledge already exists for this node.",
   INVALID_STATE: "The record is not in a state that allows this action.",
   PERMISSION_BASIS_REQUIRED: "A collected source needs a recorded permission basis.",
-  COMPLIANCE_REQUIRED: "A real collector needs reviewed terms, a robots policy and a permission basis, and it stays disabled in the sandbox.",
+  COMPLIANCE_REQUIRED: "A real collector needs reviewed terms, a robots policy and a permission basis, and it stays disabled here.",
   ROBOTS_DISALLOWED: "The site's robots policy disallows collection: the source is refused.",
   URL_REFUSED: "The URL is refused by the SSRF rules: private, loopback, link-local, metadata and non-HTTP(S) targets are never fetched.",
-  SANDBOX_CADENCE_REFUSED: "The 30/60-second test cadence is allowed only in the local sandbox.",
+  SANDBOX_CADENCE_REFUSED: "Every 30 or 60 seconds is only for tests.",
   SOURCE_NOT_ACTIVE: "The source is paused or revoked.",
   SOURCE_REVOKED: "The source is revoked.",
   SOURCE_NOT_MANUAL: "Manual entries need an active manual source.",
   ENTRIES_REQUIRED: "A manual source collects only the entries you paste.",
   ENTRIES_NOT_ALLOWED: "Only a manual source accepts pasted entries.",
   RATE_LIMITED: "The source's rate limit or minimum interval is reached. Try again later.",
-  COLLECTOR_DISABLED: "Real collectors are disabled in this sandbox: nothing is fetched from the internet.",
-  EVALUATION_REQUIRED: "Run the synthetic evaluation first.",
-  EVALUATION_FAILED: "The synthetic evaluation did not pass every check, so the proposal cannot be approved.",
+  COLLECTOR_DISABLED: "Real collectors are disabled here: nothing is fetched from the internet.",
+  EVALUATION_REQUIRED: "Run the test evaluation first.",
+  EVALUATION_FAILED: "The test evaluation did not pass every check, so the proposal cannot be approved.",
   APPROVAL_REQUIRED: "Only an approved proposal can be activated.",
   APPROVER_REQUIRED: "This needs a human tenant_admin or sandbox_approver who is not the proposer.",
   NOT_CONVERTIBLE:
-    "Only reinforce_topic / avoid_topic memory proposals, or W16 metric reports and W18 optimization proposals with a usable result, can seed a strategy proposal.",
+    "Only what was learned about a topic, or a performance report or improvement proposal with a usable result, can start a strategy proposal.",
   SOURCE_NOT_APPROVED: "The report has no independent GO decision yet: an approver who did not request it must approve it first.",
   SECRET_REFUSED: "That text looks like a credential, so it was not stored.",
   CLIENT_ADMIN_REQUIRED: "This change needs a human tenant_admin of the client.",
@@ -806,7 +806,7 @@ export const LD_ERROR_TEXT: Record<string, string> = {
   CONSTRAINT_VIOLATION: "A database constraint refused this change.",
   STATE_REFUSED: "The database refused this state change.",
   NOT_FOUND: "Not found in this scope.",
-  VALIDATION_FAILED: "The backend rejected the input.",
+  VALIDATION_FAILED: "The system rejected the input.",
   AUDIT_UNAVAILABLE: "The audit chain is unavailable, so nothing was changed. Retry later.",
 };
 

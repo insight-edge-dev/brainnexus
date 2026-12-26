@@ -410,7 +410,7 @@ function FormatTools() {
           </select>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-c`}>Content (JSON)</label>
+          <label htmlFor={`${id}-c`}>Content (for technicians)</label>
           <textarea id={`${id}-c`} className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} />
         </div>
       </div>
@@ -473,17 +473,12 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
             <li key={r.receipt_id}>
               {r.kind} {r.verdict} at {formatUtc(r.observed_at)} by {r.recorded_by}
               {r.failure_code ? ` (${r.failure_code})` : ""}
-              {r.placement_url ? ` · ${r.placement_url}` : ""} · synthetic
+              {r.placement_url ? ` · ${r.placement_url}` : ""} · test
             </li>
           ))}
         </ul>
       )}
-      <div className="btn-row">
-        <button type="button" className="btn" disabled data-testid="work-order-dispatch" aria-describedby={`${id}-d`}>
-          Dispatch
-        </button>
-      </div>
-      <p id={`${id}-d`} className="small muted" data-testid="work-order-dispatch-blocker">
+      <p className="small muted" data-testid="work-order-dispatch-blocker">
         {DISPATCH_BLOCKER}
       </p>
       {!done && (
@@ -543,7 +538,7 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
                 )
               }
             >
-              Record synthetic receipt
+              Record test receipt
             </button>
           </div>
           {!tsOk && <p className="small muted">Observed at: UTC timestamp like 2026-12-22T09:00:00.000Z.</p>}
@@ -578,13 +573,13 @@ function WorkOrders({ brand, pub, editor }: { brand: string; pub: string | null;
   const [open, setOpen] = useState<string | null>(null);
   const [channel, setChannel] = useState("");
   const [sha, setSha] = useState("");
-  const [content, setContent] = useState('{"text": "Sample message (synthetic)"}');
+  const [content, setContent] = useState('{"text": "Sample message (test data)"}');
   const create = useAction<PlatformWorkOrderView>();
   const load = useCallback(() => platformsApi.workOrders(brand), [brand]);
   const parsed = parseObject(content, "Content");
   const errors: string[] = [];
   if (!channel.trim()) errors.push("Channel id is required");
-  if (!/^[0-9a-f]{64}$/.test(sha.trim())) errors.push("Asset sha256: 64 lowercase hex characters (from the Media Library)");
+  if (!/^[0-9a-f]{64}$/.test(sha.trim())) errors.push("Checksum of the file: copy it from the Media Library");
   if (!parsed.ok) errors.push(parsed.error);
   return (
     <>
@@ -594,11 +589,11 @@ function WorkOrders({ brand, pub, editor }: { brand: string; pub: string | null;
           <input id={`${id}-c`} className="input" value={channel} onChange={(e) => setChannel(e.target.value)} data-testid="work-order-channel" />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-s`}>Approved asset sha256</label>
+          <label htmlFor={`${id}-s`}>Checksum of the approved file</label>
           <input id={`${id}-s`} className="input" value={sha} onChange={(e) => setSha(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-j`}>Content (JSON)</label>
+          <label htmlFor={`${id}-j`}>Content (for technicians)</label>
           <textarea id={`${id}-j`} className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} />
         </div>
       </div>
@@ -669,7 +664,7 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
   if (!channel.trim()) errors.push("Channel id is required");
   if (!TS_MS.test(start) || !TS_MS.test(end)) errors.push("Period: UTC timestamps with milliseconds");
   else if (Date.parse(end) <= Date.parse(start)) errors.push("Period end must be after period start");
-  if (!parsedRows) errors.push("Rows: a JSON array of objects");
+  if (!parsedRows) errors.push("Rows: not in the expected form");
   return (
     <>
       <Load load={loadA} label="native analytics and feedback">
@@ -706,7 +701,7 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
           <input id={`${id}-e`} className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-r`}>Rows (JSON array; personal data is removed by the backend)</label>
+          <label htmlFor={`${id}-r`}>Rows (for technicians; personal data is removed)</label>
           <textarea id={`${id}-r`} className="input" rows={2} value={rows} onChange={(e) => setRows(e.target.value)} />
         </div>
       </div>
@@ -719,7 +714,7 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
           onClick={() => parsedRows && create.run(() => platformsApi.createImport({ brand_id: brand || null, channel_id: channel.trim(), kind, period_start: start, period_end: end, rows: parsedRows!, synthetic: true }, newKey()), () => setN((x) => x + 1))}
           data-testid="platform-import-create"
         >
-          Record synthetic import
+          Record test import
         </button>
       </div>
       <Block reason={editor} testId="platform-import-block" />
@@ -733,7 +728,7 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
             <ul className="small" data-testid="platform-imports">
               {d.items.map((i) => (
                 <li key={i.import_id}>
-                  {i.platform} {i.kind} · {i.channel_id} · {i.row_count} row(s) · {formatUtc(i.period_start)}–{formatUtc(i.period_end)} by {i.recorded_by} · synthetic
+                  {i.platform} {i.kind} · {i.channel_id} · {i.row_count} row(s) · {formatUtc(i.period_start)}–{formatUtc(i.period_end)} by {i.recorded_by} · test
                 </li>
               ))}
             </ul>
@@ -758,10 +753,10 @@ function Connected() {
     return (
       <div className="stack" data-testid="platform-ops">
         <ScopeRequired missing="brand" />
-        <Card title="Connectors" sub="Every platform with its state and the exact blocker; disabled platforms and the website provably deny." testId="platform-connectors-card">
+        <Card title="State of each platform" sub="What works and what is still missing." testId="platform-connectors-card">
           <Connectors />
         </Card>
-        <Card title="Format limits, validation & quota" sub="Documented limits with sources; validation and quota checks are local and send nothing." testId="platform-format-card">
+        <Card title="Format limits" sub="The documented limits of each platform with their source. A check here sends nothing." testId="platform-format-card">
           <FormatTools />
         </Card>
       </div>
@@ -769,24 +764,30 @@ function Connected() {
   return (
     <div className="stack" data-testid="platform-ops" key={brand}>
       <BrandSelect id="platform-ops-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-      <Card title="Connectors" sub="Every platform with its state and the exact blocker; disabled platforms and the website provably deny." testId="platform-connectors-card">
-        <Connectors />
-      </Card>
-      <Card title="Readiness & channel health" sub="What is configured and what still blocks each platform. Live publishing stays OFF." testId="platform-readiness-card">
-        <Readiness brand={brand} />
-      </Card>
-      <Card title="Channel configuration" sub="Human publisher only; optimistic concurrency (expected_version); credentials are vault reference names, never values." testId="platform-channels-card">
+      <Card title="Settings of each channel" sub="Name, posting times and limits. A change is made by a person with the publisher role and gets a new version." testId="platform-channels-card">
         <Channels brand={brand} block={pub} />
       </Card>
-      <Card title="Format limits, validation & quota" sub="Documented limits with sources; validation and quota checks are local and send nothing." testId="platform-format-card">
-        <FormatTools />
-      </Card>
-      <Card title="Publishing work orders" sub="Prepared and held; a human publishes manually and records a synthetic receipt. Dispatch is always refused." testId="platform-work-orders-card">
-        <WorkOrders brand={brand} pub={pub} editor={editor} />
-      </Card>
-      <Card title="Native analytics, feedback & imports" sub="Native sources are disabled; recorded imports are synthetic and never presented as platform data." testId="platform-imports-card">
-        <ImportsAndNative brand={brand} editor={editor} />
-      </Card>
+      {/* what an engineer or publisher needs now and then: not the first thing on the page (Mission 45) */}
+      <details className="card fold">
+        <summary>Technical state, format limits, manual delivery and figures entered by hand</summary>
+        <div className="card-body stack">
+          <Card title="State of each platform" sub="What works and what is still missing." testId="platform-connectors-card">
+            <Connectors />
+          </Card>
+          <Card title="Ready to use?" sub="What is set up and what still blocks each platform. Publishing stays switched off." testId="platform-readiness-card">
+            <Readiness brand={brand} />
+          </Card>
+          <Card title="Format limits" sub="The documented limits of each platform with their source. A check here sends nothing." testId="platform-format-card">
+            <FormatTools />
+          </Card>
+          <Card title="Delivery by hand" sub="A person publishes on the platform and records it here. Nothing is sent by Brain Nexus." testId="platform-work-orders-card">
+            <WorkOrders brand={brand} pub={pub} editor={editor} />
+          </Card>
+          <Card title="Figures and comments entered by hand" sub="They stay marked as entered by hand and are never shown as figures of the platform." testId="platform-imports-card">
+            <ImportsAndNative brand={brand} editor={editor} />
+          </Card>
+        </div>
+      </details>
     </div>
   );
 }
@@ -796,7 +797,7 @@ export function PlatformsOps({ mode }: { mode: ApiMode }) {
     return (
       <Notice tone="warn">
         <span data-testid="platform-ops-offline">
-          Connector operations (configuration, work orders, receipts, imports, OAuth preparation) need the local backend; Offline Demo Mode shows none. {DISPATCH_BLOCKER}
+          Orders, receipts and imports are not part of the offline demonstration. {DISPATCH_BLOCKER}
         </span>
       </Notice>
     );

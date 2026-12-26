@@ -17,6 +17,9 @@ import { formatUtc, humanize } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { MineList } from "../m45/MineList";
+import { WorkMap } from "../m45/WorkMap";
+import { StopPanel } from "../m45/WorkStops";
 import { ConnectedOnly, clientLabel } from "./common";
 
 function Header() {
@@ -24,7 +27,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Super Admin"
       title="Platform overview"
-      subtitle="All clients, brands, accounts, automations and runs across the platform, as the backend reports them. Synthetic sandbox data only, production HOLD."
+      subtitle="All clients, brands, connected accounts, automations and runs on this platform."
       actions={<PlatformTabs current="/platform" />}
     />
   );
@@ -76,6 +79,12 @@ function Connected({ mode }: { mode: ApiMode }) {
     <ResourceGate resources={[ov]} header={<Header />} loadingLabel="Loading the platform overview…" kpis={8}>
       {() => (
         <>
+          <Header />
+          <div className="stack">
+            <MineList mode={mode} admin />
+            <WorkMap mode={mode} />
+            <StopPanel mode={mode} />
+          </div>
           <Body o={ov.state.data as PlatformOverview} />
           <ClientsPreview mode={mode} />
         </>
@@ -95,11 +104,10 @@ function Body({ o }: { o: PlatformOverview }) {
   const realReq = num(pr, "real");
   return (
     <>
-      <Header />
-      <section aria-label="Clients" className="grid grid-kpi" data-testid="platform-kpis">
+      <section aria-label="Clients" className="grid grid-kpi mt-2" data-testid="platform-kpis">
         <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={`${countText(num(c, "active"))} active · ${countText(num(c, "onboarding"))} onboarding · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`} />
         <KpiCard testId="kpi-brands" label="Brands" icon="brand" value={countText(num(t, "brands"))} note={`${countText(o.active_plans)} active plans`} />
-        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (synthetic)`} />
+        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (test data)`} />
         <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={`${countText(num(t, "members"))} members`} />
         <KpiCard testId="kpi-running" label="Running runs" icon="activity" tone="cyan" value={countText(num(t, "running_runs"))} />
         <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} note={<Link href="/platform/clients">Failed runs per client</Link>} />

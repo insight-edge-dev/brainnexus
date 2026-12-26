@@ -16,7 +16,7 @@ TENANT_PREDICATE = "current_setting('app.tenant_id'"
 # the exact privilege set the app role may hold on it).
 RLS_EXEMPT = {
     "alembic_version": ("migration bookkeeping (schema revision only); no tenant data", set()),
-    "kill_switches": ("operator-wide fail-closed switches (global/tenant/provider/platform/worker); the app may only "
+    "kill_switches": ("operator-wide fail-closed switches (global/tenant/brand/provider/platform/worker); the app may only "
                       "READ them, changes are owner/operator actions", {"SELECT"}),
 }
 # Reviewed policies that legitimately do not use the tenant predicate (0013 identity). Value: (cmd, roles that the
@@ -46,6 +46,9 @@ POLICY_EXCEPTIONS = {
     # Mission 44 (0051): work a stopped worker left behind is found across tenants. Owner-role only SELECTs, switched on
     # solely inside the SECURITY DEFINER functions production_runs_to_hand_over and publication_jobs_to_look_up, which
     # return ids (tenant, brand, record) and no content; the worker then opens each record in its own tenant scope.
+    # Mission 45 (0069): places for automated work are shared by all clients. Owner-role only SELECT, switched on solely inside
+    # the SECURITY DEFINER function automation_load, which returns counts per priority and names no client.
+    ("automation_runs", "automation_runs_load"): ("SELECT", "{" + OWNER_ROLE + "}", "app.automation_load"),
     ("brain_executions", "brain_executions_production_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.production_relay"),
     ("publication_jobs", "publication_jobs_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup"),
     ("publication_job_events", "publication_job_events_lookup"): ("SELECT", "{" + OWNER_ROLE + "}",
@@ -79,6 +82,9 @@ POLICY_EXCEPTIONS = {
     ("manual_releases", "manual_releases_sweep"): ("SELECT", "{" + OWNER_ROLE + "}", "app.manual_release_sweep"),
     ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                       "app.development_total"),
+    # Mission 45 (0068): a stop of the whole installation concerns every client, so everyone may read that it exists. The
+    # rows name no client; the API leaves out the reason and the person. Writing stays with the platform administrator.
+    ("work_pauses", "work_pauses_everyone"): ("SELECT", "{public}", "'global'"),
 }
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}

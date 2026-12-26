@@ -18,7 +18,7 @@ export const providersApi = {
       return { available: true, data: await sandboxGet<ProviderHealthList>("providers") };
     } catch (e) {
       if (e instanceof SandboxApiError && (e.status === 404 || e.status === 405)) {
-        return { available: false, reason: `the backend has no provider readiness endpoint (HTTP ${e.status})` };
+        return { available: false, reason: `the system has no provider readiness endpoint (HTTP ${e.status})` };
       }
       throw e;
     }

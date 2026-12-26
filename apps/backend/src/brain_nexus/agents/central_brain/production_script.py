@@ -18,6 +18,8 @@ HOLD = "real_hold"  # state: why this real run stopped; every later stage is BLO
 
 
 def text_of(s: dict[str, Any]) -> str:
+    if s.get("post_text"):  # Mission 45: a person wrote the words that go out with the piece
+        return "\n\n".join(x for x in (s["title"], s["post_text"], s.get("cta"), s.get("notice")) if x)
     return "\n\n".join([s["title"], s["hook"], s["key_message"], *(f"{p['heading']}. {p['text']}" for p in s["points"]),
                         s["closing"], *([s["notice"]] if s.get("notice") else [])])
 
@@ -46,9 +48,19 @@ def copy_of(s: dict[str, Any], run_id: str) -> dict[str, Any]:
 def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
     """The text under the piece: its message, its chapters or steps, the notice and the line that it was made with AI. The
     reviewer reads it in the package before the approval; a publication job makes it again from the approved script."""
-    rows = [f"{a // 60}:{a % 60:02d} {t}" for a, t in chapters] if len(chapters) >= 3 else [f"• {p['heading']}" for p in s["points"]]
     ai = MADE_WITH_AI.get(str(s.get("language") or "en"), MADE_WITH_AI["en"])
+    if s.get("post_text"):  # Mission 45
+        return "\n\n".join(x for x in (s["post_text"], s.get("cta"), s.get("notice"), ai) if x)
+    rows = [f"{a // 60}:{a % 60:02d} {t}" for a, t in chapters] if len(chapters) >= 3 else [f"• {p['heading']}" for p in s["points"]]
     return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice"), ai) if x)
+
+
+def outgoing(s: dict[str, Any], chapters: list[tuple[int, str]], *, video: bool) -> str:
+    """What a person edits: the text of the post without its title, the notice and the line about AI, which stay."""
+    if s.get("post_text"):
+        return s["post_text"]
+    whole = description({**s, "notice": None}, chapters).rsplit("\n\n", 1)[0] if video else text_of({**s, "notice": None})
+    return whole if video else whole.removeprefix(s["title"]).strip()
 
 
 def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: str) -> tuple[dict[str, Any], str] | None:
@@ -137,4 +149,4 @@ def _take(ctx: Any, rec: Any, s: dict[str, Any], prov: dict[str, Any], head: str
     return prov
 
 
-__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "overlay", "piece_sha", "text_of", "unused", "write"]
+__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "outgoing", "overlay", "piece_sha", "text_of", "unused", "write"]

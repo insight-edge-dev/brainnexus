@@ -329,6 +329,8 @@ class AgentFactoryParams(BrainModel):
     limits: CapacityLimitsIn
     target: FactoryTargetIn
     proposal: RoleProposalIn | None = None
+    # Mission 45: ``stored_runs``: this server counted the figures itself (core/brand_places.py); an approval then takes effect
+    measured: Literal["stated", "stored_runs"] = "stated"
 
     @model_validator(mode="after")
     def _proposal_for_capability(self) -> "AgentFactoryParams":

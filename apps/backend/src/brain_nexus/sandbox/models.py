@@ -1335,7 +1335,8 @@ class AgentFactoryResult(ResponseModel):
     approval_requirement: str | None = None
     capacity_label: str | None = None
     created_at: str | None = None
-    activated: Literal[False] = False
+    measured_here: bool = Field(default=False, description="this server counted the figures; an approval then takes effect")
+    activated: bool = Field(default=False, description="the approved number is in force in the queue of the brand")
     registry_changed: Literal[False] = False
     published: Literal[False] = False
     synthetic: Literal[True] = True

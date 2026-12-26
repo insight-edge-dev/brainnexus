@@ -126,7 +126,7 @@ def continue_run(svc: Any, app: Any, store: Any, tid: str, run_id: str) -> dict[
         if run["status"] != "awaiting_approval" or decision not in DECIDED or not prod:
             return {"run_id": str(rid), "status": run["status"], "reason": run["error_code"]}
         test = run["trigger"] == "test"
-        ClientStore.require_executable(conn, tid, synthetic_test=test)
+        ClientStore.require_executable(conn, tid, synthetic_test=test, brand=run["brand_id"])
         fenced = TK.is_stale(conn, tid, run["brand_id"], dict(r), lock="share")
         if not fenced and OT.off_ref(conn, tid, run["brand_id"], "automation", str(run["automation_id"])):
             raise ClientError(409, OT.OFF_CODE, "an owner switched this client, brand or automation OFF")
