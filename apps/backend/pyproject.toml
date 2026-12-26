@@ -17,6 +17,8 @@ dependencies = [
   "cryptography==51.0.0",  # B7: OIDC JWS (RSA/EC) signature verification only; Apache-2.0 OR BSD-3-Clause
   "pillow==13.0.0",  # B7: deterministic local image rendering (PNG/JPEG); MIT-CMU
   "websockets==17.4",  # FM-2 Realtime speech adapter imports it directly (was transitive via langgraph-sdk/langsmith; same version); BSD-3-Clause
+  "pypdf==7.2.0",  # Mission 45: text of supplied PDF files, in a separate process; BSD-3-Clause
+  "openpyxl==3.1.5",  # Mission 45: cells of supplied XLSX files, in a separate process; MIT
 ]
 
 [dependency-groups]

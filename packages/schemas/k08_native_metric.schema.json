@@ -8,9 +8,45 @@
       "title": "Channel Id",
       "type": "string"
     },
+    "confidence": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confidence"
+    },
+    "confidence_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confidence Reason"
+    },
     "definition_version": {
       "title": "Definition Version",
       "type": "integer"
+    },
+    "denominator": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Denominator"
     },
     "evidence_class": {
       "enum": [
@@ -54,6 +90,18 @@
       ],
       "default": null,
       "title": "Missing Reason"
+    },
+    "numerator": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Numerator"
     },
     "observed_at": {
       "title": "Observed At",

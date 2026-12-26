@@ -264,6 +264,7 @@ class KnowledgeGrantList(_Out):
 
 class KnowledgeStatusOut(_Out):
     status: str
+    held: int | None = None  # Mission 45: how many runs and approvals now wait because of a withdrawal
 
 
 class KnowledgeReasonIn(_In):
@@ -318,6 +319,9 @@ class ClientIntelItem(_Out):
     collected_at: str | None = None
     expires_at: str | None = None
     reviewed_at: str | None = None
+    revoked_by: str | None = None
+    revoked_at: str | None = None
+    revoke_reason: str | None = None
 
 
 class ClientIntelList(_Out):
@@ -340,7 +344,7 @@ class SharedKnowledgeIn(_In):
 
 class SharedKnowledgeItem(_Out):
     item_id: str
-    node_id: str
+    node_id: str | None = None  # Mission 45: none = for the whole platform
     node_path: str | None = None
     title: str
     content: str
@@ -354,6 +358,9 @@ class SharedKnowledgeItem(_Out):
     published_at: str | None = None
     collected_at: str | None = None
     expires_at: str | None = None
+    revoked_by: str | None = None
+    revoked_at: str | None = None
+    revoke_reason: str | None = None
 
 
 class SharedKnowledgeList(_Out):
@@ -419,6 +426,8 @@ class KnowledgeSourceIn(_In):
     source_type: Literal["website", "rss_feed", "api", "dataset", "publication", "manual_entry", "fixture",
                          "youtube_channel", "competitor", "social", "licensed_data", "document",
                          "client_knowledge"] | None = None
+    trust: Literal["high", "normal", "low"] = "normal"
+    fresh_for_days: int | None = Field(default=None, ge=1, le=3650)
     competitor_label: str | None = Field(default=None, min_length=1, max_length=120)
     url: str | None = Field(default=None, max_length=2048)
     permission_basis: Literal["own_property", "public_api_terms", "licensed", "client_supplied", "open_license"]
@@ -435,6 +444,13 @@ class KnowledgeSourceIn(_In):
     sandbox_interval_seconds: Literal[30, 60] | None = None
     backfill_days: int = Field(default=30, ge=1, le=365)
     retention_days: int = Field(default=365, ge=1, le=3650)
+
+
+class KnowledgeSourceChange(_In):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    fetch_interval_minutes: int | None = Field(default=None, ge=5, le=43200)
+    trust: Literal["high", "normal", "low"] | None = None
+    fresh_for_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class KnowledgeSourceStatusIn(_In):
@@ -477,6 +493,10 @@ class KnowledgeSourceOut(_Out):
     consecutive_failures: int = 0
     next_retry_at: str | None = None
     last_error_code: str | None = None
+    trust: Literal["high", "normal", "low"] = "normal"
+    fresh_for_days: int | None = None
+    next_collection_at: str | None = None
+    compliance_notes: str | None = None
     synthetic: bool
     created_by: str
     created_at: str | None = None
@@ -487,6 +507,7 @@ class KnowledgeSourceList(_Out):
     level: str
     tenant_id: str
     sources: list[KnowledgeSourceOut]
+    may_change: bool = False
     network_access: bool
     label: str
 
@@ -664,6 +685,10 @@ class ComposedItem(_Out):
     found_by: list[str] = []  # the words of the question this item answers
     meaning: bool = False     # found or placed by its meaning too
     claim_support: bool
+    entry_id: str | None = None  # Mission 45: the entry of the library and its version
+    version: int | None = None
+    trust: str = "normal"
+    brand_only: bool = False
     provenance: ComposedProvenance
     synthetic: bool
 
@@ -730,6 +755,20 @@ class WhyInfluenceOut(_Out):
     writing_guidance: list[str] = []
 
 
+class WhySaidOut(_Out):
+    """One thing the client said. ``why``: the reason it was not followed."""
+    name: str | None = None
+    text: str
+    source: str
+    why: str | None = None
+
+
+class WhyClientVoiceOut(_Out):
+    settings: list[WhySaidOut]
+    wishes: list[WhySaidOut]
+    not_followed: list[WhySaidOut]
+
+
 class WhyThisTopic(_Out):
     execution_id: str
     tenant_id: str
@@ -743,6 +782,7 @@ class WhyThisTopic(_Out):
     references: list[KnowledgeReference]
     counts: dict[str, int]
     influence: WhyInfluenceOut | None = None
+    client_voice: WhyClientVoiceOut | None = None  # Mission 45
     synthetic: bool | None = None
     label: str
 
@@ -1316,6 +1356,9 @@ def _source_routes(r: APIRouter, base: str, level: str, svc: Any, acq: Any, call
                        authorization: str | None = Header(default=None)):
             return call(acq.set_status, svc.principal(authorization), level, tenant_id, source_id, body.status)
 
+        def change(tenant_id: str, source_id: str, body: KnowledgeSourceChange, authorization: str | None = Header(default=None)):
+            return call(acq.change_source, svc.principal(authorization), level, tenant_id, source_id, body.model_dump(exclude_unset=True))
+
         def collect(tenant_id: str, source_id: str, body: KnowledgeCollectIn,
                     idempotency_key: str | None = Header(default=None),
                     authorization: str | None = Header(default=None)):
@@ -1342,6 +1385,9 @@ def _source_routes(r: APIRouter, base: str, level: str, svc: Any, acq: Any, call
                        authorization: str | None = Header(default=None)):
             return call(acq.set_status, svc.principal(authorization), level, None, source_id, body.status)
 
+        def change(source_id: str, body: KnowledgeSourceChange, authorization: str | None = Header(default=None)):  # type: ignore[misc]
+            return call(acq.change_source, svc.principal(authorization), level, None, source_id, body.model_dump(exclude_unset=True))
+
         def collect(source_id: str, body: KnowledgeCollectIn,  # type: ignore[misc]
                     idempotency_key: str | None = Header(default=None),
                     authorization: str | None = Header(default=None)):
@@ -1358,6 +1404,7 @@ def _source_routes(r: APIRouter, base: str, level: str, svc: Any, acq: Any, call
     routes = (("", list_sources, "GET", KnowledgeSourceList, 200, "list"),
               ("", create_source, "POST", KnowledgeSourceOut, 201, "create"),
               ("/{source_id}", get_source, "GET", KnowledgeSourceOut, 200, "get"),
+              ("/{source_id}", change, "PATCH", KnowledgeSourceOut, 200, "change"),
               ("/{source_id}/status", set_status, "POST", KnowledgeSourceOut, 200, "set_status"),
               ("/{source_id}/collect", collect, "POST", KnowledgeRunOut, 200, "collect"),
               ("/{source_id}/runs", runs, "GET", KnowledgeRunList, 200, "runs"),

@@ -20,6 +20,7 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -32,6 +33,30 @@ from brain_nexus.memory import revocation, search, semantic
 
 KNOWLEDGE_KINDS = frozenset({"knowledge", "guideline", "tone", "audience"})
 AGENT_KINDS = frozenset({"content_history", "feedback"})
+IN_FORCE = "(m.expires_at IS NULL OR m.expires_at > now())"  # Mission 45: past its end date an entry is history, never used
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What the person who adds an entry knows about it (Mission 45, contract K03). All optional; nothing is guessed."""
+
+    confidence: str | None = None  # low | medium | high, always with its reason
+    confidence_reason: str | None = None
+    expires_at: datetime | None = None
+    retention_rule: str | None = None  # until_replaced | until_end_date
+
+    def checked(self) -> "Facts":
+        if self.confidence not in (None, "low", "medium", "high"):
+            raise ValueError("confidence must be low, medium or high")
+        if (self.confidence is None) != (not (self.confidence_reason or "").strip()):
+            raise ValueError("say how sure this is together with the reason for it")
+        if self.expires_at is not None:
+            if self.expires_at.tzinfo is None:
+                raise ValueError("the end date needs a time zone")
+            if self.expires_at <= datetime.now(self.expires_at.tzinfo):
+                raise ValueError("the end date must lie in the future")
+        return Facts(self.confidence, (self.confidence_reason or "").strip() or None, self.expires_at,
+                     "until_end_date" if self.expires_at else "until_replaced")
 
 
 def _by_relevance(rows: list[dict[str, Any]], topic: str, meaning: Any = None) -> list[tuple[dict[str, Any], float]]:
@@ -82,7 +107,8 @@ class BrandMemory:
     ledger: revocation.TombstoneLedger | None = None  # M38 lane I: optional out-of-DB tombstone journal
 
     def _insert(self, p: Principal, brand_id: str, *, kind: str, title: str | None, content: str, source_ref: str,
-                trusted: bool, status: str, tags: tuple[str, ...], supersedes: uuid.UUID | None = None) -> uuid.UUID:
+                trusted: bool, status: str, tags: tuple[str, ...], supersedes: uuid.UUID | None = None,
+                facts: Facts = Facts()) -> uuid.UUID:
         authorize_brand(p, p.scope.tenant_id, brand_id)
         if not source_ref or not source_ref.strip():
             raise ValueError("source_ref (provenance) is required")
@@ -107,22 +133,25 @@ class BrandMemory:
                 version = int(prev[0]) + 1 if kind != "feedback" else 1
             conn.execute(text(
                 "INSERT INTO memory_items (item_id, tenant_id, brand_id, property_id, content, embedding, trust, kind,"
-                " title, source_ref, version, supersedes, status, tags, content_sha256, created_by)"
-                " VALUES (:i, :t, :b, :p, :c, CAST(:e AS vector), :tr, :k, :ti, :s, :v, :sup, :st, :tags, :h, :by)"),
+                " title, source_ref, version, supersedes, status, tags, content_sha256, created_by, confidence,"
+                " confidence_reason, expires_at, retention_rule)"
+                " VALUES (:i, :t, :b, :p, :c, CAST(:e AS vector), :tr, :k, :ti, :s, :v, :sup, :st, :tags, :h, :by, :cf, :cr, :x, :rr)"),
                 {"i": item_id, "t": p.scope.tenant_id, "b": brand_id, "p": p.scope.property_id, "c": content,
                  "e": embed(content), "tr": "trusted" if trusted else "quarantined", "k": kind, "ti": title,
                  "s": source_ref, "v": version, "sup": supersedes, "st": status, "tags": list(tags),
-                 "h": sha, "by": p.actor_id})
+                 "h": sha, "by": p.actor_id, "cf": facts.confidence, "cr": facts.confidence_reason, "x": facts.expires_at,
+                 "rr": facts.retention_rule})
         return item_id
 
     # ---- writes -----------------------------------------------------------------------------------
     def add_knowledge(self, p: Principal, brand_id: str, *, kind: str, title: str, content: str, source_ref: str,
-                      tags: tuple[str, ...] = (), supersedes: uuid.UUID | None = None) -> uuid.UUID:
+                      tags: tuple[str, ...] = (), supersedes: uuid.UUID | None = None,
+                      facts: Facts = Facts()) -> uuid.UUID:
         if kind not in KNOWLEDGE_KINDS:
             raise ValueError(f"kind must be one of {sorted(KNOWLEDGE_KINDS)}")
         require_role(p, "brand_editor")
         return self._insert(p, brand_id, kind=kind, title=title, content=content, source_ref=source_ref,
-                            trusted=True, status="active", tags=tags, supersedes=supersedes)
+                            trusted=True, status="active", tags=tags, supersedes=supersedes, facts=facts.checked())
 
     def record_content(self, p: Principal, brand_id: str, *, title: str, content: str, source_ref: str,
                        tags: tuple[str, ...] = ()) -> uuid.UUID:
@@ -181,17 +210,19 @@ class BrandMemory:
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             rows = conn.execute(text(
                 "SELECT m.item_id, m.brand_id, m.kind, m.title, m.content, m.source_ref, m.version, m.supersedes,"
-                " m.status, m.tags, m.trust, m.content_sha256, m.created_at FROM memory_items m"
+                " m.status, m.tags, m.trust, m.content_sha256, m.created_at, m.confidence, m.confidence_reason, m.expires_at,"
+                " m.retention_rule FROM memory_items m"
                 " WHERE m.brand_id = :b AND " + where + " ORDER BY m.created_at, m.item_id"),
                 {"b": brand_id, **params}).mappings().all()
         return [dict(r) for r in rows]
 
     def knowledge(self, p: Principal, brand_id: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (),
                   limit: int = 12) -> list[dict[str, Any]]:
-        """Latest active, trusted, non-superseded items of ``kinds``; optional tag overlap filter."""
+        """Latest active, trusted, non-superseded items of ``kinds`` that have not reached their end date; optional tag
+        overlap filter. An expired newest version ends the entry: the version it replaced does not come back."""
         where = ("m.kind = ANY(:k) AND m.trust = 'trusted' AND m.status = 'active' AND NOT EXISTS"
                  " (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id AND n.kind = m.kind)"
-                 " AND " + revocation.item_not_tombstoned("m"))  # M38 lane I
+                 " AND " + revocation.item_not_tombstoned("m") + " AND " + IN_FORCE)  # M38 lane I
         params: dict[str, Any] = {"k": list(kinds)}
         if tags:
             where += " AND m.tags && :tags"
