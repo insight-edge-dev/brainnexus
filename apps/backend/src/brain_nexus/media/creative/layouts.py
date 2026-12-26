@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import illustration as ill
 from brain_nexus.media.creative import language as lang
+from brain_nexus.media.creative import stills as ST
 from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _est_lines, _px, _size, _t, _u
 from brain_nexus.media.creative.illustration import _n
 from brain_nexus.media.creative.palette import contrast, ensure_contrast, luminance
@@ -677,6 +678,8 @@ def timeline(s: PageSpec, z: dict[str, float]) -> str:
 
 def thumbnail(s: PageSpec, z: dict[str, float]) -> str:
     """One short message, one picture, read at a glance in a feed: the picture fills its half of the frame."""
+    if ST.of(s) is not None:  # a directed piece: a cover made like a poster
+        return ST.page(s, z)
     if s.image is not None and not s.presenter:
         from brain_nexus.media.creative import photo as PH
 
@@ -738,7 +741,7 @@ def base_strip(s: PageSpec, h: float) -> str:
 
 FAMILY = {"editorial_split": editorial, "data_hero": data_hero, "typographic_poster": poster,
           "framework_grid": framework, "comparison_split": comparison, "myth_fact": myth_fact,
-          "checklist_card": checklist, "timeline_flow": timeline}
+          "checklist_card": checklist, "timeline_flow": timeline, ST.FAMILY: ST.page}
 
 
 def css(s: PageSpec) -> str:
@@ -767,7 +770,7 @@ def css(s: PageSpec) -> str:
 .xcols{{display:flex;gap:{_px(22 * u)};width:100%}}
 .xcol{{flex:1 1 0;min-width:0;border-top:{_px(6 * u)} solid var(--accent);padding-top:{_px(14 * u)}}}
 .strongish{{font-weight:640}}
-"""
+{ST.css(s)}"""
 
 
 __all__ = ["CALLOUT_MIN", "FAMILY", "LAYOUT_VERSION", "css", "drawn", "picture", "presenter_card", "stage", "thumbnail"]
