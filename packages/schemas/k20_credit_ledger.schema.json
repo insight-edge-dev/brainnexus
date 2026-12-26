@@ -2,7 +2,7 @@
   "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K20 schema generated from brain_nexus.core.rc4_contracts.K20CreditLedgerEntry (thin typed mirror of table credit_ledger_entries); field mapping: packages/schemas/rc4_contract_field_map.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only.",
+  "description": "One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only.\n``brand_id`` null: the client's own wallet.",
   "properties": {
     "actor_id": {
       "title": "Actor Id",
@@ -13,11 +13,17 @@
       "type": "integer"
     },
     "brand_id": {
-      "title": "Brand Id",
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Brand Id"
     },
     "consumed_delta": {
-      "minimum": 0,
       "title": "Consumed Delta",
       "type": "integer"
     },
@@ -36,6 +42,42 @@
       ],
       "title": "Execution Id"
     },
+    "expires_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expires At"
+    },
+    "expires_grant": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expires Grant"
+    },
+    "grant_kind": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Grant Kind"
+    },
     "granted_delta": {
       "title": "Granted Delta",
       "type": "integer"
@@ -49,7 +91,9 @@
         "grant",
         "reserve",
         "settle",
-        "release"
+        "release",
+        "adjustment",
+        "expiry"
       ],
       "title": "Kind",
       "type": "string"

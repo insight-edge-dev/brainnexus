@@ -38,7 +38,7 @@ export function ScopeTable({ status, testId = "scope-table" }: { status: ReturnT
       </div>
       {status.missingRequired.length ? (
         <p className="small" role="note" data-testid={`${testId}-missing`}>
-          Missing required permission: {status.missingRequired.join(", ")}. Reconnect and allow it; the backend refuses publication without it (SCOPES_INSUFFICIENT).
+          Missing required permission: {status.missingRequired.join(", ")}. Reconnect and allow it; the system refuses publication without it.
         </p>
       ) : null}
     </div>

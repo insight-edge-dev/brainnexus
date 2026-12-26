@@ -28,6 +28,7 @@ import {
   readAi,
   readMedia,
   readWaiting,
+  RUNS_SHOWN,
   type ProductionPipeline,
   type ProductionRunList,
   type ProductionRunOut,
@@ -52,6 +53,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { PieceCredits } from "../m45/commercial/PieceCredits";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { ProductionActivityPanel, ProductionRecovery } from "./ProductionActivity";
 import { StageProgress, countsFrom } from "../ui/StageProgress";
@@ -76,9 +78,9 @@ const PIPELINE_TEXT: Record<ProductionPipeline, string> = {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Workspace · Production"
+      eyebrow="Production"
       title="Production Runs"
-      subtitle="Run a content production end to end on the sandbox through 19 stages, from research to an optimization proposal. Nothing is published, spent or sent to a provider from this page; holds are shown as holds."
+      subtitle="Produce one piece from research to a finished result and follow each step. The result waits for approval; nothing is published from this page."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -126,7 +128,7 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
   const ai = readAi(run.ai);
   const requester = !!actorId && actorId === run.requested_by;
   let advanceReason: string | null = null;
-  if (offline) advanceReason = "Offline Demo Mode: advancing needs the backend";
+  if (offline) advanceReason = "Offline Demo Mode: advancing needs the system";
   else if (!requester) advanceReason = `Only the requester (${run.requested_by}) can advance this run`;
   else if (!isAwaiting(run.run_status)) advanceReason = `Nothing to advance: the run is ${humanize(run.run_status)}`;
   async function advance() {
@@ -226,7 +228,7 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
       </div>
       {advanceReason && (
         <p className="small muted" data-testid="production-advance-reason">
-          {advanceReason}. The backend decides whether the run can continue.
+          {advanceReason}. The system decides whether the run can continue.
         </p>
       )}
       {error && <Notice tone="bad">{error}</Notice>}
@@ -289,6 +291,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
   const [background, setBackground] = useState<Background>("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [started, setStarted] = useState(0);
   const t = topic.trim();
   const reason = disabledReason ?? (!brand ? "No brand in scope" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
   async function start() {
@@ -296,6 +299,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
     setError(null);
     try {
       onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(background !== "auto" ? { design: { background } } : {}) }, newKey()));
+      setStarted((n) => n + 1);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -328,7 +332,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
           <div className="field">
             <label htmlFor={`${id}-m`}>AI mode</label>
             <select id={`${id}-m`} className="select" value={aiMode} disabled={busy || !!disabledReason} onChange={(e) => setAiMode(e.target.value as (typeof CONSOLE_AI_MODES)[number])} data-testid="production-ai-mode">
-              <option value="mock">Mock (synthetic, not AI-generated)</option>
+              <option value="mock">Simulated (test data, not AI-generated)</option>
               <option value="deterministic">Deterministic (no model)</option>
               <option value="real" disabled>
                 Real: {REAL_MODE_REASON}
@@ -337,10 +341,11 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
           </div>
           <BackgroundField value={background} onChange={setBackground} disabled={busy || !!disabledReason} testId="production-background" />
           <div className="field span-2">
-            <label htmlFor={`${id}-t`}>Topic (optional, 3–200 characters; the backend uses its default otherwise)</label>
+            <label htmlFor={`${id}-t`}>Topic (optional, 3–200 characters; the system uses its default otherwise)</label>
             <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!disabledReason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />
           </div>
         </div>
+        <PieceCredits key={started} pipeline={pipeline} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={dis} title={reason ?? ""} onClick={start} data-testid="production-submit">
             <Icon name="activity" size={14} /> {busy ? "Starting…" : "Run production"}
@@ -373,7 +378,7 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
     <ResourceGate resources={[brands]} header={<Header />} loadingLabel="Loading production runs…" rows={2}>
       {() => {
         const d = runs.state.data;
-        const disabledReason = offline ? "Offline Demo Mode: production runs need the backend" : d && !d.available ? `Production runs are not available: ${d.reason}` : null;
+        const disabledReason = offline ? "Offline Demo Mode: production runs need the system" : d && !d.available ? `Production runs are not available: ${d.reason}` : null;
         return (
           <>
             <Header onRefresh={offline ? undefined : runs.refresh} />
@@ -419,11 +424,18 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
                           No production run yet for this brand.
                         </p>
                       ) : (
-                        <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                          {items.map((r) => (
-                            <RunRow key={r.run_id} s={r} brand={brand} actorId={actorId} offline={offline} />
-                          ))}
-                        </ul>
+                        <>
+                          <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                            {items.map((r) => (
+                              <RunRow key={r.run_id} s={r} brand={brand} actorId={actorId} offline={offline} />
+                            ))}
+                          </ul>
+                          {list.items.length >= RUNS_SHOWN && (
+                            <p className="small" data-testid="production-older">
+                              These are the newest {RUNS_SHOWN}. <Link href="/executions">Older runs are in the list of all runs</Link>, with a search and filters.
+                            </p>
+                          )}
+                        </>
                       );
                     }}
                   </SectionState>

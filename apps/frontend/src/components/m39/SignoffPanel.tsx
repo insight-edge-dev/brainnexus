@@ -170,7 +170,7 @@ function Revision({ v, roles, act, onRevised }: { v: SignoffView; roles: string[
     <div className="stack" style={{ gap: "0.5rem" }}>
       <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap", alignItems: "end" }}>
         <div className="field" style={{ flex: "1 1 320px" }}>
-          <label htmlFor={`${id}-h`}>Revised content asset hash (sha256)</label>
+          <label htmlFor={`${id}-h`}>Checksum of the changed content</label>
           <input id={`${id}-h`} className="input mono" data-testid="revision-hash" value={hash} maxLength={64} disabled={!!block || final} onChange={(e) => (setHash(e.target.value.toLowerCase()), act.done && act.reset())} />
         </div>
         <button type="button" className="btn btn-sm" data-testid="revision-open" disabled={!!block || final || !ok || act.busy} onClick={() => setOpen(true)}>

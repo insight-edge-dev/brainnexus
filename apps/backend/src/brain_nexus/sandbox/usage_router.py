@@ -223,6 +223,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             rows = [dict(x) for x in conn.execute(text(
                 "SELECT * FROM usage_records WHERE tenant_id=:t AND (brand_id=:b OR (:s AND brand_id IS NULL))"
+                " AND source <> 'PROVIDER_GATEWAY'"  # Mission 45: what we really order is for the platform administrator only
                 " ORDER BY occurred_at DESC, usage_record_id LIMIT :n"),
                 {"t": p.scope.tenant_id, "b": b, "s": include_shared, "n": max(1, min(limit, 500))}).mappings()]
         return {"items": [record_out(x) for x in rows], "next_cursor": None, "synthetic": True}

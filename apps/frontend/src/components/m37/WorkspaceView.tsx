@@ -50,6 +50,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { BrandWords } from "../m45/BrandWords";
 import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
@@ -59,9 +60,9 @@ import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote
 function Header() {
   return (
     <PageHeader
-      eyebrow="Client workspace"
+      eyebrow="Workspace"
       title="Workspace"
-      subtitle="One client organization and its brands: settings, connected accounts, knowledge base and activity. Synthetic sandbox only, live publishing OFF."
+      subtitle="One organization and its brands: settings, connected channels, people, knowledge, activity and use."
     />
   );
 }
@@ -242,9 +243,15 @@ function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: Workspa
   const load = useCallback(() => clientsApi.brand(tid, brandId), [tid, brandId]);
   const b = useSandbox<BrandOut>(mode, load);
   const saveAction = useAction(); // survives the BrandForm remount that a saved version causes
+  const wordAction = useAction();
   return (
     <ResourceGate resources={[b]} header={null} loadingLabel="Loading brand settings…" rows={1}>
-      {() => <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />}
+      {() => (
+        <>
+          <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />
+          <BrandWords tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={wordAction} onSaved={b.refresh} />
+        </>
+      )}
     </ResourceGate>
   );
 }
@@ -544,11 +551,11 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
         >
           <p>
             {transition.to === "connected_synthetic"
-              ? "A synthetic connection only: no real platform authorization is made and live publishing stays OFF."
+              ? "A test connection only: no real platform authorization is made and live publishing stays OFF."
               : transition.to === "disabled"
                 ? "Suspending the account stops every automation from targeting it; its history stays readable."
                 : transition.to === "draft" && transition.a.status === "disabled"
-                  ? "Resuming returns the account to draft: it must be authorized again (synthetic) before automations can target it."
+                  ? "Resuming returns the account to draft: it must be authorized again (test data) before automations can target it."
                   : "The change is versioned and audited."}
           </p>
         </ReasonDialog>
@@ -595,7 +602,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
   const chosen = connectors?.find((c) => c.platform === platform) ?? null;
   const errs = [
     !platform ? "Platform: required" : null,
-    chosen && chosen.state !== "ENABLED_PLANNING" ? `${chosen.label} is ${PLATFORM_STATE_TEXT[chosen.state] ?? chosen.state}: ${chosen.reason}. The backend records it as disabled.` : null,
+    chosen && chosen.state !== "ENABLED_PLANNING" ? `${chosen.label} is ${PLATFORM_STATE_TEXT[chosen.state] ?? chosen.state}: ${chosen.reason}. The system records it as disabled.` : null,
     !handle.trim() ? "Handle: required" : textSecretErr("Handle", handle),
     !name.trim() ? "Display name: required" : textSecretErr("Display name", name),
     credentialErr(cred),
@@ -897,7 +904,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
               })
           }
         >
-          <p>Only approved chunks may support a claim. The backend refuses a review by the chunk&apos;s own author.</p>
+          <p>Only approved chunks may support a claim. The system refuses a review by the chunk&apos;s own author.</p>
         </ReasonDialog>
       ) : null}
       <div className="grid grid-2">
@@ -1100,7 +1107,7 @@ function Activity({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
                         </div>
                         <div className="list-sub">
                           <code>{shortId(r.run_id)}</code> · {r.created_at ? formatUtc(r.created_at) : "time not reported"}
-                          {r.error_code ? ` · ${r.error_code}` : ""} · synthetic
+                          {r.error_code ? ` · ${r.error_code}` : ""} · test
                         </div>
                       </div>
                     </li>
@@ -1273,7 +1280,7 @@ function BillingBody({ d }: { d: UsageOut }) {
                     <th scope="col">Provider</th>
                     <th scope="col">Operation</th>
                     <th scope="col" className="num">Requests</th>
-                    <th scope="col" className="num">Mock</th>
+                    <th scope="col" className="num">Simulated</th>
                     <th scope="col" className="num">Cost</th>
                   </tr>
                 </thead>

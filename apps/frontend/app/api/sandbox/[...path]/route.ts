@@ -56,17 +56,19 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
   // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
-  const session = req.cookies.get("__Host-bn_session")?.value;
+  // Mission 45: somebody who wants to become a client has no sign-in. These calls carry no identity at all.
+  const nobody = path[0] === "sign-up" && (path.length === 1 || (path.length === 2 && path[1] === "state"));
+  const session = nobody ? undefined : req.cookies.get("__Host-bn_session")?.value;
   if (sessionOnly()) {
-    if (!session) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
+    if (!session && !nobody) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
     if (!["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) {
       return unavailable("Same-origin request required.", 403, "ORIGIN_REQUIRED");
     }
   }
   // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
   // labels fall back to the default token). Each token is pinned to its own scope by the backend.
-  const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
-  if (!token && !session) {
+  const token = nobody ? undefined : tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
+  if (!token && !session && !nobody) {
     return unavailable(
       "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",
       503,
@@ -86,7 +88,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     headers.cookie = `__Host-bn_session=${session}`;
     const origin = sameOrigin(req);
     if (origin) headers.origin = origin;
-  } else {
+  } else if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
   withClientAddress(headers, req);

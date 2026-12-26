@@ -31,16 +31,16 @@ const EMPTY: ResearchRunList = { items: [], next_cursor: null, synthetic: true }
 
 /** Backend failure codes and what each HOLD means (texts mirror research_pipeline.finalize_w02/w03). */
 const HELD_MEANING: Record<string, string> = {
-  SOURCE_NOT_AUTHORIZED: "No admissible source: every connector was stopped or refused. The gap is routed to W04 manual evidence.",
+  SOURCE_NOT_AUTHORIZED: "No admissible source: every connector was stopped or refused. A person has to enter it by hand.",
   CONFLICTING_EVIDENCE: "Sources disagree: the signal is held and clarification is requested. Nothing is stated as fact.",
-  PENDING_EVIDENCE: "No signal could be verified yet: it stays pending evidence and is routed to W04 manual evidence.",
+  PENDING_EVIDENCE: "No signal could be verified yet: it waits until a person enters evidence by hand.",
   NO_CANDIDATE_SIGNAL: "No admissible, unexpired candidate signal: nothing was queued.",
 };
 
 const RULES = [
-  "Nothing is fetched from a network: records and signals are manual exports or explicitly synthetic fixtures supplied with the request.",
-  "Only the manual export and synthetic fixture connectors are admitted; real connectors are disabled stubs (entitlement pending an owner) and cannot be enabled here.",
-  "No scraping, rank checks or assumed paid connector. A source without an authorization basis becomes a gap routed to W04.",
+  "Nothing is fetched from the internet: the figures come from exports or are test data.",
+  "Only exports and test data are accepted; real sources are not connected.",
+  "No scraping, rank checks or assumed paid connector. A source without permission is left out and a person enters it by hand.",
   "A delayed, unavailable or failed fetch is reported as such: coverage is Missing, never 0, and today's counters never stand for history.",
   "Signal claims are untrusted until verified; conflicting evidence is held. Opportunities are never published or dispatched automatically.",
   "Every run ends pending an independent named human in Approvals (never the requester) or HELD with its reason.",
@@ -49,9 +49,9 @@ const RULES = [
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W02 · W03"
+      eyebrow="Operations"
       title="Research"
-      subtitle="Historical source backfill (W02) and signal monitoring (W03) as the sandbox backend reported them: source admission, coverage, verification and the queue waiting for a named human. Nothing is fetched, published or dispatched from here."
+      subtitle="Older material and new signals for a brand: which sources were accepted, what they cover, and what waits for a decision of a person. Nothing is fetched or published from here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -141,7 +141,7 @@ function Meta({ r }: { r: ResearchRunResult }) {
         {r.evidence_synthetic_only ? (
           <>
             {" "}
-            (synthetic only; cannot be real evidence) <SyntheticLabel />
+            (test data only; cannot be real evidence) <SyntheticLabel />
           </>
         ) : null}
       </dd>
@@ -153,7 +153,7 @@ function Meta({ r }: { r: ResearchRunResult }) {
           </dd>
         </>
       ) : null}
-      <dt>Routed to W04</dt>
+      <dt>To be entered by hand</dt>
       <dd data-testid="research-route-w04">{r.route_to_w04?.length ? r.route_to_w04.join(", ") : "none"}</dd>
       <dt>Outcome</dt>
       <dd>
@@ -295,7 +295,7 @@ function ResearchRun({ r }: { r: ResearchRunResult }) {
       testId={wf === "W02" ? "w02-run" : "w03-run"}
       title={
         <>
-          {wf === "W02" ? "Historical backfill (W02)" : "Signal queue (W03)"} <SyntheticLabel />
+          {wf === "W02" ? "Historical backfill" : "Signal queue"} <SyntheticLabel />
         </>
       }
       approvalWhat={wf === "W02" ? "whether this evidence becomes searchable for the brand (nothing is fetched)" : "whether this queue is accepted for planning (nothing is dispatched)"}
@@ -338,7 +338,7 @@ function Connectors({ d }: { d: ResearchConnectorList }) {
                   <th scope="row">
                     <code>{c.connector_id}</code>
                   </th>
-                  <td>{c.kind === "real" ? "Real (disabled stub)" : c.kind === "mock" ? "Synthetic fixture" : humanize(c.kind)}</td>
+                  <td>{c.kind === "real" ? "Real (disabled stub)" : c.kind === "mock" ? "Test data" : humanize(c.kind)}</td>
                   <td>{c.provider_category}</td>
                   <td data-testid="connector-entitlement">{c.entitlement === "UNKNOWN_PENDING_OWNER" ? "Unknown (pending owner)" : humanize(c.entitlement)}</td>
                   <td>{c.paid === true ? "Paid" : c.paid === false ? "No" : "Unknown"}</td>
@@ -397,7 +397,7 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
               <h2>
                 How this page reports <SyntheticLabel />
               </h2>
-              <p>Sandbox runs only: synthetic data can never satisfy a gate.</p>
+              <p>Everything below comes from test runs and is no evidence.</p>
             </div>
           </div>
           <div className="card-body">
@@ -405,23 +405,23 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
           </div>
         </section>
         <Connectors d={connectors.state.data} />
-        <section className="stack" data-testid="research-w02" aria-label="Historical backfill (W02)">
-          <h2>Historical backfill (W02)</h2>
+        <section className="stack" data-testid="research-w02" aria-label="Historical backfill">
+          <h2>Historical backfill</h2>
           <BackfillForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           {w02.length === 0 ? (
             <EmptyState icon="database" title="No backfill runs yet" testId="w02-empty">
-              A W02 run admits manual or synthetic sources and validates their historical records.
+              Enter an export with older figures; it is checked.
             </EmptyState>
           ) : (
             w02.map((r) => <ResearchRun key={r.execution_id} r={r} />)
           )}
         </section>
-        <section className="stack" data-testid="research-w03" aria-label="Signal monitoring (W03)">
-          <h2>Signal monitoring (W03)</h2>
+        <section className="stack" data-testid="research-w03" aria-label="Signal monitoring">
+          <h2>Signal monitoring</h2>
           <SignalsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
           {w03.length === 0 ? (
             <EmptyState icon="search" title="No signal runs yet" testId="w03-empty">
-              A W03 run verifies candidate signals and queues opportunities for a named human.
+              Enter what you noticed; it is checked and waits for a person.
             </EmptyState>
           ) : (
             w03.map((r) => <ResearchRun key={r.execution_id} r={r} />)
