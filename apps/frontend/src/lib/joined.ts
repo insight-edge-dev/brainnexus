@@ -22,17 +22,22 @@ const set = (label: string, icon: IconName, pages: Record<string, string>): Join
 
 export const JOINED: JoinedPages[] = [
   // before the sets it takes pages from: a page stands in the first set of the navigation that has it
-  { ...set("Intelligence", "cpu", { "/platform/feed": "Data Feed", "/platform/library": "Library", "/platform/taxonomy": "Categories", "/platform/taxonomy/authorizations": "Per client", "/prompts": "Agents and prompts", "/benchmark": "Comparison", "/learning": "Learning", "/intelligence/playground": "Playground", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }), lead: true },
+  { ...set("Intelligence", "cpu", { "/platform/feed": "Data Feed", "/platform/library": "Library", "/platform/sources": "Sources", "/platform/guides": "Guides", "/platform/taxonomy": "Categories", "/platform/taxonomy/authorizations": "Per client", "/prompts": "Agents and prompts", "/benchmark": "Comparison", "/learning": "Learning", "/intelligence/playground": "Playground", "/intelligence/competitors": "Competitors", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }), lead: true },
   set("Content", "inbox", { "/content": "All content", "/content/requests": "Requests", "/content/published": "Published", "/production": "Production" }),
   set("Media Library", "database", { "/media/library": "Library", "/media": "File checks" }),
   set("Runs", "activity", { "/executions": "All runs", "/workspace/watch": "Queue and connections", "/factory": "Pieces at the same time", "/recovery": "Repair a failed run", "/runs": "Start by hand", "/handoffs": "Handovers" }),
   set("Costs", "spend", { "/spending": "What is allowed", "/spend": "Spending", "/budget": "Limits", "/usage": "Usage", "/credits": "Credits" }),
+  set("Commercial", "receipt", {
+    "/platform/commercial": "Clients", "/platform/commercial/prices": "Prices and plans", "/platform/commercial/costs": "Supplier costs", "/platform/commercial/rates": "Supplier rates",
+    "/platform/commercial/supplier-bills": "Supplier bills", "/platform/commercial/applications": "Applications", "/platform/commercial/data": "Clients' data",
+  }),
+  set("Plan & Credits", "receipt", { "/plan": "Plan and credits", "/spending": "What is allowed", "/my-data": "Your data" }),
   set("System Health", "health", { "/health": "Now", "/platform/guardian": "Watch and alerts", "/continuity": "Continuity", "/lifecycle": "Renewals", "/security": "Credentials" }),
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
-  set("Subjects & Strategy", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand" }),
-  set("Knowledge", "globe", { "/intelligence/feed": "Feed", "/intelligence/library": "Library", "/intelligence/playground": "Ask", "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/claims": "Claims", "/intelligence/withdrawn": "Withdrawn", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),
-  set("Trends & Research", "search", { "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
-  set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
+  set("Strategy & Trends", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand", "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
+  set("Knowledge", "globe", { "/intelligence/feed": "Feed", "/intelligence/library": "Library", "/intelligence/sources": "Sources", "/intelligence/guides": "Guides", "/intelligence/competitors": "Competitors", "/intelligence/playground": "Ask" }),
+  set("Memory & Learning", "cpu", { "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/claims": "Claims", "/intelligence/withdrawn": "Withdrawn", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),
+  set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/references": "References", "/creative/ratings": "Rate pieces", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
   set("Rights & Evidence", "shield", { "/policy": "Rules and rights", "/evidence": "Evidence" }),
 ];
 

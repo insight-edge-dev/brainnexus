@@ -492,7 +492,8 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
             if p.item_id not in dropped:
                 sentences.append(DraftSentence(text=p.text, support=(p.item_id,)))
     else:
-        seq = wording.line(f"A visual guide to {inp.topic} in a short sequence of images. View them in order.", inp.topic)
+        seq = wording.line(brand_voice.say(inp.voice, "images_intro", f"A visual guide to {inp.topic} in a short sequence of images. View them in order.",
+                                           inp.topic), inp.topic)
         caption = f"*{inp.title}*\n\n{seq}\n\n{closing}"
         sentences.append(DraftSentence(text=seq, support=("template:sequence",)))
     sentences.append(DraftSentence(text=intro, support=("template:intro",)))

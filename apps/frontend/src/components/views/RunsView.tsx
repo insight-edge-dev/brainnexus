@@ -261,6 +261,7 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
   const offline = mode === "offline-demo";
   const id = useId();
   const [wf, setWf] = useState<EvidenceWorkflow>("W34");
+  const pages = EVIDENCE_WORKFLOWS.find((w) => w.id === wf)?.pages;
   const load = useCallback(() => (brand ? runsApi.evidenceRuns(wf, brand) : Promise.resolve(EMPTY)), [brand, wf]);
   const runs = useConsoleResource<B6FRunList>(mode, load, MOCK_EVIDENCE_RUNS);
   return (
@@ -277,7 +278,22 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
           </select>
         </div>
       </section>
-      <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+      {pages ? (
+        <Notice tone="info">
+          <span data-testid="evidence-pages">
+            This is done with stored records on its own pages, by the Super Admin:{" "}
+            {pages.map((p, i) => (
+              <span key={p.href}>
+                {i ? ", " : ""}
+                <Link href={p.href}>{p.label}</Link>
+              </span>
+            ))}
+            . Earlier runs stay readable below.
+          </span>
+        </Notice>
+      ) : (
+        <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+      )}
       <ResourceGate resources={[runs]} header={null} loadingLabel={`Loading ${wf} runs…`} rows={2}>
         {() => {
           const items = runs.state.data?.items ?? [];
