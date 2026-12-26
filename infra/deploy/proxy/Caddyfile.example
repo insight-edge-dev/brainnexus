@@ -25,6 +25,9 @@
 	}
 }
 
+# Further sites, if any: the sign-in provider of compose.idp.yml (proxy/auth.caddy.example). None is normal.
+import /etc/caddy/sites/*.caddy
+
 {$BN_PUBLIC_HOST} {
 	encode zstd gzip
 

@@ -28,6 +28,9 @@ staging and production templates, then checks statically:
       no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
   P14 the media-store overlay (compose.media-egress.yml, in no default command): only the two workers get the way out,
       and the media worker gets the Cloudinary keys and nothing else; without the overlay P3 holds unchanged
+  P15 the sign-in provider overlay (compose.idp.yml, PROPOSED, in no default command): the provider publishes its console
+      on loopback only and shares networks with nothing but the proxy (`idp-web`) and PostgreSQL (`idp-db`, internal);
+      its host name is fixed and https, and the proxy answers for that name inside the server
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -118,6 +121,8 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             if kind == "media-host" and mesh_addr and host_ip == mesh_addr and host_ip not in ("0.0.0.0", "::"):
                 continue
             if kind == "watchdog-host" and host_ip in LOOPBACK:
+                continue
+            if kind == "app" and name == "idp" and host_ip in LOOPBACK:  # its console, for an SSH tunnel (P15)
                 continue
             v.append(f"P1 {name} publishes {host_ip}:{port} (only the proxy may publish; others loopback/mesh only)")
         # P2 data services
@@ -236,6 +241,21 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING"):
             if str(penv.get(k)) != "0":
                 v.append(f"P11 worker-publisher does not pin {k}=0")
+    # P15 the sign-in provider (PROPOSED)
+    idp = services.get("idp")
+    if idp is not None:
+        for other, allowed in ((o, {"proxy": {"idp-web"}, "postgres": {"idp-db"}}.get(o, set())) for o in services):
+            shared = _nets(idp) & _nets(services[other])
+            if other != "idp" and shared - allowed:
+                v.append(f"P15 idp shares network(s) {sorted(shared - allowed)} with {other}")
+        if "idp-db" not in internal:
+            v.append("P15 idp-db is not an internal network")
+        host = str((idp.get("environment") or {}).get("KC_HOSTNAME") or "")
+        edge = ((services.get("proxy") or {}).get("networks") or {}).get("edge") or {}
+        if not host.startswith("https://") or host[8:] not in (edge.get("aliases") or []):
+            v.append("P15 idp has no fixed https host name that the proxy answers for on the edge network")
+        if "sslmode=verify-full" not in str((idp.get("environment") or {}).get("KC_DB_URL")):
+            v.append("P15 idp does not verify the certificate of its database")
     # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
     if kind == "app" and env_name == "production":
         for name in ("backend", "worker-core", "worker-media", "worker-publisher"):
@@ -415,6 +435,21 @@ def run_all() -> dict[str, Any]:
             for name in ("backend", "worker-core", "worker-media"):
                 got = cfg["services"][name].get("environment") or {}
                 found += [f"P14 {name} does not receive {n}" for n in names if not got.get(n)]
+            report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                           "violations": found})
+            report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # the sign-in provider (opt-in overlay, PROPOSED), on top of the full application host
+            label = "app: compose + workers + proxy + db-tls + sign-in provider (opt-in)"
+            ienv = render_env(TOPO / "idp.env.example", tmp)
+            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8"), encoding="utf-8")
+            cfg = compose_config([base, workers, *mtls, proxy, dbtls, TOPO / "compose.idp.yml"], ienv, profiles)
+            found = check_project(cfg, kind="app", env_name=env_name)
+            if "idp" not in cfg["services"]:
+                found.append("P15 idp is not in the rendered project")
+            realm = [str(x.get("source")) for x in cfg["services"].get("idp", {}).get("volumes") or []
+                     if str(x.get("target")).endswith("/import/realm.json")]
+            if len(realm) != 1 or not Path(realm[0]).is_file():  # Docker would mount an empty directory instead
+                found.append("P15 idp does not mount the committed realm (infra/deploy/idp/realm.json)")
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]

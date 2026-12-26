@@ -82,6 +82,27 @@ Then the administrator signs in with two steps, creates one test client and chec
 `docker exec <alertmanager> amtool alert add alertname=TEST severity=P0 --alertmanager.url=http://127.0.0.1:9093`, and have the named person confirm it.
 **Can it render?** `bn exec worker-media python -m brain_nexus.media.render.selfcheck` → `"ok": true`.
 
+### 5a. Sign-in provider on this server (PROPOSED: Keycloak; the owner decides)
+
+Everything about accounts, first administrator, recovery, invitations and deactivation: **`handover/SUPER_ADMIN_SETUP.md`**. In short:
+
+```bash
+# once more `-f $D/topology/compose.idp.yml` at the end of the files in `bn`; a second DNS name auth.<domain> → this server
+sudo tee -a $E/deploy.env < $D/topology/idp.env.example >/dev/null; sudo cp $D/proxy/auth.caddy.example $E/proxy/auth.caddy
+sudo install -m 0600 $D/secrets/idp.env.example $E/secrets/idp.env; sudo install -m 0755 $D/host/idp_admin.example.sh /usr/local/sbin/idp_admin.sh
+sudoedit $E/deploy.env $E/secrets/idp.env $E/secrets/app.env $E/backend.config.env $E/backup.env   # BN_IDP_CLIENT_SECRET_VALUE equal in idp.env and app.env;
+                                                                  # block KEYCLOAK-BEGIN…END in backend.config.env; `keycloak` in BN_BACKUP_DATABASES
+export BN_DEPLOY_ENV=staging; bn up -d --wait postgres && sudo -E idp_admin.sh database && bn up -d --wait idp && sudo -E idp_admin.sh setup
+sudo -E idp_admin.sh first-admin OWNER-EMAIL                     # link by e-mail or one-time password; prints the bootstrap-admin command for section 5
+```
+
+- Settings: `BN_AUTH_HOST`, `BN_IDP_CADDYFILE`, `BN_IDP_SECRETS_FILE`, `BN_IDP_ADMIN_PORT`, `BN_IDP_MEMORY`, `BN_IDP_SMTP_HOST/PORT/FROM/STARTTLS/AUTH` (deploy.env);
+  secrets `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET`, `BN_IDP_CLIENT_SECRET_VALUE`, `BN_IDP_SMTP_USER`, `BN_IDP_SMTP_PASSWORD` (idp.env).
+- Open to the internet: the sign-in pages only. The administration console: `ssh -L 18080:127.0.0.1:18080 …`, then `http://localhost:18080/admin/`.
+- About 0.6 GB more memory (limit 1 GB). The first start takes 2 to 4 minutes.
+- A deleted Super Admin account cannot be made again: back up the database `keycloak`, and never delete that account.
+- Repeat the whole trial on any computer with Docker: `tools/ci/idp_up_check.sh <backend image> <frontend image>` (removes everything it made).
+
 ## 6. Backup, restore, stop, go back
 
 ```bash
