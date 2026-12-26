@@ -178,6 +178,8 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in MEDIA_CLOUDINARY_CREDENTIALS]
     if (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "").strip().lower() in TRUTHY:
         out.append("BN_YOUTUBE_CONNECT_ENABLED belongs to the API alone (connecting a channel is a person's action)")
+    if held := [k for k in names if k.upper().startswith("BN_CALLBACK_KEY_")]:
+        out.append("the keys of reporting sources belong to the API alone: " + ", ".join(held))
     if role == "publisher":
         cred = [k for k in cred if k not in PUBLISHER_CREDENTIALS]
         if (env.get(PUBLISHER_ENABLED_ENV) or "0").strip() != "1":
@@ -191,7 +193,13 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in allowed]
         if (env.get(GENERATION_ENABLED_ENV) or "0").strip() != "1":
             out.append(f"the generation worker is off by default: {GENERATION_ENABLED_ENV}=1 starts it (development only)")
-        if not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) != "development":
+        if _present(env, "BN_ENV") and _canonical_env(env.get("BN_ENV")) in DEPLOYED:
+            from brain_nexus.config.generation_gate import FILE_ENV, problems
+
+            if no := problems(env):  # PROPOSED ADR-0076: a server needs the accepted, signed gate record
+                out.append("the generation worker runs only with BN_ENV=dev, on a development computer; a server needs the "
+                           f"signed gate record ({FILE_ENV}): " + ", ".join(no))
+        elif not _present(env, "BN_ENV") or _canonical_env(env.get("BN_ENV")) != "development":
             out.append("the generation worker runs only with BN_ENV=dev, on a development computer")
         if (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip() != "1":
             out.append("the generation worker needs BN_PROVIDER_REAL_ENABLED=1 (every order still needs the owner's "
@@ -755,6 +763,10 @@ def main(argv: list[str] | None = None) -> int:
             "worker refused by the role guard", extra={"event": "worker_refused", "role": a.role,
                                                        "count": len(info["violations"])})
         raise WorkerRefused(info["violations"])
+    if a.role == "generation":
+        from brain_nexus.config import generation_gate
+
+        generation_gate.this_is_the_worker()  # the one program that may hold the real switch on a server
     opts = worker_options(a.role, env)
     health = _Health(a.role, role_queue(a.role, env), status_file=a.status_file or env.get("BN_WORKER_STATUS_FILE"),
                      limits={"max_concurrent_activities": opts["max_concurrent_activities"],

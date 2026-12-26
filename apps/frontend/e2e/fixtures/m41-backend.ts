@@ -142,6 +142,15 @@ const PHASES = [
   ["approved", "Approved"], ["scheduled", "Scheduled"], ["publishing", "Publishing"], ["published", "Published"], ["performance", "Performance"], ["learning", "Learning"],
 ] as const;
 
+/** The board answer (core/content_items.py board): `at` puts pieces on their steps. */
+export function board(at: Record<string, unknown[]>, over: Record<string, unknown> = {}) {
+  const n = Object.values(at).reduce((a, v) => a + v.length, 0);
+  return {
+    archived_count: 0, columns: PHASES.map(([phase, label]) => ({ count: at[phase]?.length ?? 0, items: at[phase] ?? [], label, phase })), facets: list([]).facets,
+    ideas: [], ideas_count: 0, live_publishing: "OFF", synthetic: true, total: n, truncated: false, ...over,
+  };
+}
+
 /** The backend's lifecycle answer (core/content_lifecycle.py) with everything before `current` done. */
 export function lifecycle(current = "awaiting_approval", over: Record<string, unknown> = {}) {
   const at = PHASES.findIndex(([k]) => k === current);
@@ -185,10 +194,12 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
     "portal/me": portalMe(kind),
     "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
     "content/items": list([summary()]),
+    "content/board": board({ awaiting_approval: [summary()] }),
     [`content/items/${CID}`]: detail(),
     [`content/lifecycle/${CID}`]: lifecycle(),
     "content/requests": { can_accept_with_automation: false, can_submit: kind !== "viewer" && kind !== "admin", items: [], limit: 5, offset: 0, state_counts: [], total: 0 },
     "content/published": published(),
+    "client-spending": { tenant_id: "fx-client-a", open: false, closed_because: { code: "CLIENT_SPENDING_OFF", provider_id: null, detail: "real AI content for clients is switched off on this installation", who: "the operator" }, may_approve: false, code_needed: true, command: null, budgets: [], standing: [], runs: [], automations: [], owner_limits: { provider_microcredits: 0, total_microcredits: 0, note: "" } },
     ...over,
   };
 }

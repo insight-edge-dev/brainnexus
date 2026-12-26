@@ -26,6 +26,7 @@ import { ProviderOrders } from "../m44/ProviderOrders";
 import { Reconnecting } from "../m44/Reconnecting";
 import { StepIO } from "../m44/StepIO";
 import { UnfinishedRun } from "../m44/UnfinishedRun";
+import { ProviderHold } from "../m45/ProviderHold";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -159,6 +160,7 @@ function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, on
         }
       />
       <UnfinishedRun g={g} tenant={tenant} onDone={onChanged} />
+      <ProviderHold g={g} tenant={tenant} author={desk.author} onDone={onChanged} />
       {g.stalled && !g.unfinished ? (
         <Notice tone="warn" icon="clock">
           Nothing has been stored for this run for more than 15 minutes although it is not finished. A worker may be stopped.

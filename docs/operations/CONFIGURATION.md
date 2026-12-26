@@ -78,7 +78,10 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_PUBLISHER_WORKER_ENABLED` | | | `1` switches the sandbox publishing worker on (default off; the API needs it too for `queue` starts). Never enables real publishing |
 | `BN_TEMPORAL_PUBLISHER_QUEUE` | | | Publisher task queue (default `proto-publisher`); must differ from core and media |
 | `BN_PUBLISHER_LOOKUP_EVERY_S` | | | Publisher worker: seconds between receipt lookups of unknown outcomes (default 60, 5 to 3600) |
-| `BN_GENERATION_WORKER_ENABLED` | | | `1` switches the generation worker on (development only, default off, PROPOSED ADR-0073): the one worker with provider keys. With the same switch the API queues real runs for it. Every order still needs the owner's development authorization |
+| `BN_GENERATION_WORKER_ENABLED` | | | `1` switches the generation worker on (default off, PROPOSED ADR-0073 and ADR-0076): the one worker with provider keys. With the same switch the API queues real runs for it. On a server it is refused without a signed gate record |
+| `BN_CLIENT_SPENDING_ENABLED` | | | `1` lets approved client budgets and standing approvals count (default off, PROPOSED ADR-0076). It needs the same value in the API, the core worker and the generation worker. It approves nothing |
+| `BN_GENERATION_GATE_FILE` | | | Staging and production only: the signed record that opens real content for clients on this server. No signer is registered, so every record is refused today |
+| `BN_PROVIDER_ACCOUNTS` | | | What was read of the provider accounts (plans, voices, presenters); no secret. Development default in `.local/` |
 | `BN_STUDIO_PREVIEW_CACHE` | | | Folder for previews already loaded in the Avatar & Voice Studio (development only, PROPOSED ADR-0074). Default: `.local/studio_previews`. Safe to delete; the files are loaded again on demand while reading is switched on |
 | `BN_TEMPORAL_GENERATION_QUEUE` | | | Generation task queue (default `proto-generation`); must differ from the other queues |
 | `BN_WORKER_GENERATION_PORT` | | | Health port of the generation worker for `./dev.sh workers` (default 8094) |
@@ -95,7 +98,7 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_WATCHDOG_URL` | | yes | Watchdog status URL used by system health (development `http://127.0.0.1:8090/`) |
 | `BN_WATCHDOG_STATE` | | | Watchdog SQLite state path (read-only for the API; gates W24 resume) |
 | `BN_BACKUP_DIR` | | | Backup location the W27 Guardian checks. Unset = MISSING, so W27 holds (owner decision) |
-| `BN_SANDBOX_STATE_FILE` | | | Sandbox API process-state JSON (development) |
+| `BN_SANDBOX_STATE_FILE` | | | Older sandbox process-state JSON (development). Studio requests and repeat protection are in the database since migration 0062 |
 | `BN_MEDIA_STORE_DIR` | | | Local content-addressed media store for rendered/uploaded assets (development). Unset means the asset and render routes return 503; `./dev.sh backend` sets `.local/media` unless the variable is given |
 | `BN_PRODUCTION_RUNS_DIR` | | | Artifacts of production runs (media, manifests). Unset means `<tmp>/brain_nexus_production`, which is not durable; `./dev.sh` sets `.local/production-runs` for the API, the core worker and the tools, and `./dev.sh sandbox backup` archives it with the media store |
 | `BN_PROTO_SYNTHETIC_CAP` | | | Synthetic mock credit allowance (not money) |
@@ -141,6 +144,7 @@ whose real execution is enabled must have its credential; production refuses rea
 | `OPENAI_API_KEY` | S | when approved | OpenAI key. Read only by the adapter, at construction, after every gateway gate passes. |
 | `HEYGEN_API_KEY` | S | when approved | HeyGen API key (P06 SCOPE_AFTER_APPROVAL). Read only by the HeyGen adapter by reference (`SecretRef`), after every gateway gate passes; the human-only free catalog reads also use it. Never sent to the frontend. |
 | `HEYGEN_WEBHOOK_SECRET` | S | when a public HTTPS ingress exists | HeyGen webhook signing secret (HMAC-SHA256 of the raw body). Read only by the webhook verifier. |
+| `BN_CALLBACK_KEY_<NAME>` | S | API only | Key of one reporting source (a website or shop that reports clicks and results; PROPOSED, Mission 45), at least 32 characters. The page records only its name. Absent means every report of that source is refused. Every worker refuses to start with one, so never put it into `app.env` or `backend.config.env`. The proxy publishes no webhook path today. |
 | `GOOGLE_CLIENT_ID` | S | when approved | Google OAuth Web client id (YouTube). Read on demand by the YouTube connection store; never returned by any route. See `docs/sandbox/YOUTUBE_INTEGRATION.md`. |
 | `GOOGLE_CLIENT_SECRET` | S | when approved | Google OAuth Web client secret. Read only for the token exchange/refresh. Absent means YouTube readiness `NOT_READY`. |
 | `YOUTUBE_API_KEY` | S | when approved | YouTube Data API key (public read calls only). Presence is reported by readiness; uploads always use OAuth. |
@@ -158,7 +162,7 @@ whose real execution is enabled must have its credential; production refuses rea
 | `ELEVENLABS_VOICE_ID_EN` | N | optional | English narration voice id (non-secret). No default. Start value only: a preference set in the Avatar & Voice Studio wins, no edit of `.env` is needed to change a voice. Every voice still needs a recorded voice consent. |
 | `ELEVENLABS_VOICE_ID_HI` | N | optional | Hindi narration voice id (non-secret). No default. Start value only, as above. Without a voice for the language, a real piece with speech is not made. |
 | `ELEVENLABS_MODEL_ID` | N | optional | TTS model id. Default `eleven_multilingual_v2` (10,000-character documented request limit; `en` and `hi` listed). Start value only: the model is a preference in the studio (named or automatic). |
-| `BN_PROVIDER_REAL_ENABLED` | | | `0` (default). Production refuses anything else. Changing it alone never spends. |
+| `BN_PROVIDER_REAL_ENABLED` | | | `0` (default). Production refuses anything else, except in the generation worker with a signed gate record (PROPOSED ADR-0076). Changing it alone never spends. |
 | `BN_PROVIDER_CONFIG` | | | Model routes and owner-verified rates, non-secret JSON (default `.local/providers.json`; template `apps/backend/config/providers.example.json`) |
 | `BN_PROVIDER_GATEWAY_CONFIG` | | | Gateway policy and registry-decision overrides, non-secret JSON (default `.local/provider_gateway.json`) |
 

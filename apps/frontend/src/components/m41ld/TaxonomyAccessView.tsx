@@ -29,7 +29,7 @@ function Header() {
     <LdHeader
       area="platform"
       title="Client taxonomy access"
-      subtitle="Which part of the taxonomy each client organization may use. Authorizing a node authorizes its whole subtree; brands of the client then pick their niches inside it. Revoking stops brand use, collection and retrieval for that subtree."
+      subtitle="Which subject areas each client may use. Opening an area opens everything below it; closing it stops its use at once."
       actions={<LdTabs area="platform" current="/platform/taxonomy/authorizations" />}
     />
   );
@@ -110,7 +110,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               </div>
               {clients.length === 0 || columns.length === 0 ? (
                 <EmptyState icon="users" title={clients.length === 0 ? "No client organization yet." : "No industry or category yet."} testId="matrix-empty">
-                  {clients.length === 0 ? "Onboard a client in Platform → Clients first." : "Create the taxonomy (or load the sandbox seed) in the Taxonomy tab."}
+                  {clients.length === 0 ? "Onboard a client in Platform → Clients first." : "Create the subject areas (or load the example) in their own tab."}
                 </EmptyState>
               ) : (
                 <div className="table-wrap">

@@ -83,6 +83,12 @@ def is_platform_admin(p: Principal) -> bool:
             and p.scope.tenant_id == operator_tenant() and p.scope.brand_id is None)
 
 
+def is_client_person(p: Principal) -> bool:
+    """Mission 45: somebody signed in for a client organization (a browser session outside the operator tenant). Which
+    AI services the platform uses, and what they cost it, is not for them. Development tokens are not people."""
+    return p.session_id is not None and p.scope.tenant_id != operator_tenant()
+
+
 def require_platform_admin(p: Principal) -> None:
     if PLATFORM_ADMIN_ROLE not in p.roles:
         raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required")
@@ -750,6 +756,9 @@ class ClientStore:
                     f" ORDER BY {col}"), args).mappings()]
             by_brand, by_account, by_automation = grouped("brand_id"), grouped("account_id"), grouped(
                 "automation_id")
+            from brain_nexus.connectors import client_spend
+
+            allowed = client_spend.closed(None, self.settings) is None and client_spend.in_force(conn, tid)
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
                 f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND {bf} ORDER BY brand_id"),
@@ -776,7 +785,7 @@ class ClientStore:
                 "reserved_ceiling_microcredits": reserved, "by_brand": by_brand, "by_account": by_account,
                 "by_automation": by_automation, "wallets": wallets, "supplier_costs": supplier,
                 "supplier_costs_visible": internal, "alerts": alerts, "prices": "PENDING_OWNER",
-                "real_spend_authorized": False}
+                "real_spend_authorized": allowed}
 
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod

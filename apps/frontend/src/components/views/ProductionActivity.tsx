@@ -7,6 +7,7 @@
  */
 import Link from "next/link";
 import { useId, useState } from "react";
+import { usdText } from "../../lib/executions-client";
 import type { ProductionRecoveryOut, ProductionRecoveryRequest, ProductionRunActivity, ProductionRunOut } from "../../lib/production-client";
 import { RECOVERY_ACTIONS, RECOVERY_TRIGGERS, productionApi, recoveryBlock } from "../../lib/production-client";
 import { humanize, shortId } from "../../lib/format";
@@ -82,9 +83,9 @@ export function ProductionActivityPanel({ a }: { a: ProductionRunActivity }) {
         <li data-testid="production-activity-holds">
           Holds: {a.holds.length ? a.holds.map((h) => `${h.stage_index} ${humanize(h.stage_key)} ${h.status}: ${h.reason || "no reason recorded"}`).join(" · ") : "none"}
         </li>
-        <li data-testid="production-activity-budget" data-real-authorized={String((b.real_spend_authorized as unknown) === true)}>
-          Budget: mock {b.mock_requests} request(s), {b.mock_used_units}/{b.mock_reserved_units} units used/reserved · provider requests {b.provider_requests} · real requests {b.real_requests}, real spend {b.real_spent_microcredits} microcredits · run ceiling{" "}
-          {b.run_ceiling_microcredits ?? "not set"} · real spend authorized <strong>{(b.real_spend_authorized as unknown) === true ? "YES (unexpected)" : "no"}</strong> (cap 0; see <Link href="/spend">Spend</Link>)
+        <li data-testid="production-activity-budget" data-real-authorized={String(b.real_spend_authorized)}>
+          Budget: simulated {b.mock_requests} request(s), {b.mock_used_units}/{b.mock_reserved_units} units used/reserved · provider requests {b.provider_requests} · real requests {b.real_requests}, real spend {usdText(b.real_spent_microcredits)} · limit of this run{" "}
+          {b.run_ceiling_microcredits == null ? "not set" : usdText(b.run_ceiling_microcredits)} · real spend allowed for this run <strong>{b.real_spend_authorized ? "yes" : "no"}</strong> (see <Link href="/spending">Spending approvals</Link>)
         </li>
         <li data-testid="production-activity-authority" data-any={String(!!anyAuthority)}>
           Model authority: approve {String(!!auth.can_approve)}, publish {String(!!auth.can_publish)}, authorize spend {String(!!auth.can_authorize_spend)}, change scope {String(!!auth.can_change_scope)} · guard findings {countText(auth.guard_findings)}
@@ -121,7 +122,7 @@ export function ProductionRecovery({ run, actorId, offline }: { run: ProductionR
   const r = out?.recovery;
   return (
     <section className="stack" data-testid="production-recovery">
-      <h3 style={{ margin: 0 }}>Recovery (W24)</h3>
+      <h3 style={{ margin: 0 }}>Recovery</h3>
       <p className="small muted" style={{ margin: 0 }}>
         Asks the failure-recovery workflow to assess this run. The result is a proposal for a named human; nothing is retried, resumed or published here.
       </p>

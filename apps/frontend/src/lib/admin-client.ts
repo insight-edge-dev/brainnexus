@@ -32,10 +32,10 @@ export type MembershipCreateBody = MembershipCreate;
 
 /** Human text for the backend's refusal reasons (GET /admin/access reason). */
 export const ADMIN_REASON_TEXT: Record<string, string> = {
-  ADMIN_SESSION_REQUIRED: "Identity administration needs a signed-in identity-provider session; the sandbox dev token never administers.",
-  ADMIN_ROLE_REQUIRED: "Your membership in this tenant does not hold the tenant_admin role.",
+  ADMIN_SESSION_REQUIRED: "People are managed only by somebody who is signed in with a personal account.",
+  ADMIN_ROLE_REQUIRED: "Only an administrator of your organization can manage people.",
   MFA_REQUIRED: "Sign in again with multi-factor authentication to administer.",
-  ADMIN_SCOPE_REQUIRED: "Tenant administration needs a tenant-wide membership (signed in without a brand).",
+  ADMIN_SCOPE_REQUIRED: "Only an administrator of the whole organization can manage people. Sign in without a brand.",
   // Mission 45: platform administrators
   PLATFORM_ADMIN_REQUIRED: "Only a platform administrator sees this.",
   FORBIDDEN: "Only a human internal principal may administer.",

@@ -452,6 +452,7 @@ def _k05(q: Ask) -> Iterator[Record]:
                 q.c, "SELECT provider, public_id, version FROM media_storage_objects WHERE asset_id = CAST(:i AS uuid)"
                      " ORDER BY created_at", i=a["asset_id"])])
         r.put("approval_refs", [x["approval_id"] for x in apps])
+        pub = pub if pub and pub["state"] == "PUBLISHED" else None  # only the final receipt makes a publication
         r.put("publication_id", (pub or {}).get("platform_ref"), "it was never published")
         snaps = _all(q.c, "SELECT snapshot_id FROM youtube_analytics_snapshots WHERE brand_id = :b AND video_id = :v ORDER BY"
                           " period_end DESC LIMIT 20", b=a["brand_id"], v=pub["platform_ref"]) if pub and pub["platform_ref"] else []

@@ -17,7 +17,10 @@ from brain_nexus.workflows.automation.routing import MAX_AUTO_ATTEMPTS
 
 
 def retry_delay(run: dict[str, Any]) -> int | None:
-    """Seconds until the next automatic attempt of a run under its automation's failure policy; None = no more."""
+    """Seconds until the next automatic attempt of a run under its automation's failure policy; None = no more. A run that
+    could spend money (Mission 45) is never repeated by itself: a person looks at it first."""
+    if (((run.get("detail") or {}).get("result")) or {}).get("paid"):
+        return None
     pol = ((run.get("detail") or {}).get("plan") or {}).get("failure_policy") or {}
     limit = min(MAX_AUTO_ATTEMPTS, int(pol.get("max_attempts") or 1))
     n = int(run.get("attempt") or 1)
