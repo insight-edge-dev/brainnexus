@@ -85,6 +85,8 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
      --issuer <BN_OIDC_ISSUER> --subject <sub> --actor <actor id> --confirm-first-admin
    ```
    It writes one audited membership and no session. The person still signs in at the provider, with two steps.
+10. **Second administrator** (Mission 45, PROPOSED): `deploy_identity.py request-admin`, then the first one confirms at `/admin`. Lost administrators, and ending
+    every session of one from the server: `handover/SUPER_ADMIN_SETUP.md`, section 5.
 
 Staging and production use the **same images**. Only `deploy.env` and the secret files differ.
 

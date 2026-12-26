@@ -6,6 +6,7 @@ seen incident of the watchdog. Every action with its refusals and with the other
 from __future__ import annotations
 
 import secrets
+import time
 import uuid
 
 import pytest
@@ -13,9 +14,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.analytics.watchdog import incident, registry
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
 from brain_nexus.sandbox import watchdog_router as wr
 from brain_nexus.scenarios import inprocess
-from brain_nexus.tests.test_watchdog_state import SINKS, T0, _sha, _state
+from brain_nexus.workflows.automation.store import AutomationStore
+from brain_nexus.tests.test_watchdog_state import SINKS, _sha, _state
 
 OP, A, B = "platform-operator", "m45d", "m45e"
 TOK = {"padmin": secrets.token_urlsafe(32), "bot": secrets.token_urlsafe(32)}
@@ -158,7 +162,7 @@ def test_a_lower_limit_is_marked_and_what_exists_stays(c, world):
     r = c.post("/sandbox/v1/accounts", headers=H(f"{B}:admin"), json={
         "brand_id": f"{B}-one", "platform": "whatsapp", "handle": "m45-second", "display_name": "second", "timezone": "UTC",
         "approved_formats": ["whatsapp_text"], "credential_ref": f"vault://bn/{B}/second"})
-    assert r.status_code == 409 and "LIMIT" in r.json()["error_code"], r.text
+    no(r, 422, "LIMIT_EXCEEDED")
     # back; and "no plan" keeps the limits
     ok(c.post(f"{CLIENTS}/{B}/plan", headers=H("padmin"), json=change(preview(c, B, "m45-small"))))
     pv = preview(c, B, None)
@@ -211,8 +215,13 @@ def test_the_credits_of_a_month_stop_a_run_before_it_starts(c, world, admin_engi
     with admin_engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='queued'"), {"t": A}).scalar() == 0
     assert budget(c, world, B)["fits"] is True  # another client is not touched
-    # enough for one more run, but the spending limit still holds by itself: two limits side by side
-    credits(c, A, credit_allocation_microcredits=ceiling, spend_limit_microcredits=ceiling - 1)
+    # two limits side by side, each by itself: one run fits both, a second one has credits left but no spending limit
+    credits(c, A, credit_allocation_microcredits=2 * ceiling, spend_limit_microcredits=ceiling)
+    svc = c.app.state.sandbox
+    author = Principal(actor_id=f"{A}-author", roles=frozenset({"brand_editor", "publisher"}), human=True,
+                       scope=Scope(tenant_id=A, brand_id=f"{A}-one", property_id=None))
+    queued, created = AutomationStore(svc.db, svc.settings).start_run(author, A, world[A], {"trigger": "manual"}, f"m45-{uuid.uuid4()}", None)
+    assert created and queued["status"] == "queued"
     b = budget(c, world, A)
     assert [(x["scope"], x["fits"]) for x in b["checks"] if x["scope"].startswith("client")] == [("client_credits", True), ("client", False)]
     no(run(c, world, A), 402, "CLIENT_SPEND_LIMIT_EXCEEDED")
@@ -245,8 +254,9 @@ ACK = "/sandbox/v1/platform/incidents/acknowledgements"
 
 
 def test_an_incident_is_acknowledged_once_with_a_reason_and_the_watchdog_is_not_touched(c, tmp_path, monkeypatch, admin_engine):
-    path, store = _state(tmp_path)
-    _, iid = incident.open_or_suppress(store, SINKS, service=registry.services(store)[0], kind="STALE_HEARTBEAT", at_ms=T0, detail={})
+    now = int(time.time() * 1000)  # the API reads against the real clock
+    path, store = _state(tmp_path, beat_at=now, registered_at=now - 5_000)
+    _, iid = incident.open_or_suppress(store, SINKS, service=registry.services(store)[0], kind="STALE_HEARTBEAT", at_ms=now, detail={})
     body = {"incident_id": iid, "reason": "the test server was off for the holidays"}
     monkeypatch.delenv(wr.WATCHDOG_ENV, raising=False)
     no(c.post(ACK, headers=H("padmin"), json=body), 503, "WATCHDOG_STATE_UNAVAILABLE")
