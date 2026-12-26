@@ -54,10 +54,13 @@ import { ProgressBadge } from "../m44/ProgressBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { StoryboardPanel } from "../m44/Storyboard";
 import { LifecycleStrip } from "../m43/Lifecycle";
+import { decisionHref } from "../../lib/work-client";
+import { PieceControl } from "../m45/PieceControl";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
 import { PieceKeeping } from "../m45/PieceKeeping";
 import { PieceSources } from "../m45/PieceSources";
 import { RealRun } from "../m45/RealRun";
+import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -130,6 +133,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
   }, []);
 
   const router = useRouter();
+  const readOnly = useShellStatus().portal.data?.client_role === "client_viewer";
   usePoll(detail.poll, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
   if (missingScope(detail.state.error) === "client") {
@@ -187,7 +191,8 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
             </div>
             <div className="stack">
               <ActionsCard d={d} tenant={tenant} onDone={detail.refresh} onVersion={choose} />
-              <ApprovalCard d={d} />
+              {readOnly ? null : <PieceControl mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}/${d.status}/${d.approval_id ?? ""}`} onChange={() => (choose(null), detail.refresh())} />}
+              <ApprovalCard d={d} tenant={tenant} />
               <ScheduleCard d={d} own={!tenant} onDone={detail.refresh} />
               <DetailsCard d={d} tenant={tenant} />
               <AboutCard d={d} />
@@ -919,12 +924,17 @@ function HistoryPanel({ d }: { d: ContentItemDetail }) {
 }
 
 // ---- side cards ---------------------------------------------------------------------------------------------------
-function ApprovalCard({ d }: { d: ContentItemDetail }) {
+function ApprovalCard({ d, tenant }: { d: ContentItemDetail; tenant: string | null }) {
   const a = d.approval;
   return (
     <section className="card" data-testid="content-approval" aria-labelledby="content-approval-h">
       <div className="card-head">
         <h2 id="content-approval-h">Approval</h2>
+        {d.approval_id ? (
+          <Link className="btn btn-sm" href={decisionHref(d.approval_id, tenant)} data-testid="content-open-decision">
+            Evidence and options
+          </Link>
+        ) : null}
       </div>
       <div className="card-body">
         {!a ? (

@@ -175,7 +175,8 @@ function Group({ title, note, children, testId }: { title: string; note: string;
   );
 }
 
-export function AnalyticsView({ mode }: { mode: ApiMode }) {
+/** `part`: inside a page that has its own title and its own figures of the period. */
+export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: boolean }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
@@ -190,7 +191,7 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
   if (failed?.state.error) {
     return (
       <>
-        <Header />
+        {part ? null : <Header />}
         <ConnectionError error={failed.state.error} onRetry={retryAll} />
       </>
     );
@@ -198,7 +199,7 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
   if (!brands.state.data || !runs.state.data || !proposals.state.data) {
     return (
       <>
-        <Header />
+        {part ? null : <Header />}
         <LoadingState label="Loading analytics runs…" rows={3} />
       </>
     );
@@ -213,12 +214,12 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
   };
   return (
     <>
-      <Header onRefresh={offline ? undefined : refresh} />
+      {part ? null : <Header onRefresh={offline ? undefined : refresh} />}
       <div className="stack">
         {offline && <OfflineSampleNotice what="analytics runs" />}
-        <PeriodResults mode={mode} />
+        {part ? null : <PeriodResults mode={mode} />}
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-        {!offline && brand ? <OwnRecordsOnly><JourneyResults key={brand} brandId={brand} /></OwnRecordsOnly> : null}
+        {!offline && brand && !part ? <OwnRecordsOnly><JourneyResults key={brand} brandId={brand} /></OwnRecordsOnly> : null}
         <Group testId="analytics-w16" title="Performance metrics" note="Per platform and channel, with entitlement, evidence provenance, missing values and conflicts as recorded.">
           <OwnRecordsOnly>
             <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />

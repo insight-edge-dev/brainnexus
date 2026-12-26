@@ -110,7 +110,7 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   );
 }
 
-function PlanPanel({ brandId, start, block, onDone }: { brandId: string; start: string; block: string | null; onDone: () => void }) {
+function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
   const ids = { horizon: useId(), research: useId() };
   const [horizon, setHorizon] = useState(7);
   const [research, setResearch] = useState("");
@@ -163,12 +163,12 @@ function PlanPanel({ brandId, start, block, onDone }: { brandId: string; start: 
               <option value={7}>7 days</option>
               <option value={14}>14 days</option>
             </select>
-            <span className="field-hint">All 10 authorized channels (7 WhatsApp + 3 YouTube)</span>
+            <span className="field-hint" data-testid="calendar-plan-channels">{channels.length === 1 ? "For the one channel of this brand" : `For all ${channels.length} channels of this brand`}</span>
           </div>
           <div className="field">
             <label htmlFor={ids.research}>Topic requests (optional, one per line)</label>
             <textarea id={ids.research} className="textarea" rows={3} maxLength={4000} value={research} onChange={(e) => setResearch(e.target.value)} disabled={busy}
-              placeholder="Caller-supplied and unverified; instruction-like text is dropped" />
+              placeholder="What you would like to have a piece about" />
           </div>
         </div>
         <div className="btn-row">
@@ -515,7 +515,7 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
                 </th>
                 <td>{c.timezone}</td>
                 <td className="num">{c.posts_per_week}</td>
-                <td className="mono">{c.slots.join(", ")}</td>
+                <td className="mono" style={{ overflowWrap: "normal" }}>{c.slots.join(", ")}</td>
                 <td className="num">{c.min_gap_minutes} min</td>
                 <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
                 <td><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
@@ -710,7 +710,7 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
                       key={e.entry_id}
                       type="button"
                       className={`btn btn-sm ${selected === e.entry_id ? "btn-primary" : "btn-ghost"}`}
-                      style={{ display: "block", width: "100%", textAlign: "left", whiteSpace: "normal", marginBottom: 4, opacity: ACTIVE.has(e.status) ? 1 : 0.55 }}
+                      style={{ display: "block", width: "100%", minWidth: "10.5rem", textAlign: "left", whiteSpace: "normal", marginBottom: 4, opacity: ACTIVE.has(e.status) ? 1 : 0.55 }}
                       onClick={() => onSelect(e.entry_id)}
                       data-testid="calendar-entry"
                       data-status={e.status}
@@ -797,6 +797,14 @@ function ConnectedCalendar() {
   const formats = [...new Set(placed.map((r) => r.entry.format).concat(ALL_ENTRY_FORMATS))];
   const topics = Object.fromEntries(entries.state.data.items.map((e) => [e.entry_id, `${e.slot_local} ${e.topic}`]));
   const set = (over: Partial<EntryFilter>) => setFilter({ ...filter, ...over });
+  // for an account that may only look they stay closed, with the reason in the line itself
+  const tools = (
+    <>
+      <PlanPanel brandId={brand} start={start} channels={channels} block={block} onDone={refreshAll} />
+      <AddEntryPanel brandId={brand} start={start} config={channels} block={block} onDone={refreshAll} />
+      <ConfigPanel brandId={brand} config={channels} block={block} onSaved={refreshAll} />
+    </>
+  );
   return (
     <>
       <Header onRefresh={refreshAll} />
@@ -805,7 +813,7 @@ function ConnectedCalendar() {
           This page plans. Nothing is sent from it, also not a piece with a publishing time.
         </Notice>
         <div className="grid grid-kpi">
-          <KpiCard label={month ? "Entries this month" : view === "week" ? "Entries this week" : "Entries in 30 days"} value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${from} → ${to}`} icon="calendar" />
+          <KpiCard label={month ? "Entries this month" : view === "week" ? "Entries this week" : "Entries in 30 days"} value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${from} → ${to}, without cancelled ones`} icon="calendar" />
           <KpiCard label="Waiting for a decision" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="A plan or a draft" icon="approvals" tone="amber" />
           <KpiCard label="Approved" value={count("APPROVED")} note="Ready for a publishing time" icon="check" tone="green" />
           <KpiCard label="Prepared — not published" value={count("SCHEDULE_PREPARED")} note="Time is set; publishing is off" icon="lock" testId="kpi-prepared" />
@@ -860,9 +868,12 @@ function ConnectedCalendar() {
 
         {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} onChanged={refreshAll} />
-        <PlanPanel brandId={brand} start={start} block={block} onDone={refreshAll} />
-        <AddEntryPanel brandId={brand} start={start} config={channels} block={block} onDone={refreshAll} />
-        <ConfigPanel brandId={brand} config={channels} block={block} onSaved={refreshAll} />
+        {block ? (
+          <details className="card fold" data-testid="calendar-tools-closed">
+            <summary>Plan pieces and set the times of the channels <span className="muted small">· {block}</span></summary>
+            <div className="card-body stack">{tools}</div>
+          </details>
+        ) : tools}
       </div>
     </>
   );

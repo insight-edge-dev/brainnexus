@@ -20,6 +20,7 @@ import { SectionGate } from "../m41/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { CodeField, MissingList } from "./parts";
+import "../avatar-studio/studio.css";
 
 registerErrorText(SPENDING_ERROR_TEXT);
 

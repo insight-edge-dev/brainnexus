@@ -21,11 +21,9 @@ _REF = re.compile(r"^(brain|task|sandbox):(?:content:)?(?:([0-9a-f]{8}-[0-9a-f-]
 _RUNS = """
 SELECT r.result->'state'->>'approval_id' AS approval_id, r.execution_id, r.brand_id,
        coalesce(nullif(r.result->'state'->>'title', ''), r.result->'state'->>'selected_topic', r.objective->>'topic') AS title,
-       coalesce(rev.content_id, 'ar-' || root.run_id::text,
+       coalesce('ar-' || root.run_id::text,
                 CASE WHEN r.idempotency_key LIKE :prefix || '%' THEN NULL ELSE 'pr-' || r.execution_id::text END) AS content_id
   FROM brain_executions r
-  LEFT JOIN LATERAL (SELECT c.content_id FROM content_revisions c WHERE c.tenant_id = :t AND c.kind = 'regeneration'
-                      AND c.new_run_id = r.execution_id LIMIT 1) rev ON true
   LEFT JOIN automation_runs own ON own.tenant_id = :t AND r.idempotency_key = :prefix || own.run_id::text
   LEFT JOIN automation_runs root ON root.tenant_id = :t
        AND root.idempotency_key = split_part(split_part(own.idempotency_key, ':retry:', 1), ':auto:', 1)
@@ -39,6 +37,24 @@ def _plain(subject: str) -> tuple[str, str]:
     return kind, redact(rest.strip(": ").replace("_", " ") if m else rest)[:200]
 
 
+def _later_versions(conn: Any, tenant: str, runs: dict[str, Any]) -> dict[str, str]:
+    """The piece a new version belongs to. ``content_revisions`` is read per brand, also for a person of all brands."""
+    before, out = conn.execute(text("SELECT coalesce(current_setting('app.brand_id', true), '')")).scalar(), {}
+    by: dict[str, list[Any]] = {}
+    for r in runs.values():
+        by.setdefault(r["brand_id"], []).append(r["execution_id"])
+    try:
+        for brand, eids in by.items():
+            if before in ("", brand):
+                conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
+                out.update({str(e): c for e, c in conn.execute(text(
+                    "SELECT new_run_id, content_id FROM content_revisions WHERE tenant_id = :t AND brand_id = :b AND kind IN"
+                    " ('regeneration', 'manual_edit') AND new_run_id = ANY(:e)"), {"t": tenant, "b": brand, "e": eids})})
+    finally:
+        conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    return out
+
+
 def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
     """Adds ``group``, ``display_title`` and ``about`` to approval items. ``conn`` is in the scope of the caller."""
     from brain_nexus.core.content_items import AUTOMATION_PREFIX
@@ -48,6 +64,8 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
         return
     runs = {r["approval_id"]: r for r in conn.execute(text(_RUNS), {
         "t": tenant, "a": ids, "prefix": AUTOMATION_PREFIX}).mappings()}
+    later = _later_versions(conn, tenant, runs) if runs else {}
+    runs = {a: {**r, "content_id": later.get(str(r["execution_id"]), r["content_id"])} for a, r in runs.items()}
     brain = {str(r["approval_id"]): r for r in conn.execute(text(
         "SELECT approval_id, execution_id, plan->>'workflow_id' AS wf, plan->>'workflow_name' AS name,"
         " result->>'title' AS title, left(result->>'payload', 900) AS words FROM brain_executions"

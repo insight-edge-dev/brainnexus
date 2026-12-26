@@ -75,6 +75,7 @@ def queue_event(store: Any, tid: str, event: str, ref: str, *, brand: str | None
 def next_attempt(store: Any, tid: str, run_id: str) -> dict[str, Any] | None:
     """Queue the next automatic attempt of a failed run. Every guard is applied again now, so a client suspended or a
     brand taken over during the wait stops the retry. Idempotent per attempt; None when no attempt is left."""
+    from brain_nexus.core import piece_control
     from brain_nexus.workflows.automation.runner_identity import runner_principal
 
     with store.db.scoped(tid) as conn:
@@ -82,6 +83,8 @@ def next_attempt(store: Any, tid: str, run_id: str) -> dict[str, Any] | None:
                          {"t": tid, "r": uuid.UUID(run_id)}).mappings().first()
         if r is None or r["status"] != "failed" or retry_delay(dict(r)) is None:
             return None
+        if piece_control.held_by(conn, tid, automation_run_id=r["run_id"]) is not None:
+            return None  # Mission 45: a person has the piece in hand
         a = store._automation(conn, tid, str(r["automation_id"]))
         plan, n = r["detail"]["plan"], int(r["attempt"]) + 1
         root = r["idempotency_key"].split(":auto:")[0]

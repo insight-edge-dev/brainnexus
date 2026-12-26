@@ -117,7 +117,7 @@ export function PromptOptimizationForm({ brandId, offline, actorId, targets, onD
         </div>
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled.</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-target`}>Instruction to improve</label>

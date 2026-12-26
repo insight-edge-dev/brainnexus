@@ -56,7 +56,7 @@ export function DevPrincipalSwitch({ mode }: { mode: ApiMode }) {
   }
   return (
     <div className="field" data-testid="dev-principal">
-      <label htmlFor={id}>Sandbox dev principal</label>
+      <label htmlFor={id}>Development account</label>
       <select id={id} className="select" value={info.current ?? ""} disabled={busy} onChange={(e) => choose(e.target.value)} data-testid="dev-principal-select">
         {info.labels.map((l) => (
           <option key={l} value={l}>

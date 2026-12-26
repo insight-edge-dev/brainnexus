@@ -259,12 +259,12 @@ function ScheduleDetail({ brandId, sourceId }: { brandId: string; sourceId: stri
   const t = s.temporal;
   return (
     <dl className="kv" data-testid="schedule-detail">
-      <dt>Temporal schedule</dt>
+      <dt>Schedule in the work queue</dt>
       <dd><code>{s.temporal_schedule_id}</code></dd>
       <dt>Desired / recorded</dt>
       <dd>
         <StatusBadge value={s.desired_state} /> / <StatusBadge value={s.recorded_state} />
-        {!s.sync_enabled && <span className="muted"> (Temporal sync disabled in this environment)</span>}
+        {!s.sync_enabled && <span className="muted"> (not carried out here: the timer is switched off)</span>}
       </dd>
       <dt>Interval</dt>
       <dd>every {s.interval_seconds >= 3600 ? `${Math.round(s.interval_seconds / 3600)} h` : `${s.interval_seconds} s`}{s.sandbox_cadence ? " (for tests)" : ""}</dd>
@@ -274,7 +274,7 @@ function ScheduleDetail({ brandId, sourceId }: { brandId: string; sourceId: stri
           <dd className="muted">{s.schedule_error}</dd>
         </>
       )}
-      <dt>In Temporal</dt>
+      <dt>What the timer reports</dt>
       <dd>
         {t ? (
           <>
@@ -286,7 +286,7 @@ function ScheduleDetail({ brandId, sourceId }: { brandId: string; sourceId: stri
             )}
           </>
         ) : (
-          <span className="muted">Not reported (sync disabled or Temporal not queried)</span>
+          <span className="muted">Not reported</span>
         )}
       </dd>
     </dl>
