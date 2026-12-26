@@ -420,6 +420,8 @@ class ProviderMedia:
         arts = self.of("artwork")
         if not arts or index >= len(brief.units):
             return None
+        if self.own_only and brief.units[index].unit_id not in arts:
+            return None
 
         def pick(i: int) -> str | None:
             uid = brief.units[i].unit_id
@@ -439,6 +441,9 @@ class ProviderMedia:
         return UnitArtwork(a, arts[mine].asset_sha256, "own" if own else "whole_piece" if mine is None else "borrowed",
                            (0 if own else again if mine is None else again + 1) + seed)
 
+    left_out: frozenset[str] = frozenset()  # stored pictures that do not belong to the subject: recorded, never shown
+    drawn: bool = False  # a real, directed piece: what the engine draws (diagrams, places, type) is its design, no stand-in
+    own_only: bool = False  # a scene without a picture of its own borrows none
     stand_ins: bool = False  # the piece is completed with the engine's own drawings, tones or mock presenter
 
     @property
@@ -454,7 +459,7 @@ class ProviderMedia:
         return any(stamp.is_fixture(i.provider_id) for i in self.inputs)
 
     def of(self, role: Role) -> dict[str | None, ProviderInput]:
-        return {i.unit_id: i for i in self.inputs if i.role == role}
+        return {i.unit_id: i for i in self.inputs if i.role == role and i.asset_sha256 not in self.left_out}
 
     def file(self, inp: ProviderInput, work: Path) -> Path:
         ext = {"audio/mpeg": "mp3", "audio/wav": "wav", "video/mp4": "mp4"}.get(

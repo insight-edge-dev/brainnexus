@@ -20,6 +20,8 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, Pager, RoleNote, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
+import { BackgroundField } from "../m44/BackgroundField";
+import type { Background } from "../../lib/storyboard";
 import { PersonDialog, PickDialog } from "./PeopleBrowser";
 import { Reasons, WideDialog, type Desk } from "./parts";
 
@@ -252,6 +254,7 @@ export function PlanSection({ desk }: { desk: Desk }) {
   const [own, setOwn] = useState<StudioChanges>({});
   const [result, setResult] = useState<{ ask: StudioAsk; p: StudioProposal; e: StudioEstimate } | null>(null);
   const [topic, setTopic] = useState("");
+  const [background, setBackground] = useState<Background>("auto");
   const [started, setStarted] = useState<string | null>(null);
   const [turn, setTurn] = useState(0);
   const [picking, setPicking] = useState<Kind | null>(null);
@@ -287,7 +290,7 @@ export function PlanSection({ desk }: { desk: Desk }) {
     a.run(async () => {
       const s = await studioApi.store({ tenant, brand }, result!.ask);
       const run = await productionApi.start({
-        brand_id: brand, pipeline: FORMATS.find((x) => x.v === result!.ask.content_format)?.pipeline ?? "shorts", ai_mode: "mock", topic: topic.trim(), language: f.language,
+        brand_id: brand, pipeline: FORMATS.find((x) => x.v === result!.ask.content_format)?.pipeline ?? "shorts", ai_mode: "mock", topic: topic.trim(), language: f.language, ...(background !== "auto" ? { design: { background } } : {}),
         studio: { selection_id: s.selection_id, ...(result!.ask.presenter !== undefined ? { presenter: result!.ask.presenter } : {}), ...(result!.ask.category ? { category: result!.ask.category } : {}), ...(result!.ask.account_id ? { account_id: result!.ask.account_id } : {}) },
       }, intentKey("studio-run"));
       setStarted(run.run_id);
@@ -305,6 +308,7 @@ export function PlanSection({ desk }: { desk: Desk }) {
               <div className="field"><label htmlFor={`${id}-f`}>What is made</label><select id={`${id}-f`} className="select" value={f.format} onChange={(e) => set({ format: e.target.value })} data-testid="plan-format">{FORMATS.map((x) => (<option key={x.v} value={x.v}>{x.t}</option>))}</select></div>
               <div className="field"><label htmlFor={`${id}-l`}>Language</label><select id={`${id}-l`} className="select" value={f.language} onChange={(e) => (set({ language: e.target.value as "en" | "hi" }), setOwn((o) => (o.avatar ? { mode: "manual", avatar: o.avatar } : {})))} data-testid="plan-language"><option value="en">English</option><option value="hi">Hindi</option></select></div>
               <div className="field"><label htmlFor={`${id}-p`}>Presenter</label><select id={`${id}-p`} className="select" value={f.presenter} onChange={(e) => set({ presenter: e.target.value })} data-testid="plan-presenter"><option value="">The settings decide</option><option value="yes">With a presenter</option><option value="no">Without a presenter</option></select></div>
+              <BackgroundField value={background} onChange={setBackground} testId="plan-background" />
               <div className="field"><label htmlFor={`${id}-s`}>Length in seconds</label><input id={`${id}-s`} className="input" type="number" min={1} max={3600} value={f.seconds} placeholder="usual length" onChange={(e) => set({ seconds: e.target.value })} data-testid="plan-seconds" /></div>
               <div className="field"><label htmlFor={`${id}-b`}>Limit for this piece (USD)</label><input id={`${id}-b`} className="input" type="number" min={0.01} step={0.01} value={f.budget} placeholder="none" onChange={(e) => set({ budget: e.target.value })} data-testid="plan-budget" /></div>
               <div className="field"><label htmlFor={`${id}-c`}>Category</label><input id={`${id}-c`} className="input" maxLength={120} value={f.category} placeholder="for example risk education" onChange={(e) => set({ category: e.target.value })} data-testid="plan-category" /></div>

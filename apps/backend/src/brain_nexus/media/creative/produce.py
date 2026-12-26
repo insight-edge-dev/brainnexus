@@ -35,6 +35,7 @@ from brain_nexus.media.creative import LANE
 from brain_nexus.media.creative import artwork as art
 from brain_nexus.media.creative import charts as ch
 from brain_nexus.media.creative import dataset as dset
+from brain_nexus.media.creative import director as DR
 from brain_nexus.media.creative import edit as ED
 from brain_nexus.media.creative import fonts as fnt
 from brain_nexus.media.creative import html as H
@@ -48,6 +49,8 @@ from brain_nexus.media.creative import render as R
 from brain_nexus.media.creative import sound as SND
 from brain_nexus.media.creative import speech as SP
 from brain_nexus.media.creative import stamp
+from brain_nexus.media.creative import stills as ST
+from brain_nexus.media.creative import storyboard as BOARD
 from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import (
     NARRATION_WPS,
@@ -245,7 +248,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     who = FIXTURE_PRESENTER if fixture else ai_presenter(tongue) if real_clip else PRESENTER
     told = ai_disclosure(brief, media) if media is not None else None
     spoken = not thumbnail and (told["spoken"] if told is not None else fixture and video and brief.format_key in VOICED_FORMATS)  # a thumbnail has no voice
-    chip = lang.label(tongue, "fixture_spoken" if spoken else "fixture") if fixture else H.PageSpec.badge \
+    chip = lang.label(tongue, "fixture_spoken" if spoken else "fixture") if fixture else ("" if media is not None and media.drawn else H.PageSpec.badge) \
         if told is None else told["on_screen"] if spoken else ai_badge(tongue)
     # supplied data is quoted in the words too: its source and date stand on every page
     shows_fig = isinstance(calc, dset.SourcedDataset) or bool(unit.figure or unit.milestones or unit.chart or any(s.figure for s in unit.sides))
@@ -524,10 +527,27 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
 
 
 # ---- statics, carousels, thumbnails ----------------------------------------------------------------------------
+def _portrait(media: PM.ProviderMedia, work: Path) -> bytes | None:
+    """One sharp frame of the piece's own presenter for its cover: the first clip, a moment into the first words."""
+    from brain_nexus.media.creative import head as HD
+    from brain_nexus.media.render import video as rvideo
+
+    first = next(iter(media.of("presenter").values()), None)
+    if first is None:
+        return None
+    folder = work / "portrait"
+    folder.mkdir(parents=True, exist_ok=True)
+    clip = folder / "clip.mp4"
+    clip.write_bytes(media.data[first.asset_sha256])
+    part = HD.picture_box(clip, folder)
+    shown = clip if part == ED.WHOLE else ED._without_bars(clip, part)
+    return rvideo.poster_frame(shown, at_ms=900, out_name="portrait.png").read_bytes()
+
+
 def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...], scale: int,
                    thumbnail: bool, work: Path, overrides: dict[str, dict[str, Any]] | None = None,
                    reuse: dict[str, dict[str, str]] | None = None, only_layers: dict[str, list[str]] | None = None,
-                   media: PM.ProviderMedia | None = None) -> list[dict[str, Any]]:
+                   media: PM.ProviderMedia | None = None, direction: Any = None) -> list[dict[str, Any]]:
     """Render every unit at every aspect; ``reuse[page_id][layer] = sha`` keeps stored layers (component repair:
     ``only_layers[page_id]`` lists the layers that are re-rendered)."""
     from brain_nexus.media.composer import checks
@@ -535,6 +555,7 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
     overrides, reuse, only_layers = overrides or {}, reuse or {}, only_layers or {}
     pages, meta = [], {}
     n = len(brief.units)
+    person = _portrait(media, work) if direction is not None and media is not None else None
     for unit in brief.units:
         for a in aspects:
             fr = frame_for(brief, a, scale=scale, thumbnail=thumbnail)
@@ -542,6 +563,11 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
             spec, chart, _w = page_spec(brief, unit, a, fr, thumbnail=thumbnail, counter=counter,
                                         overrides=overrides.get(unit.unit_id), media=media)
             pid = f"{unit.unit_id}_{a.replace(':', 'x')}"
+            if ST.wanted(brief, unit):
+                ov = overrides.get(unit.unit_id) or {}
+                scene = direction.of(unit.unit_id) if direction is not None else None
+                spec = ST.direct(spec, brief, unit, presenter=person, category=direction.category_key if direction is not None else "",
+                                 params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)))
             pages.append(R.Page(id=pid, html=H.page_html(spec), width=fr[0], height=fr[1], shots=_shots_static()))
             meta[pid] = (unit, a, fr, chart, spec.safe, list(spec.placed))
     res = R.render_pages(pages, work)
@@ -620,7 +646,7 @@ def is_directed(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool
     """Every picture, voice and presenter the video needs is there: it is cut shot by shot (``edit``). A draft with
     stand-ins keeps the plain scene pages."""
     pres, narr = media.of("presenter"), media.of("narration")
-    return brief.format_kind == "video" and bool(media.of("artwork")) and (
+    return brief.format_kind == "video" and (bool(media.of("artwork")) or DR.is_real(brief)) and (
         not VIDEO_KINDS[brief.format_key]["voice"]
         or all(u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units))
 
@@ -1049,7 +1075,7 @@ def _under_text(pr: Any, spec: H.PageSpec, fr: tuple[int, int], talker: Talker |
 
 def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: str, scale: int, work: Path,
                  burn_in: bool = True, media: PM.ProviderMedia | None = None,
-                 overrides: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                 overrides: dict[str, dict[str, Any]] | None = None, direction: Any = None) -> dict[str, Any]:
     from brain_nexus.media.composer import compose
     from brain_nexus.media.composer.produce import presenter_route_for
     from brain_nexus.media.composer.spec import spec_for
@@ -1075,7 +1101,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
     platform_safe = _safe(brief, aspect, fr, thumbnail=False)
     if shot_by_shot:
         made = ED.render(ctx, out, brief, sb, aspect=aspect, fr=fr, fps=fps, work=work, burn_in=burn_in, media=media,
-                         voice=voice, overrides=overrides or {}, safe=platform_safe)
+                         voice=voice, overrides=overrides or {}, safe=platform_safe, direction=direction)
         joined_asset = out.put("video_joined", made["joined"].read_bytes(), label=f"{brief.brief_id} joined shots (no audio)",
                                kind="mp4", derived=(sb_asset["asset_sha256"],))
         res = _finish_video(ctx, out, brief, sb, made["joined"], joined_asset["asset_sha256"], aspect=aspect, fr=fr,
@@ -1496,7 +1522,7 @@ def placeholders(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> boo
     every presenter unit a real clip as well. The own-generated music bed is not a placeholder: it is disclosed."""
     if media.fixture:
         return True
-    pictures = bool(media.of("artwork"))
+    pictures = bool(media.of("artwork")) or media.drawn
     if brief.format_kind in ("static", "carousel", "thumbnail"):
         return not pictures
     if brief.format_kind != "video":
@@ -1540,6 +1566,17 @@ def _load_media(ctx: Any, brief: StructuredCreativeBrief, inputs: list[Any] | No
     return media
 
 
+def _off_subject(brief: StructuredCreativeBrief, direction: Any, media: PM.ProviderMedia) -> list[dict[str, Any]]:
+    """Takes pictures out of a directed piece that were ordered for something else than its subject: they stay stored and
+    recorded, but they are never shown. What the scene shows instead is in its storyboard."""
+    gone = {uid: s for uid, s in direction.scenes.items() if not s.picture_ok}
+    out = [{"unit_id": i.unit_id, "asset_sha256": i.asset_sha256, "reasons": list(gone[i.unit_id].picture_reasons)}
+           for i in media.inputs if i.role in ("artwork", "b_roll") and i.unit_id in gone]
+    media.left_out = frozenset(x["asset_sha256"] for x in out)
+    media.own_only = brief.format_kind == "video"  # a scene shows what was made for it, or its diagram: never another's picture
+    return out
+
+
 def draft_wording(brief: StructuredCreativeBrief) -> list[str]:
     """The required sentences this piece can only show in a wording that nobody has approved yet. Allowed in development
     and tests; refused in staging and production (``WORDING_NOT_APPROVED``)."""
@@ -1566,6 +1603,9 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
 
     unapproved = draft_wording(brief)
     media = _load_media(ctx, brief, provider_inputs, require_real=require_real, reuse=reuse, video_repair=video_repair)
+    direction = DR.direction_for(brief)
+    left_out = _off_subject(brief, direction, media) if direction is not None else []
+    media.drawn = require_real and direction is not None and not media.fixture
     if not R.available():
         raise CreativeProductionError("RENDERER_UNAVAILABLE", "Node.js with Playwright/Chromium is not available")
     if brief.calculation is not None:
@@ -1606,7 +1646,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     if brief.format_kind in ("static", "carousel", "thumbnail"):
         result["pages"] = render_statics(ctx, out, brief, aspects=asp, scale=scale,
                                          thumbnail=brief.format_kind == "thumbnail", work=work / "statics",
-                                         overrides=overrides, reuse=reuse, only_layers=only_layers, media=media)
+                                         overrides=overrides, reuse=reuse, only_layers=only_layers, media=media, direction=direction)
         result["primary_sha256"] = result["pages"][0]["asset_sha256"]
     elif brief.format_kind == "video" and video_repair:
         man = json.loads(ctx.store.get(ctx.tenant_id, ctx.brand_id, video_repair["prior_manifest_sha256"]))
@@ -1628,16 +1668,19 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                                "reused": True})
     elif brief.format_kind == "video":
         result["video"] = render_video(ctx, out, brief, aspect=asp[0], scale=scale, work=work / "video",
-                                       burn_in=burn_in, media=media, overrides=overrides)
+                                       burn_in=burn_in, media=media, overrides=overrides, direction=direction)
         result["primary_sha256"] = result["video"]["primary_sha256"]
         if brief.platform == "youtube":  # thumbnail from the lead unit (16:9 long-form / 9:16 Shorts)
             ta = "16:9" if asp[0] == "16:9" else "9:16"
             lead = brief.model_copy(update={"units": brief.units[:1], "format_kind": "thumbnail"})
             result["thumbnail"] = render_statics(ctx, out, lead, aspects=(ta,), scale=scale, thumbnail=True,
-                                                 work=work / "thumb", media=media, overrides=overrides)[0]
+                                                 work=work / "thumb", media=media, overrides=overrides, direction=direction)[0]
     else:
         result["script"] = render_script(out, brief)
         result["primary_sha256"] = result["script"]["primary_sha256"]
+    if direction is not None:
+        result["storyboard"] = BOARD.document(brief, direction, (result.get("video") or {}).get("scenes"))
+        result["pictures_left_out"] = left_out
     manifest = rights_manifest(out, as_of=ctx.as_of, use=brief.platform,
                                inherited=not unapproved and media.cleared(use=brief.platform, as_of=ctx.as_of))
     result["rights"] = {"publishable": manifest["publishable"], "records": len(manifest["records"]),

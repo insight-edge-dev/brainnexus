@@ -35,8 +35,11 @@ async function main() {
       if (result.blocked_urls.length < 10) result.blocked_urls.push(u.slice(0, 120));
       return route.abort();
     });
-    const page = await context.newPage();
-    for (const pj of job.pages) {
+    const many = job.pages.reduce((n, p) => n + p.shots.length, 0) > 60 ? 3 : 1;  // an animated piece: three pages side by side
+    let next = 0;
+    const work = async () => { const page = await context.newPage();
+    for (let i = next++; i < job.pages.length; i = next++) {
+      const pj = job.pages[i];
       const out = { id: pj.id, shots: [], metrics: null, error: null };
       try {
         await page.setViewportSize({ width: pj.width, height: pj.height });
@@ -63,8 +66,10 @@ async function main() {
       } catch (err) {
         out.error = String(err && err.message ? err.message : err).slice(0, 400);
       }
-      result.pages.push(out);
+      result.pages[i] = out;
     }
+    await page.close(); };
+    await Promise.all(Array.from({ length: many }, work));
     await context.close();
   } catch (err) {
     result.fatal = String(err && err.message ? err.message : err).slice(0, 400);

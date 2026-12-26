@@ -143,12 +143,17 @@ DesignFormat = Literal["faceless_short", "presenter_short", "hybrid_short", "mot
                        "educational_graphic", "social_static", "financial_infographic", "youtube_thumbnail"]
 
 
+Background = Literal["auto", "studio", "category_place", "motion_graphics", "brand_colour"]
+
+
 class DesignAsk(_In):
-    """Mission 44: which kind of piece of the pipeline is made, and the calculation its figures come from."""
+    """Mission 44: which kind of piece of the pipeline is made, the calculation its figures come from, and what is behind
+    the presenter and the words. ``category_place``: a working environment of the brand's own category."""
 
     format: DesignFormat | None = None
     calc_kind: str | None = Field(default=None, max_length=40)
     calc_inputs: dict[str, float] | None = Field(default=None, max_length=8)
+    background: Background = "auto"  # auto: the creative engine decides scene by scene
 
 
 class ProductionRunCreate(_In):
@@ -741,6 +746,8 @@ class ProductionCoordinator:
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
         objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
                      **({"test": test} if test else {})}
+        if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
+            objective["design"] = {k: v for k, v in objective["design"].items() if k != "background"}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
         try:
             row, created = self.store.create(

@@ -143,7 +143,7 @@ function ItemPreview({ contentId }: { contentId: string }) {
   const item = useSandbox<ContentItemDetail>("connected-sandbox", load);
   return (
     <SectionGate state={item.state} retry={item.retry} what="Content item" testId="approval-content-state" rows={1}>
-      {(d) => <PreviewPanel key={`${d.content_id}:${d.selected_version}`} d={d} tenant={null} />}
+      {(d) => <PreviewPanel key={`${d.content_id}:${d.selected_version}`} mode="connected-sandbox" d={d} tenant={null} />}
     </SectionGate>
   );
 }

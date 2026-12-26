@@ -15359,6 +15359,41 @@
         "title": "ContentFacets",
         "type": "object"
       },
+      "ContentFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "level": {
+            "enum": [
+              "stops",
+              "note"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "code",
+          "text"
+        ],
+        "title": "ContentFinding",
+        "type": "object"
+      },
       "ContentHold": {
         "additionalProperties": false,
         "properties": {
@@ -17201,6 +17236,14 @@
             ],
             "title": "Evaluation Status"
           },
+          "findings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ContentFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
           "holds": {
             "items": {
               "$ref": "#/components/schemas/ContentHold"
@@ -18419,6 +18462,36 @@
           "count"
         ],
         "title": "ContentStatusCount",
+        "type": "object"
+      },
+      "ContentStoryboard": {
+        "additionalProperties": false,
+        "properties": {
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
+          "storyboard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PieceStoryboard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_id",
+          "version",
+          "storyboard"
+        ],
+        "title": "ContentStoryboard",
         "type": "object"
       },
       "ContentTextPreview": {
@@ -24126,8 +24199,20 @@
       },
       "DesignAsk": {
         "additionalProperties": false,
-        "description": "Mission 44: which kind of piece of the pipeline is made, and the calculation its figures come from.",
+        "description": "Mission 44: which kind of piece of the pipeline is made, the calculation its figures come from, and what is behind\nthe presenter and the words. ``category_place``: a working environment of the brand's own category.",
         "properties": {
+          "background": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "studio",
+              "category_place",
+              "motion_graphics",
+              "brand_colour"
+            ],
+            "title": "Background",
+            "type": "string"
+          },
           "calc_inputs": {
             "anyOf": [
               {
@@ -44447,6 +44532,27 @@
           "expires_on"
         ],
         "title": "PersonConsent",
+        "type": "object"
+      },
+      "PieceStoryboard": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/StoryboardDirection"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/StoryboardScene"
+            },
+            "title": "Scenes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "direction",
+          "scenes"
+        ],
+        "title": "PieceStoryboard",
         "type": "object"
       },
       "Pillar": {
@@ -67362,6 +67468,139 @@
         "title": "Storyboard",
         "type": "object"
       },
+      "StoryboardDirection": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audience"
+          },
+          "cta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cta"
+          },
+          "disclosures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disclosures",
+            "type": "array"
+          },
+          "hook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hook"
+          },
+          "motion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motion"
+          },
+          "narrative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "presenter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presenter"
+          },
+          "prohibited": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Prohibited",
+            "type": "array"
+          },
+          "setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting"
+          },
+          "visual_concept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visual Concept"
+          }
+        },
+        "required": [
+          "objective",
+          "audience",
+          "hook",
+          "visual_concept",
+          "setting",
+          "narrative",
+          "motion",
+          "presenter",
+          "cta",
+          "disclosures",
+          "prohibited"
+        ],
+        "title": "StoryboardDirection",
+        "type": "object"
+      },
       "StoryboardOutput": {
         "additionalProperties": false,
         "properties": {
@@ -67432,6 +67671,318 @@
           "storyboard_sha256"
         ],
         "title": "StoryboardOutput",
+        "type": "object"
+      },
+      "StoryboardPresenter": {
+        "additionalProperties": false,
+        "properties": {
+          "framing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Framing"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible"
+          }
+        },
+        "required": [
+          "visible",
+          "seconds",
+          "framing",
+          "position"
+        ],
+        "title": "StoryboardPresenter",
+        "type": "object"
+      },
+      "StoryboardRelevance": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "ok",
+          "score",
+          "reasons"
+        ],
+        "title": "StoryboardRelevance",
+        "type": "object"
+      },
+      "StoryboardScene": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "carried_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried By"
+          },
+          "end_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End S"
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foreground"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objective"
+          },
+          "presenter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryboardPresenter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relevance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryboardRelevance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scene_id": {
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/StoryboardShot"
+            },
+            "title": "Shots",
+            "type": "array"
+          },
+          "start_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start S"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "transition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transition"
+          }
+        },
+        "required": [
+          "scene_id",
+          "start_s",
+          "end_s",
+          "narration",
+          "objective",
+          "carried_by",
+          "subject",
+          "background",
+          "foreground",
+          "presenter",
+          "shots",
+          "transition",
+          "relevance"
+        ],
+        "title": "StoryboardScene",
+        "type": "object"
+      },
+      "StoryboardShot": {
+        "additionalProperties": false,
+        "properties": {
+          "end_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End S"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "motion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motion"
+          },
+          "start_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start S"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "kind",
+          "start_s",
+          "end_s",
+          "words",
+          "motion"
+        ],
+        "title": "StoryboardShot",
         "type": "object"
       },
       "Strategy": {
@@ -102336,6 +102887,158 @@
           }
         },
         "summary": "Revision",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/sandbox/v1/content/items/{content_id}/storyboard": {
+      "get": {
+        "description": "The direction and the scenes of one version. Null when none was kept; picture prompts are never returned.",
+        "operationId": "storyboard_sandbox_v1_content_items__content_id__storyboard_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_id",
+            "required": true,
+            "schema": {
+              "title": "Content Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentStoryboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Storyboard",
         "tags": [
           "content"
         ]

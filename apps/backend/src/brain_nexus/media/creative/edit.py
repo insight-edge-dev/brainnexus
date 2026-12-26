@@ -34,6 +34,8 @@ CAPTION_PX = {"9:16": 62, "16:9": 46}  # at the 1080 reference; a phone shows a 
 WHOLE: Box = (0.0, 0.0, 1.0, 1.0)
 ENLARGED = 2.2  # a presenter filmed smaller than this never fills a tall frame: it would be soft
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
+DIAGRAM_FPS = 15  # of an animated diagram, which builds up while the voice explains it
+SPLIT, ALONE = 0.35, 0.58  # share of a tall frame for a framed presenter: beside a diagram, and alone
 RISE_S = 0.16  # words arrive quickly and then stand still
 
 
@@ -54,7 +56,7 @@ class Take:
 
 # ---- what is shown when -------------------------------------------------------------------------------------------
 def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, voice: dict[int, Any],
-          media: PM.ProviderMedia, overrides: dict[str, dict[str, Any]]) -> list[list[Take]]:
+          media: PM.ProviderMedia, overrides: dict[str, dict[str, Any]], direction: Any = None) -> list[list[Take]]:
     rhythm = D.LONG if brief.format_key == "longform_education" else D.SHORT
     clips = media.of("presenter")
     out = []
@@ -67,7 +69,8 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
             else D.estimated(timed_text(u, bool(brief.timing and brief.timing.voiced)), length)
         has = D.Has(picture=has_picture(brief, media, u), presenter=u.unit_id in clips,
                     clip_s=media.clips.get(("b_roll", u.unit_id), (0,))[0] / 1000,
-                    motion_s=media.clips.get(("motion", u.unit_id), (0,))[0] / 1000)
+                    motion_s=media.clips.get(("motion", u.unit_id), (0,))[0] / 1000,
+                    diagram=direction is not None and bool(direction.of(u.unit_id).diagram))
         got = D.direct(u, length, say, has, rhythm=rhythm)
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
@@ -114,7 +117,7 @@ def foot_px(specs: list[H.PageSpec], width: float, u: float) -> float:
 
 def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int, int], *, media: PM.ProviderMedia,
             overrides: dict[str, Any], counter: str, wide_clip: bool, last: bool,
-            small_clip: bool = False) -> tuple[H.PageSpec, Any]:
+            small_clip: bool = False, direction: Any = None) -> tuple[H.PageSpec, Any]:
     """The page of one shot. The note of a calculation stands where its figures are, the names of a script's sources
     once, at the end; supplied data is named in every shot."""
     from brain_nexus.media.creative.produce import page_spec
@@ -145,13 +148,45 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.source_line = ""
     spec.shot, spec.presenter, spec.lower_third = t.shot, None, None
     spec.presenter_full = False
-    spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip) and (
+    spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip or t.shot.graphic) and (
         overrides.get("presenter_look") != "full")
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
+    if direction is not None:
+        spec.environ = _environment(brief, direction, t.unit.index)
+        if spec.presenter_framed:
+            spec.share = SPLIT if t.shot.graphic else ALONE
+        if t.shot.graphic:
+            chart = _diagram(brief, direction.of(t.unit.unit_id), t.shot, spec, fr)
     if not has_picture(brief, media, t.unit):
         spec.image = None
     return spec, chart
+
+
+def _environment(brief: StructuredCreativeBrief, direction: Any, index: int) -> Any:
+    from brain_nexus.media.creative import stills as ST
+
+    def draw(w: int, h: int, dark: bool, tone: int) -> str:
+        return ST.environment(direction.category_key, brief.visual.palette, w, h, dark, index * 3 + tone)
+    return draw
+
+
+def _diagram(brief: StructuredCreativeBrief, scene: Any, shot: D.Shot, spec: H.PageSpec, fr: tuple[int, int]) -> Any:
+    """The scene's diagram, drawn for the box the page gives it."""
+    from brain_nexus.media.creative import diagrams as DIA
+
+    u = min(fr) / 1080
+    dark = shot.kind != "diagram" or shot.tone % 2 == 0
+    # beside a presenter there is room for the picture and its few names only
+    params = {**scene.params, **({"thumb": True} if shot.kind in D.FACE else {})} or None
+
+    def draw(w: int, h: int) -> str:
+        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=params,
+                          language=brief.audience.language).svg
+    got = DIA.render(scene.diagram, brief.visual.palette, round(936 * u), round(900 * u), unit_px=u, dark=dark,
+                     params=params, language=brief.audience.language)
+    spec.chart_svg, spec.chart_draw = got.svg, draw
+    return got
 
 
 def page_note(brief: StructuredCreativeBrief, note: str) -> str:
@@ -194,7 +229,8 @@ class Moving:
 
 
 def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving: Moving | None, chart: bool,
-          steps: list[tuple[Path, int, int, float]], mark: Path | None) -> Path:
+          steps: list[tuple[Path, int, int, float]], mark: Path | None, chart_fps: int = CHART_FPS,
+          drift: MO.PictureMotion | None = None) -> Path:
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -217,7 +253,8 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
         n += 1
         fg.append(f"{cur}[{label}]overlay=x={x}:y={y}:format=auto:eof_action=repeat[o{n}]")
         cur = f"[o{n}]"
-    fg.append(f"[{still(d / 'plate.png')}:v]setsar=1,format=rgba[bg]")
+    # a drawn environment is never still: the camera drifts through it while the scene goes on
+    fg.append(f"[{still(d / 'plate.png')}:v]" + (f"{drift.filter(nf)},scale={w}:{h}," if drift is not None else "") + "setsar=1,format=rgba[bg]")
     cur = "[bg]"
     if moving is not None and moving.picture is not None:
         p = moving.picture
@@ -238,7 +275,7 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
     fg.append(f"[{still(d / 'surface.png')}:v]format=rgba[sf]")
     over("sf")
     if chart:
-        args.extend(["-framerate", str(CHART_FPS), "-i", str(d / "c_%03d.png")])
+        args.extend(["-framerate", str(chart_fps), "-i", str(d / "c_%03d.png")])
         fg.append(f"[{k}:v]fps={fps},tpad=stop_mode=clone:stop_duration={dur:.3f},format=rgba[ch]")
         k += 1
         over("ch")
@@ -309,7 +346,7 @@ def step_times(t: Take, n: int, fps: int) -> list[float]:
     return [round(0.03 + gap * k, 3) for k in range(n)]
 
 
-def _ground(pr: Any, spec: H.PageSpec, fr: tuple[int, int], m: Moving | None, seen: bytes | None, chart: bool) -> bytes:
+def _ground(pr: Any, spec: H.PageSpec, fr: tuple[int, int], m: Moving | None, seen: bytes | None, chart: int) -> bytes:
     """What the words stand on, at rest."""
     from PIL import Image
 
@@ -324,7 +361,7 @@ def _ground(pr: Any, spec: H.PageSpec, fr: tuple[int, int], m: Moving | None, se
         v = m.view
         c = c.crop((round(v[0] * c.width), round(v[1] * c.height), round((v[0] + v[2]) * c.width), round((v[1] + v[3]) * c.height)))
         base.paste(c.resize((m.box[2], m.box[3])), (m.box[0], m.box[1]))
-    for name in ("surface", *([f"c_{CHART_FRAMES - 1:03d}"] if chart else [])):
+    for name in ("surface", *([f"c_{chart - 1:03d}"] if chart else [])):
         base = Image.alpha_composite(base, rgba(name))
     out = io.BytesIO()
     base.convert("RGB").save(out, "PNG")
@@ -362,7 +399,7 @@ def _new_framing(spec: H.PageSpec, before: tuple[PM.Artwork, Any] | None) -> str
 # ---- the piece ----------------------------------------------------------------------------------------------------
 def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspect: str, fr: tuple[int, int], fps: int,
            work: Path, burn_in: bool, media: PM.ProviderMedia, voice: dict[int, Any],
-           overrides: dict[str, dict[str, Any]], safe: dict[str, int]) -> dict[str, Any]:
+           overrides: dict[str, dict[str, Any]], safe: dict[str, int], direction: Any = None) -> dict[str, Any]:
     """Joined picture, caption band, scenes and transitions of a piece whose media are all there."""
     from PIL import Image
 
@@ -388,7 +425,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         looks[uid] = rvideo.poster_frame(shown, at_ms=400, out_name=f"{uid}.png").read_bytes()
         heads[uid] = HD.find(shown, work / "clips")
         sizes[uid] = Image.open(io.BytesIO(looks[uid])).size
-    plan = takes(brief, sb, counts, fps, voice, media, overrides)
+    plan = takes(brief, sb, counts, fps, voice, media, overrides, direction)
     many = brief.format_key == "longform_education"
     specs: list[tuple[Take, H.PageSpec, Any]] = []
     for i, scene in enumerate(plan):
@@ -397,7 +434,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             spec, chart = spec_of(brief, t, aspect, fr, media=media, overrides=overrides.get(t.unit.unit_id) or {},
                                   counter=f"{i + 1}/{len(plan)}" if many else "", wide_clip=_is_wide(seen),
                                   small_clip=fr[1] > ENLARGED * sizes.get(t.unit.unit_id, fr)[1],
-                                  last=i == len(plan) - 1 and k == len(scene) - 1)
+                                  last=i == len(plan) - 1 and k == len(scene) - 1, direction=direction)
             specs.append((t, spec, chart))
     u = min(fr) / 1080
     foot = foot_px([s for _t, s, _c in specs], fr[0] - safe["left_px"] - safe["right_px"], u)
@@ -415,7 +452,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         uid = t.unit.unit_id
         if t.shot.kind in D.FACE and uid in looks:
             spec.under_tones = _lower_tones(looks[uid])
-            box = (0, 0, fr[0], 2 * round(fr[1] * SH.H_FRAMED / 2) if spec.presenter_framed else fr[1])
+            box = (0, 0, fr[0], 2 * round(fr[1] * (spec.share or SH.H_FRAMED) / 2) if spec.presenter_framed else fr[1])
             v = framing(heads[uid], sizes[uid], t.shot, (box[2], box[3]), wide_frame=fr[0] > fr[1])
             face = HD.on_page(heads[uid], v, box)
             views[-1] = HD.inside(parts_of[uid], v), box, face
@@ -438,8 +475,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                  R.Shot(id="furniture", layers=["furniture"], transparent=True)]
         shots += [R.Shot(id=f"w_{k + 1}", layers=["surface", "typography"], transparent=True, step=k + 1) for k in range(n)]
         if spec.chart_svg:
-            shots += [R.Shot(id=f"c_{k:03d}", layers=["chart"], transparent=True, progress=round(k / (CHART_FRAMES - 1), 4))
-                      for k in range(CHART_FRAMES)]
+            shots += [R.Shot(id=f"c_{k:03d}", layers=["chart"], transparent=True, progress=p) for k, p in enumerate(_progress(t, fps))]
         pages.append((R.Page(id=f"{t.unit.unit_id}_{t.shot.key}", html=html, width=fr[0], height=fr[1], shots=shots), n))
     res = R.render_pages([p for p, _n in pages], work / "pages")
     mark = None
@@ -462,7 +498,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 (d / f"{name}.png").write_bytes(pr.png(name))
             has_chart = bool(spec.chart_svg)
             if has_chart:
-                for f in range(CHART_FRAMES):
+                for f in range(len(_progress(t, fps))):
                     (d / f"c_{f:03d}.png").write_bytes(pr.png(f"c_{f:03d}"))
             m, seen = None, looks.get(unit.unit_id)
             frozen = 0
@@ -479,8 +515,9 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             times = step_times(t, n, fps)
             opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
             words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
+            drift = MO.PictureMotion(d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5]) if spec.environ is not None else None
             parts.append(_clip(folder / f"{t.shot.key}.mp4", t.frames, fps, fr, d, moving=m, chart=has_chart, steps=words,
-                               mark=mark))
+                               mark=mark, chart_fps=DIAGRAM_FPS if t.shot.graphic else CHART_FPS, drift=drift))
             at = round(t.frames / fps * 1000 * 0.7)
             png = rvideo.poster_frame(parts[-1], at_ms=at, out_name=f"{t.shot.key}_key.png").read_bytes()
             key = out.put("scene_keyframe", png, label=f"{brief.brief_id} {sc.scene_id} shot {t.shot.key} at {at} ms "
@@ -488,13 +525,14 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             face = t.shot.kind in D.FACE
             i = media.of("presenter").get(unit.unit_id)
             shots_out.append({
-                "key": t.shot.key, "kind": t.shot.kind, "layout": "beside" if spec.placed and spec.shot.beside else "type" if t.shot.kind in ("picture", "fact") and m is None else
+                "key": t.shot.key, "kind": t.shot.kind, "diagram": direction.of(unit.unit_id).diagram if t.shot.graphic else None,
+                "layout": f"{t.shot.kind}:{direction.of(unit.unit_id).diagram}:{t.shot.look}" if t.shot.graphic else "beside" if spec.placed and spec.shot.beside else "type" if t.shot.kind in ("picture", "fact") and m is None else
                 t.shot.kind if t.shot.kind != "item" else
                 "item_on_picture" if spec.placed else "item_on_colour", "start_ms": sc.start_ms + round(t.first * 1000 / fps),
                 "end_ms": sc.start_ms + round(t.end * 1000 / fps), "captions_muted": bool(voice) and _line_only(t, fps),
                 "line_said_ms": _line_said(t, sc, fps) if voice else None,
                 "keyframe_sha256": key["asset_sha256"], "keyframe_at_ms": at, "dhash": dhash(png),
-                "chart_frames": CHART_FRAMES if has_chart else 0, "steps": n,
+                "chart_frames": len(_progress(t, fps)) if has_chart else 0, "steps": n,
                 "picture_motion": m.picture.kind if m is not None and m.picture is not None else None,
                 "clip_frozen_ms": frozen,
                 "head": heads[unit.unit_id].record() if face and unit.unit_id in heads else None,
@@ -505,7 +543,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                          "face": _face_seen(seen_at[2], fr)} if i is not None and seen_at is not None else None,
                 "words_on_presenter_ms": (round(t.shot.seconds * 1000) if t.shot.head else 0) if face else None,
                 "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr, seen_at[2] if seen_at is not None else None,
-                                               under=[(_ground(pr, spec, fr, m, seen, has_chart), None)], placed=spec.placed),
+                                               under=[(_ground(pr, spec, fr, m, seen, len(_progress(t, fps)) if has_chart else 0), None)], placed=spec.placed),
                             "fills_frame": True, "empty_share": 0.0}})
         clips.append(_joined(parts, folder / f"{sc.scene_id}.mp4"))
         units_out.append({
@@ -519,6 +557,16 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             "picture_ms": [(s["start_ms"] + s["end_ms"]) // 2 for s in shots_out if s["kind"] in D.PHOTO and s["layout"] != "type"]})
     joined, transitions = compose.join_clips(sb, clips, work)
     return {"joined": joined, "transitions": transitions, "band": band, "scenes": units_out}
+
+
+def _progress(t: Take, fps: int) -> list[float]:
+    """How far the chart or diagram of a shot is built up in each of its pictures."""
+    if not t.shot.graphic:
+        return [round(k / (CHART_FRAMES - 1), 4) for k in range(CHART_FRAMES)]
+    a, b = t.shot.part
+    n = max(2, round(t.frames / fps * DIAGRAM_FPS))
+    out = [round(min(1.0, a + (b - a) * k / (n - 1)), 4) for k in range(n)]
+    return out[:next((k + 1 for k, p in enumerate(out) if p >= 1.0), n)]  # complete: the last picture stays
 
 
 @dataclass(frozen=True)

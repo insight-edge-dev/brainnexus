@@ -144,6 +144,19 @@ def moving_needs(brief: Any, sel: Any) -> tuple[ClipNeed, ...]:
     return tuple(out)
 
 
+def filmed_wide(db: Any, provider: str, avatar: str) -> bool:
+    """The provider's own catalogue says that this presenter was filmed wider than tall (read like ``studio_minors``)."""
+    from sqlalchemy import text
+
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.media.provider_selection import claim
+
+    with db.scoped(operator_tenant()) as conn:
+        claim(conn, operator_tenant(), platform=True)
+        return conn.execute(text("SELECT 1 FROM provider_people WHERE kind='avatar' AND provider_id=:p AND person_id=:a"
+                                 " AND orientation='landscape' LIMIT 1"), {"p": provider, "a": avatar}).first() is not None
+
+
 # ---- who makes what -----------------------------------------------------------------------------------------------
 def select(db: Any, tenant: str, brand: str, *, automation_id: str | None = None, language: str | None = None,
            content_type: str | None = None, account_id: str | None = None, steps: Any = None) -> Any:
@@ -333,6 +346,8 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                 held(n, prov, "AVATAR_OR_VOICE_PENDING_OWNER: no recorded consent covers an avatar for this brand")
                 continue
             ratio = (n.width or 9) / (n.height or 16)
+            if ratio < 1.2 and gw is not None and filmed_wide(gw.db, prov, avatar):
+                ratio = 16 / 9  # in a tall order this presenter would stand small between two empty fields; the edit frames them
             task = vt.AvatarVideoTask(task_id=_task(brief_id, n), script=n.text, avatar_id=avatar, voice_id=voice,
                                       aspect_ratio="9:16" if ratio < 0.9 else "1:1" if ratio < 1.2 else "16:9", use=use,
                                       language=n.language or "en", variant=variant)

@@ -29,7 +29,7 @@ from typing import Literal
 from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative.brief import ContentUnit, promised_items
 
-Kind = Literal["picture", "detail", "clip", "wide", "close", "type", "figure", "versus", "item", "list", "myth", "fact", "motion"]
+Kind = Literal["picture", "detail", "clip", "wide", "close", "type", "figure", "versus", "item", "list", "myth", "fact", "motion", "diagram"]
 PHOTO = frozenset({"picture", "detail", "clip", "fact"})
 FACE = frozenset({"wide", "close"})
 FACE_WORDS_S = 3.9  # words never stand longer beside a presenter's face
@@ -61,6 +61,7 @@ class Has:
     clip_s: float = 0.0  # length of the scene's B-roll clip
     presenter: bool = False
     motion_s: float = 0.0  # length of its motion-graphics clip
+    diagram: bool = False  # the direction gives the scene an animated diagram (``director``)
 
     @property
     def clip(self) -> bool:
@@ -85,6 +86,8 @@ class Shot:
     from_s: float = 0.0  # of a clip: where in it this shot begins
     beside: bool = False  # a line without a quiet place on its photograph stands next to it, not on a page of type
     spoken_head: bool = False  # the voice says the line while it stands there: no caption is needed on top
+    graphic: bool = False  # the scene's diagram stands in this shot (beside a presenter, or ``diagram`` itself)
+    part: tuple[float, float] = (0.0, 1.0)  # how far the diagram is built up when the shot begins and ends
 
     @property
     def seconds(self) -> float:
@@ -254,9 +257,53 @@ def _snap(points: list[tuple[float, float]], t: float, lo: float, hi: float) -> 
     return min(fit)[1] if fit else min(hi, max(lo, t))
 
 
+def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: Rhythm) -> tuple[Shot, ...]:
+    """A scene that is carried by its presenter and its diagram: the presenter stays on screen for all they say, first
+    alone, then beside what they explain; without one, the place (if there is one) opens and the diagram builds up while
+    the voice explains it, in two views: the whole, then closer."""
+    n = max(1, round(length_s / (r.aim_s + 0.7)))
+    first = Shot("", "wide", head=u.headline, highlight=u.highlight)
+    if has.presenter:
+        plan = [first, Shot("", "close", graphic=True), Shot("", "wide", look=1), Shot("", "close", graphic=True, look=1)]
+        plan = plan[:max(2, min(n, 4))] if length_s >= 2 * r.least_s else plan[:1]
+    else:
+        whole, closer = Shot("", "diagram", graphic=True, head=u.headline, highlight=u.highlight), Shot(
+            "", "diagram", graphic=True, look=1, tone=1)
+        photo = Shot("", "clip" if has.clip else "picture") if has.clip or has.picture else None
+        plan = [whole, closer]
+        if photo is not None and n >= 3:
+            plan = [replace(photo, head=u.headline, highlight=u.highlight), replace(whole, head=""), closer]
+        if n >= 4 or length_s / len(plan) > r.most_s + 1:
+            plan.append(replace(photo, kind="detail", look=1) if photo is not None and has.picture else Shot(
+                "", "diagram", graphic=True, look=2, tone=2))
+        if length_s < 2 * r.least_s + 0.6:
+            plan = plan[:1]
+    points, k = _cut_points(say, length_s), len(plan)
+    at = [0.0]
+    for i in range(1, k):
+        want = at[-1] + (length_s - at[-1]) / (k - i + 1) * (1.12 if plan[i - 1].graphic else 0.94)
+        at.append(round(_snap(points, want, at[-1] + r.least_s, length_s - r.least_s * (k - i)), 3))
+    at.append(length_s)
+    out, total = [], sum(b - a for s, a, b in zip(plan, at, at[1:], strict=False) if s.graphic) or 1.0
+    done = 0.0
+    for s, a, b in zip(plan, at, at[1:], strict=False):
+        part = (0.0, 1.0)
+        if s.graphic:  # built up for most of the time it is seen, then it stands to be read
+            part = (min(1.0, done / total / BUILT_AT), min(1.0, (done + b - a) / total / BUILT_AT))
+            done += b - a
+        said_first = bool(s.head) and (got := _spoken_at(say, s.head)) is not None and got[0] == 0
+        out.append(replace(s, key="abcdefgh"[len(out)], start_s=a, end_s=b, part=part, spoken_head=said_first))
+    return tuple(out)
+
+
+BUILT_AT = 0.86  # share of its time on screen after which a diagram is complete
+
+
 def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, rhythm: Rhythm = SHORT) -> tuple[Shot, ...]:
     """The shots of one scene of ``length_s`` seconds."""
     r = rhythm
+    if has.diagram and not has.motion_s:
+        return _staged(u, length_s, say, has, r)
     count = max(1, round(length_s / r.aim_s), -(-length_s // r.most_s).__int__())
     shots = _sequence(u, has, count, int(length_s / r.least_s), say, r)
     most_fit = max(1, int(length_s / r.least_s))
