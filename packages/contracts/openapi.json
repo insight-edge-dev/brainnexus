@@ -79826,6 +79826,29 @@
         "title": "WeekCount",
         "type": "object"
       },
+      "WhatsAppFromApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "approval_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Approval Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id"
+        ],
+        "title": "WhatsAppFromApproval",
+        "type": "object"
+      },
       "WhatsAppKillBody": {
         "additionalProperties": false,
         "properties": {
@@ -80043,6 +80066,35 @@
           "steps"
         ],
         "title": "WhatsAppPackage",
+        "type": "object"
+      },
+      "WhatsAppPlannedJob": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "account_id",
+          "state",
+          "created"
+        ],
+        "title": "WhatsAppPlannedJob",
         "type": "object"
       },
       "WhatsAppReasonBody": {
@@ -143376,6 +143428,73 @@
           }
         },
         "summary": "Status"
+      }
+    },
+    "/sandbox/v1/whatsapp/jobs/from-approval": {
+      "post": {
+        "operationId": "from_approval_sandbox_v1_whatsapp_jobs_from_approval_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 8,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppFromApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppPlannedJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "From Approval"
       }
     },
     "/sandbox/v1/whatsapp/jobs/{job_id}/manual-receipt": {

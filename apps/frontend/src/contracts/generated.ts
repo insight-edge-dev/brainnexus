@@ -12256,6 +12256,11 @@ export interface WeekCount {
   "week_start": string;
 }
 
+export interface WhatsAppFromApproval {
+  "account_id": string;
+  "approval_id": string;
+}
+
 export interface WhatsAppKillBody {
   "account_id"?: string | null;
   "engaged": boolean;
@@ -12288,6 +12293,13 @@ export interface WhatsAppPackage {
   "test_material": boolean;
   "text": string;
   "text_sha256": string;
+}
+
+export interface WhatsAppPlannedJob {
+  "account_id": string;
+  "created": boolean;
+  "job_id": string;
+  "state": string;
 }
 
 export interface WhatsAppReasonBody {

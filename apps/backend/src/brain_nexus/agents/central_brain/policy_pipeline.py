@@ -84,6 +84,14 @@ def _reviewable_text(workflow_id: str | None, payload: str, media: dict[str, Any
     return payload, None
 
 
+def real_words(brain: CentralBrain, tenant: str, brand: str, approval_id: str) -> dict[str, Any] | None:
+    """The words an approval is about when its production run wrote a real script (Mission 44)."""
+    from brain_nexus.publishing.whatsapp.from_approved import piece
+
+    with brain.db.scoped(tenant, brand) as conn:
+        return piece(conn, tenant, brand, approval_id)
+
+
 def _candidates(brain: CentralBrain, tenant: str, brand: str) -> tuple[list[dict[str, Any]], bool]:
     with brain.db.scoped(tenant, brand) as conn:
         rows = conn.execute(text(
@@ -110,6 +118,10 @@ def _candidates(brain: CentralBrain, tenant: str, brand: str) -> tuple[list[dict
                             text=body, chars=chars,
                             source_refs=sorted({k["source_ref"] for k in (know or {}).get("value") or []}),
                             licenses=[media["typeface_license"]] if media.get("typeface_license") else [])
+            elif ex and (words := real_words(brain, tenant, brand, aid)) and words["sha256"] == r["asset_sha256"]:
+                cand.update(workflow_id=ex.get("spec_workflow_id"), text=words["text"], chars=len(words["text"]),  # Mission 44
+                            platform=res.get("target_platform") or (ex.get("objective") or {}).get("platform"),
+                            source_refs=[], licenses=[])
         entries = [e for e in brain.calendar.by_link(tenant, brand, "approval_id", aid) if e["status"] in LIVE_ENTRY]
         cand["calendar_entry_ids"] = [e["entry_id"] for e in entries]
         cand["intent_ids"] = [i["intent_id"] for e in entries for i in brain.calendar.intents(

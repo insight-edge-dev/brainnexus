@@ -125,7 +125,10 @@ account, scanned a QR code, or sent a message. Every receipt this code produces 
 - **Manual release (PROPOSED ADR-0075, closed).** The only route by which a real update could be recorded:
   request → independent review → GO → place → receipt. Closed unless the server is staging or production and
   `BN_MANUAL_RELEASE_ENABLED=1`; nothing sets that today. Steps: `docs/operations/M44_LAUNCH_RUNBOOK.md`.
-  Even when open, it refuses every real piece today: nothing yet links an approved production run to a publication job.
+- **From an approved piece to a job.** Item page, "Plan for WhatsApp", or `POST /whatsapp/jobs/from-approval`: a signed-in
+  publisher gets a job with exactly the approved words and the one finished file. Refused, each with a plain sentence: rehearsal
+  approval, test or synthetic files, an internal test client, changed words or file, a client that is not active, a channel of
+  another brand, a second job for the same piece and channel. The job waits (`WAITS_FOR_RELEASE`); it opens nothing.
 - **Roles.** `release_reviewer` and `release_human` need MFA and can be given only when they are named in
   `BN_AUTH_ADMIN_ASSIGNABLE_ROLES`.
 

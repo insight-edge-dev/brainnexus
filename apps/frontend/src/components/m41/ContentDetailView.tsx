@@ -43,6 +43,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { MediaBadge } from "../m44/MediaBadge";
+import { PlanWhatsApp } from "../m44/PlanWhatsApp";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { LifecycleStrip } from "../m43/Lifecycle";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
@@ -165,7 +166,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
             <div className="stack">
               <ActionsCard d={d} tenant={tenant} onDone={detail.refresh} onVersion={choose} />
               <ApprovalCard d={d} />
-              <ScheduleCard d={d} />
+              <ScheduleCard d={d} own={!tenant} onDone={detail.refresh} />
               <DetailsCard d={d} tenant={tenant} />
               <AboutCard d={d} />
             </div>
@@ -915,7 +916,7 @@ function PublicationHistory({ jobs }: { jobs: ContentItemDetail["publication"]["
   );
 }
 
-function ScheduleCard({ d }: { d: ContentItemDetail }) {
+function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; onDone: () => void }) {
   const s = d.schedule;
   const p = d.publication;
   return (
@@ -955,6 +956,7 @@ function ScheduleCard({ d }: { d: ContentItemDetail }) {
             </Notice>
           )}
         </div>
+        {own ? <PlanWhatsApp d={d} onDone={onDone} /> : null}
         <PublicationHistory jobs={p.jobs} />
         <div data-testid="content-performance">
           <strong className="small">Performance</strong>
