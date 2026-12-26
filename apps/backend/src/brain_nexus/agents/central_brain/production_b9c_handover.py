@@ -135,6 +135,21 @@ def _real_problem(svc: Any, row: dict[str, Any], given: dict[str, Any]) -> tuple
     return None
 
 
+def _stopped(svc: Any, row: dict[str, Any], generation: bool) -> tuple[str, str] | None:
+    """Mission 45: a switch of the property was turned off, or the person who started the run lost the brand, while the run
+    waited. A real run that is under way goes on: what was ordered is paid for and is collected."""
+    from brain_nexus.core import access_grants, property_gate
+
+    if generation and row["status"] == "RUNNING":
+        return None
+    t, b = row["tenant_id"], row["brand_id"]
+    with svc.db.scoped(t, b) as conn:
+        if not access_grants.still_has_brand(conn, t, row["actor_id"], b):
+            return "ACCESS_WITHDRAWN", "the person who started this run no longer works for this brand"
+        may = property_gate.check(conn, t, b, "content", row["property_id"], rehearsal=bool(row["objective"].get("test")))
+    return None if may.allowed else (str(may.code), str(may.message))
+
+
 def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, generation: bool = False) -> dict[str, Any]:
     """Worker side: start or resume the run. Returns ``status`` and ``run_status``; raises ``ProductionError``
     ``RUN_BUSY`` while another process works on it. ``generation``: the caller is the generation worker, which takes real
@@ -165,7 +180,7 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
     p = Principal(actor_id=runner_actor_id(brand_id), roles=frozenset(given["roles"]), human=False,
                   scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=given.get("property_id")))
     try:
-        svc.require_client_executable(tenant_id, brand_id)
+        svc.require_client_executable(tenant_id, brand_id, new_work=False)
     except Exception as e:  # noqa: BLE001 - a suspended client starts nothing; the run says so
         code = getattr(e, "error_code", None) or getattr(e, "code", None)
         if not code:
@@ -174,6 +189,8 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
             return {"status": row["status"], "run_status": res.get("run_status"), "error_code": code}
         return held(str(code), "the client may not start work")
     if generation and (no := _real_problem(svc, row, given)) is not None:
+        return held(*no)
+    if (no := _stopped(svc, row, generation)) is not None:
         return held(*no)
     with runner_session(p, max_age_s=3 * 3600.0 if generation else 3600.0) as authorization:
         row = ProductionCoordinator(svc, app, {"authorization": authorization}).carry_out(p, row)

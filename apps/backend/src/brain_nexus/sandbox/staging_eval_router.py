@@ -399,14 +399,15 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     def list_reports(limit: int = 50, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         rows = [se.summarize(x) for x in reports().list(p.scope.tenant_id, limit)
-                if p.scope.brand_id is None or x.brand_id in (None, p.scope.brand_id)]
+                if (p.brands is None or x.brand_id in p.brands) and (p.scope.brand_id is None or x.brand_id in (None, p.scope.brand_id))]
         return {"items": rows, "synthetic": True}
 
     @r.get("/evaluations/{report_id}", response_model=se.EvalReport)
     def get_report(report_id: str, authorization: str | None = Header(default=None)) -> se.EvalReport:
         p = svc.principal(authorization)
         rep = reports().get(p.scope.tenant_id, report_id)
-        if rep is None or (p.scope.brand_id is not None and rep.brand_id not in (None, p.scope.brand_id)):
+        if rep is None or (p.brands is not None and rep.brand_id not in p.brands) or (
+                p.scope.brand_id is not None and rep.brand_id not in (None, p.scope.brand_id)):
             raise SandboxError(404, "NOT_FOUND", "no evaluation report with this id in scope")
         return rep
 

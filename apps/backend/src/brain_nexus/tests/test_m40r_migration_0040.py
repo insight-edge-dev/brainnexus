@@ -172,6 +172,6 @@ def test_downgrade_maps_new_values_with_real_rows_and_upgrade_restores(settings,
                          {"s": r["yt"]}).one()
         flags = c.execute(text("SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
                                "WHERE relname = 'research_raw_evidence' AND relkind = 'r'")).one()
-        pol = c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = 'research_raw_evidence'")).scalar_one()
+        pol = c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = 'research_raw_evidence' AND permissive = 'PERMISSIVE'")).scalar_one()
     assert tuple(back) == ("manual", None, {})  # an existing row never gets an invented permission basis
     assert tuple(flags) == (True, True) and pol == 1

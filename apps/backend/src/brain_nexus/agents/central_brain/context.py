@@ -177,7 +177,11 @@ class ContextEngine:
                 near = semantic.look(self.db, self.settings, mp, scope.brand_id or "", obj.intent.topic, levels=("brand",)) \
                     if obj.intent.topic else None
                 rows_ = about(rows_, obj.intent.topic, tags, near,
-                              search.TOUCHES if hindi else search.GROUNDS)[:limit]  # Hindi items carry no fitting tags
+                              search.TOUCHES if hindi else search.GROUNDS)  # Hindi items carry no fitting tags
+                voice = next((i.value["voice"] for i in items if i.key == brand_voice.KEY), None)
+                if voice and key == "topic_knowledge":  # Mission 45: a fact the client asks for is not lost at the limit
+                    rows_ = brand_voice.wanted_first(rows_, tuple(voice["focus"]))
+                rows_ = rows_[:limit]
             kept = []
             for r in rows_:
                 if _instruction_like(r["content"]):

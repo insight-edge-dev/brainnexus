@@ -53,10 +53,12 @@ import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { BrandWords } from "../m45/BrandWords";
 import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
+import { LaunchBoard } from "../m45/LaunchBoard";
 import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 /** Signed in for a client organization: its own words, and no second copy of what has a page of its own in the menu. */
@@ -88,6 +90,7 @@ const TABS = [
   ["overview", "Overview"],
   ["analytics", "Analytics"],
   ["brand", "Brand settings"],
+  ["properties", "Properties"],
   ["accounts", "Connected accounts"],
   ["connections", "Channel connections"],
   ["publishing", "Publishing history"],
@@ -165,6 +168,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             <div role="tabpanel" id={`ws-panel-${tab}`} aria-labelledby={`ws-tab-${tab}`} className="mt-2">
               {tab === "overview" && (own ? <OwnAccount c={c} /> : <Overview c={c} />)}
               {tab === "brand" && (scope.brandId ? <BrandSettings key={`${scope.tenantId}-${scope.brandId}`} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
+              {tab === "properties" && <LaunchBoard key={scope.tenantId} mode={mode} scope={scope} />}
               {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
@@ -287,9 +291,15 @@ function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: Workspa
   const load = useCallback(() => clientsApi.brand(tid, brandId), [tid, brandId]);
   const b = useSandbox<BrandOut>(mode, load);
   const saveAction = useAction(); // survives the BrandForm remount that a saved version causes
+  const wordAction = useAction();
   return (
     <ResourceGate resources={[b]} header={null} loadingLabel="Loading brand settings…" rows={1}>
-      {() => <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />}
+      {() => (
+        <>
+          <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />
+          <BrandWords tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={wordAction} onSaved={b.refresh} />
+        </>
+      )}
     </ResourceGate>
   );
 }

@@ -53,6 +53,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
+import { PieceCredits } from "../m45/commercial/PieceCredits";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { ProductionActivityPanel, ProductionRecovery } from "./ProductionActivity";
 import { StageProgress, countsFrom } from "../ui/StageProgress";
@@ -290,6 +291,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
   const [background, setBackground] = useState<Background>("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [started, setStarted] = useState(0);
   const t = topic.trim();
   const reason = disabledReason ?? (!brand ? "No brand in scope" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
   async function start() {
@@ -297,6 +299,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
     setError(null);
     try {
       onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(background !== "auto" ? { design: { background } } : {}) }, newKey()));
+      setStarted((n) => n + 1);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -342,6 +345,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
             <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!disabledReason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />
           </div>
         </div>
+        <PieceCredits key={started} pipeline={pipeline} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={dis} title={reason ?? ""} onClick={start} data-testid="production-submit">
             <Icon name="activity" size={14} /> {busy ? "Starting…" : "Run production"}
