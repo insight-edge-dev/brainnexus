@@ -42,6 +42,7 @@ from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
+from brain_nexus.core.guardian import inventory as renewals
 from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
@@ -64,7 +65,7 @@ from brain_nexus.connectors.provider_types import (
     Usage,
 )
 from brain_nexus.core.redaction import redact, secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 
 
 class RealProviderDisabled(RuntimeError):
@@ -165,6 +166,7 @@ class ProviderGateway:
     activation_required: bool = False
     provider_config_sha256: str | None = None
     paid_files: Any = field(default=None, repr=False)  # the files real providers answered with (``PaidFileStore``)
+    paid_run: str | None = None  # Mission 45: the paid run of a client this gateway orders for (``client_spend.for_run``)
     _factories: dict[str, Callable[[], ProviderAdapter]] = field(default_factory=dict, repr=False)
     _factory_ops: dict[str, frozenset[Operation]] = field(default_factory=dict, repr=False)
     _real_adapters: dict[str, ProviderAdapter] = field(default_factory=dict, repr=False)
@@ -204,6 +206,8 @@ class ProviderGateway:
             ),
             {"t": tenant_id, "p": provider_id, "w": self.worker_id},
         ).first()
+        if row is None and self._is_real(provider_id) and renewals.blocked(conn, tenant_id, None, provider=provider_id):
+            return f"ran_out:{provider_id}"  # Mission 45 (T25): its plan or key ran out and no renewal is recorded
         return f"{row[0]}:{row[1]}" if row else None
 
     def _approved_cap(self, conn: Connection, tenant_id: str, provider_id: str) -> int:
@@ -480,8 +484,9 @@ class ProviderGateway:
                                 {"t": tenant_id, "p": provider_id, "s": synthetic}).scalar_one())
 
     def development(self, conn: Connection, tenant_id: str, provider_id: str) -> dict | None:
-        """The owner's development authorization that decides here (PROPOSED ADR-0072), or ``None``: staging rules."""
-        if not self.activation_required:
+        """The owner's development authorization that decides here (PROPOSED ADR-0072), or ``None``: staging rules, or a
+        client's paid run (PROPOSED ADR-0076), for which neither counts."""
+        if not self.activation_required or self.paid_run is not None:
             return None
         from brain_nexus.connectors import development_mode as dev
 
@@ -490,8 +495,11 @@ class ProviderGateway:
     def _approved_limit(self, conn: Connection, tenant_id: str, provider_id: str) -> dict | None:
         if self.activation_required:  # Batch 9 lane 1: the independent BILLING_APPROVE record, else a development test
             from brain_nexus.connectors import activation_b91 as act
+            from brain_nexus.connectors import client_spend as cs
             from brain_nexus.connectors import development_mode as dev
 
+            if self.paid_run is not None:  # Mission 45: a client's own content; the database holds what is left
+                return cs.limit_of(provider_id)
             if (lim := act.billing_limit(conn, tenant_id, provider_id)) is not None:
                 return lim
             a = self.development(conn, tenant_id, provider_id)
@@ -524,6 +532,14 @@ class ProviderGateway:
         return self._refuse(p, request, codes[0], kind, "; ".join(details), conn, mode=dev.MODE, codes=codes,
                             estimate_microcredits=estimate)
 
+    def _refuse_client(self, conn: Connection, p: Principal, request: ProviderRequest, codes: list[str], estimate: int
+                       ) -> GatewayOutcome:
+        from brain_nexus.connectors import client_spend as cs
+
+        kind = ErrorKind.BUDGET_EXCEEDED if codes[0] in cs.MONEY else ErrorKind.NOT_AUTHORIZED
+        return self._refuse(p, request, codes[0], kind, cs.details(codes), conn, mode=cs.MODE, codes=codes,
+                            paid_run=self.paid_run, estimate_microcredits=estimate)
+
     def _budget_problem(self, conn: Connection, tenant_id: str, request: ProviderRequest, estimate: int,
                         limits: gp.StagedLimits, synthetic: bool) -> str | None:
         if limits.per_request_max_microcredits is not None and estimate > limits.per_request_max_microcredits:
@@ -551,8 +567,8 @@ class ProviderGateway:
             return "COST_UNKNOWN"
         if limit is None or int(limit["max_microcredits"]) <= 0:
             return "NO_APPROVED_SPEND_CAP"
-        # a development authorization has its own purpose and is only ever offered by ``development``
-        want = "development_test" if limit.get("mode") == "development" else "staging_evaluation"
+        # a development authorization has its own purpose and is only ever offered by ``development``; so has a client's run
+        want = {"development": "development_test", "client": "client_production"}.get(str(limit.get("mode")), "staging_evaluation")
         if limit.get("purpose") != want or any(
                 limit.get(k) is None for k in ("per_request_max_microcredits", "per_run_max_microcredits",
                                                "daily_max_microcredits")):
@@ -583,6 +599,16 @@ class ProviderGateway:
     def _pr_update(conn: Connection, request_id: uuid.UUID, **cols: Any) -> None:
         sets = ", ".join(f"{k} = :{k}" for k in cols)
         conn.execute(text(f"UPDATE provider_requests SET {sets} WHERE request_id = :rid"), {"rid": request_id, **cols})
+
+    @staticmethod
+    def _provider_said(err: ProviderError | None) -> dict[str, Any]:
+        """Mission 45 (T20): what tells an empty account from a busy minute. Codes only, never the provider's text."""
+        if err is None:
+            return {}
+        code = gp.safe_text(err.provider_code)[:80] if err.provider_code else None
+        ok = isinstance(err.http_status, int) and 100 <= err.http_status <= 599
+        return {"provider_code": code, "http_status": err.http_status if ok else None,
+                "retry_after_s": max(0.0, float(err.retry_after_s)) if err.retry_after_s is not None else None}
 
     def _stored_response(self, conn: Connection, key: str) -> ProviderResponse | None:
         row = conn.execute(
@@ -812,6 +838,7 @@ class ProviderGateway:
                 estimate = max(1, estimate)
                 # 4. approved cap (+ staged limits for real) and budgets
                 test: dict | None = None  # the owner's development authorization, when it is the one that decides
+                client = not mock and self.paid_run is not None  # a client's own content (Mission 45, PROPOSED ADR-0076)
                 if mock:
                     cap, limits = self.settings.synthetic_cap_microcredits, self.gateway_settings.mock_limits
                     if cap <= 0:
@@ -837,12 +864,21 @@ class ProviderGateway:
                                                amount=estimate, run_id=request.run_id, facts=dev.facts_of(self)):
                             return self._refuse_development(conn, p, request, [x["code"] for x in bad],
                                                             [x["detail"] for x in bad], estimate)
+                    elif client:
+                        from brain_nexus.connectors import client_spend as cs
+
+                        cs.development_lock(conn)  # one paid order at a time in the installation; before the account row
+                        if handle is not None or limit.get("mode") != cs.MODE:
+                            return self._refuse(p, request, "CLIENT_RUN_NOT_APPROVED", ErrorKind.NOT_AUTHORIZED,
+                                                "a client's paid run does not cover this order", conn)
+                        if no := cs.order_problems(conn, self, p, request.provider_id, estimate):
+                            return self._refuse_client(conn, p, request, no, estimate)
                     # Batch 6 lane A: named-human authorization, independent billing approval, allow-lists
                     elif (why := su.authorization_problem(conn, scope.tenant_id, request.provider_id, request.model_id,
                                                           limit, self._env())) is not None:
                         kind = ErrorKind.PROVIDER_DISABLED if why == "STAGING_SHUTDOWN" else ErrorKind.NOT_AUTHORIZED
                         return self._refuse(p, request, why, kind, "staging-evaluation authorization closed", conn)
-                    if self.activation_required and test is None:  # Batch 9 lane 1: named-human activation records
+                    if self.activation_required and test is None and not client:  # Batch 9 lane 1: named-human activation records
                         from brain_nexus.connectors import activation_b91 as act
 
                         if (why := act.activation_problem(
@@ -853,7 +889,7 @@ class ProviderGateway:
                                                 "named-human activation record missing", conn)
                     # the account row outlives an authorization: it gets the fixed cap of the mode, the authorized
                     # amount is checked (and booked) by the development ledger
-                    cap = int(limit["max_microcredits"]) if test is None else dev.PROVIDER_CAP
+                    cap = dev.PROVIDER_CAP if test is not None else int(limit["max_microcredits"])
                     limits = gp.StagedLimits(int(limit["per_request_max_microcredits"]),
                                              int(limit["per_run_max_microcredits"]),
                                              int(limit["daily_max_microcredits"]))
@@ -904,10 +940,16 @@ class ProviderGateway:
                                             credits=credits, credits_left=have.left)
                 # 5. atomic reservation (own) or the step's reservation (handle), then the request row
                 if handle is None:
-                    sp = conn.begin_nested() if test is not None else None
+                    sp = conn.begin_nested() if test is not None or client else None
                     rid = self._reserve_amount(conn, scope, request.provider_id, self._reservation_key(request),
                                                estimate, mock, cap)
-                    if test is not None and sp is not None:
+                    if client and sp is not None:  # the database checks once more and enters the order into the client's ledger
+                        no = "OWNER_PROVIDER_LIMIT" if rid is None else cs.book(conn, self, rid)
+                        if no is not None:
+                            sp.rollback()
+                            return self._refuse_client(conn, p, request, [no], estimate)
+                        sp.commit()
+                    elif test is not None and sp is not None:
                         from brain_nexus.connectors import development_mode as dev
 
                         # the database checks every development limit once more and enters the order into its ledger
@@ -938,12 +980,13 @@ class ProviderGateway:
                         kind="RESERVED", request_key=request.idempotency_key, provider_id=request.provider_id,
                         actor_id=p.actor_id, synthetic=False, brand_id=scope.brand_id, model_id=request.model_id,
                         run_id=request.run_id, request_id=req_id, reservation_id=rid,
-                        estimate_microcredits=estimate, reason="DEVELOPMENT_TEST" if test is not None else None))
+                        estimate_microcredits=estimate, reason="DEVELOPMENT_TEST" if test is not None else "CLIENT_CONTENT" if client else None))
                 self._audit_req(conn, p, request, "provider.requested", EventStatus.accepted,
                                 {"request_id": str(req_id), "reservation_id": str(rid),
                                  "estimate_microcredits": estimate, "own_reservation": handle is None,
                                  "requester_id": p.actor_id, "requester_human": bool(p.human), "synthetic": mock,
                                  **({} if credits is None else {"credits_reserved": credits}),
+                                 **({"mode": "client", "paid_run": self.paid_run} if client else {}),
                                  **({} if test is None else {"mode": "development", "authorization_seq": test["seq"]})})
             out = self._attempts(p, scope, request, adapter, rate, cancel, req_id, rid, estimate, own=handle is None,
                                  breaker=breaker)
@@ -1003,8 +1046,8 @@ class ProviderGateway:
                     elif off := ot.off_ref(conn, scope.tenant_id, scope.brand_id, "provider", request.provider_id,
                                            lock=True):
                         stop = (ot.OFF_CODE, ErrorKind.PROVIDER_DISABLED, ot.refusal(off))
-                    elif not adapter.synthetic and (ended := self._development_ended(conn, rid)) is not None:
-                        stop = (ended, ErrorKind.PROVIDER_DISABLED, "the development authorization is no longer valid")
+                    elif not adapter.synthetic and (ended := self._ended(conn, rid, request.provider_id)) is not None:
+                        stop = (ended, ErrorKind.PROVIDER_DISABLED, "what allowed this order is no longer valid")
                     remaining = s.total_deadline_s - (self.clock() - started)
                     if stop is None and remaining > 0:
                         attempts += 1
@@ -1025,7 +1068,8 @@ class ProviderGateway:
                 resp = adapter.execute(request, timeout_s=timeout, cancel=cancel)
             except ProviderError as e:
                 err = ProviderError(e.kind, gp.safe_text(e.message), charge=e.charge, retry_after_s=e.retry_after_s,
-                                    http_status=e.http_status, provider_request_ref=e.provider_request_ref)
+                                    http_status=e.http_status, provider_request_ref=e.provider_request_ref,
+                                    provider_code=e.provider_code)
             except Exception as e:  # noqa: BLE001 - an unclassified failure after send is an uncertain charge
                 err = ProviderError(ErrorKind.SERVER_ERROR, f"unclassified adapter failure ({type(e).__name__})",
                                     charge=ChargeStatus.UNKNOWN)
@@ -1052,7 +1096,7 @@ class ProviderGateway:
             if uncertain:
                 return self._finish_uncertain(p, scope, request, req_id, rid, attempts, err)
             with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
-                self._pr_update(conn, req_id, error_kind=err.kind.value)
+                self._pr_update(conn, req_id, error_kind=err.kind.value, **self._provider_said(err))
                 self._audit_req(conn, p, request, "provider.attempt_failed", EventStatus.rejected,
                                 {"request_id": str(req_id), "attempt": attempts, "error_kind": err.kind.value,
                                  "retryable": err.retryable, "message": err.message})
@@ -1071,9 +1115,13 @@ class ProviderGateway:
                                                 sent_before=True, error=err)
             self.sleep(delay)
 
-    def _development_ended(self, conn: Connection, rid: uuid.UUID) -> str | None:
+    def _ended(self, conn: Connection, rid: uuid.UUID, provider_id: str) -> str | None:
         if not self.activation_required:
             return None
+        if self.paid_run is not None:
+            from brain_nexus.connectors import client_spend as cs
+
+            return cs.ended(conn, self, provider_id)
         from brain_nexus.connectors import development_mode as dev
 
         return dev.ended(conn, rid)
@@ -1097,7 +1145,7 @@ class ProviderGateway:
         """Every attempt failed without a possible charge (or nothing was sent): release, record, refuse."""
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
             self._pr_update(conn, req_id, state="FAILED_NOT_CHARGED", error_kind=kind.value, charge_status="NONE",
-                            attempts=attempts)
+                            attempts=attempts, **self._provider_said(error))
             released = self._release(conn, rid) if own else False
             self._staging(conn, p, scope, request, "RELEASED", req_id, rid, charge_status="NONE", reason=reason)
             self._audit_req(conn, p, request, "provider.cancelled" if reason == "CANCELLED" else "provider.failed",
@@ -1116,7 +1164,7 @@ class ProviderGateway:
         charge = err.charge if err.charge is not ChargeStatus.NONE else ChargeStatus.UNKNOWN
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
             self._pr_update(conn, req_id, state="UNCERTAIN", error_kind=err.kind.value, charge_status=charge.value,
-                            attempts=attempts, provider_request_ref=err.provider_request_ref)
+                            attempts=attempts, provider_request_ref=err.provider_request_ref, **self._provider_said(err))
             self._mark_uncertain(conn, rid)
             self._staging(conn, p, scope, request, "UNCERTAIN", req_id, rid, charge_status=charge.value,
                           reason=err.kind.value)
@@ -1210,7 +1258,7 @@ class ProviderGateway:
                 text("SELECT event->'detail' FROM audit_log WHERE event->'envelope'->>'event_type'='provider.requested'"
                      " AND event->'envelope'->>'idempotency_key' = :k ORDER BY seq LIMIT 1"), {"k": key}).first()
             requester = (req[0] or {}) if req else {}
-            if requester.get("requester_human") and is_self_decision(requester.get("requester_id"), actor.actor_id):
+            if requester.get("requester_human") and is_same_person(conn, s.tenant_id, actor, requester.get("requester_id")):
                 return deny(SELF_APPROVAL, "the requester cannot reconcile its own request (R16-02)", conn)
             rid = row["reservation_id"]
             if actual_cost_microcredits is None:

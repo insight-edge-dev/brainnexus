@@ -23,12 +23,14 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
 from brain_nexus.core import approval_subjects
+from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
 from brain_nexus.core.clients import BRAND_REQUIRED
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+from brain_nexus.sandbox.api_state import ApiState
 from brain_nexus.sandbox.models import (
     AgentItem,
     ApprovalDecisionRequest,
@@ -144,12 +146,10 @@ def channels_for_brand(brand_id: str) -> list[dict[str, Any]]:
 
 
 class SandboxState:
-    """Sandbox API state. Synthetic data only; never used as gate evidence.
-
-    In memory by default (tests). With ``path`` (``BN_SANDBOX_STATE_FILE``; ``./dev.sh`` uses the
-    git-ignored ``.local/data/sandbox_state.json``) it is loaded at start and rewritten atomically
-    after every change, so a restart keeps Studio requests, drafts, receipts, workflow records and
-    idempotency replays. An unreadable file stops start-up instead of being overwritten.
+    """The state FILE of an older installation (``BN_SANDBOX_STATE_FILE``; ``./dev.sh`` uses the git-ignored
+    ``.local/data/sandbox_state.json``). Since Mission 45 the API keeps all this in the database
+    (``sandbox.api_state.ApiState``) and only takes such a file over; it no longer writes one. The class also writes the
+    file of ``scripts/sandbox_db.py import-state``. An unreadable file stops start-up instead of being overwritten.
     """
 
     VERSION = 1
@@ -157,7 +157,6 @@ class SandboxState:
     def __init__(self, path: str | None = None) -> None:
         self.lock = threading.RLock()
         self.idempotency: dict[tuple[str, str, str], tuple[str, int, dict[str, Any]]] = {}
-        self.key_locks: dict[tuple[str, str, str], threading.Lock] = {}
         self.requests: dict[str, dict[str, Any]] = {}
         self.assets: dict[str, dict[str, Any]] = {}
         self.receipts: dict[str, dict[str, Any]] = {}
@@ -207,22 +206,13 @@ class SandboxState:
             tmp.write_text(json.dumps(data, sort_keys=True, default=self._encode), encoding="utf-8")
             os.replace(tmp, self.path)
 
-    def key_lock(self, tenant: str, op: str, key: str) -> threading.Lock:
-        k = (tenant, op, key)
-        with self.lock:
-            lock = self.key_locks.get(k)
-            if lock is None:
-                lock = self.key_locks[k] = threading.Lock()
-            return lock
-
 
 class SandboxService:
-    def __init__(self, settings: Settings, db: Database, authn: DevTokenAuthenticator,
-                 state: SandboxState | None = None):
+    def __init__(self, settings: Settings, db: Database, authn: DevTokenAuthenticator):
         self.settings = settings
         self.db = db
         self.authn = authn
-        self.state = state or SandboxState(settings.sandbox_state_file)
+        self.state = ApiState(db, settings.sandbox_state_file)
         self._brain = None
 
     @property
@@ -245,6 +235,7 @@ class SandboxService:
         # never runs inside one, so this returns None for every network caller). See runner_identity.
         from brain_nexus.workflows.automation.runner_identity import workload_principal
 
+        READING.set(None)  # Mission 45: set again below when this request reads with chosen access
         p = workload_principal(authorization)
         if p is not None:
             from brain_nexus.core.rate_limit import note_authenticated
@@ -253,19 +244,21 @@ class SandboxService:
             return p
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
-        if p is not None:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
-            from brain_nexus.core.clients import ClientError
-            from brain_nexus.core.team import overlay
-
-            try:
-                p = overlay(self.db, p)
-            except ClientError as e:
-                raise SandboxError(e.status, e.code, e.message) from None
+        session = p is not None
         if p is None:
             try:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        reading = None
+        if session or p.rostered:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
+            from brain_nexus.core.clients import ClientError
+            from brain_nexus.core.team import narrowed
+
+            try:
+                p, reading = narrowed(self.db, p, ASKED.get())
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message, details=e.details) from None
         # Mission 38 lane H: tenant/brand in the request's structured-log context (ids only; config/logs.py).
         from brain_nexus.config.logs import bind as _bind_log_context
 
@@ -281,9 +274,11 @@ class SandboxService:
         from brain_nexus.core.clients import ClientError
 
         try:  # Mission 43: a platform administrator reading one client (only on routers that declare client_scope)
-            return narrow(self.db, self.settings, p)
+            p = narrow(self.db, self.settings, p)
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message) from None
+        READING.set(reading)  # from here on the database shows this request only the granted brands and properties
+        return p
 
     def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
                        property_id: str | None = None) -> None:
@@ -294,10 +289,17 @@ class SandboxService:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if s.property_id is not None and property_id is not None and property_id != s.property_id:
             raise SandboxError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+        if p.brands is not None and not self._granted(p, brand_id, property_id):
+            raise SandboxError(403, "SCOPE_DENIED", "this record is outside your access")
+
+    @staticmethod
+    def _granted(p: Principal, brand_id: str | None, property_id: str | None = None) -> bool:
+        """Mission 45: a record that is not in the database, for a person with chosen access."""
+        return p.brands is None or brand_id in p.brands or property_id in (p.properties or ())
 
     # ---- idempotency ---------------------------------------------------------------
     def _check_idem(self, p: Principal, op: str, key: str, body_hash: str):
-        rec = self.state.idempotency.get((p.scope.tenant_id, op, key))
+        rec = self.state.replay(p.scope.tenant_id, op, key)
         if rec is None:
             return None
         if rec[0] != body_hash:
@@ -305,9 +307,7 @@ class SandboxService:
         return rec[1], rec[2]
 
     def _save_idem(self, p: Principal, op: str, key: str, body_hash: str, status: int, body: dict) -> None:
-        with self.state.lock:
-            self.state.idempotency[(p.scope.tenant_id, op, key)] = (body_hash, status, body)
-            self.state.save()
+        self.state.remember(p.scope.tenant_id, op, key, body_hash, status, body)
 
     # ---- helpers -------------------------------------------------------------------
     def _brands_in_scope(self, conn: Connection, p: Principal) -> list[dict[str, Any]]:
@@ -412,10 +412,10 @@ class SandboxService:
 
     def list_workflows(self, p: Principal) -> list[dict[str, Any]]:
         out = []
-        for wf in self.state.workflows:
-            if wf["tenant_id"] != p.scope.tenant_id:
-                continue
+        for wf in self.state.all("workflow", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and wf["brand_id"] != p.scope.brand_id:
+                continue
+            if not self._granted(p, wf["brand_id"]):
                 continue
             out.append({k: v for k, v in wf.items() if k not in {"tenant_id", "brand_id"}})
         return out
@@ -606,38 +606,36 @@ class SandboxService:
             "approval_id": approval_id, "brand_id": brand_id, "created_at": utc_now_ms(),
             "synthetic": True, "_tenant_id": tenant_id, "_property_id": property_id,
         }
-        with self.state.lock:
-            self.state.receipts[rid] = rec
-            self.state.save()
+        self.state.put("receipt", tenant_id, brand_id or None, rid, rec)
         return {k: v for k, v in rec.items() if not k.startswith("_")} | {
             "created_at": format_utc(rec["created_at"])}
 
     def list_receipts(self, p: Principal) -> list[dict[str, Any]]:
         out = []
-        with self.state.lock:
-            recs = list(self.state.receipts.values())
-        for rec in recs:
-            if rec["_tenant_id"] != p.scope.tenant_id:
-                continue
+        for rec in self.state.all("receipt", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and rec["brand_id"] != p.scope.brand_id:
+                continue
+            if not self._granted(p, rec["brand_id"], rec["_property_id"]):
                 continue
             out.append({k: v for k, v in rec.items() if not k.startswith("_")} | {
                 "created_at": format_utc(rec["created_at"])})
         return out
 
+    def _record(self, p: Principal, kind: str, key: str, name: str) -> dict[str, Any]:
+        rec = self.state.get(kind, p.scope.tenant_id, p.scope.brand_id, key)
+        if rec is None and self.state.exists(kind, p.scope.tenant_id, key):
+            raise SandboxError(403, "SCOPE_DENIED", f"this {name} is outside the authenticated scope")
+        if rec is None:
+            raise SandboxError(404, "NOT_FOUND", f"{name} not found")
+        return rec
+
     def media_metadata(self, p: Principal, asset_id: str) -> dict[str, Any]:
-        with self.state.lock:
-            asset = self.state.assets.get(asset_id)
-        if asset is None:
-            raise SandboxError(404, "NOT_FOUND", "asset not found")
+        asset = self._record(p, "asset", asset_id, "asset")
         self._require_scope(p, asset["tenant_id"], asset["brand_id"], asset["property_id"])
         return {k: v for k, v in asset.items() if k != "content"}
 
     def media_content(self, p: Principal, asset_id: str) -> tuple[bytes, str]:
-        with self.state.lock:
-            asset = self.state.assets.get(asset_id)
-        if asset is None:
-            raise SandboxError(404, "NOT_FOUND", "asset not found")
+        asset = self._record(p, "asset", asset_id, "asset")
         self._require_scope(p, asset["tenant_id"], asset["brand_id"], asset["property_id"])
         return asset["content"].encode("utf-8"), asset["mime"]
 
@@ -684,7 +682,8 @@ class SandboxService:
         }
 
     def audit_rows(self, p: Principal) -> dict[str, Any]:
-        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+        # the chain is checked as a whole; the entries of other brands are left out below
+        with whole_client(), self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
             rows = conn.execute(text(
                 "SELECT tenant_id, chain_index, event, prev_hash, record_hash, key_id, created_at"
                 " FROM audit_log WHERE tenant_id=:t ORDER BY chain_index"), {"t": p.scope.tenant_id}
@@ -701,6 +700,8 @@ class SandboxService:
             if p.scope.brand_id is not None and env.get("brand_id") not in (None, p.scope.brand_id):
                 continue
             if p.scope.property_id is not None and env.get("property_id") not in (None, p.scope.property_id):
+                continue
+            if not self._granted(p, env.get("brand_id"), env.get("property_id")):
                 continue
             created = r["created_at"]
             items.append({
@@ -728,22 +729,17 @@ class SandboxService:
         return out
 
     def content_requests(self, p: Principal) -> list[dict[str, Any]]:
-        with self.state.lock:
-            recs = list(self.state.requests.values())
         out = []
-        for r in recs:
-            if r["tenant_id"] != p.scope.tenant_id:
-                continue
+        for r in self.state.all("request", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
+                continue
+            if not self._granted(p, r["brand_id"], r["property_id"]):
                 continue
             out.append({k: v for k, v in r.items() if k not in {"tenant_id"}})
         return out
 
     def content_request(self, p: Principal, request_id: str) -> dict[str, Any]:
-        with self.state.lock:
-            rec = self.state.requests.get(request_id)
-        if rec is None:
-            raise SandboxError(404, "NOT_FOUND", "content request not found")
+        rec = self._record(p, "request", request_id, "content request")
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
         return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
 
@@ -821,8 +817,7 @@ class SandboxService:
                 "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt",
                 "synthetic": True, "content": draft,
             }
-            with self.state.lock:
-                self.state.assets[asset_id] = asset
+            self.state.put("asset", p.scope.tenant_id, body.brand_id, asset_id, asset)
             approval_id = result.get("approval_id")
             status = result.get("status") or "APPROVAL_PENDING"
             steps = [
@@ -852,15 +847,14 @@ class SandboxService:
                 "correlation_id": correlation_id, "created_at": format_utc(finished),
                 "synthetic": True, "tenant_id": p.scope.tenant_id,
             }
-            with self.state.lock:
-                self.state.requests[request_id] = record
-                self.state.workflows.append({
-                    "id": workflow_id, "type": "ContentTaskWorkflow", "status": status, "attempt": 1,
-                    "started_at": format_utc(started), "closed_at": format_utc(finished),
-                    "synthetic": True, "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
-                })
+            self.state.put("request", p.scope.tenant_id, body.brand_id, request_id, record)
+            self.state.put("workflow", p.scope.tenant_id, body.brand_id, workflow_id, {
+                "id": workflow_id, "type": "ContentTaskWorkflow", "status": status, "attempt": 1,
+                "started_at": format_utc(started), "closed_at": format_utc(finished),
+                "synthetic": True, "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
+            })
             created = {"request_id": request_id, "workflow_id": workflow_id, "status": status, "synthetic": True}
-            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)  # persists state
+            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
             return 202, created
 
     # ---- Central Brain V1 -------------------------------------------------------------------------
@@ -934,13 +928,12 @@ class SandboxService:
         asset_ids: list[str] = []
         if draft:
             asset_id = str(uuid.uuid4())
-            with self.state.lock:
-                self.state.assets[asset_id] = {
-                    "asset_id": asset_id, "sha256": result["payload_sha256"], "bytes": len(draft.encode("utf-8")),
-                    "mime": "text/plain", "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
-                    "property_id": body.property_id,
-                    "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt", "synthetic": True,
-                    "content": draft}
+            self.state.put("asset", p.scope.tenant_id, body.brand_id, asset_id, {
+                "asset_id": asset_id, "sha256": result["payload_sha256"], "bytes": len(draft.encode("utf-8")),
+                "mime": "text/plain", "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
+                "property_id": body.property_id,
+                "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt", "synthetic": True,
+                "content": draft})
             asset_ids.append(asset_id)
         status = "APPROVAL_PENDING" if view["status"] == "AWAITING_APPROVAL" else view["status"]
         record: dict[str, Any] = {
@@ -967,12 +960,11 @@ class SandboxService:
             "brain_execution_id": view["execution_id"], "spec_workflow_id": view.get("spec_workflow_id"),
             "media": result.get("media"), "synthetic": True, "tenant_id": p.scope.tenant_id,
         }
-        with self.state.lock:
-            self.state.requests[request_id] = record
-            self.state.workflows.append({
-                "id": view["temporal_workflow_id"], "type": "CentralBrainWorkflow", "status": status, "attempt": 1,
-                "started_at": view["created_at"], "closed_at": view["updated_at"], "synthetic": True,
-                "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id})
+        self.state.put("request", p.scope.tenant_id, body.brand_id, request_id, record)
+        self.state.put("workflow", p.scope.tenant_id, body.brand_id, view["temporal_workflow_id"], {
+            "id": view["temporal_workflow_id"], "type": "CentralBrainWorkflow", "status": status, "attempt": 1,
+            "started_at": view["created_at"], "closed_at": view["updated_at"], "synthetic": True,
+            "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id})
         return {"request_id": request_id, "workflow_id": view["temporal_workflow_id"], "status": status,
                 "synthetic": True}
 

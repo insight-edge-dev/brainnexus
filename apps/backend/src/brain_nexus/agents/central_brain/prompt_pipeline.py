@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import prompt_release
 from brain_nexus.agents.central_brain.context import ContextScopeError
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
@@ -242,8 +243,11 @@ def finalize_w21(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                  + "; ".join(g["required_approvals"]) + ".")
     lines.append(f"Rollback target {rel['rollback']['target_version_id']}; triggers: "
                  + "; ".join(rel["rollback"]["triggers"]) + ".")
-    lines.append("Approve to make this version the active registry entry for the role (sandbox registry only: "
-                 "no runtime effect, no canary, production HOLD); reject to keep the incumbent.")
+    used = [prompt_release.TITLES[k] for k in prompt_release.tasks_of(d["target_role_id"], d["target_capability_id"])]
+    lines.append(("Approve to make this version the active one of this brand: from the next model call on it is added to the fixed "
+                  f"rules of: {', '.join(used)}. It can be rolled back at any time." if used else
+                  "Approve to make this version the active one of this brand. No model task follows this instruction yet, so it is "
+                  "kept as a record only.") + " Reject to keep the present version.")
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{eid}:{psha}")
@@ -282,7 +286,8 @@ def on_prompt_decision(row: dict[str, Any], decision: str) -> dict[str, Any]:
     approved = decision == "GO"
     return {"release_id": rel["release_id"], "approved": approved,
             "active_version_id": rel["version_id"] if approved else rel["parent_version_id"],
-            "runtime_effect": "none: sandbox handlers are deterministic; production HOLD"}
+            "runtime_effect": prompt_release.tasks_of(row["result"].get("target_role_id") or "",
+                                                      row["result"].get("target_capability_id") or "") if approved else []}
 
 
 # ---- rollback (human action) ------------------------------------------------------------------------

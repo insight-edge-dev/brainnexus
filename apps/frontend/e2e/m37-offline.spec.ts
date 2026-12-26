@@ -35,7 +35,7 @@ test.describe("M37 pages offline", () => {
     // Mission 39 lane G: the Super Admin integration-readiness page joined the group (deliberate change).
     // Mission 43: provider selection and the execution history joined it too (deliberate change).
     // Mission 44: the origin of the release joined it.
-    expect(g?.items.map((i) => i.href)).toEqual(["/platform", "/platform/clients", "/platform/plans", "/platform/release", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content", "/automations", "/executions"]);
+    expect(g?.items.map((i) => i.href)).toEqual(["/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/release", "/platform/readiness", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/workspace/watch", "/settings/content", "/automations", "/executions"]);
     expect(findNav("/platform/readiness")?.entry.href).toBe("/platform/readiness");
     expect(findNav("/platform/clients/fx-client-a")?.entry.href).toBe("/platform/clients");
     expect(findNav("/platform")?.entry.href).toBe("/platform");

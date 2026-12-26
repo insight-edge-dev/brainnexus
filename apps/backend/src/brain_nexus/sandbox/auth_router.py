@@ -285,6 +285,7 @@ def build_default_auth_router() -> APIRouter:
 
 # ---- Batch 7 lane B: app wiring + principal-resolution hook ---------------------------------------------------
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+from brain_nexus.core.access_scope import ASKED, asked_of  # noqa: E402  Mission 45
 from brain_nexus.core.oidc import DEFAULT_PRIVILEGED_ROLES as _DEFAULT_PRIVILEGED  # noqa: E402  batch 8 lane D
 
 
@@ -378,9 +379,12 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
     async def _bn_session_cookie(request: Request, call_next):
         tok = _REQUEST_AUTH.set(_RequestAuth(cookie=request.cookies.get(SESSION_COOKIE),
                                              method=request.method.upper(), origin=request.headers.get("origin")))
+        # Mission 45: the brand this request names; ``SandboxService.principal`` compares it with the person's access
+        asked = ASKED.set(asked_of(request.method, request.url.path, request.query_params, request.headers))
         try:
             return await call_next(request)
         finally:
+            ASKED.reset(asked)
             _REQUEST_AUTH.reset(tok)
 
     return rt

@@ -49,13 +49,14 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import production_script, wording
+from brain_nexus.agents.central_brain import brand_voice, production_script, wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
-from brain_nexus.core import content_strategy
+from brain_nexus.connectors import client_spend
+from brain_nexus.core import content_strategy, property_gate
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -184,6 +185,8 @@ class ProductionRunCreate(_In):
     design: DesignAsk | None = None
     # what a real run asks the language model for: everything it can answer, or only the words of the piece
     ai_scope: Literal["all", "script"] = "all"
+    # Mission 45: how the client would like the piece (untrusted; ``brand_voice``): wording, emphasis and order only
+    wishes: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
@@ -251,7 +254,7 @@ class ProductionPipelineStage(BaseModel):
     provider_requests: int
     estimated_upper_bound_units: int
     real_spent_microcredits: int
-    synthetic: Literal[True] = True
+    synthetic: bool = True  # False: a run in real mode
 
 
 class ProductionAsset(BaseModel):
@@ -292,8 +295,8 @@ class ProductionCostEstimate(BaseModel):
     real_spent_microcredits: int
     real_rate_status: str
     per_stage: list[dict[str, Any]]
-    real_spend_authorized: Literal[False] = False
-    synthetic: Literal[True] = True
+    real_spend_authorized: bool = False
+    synthetic: bool = True  # False: a run in real mode
 
 
 # ---- Final mission fm-3-brain: "what the AI is doing" (typed, snake_case, derived from the stored stages) ----------
@@ -370,7 +373,7 @@ class ProductionActivityBudget(BaseModel):
     real_requests: int
     real_spent_microcredits: int
     run_ceiling_microcredits: int | None
-    real_spend_authorized: Literal[False] = False
+    real_spend_authorized: bool = False
 
 
 class ProductionModelAuthority(BaseModel):
@@ -406,7 +409,7 @@ class ProductionRunActivity(BaseModel):
     model_authority: ProductionModelAuthority
     ai_mode: dict[str, Any]
     recovery_endpoint: str | None = None
-    synthetic: Literal[True] = True
+    synthetic: bool = True  # False: a run in real mode
 
 
 class ProductionRunOut(BaseModel):
@@ -443,8 +446,8 @@ class ProductionRunOut(BaseModel):
     cost_estimate: ProductionCostEstimate | None = None
     errors: list[dict[str, Any]] = Field(default_factory=list)
     published: Literal[False] = False
-    real_spend_authorized: Literal[False] = False
-    synthetic: Literal[True] = True
+    real_spend_authorized: bool = False
+    synthetic: bool = True  # False: a run in real mode
 
 
 class ProductionRunSummary(BaseModel):
@@ -461,7 +464,7 @@ class ProductionRunSummary(BaseModel):
     language: str | None = None  # Mission 44
     test_run: bool = False  # Mission 44
     created_at: str
-    synthetic: Literal[True] = True
+    synthetic: bool = True  # False: a run in real mode
 
 
 class ProductionRunList(BaseModel):
@@ -557,6 +560,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "draft_wording",  # sentences no named person has approved: such a piece can never be published
                "design",  # Mission 43: brief, quality report and score of the designed media
                "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
+               "paid", "media_cost",  # Mission 45: the confirmed maximum of a client's paid run; what its media cost
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
 
@@ -567,6 +571,28 @@ def brand_theme(db: Any, tenant: str, brand: str) -> str | None:
                                  " WHERE s.tenant_id=:t AND s.brand_id=:b AND s.status='active'"
                                  " ORDER BY s.is_primary DESC, s.selected_at LIMIT 1"),
                             {"t": tenant, "b": brand}).scalar()
+
+
+def simulated(row: dict[str, Any]) -> bool:
+    """A run in real mode has no stand-ins: what it cannot make for real it does not make. It is never a simulation."""
+    return (row.get("objective") or {}).get("ai_mode") != "real"
+
+
+def spends(res: dict[str, Any]) -> bool:
+    """Was real money allowed for this run: confirmed as a paid run, or its script was bought (a development test)."""
+    st = res.get("state") or {}
+    return bool(st.get("paid") or st.get("script"))
+
+
+@dataclasses.dataclass(frozen=True)
+class PaidStart:
+    """What a person confirmed, or a standing approval allows (``media.client_spending``; PROPOSED ADR-0076): the most the run
+    may order from each provider. The database decides once more when the run is opened, and at every order."""
+
+    planned: dict[str, int]
+    config_sha256: str | None
+    attestation: str
+    automation_id: str | None = None
 
 
 def _own_automation(p: Any, row: dict[str, Any]) -> bool:
@@ -690,7 +716,7 @@ class ProductionCoordinator:
                 "created_at": format_utc(row["created_at"]), "updated_at": format_utc(row["updated_at"]),
                 "language": obj.get("language"), "test_run": bool(obj.get("test")), "test": obj.get("test"),
                 **content_views(stages, res, obj, row),
-                "published": False, "real_spend_authorized": False, "synthetic": True}
+                "published": False, "real_spend_authorized": spends(res), "synthetic": simulated(row)}
 
     @staticmethod
     def summary(row: dict[str, Any]) -> dict[str, Any]:
@@ -707,7 +733,7 @@ class ProductionCoordinator:
                 "package_complete": ((res.get("state") or {}).get("package") or {}).get("complete"),
                 "language": row["objective"].get("language"), "test_run": bool(row["objective"].get("test")),
                 "created_at": format_utc(row["created_at"]),
-                "synthetic": True}
+                "synthetic": simulated(row)}
 
     def list(self, p: Any, limit: int = 50) -> list[dict[str, Any]]:
         rows = self.store.list(p.scope.tenant_id, p.scope.brand_id, limit=500)
@@ -718,10 +744,11 @@ class ProductionCoordinator:
 
     # ---- start / advance -------------------------------------------------------------------------------------------
     def start(self, p: Any, body: ProductionRunCreate, idem: str, correlation_id: str, *, durable: bool = False,
-              test: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
+              test: dict[str, Any] | None = None, paid: PaidStart | None = None) -> tuple[bool, dict[str, Any]]:
         """``durable``: the caller is a person's request; the run is stored and handed to a worker when there is one
         (``production_b9c_handover``), so this returns at once with ``run_status`` QUEUED. ``test``: what a sandbox test
-        of a workflow definition tests (``workflows.automation.draft_test``); mock providers only."""
+        of a workflow definition tests (``workflows.automation.draft_test``); mock providers only. ``paid``: a real run of a
+        client with its own money; it is opened in the database first and only the generation worker carries it out."""
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
 
@@ -733,12 +760,22 @@ class ProductionCoordinator:
             theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
             if theme and len(theme.strip()) >= 3:
                 body = body.model_copy(update={"topic": theme.strip()[:200]})
+        with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:  # Mission 45: the switches of the property
+            may = property_gate.check(conn, p.scope.tenant_id, body.brand_id, "content", body.property_id,
+                                      rehearsal=test is not None)
+        if not may.allowed:
+            raise ProductionError(404 if may.code == property_gate.NO_PROPERTY and body.property_id else 409, str(may.code),
+                                  str(may.message))
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
         if test is not None and body.ai_mode != "mock":
             raise ProductionError(409, "TEST_IS_MOCK_ONLY", "a test run uses mock providers only")
+        if not body.language:  # Mission 45: not asked for: the brand's own language, when it writes another than English
+            body = brand_voice.in_brand_language(self.svc.db, p.scope.tenant_id, body)
         if not body.language:  # Mission 44: likewise
             drop |= {"language"}
+        if not body.wishes:
+            drop |= {"wishes"}
         if body.studio is None:
             drop |= {"studio"}
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
@@ -758,6 +795,8 @@ class ProductionCoordinator:
             raise ProductionError(409, "IDEMPOTENCY_CONFLICT", str(e)) from e
         except Exception as e:  # noqa: BLE001 - RLS/scope refusal surfaces as a scope error
             raise ProductionError(403, "SCOPE_DENIED", f"brand not writable in this scope ({type(e).__name__})") from e
+        if paid is not None and row["status"] == "RECEIVED":  # new, or an earlier request died before it was handed over
+            return created, self.view(self._open_paid(p, row, objective, paid))
         if not created:
             row = self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row
             if durable and row["status"] == "PLANNED" and HO.waits_for_worker(row):
@@ -780,6 +819,33 @@ class ProductionCoordinator:
                                     reason="production run started")
         row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {})}, None)
         return True, self.view(row)
+
+    def _open_paid(self, p: Any, row: dict[str, Any], objective: dict[str, Any], paid: PaidStart) -> dict[str, Any]:
+        """Set the money of the run aside and hand it to the generation worker. When the database refuses (another start took
+        the money in the meantime) the run is HELD and nothing was ordered."""
+        from brain_nexus.agents.central_brain import production_b9c_handover as HO
+
+        t, b, eid = row["tenant_id"], row["brand_id"], str(row["execution_id"])
+        given = HO.delegation(p)
+        if given is None:
+            raise ProductionError(403, "PAID_START_NOT_ALLOWED", client_spend.details(["PAID_START_NOT_ALLOWED"]))
+        with self.svc.db.scoped(t, b) as conn:
+            no = [] if client_spend.paid_run(conn, eid) else client_spend.open_run(
+                conn, eid, actor_id=p.actor_id, attestation=paid.attestation, planned=paid.planned,
+                config_sha256=paid.config_sha256, automation_id=paid.automation_id)
+        base = {"kind": KIND, "version": VERSION, "waiting_for": None, "ai": {}, "synthetic": False}
+        if no:
+            why = f"{no[0].split(':')[0]}: {client_spend.details(no)}; nothing was ordered"
+            return self.store.transition(t, b, eid, ExecutionStatus.HELD, reason=why, fields={"result": {
+                **base, "run_status": "COMPLETED_WITH_HOLDS", "state": {"real_hold": why}}})
+        studio_choice(self.svc, p, eid, objective)
+        row = self.store.transition(t, b, eid, ExecutionStatus.PLANNED, reason="paid production run planned; queued for the "
+                                    "generation worker", fields={"result": {**base, "run_status": "QUEUED", "state": {
+                                        "delegation": given, "paid": {"max_microcredits": sum(paid.planned.values()),
+                                                                      "planned": paid.planned,
+                                                                      "standing_approval": paid.automation_id is not None}}}})
+        HO.hand_over(row)
+        return row
 
     def carry_out(self, p: Any, row: dict[str, Any]) -> dict[str, Any]:
         """Mission 44, worker side: start a queued run or resume one whose worker died."""
@@ -835,19 +901,13 @@ class ProductionCoordinator:
     # ---- the stage loop --------------------------------------------------------------------------------------------
     def _execute(self, p: Any, row: dict[str, Any], req: dict[str, Any], adv: ProductionAdvance | None
                  ) -> dict[str, Any]:
-        lock = self.svc.state.key_lock(row["tenant_id"], "production_run", str(row["execution_id"]))
-        if not lock.acquire(blocking=False):
-            raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by another request")
-        try:
-            with step_slots.exclusive(self.svc.db.engine.url, str(row["execution_id"])) as mine:  # any process
-                if not mine:
-                    raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by a worker")
-                row = self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
-                if row["status"] != "RUNNING":  # another process ended it in the meantime
-                    return row
-                return self._execute_locked(p, row, req, adv)
-        finally:
-            lock.release()
+        with step_slots.exclusive(self.svc.db.engine.url, str(row["execution_id"])) as mine:  # in any process
+            if not mine:
+                raise ProductionError(409, "RUN_BUSY", "this production run is being advanced by another request or a worker")
+            row = self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
+            if row["status"] != "RUNNING":  # another process ended it in the meantime
+                return row
+            return self._execute_locked(p, row, req, adv)
 
     def _execute_locked(self, p: Any, row: dict[str, Any], req: dict[str, Any],
                         adv: ProductionAdvance | None) -> dict[str, Any]:
@@ -890,7 +950,10 @@ class ProductionCoordinator:
         most = req.get("max_microcredits")
         if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
             asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
-        ai = self.ai_factory(self.svc.brain.gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
+        gateway = self.svc.brain.gateway
+        if st.get("paid"):  # Mission 45: only the client's own money pays for the orders of this run
+            gateway = client_spend.for_run(gateway, rid)
+        ai = self.ai_factory(gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
                              mode=req.get("ai_mode", "mock"), **asks,
                              max_microcredits=most, registry=getattr(self.svc.brain, "registry", None))
         ctx = _Ctx(self, p, api, who, runner, spec, st, ai, adv, req)
@@ -914,6 +977,14 @@ class ProductionCoordinator:
         waiting = self._run_stages(row, res, stages, st, ai, ctx, reuse_hold,
                                    stage_waits(req.get("topic_source") == "knowledge"))
         final = waiting is None
+        if ai.requested_mode == "real":
+            from brain_nexus.media import generation as gen
+
+            t, b = row["tenant_id"], row["brand_id"]
+            used = gen.usage(self.svc.db, t, b, gen.briefs_of_run(self.svc.db, t, b, rid))
+            st["media_cost"] = {"requests": len(used["items"]), "microcredits": used["cost_microcredits"] or 0}
+        if st.get("paid") and (final or waiting.get("stage") in ("approval", "performance")):  # it orders nothing more
+            client_spend.end_run(self.svc.db, row["tenant_id"], row["brand_id"], rid)
         st["pass"] = {**this, "open": False}
         res.update(self._result(stages, st, ai, waiting, ctx, final=final))
         if not final:
@@ -1012,7 +1083,7 @@ class ProductionCoordinator:
         state = {k: st[k] for k in _STATE_KEYS if k in st}
         out = {"kind": KIND, "version": VERSION, "run_status": run_status, "waiting_for": waiting,
                "stages": [dataclasses.asdict(s) for s in stages], "state": state, "ai": ai.summary(),
-               "synthetic": True}
+               "synthetic": ai.requested_mode != "real"}
         if final:
             out["invariants"] = ctx.invariants()
         return out
@@ -1131,9 +1202,12 @@ def content_views(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[s
                                                                    "real_requests", "reserved_units",
                                                                    "estimated_upper_bound_units",
                                                                    "real_spent_microcredits")}
+    media = state.get("media_cost") or {}  # Mission 45: ordered for the whole piece, not by one stage
+    for k, v in (("provider_requests", "requests"), ("real_requests", "requests"), ("real_spent_microcredits", "microcredits")):
+        totals[k] += int(media.get(v) or 0)
     unknown = any(c.get("estimated_upper_bound_microcredits") is None for c in costs)
     return {
-        "pipeline_stages": pipeline_view(stages, package, obj["pipeline"]),
+        "pipeline_stages": [{**x, "synthetic": simulated(row)} for x in pipeline_view(stages, package, obj["pipeline"])],
         "package": package,
         "assets": assets[:80],
         "approval": {"status": ap.get("status", "PENDING"), "approval_id": aid, "decision": ev.get("decision"),
@@ -1145,7 +1219,7 @@ def content_views(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[s
                           "real_rate_status": "UNKNOWN_PENDING_OWNER_RATES",
                           "per_stage": [{"stage_key": s["key"], **c} for s, c in zip(stages, costs, strict=True)
                                         if c.get("bound_status") != "NO_PROVIDER_CALL"],
-                          "real_spend_authorized": False, "synthetic": True},
+                          "real_spend_authorized": spends(res), "synthetic": simulated(row)},
         "errors": [s["error"] for s in stages if isinstance(s.get("error"), dict)],
     }
 
@@ -1210,6 +1284,9 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
                 else:
                     budget["real_requests"] += 1
                     budget["real_spent_microcredits"] += int(q.get("cost_microcredits") or 0)
+    state = res.get("state") or {}
+    for k, v in (("provider_requests", "requests"), ("real_requests", "requests"), ("real_spent_microcredits", "microcredits")):
+        budget[k] += int((state.get("media_cost") or {}).get(v) or 0)  # Mission 45: ordered for the whole piece
     counts: dict[str, int] = {}
     for s in stages:
         counts[s["status"]] = counts.get(s["status"], 0) + 1
@@ -1243,7 +1320,8 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
         "holds": [{"stage_index": s["index"], "stage_key": s["key"], "status": s["status"],
                    "reason": str(s.get("reason") or "")[:400]} for s in stages
                   if s["status"] in ("HELD", "BLOCKED", "FAILED")],
-        "budget": {**budget, "run_ceiling_microcredits": ai.get("max_microcredits"), "real_spend_authorized": False},
+        "budget": {**budget, "run_ceiling_microcredits": (state.get("paid") or {}).get("max_microcredits") or ai.get("max_microcredits"),
+                   "real_spend_authorized": spends(res)},
         "status_counts": [{"status": k, "count": v} for k, v in sorted(counts.items())],
         "origin_counts": [{"kind": k, "count": v} for k, v in sorted(origins.items())],
         "ai_generated_stages": sum(1 for s in stages if (s.get("provenance") or {}).get("ai_generated") is True),
@@ -1255,7 +1333,7 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
         "ai_mode": {"requested_mode": ai.get("requested_mode", obj.get("ai_mode")),
                     "effective_mode": ai.get("effective_mode"),
                     "real_gate_refusals": [r.get("code") for r in ai.get("real_gate_refusals") or []]},
-        "synthetic": True,
+        "synthetic": simulated(row),
     }
 
 

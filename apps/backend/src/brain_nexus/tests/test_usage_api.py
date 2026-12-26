@@ -88,6 +88,10 @@ def test_usage_lines_dedup_failed_recorded_and_real_spend_denied(client, admin_e
     assert r2.status_code == 200 and r2.json()["duplicate"] is True
     assert r2.json()["usage_record_id"] == out["usage_record_id"]
     assert _post(client, "/records", _line(req, quantity="101")).json()["error_code"] == "USAGE_CONFLICT"
+    # Mission 45 (contract K19): the account the order was placed with, a reference; a key is no reference
+    acc = _post(client, "/records", _line(f"{req}-a", provider_account_ref="account:main"))
+    assert acc.status_code == 201 and acc.json()["provider_account_ref"] == "account:main", acc.text
+    assert _post(client, "/records", _line(f"{req}-b", provider_account_ref="two words")).status_code == 422
     failed = _post(client, "/records", _line(f"{req}-f", outcome="FAILED", quantity="3"))
     assert failed.status_code == 201 and failed.json()["outcome"] == "FAILED"
     unknown = _post(client, "/records", _line(f"{req}-u", quantity=None))
@@ -103,7 +107,7 @@ def test_usage_lines_dedup_failed_recorded_and_real_spend_denied(client, admin_e
                       {"t": T1, "r": f"{req}%"}).scalar_one()
         denied = c.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id=:t AND"
                                 " event->'envelope'->>'event_type' = 'usage.record.denied'"), {"t": T1}).scalar_one()
-    assert n == 3 and denied >= 1  # the line, the failed line and the unknown line; denial audited
+    assert n == 4 and denied >= 1  # the line, the one with its account, the failed and the unknown line; denial audited
     listed = client.get(f"{U}/records", headers=H).json()
     assert not wire_errors(listed) and any(i["usage_record_id"] == out["usage_record_id"] for i in listed["items"])
     other = client.get(f"{U}/records", headers=H1).json()["items"]

@@ -40,9 +40,12 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors import development_mode as dev
 from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H
+from brain_nexus.core import property_gate
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
 from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, PublishRequest
 from brain_nexus.core.evidence import validate_gate_evidence
+from brain_nexus.core.guardian import stop
+from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
@@ -183,13 +186,25 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, ot.OFF_CODE)
         if req.route.scope.property_id is None:
             return PublishOutcome(Decision.DENY, "PROPERTY_REQUIRED")
-        regulated = self._regulated(conn, req.route.scope.property_id)
+        s = req.route.scope
+        regulated = self._regulated(conn, s.property_id)
         if regulated is None:
             return PublishOutcome(Decision.DENY, "PROPERTY_NOT_FOUND")
+        # Mission 45: the property is active with "publishing" on, and this exact way out is registered and not off
+        may = property_gate.check(conn, s.tenant_id, s.brand_id, "publishing", s.property_id)
+        if not may.allowed:
+            return PublishOutcome(Decision.DENY, str(may.code))
+        if (no := property_gate.route_refusal(conn, s.tenant_id, s.property_id, platform=platform,
+                                              account_id=req.route.account_id, fmt=req.route.format, automatic=_is_workload(p))):
+            return PublishOutcome(Decision(no[0]), no[1])
         if dev.publication_blocked(conn, p.scope.tenant_id, req.route.scope.brand_id, req.asset_sha256, req.approval_id):
             return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
-        if destinations.unregistered(conn, p.scope.tenant_id, req.route.scope.brand_id, req.destinations):
+        if destinations.unregistered(conn, p.scope.tenant_id, req.route.scope.brand_id, req.destinations, s.property_id):
             return PublishOutcome(Decision.DENY, destinations.NOT_REGISTERED)  # Mission 45: a link leads to a registered page
+        # Mission 45 (T25, T26): a link that does not work, or a dependency that ran out, holds this publication only.
+        if (why := stop.publish_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.idempotency_key,
+                                        req.asset_sha256)):
+            return PublishOutcome(Decision.HOLD, why)
         return regulated
 
     def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
@@ -316,6 +331,9 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, e.code.value)
         self._lock(conn, s.tenant_id, req.idempotency_key)
         if (why := self.common_refusal(conn, p, req)):
+            return PublishOutcome(Decision.DENY, why)
+        # Mission 45: on a server something goes live only from a build that named people cleared for this place.
+        if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
         from brain_nexus.media import media_status
 

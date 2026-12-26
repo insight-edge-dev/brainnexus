@@ -43,6 +43,7 @@ PREFIX = "bn-auto"
 WORKFLOW_NAME = "AutomationScheduleWorkflow"
 FIRE_ACTIVITY = "automation_fire_schedule"
 SCHEDULER_QUEUE_SUFFIX = "-scheduler"
+APPROVALS_QUEUE_SUFFIX = "-approvals"  # Mission 45 (T09): its own slots, so long runs never hold up what follows a decision
 
 
 def scheduler_queue_for(core_queue: str) -> str:

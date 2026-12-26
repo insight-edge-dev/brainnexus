@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { authApi, safeIdpUrl } from "../../lib/auth-client";
+import { forgetAll } from "../../lib/kept";
 import { rolesText } from "../../lib/role-names";
 import { sessionDisplayName } from "../../lib/session-reader";
 import { findPortalNav, portalKind } from "../../lib/portal";
@@ -34,6 +35,7 @@ export function Topbar() {
     setSignOutError(null);
     try {
       const r = await authApi.logout();
+      forgetAll();
       refreshAuth();
       const url = safeIdpUrl(r.logout_url);
       if (url) window.location.assign(url);

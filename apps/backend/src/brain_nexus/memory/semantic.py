@@ -229,7 +229,8 @@ _SOURCES = {
                    + revocation.chunk_not_tombstoned("c") + " ORDER BY c.chunk_id",
     "brand_item": "SELECT m.item_id, m.title, m.content FROM memory_items m WHERE m.tenant_id=:t AND m.brand_id=:b AND"
                   " m.kind='knowledge' AND m.trust='trusted' AND m.status='active' AND NOT EXISTS (SELECT 1 FROM memory_items n"
-                  " WHERE n.supersedes = m.item_id AND n.kind = m.kind) AND " + revocation.item_not_tombstoned("m")
+                  " WHERE n.supersedes = m.item_id AND n.kind = m.kind) AND (m.expires_at IS NULL OR m.expires_at > now()) AND "
+                  + revocation.item_not_tombstoned("m")
                   + " ORDER BY m.item_id",
 }
 

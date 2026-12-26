@@ -45,10 +45,14 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
 
-KINDS = frozenset({"memory_chunk", "memory_item", "approval", "presenter_consent"})
-REINSTATABLE = frozenset({"memory_chunk", "memory_item", "presenter_consent"})
+# Mission 45: an entry of the client or shared level, a brand's access to the client level (both: memory/withdrawals.py), and
+# a claim somebody doubts (memory/claims.py; the subject is its chunk, which is left out until another person upholds it)
+KNOWLEDGE_KINDS = frozenset({"knowledge_item", "knowledge_grant"})
+KINDS = frozenset({"memory_chunk", "memory_item", "approval", "presenter_consent", "claim_challenge"}) | KNOWLEDGE_KINDS
+REINSTATABLE = KINDS - {"approval"}
 ARTIFACT_KINDS = frozenset({"brain_execution", "context_handoff", "approval", "media_asset", "memory_embedding"})
 EDITOR_ROLE = "brand_editor"
 LEDGER_ENV = "BN_TOMBSTONE_LEDGER_PATH"
@@ -69,8 +73,9 @@ def chunk_not_tombstoned(alias: str = "c") -> str:
     """SQL predicate: the ``memory_chunks`` row ``alias`` is not covered by an active chunk tombstone (by id, or by the
     normalized content hash: a restored or re-ingested copy of revoked content stays excluded)."""
     return (f"NOT EXISTS (SELECT 1 FROM revocation_tombstones t WHERE t.brand_id = {alias}.brand_id"
-            f" AND t.subject_kind = 'memory_chunk' AND (t.subject_id = {alias}.chunk_id::text"
-            f" OR t.content_sha256 = {alias}.normalized_sha256) AND {_ACTIVE})")
+            f" AND ((t.subject_kind = 'memory_chunk' AND (t.subject_id = {alias}.chunk_id::text"
+            f" OR t.content_sha256 = {alias}.normalized_sha256)) OR (t.subject_kind = 'claim_challenge'"
+            f" AND t.subject_id = {alias}.chunk_id::text)) AND {_ACTIVE})")
 
 
 def item_not_tombstoned(alias: str = "m") -> str:
@@ -268,6 +273,46 @@ def _insert_hold(conn: Connection, tenant_id: str, brand_id: str, kind: str, art
          "r": ref[:200], "v": via}).first() is not None
 
 
+_USED = {  # Mission 45: a run used a client or shared entry when a step was given it or cited it
+    "knowledge_item": "k.item_id = :s AND k.level IN ('client', 'shared')",
+    "knowledge_grant": (
+        "k.level = 'client' AND EXISTS (SELECT 1 FROM brand_knowledge_grants g WHERE g.grant_id::text = :s AND g.brand_id = :b"
+        " AND (g.node_id IS NULL OR g.node_id = ANY (taxonomy_lineage(k.node_id))))"
+        " AND NOT EXISTS (SELECT 1 FROM brand_knowledge_grants o WHERE o.brand_id = :b AND o.status = 'active'"
+        " AND (o.node_id IS NULL OR o.node_id = ANY (taxonomy_lineage(k.node_id))))")}
+
+
+def _hold_users(conn: Connection, tenant_id: str, brand_id: str, t: dict[str, Any]) -> list[dict[str, Any]]:
+    """Hold the runs that used a withdrawn entry, and the runs these are a part of (their approval is the one that counts)."""
+    new: list[dict[str, Any]] = []
+    found = [(str(e), ref, "direct") for e, ref in conn.execute(text(
+        f"SELECT k.execution_id, min(k.item_ref) FROM knowledge_references k WHERE k.brand_id = :b AND k.usage IN"
+        f" ('provided', 'cited') AND {_USED[t['subject_kind']]} GROUP BY k.execution_id ORDER BY k.execution_id"),
+        {"b": brand_id, "s": t["subject_id"]}).all()]
+    seen = {e for e, _, _ in found}
+    while found:
+        eid, ref, via = found.pop(0)
+        if _insert_hold(conn, tenant_id, brand_id, "brain_execution", eid, t["tombstone_id"], ref, via):
+            new.append({"artifact_kind": "brain_execution", "artifact_id": eid, "tombstone_id": t["tombstone_id"],
+                        "matched_ref": ref, "via": via})
+        for (up,) in conn.execute(text(
+                "SELECT execution_id FROM brain_executions WHERE brand_id = :b AND spec_workflow_id IS DISTINCT FROM :w AND"
+                " (coalesce(steps::text, '') || coalesce(result::text, '')) LIKE :pat ORDER BY execution_id"),
+                {"b": brand_id, "w": RECORDING_WORKFLOW, "pat": f"%{eid}%"}).all():
+            if str(up) not in seen:
+                seen.add(str(up))
+                found.append((str(up), eid, "propagated"))
+    return new
+
+
+def withdrawn_items(conn: Connection, brand_id: str) -> set[str]:
+    """Ids of client and shared entries, and of accesses to the client level, that this brand must not use, whatever their own
+    row says (a restored backup)."""
+    return {str(r[0]) for r in conn.execute(text(
+        f"SELECT t.subject_id FROM revocation_tombstones t WHERE t.brand_id = :b AND t.subject_kind = ANY(:k) AND {_ACTIVE}"),
+        {"b": brand_id, "k": sorted(KNOWLEDGE_KINDS)})}
+
+
 def sweep_conn(conn: Connection, tenant_id: str, brand_id: str,
                tombstones: Iterable[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Hold every artefact of this brand derived from the given (default: all active) tombstones. Idempotent: returns
@@ -275,6 +320,9 @@ def sweep_conn(conn: Connection, tenant_id: str, brand_id: str,
     ts = list(tombstones) if tombstones is not None else active(conn, brand_id)
     new: list[dict[str, Any]] = []
     for t in ts:
+        if t["subject_kind"] in KNOWLEDGE_KINDS:
+            new += _hold_users(conn, tenant_id, brand_id, t)
+            continue
         keys = _keys(t)
         by_kind, _, by_id = (t.get("revoked_by_ref") or "").partition(":")
         pats = [f"%{k}%" for k in keys]
@@ -573,6 +621,22 @@ def ledger_gaps(entries: Iterable[dict[str, Any]], present_tombstone_ids: Iterab
             for e in entries if e.get("type") == "tombstone" and e["tombstone_id"] not in have]
 
 
+def lift(conn: Connection, settings: Settings, *, tenant_id: str, brand_id: str, tombstone: Any, actor_id: str,
+         note: str) -> dict[str, Any]:
+    """Write one reinstatement in the caller's transaction, which has checked that an independent person decides."""
+    r = conn.execute(text(
+        "INSERT INTO revocation_reinstatements (reinstatement_id, tenant_id, brand_id, tombstone_id, reviewer_id,"
+        " reviewer_human, note_sha256) VALUES (:i, :t, :b, :ts, :a, true, :n) ON CONFLICT (tombstone_id) DO NOTHING"
+        " RETURNING reinstatement_id, tombstone_id, tenant_id, brand_id, reviewer_id, note_sha256, created_at"),
+        {"i": uuid.uuid4(), "t": tenant_id, "b": brand_id, "ts": uuid.UUID(str(tombstone["tombstone_id"])), "a": actor_id,
+         "n": _sha(note)}).mappings().first()
+    if r is None:
+        raise AuthError(ErrorCode.IDEMPOTENCY_CONFLICT, "this tombstone is already reinstated")
+    _audit(conn, settings, tenant_id, brand_id, actor_id, "revocation.reinstated", str(tombstone["tombstone_id"]),
+           {"subject_kind": tombstone["subject_kind"], "generation": tombstone["generation"]})
+    return _reinstatement_entry(r)
+
+
 # ---- independent reinstatement / presenter consent ---------------------------------------------------------------------
 def reinstate(db: Database, settings: Settings, p: Principal, brand_id: str, tombstone_id: str, note: str,
               ledger: TombstoneLedger | None = None) -> dict[str, Any]:
@@ -592,19 +656,9 @@ def reinstate(db: Database, settings: Settings, p: Principal, brand_id: str, tom
             raise AuthError(ErrorCode.NOT_FOUND, "tombstone not found in this brand")
         if t["subject_kind"] not in REINSTATABLE:
             raise AuthError(ErrorCode.FORBIDDEN, "a revoked approval is never reinstated: request a fresh approval")
-        if t["actor_id"] == p.actor_id:
+        if is_same_person(conn, p.scope.tenant_id, p, t["actor_id"]):
             raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the revoker cannot reinstate their own revocation")
-        r = conn.execute(text(
-            "INSERT INTO revocation_reinstatements (reinstatement_id, tenant_id, brand_id, tombstone_id, reviewer_id,"
-            " reviewer_human, note_sha256) VALUES (:i, :t, :b, :ts, :a, true, :n) ON CONFLICT (tombstone_id) DO NOTHING"
-            " RETURNING reinstatement_id, tombstone_id, tenant_id, brand_id, reviewer_id, note_sha256, created_at"),
-            {"i": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "ts": t["tombstone_id"], "a": p.actor_id,
-             "n": _sha(note)}).mappings().first()
-        if r is None:
-            raise AuthError(ErrorCode.IDEMPOTENCY_CONFLICT, "this tombstone is already reinstated")
-        entry = _reinstatement_entry(r)
-        _audit(conn, settings, p.scope.tenant_id, brand_id, p.actor_id, "revocation.reinstated", str(tombstone_id),
-               {"subject_kind": t["subject_kind"], "generation": t["generation"]})
+        entry = lift(conn, settings, tenant_id=p.scope.tenant_id, brand_id=brand_id, tombstone=t, actor_id=p.actor_id, note=note)
     publish(ledger, [entry])
     return entry
 
@@ -638,5 +692,5 @@ def presenter_consent_revoked(db: Database, tenant_id: str, brand_id: str, avata
 
 __all__ = ["ARTIFACT_KINDS", "KINDS", "LEDGER_ENV", "LedgerError", "ReconcileReport", "TombstoneLedger",
            "TombstoneRefused", "active", "approval_block", "approval_block_db", "assert_reusable", "chunk_not_tombstoned", "holds",
-           "item_not_tombstoned", "ledger_gaps", "presenter_consent_revoked", "publish", "reconcile_after_restore",
+           "item_not_tombstoned", "ledger_gaps", "lift", "withdrawn_items", "presenter_consent_revoked", "publish", "reconcile_after_restore",
            "record", "references", "reinstate", "revoke_presenter_consent", "sweep", "sweep_conn", "sync_ledger"]

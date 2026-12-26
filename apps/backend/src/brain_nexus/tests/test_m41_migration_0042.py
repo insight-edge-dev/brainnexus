@@ -71,7 +71,8 @@ def test_at_tip_the_table_has_forced_rls_a_brand_policy_and_least_privilege(sett
     with admin_engine.connect() as c:
         rls = c.execute(text("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname ="
                              " 'content_revisions' AND relkind = 'r'")).one()
-        pol = c.execute(text("SELECT qual, with_check FROM pg_policies WHERE tablename = 'content_revisions'")).all()
+        pol = c.execute(text("SELECT qual, with_check FROM pg_policies WHERE tablename = 'content_revisions' AND"
+                             " permissive = 'PERMISSIVE'")).all()
         grants = {r[0] for r in c.execute(text(
             "SELECT privilege_type FROM information_schema.role_table_grants WHERE table_name = 'content_revisions'"
             " AND grantee = :r"), {"r": settings.db.app_role})}

@@ -4,10 +4,12 @@
  * /continuity (W27 business continuity) and /lifecycle (W28 asset & provider lifecycle): NEXUS Guardian consoles.
  *
  * Lists the brand's Guardian runs exactly as the backend returned them (status, Guardian status, P0 findings, the
- * backend-written summary and each report section) and can submit one check with manual or synthetic observations.
+ * backend-written summary and each report section) and can start one check: of what the system itself has recorded for the
+ * brand (Mission 45), or, for technicians and tests, of observations somebody types.
  * A check never retries, restores, recharges, switches, probes, renews, grants or publishes: it ends pending an
  * independent human in Approvals, or HELD. This page has no approve, acknowledge, reset or restore control.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList } from "../../contracts/generated";
@@ -48,6 +50,7 @@ const EMPTY: GuardianRunList = { items: [], next_cursor: null, synthetic: true }
 function Header({ wf, onRefresh }: { wf: GuardianWorkflow; onRefresh?: () => void }) {
   const c = COPY[wf];
   return (
+    <>
     <PageHeader
       eyebrow={c.eyebrow}
       title={c.title}
@@ -60,6 +63,8 @@ function Header({ wf, onRefresh }: { wf: GuardianWorkflow; onRefresh?: () => voi
         ) : undefined
       }
     />
+    <Notice tone="info">What the system itself measures, what ends soon and what warns stands on <Link href={wf === "W27" ? "/platform/guardian" : "/platform/guardian/renewals"}>{wf === "W27" ? "Watch & Alerts" : "What ends when"}</Link>. Here somebody enters observations by hand and lets them be checked.</Notice>
+    </>
   );
 }
 
@@ -89,6 +94,7 @@ function GuardianRun({ wf, r }: { wf: GuardianWorkflow; r: GuardianRunResult }) 
   return (
     <RunCard run={{ ...r, approval_id: r.approval_id ?? null }} title={<>Guardian run · {r.guardian_status ? humanize(r.guardian_status) : "status not reached"}</>} approvalWhat={COPY[wf].what} testId="guardian-run" stepsFallback={<p className="muted">The Guardian run list carries no step trace; open the execution in Workflows for it.</p>}>
       <div className="stack" data-testid="guardian-detail" data-guardian-status={r.guardian_status ?? "UNKNOWN"}>
+        <p className="small" data-testid="guardian-basis">{r.from_records ? "Based on what the system had recorded." : "Based on observations somebody typed."}</p>
         <NoEffects r={r} />
         {(r.p0 ?? []).length > 0 ? (
           <div className="notice bad" data-testid="guardian-p0">
@@ -131,6 +137,7 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GuardianRunResult | null>(null);
   const parsed = parseObservations(wf, obs);
+  const typed = obs.trim() !== "";
   const errors: string[] = [];
   if (!brandId) errors.push("No brand in scope");
   if (note) {
@@ -145,7 +152,7 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
     setError(null);
     setResult(null);
     try {
-      const body = { brand_id: brandId, trigger: "authorized_request" as const, note: note.trim() || null, ...parsed.value };
+      const body = { brand_id: brandId, trigger: "authorized_request" as const, note: note.trim() || null, from_records: typed === false, ...parsed.value };
       setResult(await guardianApi.check(wf, body, newKey()));
       onDone();
     } catch (e) {
@@ -162,7 +169,7 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
         <div>
           <h2>Run a {wf} check</h2>
           <p>
-            Sends what you observed, once per click. The result waits for a second person, or is stopped. {COPY[wf].nothing}.
+            Looks at what the system has recorded for this brand: {wf === "W27" ? "errors of the AI services, open incidents, the watchdog and the backups" : "what ends when, the approved links, the connected accounts, waiting work and automations that did not start"}. The result waits for a second person, or is stopped. {COPY[wf].nothing}.
           </p>
         </div>
       </div>
@@ -170,8 +177,11 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
         {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
-            <label htmlFor={`${id}-obs`}>Observations (optional, for technicians; names: {keys.join(", ")})</label>
-            <textarea id={`${id}-obs`} className="input" rows={4} value={obs} disabled={dis} onChange={(e) => setObs(e.target.value)} data-testid="guardian-observations" placeholder={`{"${keys[0]}": []}`} />
+            <details>
+              <summary>For technicians: check typed observations instead</summary>
+              <label htmlFor={`${id}-obs`}>Observations (names: {keys.join(", ")}). Then nothing recorded is used.</label>
+              <textarea id={`${id}-obs`} className="input" rows={4} value={obs} disabled={dis} onChange={(e) => setObs(e.target.value)} data-testid="guardian-observations" placeholder={`{"${keys[0]}": []}`} />
+            </details>
           </div>
           <div className="field span-2">
             <label htmlFor={`${id}-note`}>Note (optional; treated as data)</label>
@@ -212,7 +222,7 @@ export function GuardianView({ mode, workflow }: { mode: ApiMode; workflow: Guar
               <CheckForm wf={workflow} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
               {items.length === 0 ? (
                 <EmptyState icon="shield" title={`No ${workflow} runs yet`} testId="guardian-empty">
-                  Run a check above. With no observations the run is HELD; it never reports green without evidence.
+                  Run a check above. What was never recorded counts as not known, never as good.
                 </EmptyState>
               ) : (
                 items.map((r) => <GuardianRun key={r.execution_id} wf={workflow} r={r} />)

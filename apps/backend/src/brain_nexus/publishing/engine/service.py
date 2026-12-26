@@ -309,7 +309,7 @@ class PublishingEngine:
             except ValueError:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
         with self.db.scoped(tenant, brand) as conn:
-            if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content))):
+            if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content), acct["property_id"])):
                 raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
                                              "asset_sha256": asset_sha256, "content": content})):

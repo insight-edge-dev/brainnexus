@@ -35,19 +35,23 @@ from typing import Any, Callable
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
+from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import access_grants, audit, property_gate
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.contracts import EventStatus, format_utc
+from brain_nexus.core.guardian.inventory import blocked as ran_out
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import events as EV
+from brain_nexus.workflows.automation import places as PL
 from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
+from brain_nexus.workflows.automation import schedule_proposal as SP
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"sandbox_approver", "tenant_admin"})
@@ -290,6 +294,17 @@ class AutomationStore:
         automation or this automation."""
         if (off := OT.off_ref(conn, tid, brand, "automation", str(automation_id))) is not None:
             raise ClientError(409, OT.OFF_CODE, OT.refusal(off), {"toggle": off["event_id"], "scope": off["scope"]})
+
+    @staticmethod
+    def _property_guard(conn: Connection, tid: str, brand: str, account_id: str | None, *, test: bool) -> str:
+        """Mission 45: the property this automation works for must be active with "content" switched on. The property is the
+        account's; without one, the first of the brand that is ready. Returns it."""
+        prop = conn.execute(text("SELECT property_id FROM social_accounts WHERE tenant_id=:t AND brand_id=:b AND"
+                                 " account_id=:a"), {"t": tid, "b": brand, "a": account_id}).scalar() if account_id else None
+        try:
+            return property_gate.require(conn, tid, brand, "content", prop, rehearsal=test)
+        except property_gate.PropertyRefused as e:
+            raise ClientError(e.status, e.code, e.message, e.details) from None
 
     def owner_toggle_off(self, conn: Connection, tid: str, brand: str | None, automation_id: str | None,
                          toggle: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -672,10 +687,12 @@ class AutomationStore:
     # ---- schedules -------------------------------------------------------------------------------------------
     def add_schedule(self, p: Principal, tenant_id: str | None, aid: str, body: dict[str, Any]) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
-        spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            if not body.get("timezone"):  # Mission 45: the local time of the account, else of the brand
+                body = {**body, "timezone": SP.local_timezone(conn, tid, a["brand_id"], body.get("account_id"))[0]}
+            spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
             if a["status"] == "archived":
                 raise ClientError(409, "AUTOMATION_ARCHIVED", "an archived automation cannot be scheduled")
             acc = body.get("account_id")
@@ -1108,7 +1125,7 @@ class AutomationStore:
     def _guard_and_queue(self, conn: Connection, p: Principal, tid: str, a: dict[str, Any], *, trigger: str,
                          idem: str, account_id: str | None, schedule_id: Any = None,
                          scheduled_for: datetime | None = None, attempt: int = 1, topic: str | None = None,
-                         event: dict[str, Any] | None = None, version: int | None = None
+                         event: dict[str, Any] | None = None, version: int | None = None, priority: int | None = None
                          ) -> tuple[dict[str, Any], bool]:
         """Every execution guard, under the per-client row lock. Returns (run, created). Mission 43: ``topic`` fixes
         the run's topic (a content request, or a retry of the same topic); ``event`` records what started it;
@@ -1129,6 +1146,9 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
+        self._property_guard(conn, tid, a["brand_id"], account_id, test=test)
+        if not test and (why := ran_out(conn, tid, a["brand_id"])) is not None:  # Mission 45 (T25)
+            raise ClientError(409, why, "something this client's work depends on ran out and its renewal is not recorded")
         if test and version is not None:
             if self._version(conn, a["automation_id"], version)["state"] not in ("VALIDATED", "APPROVED"):
                 raise ClientError(409, "NOT_VALIDATED", "a test run needs a validated version")
@@ -1172,6 +1192,7 @@ class AutomationStore:
                               {"max_concurrent_runs": lim["max_concurrent_runs"]})
         rid = uuid.uuid4()
         plan = D.compile_plan(v["definition"], res)
+        house_language(conn, tid, a["brand_id"], v["definition"], plan)
         if plan.get("narration"):  # Mission 39 lane J: voice consent recorded per run (re-checked before any request)
             nar = plan["narration"]
             if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
@@ -1203,11 +1224,12 @@ class AutomationStore:
         conn.execute(text(
             "INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, schedule_id,"
             " account_id, trigger, scheduled_for, idempotency_key, status, estimated_cost_microcredits, attempt,"
-            " detail, created_by) VALUES (:r, :t, :b, :a, :v, :s, :acc, :tr, :sf, :k, :st, :e, :at,"
-            " CAST(:d AS jsonb), :u)"),
+            " detail, created_by, priority) VALUES (:r, :t, :b, :a, :v, :s, :acc, :tr, :sf, :k, :st, :e, :at,"
+            " CAST(:d AS jsonb), :u, :pr)"),
             {"r": rid, "t": tid, "b": a["brand_id"], "a": uuid.UUID(a["automation_id"]), "v": version,
              "s": schedule_id, "acc": account_id, "tr": trigger, "sf": scheduled_for, "k": idem, "st": status,
              "e": ceiling, "at": attempt, "u": p.actor_id,
+             "pr": PL.priority_of(trigger, event) if priority is None else priority,  # Mission 45 (T09)
              "d": _json({"plan": plan, "warnings": res["warnings"], "takeover_fence": int(fence["fence"])})})
         self._audit(conn, tid, a["brand_id"], p.actor_id, "automation.run_queued", str(rid),
                     {"automation_id": a["automation_id"], "version": version, "trigger": trigger,
@@ -1375,8 +1397,9 @@ class AutomationStore:
                 return row(r) if r else {}
             running = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND"
                                         " status='running'"), {"t": tid}).scalar_one()
-            if not resumed and running >= lim["max_concurrent_runs"]:
-                return row(r)  # stays queued; the next tick takes it
+            if not resumed and PL.why_wait(conn, tid, dict(r), running=running, client_limit=lim["max_concurrent_runs"],
+                                           lock=True) is not None:
+                return row(r)  # stays queued; the next tick or its own workflow tries again (Mission 45, T09)
             if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
             try:
@@ -1405,17 +1428,28 @@ class AutomationStore:
                             {"at": "start", "code": OT.OFF_CODE, "toggle": off["event_id"], "scope": off["scope"]})
                 return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                         {"r": r["run_id"]}).mappings().one())
+            # Mission 45: the property was switched off, or the person who started this lost the brand, while it waited
+            stop, prop = None, None
+            try:
+                prop = self._property_guard(conn, tid, r["brand_id"], r["account_id"], test=r["trigger"] == "test")
+                if not access_grants.still_has_brand(conn, tid, r["created_by"], r["brand_id"]):
+                    stop = "ACCESS_WITHDRAWN"
+            except ClientError as e:
+                stop = e.code
+            if stop:
+                conn.execute(text("UPDATE automation_runs SET status=:s, error_code=:e, finished_at=now() WHERE run_id=:r"),
+                             {"s": "held" if resumed else "cancelled", "e": stop, "r": r["run_id"]})
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_cancelled", str(r["run_id"]),
+                            {"at": "start", "code": stop})
+                return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                        {"r": r["run_id"]}).mappings().one())
             conn.execute(text("UPDATE automation_runs SET status='running', started_at = CASE WHEN :again THEN started_at"
                               " ELSE now() END WHERE run_id=:r"), {"r": r["run_id"], "again": resumed})
             if resumed:
                 self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_resumed", str(r["run_id"]),
                             {"reason": "the worker that had started this run stopped"})
             run = row(r)
-        prop = None
         try:
-            with self.db.scoped(tid, run["brand_id"]) as conn:
-                prop = conn.execute(text("SELECT property_id FROM properties WHERE tenant_id=:t AND brand_id=:b"
-                                         " ORDER BY property_id LIMIT 1"), {"t": tid, "b": run["brand_id"]}).scalar()
             result = executor(p, run["detail"]["plan"], {**run, "property_id": prop})
             status = RUN_STATUS.get(result.get("run_status", "FAILED"), "failed")
             err = None if status != "failed" else result.get("error_code") or result.get("run_status")
@@ -1449,7 +1483,7 @@ class AutomationStore:
                          {"o": _fire_outcome(status), "s": status, "e": err, "t": tid, "r": uuid.UUID(run_id)})
             escalation = None
             if run.get("schedule_id") and run["trigger"] == "schedule" and not (
-                    durable and status == "failed" and EV.retry_delay(run) is not None):
+                    durable and status == "failed" and EV.retry_delay({**run, "detail": {**run["detail"], "result": result}}) is not None):
                 escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id)
             out = row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                    {"r": uuid.UUID(run_id)}).mappings().one())
@@ -1599,19 +1633,22 @@ class AutomationStore:
             self._audit(conn, tid, None, p.actor_id, "automation.scheduler_tick", tid,
                         {"queued": len(out["queued"]), "skipped": len(out["skipped"]), "missed": out["missed"]})
             queued = conn.execute(text(
-                "SELECT run_id, automation_id FROM automation_runs WHERE tenant_id=:t AND status='queued'"
-                " AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY created_at"), {"t": tid, "b": brand}).all()
+                "SELECT run_id, automation_id, priority FROM automation_runs WHERE tenant_id=:t AND status='queued'"
+                " AND (CAST(:b AS text) IS NULL OR brand_id = :b) ORDER BY priority, created_at"), {"t": tid, "b": brand}).all()
         if executor is None:
             return out
-        # fairness inside a client: round-robin across automations; the client's own concurrency cap bounds it
-        by_auto: dict[str, list[str]] = {}
-        for rid, aid in queued:
-            by_auto.setdefault(str(aid), []).append(str(rid))
+        # fairness inside a client: urgent work first (Mission 45, T09), then round-robin across automations; the client's
+        # own concurrency cap bounds it
         order: list[str] = []
-        while any(by_auto.values()):
-            for k in list(by_auto):
-                if by_auto[k]:
-                    order.append(by_auto[k].pop(0))
+        for level in range(4):
+            by_auto: dict[str, list[str]] = {}
+            for rid, aid, pr in queued:
+                if pr == level:
+                    by_auto.setdefault(str(aid), []).append(str(rid))
+            while any(by_auto.values()):
+                for k in list(by_auto):
+                    if by_auto[k]:
+                        order.append(by_auto[k].pop(0))
         for rid in order[: max_execute if max_execute is not None else len(order)]:
             r = self.execute(p, tid, rid, executor)
             out["executed"].append({"run_id": rid, "status": r.get("status")})
@@ -1852,19 +1889,22 @@ class AutomationStore:
                 prod_id = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND"
                                             " idempotency_key=:k"),
                                        {"t": tid, "k": f"production-b9c:automation:{run['run_id']}"}).scalar()
+        simulated = not result.get("paid")
         progress: dict[str, Any] = {"production_run_id": prod_id, "stages": [], "counts": {}, "run_status": None,
                                     "waiting_for": result.get("waiting_for")}
         if prod_id:
             try:
                 from brain_nexus.agents.central_brain.production_b9c import KIND, ProductionCoordinator
+                from brain_nexus.agents.central_brain.production_b9c import simulated as is_simulated
                 from brain_nexus.agents.central_brain.service import CentralBrain
 
                 prow = CentralBrain(self.db, self.settings).store.get(tid, run["brand_id"], prod_id)
                 if prow is not None and (prow.get("objective") or {}).get("kind") == KIND:
+                    simulated = is_simulated(prow)
                     view = ProductionCoordinator.view(prow)
                     client = is_client(p)
                     progress["run_status"] = view.get("run_status")
-                    finished = view.get("run_status") not in (None, "RUNNING")
+                    finished = view.get("run_status") not in (None, "PLANNED", "QUEUED", "RUNNING")
                     progress["stages"] = [_stage_view(st, finished, client) for st in view.get("stages") or []]
                     for st in progress["stages"]:
                         progress["counts"][st["status"]] = progress["counts"].get(st["status"], 0) + 1
@@ -1889,6 +1929,7 @@ class AutomationStore:
                       "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/retry"},
             "cancel": {"allowed": run["status"] not in TERMINAL and human_author,
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
+        run["synthetic"] = simulated
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
         fire_view = wire_times(row(fire)) if fire else None
@@ -1898,7 +1939,7 @@ class AutomationStore:
                                     for h in (fire_view.get("history") or []) if isinstance(h, dict)]
         return {"run": run, "status": run["status"], "production_run_id": prod_id, "stages": progress["stages"],
                 "progress": progress, "failure": failure, "controls": controls,
-                "fire": fire_view, "timing": run_timing(run), "synthetic": True, "published": False}
+                "fire": fire_view, "timing": run_timing(run), "synthetic": simulated, "published": False}
 
     def version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
         """One version row with its full definition (Studio version diff)."""
