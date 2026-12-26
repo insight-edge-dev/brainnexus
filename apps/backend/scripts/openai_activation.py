@@ -37,8 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 EXIT_OK, EXIT_REFUSED = 0, 2
 PROVIDER = "openai"
 # Environment markers of non-human sessions (AI coding agents, CI). Presence refuses every recording command.
-AGENT_MARKERS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_AGENT_SDK", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
-                 "CURSOR_AGENT", "AIDER_MODEL", "GITHUB_ACTIONS", "CI")
+# (``brain_nexus.core.human_session.AGENT_MARKERS``: one list for the commands and for every paid start)
 
 
 def emit(obj: dict[str, Any]) -> None:
@@ -47,7 +46,9 @@ def emit(obj: dict[str, Any]) -> None:
 
 def human_guard(stdin: Any, stdout: Any, environ: dict[str, str] | os._Environ) -> str | None:
     """None when an interactive human terminal is plausible; else a stable refusal code."""
-    if any(environ.get(m) for m in AGENT_MARKERS):
+    from brain_nexus.core.human_session import is_agent_session
+
+    if is_agent_session(environ):
         return "AGENT_OR_CI_SESSION"
     try:
         if not (stdin.isatty() and stdout.isatty()):

@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_insights import ClientInsights
@@ -30,6 +30,7 @@ from brain_nexus.publishing.accounts import AccountStore
 from brain_nexus.sandbox.models import ErrorBody
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
+from brain_nexus.workflows.automation import schedule_proposal as SP
 from brain_nexus.workflows.automation.store import AutomationStore
 
 Slug = Field(min_length=2, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -206,10 +207,21 @@ class CloneIn(_In):
 class ScheduleIn(_In):
     kind: Literal["daily", "weekly", "interval", "sandbox_interval"]  # sandbox_interval: Mission 38, dev/test only
     spec: dict[str, Any]
-    timezone: str = Field(min_length=1, max_length=64)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)  # absent: of the account, the brand or the client
     account_id: str | None = Field(default=None, max_length=64)
     missed_policy: Literal["skip", "run_once"] = "skip"
     overlap_policy: Literal["skip", "buffer_one", "cancel_other"] = "skip"  # Mission 38 -> Temporal overlap policy
+
+
+class ScheduleProposalOut(BaseModel):
+    brand_id: str
+    account_id: str | None = None
+    per_day: int | None = None
+    kind: Literal["daily", "interval"]
+    spec: dict[str, Any] | None = None  # None: the account should not post
+    timezone: str
+    timezone_from: Literal["account", "brand", "client", "default"]
+    reason: str
 
 
 class RunIn(_In):
@@ -379,7 +391,7 @@ class UsageOut(_Out):
     supplier_costs_visible: bool
     alerts: list[dict[str, Any]]
     prices: Literal["PENDING_OWNER"]
-    real_spend_authorized: Literal[False]
+    real_spend_authorized: bool
 
 
 class AccountOut(_Out):
@@ -438,12 +450,19 @@ class RunOut(_Out):
     automation_version: int
     trigger: str
     status: str
-    synthetic: Literal[True]
+    synthetic: bool
     idempotency_key: str
     estimated_cost_microcredits: int | None
     actual_cost_microcredits: int | None
     error_code: str | None
     timing: dict[str, Any] | None = None  # Mission 40 PB: start delay vs the nominal slot, duration (run lists)
+
+    @model_validator(mode="after")
+    def _made_for_real(self) -> "RunOut":
+        """The stored flag is fixed to true; a run that was paid for says so in its result (Mission 45)."""
+        if (((self.model_extra or {}).get("detail") or {}).get("result") or {}).get("paid"):
+            self.synthetic = False
+        return self
 
 
 class RunList(BaseModel):
@@ -809,6 +828,12 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
         svc.principal(authorization)
         return {"schema_version": D.SCHEMA_VERSION, "nodes": D.catalog_view(),
                 "mandatory_controls": D.mandatory_controls(), "providers": sorted(D.PROVIDERS)}
+
+    @au.get("/schedule-proposal", response_model=ScheduleProposalOut)
+    def schedule_proposal(brand_id: str, account_id: str | None = None, tenant_id: str | None = None,
+                          authorization: str | None = Header(default=None)):
+        """A schedule from the account's posting frequency and local time. It is only proposed: a person saves it."""
+        return call(SP.propose, autos, svc.principal(authorization), tenant_id, brand_id, account_id)
 
     @au.post("/validate", response_model=ValidationOut)
     def validate_draft(body: DefinitionCheck, tenant_id: str | None = None,

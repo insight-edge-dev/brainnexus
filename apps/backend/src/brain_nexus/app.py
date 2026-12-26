@@ -237,6 +237,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     install_auth(app, sandbox, signs_in=signs_in)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
     from brain_nexus.sandbox.media_production_router import build_media_production_router  # Mission 39 lane F
     app.include_router(build_media_production_router(sandbox))  # /sandbox/v1/creative/production
+    from brain_nexus.sandbox.trust_router import build_trust_router  # Mission 45
+
+    app.include_router(build_trust_router(sandbox))  # /sandbox/v1/claims, /sandbox/v1/withdrawals
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----
     from brain_nexus.sandbox.creative_lab_router import build_creative_lab_router
 
@@ -279,6 +282,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # end Mission 41 Lane D
     from brain_nexus.sandbox.intelligence_ops_router import build_intelligence_ops_router  # Mission 43
     app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
+    from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
+    app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.knowledge_playground import build_playground_router
+    app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.learning_guard_router import build_learning_guard_router  # Mission 43 (T18)
     app.include_router(build_learning_guard_router(sandbox))  # shadow comparison, canary, drift alerts
     from brain_nexus.sandbox.automation_events_router import build_automation_events_router  # Mission 43
@@ -295,6 +302,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
+    from brain_nexus.sandbox.client_spending_router import build_client_spending_router  # Mission 45 (PROPOSED ADR-0076)
+    app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)

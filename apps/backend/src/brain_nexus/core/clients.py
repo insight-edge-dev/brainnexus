@@ -756,6 +756,9 @@ class ClientStore:
                     f" ORDER BY {col}"), args).mappings()]
             by_brand, by_account, by_automation = grouped("brand_id"), grouped("account_id"), grouped(
                 "automation_id")
+            from brain_nexus.connectors import client_spend
+
+            allowed = client_spend.closed(None, self.settings) is None and client_spend.in_force(conn, tid)
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
                 f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND {bf} ORDER BY brand_id"),
@@ -782,7 +785,7 @@ class ClientStore:
                 "reserved_ceiling_microcredits": reserved, "by_brand": by_brand, "by_account": by_account,
                 "by_automation": by_automation, "wallets": wallets, "supplier_costs": supplier,
                 "supplier_costs_visible": internal, "alerts": alerts, "prices": "PENDING_OWNER",
-                "real_spend_authorized": False}
+                "real_spend_authorized": allowed}
 
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod
