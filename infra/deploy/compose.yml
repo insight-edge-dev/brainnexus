@@ -43,6 +43,10 @@ x-backend-env: &backend-env
   BN_OBJECTSTORE_ENDPOINT: ${BN_OBJECTSTORE_ENDPOINT:?}
   BN_WATCHDOG_URL: http://watchdog:8090/
   BN_WATCHDOG_STATE: /var/lib/brainnexus/watchdog/watchdog.sqlite
+  # Database TLS (libpq), one pair of settings for every client: BN_PG_SSLMODE=verify-full needs BN_PG_CA_FILE (host
+  # path, mounted below) and BN_PG_SSLROOTCERT (its path in the container). Always wins over the backend config file.
+  PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
+  PGSSLROOTCERT: ${BN_PG_SSLROOTCERT:-}
   BN_PROVIDER_REAL_ENABLED: "0"
   # Mission 39 lane I (QA501-Q07-03): local hash-chained tombstone ledger on its own volume (outside the DB backup
   # set); the off-host copy (BN_TOMBSTONE_OFFHOST_*) is configured in the backend config/secrets files. Production
@@ -69,6 +73,8 @@ services:
       - ${BN_PREMIGRATE_BACKUP_DIR:?path to the verified pre-migration backup directory}:/var/lib/brainnexus/premigrate-backup:ro
       # post-restore reconcile re-applies the ledger (local + off-host) to the restored DB
       - tombstones:/var/lib/brainnexus/tombstones
+      # CA that signed the database certificate; /dev/null (no CA) unless BN_PG_CA_FILE is set
+      - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
@@ -82,13 +88,23 @@ services:
   backend:
     <<: *app
     image: ${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # Media files and the artifacts of production runs, shared with the workers (compose.workers.yml).
+      BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
+      BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
     volumes:
       - watchdog-state:/var/lib/brainnexus/watchdog:ro
       - tombstones:/var/lib/brainnexus/tombstones
+      - media:/var/lib/brainnexus/media
+      - production-runs:/var/lib/brainnexus/production-runs
+      # Owner-verified Cloudinary settings (no secret); /dev/null = not configured, the store then refuses
+      - ${BN_MEDIA_CLOUDINARY_CONFIG_FILE:-/dev/null}:/run/brain-nexus/cloudinary_store.json:ro
+      # CA that signed the database certificate; /dev/null (no CA) unless BN_PG_CA_FILE is set
+      - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
     networks: [edge, data]
     expose: ["8000"]
     healthcheck:
@@ -190,6 +206,40 @@ services:
       driver: local
       options: { max-size: "20m", max-file: "5" }
 
+  # One-time (and per Temporal upgrade) setup of the bundled Temporal; steps in topology/temporal-setup.sh:
+  #   run --rm temporal-schema      before the first start: tables of the two EXISTING databases
+  #   run --rm temporal-namespace   after the first start: the namespace BN_TEMPORAL_NAMESPACE
+  # The admin-tools image must have the same version as the server (T13, not chosen yet: no default on purpose).
+  temporal-schema: &temporal-setup
+    <<: *app
+    profiles: [temporal-setup]
+    restart: "no"
+    image: ${BN_TEMPORAL_ADMIN_TOOLS_IMAGE:?set a digest-pinned temporalio/admin-tools image of the server version (T13)}
+    user: "10001:10001"
+    entrypoint: ["sh", "/setup/temporal-setup.sh"]
+    command: ["schema"]
+    environment:
+      HOME: /tmp
+    env_file:
+      - ${BN_TEMPORAL_SECRETS_FILE:?path to the Temporal persistence settings (outside the repo)}
+    volumes:
+      - ./topology/temporal-setup.sh:/setup/temporal-setup.sh:ro
+    networks: [data]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m, pids: 64 }
+
+  temporal-namespace:
+    <<: *temporal-setup
+    command: ["namespace"]
+    # No database credentials: it only talks to the Temporal frontend.
+    env_file: []
+    environment:
+      HOME: /tmp
+      BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?}
+      BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
+      BN_TEMPORAL_RETENTION: ${BN_TEMPORAL_RETENTION:-}
+
 networks:
   # The proxy-facing network: frontend, backend, watchdog.
   edge:
@@ -207,3 +257,8 @@ volumes:
   # Mission 39 lane I: local tombstone ledger (never in the DB backup set; copied off-host on every write).
   tombstones:
     name: brain-nexus-${BN_DEPLOY_ENV}-tombstones
+  # Client media and production-run artifacts. NOT in the nightly backup yet (backup/backup.example.sh).
+  media:
+    name: brain-nexus-${BN_DEPLOY_ENV}-media
+  production-runs:
+    name: brain-nexus-${BN_DEPLOY_ENV}-production-runs

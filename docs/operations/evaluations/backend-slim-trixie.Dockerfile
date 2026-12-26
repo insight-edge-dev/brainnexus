@@ -36,8 +36,8 @@ RUN rm -rf /usr/local/lib/python3.12/site-packages/pip /usr/local/lib/python3.12
            /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.12 \
  && groupadd --system --gid 10001 brainnexus \
  && useradd --system --uid 10001 --gid brainnexus --home-dir /app --shell /usr/sbin/nologin brainnexus \
- && mkdir -p /var/lib/brainnexus/tombstones /var/lib/brainnexus/watchdog && chown -R brainnexus:brainnexus /var/lib/brainnexus \
- && chmod 0700 /var/lib/brainnexus/tombstones \
+ && mkdir -p /var/lib/brainnexus/tombstones /var/lib/brainnexus/watchdog /var/lib/brainnexus/media /var/lib/brainnexus/production-runs && chown -R brainnexus:brainnexus /var/lib/brainnexus \
+ && chmod 0700 /var/lib/brainnexus/tombstones /var/lib/brainnexus/media /var/lib/brainnexus/production-runs \
  && mkdir -p /etc/brain-nexus && printf 'production\n' > /etc/brain-nexus/image-profile \
  && chmod 0444 /etc/brain-nexus/image-profile
 # ^ Mission 38 (K-S1): root-owned image stamp; config.environment refuses BN_ENV=dev/test in this image.

@@ -13,7 +13,8 @@
 #      verify it (rclone check --one-way);
 #   5. mirror the primary object-store bucket to the off-host backup bucket, keeping deleted/changed objects;
 #   6. write the freshness metric brain_nexus_backup_last_success_timestamp_seconds for node-exporter (alert: 26 h);
-#   7. prune LOCAL run directories older than BN_BACKUP_LOCAL_KEEP_DAYS (only inside BN_BACKUP_ROOT).
+#   7. copy the application dump to <root>/premigrate/CURRENT, readable by the migration job only;
+#   8. prune LOCAL run directories older than BN_BACKUP_LOCAL_KEEP_DAYS (only inside BN_BACKUP_ROOT).
 # Off-host retention is enforced by the bucket's lifecycle policy (owner decision D-6), not by this script.
 #
 # Safe defaults: BN_BACKUP_DRY_RUN=1 prints the plan and exits. Nothing here is destructive to any database.
@@ -89,7 +90,6 @@ for db in $BN_BACKUP_DATABASES; do
   [ -s "$d/$db.dump" ] || { echo "backup: empty dump for $db" >&2; exit 1; }
   (cd "$d" && sha256sum "$db.dump" >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
 done
-# The application DB directory is directly usable as BN_PREMIGRATE_BACKUP_DIR (deploy_db.py checks age <= 180 min).
 
 archive="$BN_BACKUP_ROOT/$BN_DEPLOY_ENV/brain-nexus-$BN_DEPLOY_ENV-$ts.tar.age"
 tar -C "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -cf - "$ts" | age -R "$BN_BACKUP_AGE_RECIPIENTS_FILE" -o "$archive"
@@ -113,9 +113,21 @@ printf '# HELP brain_nexus_backup_last_success_timestamp_seconds Last verified o
   "$BN_DEPLOY_ENV" "$(date -u +%s)" >"$metric.tmp"
 mv "$metric.tmp" "$metric"
 
+# Copy of the application dump (first DB) for the migration job, which runs as uid 10001 and cannot read the root-only run
+# directories. Only that user can read it, nothing can write it, and the directories above stay closed; compose mounts it
+# read-only (BN_PREMIGRATE_BACKUP_DIR=<root>/premigrate/CURRENT; deploy_db.py checks the checksum and age <= 180 min).
+app_db="${BN_BACKUP_DATABASES%% *}"
+pm="$BN_BACKUP_ROOT/premigrate"; mkdir -p "$pm"
+install -d -o 10001 -g 10001 -m 0500 "$pm/$ts"
+install -p -o 10001 -g 10001 -m 0400 "$run/$app_db/$app_db.dump" "$run/$app_db/SHA256SUMS" "$pm/$ts/"
+(cd "$pm/$ts" && sha256sum -c --quiet SHA256SUMS)
+ln -sfn "$ts" "$pm/CURRENT.new" && mv -T "$pm/CURRENT.new" "$pm/CURRENT"
+
 # Local pruning: only run directories / archives inside $BN_BACKUP_ROOT/$BN_DEPLOY_ENV, by name pattern and age.
 find "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -mindepth 1 -maxdepth 1 -type d -name '20[0-9][0-9][01][0-9][0-3][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
   -mtime "+$BN_BACKUP_LOCAL_KEEP_DAYS" -exec rm -rf -- {} +
+find "$pm" -mindepth 1 -maxdepth 1 -type d -name '20[0-9][0-9][01][0-9][0-3][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
+  ! -name "$ts" -mtime "+$BN_BACKUP_LOCAL_KEEP_DAYS" -exec rm -rf -- {} +
 find "$BN_BACKUP_ROOT/$BN_DEPLOY_ENV" -mindepth 1 -maxdepth 1 -type f -name "brain-nexus-$BN_DEPLOY_ENV-*.tar.age*" \
   -mtime "+$BN_BACKUP_LOCAL_KEEP_DAYS" -delete
 

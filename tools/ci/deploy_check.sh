@@ -28,7 +28,7 @@ render() { # template -> rendered env file path (placeholders for every file/dir
 for tpl in deploy.env.example deploy.production.env.example; do
   env_file="$(render "$ROOT/infra/deploy/$tpl")"
   docker compose -f "$COMPOSE" --env-file "$env_file" \
-    --profile migrate --profile bundled-db --profile bundled-temporal config --quiet
+    --profile migrate --profile bundled-db --profile bundled-temporal --profile temporal-setup config --quiet
   echo "deploy compose: valid with $tpl (all profiles)"
   # Negative: without the backend config file (or any other required variable) compose must refuse.
   grep -v '^BN_BACKEND_CONFIG_FILE=' "$env_file" >"$env_file.neg"
@@ -135,6 +135,7 @@ echo "rollback template: dry run valid (staging, production with approval ref, C
 # Mission 38 lane H: backup + restore-drill templates. Dry runs only (no docker, rclone or age call); the env file is
 # read literally, so a file that tries to run code, or names a development environment, is refused (exit 2).
 BK="$ROOT/infra/deploy/backup"
+sh -n "$ROOT/infra/deploy/topology/temporal-setup.sh"
 bash -n "$BK/backup.example.sh"; bash -n "$BK/restore_drill.example.sh"
 { tr -d '\r' <"$BK/backup.env.example"
   printf 'BN_RESTORE_DRILL_ROOT=/var/backups/brain-nexus-drill\nBN_RESTORE_DRILL_REPO=/srv/brain-nexus/release\n'; } >"$tmp/backup.env"

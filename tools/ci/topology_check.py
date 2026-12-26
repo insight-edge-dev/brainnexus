@@ -21,6 +21,8 @@ staging and production templates, then checks statically:
       variables (templates point outside the repository: /etc/brain-nexus/...)
   P7  BN_PROVIDER_REAL_ENABLED is "0" wherever the backend image runs; images are digest-pinned
   P8  no Docker socket mount in an application/worker project
+  P12 a service that verifies the database certificate has the CA mounted
+  P13 with every name of secrets/app.env.example filled in, the workers still pass their role guard
   P9  production workers on another host (media host) carry Temporal mTLS settings
   P11 the publisher worker (Mission 44; compose.publisher.yml): only with the profile, off unless switched on, no egress,
       no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
@@ -51,7 +53,7 @@ from brain_nexus.workflows import worker_main  # noqa: E402  (stdlib-only module
 
 DATA_SERVICES = {"postgres", "temporal"}
 EDGE_SERVICES = {"backend", "frontend", "proxy", "watchdog"}
-JOBS = {"migrate"}  # one-shot jobs: no healthcheck/limits requirement beyond hardening
+JOBS = {"migrate", "temporal-schema", "temporal-namespace"}  # one-shot jobs: no healthcheck/limits requirement beyond hardening
 # Reasoned exceptions (service -> {check: reason}). Anything not listed must comply.
 EXCEPTIONS: dict[str, dict[str, str]] = {
     "postgres": {
@@ -167,6 +169,13 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
                 v.append(f"P7 {name} does not pin BN_PROVIDER_REAL_ENABLED=0")
         if image and "@sha256:" not in image:
             v.append(f"P7 {name} image is not digest-pinned")
+        # P12 database TLS: verify-* without a mounted CA can never connect
+        if str(env.get("PGSSLMODE") or "").startswith("verify-"):
+            ca = str(env.get("PGSSLROOTCERT") or "")
+            mounted = {str(vol.get("target")): str(vol.get("source")) for vol in s.get("volumes") or []
+                       if isinstance(vol, dict)}
+            if not ca or mounted.get(ca, "/dev/null").replace("\\", "/").endswith("/dev/null"):
+                v.append(f"P12 {name} verifies the database certificate but mounts no CA at PGSSLROOTCERT")
         # P8 docker socket
         for vol in s.get("volumes") or []:
             src = vol.get("source", "") if isinstance(vol, dict) else str(vol)
@@ -299,6 +308,37 @@ def compose_config(files: list[Path], env_file: Path, profiles: list[str]) -> di
     return json.loads(r.stdout)
 
 
+def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[str], tmp: Path) -> list[str]:
+    """P13: with EVERY name of app.env.example filled in (fake values), each worker that loads the file still passes its
+    role guard, and the API still gets the names that are withheld from the workers. One render per media store."""
+    text = (DEPLOY / "secrets" / "app.env.example").read_text(encoding="utf-8")
+    names = sorted(set(re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=$", text, re.M)))
+    app, conf = tmp / "BN_APP_SECRETS_FILE.placeholder", tmp / "BN_BACKEND_CONFIG_FILE.placeholder"
+    v: list[str] = [] if len(names) >= 10 else [f"P13 app.env.example names not recognised ({len(names)})"]
+    try:
+        for store, other in (("s3", "CLOUDINARY_"), ("cloudinary", "BN_MEDIA_S3_")):
+            held = [n for n in names if not n.startswith(other)]
+            app.write_text("".join(f"{n}={'x' * 40}\n" for n in held), encoding="utf-8")
+            conf.write_text(f"BN_MEDIA_STORE_BACKEND={store}\nBN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts\n",
+                            encoding="utf-8")
+            services = compose_config(files, env_file, profiles)["services"]
+            for name, role in (("worker-core", "core"), ("worker-publisher", "publisher")):
+                if name not in services:
+                    continue
+                env = {k: str(x or "") for k, x in (services[name].get("environment") or {}).items()}
+                v += [f"P13 {name} receives {n}, which it must not hold" for n in held if env.get(n)
+                      and n.startswith(("BN_TOMBSTONE_", "BN_IDP_", "CLOUDINARY_", "OPENAI_"))]
+                if role == "publisher":  # its own switch and key are off in the template on purpose
+                    env.update({worker_main.PUBLISHER_ENABLED_ENV: "1", worker_main.VAULT_KEY: "x" * 40})
+                v += [f"P13 {name} ({store}, secrets filled in): {g}" for g in worker_main.guard(role, env)]
+            api = services["backend"].get("environment") or {}
+            v += [f"P13 backend does not receive {n}" for n in held if not api.get(n)]
+    finally:
+        for f in (app, conf):
+            f.write_text("", encoding="utf-8")
+    return v
+
+
 def template_paths_outside_repo() -> list[str]:
     v = []
     for tpl in [DEPLOY / "deploy.env.example", DEPLOY / "deploy.production.env.example",
@@ -319,7 +359,7 @@ def run_all() -> dict[str, Any]:
         tmp = Path(t)
         base = DEPLOY / "compose.yml"
         workers, proxy, dbtls = TOPO / "compose.workers.yml", TOPO / "compose.proxy.yml", TOPO / "compose.db-tls.yml"
-        profiles = ["migrate", "bundled-db", "bundled-temporal"]
+        profiles = ["migrate", "bundled-db", "bundled-temporal", "temporal-setup"]
         for env_tpl, env_name in (("deploy.env.example", "staging"), ("deploy.production.env.example", "production")):
             extra = [TOPO / "topology.env.example"]
             if env_name == "production":
@@ -339,6 +379,8 @@ def run_all() -> dict[str, Any]:
             found = check_project(cfg, kind="app", env_name=env_name)
             if "worker-publisher" not in cfg["services"]:
                 found.append("P11 worker-publisher is not in the rendered project")
+            found += filled_secrets_violations([base, workers, *mtls, TOPO / "compose.publisher.yml"], env,
+                                               [*profiles, "publisher"], tmp)
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]

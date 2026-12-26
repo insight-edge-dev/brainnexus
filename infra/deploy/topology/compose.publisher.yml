@@ -47,8 +47,18 @@ services:
       BN_WATCHDOG_URL: http://watchdog:8090/
       BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_PUBLISHER_MAX_ACTIVITIES:-2}
       PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
+      PGSSLROOTCERT: ${BN_PG_SSLROOTCERT:-}
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
+      # Names the shared app secrets file may hold but this worker must not: an empty value here wins over the file, so
+      # the process never receives them (off-host ledger, provider, Cloudinary and sign-in secrets; the role guard stays).
+      BN_TOMBSTONE_S3_ACCESS_KEY_ID: ""
+      BN_TOMBSTONE_S3_SECRET_ACCESS_KEY: ""
+      OPENAI_API_KEY: ""
+      CLOUDINARY_CLOUD_NAME: ""
+      CLOUDINARY_API_KEY: ""
+      CLOUDINARY_API_SECRET: ""
+      BN_IDP_CLIENT_SECRET_VALUE: ""
       # Temporal mTLS: required in production (worker_main refuses without it), optional before.
       BN_TEMPORAL_TLS_CA_FILE: ${BN_WORKER_PUBLISHER_TLS_CA_FILE:-}
       BN_TEMPORAL_TLS_CERT_FILE: ${BN_WORKER_PUBLISHER_TLS_CERT_FILE:-}
@@ -56,6 +66,7 @@ services:
       BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:-}
     volumes:
       - ${BN_WORKER_PUBLISHER_TLS_DIR:-/etc/brain-nexus/temporal-tls/worker-publisher}:/run/brain-nexus/temporal-tls:ro
+      - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}

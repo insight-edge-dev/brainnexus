@@ -51,7 +51,7 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
 2. **Build:** CI builds the images from a reviewed commit. Record the image **digests**.
 3. **Variables:** write `/etc/brain-nexus/deploy.env` from `infra/deploy/deploy.env.example`, with digests and addresses.
 4. **Secret files:** the secret manager writes the env files named there, mode 0600, outside the repository. Names are in CONFIGURATION.md §3.
-   - `app.env`: `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, and later `OPENAI_API_KEY`.
+   - `app.env`: `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_MEDIA_ACCESS_SIGNING_KEY`, and later `OPENAI_API_KEY`.
    - `migration.env`: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only).
    - `frontend.env`: no secret (keep `BN_SANDBOX_API_TOKEN` empty: the production image refuses a development token, K-S1).
 5. **Validate:**
@@ -66,11 +66,24 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
    ```bash
    docker compose ... --profile migrate run --rm migrate
    ```
-7. **Start:**
+   `backup.example.sh` puts a copy the migration job can read at `<backup root>/premigrate/CURRENT`.
+7. **Bundled Temporal only** (once; not tried yet, the version is an open decision, T13). A database administrator makes the role and its two databases first (`secrets/temporal.env.example`). Then:
+   ```bash
+   docker compose ... run --rm temporal-schema
+   docker compose ... --profile bundled-temporal up -d temporal
+   docker compose ... run --rm temporal-namespace     # needs BN_TEMPORAL_RETENTION
+   ```
+8. **Start:**
    ```bash
    docker compose ... up -d --wait
    ```
    Check `/readyz` through the proxy and the watchdog status.
+9. **First administrator** (works once per server; the person's exact `sub` comes from the identity provider, and `BN_OIDC_ROLE_MAP` must map one of their groups to `platform_admin`):
+   ```bash
+   docker compose ... run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin \
+     --issuer <BN_OIDC_ISSUER> --subject <sub> --actor <actor id> --confirm-first-admin
+   ```
+   It writes one audited membership and no session. The person still signs in at the provider, with two steps.
 
 Staging and production use the **same images**. Only `deploy.env` and the secret files differ.
 

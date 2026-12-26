@@ -20,6 +20,11 @@ services:
     environment: *mtls-env
     volumes:
       - ${BN_BACKEND_TLS_DIR:?ca.crt, client.crt, client.key of the backend (API) Temporal client identity}:/run/brain-nexus/temporal-tls:ro
+  # The namespace job calls the Temporal frontend with the backend identity.
+  temporal-namespace:
+    environment: *mtls-env
+    volumes:
+      - ${BN_BACKEND_TLS_DIR}:/run/brain-nexus/temporal-tls:ro
   worker-core:
     environment: *mtls-env
     volumes:
