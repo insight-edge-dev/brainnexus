@@ -1,0 +1,161 @@
+# Provider configuration guide
+
+2026-12-26. For the person or AI agent that takes over the deployment. Key names and files: `PRODUCTION_ENVIRONMENT_CHECKLIST.md`.
+
+## 1. What works where
+
+| | Development computer | Staging server | Production server |
+|---|---|---|---|
+| Real provider calls | **Yes**, capped, after the owner's typed decision | **No.** The program allows it, the server files switch it off (`BN_PROVIDER_REAL_ENABLED: "0"`, enforced by `tools/ci/topology_check.py`, rule P7) | **No.** The program refuses to start with any other value (Production HOLD) |
+| Worker that places real orders | Yes (`generation`) | No, it refuses every server | No |
+| Purpose the database accepts | `development_test` | `staging_evaluation` | none exists yet |
+
+Installing the keys on a server switches nothing on. **Do not change the switch, the P7 rule or the HOLD check to "make it work".**
+Real generation on a server is unfinished engineering plus the gates T19, T47 and T50; the ordered list is in section 9.
+
+Already tried with real money on the development computer (owner, 2026-12-26): USD 3.42 in total (HeyGen 1.90, OpenAI 1.473,
+ElevenLabs 0.048). The four pieces came out; the owner rejected their creative quality. The reworked versions await the owner's decision.
+
+## 2. Rules for every provider
+
+- **Order of checks:** owner's verification of models and prices → provider approval → spending limit → GO → rights → order.
+  One missing step refuses the order, and nothing is sent.
+- **Only a person can activate.** The commands ask for a typed sentence in a real terminal and refuse AI and CI sessions. An AI agent
+  may run `readiness`, `estimate`, `--check` and `--stop`, never the decision. Do not work around this.
+- **Prices:** `model_id` and rates start empty and marked `PENDING_OWNER`. Without a verified price the order is refused (`COST_UNKNOWN`).
+  The owner reads the price in the signed-in account and enters the most they accept.
+- **Limits for tests:** USD 10 each for OpenAI, ElevenLabs and HeyGen (HyperFrames shares HeyGen's). They count over all development tests
+  ever made and never start again.
+- **Retries:** at most three attempts, and only when it is certain that nothing was charged. An order with an unclear charge is never sent
+  again; the billing approver settles it with `reconcile`. The same need has the same key, so it is bought once.
+- **Automatic stop:** limit reached, unclear charge, three provider failures in a row, cost above the reservation, or changed prices or accounts.
+
+## 3. Development: `activate-benchmark`
+
+Windows: `.\dev.ps1`; Git Bash: `./dev.sh`. The person who owns the account types these commands.
+
+| Step | Command | Who | Effect |
+|---|---|---|---|
+| 1 | `activate-benchmark --new` | anyone | copies the empty form to `.local/benchmark_approval.json` (never committed, no key in it) |
+| 2 | `activate-benchmark --read-accounts` | person | reads plan, voices, presenters and prices; free |
+| 3 | fill in the form | owner | names, accepted prices, limits, four rights questions |
+| 4 | `activate-benchmark --stage smoke --check` | anyone, offline | what is missing and the highest possible cost |
+| 5 | `activate-benchmark --stage smoke` | **owner** | shows everything, asks for one sentence, prints the start command |
+| stop | `activate-benchmark --stop` | anyone | ends all paid orders at once |
+
+`--guided` asks the questions of steps 2 to 5 one after another. `--again D01,D06` makes finished pieces anew and **pays again**.
+Highest cost: small stage USD 5.02; all 18 pieces USD 19.68; the pending rework of four pieces USD 6.52. The permission ends after 7 days.
+Results: `http://127.0.0.1:3100/benchmark`. Everything from this mode is refused for publishing (`DEVELOPMENT_TEST_OUTPUT`).
+
+## 4. Staging: three people (prepared, not usable on a server yet)
+
+For `<provider>` = `openai`, `elevenlabs`, `heygen` or `cloudinary`:
+
+| Order | Command | Who |
+|---|---|---|
+| 1 | `./dev.sh <provider> prepare-config` | operator |
+| 2 | `./dev.sh <provider> owner-verify` | account owner |
+| 3 | `./dev.sh <provider> authorize` | account owner |
+| 4 | `./dev.sh <provider> billing-approve` | independent billing approver: not the owner, not the operator; at most USD 10, at most 7 days |
+| 5 | `./dev.sh <provider> go` | account owner, not the operator; at most 24 hours |
+| Check | `./dev.sh <provider> readiness --db` | anyone; no call to the provider |
+| End | `./dev.sh <provider> revoke --what ALL --reason …` or `kill --reason …` | anyone |
+
+Each command shows its parameters with `--help`. The server images contain `apps/backend/scripts/openai_activation.py --provider <provider>`, not `dev.sh`.
+
+## 5. The providers
+
+### OpenAI: scripts and pictures
+
+- Key `OPENAI_API_KEY`. Models and prices: `.local/providers.json`, template `apps/backend/config/providers.example.json`;
+  candidates with sources: `apps/backend/config/openai_models.example.json`.
+- Text: `gpt-6.2-sol`, planned with USD 2.00 (input) and USD 10.00 (output) per million tokens.
+- Pictures: candidate `gpt-image-2.6-sunburst`, high quality, planned with at most USD 0.075 each.
+- Check the prices again on the signed-in account before every new decision.
+
+### ElevenLabs: narration
+
+- Key `ELEVENLABS_API_KEY`; voices `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`; model `ELEVENLABS_MODEL_ID`, default
+  `eleven_multilingual_v2` (English and Hindi, at most 10,000 characters per order).
+- Planned with USD 0.08 per 1,000 characters. Free check by a person: `./dev.sh elevenlabs voice-check`.
+- **Decision needed now: the English voice Bella ends.** ElevenLabs states that its default voices expire on 31 December 2026. After that
+  day the application refuses Bella unless a new account reading still finds the voice. The owner chooses a lasting English voice (sign ∞
+  in the Voice Library), then reads the accounts again and saves it in the Avatar & Voice Studio. Anjali (Hindi) has 730 days' notice.
+
+### HeyGen: presenter clips
+
+- Key `HEYGEN_API_KEY`. It uses the **prepaid API balance**; a Creator or Pro subscription does not pay for API calls. The balance ends after 12 months.
+- HeyGen shows "from" prices only, so the owner's figure is the maximum:
+
+| Engine | From | Planned at most |
+|---|---|---|
+| Avatar 6, 1080p, per second | USD 0.05 | USD 0.10 |
+| Avatar 3, 1080p, per second | USD 0.01 | USD 0.04 |
+| Video 1, 768p, per second | USD 0.02 | USD 0.06 |
+| HyperFrames, 1080p, per minute | USD 0.15 | USD 0.60 |
+
+- Open: does HeyGen bill seconds or started minutes? The form asks (`heygen_billing_step_seconds`, 1 or 60). With 60 the test is refused.
+- A clip is collected by asking HeyGen repeatedly. The webhook route exists, but the proxy does not publish it.
+- A presenter needs a consent record for the brand. A real person's likeness needs that person's signed consent.
+
+### HyperFrames: motion graphics
+
+HyperFrames is an engine of HeyGen (`hyperframes-render`): same key, balance and limit, no installation. It is used only when it is
+selected; the default is the application's own engine. Figures in it come only from approved facts. It has not been tried with real money.
+
+### Cloudinary: private media storage
+
+- Keys `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Use an environment of its own: the secret covers all of it.
+- `./dev.sh cloudinary prepare-config --tenant <client>` writes a switched-off settings file. Files are stored as `authenticated`:
+  nothing opens without a signature, and people get the media through the application, never by a permanent Cloudinary address.
+- Selected with `BN_MEDIA_STORE_BACKEND=cloudinary`, plus the activation of section 4. Free check by a person: `./dev.sh cloudinary check`.
+- **Do not select it on a server today.** It is refused while real calls are off, and there is no silent fallback. The local media volume
+  works and is in the backup. The way out for the media worker (`compose.media-egress.yml`) needs a named security review first.
+
+### YouTube Analytics
+
+Reads views, watch time, subscribers, likes, comments and shares, plus impressions from the Reporting API. Scope
+`yt-analytics.readonly`, given when the channel is connected (`PUBLISHING_ACTIVATION_GUIDE.md`). Built and tested against a stand-in only.
+A missing value stays "not reported"; it is never shown as 0. The results are proposals that a person decides about.
+
+## 6. Voices and presenter chosen by the owner
+
+| | Choice | Where it is set |
+|---|---|---|
+| English voice | Bella, only until 2026-12-31 | `apps/backend/config/studio_initial_preferences.json`, used once at the first import |
+| Hindi voice | Anjali | same |
+| Presenter for the test | Kavya Indoor Front (`Kavya_standing_indoor_front`), works with Avatar 6 and Avatar 3 | test form only; not a product default |
+
+After the first import the choice is made in the application: Avatar & Voice Studio, and per client, brand or automation at
+`/platform/provider-selection`. A choice is no consent and switches no spending on.
+
+## 7. Rights
+
+Read on the official pages on 2026-12-25; no legal advice. Sources: `docs/approvals/M44_RIGHTS_EVIDENCE.md`.
+
+| Subject | Reading | Open |
+|---|---|---|
+| ElevenLabs, paid plan | commercial use allowed | nothing said about use in another provider's avatar |
+| HeyGen, API balance, stock presenter | HeyGen's explanation says yes; not exclusive | its terms do not name the API balance: get a written answer before the first real publication |
+| AI disclosure | a piece with an artificial voice or presenter must say so; the application checks it | |
+| Hindi risk notice | draft | a financial reviewer must approve it |
+| FFmpeg in the media image | built without GPL parts, H.264 by OpenH264 | licence decision D-9 of the owner |
+
+Every provider file starts as "rights not decided". An approver who did not create it records the decision before any design can be cleared.
+
+## 8. Check after installation, without cost
+
+1. The API and the workers start with the keys in `app.env`.
+2. `/readyz` on port 8000 of the API container answers 200 (the container health check uses it; the proxy does not publish it).
+3. The configuration check reports each provider's credential as present and real execution as `disabled`.
+4. A production run in the normal (not real) mode finishes; its files are marked as synthetic.
+
+## 9. What is missing for real generation on a server
+
+1. A named independent tester signs T19 (staging), a named independent reviewer T47, a named approver T50.
+2. A purpose for real client spending, in the database and in the gateway. Today only tests and evaluations exist.
+3. The `generation` worker for servers: a compose service, its own secrets file with the three keys, a way out to these providers only.
+4. The provider settings files and a writable folder for paid media, mounted into the API and that worker.
+5. A reviewed change of the switch and of rule P7, for staging first.
+
+Without step 3 a real order would run inside the web request, which the proxy ends after 60 seconds.
