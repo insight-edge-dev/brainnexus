@@ -186,7 +186,7 @@ def rendered_text(metrics: dict[str, Any], *, numbers: bool = False) -> str:
     for t in metrics.get("texts") or []:
         txt = str(t.get("text") or "")
         if numbers:
-            if _NO_NUMBER_IDS.match(str(t.get("id"))):
+            if t.get("id") == "brand" or _NO_NUMBER_IDS.match(str(t.get("id"))):  # a brand may be called "Studio 24"
                 continue
             if _ORDINAL_IDS.match(str(t.get("id"))):
                 txt = re.sub(r"^\s*\d{1,2}\b\s*", "", txt)

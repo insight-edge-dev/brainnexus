@@ -149,8 +149,9 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
     spec.shot, spec.presenter, spec.lower_third = t.shot, None, None
     spec.presenter_full = False
     spec.brand_card = last and t.shot.kind == "type"
-    spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip or t.shot.graphic) and (
-        overrides.get("presenter_look") != "full")
+    spec.presenter_framed = face and aspect != "16:9" and ((wide_clip and (t.shot.kind == "wide" or small_clip)) or bool(t.shot.graphic) or (
+        not wide_clip and t.shot.kind == "close" and t.shot.look == 1 and bool(t.shot.head))) and (
+        overrides.get("presenter_look") != "full" or (bool(t.shot.graphic) and not wide_clip))  # a diagram never lies over a face
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
     if direction is not None:
@@ -453,9 +454,12 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         # a line that the voice reads out needs no caption on top: it may use that room
         uid = t.unit.unit_id
         if t.shot.kind in D.FACE and uid in looks:
-            spec.under_tones = _lower_tones(looks[uid])
+            if spec.presenter_framed and t.shot.graphic and sizes[uid][1] > sizes[uid][0]:  # filmed tall: as much as the whole head needs
+                need = heads[uid].h * 1.18 * fr[0] * sizes[uid][1] / sizes[uid][0]
+                spec.share = max(SPLIT, min(need, area.low - (SH.DIAGRAM_LOW + 22) * u) / fr[1])
             box = (0, 0, fr[0], 2 * round(fr[1] * (spec.share or SH.H_FRAMED) / 2) if spec.presenter_framed else fr[1])
             v = framing(heads[uid], sizes[uid], t.shot, (box[2], box[3]), wide_frame=fr[0] > fr[1])
+            spec.under_tones = _lower_tones(looks[uid], v)
             face = HD.on_page(heads[uid], v, box)
             views[-1] = HD.inside(parts_of[uid], v), box, face
             spec.face_low = (face["y"] + face["h"]) / fr[1]
@@ -641,12 +645,13 @@ def lip_sync(ctx: Any, final: Path, scenes: list[dict[str, Any]], work: Path) ->
     return out
 
 
-def _lower_tones(png: bytes) -> tuple[str, ...]:
-    """The colours of a presenter's clip where the words will stand."""
+def _lower_tones(png: bytes, part: Box = (0.0, 0.0, 1.0, 1.0)) -> tuple[str, ...]:
+    """The colours of a presenter's clip where the words will stand, in the part of it that is shown."""
     from PIL import Image
 
     im = Image.open(io.BytesIO(png)).convert("RGB")
-    return PM._tones(im.crop((0, round(im.height * 0.45), im.width, im.height)).resize((64, 64)))
+    x, y, w, h = part
+    return PM._tones(im.crop((round(im.width * x), round(im.height * (y + h * 0.45)), round(im.width * (x + w)), round(im.height * (y + h)))).resize((64, 64)))
 
 
 def _steps_in(html: str) -> list[str]:

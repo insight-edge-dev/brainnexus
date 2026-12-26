@@ -190,6 +190,8 @@ def _cards(u: ContentUnit, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
 
 def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
     cards = _cards(u, say, r)
+    if has.presenter and u.role != "takeaway":  # who speaks to the camera is seen while speaking: the line stands under the face
+        cards = [replace(c, kind="close", look=1) if c.kind == "type" else c for c in cards]
     if len(cards) > count - 1 and cards[0].kind == "item":
         # every point gets its shot when there is time for it, or when the headline has counted them
         cards = cards if promised_items(u.headline) or room >= len(cards) + 1 else cards[:max(1, count - 1)]
@@ -264,8 +266,8 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
     n = max(1, round(length_s / (r.aim_s + 0.7)))
     first = Shot("", "wide", head=u.headline, highlight=u.highlight)
     if has.presenter:
-        plan = [first, Shot("", "close", graphic=True), Shot("", "wide", look=1), Shot("", "close", graphic=True, look=1)]
-        plan = plan[:max(2, min(n, 4))] if length_s >= 2 * r.least_s else plan[:1]
+        more = [first if u.index == 0 else replace(first, kind="close"), Shot("", "close", graphic=True), Shot("", "wide", look=1), Shot("", "close", graphic=True, look=1)]
+        plan = more[:max(2, min(n, 4))] if length_s >= 2 * r.least_s else more[:1]
     else:
         whole, closer = Shot("", "diagram", graphic=True, head=u.headline, highlight=u.highlight), Shot(
             "", "diagram", graphic=True, look=1)
@@ -280,16 +282,11 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
             plan = plan[:1]
     # every second scene plays in a light room; inside a scene the light only comes closer, it never flips
     plan = [replace(s, tone=u.index % 2 + 2 * (s.look % 2)) if s.kind == "diagram" else s for s in plan]
-    points, k = _cut_points(say, length_s), len(plan)
-    at = [0.0]
-    line = said(say, u.headline) if has.presenter and k > 1 and say else None
-    after = next((w.start_s for w in say if w.start_s >= line[1] - 0.01), None) if line is not None and line[0] == say[0].start_s else None
-    if after is not None and r.least_s <= after <= min(r.most_s + 1.4, length_s - r.least_s * (k - 1)):
-        at.append(round(after, 3))  # the presenter says the opening line: it stands there exactly as long
-    for i in range(len(at), k):
-        want = at[-1] + (length_s - at[-1]) / (k - i + 1) * (1.12 if plan[i - 1].graphic else 0.94)
-        at.append(round(_snap(points, want, at[-1] + r.least_s, length_s - r.least_s * (k - i)), 3))
-    at.append(length_s)
+    at = _staged_cuts(u, length_s, say, has, r, plan)
+    while has.presenter and 1 < len(plan) < len(more) and length_s >= r.least_s * (len(plan) + 1) and max(
+            b - a for a, b in zip(at, at[1:], strict=False)) > STANDS_S:  # one framing never stands for so long
+        plan = more[:len(plan) + 1]
+        at = _staged_cuts(u, length_s, say, has, r, plan)
     out, total = [], sum(b - a for s, a, b in zip(plan, at, at[1:], strict=False) if s.graphic) or 1.0
     done = 0.0
     for s, a, b in zip(plan, at, at[1:], strict=False):
@@ -300,6 +297,22 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         said_first = bool(s.head) and (got := _spoken_at(say, s.head)) is not None and got[0] == 0
         out.append(replace(s, key="abcdefgh"[len(out)], start_s=a, end_s=b, part=part, spoken_head=said_first))
     return tuple(out)
+
+
+STANDS_S = 5.4
+
+
+def _staged_cuts(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: Rhythm, plan: list[Shot]) -> list[float]:
+    points, k = _cut_points(say, length_s), len(plan)
+    at = [0.0]
+    line = said(say, u.headline) if has.presenter and k > 1 and say else None
+    after = next((w.start_s for w in say if w.start_s >= line[1] - 0.01), None) if line is not None and line[0] == say[0].start_s else None
+    if after is not None and r.least_s <= after <= min(r.most_s + 1.4, length_s - r.least_s * (k - 1)):
+        at.append(round(after, 3))  # the presenter says the opening line: it stands there exactly as long
+    for i in range(len(at), k):
+        want = at[-1] + (length_s - at[-1]) / (k - i + 1) * (1.12 if plan[i - 1].graphic else 0.94)
+        at.append(round(_snap(points, want, at[-1] + r.least_s, length_s - r.least_s * (k - i)), 3))
+    return [*at, length_s]
 
 
 STARTS_AT = 0.1  # a diagram is never an empty field: its first parts stand there with the first frame
@@ -489,7 +502,7 @@ def _split(shots: list[Shot], points: list[tuple[float, float]], has: Has, r: Rh
     i = k = 0
     while i < len(out) and fill and len(out) < 26:
         s = out[i]
-        most = r.most_s + 1.2 if s.kind in ("figure", "list") else FACE_WORDS_S if s.kind == "wide" and s.head else r.most_s + 0.6 if s.spoken_head else r.most_s
+        most = r.most_s + 1.2 if s.kind in ("figure", "list") else FACE_WORDS_S if s.kind in FACE and s.head else r.most_s + 0.6 if s.spoken_head else r.most_s
         if s.seconds <= most:
             i += 1
             continue
