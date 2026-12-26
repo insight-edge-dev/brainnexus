@@ -169,3 +169,32 @@ def test_a_missing_asset_names_itself_its_provider_and_the_reason(item, want):
     assert want in pd.Blocked(gone, {}).reason and gone[0]["reason"] == item["reason"]
     assert pd._missing({"status": "REFUSED", "codes": ["NO_GO"], "items": []})[0]["reason"] == "NO_GO"
     assert not pd._missing({"status": "COMPLETE", "items": [{**real["items"][0], "status": "READY"}]})
+
+
+def test_a_long_topic_gives_a_headline_that_fits_and_no_piece_is_held_for_it():
+    from brain_nexus.agents.central_brain.skills_creative import HEADLINE_MAX, graphic_title
+
+    assert graphic_title("stop-loss basics", ": the basics") == "Stop-loss basics: the basics"
+    assert graphic_title("Writing a forex trading journal every day for beginners", ": the basics") == \
+        "Writing a forex trading journal every day for beginners"
+    long = graphic_title("Risk per trade and position sizing step by step for forex beginners", ": the basics")
+    assert long == "Risk per trade and position sizing step by step for forex" and len(long) <= HEADLINE_MAX
+
+
+def test_the_writer_of_the_benchmark_tests_keeps_the_form_of_every_piece():
+    """Otherwise the full stage would only show the faults of its stand-in writer."""
+    from types import SimpleNamespace as N
+
+    from brain_nexus.agents.central_brain.intelligence import script_task as S
+    from brain_nexus.media.benchmark import pieces as P
+    from brain_nexus.tests import m44_real as MR
+
+    told = MR.facts()
+    ev = "\n".join(f"<<<EVIDENCE evidence_id=ev{i} trust=trusted kind=knowledge>>>\n{c}\n<<<END" for i, (_t, c) in enumerate(told))
+    for form, lang in {(p.format, p.language or "en") for p in P.PIECES}:
+        s = S.SHAPES[form]
+        ask = f"points_min={s.points[0]} words_per_point={s.per_point} spoken={s.spoken} language={lang}" + (
+            f" words_opening_max={s.on_camera[0]}" if s.on_camera else "")
+        out = S.ScriptOut.model_validate(MR.script(N(messages=[N(parts=[N(text=f"{ask}\n{ev}")])])))
+        given = N(format=form, language=lang, knowledge=[N(item_id=f"ev{i}", text=c) for i, (_t, c) in enumerate(told)])
+        assert S._checks(out, given, None) == [], (form, lang)

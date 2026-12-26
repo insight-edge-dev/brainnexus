@@ -465,7 +465,7 @@ class CentralBrain:
                     obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
                     financial: bool) -> dict[str, Any]:
         """W10 static image / carousel inputs: every value comes from the plan, the context or an earlier step."""
-        from brain_nexus.agents.central_brain.skills_creative import profile_for
+        from brain_nexus.agents.central_brain.skills_creative import graphic_title, profile_for
 
         profile = profile_for(obj.platform, obj.format)
         if profile is None:
@@ -474,7 +474,7 @@ class CentralBrain:
         concept, deck = by_role.get("A18") or {}, by_role.get("A15") or {}
         design, qa, pkg = by_role.get("A20") or {}, by_role.get("A22") or {}, by_role.get("A28") or {}
         topic = obj.intent.topic
-        title = concept.get("title") or (topic[:1].upper() + topic[1:] + wording.line(
+        title = concept.get("title") or graphic_title(topic, wording.line(
             ": a visual guide" if obj.format == "carousel" else ": the basics"))
         points = [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120], "text": k["content"]}
                   for k in knowledge[:5]]

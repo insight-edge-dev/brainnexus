@@ -377,6 +377,22 @@ def visual_concept(rt: StepRuntime, inp: ConceptInput) -> HandlerResult:
     return HandlerResult(ResultStatus.COMPLETED, out, warn, 0.75)
 
 
+_NOT_LAST = frozenset("a an and at by for from in of on or the to with".split())
+
+
+def graphic_title(topic: str, ending: str) -> str:
+    """The headline a topic gives. A long topic goes without the ending, a very long one keeps its first words: its length
+    is no reason to hold a piece (Mission 44)."""
+    said = topic[:1].upper() + topic[1:]
+    for t in (said + ending, said):
+        if len(t) <= HEADLINE_MAX:
+            return t
+    words = said[:HEADLINE_MAX + 1].rsplit(" ", 1)[0].split()
+    while len(words) > 2 and words[-1].strip(",;:-").lower() in _NOT_LAST:
+        words.pop()
+    return " ".join(words)[:HEADLINE_MAX].rstrip(" ,;:-")
+
+
 # ---- 2. A15 / C026 Captions and descriptions -> copy deck -------------------------------------------
 class CopyInput(SkillModel):
     title: str = Field(min_length=1, max_length=200)

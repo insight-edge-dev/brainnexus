@@ -282,7 +282,10 @@ def test_the_full_stage_follows_a_good_small_stage(owner, db, settings, admin_en
         need = P.BY_ID[pid].most
         assert not any(a["synthetic"] for a in i["assets"]), pid
         assert {o["status"] for o in i["orders"]} == {"READY"} and len([o for o in i["orders"] if o["role"] == "artwork"]) <= need.pictures
-        assert [h for h in i["mandatory_holds"] if not h.startswith(("R-", "C-WORDING"))] == [], (pid, i["mandatory_holds"])
+    # every open finding of every piece in one message: a run takes half an hour
+    found = [f"{pid}: {h}" for pid, i in d.items() for h in i["mandatory_holds"] if not h.startswith(("R-", "C-WORDING"))]
+    if found:
+        pytest.fail("\n".join(found))
     plan = {i["provider_id"]: i for i in costs.benchmark_plan("full", prices=cmd.prices_of(x.a)[0])["by_provider"]}
     for prov, n in x.fake.calls.items():
         assert before.get(prov, 0) < n <= plan[prov]["requests"], prov
@@ -305,8 +308,11 @@ def test_a_person_decides_on_exactly_these_words_and_files(owner, db, settings, 
     aid, sha = stage["evidence"]["approval_id"], stage["evidence"]["asset_hash"]
     with admin_engine.connect() as c:
         mine = c.execute(text("SELECT approval_id::text, asset_sha256, decision, revoked_reason, subject_ref FROM approvals WHERE"
-                              " tenant_id=:t AND subject_ref LIKE :r ORDER BY created_at"), {"t": x.tn, "r": f"%{rid}%"}).all()
-    assert [(d, bool(w)) for _a, _s, d, w, _r in mine] == [("REVOKED", True), ("PENDING", False)] and mine[1][:2] == (aid, sha), mine
+                              " tenant_id=:t ORDER BY created_at"), {"t": x.tn}).all()
+    # the approval of the sample words is withdrawn; one about this run is open: this script and this file
+    withdrawn = [m for m in mine if m.decision == "REVOKED"]
+    assert len(withdrawn) == 1 and withdrawn[0].revoked_reason.startswith("SAMPLE_WORDS"), mine
+    assert [(m.approval_id, m.asset_sha256, m.decision) for m in mine if rid in m.subject_ref] == [(aid, sha, "PENDING")], mine
 
     def reviewer(actor: str):
         tok = secrets.token_urlsafe(32)
@@ -314,15 +320,18 @@ def test_a_person_decides_on_exactly_these_words_and_files(owner, db, settings, 
                                                               "tenant_id": x.tn, "brand_id": x.b, "property_id": None, "human": True}})
         head = {"Authorization": f"Bearer {tok}"}
         return (lambda path: client.get(path, headers=head).json(), lambda digest, what="approve": client.post(
-            f"/sandbox/v1/approvals/{aid}/decision", headers=head, json={"decision": what, "asset_hash": digest, "note": "looked at the file"}))
+            f"/sandbox/v1/approvals/{aid}/decision", headers={**head, "Idempotency-Key": secrets.token_hex(8)},
+            json={"decision": what, "asset_hash": digest, "note": "looked at the file"}))
 
     _see, self_decide = reviewer(f"owner-{x.tn}")
-    assert self_decide(sha).json()["error"]["code"] == "SELF_APPROVAL"
+    assert self_decide(sha).json()["error_code"] == "SELF_APPROVAL"
     see, decide = reviewer("rita-reviewer")
     item = next(i for i in see("/sandbox/v1/approvals")["items"] if i["approval_id"] == aid)
     assert item["group"] == "content" and item["display_title"] == by(v)["D01"]["script"]["title"]
-    assert decide("0" * 64).json()["error"]["code"] == "ASSET_HASH_MISMATCH"
+    assert decide("0" * 64).json()["error_code"] == "ASSET_HASH_MISMATCH"
     got = decide(sha)
+    if got.json().get("decision") == "PENDING":  # a brand that asks for two people
+        got = reviewer("sam-reviewer")[1](sha)
     assert got.status_code == 200 and got.json()["decision"] == "GO", got.text
     done = x.client.post(f"{RUNS}/{rid}/advance", headers=x.head(), json={})
     assert done.status_code == 200, done.text[:600]
