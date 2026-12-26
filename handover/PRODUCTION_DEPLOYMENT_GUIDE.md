@@ -7,6 +7,7 @@ on a server of its own, with the same image digests.
 ## 1. Before you touch the server
 
 - [ ] Release commit checked out; `git log -1` shows the commit in [RELEASE_VERIFICATION_REPORT.md](RELEASE_VERIFICATION_REPORT.md)
+- [ ] The GitHub repository is private (it was found public on 2026-12-26)
 - [ ] Written approval for the server and its monthly cost
 - [ ] Everything in the table of R1 is there, or you know who brings it
 - [ ] Sign-in provider chosen: own Keycloak or another that fits ([SUPER_ADMIN_SETUP.md](SUPER_ADMIN_SETUP.md))
@@ -22,7 +23,8 @@ on a server of its own, with the same image digests.
 
 ## 3. Images, settings, secrets
 
-- [ ] Three image digests: API, website, media worker (R3; without the workflow: section C, "Note on images")
+- [ ] Three image digests: API, website, media worker (R3). The workflow needs the variable `BN_RELEASE_IMAGES_ENABLED=true`; otherwise build on the staging server
+      from the release commit (section C, "Note on images")
 - [ ] `deploy.env` and `backend.config.env` filled ([PRODUCTION_ENVIRONMENT_CHECKLIST.md](PRODUCTION_ENVIRONMENT_CHECKLIST.md)); no `REPLACE_` and no `example` left
 - [ ] Production starts from `deploy.production.env.example` and also has the off-host tombstone ledger
 - [ ] Secret files mode 0600, each password different

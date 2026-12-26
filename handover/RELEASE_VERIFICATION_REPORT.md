@@ -15,6 +15,7 @@ review and no evidence for a gate (T19, T47, T50, T51).
 | Image digests | **TO BE COMPLETED BY COORDINATOR** ("not published" if the workflow did not run) |
 | Database head | `0061_owner_test_budget` at `525d550`; final: **TO BE COMPLETED BY COORDINATOR** |
 | API contract | `packages/contracts/openapi.json` |
+| GitHub repository private | it was found **public** on 2026-12-26. **TO BE COMPLETED BY COORDINATOR** |
 | Signature | none; releases are unsigned until the owner registers a key |
 
 ## Results on the tested commit
@@ -65,7 +66,10 @@ Write "not run" where a check was not run.
 | Graphic (D01) | 98 | passed, waits for a person |
 | Thumbnail (D06) | 98 | passed, waits for a person |
 | Short on leverage | 98 | held: rights decision |
-| Short on stop-loss, presenter | – | held: presenter visible 30 % of the time, 45 % needed; rights decision |
+| Short on stop-loss, presenter | – | held: presenter visible 29.6 % of the time, 45 % needed; rights decision |
+
+A second AI, not the owner, also reviewed the revised pieces: graphic competitive (narrowly), thumbnail and leverage Short acceptable with defects, stop-loss Short not
+acceptable yet as a presenter video. The defects are in [KNOWN_ISSUES_AND_REMAINING_WORK.md](KNOWN_ISSUES_AND_REMAINING_WORK.md).
 
 A score is no acceptance. These pieces are development tests: they can never be published and are not in the repository.
 
@@ -77,6 +81,7 @@ Confirmed by reading at `525d550`, not by running:
 - The worker for real orders starts with `BN_ENV=dev` only (`workflows/worker_main.py`, `guard`).
 - A live publication is refused with `LIVE_PUBLISHING_OFF` (`publishing/gate.py`). The production job in `.github/workflows/production.yml` is locked (`if: ${{ false }}`).
 - The image workflow never deploys and is off until the owner sets a variable (`.github/workflows/release-images.yml`).
+- On the branch `feat/M44-release-env`: provider names in `app.env` are withheld from the workers, and production does not show a simulated YouTube channel as connected (read, not run).
 - The first administrator can be made once (`core/identity_admin.py`, `PLATFORM_ADMIN_EXISTS`).
 - `reference/`, `.env` and `.local/` are ignored by Git; no file below `reference/` is tracked.
 

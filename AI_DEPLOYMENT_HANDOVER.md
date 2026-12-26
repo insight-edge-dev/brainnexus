@@ -228,7 +228,7 @@ Each step happens in the app; endpoints start with `~`. "Auto" runs by itself in
 | 1. Plan and client | `/platform/plans`, `/platform/clients` | `PUT ~/platform/plans`, `POST ~/platform/clients`, `…/{tenant_id}/status` | `B/core/clients.py` | Super Admin |
 | 2. Subjects the client may use | `/platform/taxonomy/authorizations` | `POST ~/platform/clients/{tenant_id}/taxonomy` | `B/core/taxonomy.py` | Super Admin |
 | 3. Brand, people | `/workspace`, `/admin` | `POST ~/clients/{tenant_id}/brands`, `…/invitations` | `B/core/clients.py`, `invitations.py`, `team.py` | client admin |
-| 4. Channel accounts | `/workspace` (Connections) | `POST ~/accounts`, `~/youtube/accounts/{account_id}/oauth/start` | `B/publishing/accounts.py`, `youtube/connections.py` | client's people only |
+| 4. Channel accounts | `/workspace` (Connections) | `POST ~/accounts`, `~/youtube/accounts/{account_id}/oauth/start` | `B/publishing/accounts.py`, `B/publishing/youtube/connections.py` | client's people only |
 | 5. Niches, strategy | `/workspace/niches`, `/workspace/strategy` | `PUT ~/clients/…/niches`, `PUT ~/content-strategy/draft`, `…/submit`, `…/decision` | `B/core/content_strategy.py` | person; a second one approves |
 | 6. Knowledge and research | `/intelligence`, `/intelligence/knowledge`, `/research` | `POST ~/clients/{tenant_id}/knowledge-sources`, `…/collect` | `B/sandbox/knowledge_acquisition.py`, `intelligence_collect.py` | person allows a source, then on schedule |
 | 7. Look, presenters, voices | `/settings/content`, `/avatar-studio` | `~/provider-options`, `~/studio/preferences`, `~/studio/selections` | `B/media/provider_people.py`, `provider_selection.py`, `voice_direction.py` | person; automatic suggestion with reasons |
@@ -295,14 +295,16 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | Sign-in and roles, client separation, suspension, calendar, playback and download, schedules of three clients, restart of a killed worker | **Implemented and verified** (development computer) | the nine entries `VERIFIED_WORKING` in `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv`. Not an independent review |
 | Images, migrations, Temporal setup, database and Temporal TLS | **Implemented and verified** (development computer) | runbook 9 |
 | Central Brain, automations, intelligence, memory, learning, studio, content centre | **Implemented but not fully verified** | tested by machine; no acceptance by a person |
-| Creative engine with real provider media | **Implemented but not fully verified** | four pieces; owner acceptance PENDING |
+| Creative engine with real provider media | **Implemented but not fully verified** | four pieces; owner acceptance PENDING. A second AI judged the revised pieces: graphic competitive (narrowly), thumbnail and leverage Short acceptable with defects, stop-loss Short not acceptable yet. Defects C1 to C12: `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` |
 | Sign-in form, invitation page, sign-in bound to the browser, `/providers` fix | **Implemented but not fully verified** | made on 2026-12-26; confirm in the release, then with the real provider |
 | HTTPS, backup to real storage, monitoring, rollback | **Implemented but not fully verified** | never on a server |
 | Cloudinary on a server | **Partially implemented** | overlay ready; needs review of the way out |
 | YouTube | **Partially implemented** | H |
+| WhatsApp Channels, posting by hand | **Production activation required** | built; closed until ADR-0075 is accepted, then T47, T50, T51 |
 | Plans and limits | **Partially implemented** | credit allocation is display only; a changed plan does not change limits; no billing |
 | Release signature | **Partially implemented** | `tools/release/manifest.py`; UNSIGNED until the owner has a key |
-| Presenter Short on stop-loss | **Known defect** | presenter visible 30 % of the time, 45 % needed (`P-PRESENTER-TIME`) |
+| Presenter Short on stop-loss | **Known defect** | presenter visible 29.6 % of the time, 45 % needed (`P-PRESENTER-TIME`) |
+| "Create content" and "Plan" in the dashboard | **Partially implemented** | they start simulated runs only |
 | Others | **Known defect** | `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` |
 | Server, domain, sign-in provider, backup bucket, ledger bucket, alert receiver, Google project | **External configuration required** | owner |
 | Owner acceptance of the four pieces; financial reviewer; Hindi notice; rights of voices and presenters | **Human approval required** | – |
@@ -311,7 +313,8 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | **T47** independent review | **Production activation required** | a person who built nothing and made no content |
 | **T50** GO | **Production activation required** | a named person, for one exact piece and channel |
 | **T51** one single post | **Production activation required** | after T50; wider use (T48) later |
-| Real generation on a server | **Production activation required** and engineering | F |
+| Real generation on a server | **Production activation required** and engineering | missing code and its order: "What stops real functions on a server" in `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` |
+| Private GitHub repository | **External configuration required** | it was found PUBLIC on 2026-12-26; the owner must make it private before confidential work is pushed |
 | Instagram, Facebook, X, Telegram, website, Google SEO | **Deferred** | off by scope |
 | Model that looks at finished pictures (D-10) | **Deferred** | not built |
 
@@ -343,7 +346,10 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | `/health` keeps an old incident | incidents stay frozen until a person closes them; no button | `python -m brain_nexus.analytics.watchdog ack` or `reset` in the `watchdog` container, with a name and reason |
 | `403` for the Super Admin on takeover | the role is not allowed there | suspend the client, or ask the client's admin |
 | Super Admin opens an automation from the list and the wrong client, or none, is used | link loses the client (`apps/frontend/src/components/m37/AutomationsView.tsx:127`) | open it from the client's page until fixed |
-| YouTube: `REAL_CONNECTION_OFF` | real connections are off in production | expected; H |
+| YouTube: `REAL_CONNECTION_OFF` | real connections are off in production, and it no longer shows a simulated channel as connected | expected; H |
+| A run from "Create content" or "Plan" gives only TEST FIXTURE pieces | the dashboard starts simulated runs only | expected; F |
+| `BN_PROVIDER_REAL_ENABLED=1` in a settings file changes nothing, or the start is refused | the compose files fix it at `0`; production refuses other values | expected. Do not edit the compose files; F |
+| **Release images** is skipped in GitHub | the variable `BN_RELEASE_IMAGES_ENABLED=true` is not set | the owner sets it, or build on the server from the release commit (C) |
 | Alerts reach nobody | the template has no receiver | `webhook` or `email` in `alertmanager.yml`, then a test alert |
 
 More cases with causes and tests: `docs/sandbox/DEFECT_REGISTER_M44.md`; incidents: `docs/sandbox/INCIDENT_RESPONSE_RUNBOOK.md`.
@@ -377,7 +383,8 @@ review. A database change is a new migration after `0061`; existing ones are nev
 ## L. Directive for the receiving agent
 
 1. **Read** `CLAUDE.md`, `AGENTS.md`, this file, the runbook, then the files in `handover/`.
-2. **Inspect** without changing: the repository (`git status`, `git log -1`, the commit equals the release) and the server (system, size, disk, Docker, open ports,
+2. **Inspect** without changing: the repository (`git status`, `git log -1`, the commit equals the release, and it is **private** on GitHub; it was found public on 2026-12-26. If it still
+   is, tell your user before anything is pushed) and the server (system, size, disk, Docker, open ports,
    anything already running there). Look before you overwrite; ask if you find data.
 3. **Collect only what is missing**, in one list to your user: runbook section 1. Never ask for a secret in chat; say into which file it goes.
 4. **Staging first.** Section C, steps 1 to 16. After each step compare the result with the expected one. Stop at a refusal and fix its cause.
@@ -386,9 +393,11 @@ review. A database change is a new migration after `0061`; existing ones are nev
 7. **Workers, scheduler, media:** one automation on its schedule, one simulated run to the approval, one picture opened, one restart of `worker-core` during a run,
    one backup restored elsewhere, one test alert confirmed by a person.
 8. **Fix documented defects** from `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` in that order, each as a reviewed change with a test. Never by editing files on the server.
-9. **Activation only when authorized.** Prepare the evidence for T19; people sign. Production is installed after that, with the same digests. Real generation, publishing and a
+9. **Missing engineering for real functions**, only when your user orders it, in this order: generation → Cloudinary → YouTube → WhatsApp, as in the provider and publishing
+   guides. The code changes the safety boundary, so a named person reviews it before it runs anywhere.
+10. **Activation only when authorized.** Prepare the evidence for T19; people sign. Production is installed after that, with the same digests. Real generation, publishing and a
    real channel stay off until the signed gates **and** the missing code exist.
-10. **Report** plainly: commit and digests, each step with its result, what was not tried, what waits for whom. "Installed" is not "live"; "simulated" is not "real".
+11. **Report** plainly: commit and digests, each step with its result, what was not tried, what waits for whom. "Installed" is not "live"; "simulated" is not "real".
 
 **Keep every gate.** Do not change a check, a test, a compose rule or a database constraint to get past a refusal. Do not make up an approval, a name, a time or a
 test result. Do not spend money, buy, publish or connect an account without the written word of the person who may decide it.
