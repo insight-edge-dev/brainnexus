@@ -442,6 +442,8 @@ def test_a_database_that_does_not_answer_is_said_before_the_first_question(desk,
 def test_a_finished_piece_is_made_anew_only_when_the_owner_names_it(desk, capsys):
     rc, out, _asked = desk(answers(), "--stage", "smoke", "--again", "D01,D10", "--check")
     assert rc == 0 and out.count("made anew") == 2
+    rc, out, _asked = desk(answers(), "--stage", "smoke", "--again", "D01", "D06", "D10", "--check")  # as PowerShell passes it on
+    assert rc == 0 and out.count("made anew") == 3
     for wrong in ("D99", "D01=0", "D01=x"):
         capsys.readouterr()
         rc, _out, _asked = desk(answers(), "--stage", "smoke", "--again", wrong, "--check")

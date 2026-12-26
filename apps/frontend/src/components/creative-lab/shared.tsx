@@ -32,7 +32,7 @@ export function LabHeader({ title, subtitle, current, onRefresh }: { title: stri
         eyebrow={LANE_C_LABEL}
         title={
           <>
-            {title} <SyntheticLabel />
+            {title} {current === "/creative/qc" ? null /* holds real and simulated pieces: each one carries its own label */ : <SyntheticLabel />}
           </>
         }
         subtitle={subtitle}

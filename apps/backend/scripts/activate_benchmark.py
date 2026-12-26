@@ -1168,7 +1168,7 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--stage", choices=("smoke", "full"), help="instead of the stage in the approval file")
-    ap.add_argument("--again", default="", metavar="D01,D06", help="make these finished pieces anew (paid again); without it, "
+    ap.add_argument("--again", nargs="+", default=[], metavar="D01,D06", help="make these finished pieces anew (paid again); without it, "
                                                                    "a finished piece is used again. D01=2 for the second time")
     ap.add_argument("--check", action="store_true", help="read only and offline: what is missing, what it can cost")
     ap.add_argument("--new", action="store_true", help="create the approval file with our proposals; nothing is accepted yet")
@@ -1247,8 +1247,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     if args.again:
         from brain_nexus.media.benchmark.real import retake_problem
 
-        try:
-            a["again"] = {k.strip(): int(n or 1) for k, _, n in (x.partition("=") for x in args.again.split(",") if x.strip())}
+        try:  # PowerShell turns D01,D06 into separate words, so both ways of writing are read
+            a["again"] = {k.strip(): int(n or 1) for k, _, n in (x.partition("=") for x in ",".join(args.again).split(",") if x.strip())}
             wrong = retake_problem(a["again"], a["stage"])
         except (ValueError, KeyError):
             wrong = "write the pieces like this: --again D01,D06"
