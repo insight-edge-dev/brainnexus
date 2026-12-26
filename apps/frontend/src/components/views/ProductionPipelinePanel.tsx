@@ -3,6 +3,7 @@
 // Home session integration: the content-pipeline view of a production run (lane C fields). Only what the backend
 // reports is shown; any absent field reads "not reported" (ADR-0068), never a default.
 import type { ProductionRunOut } from "../../contracts/generated";
+import { usdText } from "../../lib/executions-client";
 import { humanize } from "../../lib/format";
 
 const NOT_REPORTED = "not reported";
@@ -35,7 +36,7 @@ export function ProductionPipelinePanel({ run }: { run: ProductionRunOut }) {
       <h3 style={{ margin: 0 }}>Content pipeline</h3>
       {!stages || stages.length === 0 ? (
         <p className="small muted" data-testid="production-pipeline-empty">
-          Pipeline stages {NOT_REPORTED} by the backend for this run.
+          Pipeline stages {NOT_REPORTED} by the system for this run.
         </p>
       ) : (
         <ol className="small" data-testid="production-pipeline-stages" style={{ margin: 0, paddingLeft: "1.2rem" }}>
@@ -63,13 +64,13 @@ export function ProductionPipelinePanel({ run }: { run: ProductionRunOut }) {
         Estimated provider cost:{" "}
         {cost ? (
           <>
-            {cost.provider_requests} request(s) ({cost.mock_requests} mock, {cost.real_requests} real) · upper bound{" "}
+            {cost.provider_requests} request(s) ({cost.mock_requests} simulated, {cost.real_requests} real) · upper bound{" "}
             {cost.estimated_upper_bound_units} unit(s) ·{" "}
             <span data-testid="production-cost-microcredits">
-              {cost.estimated_upper_bound_microcredits == null ? `money bound UNKNOWN (${cost.real_rate_status})` : `${cost.estimated_upper_bound_microcredits} µcr`}
+              {cost.estimated_upper_bound_microcredits == null ? `highest cost not known (${humanize(cost.real_rate_status)})` : `at most ${usdText(cost.estimated_upper_bound_microcredits)}`}
             </span>{" "}
-            · real spent {cost.real_spent_microcredits} µcr
-            {cost.synthetic ? " · synthetic" : ""}
+            · real spent {usdText(cost.real_spent_microcredits)}
+            {cost.synthetic ? " · test data" : ""}
           </>
         ) : (
           NOT_REPORTED
@@ -100,7 +101,7 @@ export function ProductionPipelinePanel({ run }: { run: ProductionRunOut }) {
         )}
       </p>
       <p className="small" style={{ margin: 0 }} data-testid="production-assets">
-        Assets: {run.assets === undefined ? NOT_REPORTED : assets.length === 0 ? "none stored" : `${assets.length} (${assets.filter((a) => a.synthetic).length} synthetic)`}
+        Assets: {run.assets === undefined ? NOT_REPORTED : assets.length === 0 ? "none stored" : `${assets.length} (${assets.filter((a) => a.synthetic).length} test)`}
       </p>
       {errors.length > 0 && (
         <p className="small" style={{ margin: 0 }} data-testid="production-errors">

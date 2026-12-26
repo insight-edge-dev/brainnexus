@@ -75,7 +75,7 @@ export function stagedText(s: Record<string, unknown> | null | undefined): strin
 export function liveText(l: ToggleLive | null | undefined): string {
   if (!l) return NOT_REPORTED;
   const why = l.real_blocked_by.length ? ` · real work blocked by ${l.real_blocked_by.join(", ")}` : "";
-  const sandbox = l.sandbox_work === "NOT_APPLICABLE" ? "" : ` · sandbox work ${l.sandbox_work.toLowerCase()}`;
+  const sandbox = l.sandbox_work === "NOT_APPLICABLE" ? "" : ` · test work ${l.sandbox_work.toLowerCase()}`;
   return `${l.state.replace(/_/g, " ")}${sandbox}${why}`;
 }
 
@@ -134,9 +134,9 @@ export const CC_TEXT: Record<string, string> = {
   STALE_BASE: "made against a version that is no longer active",
   POISONED_LINEAGE: "an input is quarantined, revoked, rejected, unreviewed collected data or itself held",
   LINEAGE_UNRESOLVED: "an input cannot be found in this client and brand",
-  INTEGRITY_MISMATCH: "the stored version no longer matches its sha256",
+  INTEGRITY_MISMATCH: "the stored version no longer matches its checksum",
   PAYLOAD_INVALID: "the stored version fails its schema",
-  BENCHMARK_REGRESSION: "the stored version no longer passes the synthetic benchmark",
+  BENCHMARK_REGRESSION: "the stored version no longer passes the test benchmark",
 };
 
 export function ccText(code: string | null | undefined): string {
@@ -198,7 +198,7 @@ export function replayText(cc: Pick<LearningChangeControl, "replayed" | "replay_
   const wrote = cc.replay_wrote_live_state;
   const own = wrote === false ? "wrote no live state" : wrote === true ? "WROTE LIVE STATE" : cc.live_state_unchanged === true ? "live state unchanged" : NOT_REPORTED;
   const other = cc.concurrent_change === true ? " · another session changed the live state meanwhile (not this replay; the recheck and promotion check again)" : "";
-  return `sandbox replay · ${own}${other}`;
+  return `test replay · ${own}${other}`;
 }
 
 /** The self-heal isolation line: never a live patch; this check's own writes; another session's changes are named. */

@@ -59,10 +59,9 @@ test("roleBlock: unknown roles never block; a missing role gives the exact reaso
   expect(roleBlock(["brand_editor"], ROLE_REQUIREMENTS.usageEvidence)).toBeNull();
   expect(roleBlock(["publisher"], ROLE_REQUIREMENTS.registryAuthor)).toBeNull();
   const r = roleBlock(["viewer"], ROLE_REQUIREMENTS.registryReviewer);
-  expect(r).toContain("sandbox_approver");
-  expect(r).toContain("viewer");
-  expect(r).toContain("403");
-  expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("has: none");
+  expect(r).toContain("needs this role: Approver"); // in words, not in the names of the backend (Mission 45)
+  expect(r).toContain("You have: Viewer");
+  expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("You have: No role");
 });
 
 const REG: RegistryDraft = { registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
@@ -215,7 +214,7 @@ import { validateWire } from "../src/contracts/validate";
 test("production: recovery reasons mirror production_b9c.recover; stage origin read as recorded", () => {
   const run = { ...MOCK_PRODUCTION_RUN };
   expect(recoveryBlock(run, "sample-actor", true)).toContain("Offline");
-  expect(recoveryBlock(run, "sample-actor", false)).toContain("RUN_NOT_RECOVERABLE");
+  expect(recoveryBlock(run, "sample-actor", false)).toContain("can be repaired");
   const failed = { ...run, status: "FAILED", activity: { ...run.activity, recovery_endpoint: "POST /sandbox/v1/production/runs/x/recovery" } };
   expect(recoveryBlock(failed, "someone-else", false)).toContain("NOT_RUN_REQUESTER");
   expect(recoveryBlock(failed, "sample-actor", false)).toBeNull();

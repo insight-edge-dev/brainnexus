@@ -75,9 +75,9 @@ function yesNo(v: boolean | null | undefined): string | null {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · W29"
+      eyebrow="Insights"
       title="Usage Metering"
-      subtitle="Recorded and synthetic usage lines with provider and capability attribution, supplied rate-card versions and W29 cost DNA runs. Nothing is fetched from a provider, reserved, paid or billed; a missing quantity, rate or FX stays Unknown, never 0. Invoice discrepancies are routed to a billing owner and stay open here."
+      subtitle="How much was used and what it would cost by the recorded price list. An amount, price or exchange rate nobody recorded stays marked as unknown. Nothing is paid here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>

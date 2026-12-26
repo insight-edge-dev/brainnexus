@@ -104,7 +104,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
       <div className="card-head">
         <div>
           <h2>Register a source</h2>
-          <p>Collected sources use the SYNTHETIC fixture collector (no network); real RSS, YouTube API and website collectors ship disabled. Manual sources are imported by a person.</p>
+          <p>Sources collect test data; real collectors for feeds, YouTube and websites are switched off. Other sources are entered by a person.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -152,11 +152,11 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
           </div>
           {!manual && (
             <div className="field">
-              <label htmlFor={`${id}-cad`}>Sandbox test cadence</label>
+              <label htmlFor={`${id}-cad`}>For tests</label>
               <select id={`${id}-cad`} className="select" value={cadence} onChange={(e) => setCadence(e.target.value as "" | "30" | "60")}>
                 <option value="">Off (daily interval)</option>
-                <option value="30">Every 30 s (sandbox only)</option>
-                <option value="60">Every 60 s (sandbox only)</option>
+                <option value="30">Every 30 s (for tests)</option>
+                <option value="60">Every 60 s (for tests)</option>
               </select>
               <span className="field-hint">Refused in deployed environments (SANDBOX_CADENCE_REFUSED).</span>
             </div>
@@ -267,7 +267,7 @@ function ScheduleDetail({ brandId, sourceId }: { brandId: string; sourceId: stri
         {!s.sync_enabled && <span className="muted"> (Temporal sync disabled in this environment)</span>}
       </dd>
       <dt>Interval</dt>
-      <dd>every {s.interval_seconds >= 3600 ? `${Math.round(s.interval_seconds / 3600)} h` : `${s.interval_seconds} s`}{s.sandbox_cadence ? " (sandbox test cadence)" : ""}</dd>
+      <dd>every {s.interval_seconds >= 3600 ? `${Math.round(s.interval_seconds / 3600)} h` : `${s.interval_seconds} s`}{s.sandbox_cadence ? " (for tests)" : ""}</dd>
       {s.schedule_error && (
         <>
           <dt>Last sync error</dt>
@@ -460,7 +460,7 @@ export function SourcesPanel({ mode, brandId, rev, canWrite, onChanged }: { mode
         <div className="card-head">
           <div>
             <h2>Sources ({sources.length})</h2>
-            <p>Collection is deterministic SYNTHETIC fixture data; each run is recorded in Collection history with its counts and errors.</p>
+            <p>What is collected here is test data; each run is listed in the history with its numbers and errors.</p>
           </div>
         </div>
         {state.status === "loading" ? (
