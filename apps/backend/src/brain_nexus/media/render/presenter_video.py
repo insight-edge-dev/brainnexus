@@ -246,9 +246,9 @@ def mock_assets(ctx: RenderContext, task: video_tasks.AvatarVideoTask, duration_
 def _reader(ctx: RenderContext, provider_id: str) -> Any:
     if ctx.asset_reader is not None:
         return ctx.asset_reader
-    adapters = getattr(ctx.gateway, "_real_adapters", None) or {}
-    a = adapters.get(provider_id)
-    return getattr(a, "asset_reader", None) if a is not None else None
+    from brain_nexus.media.voice_tasks import gateway_reader
+
+    return gateway_reader(ctx.gateway, provider_id)
 
 
 def ingest_real(ctx: RenderContext, provider_id: str, asset: dict[str, Any], sidecars: dict[str, Any] | None

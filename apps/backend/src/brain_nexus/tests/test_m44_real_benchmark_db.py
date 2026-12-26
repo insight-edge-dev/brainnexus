@@ -60,7 +60,7 @@ def owner(desk, scope, db, settings, admin_engine, monkeypatch, tmp_path):  # no
         MR.seed_facts(settings, db, tn, b, prop)
         assert Preferences(db, settings).first_start(cmd_admin())  # as on a real installation: automatic, voices named there
         fake = MR.install(monkeypatch, tmp_path / "clips")
-        x = SimpleNamespace(tn=tn, b=b, fake=fake)
+        x = SimpleNamespace(tn=tn, b=b, fake=fake, kept=desk.dir / "paid-media")
 
         def decide(name: str) -> None:
             x.a = dev_answers(tn, b, stage=name, **over)
@@ -191,11 +191,39 @@ def test_a_blocked_piece_keeps_the_stage_open_and_only_it_is_made_again(owner, d
     gone = d["D01"]["missing_assets"]
     assert d["D01"]["error_code"] == "REAL_ASSET_MISSING" and gone[0]["asset"] == "artwork" and gone[0]["provider_id"] == "openai"
     assert d["D01"]["assets"] == [] and dev.status(db, settings, x.tn)["ready"] is True
-    before = x.fake.calls
+    before, old = x.fake.calls, v
     v = x.bench()
     assert v["status"] == "PREPARED", (v["failure"], why(v))
     assert by(v)["D06"]["primary_sha256"] == d["D06"]["primary_sha256"]
-    assert x.fake.calls == {**before, "openai": before["openai"] + 2}  # one script and one picture, no second voice sample
+    assert x.fake.calls == {**before, "openai": before["openai"] + 1}  # the picture alone: its script was paid for before
+    (first,), (again,) = ([s["content"]["production_run_id"] for s in r["deliverables"] if s["deliverable_id"] == "D01"] for r in (old, v))
+    assert first != again and by(old)["D01"]["script"]["sha256"] == by(v)["D01"]["script"]["sha256"]
+
+
+@needs_renderer
+def test_what_was_paid_for_is_never_bought_again_after_the_program_ended(owner, db, monkeypatch):
+    """D-56: the picture arrives, is paid for and cannot be put into the brand's store; the program ends. The next start reads
+    the file from the disk: no second script, no second picture."""
+    from brain_nexus.media import provider_assets as pa
+
+    x = owner("kept", only=("D01",))
+    put = pa.ingest_gateway_asset
+
+    def away(store, t, b, asset, *a, **kw):
+        if asset.mime_type.startswith("image/"):
+            raise RuntimeError("the store is away")
+        return put(store, t, b, asset, *a, **kw)
+
+    monkeypatch.setattr(pa, "ingest_gateway_asset", away)
+    v = x.bench()
+    assert v["status"] == "HELD" and "PAID_BUT_NOT_STORED: RuntimeError" in by(v)["D01"]["message"], why(v)
+    paid = x.fake.calls
+    assert paid["openai"] == 2 and sorted(x.kept.rglob("*.json"))
+    monkeypatch.setattr(pa, "ingest_gateway_asset", put)
+    # every start builds its gateway and adapters anew: what the first ones had in memory is gone
+    v = x.bench()
+    assert v["status"] == "PREPARED", (v["failure"], why(v))
+    assert x.fake.calls == paid and by(v)["D01"]["orders"][0]["replayed"] is True
 
 
 def refuse(prov, op):

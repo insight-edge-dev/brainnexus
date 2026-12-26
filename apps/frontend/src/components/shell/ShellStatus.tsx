@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, type ReactNode } from "react";
 import type { ContextResponse, HealthResponse, PortalMe } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { authApi, type SessionResult } from "../../lib/auth-client";
@@ -32,13 +32,20 @@ export function ShellStatusProvider({ mode, children }: { mode: ApiMode; childre
   const auth = useSandbox<SessionResult>(mode, authApi.session);
   const portal = useSandbox<PortalMe>(mode, contentApi.portalMe);
   const { refresh } = health;
+  const [again, contextAgain, portalAgain] = [auth.refresh, context.refresh, portal.refresh];
+  // another person or client: the top bar, the scope and the portal change with the session
+  const refreshAuth = useCallback(() => {
+    again();
+    contextAgain();
+    portalAgain();
+  }, [again, contextAgain, portalAgain]);
   useEffect(() => {
     if (mode !== "connected-sandbox") return;
     const t = window.setInterval(refresh, POLL_MS);
     return () => window.clearInterval(t);
   }, [mode, refresh]);
   return (
-    <Ctx.Provider value={{ mode, health: health.state, context: context.state, auth: auth.state, refreshAuth: auth.refresh, portal: portal.state }}>
+    <Ctx.Provider value={{ mode, health: health.state, context: context.state, auth: auth.state, refreshAuth, portal: portal.state }}>
       {children}
     </Ctx.Provider>
   );

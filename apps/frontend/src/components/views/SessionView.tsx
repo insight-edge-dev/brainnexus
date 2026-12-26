@@ -8,8 +8,9 @@
  * (401 = signed out; HttpOnly cookie, JS never reads it), POST login (only when the backend says login_available),
  * POST logout. Roles are display only. This page has no sign-in bypass, role switch, impersonation or token entry.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatRemaining, mfaRequiredHeld, type MfaState } from "../../lib/session-reader";
+import { CLIENT_ID, askedFor, rememberNext } from "../../lib/sign-in-link";
 import { useShellStatus } from "../shell/ShellStatus";
 import type { ApiMode } from "../../lib/mode";
 import type { AuthStatus } from "../../contracts/generated";
@@ -124,19 +125,36 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
   const [note, setNote] = useState<string | null>(null);
   const shell = useShellStatus();
   const st = status.state.data;
-  const loginAvailable = !offline && !!st?.available && st.data.login_available === true && !!tenantId;
+  const [client, setClient] = useState(tenantId ?? "");
+  const [brand, setBrand] = useState(brandId ?? "");
+  // A link may name the client, the brand and the page to open afterwards. It only fills the form: the backend admits the
+  // person to a client by their membership, and refuses everyone else.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const c = q.get("client");
+    if (c && CLIENT_ID.test(c)) {
+      const b = q.get("brand") ?? "";
+      queueMicrotask(() => {
+        setClient(c);
+        setBrand(CLIENT_ID.test(b) ? b : "");
+      });
+    }
+    rememberNext(q.get("next"));
+  }, []);
+  const loginAvailable = !offline && !!st?.available && st.data.login_available === true;
   const signedIn = session.state.data?.state === "SIGNED_IN";
   // Mission 41 lane I: the Super Admin portal needs a tenant-wide sign-in to the platform operator tenant. The id is
   // the backend's (GET /sandbox/v1/portal/me operator_tenant_id); the backend still decides the membership and roles.
   const operatorTenant = shell.portal.status === "ok" ? shell.portal.data?.operator_tenant_id || null : null;
   const platformLoginAvailable = !offline && !!st?.available && st.data.login_available === true && !!operatorTenant;
   async function signIn(scope?: { tenant: string; brand: string | null }) {
-    const tenant = scope ? scope.tenant : tenantId;
+    const tenant = scope ? scope.tenant : client.trim();
     if (!tenant) return;
+    askedFor(tenant, scope ? scope.brand : brand.trim() || null);
     setBusy(true);
     setError(null);
     try {
-      const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: scope ? scope.brand : brandId });
+      const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: scope ? scope.brand : brand.trim() || null });
       const url = safeIdpUrl(r.authorization_url);
       if (!url) throw new Error("The backend returned an identity provider URL that is neither https nor a loopback development IdP; not navigating.");
       window.location.assign(url);
@@ -216,8 +234,21 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
             {LOGIN_BUILD_NOTE}
           </p>
         )}
+        {loginAvailable ? (
+          <div className="grid-2" data-testid="auth-client">
+            <div className="field">
+              <label htmlFor="auth-client-id">Client to sign in to</label>
+              <input id="auth-client-id" className="input" value={client} maxLength={128} spellCheck={false} autoComplete="off" disabled={busy || signedIn} onChange={(e) => setClient(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="auth-brand-id">Brand (empty for owners and managers of the whole client)</label>
+              <input id="auth-brand-id" className="input" value={brand} maxLength={128} spellCheck={false} autoComplete="off" disabled={busy || signedIn} onChange={(e) => setBrand(e.target.value)} />
+            </div>
+            {signedIn ? <span className="field-hint">Sign out first to sign in to another client.</span> : null}
+          </div>
+        ) : null}
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn} onClick={() => signIn()} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
+          <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn || !CLIENT_ID.test(client.trim())} onClick={() => signIn()} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
             <Icon name="user" size={14} /> Sign in with identity provider
           </button>
           <button

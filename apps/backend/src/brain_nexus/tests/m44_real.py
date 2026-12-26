@@ -1,19 +1,23 @@
 """The owner's whole real path on fake transports (Mission 44): the activation command writes the configuration and records
-the decision, the shipped ``configure_gateway`` reads it, and only the three adapters answer from this process.
+the decision, the shipped ``configure_gateway`` reads it, the shipped adapters build and read every message, and only the
+network below them is answered by this process.
 
-No SDK, no socket, no key, no spend. The fakes say ``synthetic=False`` because the path under test is the real one; nothing of
-it leaves the throwaway database and the temporary folder.
+No socket, no real key, no spend. The answers count as real files (``synthetic=False``) because the path under test is the real
+one; nothing of it leaves the throwaway database and the temporary folder.
 """
 
 from __future__ import annotations
 
-import hashlib
+import base64
+import json
 import re
 import traceback
 from collections import Counter
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
-from brain_nexus.connectors.provider_types import MediaAssetRef, MediaKind, Operation, ProviderResponse, Usage
+from brain_nexus.connectors.provider_types import Operation
 from brain_nexus.tests import m44_media as M
 
 SCENES = (
@@ -113,35 +117,36 @@ def moving(folder: Any, name: str, n: int, seconds: int) -> bytes:
 
 
 class Fakes:
-    """The three providers. ``rule(provider, request, n)`` may raise a ProviderError or return another answer."""
+    """The three providers, at their network edge: the shipped adapters run in full (their request bodies, answers, checks,
+    file handling and readers) and only the last call below them is answered here. D-56: an earlier version replaced the
+    adapters as well and so could not see that one of them offered no way to read a paid file.
+
+    ``rule(provider, request, n)`` may raise a ProviderError or return another answer."""
 
     def __init__(self, folder: Any):
         self.folder, self.seen, self.rule = folder, [], None  # type: ignore[var-annotated]
+        self.now: Any = None
+        self.http: list[tuple[str, str, bytes | None]] = []  # what would have gone over the wire
+        self.sound: dict[str, bytes] = {}  # HeyGen's uploads by asset id
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.files: dict[str, bytes] = {}
 
-    def __call__(self, provider: str, operations: Any) -> Any:
+    def __call__(self, provider: str, real: Any) -> Any:
         outer = self
 
-        class Adapter:
-            synthetic, provider_id, supported_operations = False, provider, operations
-
-            def __init__(self, *_a: Any, **kw: Any):
-                self.audio_source, self.blobs = kw.get("audio_source"), {}
+        class Adapter(real):  # type: ignore[misc,valid-type]
+            def __init__(self, *a: Any, **kw: Any):
+                super().__init__(*a, **({**kw, "sleeper": lambda _s: None} if provider == "heygen" else kw))
 
             def execute(self, request: Any, *, timeout_s: float, cancel: Any = None) -> Any:
                 outer.seen.append((provider, request))
                 got = outer.rule(provider, request, len(outer.seen)) if outer.rule else None
-                try:
-                    return got if got is not None else outer.answer(self, provider, request)
-                except Exception:  # the gateway only sees an unclear charge; a mistake in this file has to be seen
-                    traceback.print_exc()
-                    raise
+                if got is not None:
+                    return got
+                outer.now = request
+                return super().execute(request, timeout_s=timeout_s, cancel=cancel)
 
-            def asset_reader(self, asset: Any) -> bytes:
-                return self.blobs[asset.sha256]
-
-            def health(self) -> dict[str, Any]:
-                return {}
-
+        Adapter.__name__ = real.__name__
         return Adapter
 
     @property
@@ -151,47 +156,115 @@ class Fakes:
     def of(self, provider: str, op: Operation | None = None) -> list[Any]:
         return [r for p, r in self.seen if p == provider and op in (None, r.operation)]
 
-    def answer(self, a: Any, provider: str, r: Any) -> ProviderResponse:
-        n, ref = len(self.seen), f"fake-{provider}-{len(self.seen)}"
-        base = dict(idempotency_key=r.idempotency_key, provider_id=provider, model_id=r.model_id, operation=r.operation,
-                    provider_request_ref=ref, synthetic=False)
-        if r.operation is Operation.STRUCTURED:
-            return ProviderResponse(**base, output_json=script(r),
-                                    usage=Usage(input_units=2500, output_units=900))
-        ms = None
-        if r.operation is Operation.IMAGE:
-            size = (int(r.options.get("width") or 1024), int(r.options.get("height") or 1024))
+    def _shown(self, make: Any) -> Any:
+        try:
+            return make()
+        except Exception:  # the adapter only sees an unclear charge; a mistake in this file has to be seen
+            traceback.print_exc()
+            raise
+
+    # ---- OpenAI: the SDK's client
+    def openai(self, **_kw: Any) -> Any:
+        ns = SimpleNamespace
+
+        def text(**kw: Any) -> Any:
+            assert kw["text"]["format"]["strict"] is True and kw["model"] == self.now.model_id
+            return ns(output_text=json.dumps(script(self.now)), status="completed", error=None, output=[], incomplete_details=None,
+                      id="resp_1", _request_id=f"req_text_{len(self.seen)}", usage=ns(
+                          input_tokens=2500, output_tokens=900, input_tokens_details=ns(cached_tokens=0, cache_write_tokens=0),
+                          output_tokens_details=ns(reasoning_tokens=0)))
+
+        def picture(**kw: Any) -> Any:
+            w, h = (int(x) for x in kw["size"].split("x"))
             k = len(self.of("openai", Operation.IMAGE))  # no two pictures of a piece share wall and subject, as orders ask
-            data = M.photo(4 * k + (k + k // 4) % 4, size, subject=("jar", "plant", "blocks", "umbrella")[k % 4])
-            kind, mime, units = MediaKind.IMAGE, "image/png", (0, 1)
-        elif r.operation is Operation.SPEECH:
-            data, words = M.speech(r.input_texts[0], seed=n)
-            ms, kind, mime, units = words[-1][2] + 260, MediaKind.AUDIO, "audio/wav", (len(r.input_texts[0]), 0)
-        else:
-            sha = r.options.get("audio_sha256") or r.options.get("audio_asset_sha256")
-            wav = a.audio_source(sha)[0] if sha and a.audio_source else None
-            wide = str(r.options.get("aspect_ratio") or "9:16") == "16:9"
-            if r.options.get("clip_kind"):  # a generated scene or a rendered motion graphic: nobody speaks in it
-                data = moving(self.folder, f"scene{n}", n, int(r.options["seconds"]))
-            else:
-                data = M.head(wav, self.folder, size=(960, 540) if wide else (540, 960), name=f"clip{n}",
-                              seconds=None if wav else 4.0)
-            kind, mime, units = MediaKind.VIDEO, "video/mp4", (0, min(6, int(r.options.get("max_duration_s") or 6)))
-        sha = hashlib.sha256(data).hexdigest()
-        a.blobs[sha] = data
-        return ProviderResponse(**base, usage=Usage(input_units=units[0], output_units=units[1]), asset=MediaAssetRef(
-            asset_id=f"fake-{sha[:24]}", kind=kind, mime_type=mime, sha256=sha, byte_size=len(data), duration_ms=ms,
-            storage_ref=f"mock://fake/{sha[:24]}", provider_id=provider, model_id=r.model_id, request_id=ref, synthetic=False))
+            data = M.photo(4 * k + (k + k // 4) % 4, (w, h), subject=("jar", "plant", "blocks", "umbrella")[k % 4])
+            return ns(data=[ns(b64_json=base64.b64encode(data).decode("ascii"), url=None)], output_format="png",
+                      _request_id=f"req_image_{len(self.seen)}", usage=ns(input_tokens=300, output_tokens=1700))
+
+        return ns(responses=ns(create=lambda **kw: self._shown(lambda: text(**kw))),
+                  images=ns(generate=lambda **kw: self._shown(lambda: picture(**kw))))
+
+    # ---- ElevenLabs and HeyGen: one HTTPS request
+    def request(self, method: str, url: str, *, headers: Any, body: bytes | None, connect_timeout_s: float,
+                read_timeout_s: float, max_bytes: int) -> Any:
+        from brain_nexus.connectors.adapters.heygen_adapter import HttpResponse
+
+        self.http.append((method, url, body))
+        head, data = self._shown(lambda: self._answer(method, url, headers, body))
+        assert len(data) <= max_bytes, url
+        return HttpResponse(200, head, data)
+
+    def _answer(self, method: str, url: str, headers: Any, body: bytes | None) -> tuple[dict[str, str], bytes]:
+        u, n = urlsplit(url), len(self.http)
+        js = lambda x: ({"content-type": "application/json"}, json.dumps({"data": x}).encode())  # noqa: E731
+        if u.hostname == "api.elevenlabs.io":
+            assert method == "POST" and u.path.startswith("/v1/text-to-speech/") and headers.get("xi-api-key")
+            said = json.loads(body or b"{}")
+            wav, _words = M.speech(said["text"], seed=len(self.seen))
+            assert "output_format=mp3_44100_128" in u.query, u.query
+            return ({"content-type": "audio/mpeg", "request-id": f"el-{n}", "character-cost": str(len(said["text"]))},
+                    self._sound(wav, "wav", "mp3", "-ar", "44100", "-b:a", "128k"))
+        if u.hostname == "files.heygen.ai":
+            return {}, self.files[url]
+        assert u.hostname == "api.heygen.com" and headers.get("X-Api-Key"), url
+        if u.path == "/v3/assets":
+            self.sound[f"asset_{n}"] = (body or b"").split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n--", 1)[0]
+            return js({"asset_id": f"asset_{n}", "mime_type": "audio/mpeg"})
+        if method == "POST":
+            vid, told = f"vid{n}", json.loads(body or b"{}")
+            self.jobs[vid] = self._film(vid, u.path, told)
+            return js({"render_id" if "hyperframes" in u.path else "video_id": vid})
+        job = self.jobs[u.path.rsplit("/", 1)[1]]
+        job["asked"] += 1
+        if job["asked"] == 1:
+            return js({"status": "processing"})
+        return js({"status": "completed", **job["done"]})
+
+    def _sound(self, data: bytes, a: str, z: str, *how: str) -> bytes:
+        from brain_nexus.media.render import engine
+
+        self.folder.mkdir(parents=True, exist_ok=True)
+        n = f"s{len(self.http)}"
+        (self.folder / f"{n}in.{a}").write_bytes(data)
+        engine.run_ffmpeg(["-y", "-i", f"{n}in.{a}", *how, f"{n}out.{z}"], cwd=self.folder)
+        return (self.folder / f"{n}out.{z}").read_bytes()
+
+    def _film(self, vid: str, path: str, told: dict[str, Any]) -> dict[str, Any]:
+        from brain_nexus.media.inspect import inspect_bytes
+
+        n = len(self.seen)
+        if path == "/v3/videos":  # the documented fields and no other (create-video reference, read 2026-12-26)
+            assert set(told) <= {"type", "avatar_id", "audio_asset_id", "script", "voice_id", "voice_settings", "engine", "resolution",
+                                 "aspect_ratio", "service_tier", "output_format", "title", "callback_id", "caption"}, told
+            assert told["type"] == "avatar" and told["engine"]["type"] in ("heygen-avatar-6", "avatar_iii")
+            wav = self._sound(self.sound[told["audio_asset_id"]], "mp3", "wav", "-ac", "1", "-c:a", "pcm_s16le") \
+                if told.get("audio_asset_id") else None
+            size = (960, 540) if told["aspect_ratio"] == "16:9" else (540, 960)
+            data = M.head(wav, self.folder, size=size, name=f"clip{n}", seconds=None if wav else 4.0)
+        else:  # a generated scene or a rendered motion graphic: nobody speaks in it
+            data = moving(self.folder, f"scene{n}", n, int(told.get("duration") or self.now.options["seconds"]))
+        at = f"https://files.heygen.ai/video/{vid}"
+        self.files |= {f"{at}.mp4": data, f"{at}.jpg": self._still(data), f"{at}.srt": b"1\n00:00:00,000 --> 00:00:01,000\nHi\n"}
+        return {"asked": 0, "done": {"id": vid, "video_url": f"{at}.mp4", "thumbnail_url": f"{at}.jpg", "subtitle_url": f"{at}.srt",
+                                     "duration": (inspect_bytes(data).duration_ms or 0) / 1000}}
+
+    def _still(self, film: bytes) -> bytes:
+        return self._sound(film, "mp4", "jpg", "-frames:v", "1")
 
 
 def install(monkeypatch: Any, folder: Any) -> Fakes:
-    """The shipped gateway configuration builds these adapters instead of the real ones, everywhere in this process."""
+    """The shipped gateway configuration builds the shipped adapters; only their network is this process."""
     from brain_nexus.connectors.adapters import elevenlabs_adapter, heygen_adapter, openai_adapter
 
     f = Fakes(folder)
+    for name in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY"):
+        monkeypatch.setenv(name, "not-a-key-only-a-test")
+    monkeypatch.setattr(openai_adapter, "_default_client_factory", f.openai)
     for prov, mod, name in (("openai", openai_adapter, "OpenAIAdapter"), ("elevenlabs", elevenlabs_adapter, "ElevenLabsAdapter"),
                             ("heygen", heygen_adapter, "HeyGenAdapter")):
-        monkeypatch.setattr(mod, name, f(prov, getattr(mod, name).supported_operations))
+        if prov != "openai":
+            monkeypatch.setattr(mod, "StdlibTransport", lambda: f)
+        monkeypatch.setattr(mod, name, f(prov, getattr(mod, name)))
     return f
 
 

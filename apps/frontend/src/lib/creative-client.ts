@@ -117,7 +117,7 @@ export function nowUtcMs(d: Date = new Date()): string {
 export const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 export const INLINE_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
 /** Batch 9: WAV voiceovers play inline through the preview route (GET /creative/assets/{sha}/preview). */
-export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav"]);
+export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/mpeg"]);
 
 /** Same-origin BFF URL of an asset's inline preview (Batch 8 lane C: image/video/audio/caption types only). */
 export function assetPreviewUrl(brandId: string, sha: string, tenantId?: string | null): string | null {

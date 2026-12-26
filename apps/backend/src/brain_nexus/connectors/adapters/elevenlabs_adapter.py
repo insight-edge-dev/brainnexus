@@ -665,12 +665,13 @@ class ElevenLabsAdapter:
 
     def __init__(self, config: ElevenLabsAdapterConfig | None = None, *, client: ElevenLabsClient | None = None,
                  asset_sink: AssetSink | None = None, environ: Mapping[str, str] | None = None,
-                 synthetic: bool = False, clock: Callable[[], float] | None = None):
+                 synthetic: bool = False, clock: Callable[[], float] | None = None,
+                 asset_store: MockAssetStore | None = None):
         self.config = config or ElevenLabsAdapterConfig()
         self.provider_id = self.config.provider_id
         self.synthetic = synthetic
         self.client = client or ElevenLabsClient(self.config, environ=environ)
-        self._store = MockAssetStore(synthetic=synthetic, max_bytes=self.config.max_audio_bytes) \
+        self._store = (asset_store or MockAssetStore(synthetic=synthetic, max_bytes=self.config.max_audio_bytes)) \
             if asset_sink is None else None
         self._sink: AssetSink = asset_sink or self._store.sink  # type: ignore[union-attr]
         self._clock = clock or time.monotonic
