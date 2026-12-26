@@ -301,9 +301,11 @@ def test_the_full_stage_follows_a_good_small_stage(owner, db, settings, admin_en
     d = by(v)
     assert sorted(d) == sorted(p.piece_id for p in P.PIECES) and {i["status"] for i in d.values()} == {"PRODUCED"}, why(v)
     assert {pid: d[pid]["primary_sha256"] for pid in SMALL} == {pid: by(first)[pid]["primary_sha256"] for pid in SMALL}
-    for pid, role, model in (("D11", "b_roll", "heygen-video-1"), ("D08", "motion", "hyperframes-render"), ("D18", "presenter", "avatar_iii")):
+    for pid, role, model, orders in (("D11", "b_roll", "heygen-video-1", P.BY_ID["D11"].most.scenes),
+                                     ("D08", "motion", "hyperframes-render", P.BY_ID["D08"].most.motion),
+                                     ("D18", "presenter", "avatar_iii", P.BY_ID["D18"].most.clips)):  # opening, middle and closing
         mine = [i for i in d[pid]["orders"] if i["role"] == role]
-        assert len(mine) == 2 and {(i["status"], i["model_id"]) for i in mine} == {("READY", model)}, d[pid]["orders"]
+        assert len(mine) == orders and {(i["status"], i["model_id"]) for i in mine} == {("READY", model)}, d[pid]["orders"]
     for pid in ("D13", "D18"):  # Hindi: written from the English facts, with our draft notice
         assert d[pid]["script"]["language"] == "hi" and d[pid]["script"]["sources"]
     for pid, i in d.items():
