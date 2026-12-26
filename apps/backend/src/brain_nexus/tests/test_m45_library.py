@@ -437,3 +437,70 @@ def test_the_database_keeps_the_rules_itself(c, db, work):
     with pytest.raises(DBAPIError), db.scoped(A, ONE) as conn:  # a brand's claim writes nothing here
         conn.execute(text("INSERT INTO knowledge_entries (tenant_id, level, brand_id, kind, title, owner, permission_basis, created_by)"
                           " VALUES (:t, 'client', :b, 'text', 'x', 'x', 'licensed', 'x')"), {"t": A, "b": ONE})
+
+
+# ---- what a person still has to do -----------------------------------------------------------------------------------------
+def test_a_text_without_a_subject_gets_a_proposal_and_the_library_says_what_waits(c, baking, work):
+    before = _ok(c.get(LA, headers=W.h(f"{A}:admin1")))["counts"]
+    fed = _feed(c, LA, f"{A}:admin1", {"text": "यह रोटी घर पर बनती है और बहुत अच्छी है। Rye and sourdough need time.", "title": "Proposal"})
+    bad = _feed(c, LA, f"{A}:admin1", _file("empty-scan.pdf", F.pdf("") + f"\n%{TAG}".encode()))
+    work()
+    url = f"{LA}/{fed['entry']['entry_id']}"
+    e = _ok(c.get(url, headers=W.h(f"{A}:admin1")))
+    assert e["language"] == "hi" and e["node_id"] is None
+    mine = next(x for x in e["may_belong_to"] if x["node_id"] == baking)
+    assert {"rye", "sourdough"} <= set(mine["words"])
+    # another client is not told the names of areas it may not use; here both may, so the proposal is only for the entry's own readers
+    _err(c.get(url, headers=W.h(f"{B}:admin1")), 403, "SCOPE_DENIED")
+    now = _ok(c.get(LA, headers=W.h(f"{A}:admin1")))["counts"]
+    assert (now["to_approve"], now["failed"]) == (before["to_approve"] + 1, before["failed"] + 1)
+    for state, eid in (("to_approve", fed), ("failed", bad)):
+        got = _ok(c.get(LA, headers=W.h(f"{A}:admin1"), params={"state": state, "limit": 200}))["entries"]
+        assert eid["entry"]["entry_id"] in {x["entry_id"] for x in got}
+    put = {k: e[k] for k in ("title", "description", "brand_id", "tags", "agents", "owner", "trust", "permission_basis", "valid_from", "valid_until")}
+    done = _ok(c.put(url, headers=W.h(f"{A}:admin1"), json={**put, "node_id": baking}))
+    assert done["node_id"] == baking and done["may_belong_to"] == []
+    _ok(c.post(f"{url}/versions/1/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve"}))
+    assert _ok(c.get(LA, headers=W.h(f"{A}:admin1")))["counts"]["to_approve"] == before["to_approve"]
+
+
+def test_the_library_names_the_brands_that_may_not_use_the_knowledge_of_the_client(c, db, settings, work):
+    """Fed for the whole client and "in use" means nothing to a brand without the permission of the administrator."""
+    eid = _feed(c, LB, f"{B}:admin1", {"text": "The house rule of B is WEIDENROST.", "title": "House rule"})["entry"]["entry_id"]
+    work()
+    shut = lambda who: {x["brand_id"] for x in _ok(c.get(LB, headers=W.h(who)))["brands_without_access"]}  # noqa: E731
+    new = f"{B}-two"  # no other test of this file allows it anything
+    assert new in shut(f"{B}:admin1") and shut(f"{new}:editor") == {new}
+    found = lambda: eid in {i["entry_id"] for i in _find(db, settings, "house rule WEIDENROST", new, B)["items"]}  # noqa: E731
+    assert not found()
+    _err(c.post(f"{C}/{B}/brands/{new}/knowledge-grants", headers=W.h(f"{new}:editor"), json={"reason": "may use it"}), 403, "CLIENT_ADMIN_REQUIRED")
+    _grant(c, new, B)
+    assert found() and new not in shut(f"{B}:admin1") and shut(f"{new}:editor") == set()
+    assert _ok(c.get(P, headers=W.h("padmin1")))["brands_without_access"] == []
+
+
+def test_details_of_persons_are_counted_and_an_identity_number_waits_for_a_person(c, db, settings, work):
+    from brain_nexus.memory.feed_work import _verhoeff, personal
+
+    ident = next(f"2345 6789 012{d}" for d in range(10) if _verhoeff(f"23456789012{d}"))
+    wrong = ident[:-1] + str((int(ident[-1]) + 1) % 10)
+    card = "4111 " + "1111 " * 2 + "1111"  # the well-known number for tests
+    assert personal(f"{ident} and {wrong}, card {card}") == {"id_numbers": 1, "card_numbers": 1}
+    nobody = "9" + "0" * 4  # no number of a person stands in this file
+    assert personal(f"Write to shop@bread.example or SHOP@bread.example, call +91 {nobody} {'0' * 5} or 0{nobody} {'0' * 5}.") == {"emails": 1, "phones": 1}
+    assert personal("In 2026 we baked 12000 loaves for 4500000 rupees, order 2026-12-27-0001, 10 to 12 a day.") == {}
+
+    e = _feed(c, LA, f"{A}:admin1", {"text": "Ask for HASELNUSS at shop@bread.example.", "title": "Contact", "brand_id": ONE})["entry"]["entry_id"]
+    held = _feed(c, LA, f"{A}:admin1", {"text": f"Our baker EBERESCHE has the number {ident}.", "title": "Staff", "brand_id": ONE})["entry"]["entry_id"]
+    work()
+    get = lambda i: _ok(c.get(f"{LA}/{i}", headers=W.h(f"{A}:admin2")))  # noqa: E731
+    assert get(e)["state"] == "in_use" and get(e)["history"][0]["measured"]["personal"] == {"emails": 1}
+    x = get(held)
+    assert (x["state"], x["sections"][0]["status"]) == ("waits_for_review", "quarantined") and x["sections"][0]["quarantine_reason"].startswith("holds the number")
+    assert x["history"][0]["measured"]["personal"] == {"id_numbers": 1}
+    assert "EBERESCHE" not in str(_find(db, settings, "baker EBERESCHE number")["items"])
+    at = f"{LA}/{held}/versions/1/review"
+    _err(c.post(at, headers=W.h(f"{A}:admin1"), json={"decision": "approve", "note": "I need this number"}), 403, "SELF_APPROVAL")
+    _err(c.post(at, headers=W.h(f"{A}:admin2"), json={"decision": "approve"}), 422, "NOTE_REQUIRED")
+    _ok(c.post(at, headers=W.h(f"{A}:admin2"), json={"decision": "reject"}))
+    assert "EBERESCHE" not in str(_find(db, settings, "baker EBERESCHE number")["items"])

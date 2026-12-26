@@ -93,12 +93,15 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
             dia.pick(says, name))  # the same diagram again, from another side, rather than none
         if kind and not u.diagram and u.role == "takeaway" and not u.presenter:
             kind = ""  # the last line stands alone
+        own = {"labels": _names(u, brief.units)} if kind in LISTS and _names(u, brief.units) else {}
+        if kind == "checklist_ticks" and not own and not u.diagram:
+            kind = ""  # ticks beside "First check" and "Second check" say nothing
         fits = cat.relevance(look, u.picture_idea, says) if u.picture_idea else None
         treatment = "presenter" if u.presenter else u.treatment if u.treatment in ("diagram", "place") else "diagram" if kind else "place"
         if treatment == "diagram" and not kind:
             treatment = "place"
         scenes[u.unit_id] = Scene(u.unit_id, treatment, kind if treatment != "place" else "",
-                                  dia.params_for(kind, says, piece=script) if kind else {}, u.setting or home,
+                                  {**dia.params_for(kind, says, piece=script), **own} if kind else {}, u.setting or home,
                                   OBJECTIVE.get(u.role, "explain one step"), subject=_subject(u, kind, dia, treatment, home),
                                   picture_ok=fits is None or bool(fits.ok), picture_reasons=tuple(fits.reasons) if fits is not None and not fits.ok else ())
         if kind and treatment != "place":
@@ -109,6 +112,18 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
                + (" with animated diagrams: " + ", ".join(dict.fromkeys(k.replace("_", " ") for k in kinds)) if kinds else "")
                + (f"; it plays in {home.split(',')[0]}" if home else ""))
     return Direction(name, look, home, concept[:400], scenes, tuple(look.unrelated)[:24])
+
+
+LISTS = frozenset({"steps_flow", "checklist_ticks", "timeline_path"})
+NAME_CHARS = 24  # a name in a diagram is read at a glance
+
+
+def _names(u: ContentUnit, units: tuple[ContentUnit, ...]) -> list[str]:
+    """What the steps or checks of a diagram are called: the scene's own points, or on the first and the last scene the
+    points of the piece; [] when they are too long or too many to be names."""
+    got = [p.split(": ", 1)[0].strip().rstrip(".") for p in u.points] or (
+        [x.headline.strip().rstrip(".") for x in units if x.role == "point"] if u.index in (0, len(units) - 1) else [])
+    return got if 2 <= len(got) <= 5 and all(0 < len(x) <= NAME_CHARS for x in got) else []
 
 
 STUDIO = ("A calm modern studio with a plain desk and soft lamps, shelves far out of focus behind it, warm light from one side")

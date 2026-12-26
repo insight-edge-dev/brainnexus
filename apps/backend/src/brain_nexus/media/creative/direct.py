@@ -11,7 +11,7 @@ treatment, chosen from what the scene says and what there is to show:
 * ``type``      one short line in very large letters on the brand colour;
 * ``figure``    the verified figure with its chart building up;
 * ``versus``    two sides against each other;
-* ``item``      one point of a list, on its own, when it is spoken;
+* ``item``      one point of a list, on its own, when it is spoken; also the opening of a point that has only words;
 * ``list``      all points on one page, each arriving on its word, when the voice only counts them up;
 * ``myth`` / ``fact``   the claim, then the answer.
 
@@ -44,6 +44,12 @@ class Rhythm:
 
 
 SHORT, LONG = Rhythm(3.0, 1.5, 4.4), Rhythm(6.0, 2.6, 8.5)
+PACE = {"fast": 0.8, "slow": 1.2}  # an approved reference may quicken or calm the cut; the limits of ``watch`` still hold
+
+
+def rhythm_for(long: bool, pace: str = "") -> Rhythm:
+    r, k = LONG if long else SHORT, PACE.get(pace, 1.0)
+    return r if k == 1.0 else Rhythm(round(r.aim_s * k, 2), max(1.3, round(r.least_s * min(k, 1.0), 2)), round(r.most_s * k, 2))
 
 
 @dataclass(frozen=True)
@@ -87,6 +93,7 @@ class Shot:
     beside: bool = False  # a line without a quiet place on its photograph stands next to it, not on a page of type
     spoken_head: bool = False  # the voice says the line while it stands there: no caption is needed on top
     graphic: bool = False  # the scene's diagram stands in this shot (beside a presenter, or ``diagram`` itself)
+    running: bool = False  # the words are what the voice says just then, not a line of its own
     part: tuple[float, float] = (0.0, 1.0)  # how far the diagram is built up when the shot begins and ends
 
     @property
@@ -188,8 +195,16 @@ def _cards(u: ContentUnit, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
     return [Shot("", "type", head=line, anchor=line)] if line and line != u.headline else []
 
 
+def _only_words(u: ContentUnit, has: Has) -> bool:
+    """A point with nothing to show but its words: its number opens it, and what it means stands under its name."""
+    return u.role == "point" and u.index > 0 and not (has.picture or has.clip or has.presenter or has.motion_s or has.diagram)
+
+
 def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, ...], r: Rhythm) -> list[Shot]:
     cards = _cards(u, say, r)
+    words = _only_words(u, has)
+    if words:
+        cards = [replace(c, head=c.head[:1].upper() + c.head[1:], label=u.headline, n=u.index) if c.kind == "type" else c for c in cards]
     if has.presenter and u.role != "takeaway":  # who speaks to the camera is seen while speaking: the line stands under the face
         cards = [replace(c, kind="close", look=1) if c.kind == "type" else c for c in cards]
     if len(cards) > count - 1 and cards[0].kind == "item":
@@ -197,8 +212,8 @@ def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, .
         cards = cards if promised_items(u.headline) or room >= len(cards) + 1 else cards[:max(1, count - 1)]
     if has.motion_s:  # it tells the point itself: in the place of the scene's own card
         cards = [Shot("", "motion")]
-    first = Shot("", "wide" if has.presenter else "clip" if has.clip else "picture" if has.picture else "type", head=u.headline,
-                 highlight=u.highlight)
+    first = Shot("", "wide" if has.presenter else "clip" if has.clip else "picture" if has.picture else "item" if words else "type", head=u.headline,
+                 highlight=u.highlight, n=u.index if words else 0)
     if u.role == "myth_fact" and not has.presenter:  # the claim itself opens the scene
         out, cards = [cards[0]], cards[1:]
     else:
@@ -209,13 +224,15 @@ def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, .
     k = 0
     while len(out) < count or cards:
         last = out[-1].kind
-        if cards and (last != cards[0].kind or cards[0].kind == "item"):
+        between = _next_filler(fill, k, last, len(out))
+        # nothing else to show between two pages of one kind (no picture, no presenter): the next one follows at once
+        if cards and (last != cards[0].kind or cards[0].kind == "item" or between.kind == last):
             c = cards.pop(0)
             if c.kind == "fact" and not has.picture:
                 c = replace(c, kind="type")
             out.append(c)
             continue
-        out.append(_next_filler(fill, k, last, len(out)))
+        out.append(between)
         k += 1
     if has.clip and not any(s.kind == "clip" for s in out):  # what was filmed for the scene is shown
         i = next((i for i, s in enumerate(out) if s.kind in ("detail", "picture", "fact")), None)
@@ -315,7 +332,7 @@ def _staged_cuts(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has
     return [*at, length_s]
 
 
-STARTS_AT = 0.1  # a diagram is never an empty field: its first parts stand there with the first frame
+STARTS_AT = 0.16  # a diagram is never an empty field: its first parts stand there with the first frame
 BUILT_AT = 1.0  # a diagram is complete at about three quarters of its time; to the end it breathes, it never stands frozen
 
 
@@ -364,8 +381,29 @@ def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, r
             at.append(round(_snap(points, want, at[-1] + r.least_s, fixed[b] - r.least_s * (b - i)), 3))
         at.append(round(fixed[b], 3))
     shots = [replace(s, start_s=x, end_s=y) for s, x, y in zip(shots, at, at[1:], strict=False)]
-    done = _within_clips(_time_to_read(_spoken_lines(_split(shots, points, has, r), say, r), r), has, r)
+    done = _with_words(_within_clips(_time_to_read(_spoken_lines(_split(shots, points, has, r), say, r), r), has, r), u, say)
     return tuple(replace(s, key="abcdefghijklmnopqrstuvwxyz"[i % 26]) for i, s in enumerate(done))
+
+
+def _with_words(shots: list[Shot], u: ContentUnit, say: tuple[Say, ...]) -> list[Shot]:
+    """Where a scene has nothing to show, a page never stands empty: it carries what the voice says while it is seen, set
+    in turn in the middle, low beside a bar, or under the name of the point. Without any words the page before stays."""
+    out: list[Shot] = []
+    for s in shots:
+        if s.kind != "type" or s.head:
+            out.append(s)
+            continue
+        words = " ".join(w.text for w in say if s.start_s - 0.05 <= w.start_s < s.end_s - 0.05).rstrip(",;:")
+        if not words:
+            if out:
+                out[-1] = replace(out[-1], end_s=s.end_s)
+            continue
+        before = out[-1] if out else None
+        named = u.role == "point" and u.index > 0 and before is not None and not before.label
+        out.append(replace(s, head=words, anchor=words, running=True, label=u.headline if named and before is not None and before.kind != "item" else "",
+                           n=u.index if named and before is not None and before.kind != "item" else 0,
+                           look=1 if before is not None and before.kind == "type" and before.look == 0 and not named else 0))
+    return out
 
 
 READ_S = 2.6  # nobody reads a chart in less

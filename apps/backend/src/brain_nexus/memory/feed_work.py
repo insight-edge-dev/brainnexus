@@ -17,6 +17,7 @@ import io
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -35,7 +36,7 @@ from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.taxonomy import audit_event, node_index
 from brain_nexus.memory import enrichment
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
-from brain_nexus.memory.library import Library, Place, _when, now_iso
+from brain_nexus.memory.library import WAITS, Library, Place, _when, now_iso
 
 _LOG = logging.getLogger("brain_nexus.knowledge_feed")
 LEASE = timedelta(minutes=4)
@@ -56,6 +57,9 @@ class LeaseLost(Exception):
     pass
 
 
+HOLDS_NUMBER = "holds the number of an identity document or a payment card"
+
+
 @dataclass
 class Text:
     sections: list[tuple[str, str]]
@@ -63,6 +67,38 @@ class Text:
     measured: dict[str, Any]
     truncated: bool
     title: str = ""
+
+
+# ---- what is about persons ------------------------------------------------------------------------------------------------------
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_PHONE = re.compile(r"(?<![\w.])(?:(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}|\+\d{1,3}(?:[\s-]?\d{2,5}){2,4})(?![\w])")
+_TWELVE = re.compile(r"(?<![\w-])[2-9]\d{3}([\s-]?)\d{4}\1\d{4}(?![\w-])")
+_TAX_ID = re.compile(r"\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b")
+_CARD = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])")
+_D = ("0123456789", "1234067895", "2340178956", "3401289567", "4012395678", "5987604321", "6598710432", "7659821043", "8765932104", "9876543210")
+_P = ("0123456789", "1576283094", "5803796142", "8916043527", "9453126870", "4286573901", "2793806415", "7046913258")
+
+
+def _verhoeff(digits: str) -> bool:
+    c = 0
+    for i, d in enumerate(reversed(digits)):
+        c = int(_D[c][int(_P[i % 8][int(d)])])
+    return c == 0
+
+
+def _luhn(digits: str) -> bool:
+    return len(set(digits)) > 1 and sum(sum(divmod(int(d) * (1 + i % 2), 10)) for i, d in enumerate(reversed(digits))) % 10 == 0
+
+
+def personal(body: str) -> dict[str, int]:
+    """How many different details of persons a text names. Numbers of an identity document or of a payment card count only
+    when their check digit is right. The details themselves are never returned."""
+    plain = lambda s: re.sub(r"\D", "", s)  # noqa: E731
+    cards = {plain(m[0]) for m in _CARD.finditer(body) if _luhn(plain(m[0]))}
+    ids = {plain(m[0]) for m in _TWELVE.finditer(body) if _verhoeff(plain(m[0]))} | {m[0] for m in _TAX_ID.finditer(body)}
+    phones = {plain(m[0])[-10:] for m in _PHONE.finditer(body)}
+    found = {"emails": len({m[0].lower() for m in _EMAIL.finditer(body)}), "phones": len(phones), "id_numbers": len(ids), "card_numbers": len(cards)}
+    return {k: n for k, n in found.items() if n}
 
 
 # ---- the text of a file -----------------------------------------------------------------------------------------------------
@@ -273,14 +309,18 @@ class FeedWorker:
             raise Failed("SECRET_REFUSED", "the text holds something that looks like a password or key; it was not kept")
         from brain_nexus.sandbox.intelligence_collect import instruction_like_text
 
-        odd = {i for i, (t, b) in enumerate(got.sections) if instruction_like_text(f"{t}\n{b}")}
+        about = personal("\n".join(f"{t}\n{b}" for t, b in got.sections))
+        if about:
+            got.measured["personal"] = about
+        odd = {i: "reads like an instruction" for i, (t, b) in enumerate(got.sections) if instruction_like_text(f"{t}\n{b}")}
+        odd = {i: HOLDS_NUMBER for i, (t, b) in enumerate(got.sections) if personal(f"{t}\n{b}").keys() & {"id_numbers", "card_numbers"}} | odd
         self._stage(at, jid, "indexing", held_back=len(odd) or None)
         end = self._index(at, jid, job, got, odd, bytes(data) if page else None, media)
         if self.after:
             self.after(end)
         return end
 
-    def _index(self, at: Place, jid: str, job: dict[str, Any], got: Text, odd: set[int], fetched: bytes | None, media: str) -> str:
+    def _index(self, at: Place, jid: str, job: dict[str, Any], got: Text, odd: dict[int, str], fetched: bytes | None, media: str) -> str:
         """Everything that makes the version findable, in one transaction with the end of the job."""
         eid, n = str(job["entry_id"]), job["version"]
         name = got.title
@@ -325,15 +365,16 @@ class FeedWorker:
                 " reviewed_by=NULL, reviewed_at=NULL, review_note=NULL WHERE entry_id=:e AND version=:v"),
                 {"s": json.dumps(sections), "x": got.extractor, "c": sum(len(b) for _, b in got.sections), "tr": got.truncated,
                  "m": json.dumps(got.measured), "e": eid, "v": n})
-            if odd:
-                conn.execute(text(f"UPDATE {at.table} SET status='quarantined', quarantine_reason='reads like an instruction' WHERE entry_id=:e"
+            if odd or e["purpose"] in WAITS:
+                why = next((odd[i] for i in sorted(odd, key=lambda i: odd[i] == HOLDS_NUMBER)), None)  # an order in the text is the graver reason
+                conn.execute(text(f"UPDATE {at.table} SET status='quarantined', quarantine_reason=:w WHERE entry_id=:e"
                                   " AND entry_version=:v AND item_id = ANY(CAST(:i AS uuid[]))"),
-                             {"e": eid, "v": n, "i": [s["item_id"] for s in sections]})
+                             {"e": eid, "v": n, "w": why, "i": [s["item_id"] for s in sections] if odd else []})
                 if v["status"] == "current":  # the same version read anew now needs a decision: it leaves use until then
                     conn.execute(text("UPDATE knowledge_entry_versions SET status='review' WHERE entry_id=:e AND version=:v"), {"e": eid, "v": n})
                     conn.execute(text("UPDATE knowledge_entries SET current_version=NULL, status='preparing' WHERE entry_id=:e AND status='active'"),
                                  {"e": eid})
-                self._mark(conn, jid, "review", held_back=len(odd))
+                self._mark(conn, jid, "review", held_back=len(odd) or None)
                 self._audit(conn, at, job, "version_held_back", {"entry_id": eid, "version": n, "sections": len(odd)})
                 return "review"
             self.lib.make_current(conn, at, e, n)
@@ -355,14 +396,14 @@ class FeedWorker:
         return str(conn.execute(text(
             f"INSERT INTO {at.table} (tenant_id, node_id, title, content, content_sha256, {'source_kind' if shared else 'origin, brand_id'},"
             " source_label, permission_basis, external_ref, expires_at, valid_from, status, synthetic, created_by, embedding, space_id, dim,"
-            " embedding_synthetic, entry_id, entry_version, section, agents, trust) VALUES (:t, :n, :ti, :c, :h,"
+            " embedding_synthetic, entry_id, entry_version, section, agents, trust, purpose) VALUES (:t, :n, :ti, :c, :h,"
             f" {chr(39) + 'library' + chr(39) if shared else chr(39) + 'human' + chr(39) + ', :b'}, :sl, :pb, :er, :vu, :vf, 'old', :syn, :a,"
-            " CAST(:v AS vector), :sp, :dim, true, :e, :ev, :s, :ag, :tr) RETURNING item_id"),
+            " CAST(:v AS vector), :sp, :dim, true, :e, :ev, :s, :ag, :tr, :pu) RETURNING item_id"),
             {"t": at.tenant, "n": e["node_id"], "ti": title[:300], "c": body[:20000], "h": key, "b": e["brand_id"], "sl": e["title"][:200],
              "pb": e["permission_basis"], "er": (e["source_url"] or None) and e["source_url"][:500], "vu": e["valid_until"], "vf": e["valid_from"],
              "syn": bool(e["synthetic"]), "a": job["by"] if job.get("by") else self._author(conn, job), "v": vec_literal(vec, len(vec)),
              "sp": self.embedder.embedder_id, "dim": len(vec), "e": e["entry_id"], "ev": job["version"], "s": i + 1, "ag": e["agents"],
-             "tr": e["trust"]}).scalar_one())
+             "tr": e["trust"], "pu": e["purpose"]}).scalar_one())
 
     @staticmethod
     def _author(conn: Connection, job: dict[str, Any]) -> str:

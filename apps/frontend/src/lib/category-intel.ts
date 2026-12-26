@@ -29,6 +29,7 @@ import type {
   KnowledgeRunList,
   KnowledgeRunOut,
   KnowledgeScheduleOut,
+  KnowledgeSourceChange,
   KnowledgeSourceIn,
   KnowledgeSourceList,
   KnowledgeSourceOut,
@@ -141,6 +142,7 @@ export function sourcesApi(target: { level: "shared" } | { level: "client"; tena
     create: (body: KnowledgeSourceIn, key: string) => sandboxPost<KnowledgeSourceOut>(base, body, key),
     setStatus: (sourceId: string, body: KnowledgeSourceStatusIn, key: string) =>
       sandboxPost<KnowledgeSourceOut>(`${base}/${seg(sourceId)}/status`, body, key),
+    change: (sourceId: string, body: KnowledgeSourceChange) => sandboxPatch<KnowledgeSourceOut>(`${base}/${seg(sourceId)}`, body),
     collect: (sourceId: string, body: KnowledgeCollectIn, key: string) =>
       sandboxPost<KnowledgeRunOut>(`${base}/${seg(sourceId)}/collect`, body, key),
     runs: (sourceId: string) => sandboxGet<KnowledgeRunList>(`${base}/${seg(sourceId)}/runs`),
