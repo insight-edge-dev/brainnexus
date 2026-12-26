@@ -4,6 +4,7 @@
 #   idp_admin.sh setup                 once, after the first start (again after changing BN_IDP_SMTP_*): console address, e-mail
 #   idp_admin.sh first-admin EMAIL     the first Super Admin's account; prints the command that makes it one
 #   idp_admin.sh add EMAIL GROUP...    account of an invited person, e.g. bn-client-admins (the invitation is made in the app)
+#   idp_admin.sh groups EMAIL GROUP... exactly these groups from now on (the roles in the app are a second, separate limit)
 #   idp_admin.sh disable|enable EMAIL  sign-in off / on. The person's open session ends in the app: Team -> Suspend or Remove
 #   idp_admin.sh reset-password EMAIL  new one-time password (when no e-mail can be sent)
 #   idp_admin.sh reset-authenticator EMAIL   lost phone: after checking by voice or in person who is asking
@@ -15,7 +16,7 @@
 # No password is an argument of any command, and none is stored. Settings: BN_DEPLOY_ENV=staging|production.
 set -euo pipefail
 P="${BN_COMPOSE_PROJECT:-brain-nexus-${BN_DEPLOY_ENV:?staging|production}}"
-usage() { sed -n '3,12p' "$0" >&2; exit 2; }
+usage() { sed -n '3,13p' "$0" >&2; exit 2; }
 cid() { docker ps -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=$1" | head -1 | grep . \
   || { echo "idp: service $1 of $P does not run" >&2; exit 2; }; }
 checked=0; args=()
@@ -37,7 +38,7 @@ fi
 case "$cmd" in
   setup|list) [ $# -eq 0 ] || usage ;;
   first-admin) [ $# -eq 1 ] || usage; set -- "$1" bn-platform-admins ;;
-  add) [ $# -ge 2 ] || usage ;;
+  add|groups) [ $# -ge 2 ] || usage ;;
   disable|enable|reset-password|reset-authenticator|console-account) [ $# -eq 1 ] || usage ;;
   *) usage ;;
 esac
@@ -68,6 +69,7 @@ one_time() { # user id, realm, extra words
   printf '{"type":"password","temporary":true,"value":"%s"}' "$pw" | k update "users/$1/reset-password" -r "$2" -n -f - >/dev/null
   echo "idp: one-time password, shown once, to be replaced at the first sign-in:  $pw"
 }
+gids() { tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)","name":"\([^"]*\)".*/\2 \1/p'; }
 signs_out() { k create "users/$1/logout" -r "$R" -b '{}' >/dev/null; }
 
 case "$cmd" in
@@ -90,6 +92,7 @@ case "$cmd" in
   first-admin|add)
     email="$1"; shift
     [ -n "${BN_IDP_SMTP_HOST:-}" ] || [ "$checked" = 1 ] || die "no e-mail is configured: add --address-checked after checking the address with the person"
+    [ -n "${BN_IDP_SMTP_HOST:-}" ] || [ "$tty" = 1 ] || die "a one-time password is shown on a terminal only"
     [ -z "$(uid "$email" "$R" email)" ] || die "this address already has an account"
     known="$(k get groups -r "$R" -q max=100 -c)"
     for g in "$@"; do case "$known" in *"\"name\":\"$g\""*) ;; *) die "unknown group $g" ;; esac; done
@@ -99,7 +102,8 @@ case "$cmd" in
     id="$(printf '{"username":"%s","email":"%s","enabled":true,"emailVerified":%s,"groups":[%s],"requiredActions":[%s]}' \
       "$email" "$email" "$verified" "${groups%,}" "$todo" | k create users -r "$R" -i -f -)"
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
-      if ! k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b "[$todo]" >"$cfg/out" 2>&1; then
+      # VERIFY_EMAIL first: opening the link is the proof of the address. Without it the provider sends a second e-mail.
+      if ! k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b "[\"VERIFY_EMAIL\",$todo]" >"$cfg/out" 2>&1; then
         k delete "users/$id" -r "$R" || true; die "the e-mail could not be sent; no account was made"; fi
       echo "idp: one-time link sent, valid 24 hours"
     else one_time "$id" "$R"; fi
@@ -108,6 +112,13 @@ case "$cmd" in
       echo "idp: now, once:  bn run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin --issuer $KC_HOSTNAME/realms/$R --subject $id --actor owner --confirm-first-admin"
       echo "idp: then the person signs in at https://$BN_PUBLIC_HOST/sign-in?client=platform-operator"
     fi ;;
+  groups)
+    need "$1"; shift; known="$(k get groups -r "$R" -q max=100 -c | gids)"
+    for g in "$@"; do grep -q "^$g " <<<"$known" || die "unknown group $g"; done
+    while read -r name gid; do
+      case " $* " in *" $name "*) k update "users/$id/groups/$gid" -r "$R" -n -b '{}' </dev/null ;; *) k delete "users/$id/groups/$gid" -r "$R" </dev/null ;; esac
+    done <<<"$known"
+    signs_out "$id"; echo "idp: groups set. They count at the next sign-in; end the open session in the app" ;;
   disable) need "$1"; k update "users/$id" -r "$R" -s enabled=false; signs_out "$id"; echo "idp: sign-in is off. End the open session in the app now: Team -> Suspend or Remove" ;;
   enable) need "$1"; k update "users/$id" -r "$R" -s enabled=true; echo "idp: sign-in is on" ;;
   reset-password) need "$1"; one_time "$id" "$R"; signs_out "$id" ;;
@@ -117,12 +128,12 @@ case "$cmd" in
     # both: whoever has only the old password must not be the one who sets up the new authenticator
     if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
       k update "users/$id" -r "$R" -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
-      k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b '["UPDATE_PASSWORD","CONFIGURE_TOTP"]' >/dev/null
+      k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b '["VERIFY_EMAIL","UPDATE_PASSWORD","CONFIGURE_TOTP"]' >/dev/null
       echo "idp: one-time link sent"
     else k update "users/$id" -r "$R" -s 'requiredActions=["CONFIGURE_TOTP"]'; one_time "$id" "$R"; fi
     signs_out "$id"; echo "idp: $n authenticator(s) removed" ;;
   list)
-    k get users -r "$R" -q max=500 -c | tr -d '\n' | sed 's/},{"id"/}\n{"id"/g' | sed -n 's/^\[\{0,1\}{"id":"\([0-9a-f-]*\)".*/\1/p' | while read -r id; do
+    k get users -r "$R" -q max=500 -c | tr -d '\n' | sed 's/},{"id"/}\n{"id"/g' | sed -n 's/^\[\{0,1\}{"id":"\([0-9a-f-]*\)".*/\1/p' | while read -r id || [ -n "$id" ]; do
       u="$(k get "users/$id" -r "$R" -c </dev/null)"; g="$(k get "users/$id/groups" -r "$R" -c </dev/null | tr '{' '\n' | sed -n 's/.*"name":"\([^"]*\)".*/\1/p' | tr '\n' ' ')"
       f() { printf '%s' "$u" | sed -n "s/.*\"$1\":\"\{0,1\}\([^\",]*\).*/\1/p"; }
       printf '%s  enabled=%s  address_checked=%s  authenticator=%s  %s\n' "$(f email)" "$(f enabled)" "$(f emailVerified)" "$(f totp)" "$g"

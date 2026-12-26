@@ -42,7 +42,7 @@ def check(ok: object, what: str) -> None:
 def client(cookies: dict | None = None):
     import httpx
 
-    return httpx.Client(timeout=60, follow_redirects=False, cookies=cookies, headers={"Accept-Language": "en"})
+    return httpx.Client(timeout=60, trust_env=False, follow_redirects=False, cookies=cookies, headers={"Accept-Language": "en"})
 
 
 def person(who: str) -> dict:
@@ -108,7 +108,7 @@ def walk(c, r, who: dict, *, password: str | None = None, otp: str | None = "rea
             seen.append("set up authenticator")
             who.pop("last_code", None)
             who["totp"] = base64.b32encode(data["totpSecret"].encode()).decode().rstrip("=")
-            data |= {"totp": code_now(who["totp"], who), "userLabel": "check"}
+            data |= {"totp": code_now(who["totp"], who), "userLabel": "check " + secrets.token_hex(3)}
         elif 'name="password-new"' in page:
             seen.append("choose password")
             who["password"] = "Check " + secrets.token_urlsafe(18)
@@ -183,13 +183,15 @@ def api(name: str, method: str, path: str, body: dict | None = None, **kw):
         return c.request(method, CONSOLE + "/api/" + path, json=body, headers=ORIGIN | kw)
 
 
-def real_claims(name: str, **kw) -> dict:
+def real_claims(name: str, *, pages: list[str] | None = None, **kw) -> dict:
     """The ID token itself, for the claim checks: the same client and secret as the API, a sign-in of its own."""
     v, who = secrets.token_urlsafe(48), person(name)
     c = client()
     q = {"response_type": "code", "client_id": "brain-nexus-console", "redirect_uri": CALLBACK, "scope": "openid", "state": "s", "nonce": "n",
          "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode(), "code_challenge_method": "S256"}
-    back, _seen, why = walk(c, c.get(ISSUER + "/protocol/openid-connect/auth?" + urlencode(q)), who, **kw)
+    back, seen, why = walk(c, c.get(ISSUER + "/protocol/openid-connect/auth?" + urlencode(q)), who, **kw)
+    if pages is not None:
+        pages += seen
     if back is None:
         sys.exit(f"idp: FAILED: no code for {name}: {why}")
     data = {"grant_type": "authorization_code", "code": back["code"][0], "redirect_uri": CALLBACK, "code_verifier": v}
@@ -237,10 +239,10 @@ def owner_first_time() -> None:
     who = person("owner")
     who["password"] = sys.stdin.readline().strip()
     save()
-    code, body, seen, why = sign_in("owner", "platform-operator")
-    check(seen == ["password", "choose password", "set up authenticator"] or seen == ["password", "set up authenticator", "choose password"],
-          f"first sign-in with the one-time password: the owner had to do: {', '.join(seen)} {why}")
-    check(code == 403, f"that first sign-in proves no second factor yet, so the API refuses it ({code} {body.get('reason')})")
+    pages: list[str] = []
+    cl = real_claims("owner", pages=pages)
+    check(set(pages) == {"password", "choose password", "set up authenticator"}, f"first sign-in with the one-time password: the owner had to do: {', '.join(pages)}")
+    check(cl["amr"] == ["pwd"], f"setting up an authenticator is no second factor yet: amr={cl['amr']} in the real token of that first sign-in")
 
 
 def owner_mfa() -> None:
