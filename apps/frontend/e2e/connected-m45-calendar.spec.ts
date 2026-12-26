@@ -4,6 +4,7 @@
  * (tests/test_m45_calendar.py).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
 import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 
@@ -153,6 +154,7 @@ test("every view fits every width, and works with the keyboard", async ({ page }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${view} at ${width}`).toBeLessThanOrEqual(1);
       if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
+    await usable(page, `calendar, ${view}`);
   }
   await page.getByTestId("calendar-entry").first().focus();
   await page.keyboard.press("Enter");

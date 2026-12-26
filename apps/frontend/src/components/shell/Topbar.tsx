@@ -69,13 +69,14 @@ export function Topbar() {
     <header className="topbar">
       {/* the browser tab and a screen reader name the open page */}
       <title>{`${title} · Brain Nexus`}</title>
-      <Link href="/" className="brand" aria-label="BRAIN NEXUS Synapse OS, to the overview">
+      <Link href="/" className="brand">
         <span className="brand-mark">
           <Icon name="logo" size={21} />
         </span>
         <span className="brand-text">
           <span className="brand-name">BRAIN NEXUS</span>
           <span className="brand-sub">Synapse OS</span>
+          <span className="sr-only">, to the overview</span>
         </span>
       </Link>
       {!kind && OUTSIDE_PAGES[pathname] ? null : <QuickFind />}

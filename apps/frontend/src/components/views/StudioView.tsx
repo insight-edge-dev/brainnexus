@@ -405,7 +405,7 @@ function ConnectedStudio() {
               }}
             >
               {brandList.length === 0 ? (
-                <EmptyState icon="users" title="No brands in scope">The operator scope has no brands to create content for.</EmptyState>
+                <EmptyState icon="users" title="No brand to make content for">Your account belongs to no brand yet. An administrator of the client adds it.</EmptyState>
               ) : (
                 <div className="form-grid">
                   <div className="field">
@@ -482,7 +482,7 @@ function ConnectedStudio() {
                       {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
                       {busy ? "Running workflow…" : "Generate sample content"}
                     </button>
-                    <span className="small muted">Runs {engine === "central_brain" ? "CentralBrainWorkflow" : "ContentTaskWorkflow"} on local Temporal · zero spend · no delivery</span>
+                    <span className="small muted">{engine === "central_brain" ? "All steps of the Central Brain" : "One short order"} · costs nothing · nothing is delivered</span>
                   </div>
                 </div>
               )}

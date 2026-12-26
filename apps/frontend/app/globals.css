@@ -215,7 +215,9 @@ main { flex: 1; padding: 28px; outline: none; width: 100%; max-width: 1530px; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-main { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
-.stack { display: grid; gap: 14px; align-content: start; }
+/* the one column may be narrower than its widest part: a table scrolls inside its box, not the page */
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+td .stack { grid-template-columns: auto; }
 .rule-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 2fr) auto; gap: 0.6rem; align-items: center; }
 .obs-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.3fr) auto; gap: 0.6rem; align-items: center; }
 .check-row { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.84rem; color: var(--text-2); }
@@ -352,10 +354,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* ---------- Lists ---------- */
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.55rem 1rem; margin: 0; font-size: 0.85rem; }
 .kv dt { color: var(--text-3); }
+.kv dd .badge { white-space: normal; }
 .kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list-row { display: flex; align-items: center; gap: 0.75rem; padding: 13px 18px; border-bottom: 1px solid #263646; }
 .list-row:last-child { border-bottom: none; }
+.list-row.stack { display: grid; }
 .list-row .grow { flex: 1; min-width: 0; }
 .list-title { font-weight: 600; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; }
 .list-sub { font-size: 0.74rem; color: var(--text-3); }
@@ -455,7 +459,12 @@ dialog.modal::backdrop { background: rgba(3, 7, 13, 0.79); backdrop-filter: blur
   .bottom-nav { display: flex; }
   .workspace { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
   .topbar-right { min-width: 0; } .topbar-right .btn { max-width: 6.4rem; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .find-button { flex: none; min-width: 40px; min-height: 40px; justify-content: center; margin-left: auto; padding: 0.55rem; } .find-button span, .find-button kbd { display: none; } .topbar-right { margin-left: 0; }
+  .find-button { flex: none; min-width: 40px; min-height: 40px; justify-content: center; margin-left: auto; padding: 0.55rem; } .find-button kbd { display: none; } .topbar-right { margin-left: 0; }
+  /* only the sign is seen here; the name is still read out */
+  .find-button { position: relative; } .find-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* what opens something is high enough for a finger */
+  summary { padding-block: 5px; }
+  a.cell-title, a.list-title, .link-btn, main select { min-height: 28px; } a.cell-title { justify-content: center; } a.list-title { display: flex; align-items: center; }
 }
 @media (max-width: 760px) {
   .grid-2, .grid-3, .form-grid, .scope-form, .rule-row, .obs-row { grid-template-columns: minmax(0, 1fr); }

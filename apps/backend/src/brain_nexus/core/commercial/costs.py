@@ -121,6 +121,12 @@ class Orders:
         """What each run made: its place in the content list, its workflow, what the checks and the people said."""
         if not runs:
             return {}
+        # a piece goes on in the version that a person edited: what that one became counts for the orders of the first
+        now = {r["run"]: r["now"] for r in conn.execute(text(
+            "WITH RECURSIVE v AS (SELECT r AS run, r AS now, 0 AS n FROM unnest(CAST(:r AS text[])) r UNION ALL SELECT v.run,"
+            " e.execution_id::text, v.n + 1 FROM v JOIN brain_executions e ON e.tenant_id=:t AND"
+            " e.objective->'manual_edit'->>'source_run_id' = v.now) SELECT DISTINCT ON (run) run, now FROM v WHERE n > 0 ORDER BY run, n DESC"),
+            {"t": tenant, "r": runs}).mappings()}
         out = {}
         for r in conn.execute(text(
                 "SELECT e.execution_id, e.spec_workflow_id, e.objective->>'kind' AS kind, e.objective->>'pipeline' AS pipeline,"
@@ -129,12 +135,15 @@ class Orders:
                 " WHERE s->>'key'='evaluation' LIMIT 1) AS checked,"
                 " jsonb_path_exists(e.result, '$.stages[*] ? (@.key == \"approval\" && @.status == \"PASS\")') AS passed FROM brain_executions e LEFT JOIN approvals a ON a.tenant_id=e.tenant_id"
                 " AND a.approval_id::text = e.result->'state'->>'approval_id' WHERE e.tenant_id=:t AND e.execution_id::text = ANY(:r)"),
-                {"t": tenant, "r": runs}).mappings():
+                {"t": tenant, "r": [*runs, *now.values()]}).mappings():
             made = r["kind"] == "production_run_b9c"
             out[str(r["execution_id"])] = {
                 "workflow": r["spec_workflow_id"], "format": r["pipeline"], "title": r["title"], "platform": None, "decision": r["decision"],
                 "checked": r["checked"], "delivered": _delivered(r["run_status"], r["decision"], r["passed"]) if made else None,
                 "content_id": f"pr-{r['execution_id']}" if made else None}
+        for run, last in now.items():
+            if run in out and last in out:
+                out[run] |= {k: out[last][k] for k in ("title", "decision", "delivered")}
         for r in conn.execute(text(  # a piece that an automation made is listed under the automation's first run
                 "SELECT r.detail->'result'->>'run_id' AS run, o.run_id AS root FROM automation_runs r JOIN automation_runs o ON"
                 " o.tenant_id=r.tenant_id AND o.idempotency_key = split_part(split_part(r.idempotency_key, ':retry:', 1), ':auto:', 1)"

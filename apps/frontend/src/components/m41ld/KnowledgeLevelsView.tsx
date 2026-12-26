@@ -169,7 +169,7 @@ function Overview({ mode, adminBlock, tenant, brand, grants, clientViewer, platf
         <div className="card-head">
           <div>
             <h2 id={`${id}-h`}>Composer preview</h2>
-            <p className="small muted">The same single, deterministic composer the Central Brain calls: authorization first, then retrieval, then ranking by the active weights.</p>
+            <p className="small muted">Exactly what the agents get: first what this brand may use, then what fits the subject, the most useful first.</p>
           </div>
         </div>
         <form

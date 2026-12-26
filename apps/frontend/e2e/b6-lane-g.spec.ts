@@ -109,7 +109,7 @@ test.describe("budget, readiness, media, session, memory offline", () => {
     await expect(page.getByTestId("budget-denied")).toHaveText("0");
     const syn = page.getByTestId("budget-synthetic");
     await expect(syn.getByTestId("synthetic-label")).toBeVisible();
-    await expect(syn).toContainText("Not money, not spend");
+    await expect(syn).toContainText("It is not money and proves nothing about real costs");
     await expect(page.getByTestId("budget-wallet-granted")).toHaveAttribute("data-value", String(1_000_000));
     await expect(page.getByTestId("budget-wallet-billed")).toHaveText("Unknown");
     await noForbiddenControls(page);

@@ -143,7 +143,7 @@ function ConnectedSpend() {
     return (
       <>
         <Header />
-        <LoadingState label="Loading spend data from the connected sandbox…" kpis={4} rows={1} />
+        <LoadingState label="Loading the spending…" kpis={4} rows={1} />
       </>
     );
   }
@@ -189,8 +189,8 @@ function ConnectedSpend() {
           </p>
           {allowed === false && realConsumed === 0 ? (
             <Notice tone="ok" icon="check">
-              Sandbox status: <strong>zero spend</strong> (real cap 0 and no real consumption reported). Content generation uses
-              the mock AI provider only; it is metered in synthetic microcredits and never bills.
+              <strong>Zero spend</strong>: the limit for real calls is 0 and no real use is reported. Content is made by the test
+              model only; it is counted in test credits and never billed.
             </Notice>
           ) : (
             <Notice tone="warn" icon="alert">
@@ -206,7 +206,7 @@ function ConnectedSpend() {
           <div className="card-head">
             <div>
               <h2>
-                Provider access &amp; usage (connected sandbox, mock) <SyntheticLabel />
+                Provider access &amp; usage (test model) <SyntheticLabel />
               </h2>
               <p>From the stored record of spending</p>
             </div>
@@ -216,7 +216,7 @@ function ConnectedSpend() {
           ) : (
             <div className="table-wrap">
               <table>
-                <caption>Sandbox provider usage — synthetic, not evidence</caption>
+                <caption>Use of the providers: test data, no evidence</caption>
                 <thead>
                   <tr>
                     <th scope="col">Provider</th>

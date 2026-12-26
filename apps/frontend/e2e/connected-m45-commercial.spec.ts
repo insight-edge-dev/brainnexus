@@ -3,6 +3,7 @@
  * backend. Every amount is an invented example. Each page is also checked at six sizes of screen.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import type { ClientsData, CostReport, CostSum, InvoiceList, InvoiceOut, MyPlan, OrderOut, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
@@ -21,6 +22,7 @@ async function sizes(page: Page, name: string) {
     expect(wide, `${name}: the page scrolls sideways at ${width}`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${width}.png`, fullPage: true });
   }
+  await usable(page, name);
 }
 
 const cost = (over: Partial<OrderOut["cost"]> = {}): OrderOut["cost"] => ({ class: "measured", currency: "USD", example: false, fx_rate: "70", fx_ref: "fx", inr_micropaisa: 210_000_000, micro: 30_000, rate_ref: null, ...over });
@@ -137,7 +139,7 @@ test("credits given by hand: a repeat after a lost answer carries the same key, 
 });
 
 const PLAN: MyPlan = {
-  subscription: SUB, history: [], limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, monthly_credit_limit_microcredits: null,
+  subscription: SUB, history: [], limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, own_brands_only: false, monthly_credit_limit_microcredits: null,
   credit_price: { version: 1, currency: "INR", micropaisa: 900 * M, status: "EXAMPLE" }, payments_on: false,
 };
 
@@ -150,9 +152,10 @@ test("a client's own plan: an example price says so, a stopped plan says so, and
   await expect(page.getByTestId("my-documents")).toContainText("SIM-2026-0001");
   await sizes(page, "my-plan");
   await page.unrouteAll();
-  const log = await installM37(page, { ...m37Gets(CTX_VIEWER), "my-plan": { ...PLAN, sees_documents: false, credit_price: null, subscription: { ...SUB, price_paisa: null } } });
+  const log = await installM37(page, { ...m37Gets(CTX_VIEWER), "my-plan": { ...PLAN, sees_documents: false, own_brands_only: true, credit_price: null, subscription: { ...SUB, price_paisa: null } } });
   await page.goto("/plan");
   await expect(page.getByTestId("my-credits")).toBeVisible();
+  await expect(page.getByTestId("own-brands-only")).toContainText("only the pieces of the brands you work for");
   await expect(page.getByTestId("my-documents")).toHaveCount(0);
   expect(log.calls.filter((c) => c.path === "my-plan/invoices")).toHaveLength(0);
 });

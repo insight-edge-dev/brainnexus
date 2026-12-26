@@ -9,6 +9,7 @@ import { useCallback, useState } from "react";
 import type { IncidentAckList, WatchdogFreezeOut, WatchdogIncidentOut } from "../../contracts/generated";
 import { formatUtc, humanize } from "../../lib/format";
 import { healthApi } from "../../lib/health-client";
+import { partName } from "../../lib/part-names";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { Icon } from "../ui/Icon";
@@ -45,7 +46,7 @@ export function WatchdogIncidents({ incidents, freezes, canAcknowledge }: { inci
                   <span className="svc-icon"><Icon name="alert" size={16} /></span>
                   <div className="grow" style={{ minWidth: 200 }}>
                     <div className="list-title" style={{ whiteSpace: "normal" }}>
-                      <code>{i.service_id}</code> {KIND[i.kind] ?? humanize(i.kind)} · {i.service_recovered ? "works again" : "not working again yet"}
+                      {partName(i.service_id)}: {KIND[i.kind] ?? humanize(i.kind)} · {i.service_recovered ? "works again" : "not working again yet"}
                     </div>
                     <div className="list-sub" style={{ whiteSpace: "normal" }}>
                       since {formatUtc(i.opened_at)} · {i.severity} · {i.acknowledged ? "acknowledged at the watchdog" : "not acknowledged at the watchdog"}
@@ -108,7 +109,7 @@ export function WatchdogIncidents({ incidents, freezes, canAcknowledge }: { inci
           }
         >
           <p>
-            <code>{target.service_id}</code> {KIND[target.kind] ?? humanize(target.kind)}, since {formatUtc(target.opened_at)}. {target.service_recovered ? "It works again." : "It has not answered since."}
+            {partName(target.service_id)}: {KIND[target.kind] ?? humanize(target.kind)}, since {formatUtc(target.opened_at)}. {target.service_recovered ? "It works again." : "It has not answered since."}
           </p>
           <p>This records your name and your reason. It repairs nothing and does not close the incident at the watchdog.</p>
         </ReasonDialog>

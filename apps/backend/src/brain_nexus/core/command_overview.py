@@ -261,6 +261,7 @@ class CommandOverview:
             scopes = [*scopes, (operator_tenant(), None)]
         rows: list[dict[str, Any]] = []
         total, people = 0, set()
+        names: dict[str, str] = {}
         kind = "event->'envelope'->>'event_type'"
         who = "event->'envelope'->>'actor_id'"
         where = (f"tenant_id = :t AND created_at >= :since AND {kind} !~ :reads AND (:all OR {kind} !~ :machine)"
@@ -270,18 +271,24 @@ class CommandOverview:
                  "reads": READS, "machine": TECHNICAL, "all": technical}
             with self.db.scoped(tid) as conn:
                 name = conn.execute(text("SELECT coalesce(display_name, name) FROM tenants WHERE tenant_id = :t"), {"t": tid}).scalar()
+                called = {r[0]: r[1] for r in conn.execute(text(
+                    "SELECT actor_id, display_name FROM client_team_members WHERE tenant_id = :t"), {"t": tid})}
                 for w, c in conn.execute(text(f"SELECT {who}, count(*) FROM audit_log WHERE {where} GROUP BY 1"), a):
                     people.add(w)
+                    if w in called:
+                        names.setdefault(w, called[w])
                     total += c if actor in (None, w) else 0
                 rows += [{"seq": r["chain_index"], "tenant_id": tid, "client_name": name or "Platform", "action": r["action"],
-                          "actor_id": r["actor_id"], "brand_id": r["brand_id"], "subject": r["ref"], "at": _iso(r["created_at"])}
+                          "actor_id": r["actor_id"], "actor_name": called.get(r["actor_id"]), "brand_id": r["brand_id"],
+                          "subject": r["ref"], "at": _iso(r["created_at"])}
                          for r in conn.execute(text(
                              f"SELECT chain_index, {kind} AS action, {who} AS actor_id, event->'envelope'->>'brand_id' AS brand_id,"
                              f" event->'envelope'->>'payload_ref' AS ref, created_at FROM audit_log WHERE {where}"
                              f" AND (CAST(:a AS text) IS NULL OR {who} = :a) ORDER BY chain_index DESC LIMIT :n"), a).mappings()]
         self.center._audit(p, "platform.activity.viewed", {"client": tenant_id})
         rows.sort(key=lambda r: (r["at"], r["seq"]), reverse=True)
-        return {"items": rows[off:off + lim], "total": total, "people": sorted(x for x in people if x), "days": days}
+        return {"items": rows[off:off + lim], "total": total, "people": sorted(x for x in people if x), "names": names,
+                "days": days}
 
 
 __all__ = ["CommandOverview", "DAYS"]

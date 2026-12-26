@@ -4,6 +4,7 @@
  * in the backend. Every page is also checked at a phone's width.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
 import { CTX_EDITOR, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 import { job, m39Gets } from "./fixtures/m39-backend";
@@ -43,6 +44,7 @@ async function allWidths(page: Page, name: string, testId: string) {
     expect(box.page, `${name}: the page scrolls sideways`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId(testId).screenshot({ path: `${SHOTS}/${name}-${width}.png` });
   }
+  await usable(page, name);
 }
 
 async function openPiece(page: Page, item: unknown, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {

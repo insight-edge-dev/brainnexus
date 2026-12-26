@@ -79,7 +79,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                   <div className="card-body stack">
                     {runs.state.status === "error" && runs.state.error ? (
                       <p className="small muted" data-testid="why-runs-error">
-                        The execution list is not available to this principal ({runs.state.error.error_code}). Enter an execution id instead.
+                        The execution list is not available to your account ({runs.state.error.error_code}). Enter an execution id instead.
                       </p>
                     ) : !runs.state.data ? (
                       <p className="small muted">Loading recent executions…</p>

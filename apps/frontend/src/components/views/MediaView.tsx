@@ -233,7 +233,7 @@ function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; off
         <dd>{(i.problems ?? []).length ? (i.problems ?? []).join("; ") : "None recorded"}</dd>
         <dt>Provenance</dt>
         <dd>
-          {humanize(a.provenance.source)} · licence {a.provenance.license_status}
+          {a.provenance.source === "sandbox_rendered" ? "Made on this server" : humanize(a.provenance.source)} · licence {a.provenance.license_status}
           {a.provenance.license_evidence_ref ? ` · evidence ${a.provenance.license_evidence_ref}` : ""} · recorded by {a.provenance.recorded_by ?? "unknown"}
         </dd>
         <dt>Publish rights</dt>

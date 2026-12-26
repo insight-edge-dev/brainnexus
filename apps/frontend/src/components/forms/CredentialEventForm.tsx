@@ -51,7 +51,7 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
 
   const toolList = tools.split(",").map((t) => t.trim()).filter(Boolean);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (!PATTERNS.connector.test(connector)) errors.push("Connector ID: letters, digits, _ . - only");
   if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Where the credential is kept (client/brand/connection/name, lowercase), never the secret itself");
   if (!PATTERNS.role.test(grantee)) errors.push("Who receives it: the number of an agent, A01 to A65");

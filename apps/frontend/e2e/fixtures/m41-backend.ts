@@ -209,8 +209,8 @@ export function universe(admin: boolean, search: string) {
 }
 
 export function activity(over: Record<string, unknown> = {}) {
-  const entry = (seq: number, action: string, o: Record<string, unknown> = {}) => ({ action, actor_id: "fx-editor", at: T2, brand_id: "fx-brand-a", client_name: "Fixture Client A", seq, subject: null, tenant_id: "fx-client-a", ...o });
-  return { days: 7, items: [entry(3, "content.approved", { actor_id: "fx-approver", subject: CID }), entry(2, "content_request.created"), entry(1, "automation.run.started", { actor_id: "fx-worker" })], people: ["fx-approver", "fx-editor", "fx-worker"], total: 3, ...over };
+  const entry = (seq: number, action: string, o: Record<string, unknown> = {}) => ({ action, actor_id: "fx-editor", actor_name: null, at: T2, brand_id: "fx-brand-a", client_name: "Fixture Client A", seq, subject: null, tenant_id: "fx-client-a", ...o });
+  return { days: 7, items: [entry(3, "content.approved", { actor_id: "fx-approver", subject: CID }), entry(2, "content_request.created", { actor_name: "Fixture Editor" }), entry(1, "automation.run.started", { actor_id: "fx-worker" })], names: { "fx-editor": "Fixture Editor" }, people: ["fx-approver", "fx-editor", "fx-worker"], total: 3, ...over };
 }
 
 export const ADMIN_CLIENTS = [
@@ -220,7 +220,7 @@ export const ADMIN_CLIENTS = [
 
 export function published(over: Record<string, unknown> = {}) {
   return {
-    explanation: "Live publishing is OFF in this sandbox, so no platform has published anything. Scheduled and synthetic deliveries are not publications.",
+    explanation: "Live publishing is switched off, so no platform has published anything and none can have confirmed it. A planned time is a plan, not a publication.",
     items: [], limit: 25, live_publishing: "OFF", not_publications: { prepared_schedules: 2, synthetic_deliveries: 1, synthetic_receipts: 1, private_uploads: 0 }, offset: 0,
     rule: "a non-synthetic job in state PUBLISHED with a platform reference and a receipt", total: 0, ...over,
   };
@@ -233,6 +233,12 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
     "portal/me": portalMe(kind),
     "command-overview": command(kind === "admin"),
     activity: activity(),
+    "me/profile": {
+      actor_id: portalMe(kind).actor_id, brands: [{ brand_id: "fx-brand-a", name: "Fixture Brand A" }], client_name: "Fixture Client A", every_brand: kind !== "viewer",
+      ...(kind === "admin" || kind === "viewer"
+        ? { display_name: null, may_rename: false, reason: "Your account is not in the team list of a client, so no name is kept for it.", version: null }
+        : { display_name: "Fixture Editor", may_rename: true, reason: null, version: 3 }),
+    },
     "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
     "content/items": list([summary()]),
     "content/board": board({ awaiting_approval: [summary()] }),

@@ -672,7 +672,7 @@ class Library:
     def review(self, p: Principal, level: str, tenant_id: str | None, entry_id: str, version: int, decision: str,
                note: str | None) -> dict[str, Any]:
         """Another person approves a version (it may then support a statement), or refuses it (it is taken out of use). For a
-        version that was held back because it reads like an instruction, an approval also puts it into use."""
+        version that was held back because of its text, an approval also puts it into use."""
         at, _ = self._change(p, level, tenant_id, entry_id)
         if not p.human:
             raise ClientError(403, "HUMAN_REQUIRED", "a person decides")
@@ -690,7 +690,7 @@ class Library:
             odd = held and conn.execute(text(f"SELECT 1 FROM {at.table} WHERE entry_id=:e AND entry_version=:v AND status='quarantined' LIMIT 1"),
                                         {"e": e["entry_id"], "v": version}).first() is not None
             if odd and good and len((note or "").strip()) < 10:
-                raise ClientError(422, "NOTE_REQUIRED", "say why this text may be used although it reads like an instruction")
+                raise ClientError(422, "NOTE_REQUIRED", "say why this text may be used")
             state = "approved" if good else "rejected"
             par = {"s": state, "a": p.actor_id, "n": (note or "").strip()[:1000] or None, "e": e["entry_id"], "v": version}
             conn.execute(text("UPDATE knowledge_entry_versions SET review_state=:s, reviewed_by=:a, reviewed_at=now(), review_note=:n"

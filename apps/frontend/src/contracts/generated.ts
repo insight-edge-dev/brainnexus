@@ -144,6 +144,7 @@ export interface ActivationPhaseIn {
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
+  "actor_name": string | null;
   "at": string;
   "brand_id": string | null;
   "client_name": string;
@@ -155,6 +156,7 @@ export interface ActivityEntry {
 export interface ActivityList {
   "days": number;
   "items": ActivityEntry[];
+  "names": Record<string, string>;
   "people": string[];
   "total": number;
 }
@@ -5596,6 +5598,8 @@ export interface GuardianIncident {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -5622,6 +5626,8 @@ export interface GuardianIncidentDetail {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -7644,6 +7650,8 @@ export interface MapNode {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -7700,6 +7708,8 @@ export interface MapPlatform {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -8292,6 +8302,7 @@ export interface MyPlan {
   "history": SubscriptionEvent[];
   "limits": LimitUse[];
   "monthly_credit_limit_microcredits": number | null;
+  "own_brands_only": boolean;
   "payments_on": boolean;
   "sees_documents": boolean;
   "subscription": SubscriptionOut | null;
@@ -8668,6 +8679,22 @@ export interface OverviewPerformance {
   "reason": string;
   "reported": boolean;
   "views": number | null;
+}
+
+export interface OwnNameIn {
+  "display_name": string;
+  "expected_version": number;
+}
+
+export interface OwnProfileOut {
+  "actor_id": string;
+  "brands": ProfileBrand[];
+  "client_name": string | null;
+  "display_name": string | null;
+  "every_brand": boolean;
+  "may_rename": boolean;
+  "reason": string | null;
+  "version": number | null;
 }
 
 export interface OwnerDecisionGroup {
@@ -10564,6 +10591,11 @@ export interface ProductionStageModel {
 export interface ProductionStatusCount {
   "count": number;
   "status": string;
+}
+
+export interface ProfileBrand {
+  "brand_id": string;
+  "name": string;
 }
 
 export interface ProfileStatus {
