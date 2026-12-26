@@ -61,7 +61,7 @@ function Header() {
     <LdHeader
       area="client"
       title="Learning Center"
-      subtitle="Versioned learning proposals with a synthetic offline evaluation, independent human approval, activation and rollback. No fine-tuning, no automatic application and no learning across clients."
+      subtitle="Improvements proposed from experience. Each one is tested, approved by a second person, and can be taken back. Nothing is learned across clients."
       actions={<LdTabs area="client" current="/learning" />}
     />
   );
@@ -117,7 +117,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           </div>
           {clientViewer ? (
             <div className="notice warn section" data-testid="learning-internal">
-              <div>The Learning Center is internal: client viewers cannot read or change learning proposals (the backend answers FORBIDDEN).</div>
+              <div>The Learning Center is internal: read-only accounts can neither read nor change what is proposed here.</div>
             </div>
           ) : null}
           <BenchmarkCard state={bench.state} />
@@ -179,11 +179,11 @@ function BenchmarkCard({ state }: { state: { status: string; data: LearningBench
         </p>
       ) : !b ? (
         <p className="small muted" style={{ margin: 0 }}>
-          Loading the synthetic benchmark…
+          Loading the test benchmark…
         </p>
       ) : (
         <p className="small" style={{ margin: 0 }}>
-          <SyntheticMark synthetic={b.synthetic} /> Offline evaluation benchmark <code>{b.benchmark_id}</code> (sha256 <code>{shortId(b.benchmark_sha256, 12)}</code>, {b.cases.length} synthetic cases). Counts as evidence:{" "}
+          <SyntheticMark synthetic={b.synthetic} /> Offline evaluation benchmark <code>{b.benchmark_id}</code> (checksum <code>{shortId(b.benchmark_sha256, 12)}</code>, {b.cases.length} test cases). Counts as evidence:{" "}
           <strong data-testid="learning-benchmark-evidence">{b.counts_as_evidence ? "YES" : "NO"}</strong>. An evaluation result only decides whether a proposal may be approved; it never satisfies a gate.
         </p>
       )}
@@ -200,7 +200,7 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
     a.run(async () => {
       const r = await learningApi.transition(p.proposal_id, action, { ...scope, reason: reason ?? null }, ldKey(`learning-${action}`));
       onChanged();
-      if (action === "evaluate") return `Evaluated v${r.version}: ${evaluationPassed(r.evaluation) ? "every check passed" : "a check failed (it cannot be approved)"} · synthetic, not evidence.`;
+      if (action === "evaluate") return `Evaluated v${r.version}: ${evaluationPassed(r.evaluation) ? "every check passed" : "a check failed (it cannot be approved)"} · test data, not evidence.`;
       if (action === "rollback") return `Rolled back v${r.version}. ${r.restored ? `Version ${shortId(r.restored)} is active again.` : "No previous version: the code defaults apply."}`;
       return `${humanize(r.kind)} v${r.version} is now ${humanize(r.status).toLowerCase()}.`;
     });
@@ -224,7 +224,7 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
                 <tr>
                   <th scope="col">Proposal</th>
                   <th scope="col">Status</th>
-                  <th scope="col">Synthetic evaluation</th>
+                  <th scope="col">Test evaluation</th>
                   <th scope="col">Change control</th>
                   <th scope="col">Decisions</th>
                   <th scope="col">Actions</th>
@@ -361,7 +361,7 @@ function PayloadLine({ p }: { p: LearningProposalOut }) {
       </div>
     );
   }
-  return <div className="cell-sub">payload sha256 {shortId(p.payload_sha256, 12)}</div>;
+  return <div className="cell-sub">checksum {shortId(p.payload_sha256, 12)}</div>;
 }
 
 type Kind = "retrieval_weighting" | "strategy";
@@ -431,7 +431,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
               ldKey("learning-create"),
             );
             onCreated();
-            return `Proposed ${humanize(r.kind).toLowerCase()} v${r.version} (${r.target_key}). Next: run the synthetic evaluation.`;
+            return `Proposed ${humanize(r.kind).toLowerCase()} v${r.version} (${r.target_key}). Next: run the test evaluation.`;
           });
         }}
       >
@@ -624,7 +624,7 @@ function FromExecution({ tenant, brand, blocked, onCreated }: { tenant: string; 
         <div>
           <h2 id={`${id}-h`}>Seed from an approved analytics report</h2>
           <p className="small muted">
-            A W16 metric report or W18 optimization proposal of this brand, once an independent approver gave it GO, can seed one strategy proposal. The backend adds the citation (the report, its decision and the knowledge references recorded for it); the topic mix is yours. It stays a proposal: the synthetic evaluation and an independent approval still apply.
+            A performance report or an improvement proposal of this brand that a second person approved can start one strategy proposal. The system adds the citation (the report, its decision and its sources); the topic mix is yours. It stays a proposal: the test evaluation and an independent approval still apply.
           </p>
         </div>
       </div>
@@ -642,7 +642,7 @@ function FromExecution({ tenant, brand, blocked, onCreated }: { tenant: string; 
         }}
       >
         <div className="field">
-          <label htmlFor={`${id}-x`}>Execution id (W16 or W18)</label>
+          <label htmlFor={`${id}-x`}>Number of the report&apos;s run</label>
           <input id={`${id}-x`} className="input" value={executionId} maxLength={36} onChange={(e) => setExecutionId(e.target.value)} data-testid="learning-execution-id" />
         </div>
         <div className="field">

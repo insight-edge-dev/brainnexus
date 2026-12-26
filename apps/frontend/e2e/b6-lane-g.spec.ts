@@ -87,8 +87,8 @@ test.describe("guardian consoles offline", () => {
       const r = parseObservations(wf, raw);
       return r.ok ? "" : r.errors.join(" | ");
     };
-    expect(bad("W27", "{not json")).toContain("not valid JSON");
-    expect(bad("W27", "[]")).toContain("must be a JSON object");
+    expect(bad("W27", "{not json")).toContain("not readable");
+    expect(bad("W27", "[]")).toContain("not in the expected form");
     expect(bad("W27", '{"assets": []}')).toContain('unknown key "assets"');
     expect(bad("W28", '{"assets": [1]}')).toContain("array of objects");
     expect(bad("W27", JSON.stringify({ billing: Array.from({ length: 11 }, () => ({})) }))).toContain("at most 10");
@@ -150,7 +150,7 @@ test.describe("budget, readiness, media, session, memory offline", () => {
     await expect(page.locator("h1")).toHaveText("Media Tools");
     await expect(page.getByTestId("media-library-state")).toHaveAttribute("data-state", "OK");
     await expect(page.getByTestId("media-asset")).toHaveCount(1);
-    await expect(page.getByTestId("media-render-scope")).toContainText("playback tested: false");
+    await expect(page.getByTestId("media-render-scope")).toContainText("does not play it");
     await page.getByTestId("media-asset-toggle").click();
     const d = page.getByTestId("asset-detail");
     await expect(d.getByTestId("asset-inspection")).toContainText("not decoded or played");
@@ -189,16 +189,16 @@ test.describe("budget, readiness, media, session, memory offline", () => {
   test("/session: principal, IdP PENDING with honest text, signed out, sign-in/out disabled, no token entry", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/session");
-    await expect(page.locator("h1")).toHaveText("Session & Sign-in");
+    await expect(page.locator("h1")).toHaveText("My account");
     await expect(page.getByTestId("session-actor")).toHaveText("sample-operator");
-    await expect(page.getByTestId("session-roles")).toHaveText("brand_editor");
+    await expect(page.getByTestId("session-roles")).toHaveText("Editor");
     await expect(page.getByTestId("session-scope")).toHaveCount(1);
     await expect(page.getByTestId("auth-status")).toHaveAttribute("data-oidc", "PENDING");
     await expect(page.getByTestId("session-idp")).toHaveAttribute("data-state", "PENDING");
     await expect(page.getByTestId("auth-pending-text")).toHaveText("Sign-in unavailable: identity provider decision pending.");
     await expect(page.getByTestId("auth-login-available")).toHaveText("No");
     await expect(page.getByTestId("auth-session")).toHaveAttribute("data-state", "SIGNED_OUT");
-    await expect(page.getByTestId("auth-build-note")).toContainText("cannot complete in this build");
+    await expect(page.getByTestId("auth-build-note")).toContainText("not possible until a sign-in service is set up");
     await expect(page.getByTestId("auth-sign-in")).toBeDisabled();
     await expect(page.getByTestId("auth-sign-out")).toBeDisabled();
     await expect(page.locator("main input, main textarea, main select")).toHaveCount(0);

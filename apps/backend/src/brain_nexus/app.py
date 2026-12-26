@@ -297,6 +297,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
+    from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)
+    app.include_router(build_overview_router(sandbox))  # command overview of both portals, activity history
     from brain_nexus.sandbox.content_strategy_router import build_content_strategy_router  # Mission 44: D-11, D-12, D-16
     app.include_router(build_content_strategy_router(sandbox))  # …/content-strategy, …/contract-records, …/platform/release
     from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
@@ -315,11 +317,19 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
+    from brain_nexus.sandbox.conversions_router import build_conversions_router  # Mission 45
+    app.include_router(build_conversions_router(sandbox))  # /sandbox/v1/conversions + …/webhooks/conversions (HMAC)
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
         app.include_router(_r)
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
+    from brain_nexus.sandbox.commercial_router import build_commercial_router
+    from brain_nexus.sandbox.my_plan_router import build_my_plan_router
+    _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
+    app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
+    app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
 
     @app.get("/healthz")
     def healthz() -> dict:

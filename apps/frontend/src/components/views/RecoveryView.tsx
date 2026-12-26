@@ -13,18 +13,19 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, useActor } from "../forms/shared";
 
+const WANT: Record<NonNullable<RecoveryEventCreate["requested_action"]>, string> = { assess: "What went wrong", resume: "Whether it can continue", rollback: "How to go back" };
 type Trigger = RecoveryEventCreate["trigger"];
 const ACTIONS: NonNullable<RecoveryEventCreate["requested_action"]>[] = ["assess", "resume", "rollback"];
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W24"
+      eyebrow="Operations"
       title="Failure Recovery"
-      subtitle="For one failed or held execution: A45 claims the failure event idempotently (a duplicate is a no-op), A03 checkpoints the subject, A47 classifies it (bounded backoff for transient failures only, dead-letter when repeated, block when permanent, reconcile when a side effect is possible), A29 reconciles receipts (never a re-publish), A47 plans the resume or rollback and A44 writes the incident report. A named human other than the requester decides in Approvals; nothing is retried automatically."
+      subtitle="When a run failed or stopped: what went wrong, whether anything left the platform, and a plan to continue or go back. A second person decides about the plan in Approvals; nothing is repeated by itself."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -46,8 +47,8 @@ function Resume({ brandId, r, offline, onDone }: { brandId: string; r: RecoveryE
     return (
       <p className="muted" data-testid="w24-resume-state" data-state={approved ? "NOT_ALLOWED" : "WAITING"}>
         {approved
-          ? `The approved plan does not allow a resume${r.refusals?.length ? `: ${r.refusals.join("; ")}` : ""}.`
-          : "A resume is possible only after an independent human GO of a plan that allows it (watchdog re-checked, fail closed)."}
+          ? `The approved plan does not allow to continue${r.refusals?.length ? `: ${r.refusals.join("; ")}` : ""}.`
+          : "It can continue only after a second person has approved a plan that allows it. The state of the system is checked again before."}
       </p>
     );
   }
@@ -67,7 +68,7 @@ function Resume({ brandId, r, offline, onDone }: { brandId: string; r: RecoveryE
     <div className="stack" data-testid="w24-resume-state" data-state="APPROVED">
       <div className="btn-row">
         <button type="button" className="btn" disabled={busy || offline || !!out} onClick={resume} data-testid="w24-resume-button">
-          <Icon name="refresh" size={14} /> {busy ? "Resuming…" : "Resume the subject run (new key; ends at its own human decision)"}
+          <Icon name="refresh" size={14} /> {busy ? "Continuing…" : "Continue the run (it stops again at its own decision by a person)"}
         </button>
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
@@ -86,45 +87,45 @@ function EventDetail({ r, brandId, offline, onDone }: { r: RecoveryEventResult; 
       run={{ ...r, approval_id: r.approval_id ?? null }}
       testId="w24-run"
       title={<>Recovery of {r.subject_workflow_id ?? "execution"} <code>{shortId(r.subject_execution_id)}</code> <SyntheticLabel /></>}
-      approvalWhat="whether this recovery plan goes ahead (approval applies nothing by itself)"
-      stepsFallback={<p className="muted">The W24 summary carries the claim, checkpoint, disposition, reconciliation, plan and incident below, not a per-step trace.</p>}
+      approvalWhat="whether this plan goes ahead (the approval itself changes nothing)"
+      stepsFallback={<p className="muted">Below are the state of the run, what was already done and the plan.</p>}
     >
       <dl className="kv">
-        <dt>Trigger</dt>
+        <dt>What happened</dt>
         <dd>{humanize(r.trigger) || "—"}</dd>
-        <dt>Claim</dt>
+        <dt>First report of it</dt>
         <dd>
           {humanize(r.claim_decision) || "not reached"}
-          {r.duplicate_of ? ` · duplicate of ${shortId(r.duplicate_of)} (no-op)` : ""}
+          {r.duplicate_of ? ` · the same as ${shortId(r.duplicate_of)}, nothing done twice` : ""}
         </dd>
-        <dt>Checkpoint</dt>
+        <dt>Last safe point</dt>
         <dd>
           {humanize(r.checkpoint_decision) || "not reached"}
           {r.failed_step ? ` · failed step ${r.failed_step}` : ""}
         </dd>
-        <dt>Disposition</dt>
+        <dt>Proposal</dt>
         <dd data-testid="w24-disposition">
           {humanize(r.disposition) || "not reached"}
           {r.category ? ` · ${humanize(r.category)}` : ""}
           {r.retry_attempt != null ? ` · attempt ${r.retry_attempt}` : ""}
-          {(r.retry_schedule_s ?? []).length ? ` · backoff ${(r.retry_schedule_s ?? []).join("s, ")}s` : ""}
+          {(r.retry_schedule_s ?? []).length ? ` · waiting times ${(r.retry_schedule_s ?? []).join("s, ")}s` : ""}
         </dd>
-        <dt>Reconciliation</dt>
+        <dt>What left the platform</dt>
         <dd data-testid="w24-reconcile">{humanize(r.reconcile_state) || "not reached"}</dd>
         <dt>Plan</dt>
         <dd>
-          {humanize(r.plan_kind) || "none"} · resume allowed: {r.resume_allowed == null ? "not decided" : r.resume_allowed ? "yes" : "no"}
+          {humanize(r.plan_kind) || "none"} · may continue: {r.resume_allowed == null ? "not decided" : r.resume_allowed ? "yes" : "no"}
         </dd>
         <dt>Incident</dt>
         <dd>{r.incident_id ? `${r.incident_id} · severity ${r.severity ?? "unknown"}` : "not written"}</dd>
         <dt>Watchdog</dt>
-        <dd>{r.watchdog_available == null ? "unknown" : r.watchdog_available ? (r.watchdog_frozen ? "frozen" : "available, not frozen") : "unavailable (fail closed)"}</dd>
-        <dt>Applied</dt>
-        <dd>applied: {r.applied ? "yes" : "no"} · published: {r.published ? "yes" : "no"}</dd>
+        <dd>{r.watchdog_available == null ? "unknown" : r.watchdog_available ? (r.watchdog_frozen ? "frozen" : "available, not frozen") : "not available, so nothing continues"}</dd>
+        <dt>Result</dt>
+        <dd>plan carried out: {r.applied ? "yes" : "no"} · published: {r.published ? "yes" : "no"}</dd>
       </dl>
       <div className="grid grid-2">
         <div className="stack">
-          <h3>Corrective actions (proposals, not applied)</h3>
+          <h3>What is proposed (nothing is carried out yet)</h3>
           <ItemList
             testId="w24-actions"
             none="None proposed."
@@ -132,7 +133,7 @@ function EventDetail({ r, brandId, offline, onDone }: { r: RecoveryEventResult; 
           />
         </div>
         <div className="stack">
-          <h3>Refusals and checkpoint problems</h3>
+          <h3>What stands against it</h3>
           <ItemList none="None." items={[...(r.refusals ?? []), ...(r.checkpoint_problems ?? [])]} />
         </div>
       </div>
@@ -141,9 +142,9 @@ function EventDetail({ r, brandId, offline, onDone }: { r: RecoveryEventResult; 
   );
 }
 
-function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId: string; offline: boolean; triggers: string[]; actorId: string | null; onDone: () => void }) {
+function RecoveryForm({ brandId, start, offline, triggers, actorId, onDone }: { brandId: string; start: string; offline: boolean; triggers: string[]; actorId: string | null; onDone: () => void }) {
   const id = useId();
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(start);
   const [trigger, setTrigger] = useState<Trigger>("worker_failure");
   const [action, setAction] = useState<(typeof ACTIONS)[number]>("assess");
   const [eventRef, setEventRef] = useState("");
@@ -154,8 +155,8 @@ function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId
   const [result, setResult] = useState<RecoveryEventResult | null>(null);
   const errors: string[] = [];
   if (!brandId) errors.push("No brand in scope");
-  if (!PATTERNS.uuid.test(subject.trim())) errors.push("Subject execution ID: a lowercase UUID of a failed or held run");
-  if (eventRef && !PATTERNS.eventRef.test(eventRef)) errors.push("Event reference: letters, digits, _ . : - (up to 120)");
+  if (!PATTERNS.uuid.test(subject.trim())) errors.push("Number of the run: open the failed run and choose \"Repair this run\", or copy its number from there");
+  if (eventRef && !PATTERNS.eventRef.test(eventRef)) errors.push("Reference: letters, digits, _ . : - (up to 120)");
   if (note) {
     const e = lenErr("Note", note, 3, 500);
     if (e) errors.push(e);
@@ -188,20 +189,19 @@ function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId
     <section className="card" data-testid="w24-form">
       <div className="card-head">
         <div>
-          <h2>Report a failure event</h2>
-          <p>Runs W24 once for a failed or held execution of this brand. The same event twice is a recorded no-op. The outcome is a plan pending a human; nothing is retried here.</p>
+          <h2>{start ? "Repair this run" : "Look at a failed run"}</h2>
+          <p>Looks at one failed or stopped run of this brand. The result is a plan for a person; nothing is started again here.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
-            <label htmlFor={`${id}-subject`}>Subject execution ID</label>
+            <label htmlFor={`${id}-subject`}>Number of the run</label>
             <input id={`${id}-subject`} className="input" maxLength={36} value={subject} disabled={dis} onChange={(e) => setSubject(e.target.value)} data-testid="w24-subject" />
           </div>
           <div className="field">
-            <label htmlFor={`${id}-trigger`}>Trigger</label>
+            <label htmlFor={`${id}-trigger`}>What happened</label>
             <select id={`${id}-trigger`} className="select" value={trigger} disabled={dis} onChange={(e) => setTrigger(e.target.value as Trigger)}>
               {triggers.map((t) => (
                 <option key={t} value={t}>
@@ -211,40 +211,40 @@ function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId
             </select>
           </div>
           <div className="field">
-            <label htmlFor={`${id}-action`}>Requested action</label>
+            <label htmlFor={`${id}-action`}>What you want to know</label>
             <select id={`${id}-action`} className="select" value={action} disabled={dis} onChange={(e) => setAction(e.target.value as (typeof ACTIONS)[number])}>
               {ACTIONS.map((a) => (
                 <option key={a} value={a}>
-                  {humanize(a)}
+                  {WANT[a]}
                 </option>
               ))}
             </select>
           </div>
           <div className="field">
-            <label htmlFor={`${id}-ref`}>Failure event reference (optional)</label>
+            <label htmlFor={`${id}-ref`}>Reference of a message about it (optional)</label>
             <input id={`${id}-ref`} className="input" maxLength={120} value={eventRef} disabled={dis} onChange={(e) => setEventRef(e.target.value)} />
           </div>
           <label className="check-row">
             <input type="checkbox" checked={sideEffect} disabled={dis} onChange={(e) => setSideEffect(e.target.checked)} />
-            Signs of a partial external effect (reconcile, never retry)
+            Something may already have left the platform (then it is checked first and never simply repeated)
           </label>
           <div className="field span-2">
-            <label htmlFor={`${id}-note`}>Note (optional; treated as data)</label>
+            <label htmlFor={`${id}-note`}>Note for the person who decides (optional)</label>
             <input id={`${id}-note`} className="input" maxLength={500} value={note} disabled={dis} onChange={(e) => setNote(e.target.value)} />
           </div>
         </div>
         {!offline && <FormErrors errors={errors} testId="w24-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w24-submit">
-            <Icon name="activity" size={14} /> {busy ? "Running recovery…" : "Run recovery assessment (W24)"}
+            <Icon name="activity" size={14} /> {busy ? "Looking at the run…" : "Look at this run"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
         {result && (
           <SubmissionOutcome run={result} actorId={actorId} testId="w24-result" what="whether this recovery plan goes ahead">
             <p className="muted">
-              Disposition {humanize(result.disposition) || "not reached"} · reconciliation {humanize(result.reconcile_state) || "not reached"}
-              {result.duplicate_of ? ` · duplicate of ${shortId(result.duplicate_of)} (no-op)` : ""}.
+              Proposal: {humanize(result.disposition) || "not reached"} · check of what left the platform: {humanize(result.reconcile_state) || "not reached"}
+              {result.duplicate_of ? ` · the same as ${shortId(result.duplicate_of)}, nothing done twice` : ""}.
             </p>
           </SubmissionOutcome>
         )}
@@ -253,12 +253,12 @@ function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId
   );
 }
 
-export function RecoveryView({ mode }: { mode: ApiMode }) {
+export function RecoveryView({ mode, execution = "", brandId = "" }: { mode: ApiMode; execution?: string; brandId?: string }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const controls = useConsoleResource<RecoveryControlsOut>(mode, sandboxApi.recoveryControls, MOCK_RECOVERY_CONTROLS);
-  const [chosen, setChosen] = useState("");
+  const [chosen, setChosen] = useState(brandId);
   const brand = pickBrand(brands.state.data?.items, chosen);
   const load = useCallback(() => (brand ? sandboxApi.recoveryEvents(brand) : Promise.resolve<RecoveryEventList>({ items: [], next_cursor: null, synthetic: true })), [brand]);
   const runs = useConsoleResource<RecoveryEventList>(mode, load, MOCK_RECOVERY_EVENTS);
@@ -288,16 +288,18 @@ export function RecoveryView({ mode }: { mode: ApiMode }) {
       <div className="stack">
         {offline && <OfflineSampleNotice what="recovery runs" />}
         <BrandSelect id="w24-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-        <section className="card" data-testid="w24-controls">
-          <div className="card-head">
-            <div>
-              <h2>
-                Classification and backoff (sandbox configuration) <SyntheticLabel />
-              </h2>
-              <p>{c.note}</p>
-            </div>
-          </div>
+        <RecoveryForm brandId={brand} start={execution} offline={offline} triggers={c.triggers} actorId={actorId} onDone={runs.refresh} />
+        {items.length === 0 ? (
+          <EmptyState icon="activity" title="No recovery runs yet" testId="w24-empty">
+            Look at a failed run above. A run that still works, or one that is not known, is refused.
+          </EmptyState>
+        ) : (
+          items.map((r) => <EventDetail key={r.execution_id} r={r} brandId={brand} offline={offline} onDone={runs.refresh} />)
+        )}
+        <details className="card fold" data-testid="w24-controls">
+          <summary>Kinds of failures and waiting times <SyntheticLabel /></summary>
           <div className="card-body stack">
+            <p className="muted">{c.note}</p>
             <dl className="kv" data-testid="w24-backoff">
               {Object.entries(c.backoff).map(([k, v]) => (
                 <div key={k} style={{ display: "contents" }}>
@@ -316,15 +318,7 @@ export function RecoveryView({ mode }: { mode: ApiMode }) {
             <ItemList none="No gates." items={c.gates} />
             <p className="muted">Exceptions: {c.exceptions}</p>
           </div>
-        </section>
-        <RecoveryForm brandId={brand} offline={offline} triggers={c.triggers} actorId={actorId} onDone={runs.refresh} />
-        {items.length === 0 ? (
-          <EmptyState icon="activity" title="No recovery runs yet" testId="w24-empty">
-            Report a failure above. An unknown or in-flight subject is refused before any approval is created.
-          </EmptyState>
-        ) : (
-          items.map((r) => <EventDetail key={r.execution_id} r={r} brandId={brand} offline={offline} onDone={runs.refresh} />)
-        )}
+        </details>
       </div>
     </>
   );

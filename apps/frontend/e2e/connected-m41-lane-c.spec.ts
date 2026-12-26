@@ -238,7 +238,7 @@ test("connected /creative/qc: output, rubric, checks and advisory; a pass after 
   const checks = page.getByTestId("creative-qc-check");
   await expect(checks.first()).toContainText("T-SCALE"); // failing major first
   await expect(checks.first()).toHaveAttribute("data-passed", "false");
-  await expect(page.getByTestId("creative-qc-advisory")).toContainText("weight 0");
+  await expect(page.getByTestId("creative-qc-advisory")).toContainText("never changes the result");
   await expect(page.getByTestId("creative-qc-advisory")).toContainText("fixture feedback");
   // bounded repair: one POST with an idempotency key; the final report is shown, pending human review
   await page.getByTestId("creative-qc-repair-run").click();
@@ -489,7 +489,7 @@ test("connected /creative/briefs: stored AI media shows its rights; an approver 
   const item = page.getByTestId("creative-media-rights-item");
   await expect(item).toContainText("Rights not decided");
   await expect(item.getByRole("button", { name: "Decide rights" })).toBeDisabled(); // a publisher may not decide
-  await expect(page.getByTestId("creative-media-rights")).toContainText("needs the sandbox_approver role");
+  await expect(page.getByTestId("creative-media-rights")).toContainText("needs this role: Approver");
   roles = ["sandbox_approver"];
   await page.reload();
   await item.getByRole("button", { name: "Decide rights" }).click();

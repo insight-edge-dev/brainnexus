@@ -1,0 +1,189 @@
+"use client";
+
+/**
+ * What published pieces led to (Mission 45): clicks and results of registered journeys, each counted once. What a website
+ * reported, what a person recorded and what was only practice stand apart; a forecast is never added. The backend counts.
+ */
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import type { ConversionReport } from "../../contracts/generated";
+import { HOW, conversionsApi, newVisit, openVisits, period } from "../../lib/conversions-client";
+import { formatUtc } from "../../lib/format";
+import { intentKey } from "../../lib/multiclient-client";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
+import { useSandbox } from "../../lib/use-sandbox";
+import { useActorRoles } from "../forms/shared";
+import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
+import { platformLabel } from "../../lib/format";
+
+const KIND = { click: "Click", conversion: "Result", reversal: "Result taken back" } as const;
+
+export function JourneyResults({ brandId }: { brandId: string }) {
+  const [days, setDays] = useState(30);
+  const load = useCallback(() => conversionsApi.report(brandId, period(days).start, period(days).end), [brandId, days]);
+  const { state, refresh } = useSandbox<ConversionReport>("connected-sandbox", load);
+  const r = state.data;
+  return (
+    <section className="card" data-testid="journey-results" aria-labelledby="journey-results-h">
+      <div className="card-head">
+        <div>
+          <h2 id="journey-results-h">Results of published pieces</h2>
+          <p>Clicks and results of registered journeys. The same event never counts twice.</p>
+        </div>
+        <label className="field">
+          <span>Period</span>
+          <select className="select" value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="journey-days">
+            <option value={1}>Today</option>
+            <option value={7}>7 days</option>
+            <option value={30}>30 days</option>
+          </select>
+        </label>
+      </div>
+      <div className="card-body stack">
+        {state.error ? <ActionError error={state.error} testId="journey-error" /> : null}
+        {!r && !state.error ? <p className="small muted" role="status">Loading the results…</p> : null}
+        {r ? <Results r={r} brandId={brandId} onDone={refresh} /> : null}
+      </div>
+    </section>
+  );
+}
+
+function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string; onDone: () => void }) {
+  return (
+    <>
+      <div className="grid grid-kpi">
+        {r.totals.map((t) => (
+          <div key={t.how} className="card" data-testid="journey-total" data-how={t.how}>
+            <div className="card-body">
+              <strong className="small">{HOW[t.how].title}</strong>
+              <p style={{ margin: "0.3rem 0" }}>
+                {t.clicks} clicks · {t.conversions} results{t.taken_back ? ` · ${t.taken_back} taken back` : ""}
+              </p>
+              <span className="small muted">{HOW[t.how].note}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="small muted" style={{ margin: 0 }} data-testid="journey-forecast">{r.forecast_note}</p>
+      {r.journeys.length ? (
+        <ul className="list" style={{ margin: 0, padding: 0 }}>
+          {r.journeys.map((j) => (
+            <li key={j.journey} className="list-row" data-testid="journey-row" data-journey={j.journey}>
+              <div className="stack" style={{ gap: 4, minWidth: 0, overflowWrap: "anywhere" }}>
+                <strong>
+                  {j.name} {j.practice ? <span className="badge badge-warn">practice, not real</span> : null} {j.stopped ? <span className="badge badge-hold">not counting</span> : null}
+                </strong>
+                <span className="small">
+                  {platformLabel(j.platform)}: {j.piece} → {j.destination}
+                </span>
+                {j.figures.length ? (
+                  j.figures.map((f) => (
+                    <span key={f.how} className="small">
+                      {HOW[f.how].title}: {f.clicks} clicks, {f.conversions} results{f.taken_back ? `, ${f.taken_back} taken back` : ""}
+                      {f.last_at ? ` · last ${formatUtc(f.last_at)}` : ""}
+                    </span>
+                  ))
+                ) : (
+                  <span className="small muted">Nothing was reported in this period.</span>
+                )}
+                {j.stopped ? <span className="small">Not counting now: {j.stopped}.</span> : <span className="small muted">Counts until {j.expires_on}.</span>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="small muted" style={{ margin: 0 }} data-testid="journey-empty">
+          No journey is registered. A journey joins a published piece, the page it links to and the consent to measure.
+        </p>
+      )}
+      {r.sources.map((s) => (
+        <p key={s.source} className="small" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="journey-source">
+          Source {s.source} ({s.provider}): {s.key_present ? "its key is set on this server." : `this server has no key named ${s.key_ref}, so nothing is accepted from it.`}
+        </p>
+      ))}
+      <div className="btn-row">
+        <Link className="btn btn-sm" href="/policy">Register a page, source or journey</Link>
+      </div>
+      {r.journeys.some((j) => !j.stopped) ? <RecordEvent r={r} brandId={brandId} onDone={onDone} /> : null}
+    </>
+  );
+}
+
+function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: string; onDone: () => void }) {
+  const open = r.journeys.filter((j) => !j.stopped);
+  const block = roleBlock(useActorRoles("connected-sandbox"), ROLE_REQUIREMENTS.registryAuthor);
+  const act = useAction();
+  const [f, setF] = useState({ journey: "", kind: "click" as keyof typeof KIND, before: "", at: "", evidence: "" });
+  const [visit, setVisit] = useState(newVisit);
+  const journey = f.journey || (open.length === 1 ? open[0].journey : "");
+  const visits = f.kind === "click" ? [] : openVisits(r.events, journey, f.kind);
+  const prior = visits.find((v) => v.event_id === f.before);
+  const missing = !journey || !f.at || f.evidence.trim().length < 3 || (f.kind !== "click" && !prior);
+  const save = () =>
+    act
+      .run(async () => {
+        const got = await conversionsApi.record(
+          { brand_id: brandId, journey, visit: prior?.visit ?? visit, kind: f.kind, occurred_at: new Date(f.at).toISOString(), evidence_ref: f.evidence.trim(), reverses: f.kind === "reversal" ? prior!.event_id : null },
+          intentKey("conversion"),
+        );
+        return got.duplicate ? "This event was already recorded. Nothing was counted twice." : "Recorded and counted once.";
+      })
+      .then((ok) => {
+        if (!ok) return;
+        setF({ ...f, before: "", at: "", evidence: "" });
+        setVisit(newVisit());
+        onDone();
+      });
+  return (
+    <details data-testid="journey-record">
+      <summary>Record an event by hand</summary>
+      <form
+        className="stack"
+        style={{ marginTop: "0.6rem" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!missing && !block && !act.busy) void save();
+        }}
+      >
+        <label className="field">
+          <span>Journey</span>
+          <select className="select" value={journey} onChange={(e) => setF({ ...f, journey: e.target.value, before: "" })} data-testid="journey-record-journey">
+            <option value="">Choose a journey</option>
+            {open.map((j) => <option key={j.journey} value={j.journey}>{j.name}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>What happened</span>
+          <select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as keyof typeof KIND, before: "" })} data-testid="journey-record-kind">
+            {Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        {f.kind === "click" ? null : visits.length ? (
+          <label className="field">
+            <span>{f.kind === "conversion" ? "After which click" : "Which result"}</span>
+            <select className="select" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} data-testid="journey-record-before">
+              <option value="">Choose one</option>
+              {visits.map((v) => <option key={v.event_id} value={v.event_id}>{formatUtc(v.occurred_at)} · {v.evidence_ref}</option>)}
+            </select>
+          </label>
+        ) : (
+          <p className="small muted" style={{ margin: 0 }}>No {f.kind === "conversion" ? "click" : "result"} recorded by hand is open in this period.</p>
+        )}
+        <label className="field">
+          <span>When</span>
+          <input className="input" type="datetime-local" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} data-testid="journey-record-at" />
+        </label>
+        <label className="field">
+          <span>Where it is recorded</span>
+          <input className="input" maxLength={300} value={f.evidence} onChange={(e) => setF({ ...f, evidence: e.target.value })} data-testid="journey-record-evidence" />
+          <span className="field-hint">For example the export of the shop. Never the name, address or number of a person.</span>
+        </label>
+        <div className="btn-row">
+          <button type="submit" className="btn btn-sm btn-primary" disabled={missing || !!block || act.busy} data-testid="journey-record-go">Record this event</button>
+        </div>
+        <RoleNote reason={block} testId="journey-record-role" />
+        <ActionStatus a={act} testId="journey-record" />
+      </form>
+    </details>
+  );
+}

@@ -141,6 +141,8 @@ export const COMPARE = {
   account_id: "fx-acc-yt",
   current: true,
   previous: false,
+  current_figures: { state: "current", fetched_at: "2026-12-22T08:00:00.000Z", revision: 1 },
+  previous_figures: null,
   synthetic: true,
   metrics: [
     { metric: "views", current: 1200, previous: 1000, delta: 200, delta_pct: 20 },
@@ -162,7 +164,7 @@ export const PROPOSALS = {
 
 export const SNAPSHOTS = {
   items: [
-    { snapshot_id: "fx-snap-1", account_id: "fx-acc-yt", level: "channel", video_id: null, source: "analytics_api", period_start: "2026-11-23", period_end: "2026-12-20", metrics: { views: 1200, shares: null }, availability: { views: "reported", shares: "not_reported" }, synthetic: true, content_sha256: SHA_B },
+    { snapshot_id: "fx-snap-1", account_id: "fx-acc-yt", level: "channel", video_id: null, source: "analytics_api", period_start: "2026-11-23", period_end: "2026-12-20", metrics: { views: 1200, shares: null }, availability: { views: "reported", shares: "not_reported" }, synthetic: true, content_sha256: SHA_B, revision: 1, superseded: false, fetched_at: "2026-12-22T08:00:00.000Z", state: "current" },
   ],
 };
 

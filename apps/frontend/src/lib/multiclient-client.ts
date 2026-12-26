@@ -756,7 +756,7 @@ export const ERROR_TEXT: Record<string, string> = {
   UNKNOWN_PLATFORM: "Unknown platform.",
   BRAND_ARCHIVED: "An archived brand cannot add accounts.",
   HUMAN_REQUIRED: "This is a human action.",
-  VALIDATION_FAILED: "The backend rejected the input.",
+  VALIDATION_FAILED: "The system rejected the input.",
   // Mission 38 (lanes A and E)
   // Mission 45: platform administrators and seen incidents
   LAST_PLATFORM_ADMIN: "This is the last platform administrator who can act. Add another one first.",

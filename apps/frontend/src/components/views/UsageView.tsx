@@ -17,6 +17,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { RealFigures } from "../m45/commercial/RealFigures";
 import { UsageRecordForm, UsageRunForm } from "./UsageForms";
 import { UsageEvidenceForms } from "./UsageEvidenceForms";
 
@@ -75,9 +76,9 @@ function yesNo(v: boolean | null | undefined): string | null {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · W29"
+      eyebrow="Insights"
       title="Usage Metering"
-      subtitle="Recorded and synthetic usage lines with provider and capability attribution, supplied rate-card versions and W29 cost DNA runs. Nothing is fetched from a provider, reserved, paid or billed; a missing quantity, rate or FX stays Unknown, never 0. Invoice discrepancies are routed to a billing owner and stay open here."
+      subtitle="How much was used and what it would cost by the recorded price list. An amount, price or exchange rate nobody recorded stays marked as unknown. Nothing is paid here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -382,6 +383,7 @@ export function UsageView({ mode }: { mode: ApiMode }) {
     <>
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
+        {offline ? null : <RealFigures what="usage" />}
         {offline && <OfflineSampleNotice what="usage lines, rate cards and W29 runs" />}
         <p className="muted">
           The zero-spend cap and gateway denials are on <Link href="/spend">Spend &amp; Usage</Link>; synthetic test credits are on <Link href="/credits">Credit Ledger</Link>.

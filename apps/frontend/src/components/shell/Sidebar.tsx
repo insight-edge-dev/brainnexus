@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
-import { PORTAL_LABEL, findPortalNav, portalKind, portalNav } from "../../lib/portal";
+import { useEffect, useRef, type ReactNode } from "react";
+import { OUTSIDE_PAGES, PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
+import { areaAt, areasFor, viewKind, viewOf, type Area } from "../../lib/areas";
+import { findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import type { NavGroup } from "../../lib/nav";
 import { Icon } from "../ui/Icon";
 import { summarizeHealth, useShellStatus } from "./ShellStatus";
@@ -28,35 +29,88 @@ function Group({ g, open, children }: { g: NavGroup; open: boolean; children: Re
   );
 }
 
+/** The short menu: one entry per area; the open area shows its pages below its name. */
+function Areas({ areas, active }: { areas: Area[]; active: { area: Area; href: string } | null }) {
+  return (
+    <ul className="nav-list">
+      {areas.map((a) => {
+        const here = active?.area.id === a.id;
+        const pages = a.items.filter((i, n) => n > 0 || i.label !== a.label); // the area itself opens a first page of the same name
+        return (
+          <li key={a.id} data-area={a.id}>
+            <Link href={a.items[0].href!} className="nav-item" data-open={here || undefined} aria-current={here && active.href === a.items[0].href ? "page" : undefined}>
+              <Icon name={a.icon} />
+              <span className="nav-label">{a.label}</span>
+            </Link>
+            {pages.length > 0 && a.items.length > 1 ? (
+              <ul className="nav-sub" data-open={here || undefined} aria-label={`Pages of ${a.label}`}>
+                {pages.map((i) => (
+                  <li key={i.href}>
+                    <Link href={i.href!} aria-current={here && active.href === i.href ? "page" : undefined}>{i.label}</Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function Sidebar() {
   const pathname = usePathname() ?? "/";
-  const { mode, dev, health, portal } = useShellStatus();
+  const { mode, dev, health, portal, menuOpen, setMenuOpen } = useShellStatus();
   // Mission 41 lane A: the portal's navigation (Super Admin or Client); unknown portal = the full console. UX only.
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
-  const groups = menuFor(portalNav(kind), dev);
+  const all = menuFor(portalNav(kind), dev);
+  // Mission 45: pages about one subject are one entry with tabs above the page. The menu waits until it is known whose it is.
+  const waiting = mode === "connected-sandbox" && (portal.status === "loading" || portal.status === "idle");
+  const view = viewOf(portal.status === "ok" ? portal.data : null);
+  const areas = view ? areasFor(view, all) : [];
   const active = findPortalNav(kind, pathname)?.entry.href;
   const conn = summarizeHealth(mode, health);
   const connLabel =
     mode === "offline-demo" ? "Offline" : conn.tone === "bad" ? "Disconnected" : conn.tone === "idle" ? "Connecting…" : "Connected";
 
+  const box = useRef<HTMLElement>(null);
+  // Narrow screens: the menu lies over the page. Escape closes it, and the focus goes in with it and back out.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const before = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      before?.focus();
+    };
+  }, [menuOpen, setMenuOpen]);
+  // the menu may be opened before it is known whose it is: the focus goes in as soon as there is an entry
+  useEffect(() => {
+    if (!menuOpen || waiting || box.current?.contains(document.activeElement)) return;
+    (box.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? box.current?.querySelector<HTMLElement>("a"))?.focus();
+  }, [menuOpen, waiting]);
+
   return (
-    <aside className="sidebar" aria-label="Sidebar">
-      <Link href="/" className="brand" aria-label="BRAIN NEXUS — Overview">
-        <span className="brand-mark">
-          <Icon name="logo" size={22} />
-        </span>
-        <span className="brand-text">
-          <span className="brand-name">BRAIN NEXUS</span>
-          <span className="brand-sub">AI Content Intelligence</span>
-        </span>
-      </Link>
-      {kind ? (
-        <div className="nav-section" data-testid="portal-label" data-portal={kind}>
-          {PORTAL_LABEL[kind]}
-        </div>
+    <>
+    {menuOpen ? <button type="button" className="menu-shade" aria-label="Close the menu" tabIndex={-1} onClick={() => setMenuOpen(false)} /> : null}
+    <aside
+      ref={box}
+      id="app-menu"
+      className="sidebar"
+      aria-label="Sidebar"
+      data-open={menuOpen || undefined}
+      onClick={(e) => (e.target as HTMLElement).closest("a") && setMenuOpen(false)}
+    >
+      {kind && view ? (
+        <p className="nav-section" data-testid="portal-label" data-portal={kind} data-view={view}>
+          {viewKind(view, kind)}
+        </p>
       ) : null}
       <nav aria-label="Primary" data-portal={kind ?? "console"}>
-        {groups.map((g) => (
+        {waiting ? <p className="nav-section" role="status">Loading the menu…</p> : null}
+        {view ? <Areas areas={areas} active={areaAt(areas, all, pathname)} /> : null}
+        {(waiting || view || OUTSIDE_PAGES[pathname] ? [] : all).map((g) => (
           <Group key={g.label} g={g} open={g.items.some((i) => i.href === active)}>
             <ul className="nav-list">
               {g.items.map((item) =>
@@ -89,6 +143,8 @@ export function Sidebar() {
           </Group>
         ))}
       </nav>
+      {/* what is installed here is for the platform team, not for a client */}
+      {kind === "client" || kind === "client_viewer" ? null : (
       <div className="sidebar-foot">
         <div className="sidebar-meta" data-testid="sidebar-meta">
           <div className="sidebar-meta-row">
@@ -101,7 +157,7 @@ export function Sidebar() {
           </div>
           <div className="sidebar-meta-row">
             <span>Environment</span>
-            <strong>{mode === "offline-demo" ? "Offline demo" : dev ? "Local sandbox" : "Server"}</strong>
+            <strong>{mode === "offline-demo" ? "Offline demo" : dev ? "Local test" : "Server"}</strong>
           </div>
           <div className="sidebar-meta-row">
             <span>Connection</span>
@@ -112,6 +168,8 @@ export function Sidebar() {
           </div>
         </div>
       </div>
+      )}
     </aside>
+    </>
   );
 }

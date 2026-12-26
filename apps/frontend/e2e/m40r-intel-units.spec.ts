@@ -166,7 +166,7 @@ test("Offline Demo Mode: the Intelligence Hub needs Connected Sandbox Mode and c
   });
   await page.goto("/intelligence");
   await expect(page.getByTestId("offline-demo-indicator")).toBeVisible();
-  await expect(page.getByTestId("connected-only")).toContainText("The Intelligence Hub needs Connected Sandbox Mode");
+  await expect(page.getByTestId("connected-only")).toContainText("The Intelligence Hub needs connected mode");
   await page.waitForLoadState("networkidle");
   expect(hits.filter((h) => h.includes("/intelligence/"))).toEqual([]);
 });

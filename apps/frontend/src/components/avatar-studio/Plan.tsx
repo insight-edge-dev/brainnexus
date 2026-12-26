@@ -15,6 +15,8 @@ import { executionHref } from "../../lib/executions-client";
 import { formatUtc } from "../../lib/format";
 import { accountsApi, automationsApi, intentKey } from "../../lib/multiclient-client";
 import { productionApi } from "../../lib/production-client";
+import { forAudience } from "../../lib/audience";
+import { useClientAudience } from "../../lib/use-audience";
 import { choiceName } from "../../lib/provider-selection-client";
 
 import { amountText, languageText, optionText, priceText, providerName, studioApi, totalText, unitsText, type Kind } from "../../lib/studio-client";
@@ -25,6 +27,7 @@ import { EmptyState, Notice } from "../ui/primitives";
 import { BackgroundField } from "../m44/BackgroundField";
 import type { Piece } from "../../lib/create-content";
 import type { Background } from "../../lib/storyboard";
+import { PieceCredits } from "../m45/commercial/PieceCredits";
 import { PersonDialog, PickDialog } from "./PeopleBrowser";
 import { Reasons, WideDialog, type Desk } from "./parts";
 
@@ -105,6 +108,7 @@ export function Proposal({ desk, p, onUse, busy = false, onBrowse }: { desk: Des
 }
 
 function Cost({ e }: { e: StudioEstimate }) {
+  const client = useClientAudience();
   const t = totalText(e);
   return (
     <div className="stack" data-testid="estimate">
@@ -116,14 +120,14 @@ function Cost({ e }: { e: StudioEstimate }) {
       {e.within_budget === false ? <Notice tone="warn">More than the limit given for this piece.</Notice> : null}
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Cost by step">
         <table>
-          <thead><tr><th scope="col">Step</th><th scope="col">Engine</th><th scope="col">Amount</th><th scope="col">Price</th><th scope="col">Expected</th><th scope="col">At most</th></tr></thead>
+          <thead><tr><th scope="col">Step</th><th scope="col">Engine</th><th scope="col">Amount</th>{client ? null : <th scope="col">Price</th>}<th scope="col">Expected</th><th scope="col">At most</th></tr></thead>
           <tbody>
             {e.lines.map((l, i) => (
               <tr key={i} data-testid="estimate-line" data-status={l.price.status}>
-                <td>{l.label}</td>
+                <td>{forAudience(l.label)}</td>
                 <td>{l.engine ? optionText(l.engine) : providerName(l.provider_id)}</td>
                 <td>{l.price.status === "NO_REQUEST" ? "none" : unitsText(l.units, l.unit)}</td>
-                <td>{priceText(l.price)}</td>
+                {client ? null : <td>{priceText(l.price)}</td>}
                 <td>{amountText(l.expected_microcredits, l.price.status, "expected")}</td>
                 <td>{amountText(l.highest_microcredits, l.price.status, "highest")}</td>
               </tr>
@@ -133,7 +137,7 @@ function Cost({ e }: { e: StudioEstimate }) {
       </div>
       {e.credits ? (
         <p className="small" data-testid="estimate-credits">
-          ElevenLabs credits: up to {e.credits.highest.toLocaleString("en-US")} needed, {e.credits.left === null ? "the remaining credits are not known" : `${e.credits.left.toLocaleString("en-US")} left${e.credits.enough === false ? ", not enough" : ""}`}.
+          {providerName("elevenlabs")} credits: up to {e.credits.highest.toLocaleString("en-US")} needed, {e.credits.left === null ? "the remaining credits are not known" : `${e.credits.left.toLocaleString("en-US")} left${e.credits.enough === false ? ", not enough" : ""}`}.
         </p>
       ) : null}
       {e.not_confirmed.length ? <p className="small muted">Price not confirmed by the provider: {e.not_confirmed.join(", ")}.</p> : null}
@@ -342,7 +346,8 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
                   {desk.author ? <button type="button" className="btn btn-primary" disabled={a.busy || topic.trim().length < 3 || result.piece.v !== piece.v} onClick={() => void start()} data-testid="plan-start">Start a simulated run</button> : null}
                   <button type="button" className="btn" disabled={a.busy} onClick={() => void keep()} data-testid="plan-keep">Keep this choice</button>
                 </span>
-                <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs nothing.{desk.author ? "" : " An editor or publisher of the client starts it."}</p>
+                <PieceCredits key={turn} pipeline={result.piece.pipeline} />
+                <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs no money.{desk.author ? "" : " An editor or publisher of the client starts it."}</p>
                 {started ? <span className="btn-row"><Link className="btn btn-primary" href={executionHref("production", started, tenant)} data-testid="plan-open-run">Follow the run</Link> <Link className="btn" href={contentHref(`pr-${started}`, tenant)} data-testid="plan-open-item">Review, approve and schedule it</Link></span> : null}
                 <ActionStatus a={a} testId="plan-use" />
               </div>

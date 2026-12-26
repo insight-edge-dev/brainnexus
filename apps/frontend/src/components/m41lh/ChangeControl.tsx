@@ -38,7 +38,7 @@ export function ChangeControlCell({ p }: { p: LearningProposalOut }) {
       ) : null}
       {cc?.replayed ? (
         <div className="cell-sub" data-testid="learning-replay">
-          {replayText(cc)} · sha256 {shortId(cc.replay_sha256 ?? null, 12)}
+          {replayText(cc)} · checksum {shortId(cc.replay_sha256 ?? null, 12)}
         </div>
       ) : null}
       <div className="cell-sub" data-testid="learning-recheck">
@@ -85,7 +85,7 @@ export function HealthCheckCard({
         <div>
           <h2 id="health-h">Self-heal health check</h2>
           <p className="small muted">
-            Checks the active version (integrity, schema, synthetic benchmark). A fault opens one bounded repair proposal by <code>system:self-heal</code> (an earlier known-good version); it never changes the live version, authority, permissions or caps, and an independent human must recheck and promote it.
+            Checks the active version (integrity, schema, test benchmark). A fault opens one bounded repair proposal by <code>system:self-heal</code> (an earlier known-good version); it never changes the live version, authority, permissions or caps, and an independent human must recheck and promote it.
           </p>
         </div>
       </div>

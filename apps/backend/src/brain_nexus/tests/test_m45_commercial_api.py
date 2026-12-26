@@ -1,0 +1,434 @@
+"""Mission 45: the commercial functions over the API (throwaway database; every client, price and figure is an example).
+
+Who may do what on every address, a client's credits from the start of a piece to its end, a suspended client, signed payment
+events, an application to become a client, and a client's data taken along and deleted. Always with a second client beside it."""
+
+from __future__ import annotations
+
+import io
+import json
+import secrets
+import time
+import uuid
+import zipfile
+from datetime import date, timedelta
+
+import pytest
+from sqlalchemy import text
+
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.commercial.payments import SECRET_ENV, StandInGateway
+from brain_nexus.core.contracts import Scope
+from brain_nexus.scenarios import inprocess
+from brain_nexus.workflows.automation.store import AutomationStore
+
+OP, A, B = "platform-operator", "m45p", "m45q"
+M = 1_000_000
+CHARGES = {"whatsapp": 3 * M, "static": 6 * M, "carousel": 9 * M, "shorts": 30 * M, "longform": 90 * M}
+TOK = {k: secrets.token_urlsafe(32) for k in ("padmin", "padmin2", "bot")}
+TABLE: dict[str, dict] = {
+    TOK["padmin"]: {"actor_id": "m45p-padmin", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
+    TOK["padmin2"]: {"actor_id": "m45p-padmin2", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
+    TOK["bot"]: {"actor_id": "m45p-bot", "roles": ["platform_admin"], "tenant_id": OP}}
+for _cid in (A, B):
+    for _k, _spec in {"admin": {"roles": ["tenant_admin"], "human": True},
+                      "author": {"roles": ["brand_editor", "publisher"], "human": True, "brand_id": f"{_cid}-one", "property_id": f"{_cid}-prop"},
+                      "approver": {"roles": ["sandbox_approver"], "human": True, "brand_id": f"{_cid}-one"},
+                      "viewer": {"roles": ["client_viewer"], "human": True, "brand_id": f"{_cid}-one"}}.items():
+        TOK[f"{_cid}:{_k}"] = _t = secrets.token_urlsafe(32)
+        TABLE[_t] = {"actor_id": f"{_cid}-{_k}", "tenant_id": _cid, **_spec}
+X, MY, CLIENTS = "/sandbox/v1/platform/commercial", "/sandbox/v1", "/sandbox/v1/platform/clients"
+SECRET = secrets.token_urlsafe(32)
+WHY = {"reason": "an example of this test"}
+NAMED = {"person_name": "Example Person", **WHY}
+
+
+def H(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOK[key]}", "Idempotency-Key": f"m45p-{uuid.uuid4()}"}
+
+
+def ok(r, code=200):
+    assert r.status_code == code, f"{r.status_code} {r.text[:600]}"
+    return r.json()
+
+
+def no(r, status: int, code: str):
+    assert (r.status_code, r.json()["error_code"]) == (status, code), r.text[:600]
+    return r.json()
+
+
+@pytest.fixture(scope="module")
+def c(db, settings, admin_engine, tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path_factory.mktemp("m45p-runs")))
+    mp.setenv("BN_MEDIA_STORE_DIR", str(tmp_path_factory.mktemp("m45p-media")))
+    mp.setenv("BN_PROVIDER_CONFIG", str(tmp_path_factory.mktemp("m45p-cfg") / "absent.json"))
+    mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
+    mp.setenv(SECRET_ENV, SECRET)
+    for flag in ("BN_PAYMENTS_ENABLED", "BN_SELF_SERVICE_SIGNUP"):
+        mp.delenv(flag, raising=False)
+    with inprocess.build_client(settings, db, TABLE) as client:
+        yield client
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def world(c, db, settings):
+    """Two clients with an account and an active automation each; an example price and a plan with example terms."""
+    ok(c.put("/sandbox/v1/platform/plans", headers=H("padmin"), json={"plan_id": "m45p-plan", "name": "Example plan", "limits": {
+        "max_brands": 2, "max_accounts": 4, "max_automations": 3, "max_concurrent_runs": 5}, "expected_version": None}))
+    ok(c.post(f"{X}/plans/m45p-plan/terms", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {
+        "price_month_paisa": 70_000, "credits_month_microcredits": 60 * M, "credits_year_microcredits": 700 * M, "trial_days": 5,
+        "trial_microcredits": 10 * M, "grace_days": 4, "pipelines": ["whatsapp", "static"]}}), 201)
+    prices = ok(c.get(f"{X}/prices", headers=H("padmin")))["items"]
+    ok(c.post(f"{X}/prices", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": max([x["version"] for x in prices], default=0),
+                                                        "credit_price_micropaisa": 900 * M, "charges": CHARGES}), 201)
+    out = {}
+    for cid in (A, B):
+        cr = ok(c.post(CLIENTS, headers=H("padmin"), json={"tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "plan_id": "m45p-plan",
+                                                           "brands": [{"brand_id": f"{cid}-one", "name": "One"}]}), 201)
+        ok(c.post(f"{CLIENTS}/{cid}/status", headers=H("padmin"), json={"status": "active", "reason": "onboarded", "expected_version": cr["version"]}))
+        inprocess.seed_brand(settings, db, tenant_id=cid, brand_id=f"{cid}-one", property_id=f"{cid}-prop")
+        acc = ok(c.post("/sandbox/v1/accounts", headers=H(f"{cid}:admin"), json={
+            "brand_id": f"{cid}-one", "platform": "whatsapp", "handle": f"{cid}-wa", "display_name": f"{cid} wa", "timezone": "UTC",
+            "approved_formats": ["whatsapp_text"], "credential_ref": f"vault://bn/{cid}/wa"}), 201)
+        a = ok(c.post("/sandbox/v1/automations", headers=H(f"{cid}:author"), json={
+            "brand_id": f"{cid}-one", "name": "M45", "template_id": "whatsapp_educational",
+            "settings": {"account_ids": [acc["account_id"]], "topic_rotation": ["One topic", "Two topic"]}}), 201)
+        ok(c.post(f"/sandbox/v1/automations/{a['automation_id']}/versions/1/validate", headers=H(f"{cid}:author")))
+        ap = ok(c.post(f"/sandbox/v1/automations/{a['automation_id']}/versions/1/approve", headers=H(f"{cid}:approver"), json={"note": "synthetic review"}))
+        ok(c.post(f"/sandbox/v1/automations/{a['automation_id']}/status", headers=H(f"{cid}:author"), json={"status": "active", "expected_version": ap["version"]}))
+        out[cid] = a["automation_id"]
+    return out
+
+
+def sub(c, cid: str) -> dict:
+    return ok(c.get(f"{X}/clients/{cid}/subscription", headers=H("padmin")))["subscription"]
+
+
+def act(c, cid: str, action: str, **over) -> dict:
+    return ok(c.post(f"{X}/clients/{cid}/subscription/action", headers=H("padmin"), json={**WHY, "action": action, "expected_version": sub(c, cid)["version"],
+                                                                                         **over}))["subscription"]
+
+
+def wallet(c, cid: str) -> tuple[int | None, int | None, int | None]:
+    w = ok(c.get(f"{X}/clients/{cid}/credits", headers=H("padmin")))
+    assert w["balanced"] in (True, None)
+    return w["available_microcredits"], w["held_microcredits"], w["used_microcredits"]
+
+
+def queue(c, world, cid: str) -> dict:
+    """A run of the automation is queued; nothing carries it out."""
+    svc = c.app.state.sandbox
+    p = Principal(actor_id=f"{cid}-author", roles=frozenset({"brand_editor", "publisher"}), human=True,
+                  scope=Scope(tenant_id=cid, brand_id=f"{cid}-one", property_id=None))
+    run, new = AutomationStore(svc.db, svc.settings).start_run(p, cid, world[cid], {"trigger": "manual"}, f"m45p-{uuid.uuid4()}", None)
+    assert new
+    return run
+
+
+def finish(db, cid: str, run: dict, status: str, code: str | None = None) -> None:
+    with db.scoped(cid, f"{cid}-one") as conn:
+        conn.execute(text("UPDATE automation_runs SET status=:s, error_code=:e, finished_at=now() WHERE run_id=CAST(:r AS uuid)"),
+                     {"s": status, "e": code, "r": run["run_id"]})
+
+
+# ---- who may do what --------------------------------------------------------------------------------------------------------------
+T, U = "{tenant_id}", str(uuid.uuid4())
+DAY = date.today().isoformat()
+BODY = {
+    ("POST", "/clients/{tenant_id}/orders/{request_id}/cancel"): WHY,
+    ("POST", "/rates"): {"provider_id": "openai", "meter": "requests", "unit": "request", "rate_per_unit": "1", "currency": "USD",
+                         "effective_from": f"{DAY}T00:00:00Z", "source_ref": "example", "example": True, "expected_version": 0},
+    ("POST", "/exchange-rates"): {"from_currency": "USD", "rate": "60", "as_of": f"{DAY}T00:00:00Z", "source_ref": "example", "example": True},
+    ("POST", "/shared-costs"): {**WHY, "name": "Example", "category": "other", "amount_micro": 5, "currency": "USD", "period_start": DAY, "period_end": DAY,
+                                "basis": "NOT_SHARED_YET", "source_ref": "example", "example": True},
+    ("POST", "/supplier-invoices"): {"provider_id": "openai", "invoice_id": "I-1", "revision": 1, "currency": "USD", "period_start": DAY, "period_end": DAY,
+                                     "example": True, "lines": [{"line_id": "1", "meter": "requests", "amount": "1"}]},
+    ("POST", "/supplier-invoices/compare"): {"provider_id": "openai", "invoice_id": "I-1"},
+    ("POST", "/billing-cases/{case_id}"): {**NAMED, "outcome": "EXPLAINED"},
+    ("POST", "/prices"): {**NAMED, "expected_version": 0, "credit_price_micropaisa": 1, "charges": CHARGES},
+    ("POST", "/plans/{plan_id}/terms"): {**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {"credits_month_microcredits": 1, "credits_year_microcredits": 1}},
+    ("POST", "/clients/{tenant_id}/subscription"): {**WHY, "plan_id": "m45p-plan", "billing_period": "month"},
+    ("POST", "/clients/{tenant_id}/subscription/plan"): {**WHY, "plan_id": "m45p-plan", "billing_period": "month", "when": "now", "expected_version": 0},
+    ("POST", "/clients/{tenant_id}/subscription/action"): {**WHY, "action": "suspend", "expected_version": 0},
+    ("POST", "/clients/{tenant_id}/subscription/add-ons"): {**WHY, "add_on_id": "more", "expected_version": 0},
+    ("POST", "/clients/{tenant_id}/credits/give"): {**WHY, "microcredits": 1, "kind": "manual"},
+    ("POST", "/clients/{tenant_id}/credits/correct"): {**WHY, "microcredits": 1},
+    ("POST", "/clients/{tenant_id}/credits/{hold_id}/refund"): {**WHY, "microcredits": 1},
+    ("POST", "/clients/{tenant_id}/credits/{hold_id}/release"): WHY,
+    ("PUT", "/clients/{tenant_id}/invoices/{invoice_id}/tax"): {"tax_note": "example"},
+    ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/issue"): None,
+    ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/discard"): WHY,
+    ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/credit-note"): {**WHY, "net_paisa": 1},
+    ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/payment"): None,
+    ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/payment/answer"): {"answer": "payment.succeeded"},
+    ("POST", "/clients/{tenant_id}/deletion/{request_id}"): {**WHY, "approve": True},
+    ("POST", "/clients/{tenant_id}/deletion/{request_id}/carry-out"): {"confirm": A},
+    ("POST", "/clients/{tenant_id}/legal-holds"): NAMED,
+    ("POST", "/applications/{request_id}"): {**NAMED, "approve": False},
+}
+
+
+def test_every_address_of_the_operator_refuses_everybody_else(c, world):
+    seen, done = set(), 0
+    for path, ops in c.app.openapi()["paths"].items():
+        if not path.startswith(X):
+            continue
+        for method in ops:
+            key = (method.upper(), path.removeprefix(X))
+            assert key[0] == "GET" or key in BODY, f"a new address without a test of its refusals: {key}"
+            seen.add(key)
+            url = path.replace(T, A).replace("{plan_id}", "m45p-plan")
+            for name in ("request_id", "case_id", "hold_id", "invoice_id"):
+                url = url.replace("{" + name + "}", U)
+            body = {} if key[0] == "GET" else {"json": BODY[key]}
+            for who in (f"{A}:admin", f"{A}:author", f"{A}:viewer", f"{B}:admin", "bot"):
+                r = c.request(key[0], url, headers=H(who), **body)
+                assert r.status_code == 403, (key, who, r.status_code, r.text[:200])
+                done += 1
+            assert c.request(key[0], url, **body).status_code == 401, key
+    assert set(BODY) <= seen and done >= 5 * 40
+    assert sub(c, A) is None and wallet(c, A) == (None, None, None)  # nothing of all this left a trace
+
+
+def test_a_clients_own_pages_show_only_its_own(c, world):
+    for url in ("/my-plan", "/my-plan/invoices", "/my-data", "/my-data/support-log"):
+        no(c.get(MY + url, headers=H("padmin")), 403, "CLIENT_ONLY")
+        assert c.get(MY + url).status_code == 401
+        ok(c.get(MY + url, headers=H(f"{A}:admin")))
+        if url != "/my-plan":
+            for who in ("viewer", "author"):  # documents and data belong to the client's administrator
+                no(c.get(MY + url, headers=H(f"{A}:{who}")), 403, "CLIENT_ADMIN_REQUIRED")
+    for who in ("viewer", "author"):
+        assert ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:{who}")))["sees_documents"] is False
+        no(c.post(f"{MY}/my-data/export", headers=H(f"{A}:{who}"), json={}), 403, "CLIENT_ADMIN_REQUIRED")
+        no(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:{who}"), json=WHY), 403, "CLIENT_ADMIN_REQUIRED")
+
+
+# ---- a client's credits from the start to the end ------------------------------------------------------------------------------------
+def test_a_piece_holds_its_credits_and_gives_them_back_or_uses_them(c, world, db):
+    s = ok(c.post(f"{X}/clients/{A}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45p-plan", "billing_period": "month"}), 201)["subscription"]
+    assert s["state"] == "active" and wallet(c, A) == (60 * M, 0, 0)
+    no(c.post(f"{X}/clients/{A}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45p-plan", "billing_period": "month"}), 409, "SUBSCRIPTION_EXISTS")
+    run = queue(c, world, A)
+    assert wallet(c, A) == (57 * M, 3 * M, 0)
+    hold = ok(c.get(f"{X}/clients/{A}/credits", headers=H("padmin")))["holds"][0]
+    no(c.post(f"{X}/clients/{A}/credits/{hold['reservation_id']}/release", headers=H("padmin"), json=WHY), 409, "WORK_GOES_ON")
+    no(c.post(f"{X}/clients/{B}/credits/{hold['reservation_id']}/release", headers=H("padmin"), json=WHY), 404, "NOT_FOUND")
+    finish(db, A, run, "failed", "PROVIDER_FAILED")
+    assert wallet(c, A) == (60 * M, 0, 0)  # a piece that was not delivered costs nothing
+    run = queue(c, world, A)
+    finish(db, A, run, "succeeded")
+    assert wallet(c, A) == (57 * M, 0, 3 * M)
+    hold = next(h for h in ok(c.get(f"{X}/clients/{A}/credits", headers=H("padmin")))["holds"] if h["state"] == "SETTLED")
+    url, key = f"{X}/clients/{A}/credits/{hold['reservation_id']}/refund", H("padmin")
+    ok(c.post(url, headers=key, json={**WHY, "microcredits": 2 * M}))
+    ok(c.post(url, headers=key, json={**WHY, "microcredits": 2 * M}))  # the same click again
+    assert wallet(c, A) == (59 * M, 0, 1 * M)
+    no(c.post(url, headers=H("padmin"), json={**WHY, "microcredits": 2 * M}), 409, "REFUND_TOO_LARGE")
+    assert c.post(url, headers={"Authorization": f"Bearer {TOK['padmin']}"}, json={**WHY, "microcredits": 1}).status_code == 400  # no key
+    assert wallet(c, B) == (None, None, None)
+    mine = ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:viewer")))
+    assert (mine["credits"]["available_microcredits"], mine["subscription"]["price_paisa"], mine["credit_price"]) == (59 * M, None, None)
+    said = json.dumps(ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:admin")))).lower()
+    assert not [w for w in ("basis", "spread", "margin", "supplier", "usd", B) if w in said]
+
+
+def test_a_piece_started_by_hand_pays_too_and_a_suspended_client_starts_nothing(c, world, db, admin_engine):
+    def start(cid, pipeline="whatsapp", key=None, days=90):
+        return c.post("/sandbox/v1/production/runs", headers={**H(f"{cid}:author"), **({"Idempotency-Key": key} if key else {})}, json={
+            "brand_id": f"{cid}-one", "property_id": f"{cid}-prop", "pipeline": pipeline, "planned_date": (date.today() + timedelta(days=days)).isoformat()})
+
+    def runs(cid) -> int:
+        with admin_engine.connect() as conn:
+            return conn.execute(text("SELECT count(*) FROM brain_executions WHERE tenant_id=:t"), {"t": cid}).scalar_one()
+
+    def decide(run: dict, decision: str) -> None:
+        aid = run["waiting_for"]["approval_id"]
+        with admin_engine.connect() as conn:
+            sha = conn.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=CAST(:a AS uuid)"), {"a": aid}).scalar_one()
+        ok(c.post(f"/sandbox/v1/approvals/{aid}/decision", headers={**H(f"{A}:approver"), "Idempotency-Key": f"dec-{uuid.uuid4()}"},
+                  json={"decision": decision, "asset_hash": sha, "note": "test"}))
+
+    free, _, used = wallet(c, A)
+    key = f"m45p-{uuid.uuid4()}"
+    made = ok(start(A, key=key), 202)
+    assert made["run_status"] == "AWAITING_APPROVAL", made["run_status"]
+    assert wallet(c, A) == (free - 3 * M, 3 * M, used)  # held until a person has decided
+    assert ok(start(A, key=key), 200)["run_id"] == made["run_id"] and wallet(c, A) == (free - 3 * M, 3 * M, used)  # asked again: one piece
+    decide(made, "approve")
+    assert wallet(c, A) == (free - 3 * M, 0, used + 3 * M)  # approved: used, once, also when the piece goes on afterwards
+    ok(c.post(f"/sandbox/v1/production/runs/{made['run_id']}/advance", headers=H(f"{A}:author"), json={}))
+    assert wallet(c, A) == (free - 3 * M, 0, used + 3 * M)
+    other = ok(start(A, days=97), 202)  # another day, another text: the same text would already be approved
+    assert other["run_status"] == "AWAITING_APPROVAL", other["run_status"]
+    assert wallet(c, A) == (free - 6 * M, 3 * M, used + 3 * M)
+    decide(other, "reject")
+    assert wallet(c, A) == (free - 3 * M, 0, used + 3 * M)  # rejected: given back
+    n = runs(A)
+    no(start(A, "carousel"), 403, "PLAN_KIND_NOT_INCLUDED")
+    act(c, A, "suspend")
+    no(start(A), 403, "SUBSCRIPTION_SUSPENDED")
+    r = c.post(f"/sandbox/v1/automations/{world[A]}/runs", headers=H(f"{A}:author"), json={"trigger": "manual"})
+    no(r, 403, "SUBSCRIPTION_SUSPENDED")
+    assert runs(A) == n and wallet(c, A) == (free - 3 * M, 0, used + 3 * M)
+    assert start(B).status_code == 202 and wallet(c, B) == (None, None, None)  # another client works on, without a subscription as before
+    act(c, A, "restore")
+    act(c, A, "end_now")
+    no(start(A), 403, "SUBSCRIPTION_ENDED")
+    assert ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:admin")))["subscription"]["state"] == "expired"  # what was made stays readable
+    act(c, A, "go_on")
+    assert start(A).status_code == 202
+
+
+# ---- events of a payment gateway ---------------------------------------------------------------------------------------------------------
+def test_the_address_for_payments_is_closed_and_then_takes_only_signed_events(c, world, monkeypatch, db):
+    ok(c.post(f"{X}/clients/{B}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45p-plan", "billing_period": "month", "payment_needed": True}), 201)
+    no(c.post(f"/sandbox/v1/automations/{world[B]}/runs", headers=H(f"{B}:author"), json={"trigger": "manual"}), 403, "SUBSCRIPTION_NOT_STARTED")
+    inv = ok(c.get(f"{X}/clients/{B}/invoices", headers=H("padmin")))["items"][0]
+    assert ok(c.get(f"{MY}/my-plan/invoices", headers=H(f"{B}:admin")))["items"] == []  # a draft is not shown to the client
+    no(c.get(f"{MY}/my-plan/invoices/{inv['invoice_id']}", headers=H(f"{B}:admin")), 404, "NOT_FOUND")
+    inv = ok(c.post(f"{X}/clients/{B}/invoices/{inv['invoice_id']}/issue", headers=H("padmin")))["items"][0]
+    assert inv["simulated"] and inv["tax_paisa"] is None and inv["payment"] == "open"  # nobody decided a tax: none is invented
+    no(c.get(f"{MY}/my-plan/invoices/{inv['invoice_id']}", headers=H(f"{A}:admin")), 404, "NOT_FOUND")
+    ok(c.get(f"{MY}/my-plan/invoices/{inv['invoice_id']}", headers=H(f"{B}:admin")))
+    ok(c.post(f"{X}/clients/{B}/invoices/{inv['invoice_id']}/payment", headers=H("padmin")), 201)
+    with db.scoped(B) as conn:
+        ref = conn.execute(text("SELECT gateway_ref FROM payment_intents WHERE tenant_id=:t"), {"t": B}).scalar_one()
+    gate, url = StandInGateway(SECRET), f"{MY}/payments/webhook/stand-in/{B}"
+
+    def send(body: bytes, signature: str | None, to=url):
+        return c.post(to, content=body, headers={"BN-Payment-Signature": signature} if signature else {})
+
+    now = time.time()
+    event = gate.event("payment.succeeded", ref, inv["amount_due_paisa"], "INR", now)
+    no(send(event, gate.sign(event, now)), 404, "NOT_FOUND")  # switched off
+    monkeypatch.setenv("BN_PAYMENTS_ENABLED", "1")
+    no(send(event, gate.sign(event, now), f"{MY}/payments/webhook/other/{B}"), 404, "NOT_FOUND")
+    with monkeypatch.context() as mp:
+        mp.delenv(SECRET_ENV)
+        no(send(event, gate.sign(event, now)), 503, "WEBHOOK_SECRET_NOT_CONFIGURED")
+    for signature in (None, "t=1,v1=00", StandInGateway("k" * 40).sign(event, now), gate.sign(event, now - 3600)):
+        no(send(event, signature), 401, "SIGNATURE_INVALID")
+    less = gate.event("payment.succeeded", ref, inv["amount_due_paisa"] - 1, "INR", now)
+    assert ok(send(less, gate.sign(less, now))) == {"outcome": "AMOUNT_DIFFERS", "acted": False}
+    assert sub(c, B)["state"] == "draft" and wallet(c, B)[0] in (None, 0)
+    card = event.replace(b'"payment": {', b'"payment": {"card_number": "0", ')
+    no(send(card, gate.sign(card, now)), 400, "CARD_DATA_REFUSED")
+    assert ok(send(event, gate.sign(event, now))) == {"outcome": "ACCEPTED", "acted": True}
+    assert sub(c, B)["state"] == "active" and wallet(c, B) == (60 * M, 0, 0)
+    assert ok(send(event, gate.sign(event, now))) == {"outcome": "DUPLICATE", "acted": False}
+    assert wallet(c, B) == (60 * M, 0, 0)
+    assert ok(c.get(f"{MY}/my-plan/invoices", headers=H(f"{B}:admin")))["items"][0]["payment"] == "paid"
+
+
+# ---- an application to become a client ------------------------------------------------------------------------------------------------------
+def application(tag: str, **over) -> dict:
+    return {"company": f"Example Works {tag}", "contact_name": "Example Person", "contact_email": f"{tag}@example.com", "brand_name": f"Brand {tag}",
+            "about": "An invented company for this test.", "language": "en", "timezone": "UTC", "platforms": ["instagram"], "words_to_use": ["clear"],
+            "words_to_avoid": ["guaranteed"], "proof": "We answer from the address of the account.", "agreed": True, **over}
+
+
+def test_somebody_applies_and_only_a_person_makes_a_client_of_it(c, world, monkeypatch, admin_engine):
+    monkeypatch.delenv("BN_SELF_SERVICE_SIGNUP", raising=False)
+    assert ok(c.get(f"{MY}/sign-up")) == {"open": False, "plans": []}
+    no(c.post(f"{MY}/sign-up", json=application("closed")), 404, "NOT_FOUND")
+    monkeypatch.setenv("BN_SELF_SERVICE_SIGNUP", "1")
+    offer = next(p for p in ok(c.get(f"{MY}/sign-up"))["plans"] if p["plan_id"] == "m45p-plan")
+    assert offer["price_month_paisa"] is None  # an example price is not shown as a price
+    no(c.post(f"{MY}/sign-up", json=application("no", agreed=False)), 422, "AGREEMENT_NEEDED")
+    one, two = (ok(c.post(f"{MY}/sign-up", json=application(t)), 201) for t in ("first", "second"))
+    no(c.post(f"{MY}/sign-up", json=application("first")), 409, "APPLICATION_EXISTS")
+    no(c.post(f"{MY}/sign-up/state", json={"request_id": one["request_id"], "secret": two["secret"]}), 404, "NOT_FOUND")
+    assert ok(c.post(f"{MY}/sign-up/state", json={"request_id": one["request_id"], "secret": one["secret"]}))["state"] == "waiting"
+    with admin_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM tenants WHERE tenant_id LIKE 'example-works%'")).scalar_one() == 0  # nothing was made
+    url = f"{X}/applications/{one['request_id']}"
+    item = next(i for i in ok(c.get(f"{X}/applications", headers=H("padmin")))["items"] if i["request_id"] == one["request_id"])
+    yes = {**NAMED, "approve": True, "client_id": item["suggested_client_id"]}
+    no(c.post(url, headers=H("padmin"), json=yes), 422, "PROOF_NEEDED")
+    done = ok(c.post(url, headers=H("padmin"), json={**yes, "accounts_proved": True}))
+    assert done["invitation"]["client_id"] == yes["client_id"] and done["invitation"]["token"]
+    no(c.post(url, headers=H("padmin"), json={**yes, "accounts_proved": True}), 409, "ALREADY_DECIDED")
+    new = ok(c.get(f"/sandbox/v1/clients/{yes['client_id']}", headers=H("padmin")))
+    assert new["status"] == "onboarding"
+    with admin_engine.connect() as conn:
+        voice = conn.execute(text("SELECT settings->>'brand_voice' FROM brands WHERE tenant_id=:t"), {"t": yes["client_id"]}).scalar_one()
+        assert voice == "Use these words: clear. Never use: guaranteed."
+        listed = conn.execute(text("SELECT settings->'words' FROM brands WHERE tenant_id=:t"), {"t": yes["client_id"]}).scalar_one()
+        assert listed == [{"word": "guaranteed", "use": "never"}, {"word": "clear", "use": "write"}]
+        assert conn.execute(text("SELECT count(*) FROM credit_wallets WHERE tenant_id=:t"), {"t": yes["client_id"]}).scalar_one() == 0
+    ok(c.post(f"{X}/applications/{two['request_id']}", headers=H("padmin"), json={**NAMED, "approve": False}))
+    with admin_engine.connect() as conn:  # who was refused is forgotten
+        assert conn.execute(text("SELECT contact_name, contact_email FROM signup_requests WHERE request_id=CAST(:r AS uuid)"), {"r": two["request_id"]}).one() == (None, None)
+    look = ok(c.post(f"{MY}/sign-up/state", json={"request_id": two["request_id"], "secret": two["secret"]}))
+    assert (look["state"], look["reason"]) == ("refused", NAMED["reason"])
+
+
+# ---- a client's data ----------------------------------------------------------------------------------------------------------------------------
+def test_a_client_takes_its_data_along_without_secrets_or_costs(c, world, admin_engine):
+    r = c.post(f"{MY}/my-data/export", headers=H(f"{A}:admin"), json={"with_files": True})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip", r.text[:300]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        assert set(manifest["files"]) == set(z.namelist()) - {"manifest.json"} and manifest["client"] == A
+        rows = {n: json.loads(z.read(n)) for n in z.namelist() if n.endswith(".json") and n != "manifest.json"}
+        everything = b"".join(z.read(n) for n in z.namelist() if n.endswith(".json")).decode()
+    assert [b["brand_id"] for b in rows["data/brands.json"]] == [f"{A}-one"] and rows["data/automations.json"] and rows["data/memory.json"]
+    assert rows["data/credits.json"] and "vault://" not in everything and f"{B}-one" not in everything and "microcredits_cost" not in everything
+    last = ok(c.get(f"{MY}/my-data", headers=H(f"{A}:admin")))["requests"][0]
+    assert (last["kind"], last["state"]) == ("EXPORT", "done") and last["result"]["sha256"] == r.headers["x-content-sha256"]
+    log = ok(c.get(f"{MY}/my-data/support-log", headers=H(f"{A}:admin")))["items"]
+    assert any(not x["read_only"] for x in log)  # what the platform's people changed for this client
+
+
+def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine):
+    def left(cid: str) -> dict[str, int]:
+        with admin_engine.connect() as conn:
+            return {t: conn.execute(text(f"SELECT count(*) FROM {t} WHERE tenant_id=:t"), {"t": cid}).scalar_one()
+                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries")}
+
+    def mine(cid: str) -> dict:
+        return next(x for x in ok(c.get(f"{X}/client-data", headers=H("padmin")))["items"] if x["tenant_id"] == cid)
+
+    other = left(B)
+    ok(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:admin"), json=WHY), 201)
+    no(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:admin"), json=WHY), 409, "REQUEST_EXISTS")
+    rid = mine(A)["requests"][0]["request_id"]
+    no(c.post(f"{MY}/my-data/deletion/{rid}/withdraw", headers=H(f"{B}:admin")), 404, "NOT_FOUND")
+    ok(c.post(f"{MY}/my-data/deletion/{rid}/withdraw", headers=H(f"{A}:admin")))
+    ok(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:admin"), json=WHY), 201)
+    rid = next(r for r in mine(A)["requests"] if r["state"] == "requested")["request_id"]
+    url = f"{X}/clients/{A}/deletion/{rid}"
+    no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}), 409, "NOT_APPROVED")
+    no(c.post(f"{X}/clients/{B}/deletion/{rid}", headers=H("padmin"), json={**WHY, "approve": True}), 404, "NOT_FOUND")
+    assert c.post(url, headers=H("padmin"), json={**WHY, "approve": True, "waiting_days": 1}).status_code == 422
+    ok(c.post(url, headers=H("padmin"), json={**WHY, "approve": True, "waiting_days": 7}))
+    ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED), 201)
+    codes = {p["code"] for p in ok(c.get(url, headers=H("padmin")))["problems"]}
+    assert codes == {"STILL_WAITING", "LEGAL_HOLD", "CLIENT_NOT_ARCHIVED"}
+    no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}), 409, "STILL_WAITING")
+    for status in ("suspended", "archived"):
+        v = ok(c.get(f"/sandbox/v1/clients/{A}", headers=H("padmin")))["version"]
+        ok(c.post(f"{CLIENTS}/{A}/status", headers=H("padmin"), json={"status": status, "reason": "the client leaves", "expected_version": v}))
+    with admin_engine.begin() as conn:  # the days pass
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("UPDATE privacy_requests SET not_before=now() - interval '1 minute' WHERE request_id=CAST(:r AS uuid)"), {"r": rid})
+    no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}), 409, "LEGAL_HOLD")
+    ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)
+    no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": B}), 422, "CONFIRMATION_DIFFERS")
+    before = left(A)
+    assert before["automations"] and before["memory_items"] and before["brain_executions"]
+    pv = ok(c.get(url, headers=H("padmin")))
+    assert pv["problems"] == [] and pv["rows"] > 0 and pv["undecided"] == {}
+    ok(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}))
+    done = next(r for r in mine(A)["requests"] if r["request_id"] == rid)
+    assert done["state"] == "done" and done["result"]["rows_erased"] > 0 and done["result"]["not_reached"]
+    after = left(A)
+    assert after["memory_items"] == 0 and after["content_index"] == 0 and after["audit_log"] >= before["audit_log"], after
+    assert after["credit_ledger_entries"] == before["credit_ledger_entries"]  # the books stay, as the rules say
+    assert {t: n for t, n in left(B).items() if t != "audit_log"} == {t: n for t, n in other.items() if t != "audit_log"}
+    assert c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}).status_code == 409
+    with admin_engine.connect() as conn:  # every protection of the tables is on again
+        assert conn.execute(text("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'D'")).scalar_one() == 0

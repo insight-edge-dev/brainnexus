@@ -10,10 +10,40 @@ STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_col
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 
 
+COMMERCIAL = ("billing_case_decisions", "billing_cases", "shared_cost_shares", "shared_costs", "plan_terms", "credit_price_versions",
+              "usage_price_locks", "payment_events", "payment_intents", "client_invoice_events", "client_invoices",
+              "client_subscription_events", "client_subscriptions", "privacy_requests", "legal_holds", "signup_requests")
+
+
+def drop_commercial_rows(c) -> None:
+    """Rows that make the 0065 downgrade refuse. ``c``: a transaction whose triggers are off."""
+    if c.execute(text("SELECT to_regclass('client_subscriptions')")).scalar() is None:
+        return
+    for t in COMMERCIAL:
+        c.execute(text(f"DELETE FROM {t}"))
+    for t in ("credit_ledger_entries", "credit_reservations", "credit_wallets"):
+        c.execute(text(f"DELETE FROM {t} WHERE brand_id IS NULL"))
+    c.execute(text("DELETE FROM usage_records WHERE source='PROVIDER_GATEWAY' OR replaces IS NOT NULL"))
+
+
+def drop_m45_conversions(engine) -> None:
+    """Journeys, sources and events: append-only, and the 0071 downgrade refuses while one exists."""
+    with engine.begin() as c:
+        if c.execute(text("SELECT to_regclass('conversion_events')")).scalar() is None:
+            return
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("conversion_events", "callback_accounts"):
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
+        c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
+
+
 def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
+    drop_m45_conversions(engine)
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
+        drop_commercial_rows(c)
         for t in ("platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))

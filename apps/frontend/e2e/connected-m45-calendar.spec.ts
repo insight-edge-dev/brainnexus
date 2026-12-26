@@ -1,0 +1,162 @@
+/**
+ * Mission 45: week, month and list of the content calendar, filters, times on another clock, conflicts, moving and cancelling.
+ * Fixture backend: these tests show what the page says and sends; what counts is decided and tested in the backend
+ * (tests/test_m45_calendar.py).
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { baseFixtures } from "./fixtures/connected-backend";
+import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+
+test.use({ timezoneId: "Asia/Kolkata" });
+
+const SHOTS = process.env.BN_E2E_SHOTS;
+const DAY = "2027-02-10", T = "2026-12-20T09:00:00.000Z", JOB = "11111111-2222-4333-8444-555555555555";
+const progress = (key: string, label: string) => ({ key, label, text: `${label}. Nothing is published.` });
+const entry = (id: string, over: Record<string, unknown> = {}) => ({
+  angle: null, approval_id: null, brand_id: "fx-brand-1", category: "education", channel_id: "fx-wa", content_execution_id: null, created_at: T, created_by: "x", decision_sha256: null, entry_id: id, financial: false,
+  format: "text_post", knowledge_item_ids: [], language: null, last_error: null, media_status: null, plan_approval_id: null, planned_date: DAY, platform: "whatsapp", priority: 1, property_id: null, schedule_execution_id: null,
+  scheduled_at_utc: `${DAY}T09:00:00.000Z`, slot_local: "09:00", source: "manual", source_execution_id: null, status: "PLANNED", synthetic: true, test_run: false, timezone: "UTC", topic: `Topic ${id}`, topic_key: id, trend_origin: false,
+  updated_at: T, version: 3, workflow_id: "W12", conflicts: [], time_passed: false, publication_planned_for: null, publication_progress: null, ...over,
+});
+const ENTRIES = [
+  entry("fx-a", { conflicts: ["fx-b"], publication_planned_for: `${DAY}T09:00:00.000Z`, publication_progress: progress("PLANNED", "Planned"), status: "APPROVED" }),
+  entry("fx-b", { slot_local: "09:30", scheduled_at_utc: `${DAY}T09:30:00.000Z`, conflicts: ["fx-a"], status: "AWAITING_APPROVAL" }),
+  entry("fx-c", { slot_local: "20:30", scheduled_at_utc: `${DAY}T20:30:00.000Z`, channel_id: "fx-yt", platform: "youtube", format: "short_video", status: "SCHEDULE_PREPARED" }),
+  entry("fx-d", { planned_date: "2027-02-12", scheduled_at_utc: "2027-02-12T09:00:00.000Z", status: "APPROVED", publication_progress: progress("PUBLISHED_BY_HAND", "Published by hand") }),
+  entry("fx-e", { planned_date: "2027-02-20", scheduled_at_utc: "2027-02-20T09:00:00.000Z", status: "CANCELLED" }),
+];
+const channel = (id: string, platform: string) => ({ channel_id: id, platform, label: `Fixture ${platform}`, posts_per_week: 3, timezone: "UTC", slots: ["09:00"], min_gap_minutes: 60, source: "configured", updated_by: "x" });
+const pub = (id: string, over: Record<string, unknown>) => ({ job_id: id, brand_id: "fx-brand-1", platform: "whatsapp", account_id: "fx-acc", format: "text", content: { text: `Update ${id.slice(0, 4)}` }, state: "PENDING", not_before: `${DAY}T10:00:00.000Z`, updated_at: T, created_at: T, version: 1, synthetic: true, progress: progress("PLANNED", "Planned"), ...over });
+const JOBS = [pub(JOB, {}), pub("22222222-2222-4333-8444-555555555555", { state: "PUBLISHED", progress: progress("TEST_ONLY", "Test run, not published") })];
+
+async function calendar(page: Page, query = `?day=${DAY}`, ctx: Parameters<typeof m37Gets>[0] = CTX_EDITOR, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, "publishing/jobs": { items: JOBS } }, (c) => {
+    const own = handler?.(c);
+    if (own) return own;
+    const q = new URLSearchParams(c.search);
+    if (c.method !== "GET" || !c.path.startsWith("calendar/")) return undefined;
+    if (c.path === "calendar/entries") return { body: { items: ENTRIES.filter((e) => e.planned_date >= (q.get("start") ?? "") && e.planned_date <= (q.get("end") ?? "")), counts: {}, next_cursor: null, synthetic: true } };
+    if (c.path === "calendar/slot") {
+      const near = q.get("slot_local") === "09:45" && q.get("planned_date") === DAY;
+      return { body: { channel_id: q.get("channel_id"), timezone: q.get("timezone") ?? "UTC", scheduled_at_utc: `${q.get("planned_date")}T${q.get("slot_local")}:00.000Z`, notes: [], past: false, min_gap_minutes: 60, taken: false, conflicts: near ? [{ entry_id: "fx-b", topic: "Topic fx-b", planned_date: DAY, slot_local: "09:30", timezone: "UTC", minutes: 15 }] : [] } };
+    }
+    if (c.path === "calendar/config") return { body: { items: [channel("fx-wa", "whatsapp"), channel("fx-yt", "youtube")], synthetic: true } };
+    const e = ENTRIES.find((x) => c.path === `calendar/entries/${x.entry_id}`);
+    return e ? { body: { entry: e, events: [], schedules: [], synthetic: true } } : { body: { items: [], next_cursor: null, synthetic: true } };
+  });
+  await page.goto(`/calendar${query}`);
+  await expect(page.getByTestId("calendar-filters")).toBeVisible();
+  return log;
+}
+const topics = (page: Page) => page.getByTestId("calendar-entry").allTextContents();
+
+test("week, month and list show the same stored entries, and a reload keeps what was chosen", async ({ page }) => {
+  await calendar(page);
+  await expect(page.getByTestId("calendar-entry")).toHaveCount(4);
+  await page.getByTestId("calendar-list-tab").click();
+  await expect(page.getByTestId("calendar-list").getByTestId("calendar-entry")).toHaveCount(5);
+  await page.getByTestId("calendar-filter-show").selectOption("out");
+  await expect(page.getByTestId("calendar-entry")).toHaveCount(1);
+  await expect(page.getByTestId("calendar-list")).toContainText("Published by hand");
+  await page.getByTestId("calendar-filter-show").selectOption("scheduled");
+  expect((await topics(page)).map((t) => t.match(/fx-\w/)?.[0])).toEqual(["fx-a", "fx-c"]); // planned is never among the published
+  await page.getByTestId("calendar-filter-platform").selectOption("youtube");
+  await expect(page.getByTestId("calendar-entry")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByTestId("calendar-list").getByTestId("calendar-entry")).toHaveCount(1);
+  await expect(page.getByTestId("calendar-filter-show")).toHaveValue("scheduled");
+  await page.getByTestId("calendar-filter-format").selectOption("carousel");
+  await expect(page.getByTestId("calendar-none-left")).toBeVisible();
+  await page.getByTestId("calendar-filters-reset").click();
+  await page.getByTestId("calendar-month-tab").click();
+  await expect(page.getByTestId("calendar-month").getByTestId("calendar-entry")).toHaveCount(5);
+});
+
+test("another clock moves an entry to its real day there", async ({ page }) => {
+  const log = await calendar(page, `?day=${DAY}&view=list`);
+  await expect(page.getByTestId("calendar-entry").filter({ hasText: "fx-c" })).toContainText("20:30");
+  await page.getByTestId("calendar-zone").selectOption("mine");
+  await expect(page.getByTestId("calendar-list").getByRole("region", { name: "Thursday 11 February" })).toContainText("02:00 Topic fx-c");
+  await expect(page.getByTestId("calendar-entry").filter({ hasText: "fx-a" })).toContainText("14:30");
+  expect(log.calls.filter((c) => c.path === "calendar/entries").map((c) => new URLSearchParams(c.search).get("start")).at(-1)).toBe("2027-02-09");
+});
+
+test("a clash is named, a new time is checked first, and a refusal of the backend is shown", async ({ page }) => {
+  let answers = 0;
+  const log = await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => {
+    if (c.path !== "calendar/entries/fx-a/reschedule") return undefined;
+    answers += 1;
+    return answers === 1 ? { status: 409, body: { error_code: "RELEASED_FOR_THIS_TIME", message: "people released this publication a moment ago", retryable: false, correlation_id: "c", synthetic: true } } : { body: { ...ENTRIES[0], planned_date: "2027-02-11", version: 4 } };
+  });
+  await expect(page.getByTestId("entry-conflict")).toHaveCount(2);
+  await page.getByTestId("calendar-entry").filter({ hasText: "fx-a" }).click();
+  await expect(page.getByTestId("detail-conflict")).toContainText("09:30 Topic fx-b");
+  await expect(page.getByTestId("detail-publication")).toContainText("planned for 10 Feb 2027, 09:00 UTC");
+  await page.getByTestId("move-button").click();
+  const form = page.getByTestId("move-entry");
+  await expect(page.getByTestId("move-save")).toBeDisabled(); // the old time is no new time
+  await form.getByLabel("Local time").fill("09:45");
+  await expect(form.getByTestId("slot-conflict")).toContainText("Closer than 60 minutes to: 09:30 Topic fx-b");
+  await expect(form.getByTestId("slot-meaning")).toContainText("on your clock 2027-02-10 15:15 (Asia/");
+  await form.getByLabel("Date").fill("2027-02-11");
+  await expect(form.getByTestId("slot-conflict")).toHaveCount(0);
+  await expect(form).toContainText("The planned publication of this piece moves to the same time.");
+  await page.getByTestId("move-save").click();
+  await expect(page.getByTestId("calendar-detail")).toContainText("people released this publication a moment ago");
+  await expect(form).toBeVisible();
+  await page.getByTestId("move-save").click();
+  await expect(form).toHaveCount(0);
+  expect(posts(log.calls, "calendar/entries/fx-a/reschedule").map((c) => c.body)).toEqual(Array(2).fill({ planned_date: "2027-02-11", slot_local: "09:45", timezone: "UTC", expected_version: 3 }));
+});
+
+test("publications: moved and cancelled here, a closed one offers neither", async ({ page }) => {
+  let moved = 0;
+  const log = await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => {
+    if (c.path === `publishing/jobs/${JOB}/cancel`) return { body: { ...JOBS[0], state: "CANCELLED" } };
+    if (c.path !== `publishing/jobs/${JOB}/reschedule`) return undefined;
+    moved += 1;
+    return moved === 1 ? { status: 409, body: { error_code: "MOVE_IN_CALENDAR", message: "this piece has an entry in the calendar: move the entry", retryable: false, correlation_id: "c", synthetic: true } } : { body: JOBS[0] };
+  });
+  const rows = page.getByTestId("calendar-publication");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("Test run, not published");
+  await expect(rows.nth(1).getByRole("button")).toHaveCount(0);
+  await rows.nth(0).getByTestId("publication-move").click();
+  await page.getByLabel(/New time on your clock/).fill("2027-02-11T15:30");
+  await page.getByRole("button", { name: "Save new time" }).click();
+  await expect(rows.nth(0)).toContainText("move the entry");
+  await page.getByRole("button", { name: "Save new time" }).click();
+  await expect(page.getByTestId("move-publication")).toHaveCount(0);
+  expect(posts(log.calls, `publishing/jobs/${JOB}/reschedule`).map((c) => c.body)).toEqual(Array(2).fill({ not_before: "2027-02-11T10:00:00.000Z" }));
+  await rows.nth(0).getByTestId("publication-cancel").click();
+  await page.getByRole("button", { name: "Cancel publication" }).click();
+  await expect.poll(() => posts(log.calls, `publishing/jobs/${JOB}/cancel`).length).toBe(1);
+});
+
+test("without the role everything can be read and nothing changed, and the page says why", async ({ page }) => {
+  const log = await calendar(page, `?day=${DAY}`, CTX_VIEWER);
+  await page.getByTestId("calendar-entry").filter({ hasText: "fx-a" }).click();
+  await expect(page.getByTestId("detail-block")).toContainText("needs this role");
+  for (const id of ["schedule-button", "move-button", "cancel-entry-button", "plan-button", "add-entry-button"]) await expect(page.getByTestId(id)).toBeDisabled();
+  await expect(page.getByTestId("publication-move")).toBeDisabled();
+  expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+});
+
+test("every view fits every width, and works with the keyboard", async ({ page }) => {
+  await calendar(page);
+  for (const view of ["week", "month", "list"]) {
+    await page.getByTestId(`calendar-${view}-tab`).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId(`calendar-${view}-tab`)).toHaveAttribute("aria-pressed", "true");
+    for (const width of [1920, 1440, 1366, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${view} at ${width}`).toBeLessThanOrEqual(1);
+      if (SHOTS && [1440, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
+    }
+  }
+  await page.getByTestId("calendar-entry").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("calendar-detail")).toBeVisible();
+  await page.getByTestId("move-button").click();
+  if (SHOTS) await page.getByTestId("calendar-detail").screenshot({ path: `${SHOTS}/calendar-detail-390.png` });
+});

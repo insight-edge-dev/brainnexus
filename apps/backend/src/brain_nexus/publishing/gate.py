@@ -46,6 +46,7 @@ from brain_nexus.core.evidence import validate_gate_evidence
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import destinations
 
 
 def _is_workload(p: Principal) -> bool:
@@ -187,6 +188,8 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, "PROPERTY_NOT_FOUND")
         if dev.publication_blocked(conn, p.scope.tenant_id, req.route.scope.brand_id, req.asset_sha256, req.approval_id):
             return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
+        if destinations.unregistered(conn, p.scope.tenant_id, req.route.scope.brand_id, req.destinations):
+            return PublishOutcome(Decision.DENY, destinations.NOT_REGISTERED)  # Mission 45: a link leads to a registered page
         return regulated
 
     def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
