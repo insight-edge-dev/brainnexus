@@ -31,7 +31,7 @@ export const JOINED: JoinedPages[] = [
   set("Shared Knowledge", "database", { "/platform/feed": "Feed", "/platform/library": "Library" }),
   set("Knowledge", "globe", { "/intelligence/feed": "Feed", "/intelligence/library": "Library", "/intelligence/playground": "Ask", "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/claims": "Claims", "/intelligence/withdrawn": "Withdrawn", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),
   set("Trends & Research", "search", { "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
-  set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
+  set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/references": "References", "/creative/ratings": "Rate pieces", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
   set("Rights & Evidence", "shield", { "/policy": "Rules and rights", "/evidence": "Evidence" }),
 ];
 

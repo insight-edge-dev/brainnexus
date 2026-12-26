@@ -210,6 +210,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.media_library_router import build_media_library_router
 
     app.include_router(build_media_library_router(sandbox))  # Mission 43: /sandbox/v1/media/library
+    from brain_nexus.sandbox.creative_references_router import build_creative_references_router
+
+    app.include_router(build_creative_references_router(sandbox))  # Mission 45: /sandbox/v1/creative/references
+    from brain_nexus.sandbox.creative_ratings_router import build_creative_ratings_router
+
+    app.include_router(build_creative_ratings_router(sandbox))  # Mission 45: /sandbox/v1/creative/ratings
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))

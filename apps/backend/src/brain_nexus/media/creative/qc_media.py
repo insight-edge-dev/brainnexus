@@ -40,6 +40,11 @@ AI_VOICE_PX = PHONE_FINE_PX * 1080 / PHONE_W  # smallest size of the AI voice or
 FACE_WORDS_MS, FACE_WORDS_CHARS = 4000, 130  # words on a presenter who fills the frame: for how long, how many
 GHOST_MS = 120  # a longer dissolve between presenter and picture shows a ghost of the face
 FROZEN_MS = 400  # a clip that is too short for its shot may hold its last frame for so long
+BLOCK_WORDS = ("Planned loss", "Trade size", "तय नुकसान", "ट्रेड साइज़")  # what may stand on the block of a cover (``stills``)
+EYES_SHUT_MS = 80  # a blink of two pictures is not noticed
+CLOSING_LEAST_MS = 2200
+ONE_LIGHT = 0.3  # of the whole range from black to white: drawn pages of one piece lie closer together
+STANDS_MS, STANDS_LONG_MS = 1700, 3500  # the main content of an explaining scene moves again within this time
 ON_SUBJECT = 0.1  # share of the picture's subject that one text may cover
 THIN_PAGE = 0.34  # share of the picture's height the words beside it take at least
 _FINE = frozenset({"disclaimer", "source", "badge", "counter"})
@@ -238,6 +243,21 @@ def surface_checks(add: Add, brief: StructuredCreativeBrief, production: dict[st
     if m.get("struck") is not None:
         add(f"S-STRIKE:{tid}", "readability_storytelling", not m["struck"], "major", "typography",
             "no words struck through" if not m["struck"] else f"struck through, hard to read: {m['struck'][:4]}", target=tid)
+    texts = {t["id"]: t for t in m.get("texts") or []}
+    asks = str(texts.get("headline", {}).get("text") or "").strip()
+    drawn = [c for c in m.get("charts") or [] if c.get("h")]
+    if asks.endswith(("?", "？")) and drawn and not production.get("video") and str((m.get("chart") or {}).get("kind") or "").startswith("diagram:"):
+        first = float(texts["headline"]["box"]["y"]) < min(float(c["y"]) + float(c["h"]) * 0.5 for c in drawn)
+        add(f"V-QUESTION-FIRST:{tid}", "readability_storytelling", first, "major", "layout",
+            "the question is read before its answer" if first else "the picture gives the answer above the question", target=tid)
+    on_it = "".join(str(m.get("svg_text") or "").split()).casefold()  # the words of a block stand in rows of their own
+    block = next((w for w in BLOCK_WORDS if w.replace(" ", "").casefold() in on_it), "") if tid.startswith("thumbnail_") else ""
+    if block and asks:
+        from brain_nexus.media.creative import stills as ST
+
+        ok = ST.answers(asks, block, brief.audience.language)
+        add(f"V-COVER-ANSWERS:{tid}", "readability_storytelling", ok, "major", "layout", f"the block ({block}) is what the headline asks about"
+            if ok else f"the headline asks {asks!r}, the block shows {block!r}", target=tid)
     frame = m.get("frame") or [1, 1]
     if tid.startswith("thumbnail_") and frame[1] > 1.5 * frame[0]:  # the cover of an upright video
         _phone_size(add, tid, m, side)
@@ -326,11 +346,38 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
         ok, told_ = avsync.verdict(vid["lip_sync"])
         known = any(x.get("lips_ms") is not None for x in vid["lip_sync"])
         add("T-LIPSYNC", "technical_platform", ok, "blocker" if known else "minor", "render", told_)
+    faces = {sc["unit_id"]: s for sc in vid.get("scenes") or [] for s in sc.get("shots") or [] if s.get("eyes_shut_ms") is not None}
+    asleep = {k: s["eyes_shut_ms"] for k, s in faces.items() if s["eyes_shut_ms"] > EYES_SHUT_MS and not s.get("eyes_covered")}
+    if faces:
+        add("P-EYES", "professional_presentation", not asleep, "blocker", "render", "no scene opens on a presenter with shut eyes" if not asleep else
+            f"the presenter's clip opens with shut eyes for longer than a title card can cover (ms): {asleep}: order this clip again")
     held = {f"{sc['unit_id']}{s['key']}": s["clip_frozen_ms"] for sc in vid.get("scenes") or [] for s in sc.get("shots") or []
             if (s.get("clip_frozen_ms") or 0) > FROZEN_MS}
     if any(s.get("kind") in ("clip", "motion") for sc in vid.get("scenes") or [] for s in sc.get("shots") or []):
         add("V-FROZEN", "visual_design", not held, "major", "artwork", "every clip moves for as long as it is shown" if not held
             else f"a clip ends before its shot does and stands still (ms): {held}")
+    shown = [(f"{sc['unit_id']}{s['key']}", s) for sc in vid.get("scenes") or [] for s in sc.get("shots") or []]
+    pages = {k: float(s["luma"]) for k, s in shown if s.get("drawn") and s.get("luma") is not None}
+    if len(pages) > 1:  # photographs and filmed scenes bring their own light; what we draw keeps to one
+        jump = max(pages.values()) - min(pages.values())
+        add("V-MOOD", "visual_design", jump <= ONE_LIGHT, "major", "layout", f"all drawn pages play in one light ({jump:.0%} apart)"
+            if jump <= ONE_LIGHT else f"the piece jumps between dark and light pages: {min(pages, key=pages.__getitem__)} is dark, "
+            f"{max(pages, key=pages.__getitem__)} is light ({jump:.0%} apart, at most {ONE_LIGHT:.0%})")
+    blank = [k for k, s in shown if s["kind"] in ("type", "myth", "item", "list") and s.get("says") is False]
+    if shown:
+        add("V-EMPTY-PAGE", "visual_design", not blank, "blocker", "layout", "no page stands empty" if not blank else
+            f"nothing stands on these pages: {blank}")
+    limit = STANDS_LONG_MS if brief.format_key == "longform_education" else STANDS_MS
+    waits = {k: s["stands_ms"] for k, s in shown[:-1] if s.get("stands_ms") is not None}  # the closing card is there to be read
+    late = {k: v for k, v in waits.items() if v > limit}
+    if waits:
+        add("V-STANDS", "visual_design", not late, "major", "render", f"nothing that is explained stands still for more than {limit / 1000:.1f} s"
+            f" (longest {max(waits.values()) / 1000:.1f} s)" if not late else f"the main content stands still for longer than {limit / 1000:.1f} s (ms): {late}")
+    if shown and shown[-1][1]["kind"] == "type" and brief.format_key != "longform_education" and production.get("provider_inputs"):
+        s = shown[-1][1]
+        stands = int(s["end_ms"]) - int(s["start_ms"])
+        add("S-CLOSING", "readability_storytelling", stands >= CLOSING_LEAST_MS, "minor", "plan",
+            f"the closing card stands for {stands / 1000:.1f} s (at least {CLOSING_LEAST_MS / 1000:.1f} s to be read)")
     said = {u.unit_id: timed_text(u, True) for u in brief.units}
     want = brief.audience.language
     if brief.audience.language != "en":

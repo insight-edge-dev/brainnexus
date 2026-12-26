@@ -47,28 +47,30 @@ class Band:
     lines: int
     reserve_px: int  # what the layout adds to its bottom margin
     accent: str = ""  # RRGGBB: heavier letters, and the word that matters in this colour
+    most_ms: int = 0  # a part that would stand longer is cut, where the words allow it; 0: no wish
 
     def record(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("x", "y", "w", "h", "font_px", "lines", "reserve_px")} | (
-            {"accent": self.accent} if self.accent else {})
+            {"accent": self.accent} if self.accent else {}) | ({"most_ms": self.most_ms} if self.most_ms else {})
 
 
-def band(frame: tuple[int, int], safe: dict[str, Any], *, foot_px: int = 0, font_px: float = 0, accent: str = "") -> Band:
+def band(frame: tuple[int, int], safe: dict[str, Any], *, foot_px: int = 0, font_px: float = 0, accent: str = "",
+         lines: int = 0, most_ms: int = 0) -> Band:
     """The caption strip of a frame: two lines in a vertical or square frame, one long line in a wide one.
 
     A vertical player covers the platform's bottom margin all the time, so the strip lies above it. A wide player covers
     it only while its controls show: there the strip uses that margin down to the 5 % title-safe line, and the layout
     gives up only what does not fit. ``foot_px``: room for a line of fine print below the captions; ``font_px``: another
-    size, at the 1080 reference."""
+    size, at the 1080 reference; ``lines``: another number of lines (one: a few words at a time, read at a glance)."""
     w, h = frame
     u = min(w, h) / 1080.0
     wide = w > h
-    px, lines = max(8, round((font_px or (40 if wide else 46)) * u)), (1 if wide else 2)
+    px, lines = max(8, round((font_px or (40 if wide else 46)) * u)), lines or (1 if wide else 2)
     inner = round(px * LINE_EM) * lines + 2 * round(16 * u)
     left, right, margin = int(safe["left_px"]), int(safe["right_px"]), int(safe["bottom_px"])
     bottom = (min(margin, round(h * 0.05)) if wide else margin) + foot_px
     return Band(x=left, y=h - bottom - inner, w=w - left - right, h=inner, font_px=px, lines=lines,
-                reserve_px=max(0, bottom + inner + round(20 * u) - margin), accent=accent.lstrip("#"))
+                reserve_px=max(0, bottom + inner + round(20 * u) - margin), accent=accent.lstrip("#"), most_ms=most_ms)
 
 
 @lru_cache(maxsize=8)
@@ -196,7 +198,7 @@ def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str,
                 # measured speech: a new sentence (and so a new scene) starts a new part
                 joined = 1.4 * sum(w.endswith(SENTENCE_END) for w in words[k:i - 1]) if timed else 0.0
                 opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n, words[i] if i < n else "")
-                             + (2.0 if short else 0.0) + joined, k, ls))
+                             + (2.0 if short else 0.0) + (1.5 if b.most_ms and at[i] - at[k] > b.most_ms else 0.0) + joined, k, ls))
             best.append(min(opts, key=lambda o: o[0]))
         cuts, i = [], n
         while i:

@@ -314,9 +314,9 @@ test("maybe: nothing to load is not an empty record", async () => {
   expect(await maybe(async () => 7)).toEqual({ some: true, d: 7 });
 });
 
-test("nav: the lab is one delimited group of three implemented routes", () => {
+test("nav: the lab is one delimited group of five implemented routes", () => {
   const g = NAV_GROUPS.find((x) => x.label === "Creative Production");
-  expect(g?.items.map((i) => i.href)).toEqual(["/creative/briefs", "/creative/qc", "/creative/dna"]);
+  expect(g?.items.map((i) => i.href)).toEqual(["/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna"]);
   expect(g?.items.every((i) => !i.planned)).toBe(true);
   expect(findNav("/creative/qc")?.entry.label).toBe("Creative QC & Output");
 });
@@ -332,6 +332,8 @@ test("offline: the lab views say they need the backend; no sample output stands 
   for (const [path, h1] of [
     ["/creative/qc", "Creative QC & Output"],
     ["/creative/briefs", "Creative Briefs"],
+    ["/creative/references", "References"],
+    ["/creative/ratings", "Rate pieces"],
     ["/creative/dna", "Creative DNA"],
   ]) {
     await page.goto(path);

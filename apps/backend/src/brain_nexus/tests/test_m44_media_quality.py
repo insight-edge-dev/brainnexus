@@ -469,6 +469,7 @@ DESIGN_DAMAGE = {
     "text overflow": ("V-FIT", lambda r: _pg(r)["fit_boxes"][0].update(fit_ok=False)),
     "text over text": ("V-COLLIDE", lambda r: _pg(r)["collisions"].append(["headline", "body"])),
     "cut off text": ("V-CLIP", lambda r: _pg(r)["clipped"].append("headline")),
+    "a word over two lines": ("V-WORD", lambda r: _pg(r).update(torn=["command?"])),
     "text out of frame": ("P-FRAME", lambda r: _pg(r)["outside_frame"].append("headline")),
     "unreadable headline": ("V-CONTRAST", _contrast),
     "unreadable small print": ("V-CONTRAST", _fine_contrast),
