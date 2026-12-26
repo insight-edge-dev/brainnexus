@@ -217,7 +217,7 @@ test.describe("Lane D · taxonomy manager (Super Admin)", () => {
     await expect(page.getByTestId("taxonomy-count-niche")).toContainText("1");
     await page.getByTestId("taxonomy-row").filter({ hasText: "Baking" }).getByTestId("taxonomy-select").click();
     await expect(page.getByTestId("taxonomy-detail")).toContainText("Food & Drink › Baking");
-    await expect(page.getByTestId("taxonomy-versions")).toContainText("sandbox seed");
+    await expect(page.getByTestId("taxonomy-versions")).toContainText("example");
     await page.getByTestId("taxonomy-new-industry").click();
     await page.getByTestId("taxonomy-create-name").fill("Home & Garden");
     await expect(page.getByTestId("taxonomy-create-slug")).toHaveValue("home-and-garden");

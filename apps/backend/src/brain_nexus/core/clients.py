@@ -83,6 +83,12 @@ def is_platform_admin(p: Principal) -> bool:
             and p.scope.tenant_id == operator_tenant() and p.scope.brand_id is None)
 
 
+def is_client_person(p: Principal) -> bool:
+    """Mission 45: somebody signed in for a client organization (a browser session outside the operator tenant). Which
+    AI services the platform uses, and what they cost it, is not for them. Development tokens are not people."""
+    return p.session_id is not None and p.scope.tenant_id != operator_tenant()
+
+
 def require_platform_admin(p: Principal) -> None:
     if PLATFORM_ADMIN_ROLE not in p.roles:
         raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required")

@@ -225,7 +225,7 @@ export function NodePanel({
       <h2 style={{ margin: 0 }}>{s?.label ?? n.type}</h2>
       <div className="small muted">
         <code>{n.id}</code> · {humanize(s?.category ?? "")}
-        {s?.calls_provider ? ` · ${s.operation ?? "provider"} provider (mock unless authorized)` : ""}
+        {s?.calls_provider ? ` · ${s.operation ?? "provider"} service (simulated until it is switched on)` : ""}
       </div>
       {s?.executes ? (
         <p className="small" data-testid="node-executes" data-when={s.when ?? ""}>

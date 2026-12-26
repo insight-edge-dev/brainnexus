@@ -32,7 +32,6 @@ import { humanize } from "../../lib/format";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { RowEditor, type Row } from "../forms/RowEditor";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
 
@@ -118,7 +117,6 @@ export function UsageRecordForm({ brandId, offline, onDone }: FormProps) {
           </h2>
           <p>Supplied usage evidence only: nothing is fetched from a provider. A blank quantity is Unknown, never 0. A non-synthetic line is refused unless its quantity is exactly 0 (the real spend cap is 0).</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: record a line" />
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
@@ -181,7 +179,6 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
           <h2>Run usage metering and cost DNA (W29)</h2>
           <p>Captures the lines of the window, applies supplied rate-card versions and FX, allocates shared usage and reconciles invoices. Nothing is reserved, paid or committed; the run waits for a named human.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
@@ -233,7 +230,6 @@ export function CreditRunForm({ brandId, offline, actorId, onDone }: FormProps) 
             automatically and the run waits for an independent pricing review.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}

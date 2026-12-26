@@ -31,7 +31,7 @@ function Header({ title }: { title?: string }) {
     <PageHeader
       eyebrow="Platform · Client"
       title={title ?? "Client"}
-      subtitle="Lifecycle, entitlements, brands and history of one client. Every change is versioned and audited by the backend."
+      subtitle="Status, plan, limits, brands and history of one client. Every change is recorded with the person and the reason."
       actions={<PlatformTabs current="/platform/clients" />}
     />
   );
@@ -130,7 +130,7 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
                     ? "A suspended client cannot create accounts or automations and no run starts."
                     : target === "archived"
                       ? "Archiving is terminal: the client becomes read-only."
-                      : "The client can create and run automations again (synthetic sandbox only)."}
+                      : "The client can create and run automations again."}
                 </p>
               </ReasonDialog>
             ) : null}

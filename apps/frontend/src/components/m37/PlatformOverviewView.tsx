@@ -24,7 +24,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Super Admin"
       title="Platform overview"
-      subtitle="All clients, brands, accounts, automations and runs across the platform, as the backend reports them. Synthetic sandbox data only, production HOLD."
+      subtitle="All clients, brands, connected accounts, automations and runs on this platform."
       actions={<PlatformTabs current="/platform" />}
     />
   );
@@ -99,7 +99,7 @@ function Body({ o }: { o: PlatformOverview }) {
       <section aria-label="Clients" className="grid grid-kpi" data-testid="platform-kpis">
         <KpiCard testId="kpi-clients-total" label="Clients" icon="users" value={countText(num(c, "total"))} note={`${countText(num(c, "active"))} active · ${countText(num(c, "onboarding"))} onboarding · ${countText(num(c, "suspended"))} suspended · ${countText(num(c, "archived"))} archived`} />
         <KpiCard testId="kpi-brands" label="Brands" icon="brand" value={countText(num(t, "brands"))} note={`${countText(o.active_plans)} active plans`} />
-        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (synthetic)`} />
+        <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={`${countText(num(t, "connected_accounts"))} connected (test data)`} />
         <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={`${countText(num(t, "members"))} members`} />
         <KpiCard testId="kpi-running" label="Running runs" icon="activity" tone="cyan" value={countText(num(t, "running_runs"))} />
         <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} note={<Link href="/platform/clients">Failed runs per client</Link>} />

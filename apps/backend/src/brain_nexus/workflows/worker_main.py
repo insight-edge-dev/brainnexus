@@ -55,6 +55,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 QUEUE_PREFIX = "proto-"
+APPROVAL_SLOTS = 3  # one for a decision even while both passes of the Guardian run
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,8 @@ ROLES: dict[str, RoleSpec] = {
                       "ScheduleReconcileWorkflow",  # Mission 39 lane J: periodic schedule drift reconcile
                       "ResearchCollectionScheduleWorkflow",  # Mission 40 recovery PA: scheduled research
                       "KnowledgeCollectionScheduleWorkflow",  # Mission 41 Lane D: taxonomy-aware knowledge
-                      "AutomationRunWorkflow")),  # Mission 43: event runs and bounded retries
+                      "AutomationRunWorkflow",  # Mission 43: event runs and bounded retries
+                      "GuardianChecksWorkflow", "GuardianEndingsWorkflow")),  # Mission 45: the two passes of the Guardian
     "media": RoleSpec("media", "proto-media", False, ("MediaProbeWorkflow",)),
     # Mission 44: publications only. The one worker that may hold the token vault key; off by default (see ``guard``).
     "publisher": RoleSpec("publisher", "proto-publisher", True, ("PublicationWorkflow",)),
@@ -89,7 +91,8 @@ ROLE_ACTIVITIES: dict[str, frozenset[str]] = {
                        "knowledge_collect_fire",  # Mission 41 Lane D (scheduler queue, own slots)
                        "automation_execute_run", "automation_queue_event",  # Mission 43 (scheduler queue)
                        "automation_continue_run",
-                       "production_execute_run"}),  # Mission 44: accepted production runs (scheduler queue)
+                       "production_execute_run",  # Mission 44: accepted production runs (scheduler queue)
+                       "guardian_checks", "guardian_endings"}),  # Mission 45 (approvals queue)
     "media": frozenset({"media_worker_capabilities", "media_render_clip", "media_job_execute"}),
     "publisher": frozenset({"publication_attempt", "publication_reconcile"}),
     "generation": frozenset({"generation_execute_run"}),
@@ -178,6 +181,8 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in MEDIA_CLOUDINARY_CREDENTIALS]
     if (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "").strip().lower() in TRUTHY:
         out.append("BN_YOUTUBE_CONNECT_ENABLED belongs to the API alone (connecting a channel is a person's action)")
+    if held := [k for k in names if k.upper().startswith("BN_CALLBACK_KEY_")]:
+        out.append("the keys of reporting sources belong to the API alone: " + ", ".join(held))
     if role == "publisher":
         cred = [k for k in cred if k not in PUBLISHER_CREDENTIALS]
         if (env.get(PUBLISHER_ENABLED_ENV) or "0").strip() != "1":
@@ -576,7 +581,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
     from brain_nexus.workflows.content_task import ContentTaskWorkflow
     from brain_nexus.workflows.distributed import DistributedRenderWorkflow, core_accept_render, core_plan_render
     from brain_nexus.workflows.automation.temporal_schedules import (AutomationScheduleWorkflow,
-                                                                     AutomationSchedulerActivities, scheduler_queue_for)
+                                                                     AutomationSchedulerActivities, APPROVALS_QUEUE_SUFFIX,
+                                                                     scheduler_queue_for)
     from brain_nexus.workflows.automation.runs import AutomationRunActivities, AutomationRunWorkflow  # Mission 43
     from brain_nexus.workflows.media_job import MediaJobCore, MediaJobWorkflow
     from brain_nexus.workflows.automation.schedule_reconcile import (ScheduleReconcileActivities,
@@ -585,6 +591,9 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                                                           ResearchSchedulerActivities)
     from brain_nexus.workflows.knowledge_schedules import (KnowledgeCollectionScheduleWorkflow,  # Mission 41 LD
                                                            KnowledgeSchedulerActivities)
+
+    from brain_nexus.workflows.guardian_schedule import (GuardianActivities, GuardianChecksWorkflow,  # Mission 45
+                                                         GuardianEndingsWorkflow)
 
     settings = load_settings()
     db = Database(settings.app_dsn())
@@ -600,7 +609,8 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                          AutomationScheduleWorkflow, MediaJobWorkflow,
                          ScheduleReconcileWorkflow, ResearchCollectionScheduleWorkflow,
                          KnowledgeCollectionScheduleWorkflow,  # Mission 41 Lane D
-                         AutomationRunWorkflow],  # Mission 43
+                         AutomationRunWorkflow,  # Mission 43
+                         GuardianChecksWorkflow, GuardianEndingsWorkflow],  # Mission 45
                         [acts.reserve_spend, acts.generate_draft, acts.request_approval,
                          brain.cb_prepare, brain.cb_execute_step, brain.cb_finalize,
                          core_plan_render, core_accept_render,
@@ -620,9 +630,19 @@ def _build_workers(role: str, client: Any, executor: ThreadPoolExecutor,
                                                           event_runs.continue_decided, event_runs.execute_production], env,
                              task_queue=sq, max_concurrent_activities=fires,
                              identity=f"{role}-scheduler:{os.getpid()}@{socket.gethostname()}", **_ix(sq))
+    # Mission 45 (T09): what follows a decision, and the Guardian checks, have their own slots: long runs cannot take them.
+    aq = role_queue(role, env) + APPROVALS_QUEUE_SUFFIX
+    if health is not None:
+        health.register_queue(aq, APPROVAL_SLOTS)
+    after_ex = ThreadPoolExecutor(max_workers=APPROVAL_SLOTS, thread_name_prefix="bn-core-approvals")
+    guardian = GuardianActivities(lambda: db)
+    after = _make_worker(role, client, after_ex, [], [event_runs.continue_decided, guardian.guardian_checks, guardian.guardian_endings],
+                         env, task_queue=aq, max_concurrent_activities=APPROVAL_SLOTS,
+                         identity=f"{role}-approvals:{os.getpid()}@{socket.gethostname()}", **_ix(aq))
     core._bn_db = db
     scheduler._bn_own_executor = sched_ex  # shut down with the worker (_all / _run)
-    return [core, scheduler]
+    after._bn_own_executor = after_ex
+    return [core, scheduler, after]
 
 
 def _install_signals(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> list[str]:
@@ -678,6 +698,9 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             from brain_nexus.agents.central_brain.production_b9c_handover import start_relay
 
             start_relay(getattr(workers[0], "_bn_db", None), pulse_stop, env.get)  # Mission 44: queued production runs
+            from brain_nexus.workflows.guardian_schedule import ensure
+
+            workers[0]._bn_guardian = asyncio.create_task(ensure(client, role_queue(role, env)))  # Mission 45
         if role == "publisher":
             from brain_nexus.publishing.engine.receipts import start_receipt_loop
 

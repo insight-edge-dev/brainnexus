@@ -90,12 +90,12 @@ function ItemDetail({ brandId, itemId, canPromote, onClose, onChanged }: { brand
               {d.raw_evidence ? (
                 <>
                   <p className="muted small">
-                    {d.raw_evidence.content_type} · sha256 <code>{d.raw_evidence.payload_sha256.slice(0, 16)}…</code> · received {formatUtc(d.raw_evidence.received_at)} · expires {formatUtc(d.raw_evidence.expires_at)} {d.raw_evidence.synthetic && <SyntheticLabel />}
+                    {d.raw_evidence.content_type} · checksum <code>{d.raw_evidence.payload_sha256.slice(0, 16)}…</code> · received {formatUtc(d.raw_evidence.received_at)} · expires {formatUtc(d.raw_evidence.expires_at)} {d.raw_evidence.synthetic && <SyntheticLabel />}
                   </p>
                   <pre className="small" style={{ maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap" }} data-testid="raw-evidence">{d.raw_evidence.payload}</pre>
                 </>
               ) : (
-                <p className="muted small">{d.raw_evidence_state === "expired" ? "Deleted by retention or revocation." : "This item was entered directly: no raw payload was received."}</p>
+                <p className="muted small">{d.raw_evidence_state === "expired" ? "Deleted by retention or revocation." : "This item was entered by hand."}</p>
               )}
             </div>
             {!d.knowledge && (

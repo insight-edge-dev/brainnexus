@@ -24,7 +24,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrainExecutionBody, BrainExecutionLoader } from "./BrainExecutionDetail";
 
 const OTHER_CONSOLES: { href: string; label: string }[] = [
@@ -41,9 +41,9 @@ const OTHER_CONSOLES: { href: string; label: string }[] = [
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · Orchestration"
+      eyebrow="Operations"
       title="Workflow Runs"
-      subtitle="Track Central Brain executions and the W13, W15 and W31–W34 evidence runs: the deterministic plan, every step outcome and why a run is held. Decisions are made only in Approvals."
+      subtitle="Every run of the Central Brain: its plan, the result of each step, and why a run is held. Decisions are made in Approvals."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -227,7 +227,6 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
             {meta?.title}. Input is caller data (manual or synthetic), validated by the backend. Requires the publisher or brand_editor role; one Idempotency-Key per click.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: start a run" />
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">Offline Demo Mode: starting a run is disabled (no backend).</Notice>}

@@ -117,10 +117,12 @@ class ErrorDecision:
     message: str
     retry_after_s: float | None = None
     http_status: int | None = None
+    provider_code: str | None = None
 
     def to_error(self, provider_request_ref: str | None = None) -> ProviderError:
         return ProviderError(self.kind, self.message, charge=self.charge, retry_after_s=self.retry_after_s,
-                             http_status=self.http_status, provider_request_ref=_safe(provider_request_ref))
+                             http_status=self.http_status, provider_request_ref=_safe(provider_request_ref),
+                             provider_code=self.provider_code)
 
 
 def disposition_of(err: ProviderError) -> Disposition:
@@ -140,7 +142,7 @@ def classify_http_status(status: int, *, code: Any = None, etype: Any = None, he
     def d(kind: ErrorKind, msg: str, charge: ChargeStatus = ChargeStatus.NONE, retry_after: float | None = None):
         disp: Disposition = ("UNCERTAIN" if charge is not ChargeStatus.NONE or kind is ErrorKind.READ_TIMEOUT
                              else "RETRY" if kind in RETRYABLE else "NO_RETRY")
-        return ErrorDecision(kind, charge, disp, f"{msg} ({tag})", retry_after, status)
+        return ErrorDecision(kind, charge, disp, f"{msg} ({tag})", retry_after, status, c or t)
 
     if status == 429:
         if c in BILLING_429_CODES or t in BILLING_429_CODES:
