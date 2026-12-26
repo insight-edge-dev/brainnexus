@@ -194,10 +194,22 @@ def quiet(s: PageSpec, a: Area, ink: str) -> str:
     def line(el: str, text: str, css: str = "") -> str:
         return f'<div data-layer="furniture" data-el="{el}" data-text="1" style="{css}">{H.E(text)}</div>' if text else ""
     first = line("badge", s.badge, "font-weight:680") + line("counter", s.counter)
+    mark = _brand(s, a, ink) if s.brand_name and not s.brand_card else ""
     return (f'<div class="shquiet" data-layer="furniture" style="{_box(a.x, a.quiet_y, a.w, a.quiet_h)}{st}">'
             + (f'<div class="shrow" style="gap:{_px(18 * _u(s))}">{first}</div>' if first else "")
             + line("disclaimer", s.disclaimer, f"font-size:{_px(H.notice_px(s) * _u(s))};max-width:{_px(notice_w(s, a.w))}")
-            + line("source", s.quiet_note) + "</div>")
+            + line("source", s.quiet_note) + "</div>" + mark)
+
+
+def _brand(s: PageSpec, a: Area, ink: str) -> str:
+    """The brand's own name, small, at the same place on every page: where the captions begin, on the other side of the
+    fine print."""
+    u, w = _u(s), a.w * 0.36
+    px = min(30.0, w / u / (0.6 * max(8, len(s.brand_name))))
+    return (f'<div data-layer="furniture" style="{_box(a.x + a.w - w, a.quiet_y, w, 44 * u)}position:absolute;display:flex;justify-content:flex-end;'
+            f'align-items:center;gap:{_px(12 * u)};color:{ink}"><span style="width:{_px(9 * u)};height:{_px(30 * u)};background:var(--accent);'
+            f'border-radius:{_px(3 * u)}"></span>' + _t("brand", "small", s.brand_name, layer="furniture", max_lines=1,
+                                                        style=f"font-size:{_px(px * u)};font-weight:720;letter-spacing:0;line-height:1.2;white-space:nowrap") + "</div>")
 
 
 # ---- photographs --------------------------------------------------------------------------------------------------
@@ -487,6 +499,15 @@ def _sweep(s: PageSpec, ink: str, n: int) -> str:
             f'border:{_px(r * 0.17)} solid {ink};opacity:0.07"></div>')
 
 
+def _signed(s: PageSpec) -> str:
+    """The brand signs the last page."""
+    u = _u(s)
+    return (f'<div data-layer="surface" style="display:flex;align-items:center;gap:{_px(20 * u)};margin-top:{_px(24 * u)}">'
+            f'<span style="width:{_px(14 * u)};height:{_px(56 * u)};background:var(--accent);border-radius:{_px(4 * u)}"></span>'
+            + _t("brand", "small", s.brand_name, layer="furniture", max_lines=2,
+                 style=f"font-size:{_px(54 * u)};font-weight:740;letter-spacing:-0.01em;line-height:1.1") + "</div>")
+
+
 def type_(s: PageSpec, a: Area, sh: Shot) -> str:
     u = _u(s)
     colour, ink = _colours(s, sh.tone)
@@ -499,7 +520,8 @@ def type_(s: PageSpec, a: Area, sh: Shot) -> str:
     bar = (f'<div data-layer="surface" data-el="bar" style="width:{_px(150 * u)};height:{_px(14 * u)};background:var(--accent)">'
            '</div>')
     inner = _col(a.x, a.y + 20 * u, tw, h, (_tag(s, f"{sh.kind}_label", tag, 44) if tag else bar) + _display(
-        s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=3, tight=0.98), just="center", gap=40 * u)
+        s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=3, tight=0.98) + (_signed(s) if s.brand_card and s.brand_name else ""),
+                 just="center", gap=40 * u)
     return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=sh.tone)
 
 

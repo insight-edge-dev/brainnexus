@@ -601,9 +601,11 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         ctx = RenderContext(store=st, tenant_id=p.scope.tenant_id, brand_id=b, as_of=format_utc(utc_now_ms()),
                             recorded_by=p.actor_id[:120],
                             correlation_id=getattr(request.state, "correlation_id", "missing-correlation-id"))
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            name = conn.execute(text("SELECT name FROM brands WHERE tenant_id=:t AND brand_id=:b"), {"t": p.scope.tenant_id, "b": b}).scalar()
         try:
             res = cp.dispatch(ctx, brief, artwork_results=artwork, idempotency_key=idempotency_key,
-                              repair_of=repair_of, **kw)
+                              repair_of=repair_of, brand_name=str(name or ""), **kw)
         except cp.CreativeProductionError as e:
             code = {"RENDERER_UNAVAILABLE": 503, "INPUT_ASSET_NOT_FOUND": 404}.get(e.code, 422)
             raise SandboxError(code, e.code, str(e)[:400], details=getattr(e, "details", None) or None) from e

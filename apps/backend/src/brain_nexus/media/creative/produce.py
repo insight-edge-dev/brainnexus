@@ -285,6 +285,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     spec = H.PageSpec(
         unit_id=unit.unit_id, width=w, height=h, safe=safe, palette=pal, scale=scale,
         fonts=fnt.resolve(brief.brand_id), family=unit.layout_family, composition=unit.composition,
+        brand_name=media.brand_name if media is not None else "",
         kicker="" if pres_v else unit.kicker, headline=headline, highlight=highlight, body=body,
         points=[] if thin else points, cells=cells,
         figure=unit.figure, figure_label=unit.figure_label,
@@ -1598,8 +1599,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                   scale: int = 1, artwork_results: dict[str, Any] | None = None, burn_in: bool = True,
                   overrides: dict[str, dict[str, Any]] | None = None, reuse: dict[str, dict[str, str]] | None = None,
                   only_layers: dict[str, list[str]] | None = None, video_repair: dict[str, Any] | None = None,
-                  provider_inputs: list[Any] | None = None, require_real: bool = False) -> dict[str, Any]:
-    """``require_real``: a real production. A missing or stand-in picture, voice or presenter clip refuses the piece
+                  provider_inputs: list[Any] | None = None, require_real: bool = False, brand_name: str = "") -> dict[str, Any]:
+    """``brand_name``: the brand's own name, shown small on a directed piece. ``require_real``: a real production. A missing or stand-in picture, voice or presenter clip refuses the piece
     (``REAL_ASSET_MISSING``) before anything is rendered or stored; there is no fallback."""
     from brain_nexus.media.composer.produce import _Out, rights_manifest
     from brain_nexus.media.rights import DRAFT_WORDING_MARK
@@ -1609,6 +1610,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     direction = DR.direction_for(brief)
     left_out = _off_subject(brief, direction, media) if direction is not None else []
     media.drawn = require_real and direction is not None and not media.fixture
+    media.brand_name = " ".join(brand_name.split())[:40] if direction is not None else ""
     if not R.available():
         raise CreativeProductionError("RENDERER_UNAVAILABLE", "Node.js with Playwright/Chromium is not available")
     if brief.calculation is not None:
@@ -1636,7 +1638,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     result: dict[str, Any] = {"label": LANE, "brief_id": brief.brief_id, "brief_sha256": brief.brief_sha256,
                               "format_key": brief.format_key, "format_kind": brief.format_kind,
                               "platform": brief.platform, "aspects": list(asp), "scale": scale, "synthetic": synthetic,
-                              "fixture": media.fixture, "require_real": require_real, "draft_wording": unapproved,
+                              "fixture": media.fixture, "require_real": require_real, "brand_name": media.brand_name, "draft_wording": unapproved,
                               "publish_status": "BLOCKED", "approval_effect": "NONE",
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
                               "artwork": {"stand_in": None if art_in is not None or media.drawn else art.STAND_IN,
@@ -1705,7 +1707,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
 
 def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[str, Any] | None = None,
              idempotency_key: str | None = None, repair_of: str | None = None,
-             provider_inputs: list[Any] | None = None, require_real: bool = False, **kw: Any) -> dict[str, Any]:
+             provider_inputs: list[Any] | None = None, require_real: bool = False, brand_name: str = "",
+             **kw: Any) -> dict[str, Any]:
     """``queue`` mode: one ``creative_render`` media job on a media worker (the artwork gateway answer travels in the
     job's server-side ``internal`` inputs, never in client parameters); ``inprocess``: run here. ``require_real``: as in
     ``produce_brief``; checked here before a job is queued, on the worker again, and in the result."""
@@ -1714,7 +1717,7 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
     draft_wording(brief)  # refused here already, before a job is queued
     if not remote.should_dispatch(ctx):
         res = produce_brief(ctx, brief, artwork_results=artwork_results, provider_inputs=provider_inputs,
-                            require_real=require_real, **kw)
+                            require_real=require_real, brand_name=brand_name, **kw)
         return {**res, "repair_of": repair_of} if repair_of else res
     vr = kw.get("video_repair")
     if require_real:
@@ -1737,6 +1740,8 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
     internal: dict[str, Any] = {"artwork": artwork_results} if artwork_results else {}
     if provider_inputs:  # verified by the API against the database; the worker re-checks scope, hash and provenance
         internal["provider_inputs"] = [i.model_dump(mode="json") for i in provider_inputs]
+    if brand_name:
+        internal["brand_name"] = brand_name
     if require_real:
         internal["require_real"] = True
         # the mode is no client parameter, so it is part of the job's key: a draft of the same brief is another job

@@ -115,6 +115,8 @@ class PageSpec:
     saves: bool = False  # the last page of a carousel: its line says what to do next
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
     environ: Any = None  # ``(w, h, dark, tone) -> markup``: the category's own drawn environment behind the words (directed pieces)
+    still: Any = None  # ``stills``: how a directed still page was composed
+    brand_card: bool = False  # the closing page of a video: the brand signs it
     share: float = 0.0  # of a tall frame that a framed presenter fills; 0: the usual share
 
 
@@ -323,11 +325,18 @@ def _t(el: str, role: str, text: str, *, cls: str = "", max_lines: int | None = 
             f'{ml}{ft}{st}>{body}</{tag}>')
 
 
+def whole_words(text: str) -> str:
+    """Escaped text in which "stop-loss" is never broken at its hyphen."""
+    return re.sub(r"[^\s<>&;]+-[^\s<>&;]+", lambda m: f'<span style="white-space:nowrap">{m[0]}</span>', E(text))
+
+
 def _headline_html(text: str, highlight: str) -> str:
     if highlight and highlight in text:
         a, b = text.split(highlight, 1)
-        return f"{E(a)}<mark>{E(highlight)}</mark>{E(b)}"
-    return E(text)
+        if a[-1:].isalnum() or a[-1:] == "-" or b[:1].isalnum() or b[:1] == "-":  # a part of a word: left as it is
+            return f"{E(a)}<mark>{E(highlight)}</mark>{E(b)}"
+        return f"{whole_words(a)}<mark>{whole_words(highlight)}</mark>{whole_words(b)}"
+    return whole_words(text)
 
 
 def _box(x: float, y: float, w: float, h: float) -> str:

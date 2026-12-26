@@ -85,9 +85,10 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
     home = next((u.setting for u in brief.units if u.setting), places[0] if places else "")
     scenes: dict[str, Scene] = {}
     used: frozenset[str] = frozenset()
+    kinds_ = _kinds(brief.units, name, dia)
     for u in brief.units:
         says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
-        kind = u.diagram if u.diagram in dia.KINDS else dia.pick(f"{u.diagram} {says}" if u.diagram else says, name, used) or (
+        kind = u.diagram if u.diagram in dia.KINDS else kinds_[u.unit_id] if not u.diagram else dia.pick(f"{u.diagram} {says}" if u.diagram else says, name, used) or (
             dia.pick(says, name))  # the same diagram again, from another side, rather than none
         if kind and not u.diagram and u.role == "takeaway" and not u.presenter:
             kind = ""  # the last line stands alone
@@ -129,18 +130,29 @@ def plan_units(units: tuple[ContentUnit, ...], *, category: str, topic: str, pla
         home = next((p for p in look.settings if "studio" not in p.lower() and p == cat.place_for(look, topic)), next(
             (p for p in look.settings if "studio" not in p.lower()), home))
     chosen = "" if background == "auto" else background
-    out, used = [], frozenset()
+    out = []
+    kinds = _kinds(units, look.key, dia)
     for u in units:
         says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
-        kind = ""
-        if u.treatment != "place":  # beside a presenter a diagram is welcome, too
-            kind = dia.pick(f"{u.diagram} {says}", look.key, used) or dia.pick(says, look.key)
+        kind = kinds[u.unit_id] if u.treatment != "place" else ""  # beside a presenter a diagram is welcome, too
         treatment = "presenter" if u.presenter else "diagram" if kind else "place"
         out.append(u.model_copy(update={
             "treatment": treatment, "diagram": kind, "setting": home, "backdrop": chosen,
             "picture_idea": cat.fitting(look, u.picture_idea, says, seed=topic, index=u.index)[:300]}))
-        used |= {kind} if kind else set()
     return tuple(out)
+
+
+def _kinds(units: tuple[ContentUnit, ...], name: str, dia: Any) -> dict[str, str]:
+    """The diagram of every unit. The scenes that explain choose first; the opening takes what none of them needs, so that
+    a viewer does not see the picture of the first seconds again as the first point."""
+    out: dict[str, str] = {}
+    used: frozenset[str] = frozenset()
+    for u in [*units[1:], units[0]]:
+        says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
+        kind = (dia.pick(f"{u.diagram} {says}", name, used) if u.diagram else "") or dia.pick(says, name, used)
+        out[u.unit_id] = kind or dia.pick(says, name)  # the same diagram again, from another side, rather than none
+        used |= {out[u.unit_id]} if out[u.unit_id] else set()
+    return out
 
 
 def _subject(u: ContentUnit, kind: str, dia: Any, treatment: str, home: str) -> str:

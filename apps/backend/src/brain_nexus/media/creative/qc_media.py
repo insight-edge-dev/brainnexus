@@ -43,7 +43,7 @@ FROZEN_MS = 400  # a clip that is too short for its shot may hold its last frame
 ON_SUBJECT = 0.1  # share of the picture's subject that one text may cover
 THIN_PAGE = 0.34  # share of the picture's height the words beside it take at least
 _FINE = frozenset({"disclaimer", "source", "badge", "counter"})
-_ENGLISH_IDS = frozenset({"disclaimer", "source", "lower_third"})  # fixed compliance wording, English in every piece
+_ENGLISH_IDS = frozenset({"disclaimer", "source", "lower_third", "brand"})  # fixed compliance wording, English in every piece
 _ART = frozenset({"static", "carousel", "thumbnail"})
 
 Add = Callable[..., None]

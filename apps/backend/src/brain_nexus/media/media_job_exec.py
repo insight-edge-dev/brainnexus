@@ -455,7 +455,8 @@ def _creative(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[di
                             artwork_results=internal.get("artwork"), burn_in=bool(p.get("burn_in", True)),
                             overrides=p.get("overrides") or None, reuse=p.get("reuse") or None,
                             only_layers=p.get("only_layers") or None, video_repair=p.get("video_repair"),
-                            provider_inputs=provider_inputs, require_real=bool(internal.get("require_real")))
+                            provider_inputs=provider_inputs, require_real=bool(internal.get("require_real")),
+                            brand_name=str(internal.get("brand_name") or ""))
     except CreativeProductionError as e:
         code = e.code if e.code in _CREATIVE_CODES else "INPUT_INVALID"
         raise JobFailure(code, f"{e.code}: {e.message}", details={"code": e.code, **e.details}) from None

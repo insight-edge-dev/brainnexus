@@ -148,6 +148,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.source_line = ""
     spec.shot, spec.presenter, spec.lower_third = t.shot, None, None
     spec.presenter_full = False
+    spec.brand_card = last and t.shot.kind == "type"
     spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip or t.shot.graphic) and (
         overrides.get("presenter_look") != "full")
     if t.shot.kind != "figure":
@@ -440,7 +441,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     u = min(fr) / 1080
     foot = foot_px([s for _t, s, _c in specs], fr[0] - safe["left_px"] - safe["right_px"], u)
     low = safe["bottom_px"] - round(fr[1] * 0.05) if fr[0] > fr[1] else 0  # in a wide frame the band counts from 5 %
-    band = compose.caption_band(fr, safe, burn_in=burn_in and bool(voice), foot_px=round(foot + 14 * u) + max(0, low),
+    band = compose.caption_band(fr, safe, burn_in=burn_in and bool(voice), foot_px=round(foot + 30 * u) + max(0, low),
                                 font_px=CAPTION_PX.get(aspect, 50), accent=_caption_accent(brief))
     area = area_for(brief, [s for _t, s, _c in specs], fr, safe, band)
     pages = []
