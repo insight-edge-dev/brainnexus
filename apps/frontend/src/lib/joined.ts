@@ -30,7 +30,7 @@ export const JOINED: JoinedPages[] = [
   set("Subjects & Strategy", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand" }),
   set("Knowledge", "globe", { "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),
   set("Trends & Research", "search", { "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
-  set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
+  set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/creative/references": "References", "/creative/ratings": "Rate pieces", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
   set("Rights & Evidence", "shield", { "/policy": "Rules and rights", "/evidence": "Evidence" }),
 ];
 
