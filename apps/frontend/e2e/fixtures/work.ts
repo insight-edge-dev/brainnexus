@@ -53,7 +53,7 @@ export const hold = (over: Record<string, unknown> = {}) => ({
 
 export const incident = (over: Record<string, unknown> = {}) => ({
   alert_id: null, brand_id: null, cause: null, close_note: null, closed_at: null, closed_by: null, incident_id: "00000000-0000-4000-8000-000000000701", opened_at: WT, opened_by: "fx-second", pause_ref: null, repair: null, repair_proof: null, repaired_at: null, repaired_by: null,
-  scope_key: A, scope_level: "tenant", severity: "critical", state: "open", tenant_id: A, title: "Fixture images fail", what_happened: "Every image order of this client failed.", work_stopped: false, ...over,
+  scope_key: A, scope_level: "tenant", scope_name: "Fixture Client A", severity: "critical", state: "open", tenant_id: A, title: "Fixture images fail", what_happened: "Every image order of this client failed.", work_stopped: false, ...over,
 });
 export const happened = (part: string, event: string, over: Record<string, unknown> = {}) => ({ actor: "fx-second", at: WT, brand_id: null, by_program: false, client_name: "Fixture Client A", event, link: null, note: "", part, ref: "fx-ref", severity: "info", tenant_id: A, title: "Fixture entry", ...over });
 

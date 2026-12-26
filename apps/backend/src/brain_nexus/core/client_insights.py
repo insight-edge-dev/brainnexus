@@ -25,6 +25,7 @@ from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import notifications as N
+from brain_nexus.core.access_grants import require_analyst
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import APPROVAL_POLICIES, ClientError, _iso, is_platform_admin, target_tenant
 from brain_nexus.infra.db import Database
@@ -215,6 +216,7 @@ class ClientInsights:
     # ---- analytics ---------------------------------------------------------------------------------------------
     def analytics(self, p: Principal, tenant_id: str, *, month: str | None = None) -> dict[str, Any]:
         tid, b = self._reader(p, tenant_id)
+        require_analyst(p)
         if month is not None and not MONTH.match(month):
             raise ClientError(422, "VALIDATION_FAILED", "month must be YYYY-MM")
         month = month or datetime.now(timezone.utc).strftime("%Y-%m")

@@ -6,7 +6,9 @@ the job opens nothing: it waits, the engine keeps its hands off it, and only a m
 let a person post it.
 
 Mission 45: a carousel is one job with its pictures in the order of the piece; a piece that was made as text only
-(``media_status.TEXT_ONLY``) is a job without a file. A run that merely lost its files is neither.
+(``media_status.TEXT_ONLY``) is a job without a file. A run that merely lost its files is neither. A native version (its own
+words for one platform, ``core.native_versions``) is planned the same way from its own approval. The link of the approved passport
+is the last line of the post (``post_text``).
 """
 
 from __future__ import annotations
@@ -33,7 +35,11 @@ NOT_POSTED = ("CANCELLED", "FAILED_TERMINAL")  # such a job ended without a post
 def piece(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[str, Any] | None:
     """The words and finished files of the production run an approval belongs to; ``None``: the run has no real script."""
     from brain_nexus.agents.central_brain.production_script import piece_sha, text_of
+    from brain_nexus.core.native_versions import publishable
+    from brain_nexus.core.related_content import approved_link
 
+    if (own := publishable(conn, tenant, brand, approval_id)) is not None:
+        return own if own["real_words"] else None
     r = conn.execute(text(
         "SELECT execution_id, result->'state'->'script' AS script, jsonb_path_query_first(result,"
         " '$.stages[*].evidence.design.chapters') AS chapters, jsonb_path_query_first(result,"
@@ -49,7 +55,13 @@ def piece(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[s
     sha = hashlib.sha256(words.encode("utf-8")).hexdigest()
     chapters = json.loads(r["chapters"]) if isinstance(r["chapters"], str) else r["chapters"]
     return {"run_id": str(r["execution_id"]), "text": words, "text_sha256": sha, "files": files, "sha256": piece_sha(sha, files),
-            "text_only": bool(r["text_only"]) and not files, "script": script, "chapters": [(int(a), str(t)) for a, t in chapters or []]}
+            "text_only": bool(r["text_only"]) and not files, "script": script, "chapters": [(int(a), str(t)) for a, t in chapters or []],
+            **_post(words, approved_link(conn, tenant, approval_id)["link_line"])}
+
+
+def _post(words: str, link_line: str | None) -> dict[str, Any]:
+    out = f"{words}\n\n{link_line}" if link_line else words
+    return {"link_line": link_line, "post_text": out, "post_sha256": hashlib.sha256(out.encode("utf-8")).hexdigest()}
 
 
 def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sha: str, files: list[str],
@@ -61,7 +73,9 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sh
         return "SAMPLE_WORDS", "The words of this piece are sample text. Only words written for a real piece can be posted."
     approved = conn.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id=:a"),
                             {"a": uuid.UUID(str(approval_id))}).scalar()
-    if text_sha != p["text_sha256"] or p["sha256"] != approved:
+    if p.get("by_hand"):
+        return "POSTED_BY_HAND", "A person posts this kind of update by hand. It is never planned here."
+    if text_sha != p["post_sha256"] or p["sha256"] != approved:
         return "CONTENT_CHANGED", "The words changed after the approval. The piece must be approved again."
     if not p["files"] and (one_file or not p["text_only"]):
         return "NOT_ONE_FILE" if one_file else "FILES_MISSING", "This piece has no finished file."
@@ -70,8 +84,11 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sh
     if files != p["files"]:
         return "CONTENT_CHANGED", ("The files are not the finished files that were approved, in their order. The piece must be"
                                    " approved again.")
-    found = media_status.of(conn, tenant, brand, files, run_id=p["run_id"])
-    for st in (found[f] for f in files) if files else [media_status.of_approval(conn, tenant, brand, approval_id)]:
+    native = p.get("native")
+    if native and native["piece_approval"] and (why := revocation.approval_block(conn, brand, native["piece_approval"])):
+        return why, "The piece this version was made from was withdrawn."
+    found = {} if native else media_status.of(conn, tenant, brand, files, run_id=p["run_id"])
+    for st in (found[f] for f in files) if files and not native else [media_status.of_approval(conn, tenant, brand, approval_id)]:
         if st is None or st["release"] != "APPROVED_FOR_PUBLICATION":
             st = st or {"code": None, "reason": None}
             return st["code"] or "NOT_APPROVED_FOR_PUBLICATION", st["reason"] or media_status.WAITING
@@ -99,7 +116,7 @@ def approved(conn: Connection, engine: PublishingEngine, tenant: str, brand: str
     if AD.publish_authorization(conn, row, row["asset_sha256"], regulated_slugs=engine.settings.regulated_properties):
         no("APPROVAL_NOT_VALID", "The approval expired or is not complete. The piece must be approved again.")
     p = piece(conn, tenant, brand, aid)
-    if (bad := refusal(conn, tenant, brand, aid, p["text_sha256"] if p else "", p["files"] if p else [], one_file)):
+    if (bad := refusal(conn, tenant, brand, aid, p["post_sha256"] if p else "", p["files"] if p else [], one_file)):
         no(*bad)
     assert p is not None
     return p
@@ -153,6 +170,8 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
             raise EngineError(409, "CHANNEL_NOT_IN_USE", "This channel is not in use.")
         conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
         got = check(conn, engine, t, brand, row)
+        if got.get("native") and got["native"]["platform"] != platform:
+            raise EngineError(409, "OTHER_PLATFORM", f"This version was made for another platform than {channel}.")
         earlier = conn.execute(text(
             "SELECT job_id, state, idempotency_key FROM publication_jobs WHERE tenant_id=:t AND account_id=:a"
             " AND asset_sha256=:s ORDER BY created_at"), {"t": t, "a": account_id, "s": got["sha256"]}).mappings().all()
@@ -170,7 +189,7 @@ def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
                              platform="whatsapp", channel="WhatsApp", check=_check)
     return engine.submit(
         p, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=got["sha256"], fmt=FORMAT,
-        content={"text": got["text"], **got["media"]},
+        content={"text": got["post_text"], **got["media"]},
         content_version=version, approval_id=str(row["approval_id"]))
 
 

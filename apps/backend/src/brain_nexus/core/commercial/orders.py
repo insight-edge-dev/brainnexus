@@ -15,7 +15,10 @@ changes an old order.
 from __future__ import annotations
 
 import logging
+import os
+import re
 import uuid
+from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -35,6 +38,8 @@ ORDER_COLS = ("request_id, tenant_id, brand_id, provider_id, operation, model_id
               " state, charge_status, attempts, error_kind, input_units, output_units, cost_microcredits, credits_used, synthetic,"
               " created_at, updated_at, started_at")
 CARD_CURRENCIES = (GATEWAY_CURRENCY, "INR")
+ACCOUNT_ENV = "BN_PROVIDER_ACCOUNT_"
+ACCOUNT_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,39}")  # short and in small letters: a key does not pass as a name
 
 
 def not_charged(o: dict[str, Any]) -> bool:
@@ -89,7 +94,7 @@ def lines_of(o: dict[str, Any], trace: dict[str, Any] | None = None) -> list[dic
                 "quantity": None if q is None else str(q), "outcome": "FAILED" if not_charged(o) else OUTCOME[o["state"]],
                 "execution_id": None, "step_id": None, "role_id": None, "capability_id": None, "asset_sha256": None, **(trace or {}),
                 "task_id": o["correlation_id"], "reservation_id": str(o["reservation_id"]) if o["reservation_id"] else None,
-                "provider_account_ref": "mock" if o["synthetic"] else None,  # which paid account it was is not stored with an order
+                "provider_account_ref": "mock" if o["synthetic"] else o.get("account"),
                 "source": "MOCK_GATEWAY" if o["synthetic"] else "PROVIDER_GATEWAY", "synthetic": bool(o["synthetic"]),
                 "occurred_at": format_utc(began(o))}
         ids = (o["tenant_id"], o["provider_id"], str(o["request_id"]))
@@ -98,12 +103,27 @@ def lines_of(o: dict[str, Any], trace: dict[str, Any] | None = None) -> list[dic
     return out
 
 
-def write(conn: Connection, request_id: Any) -> int:
-    """The lines of one ended order, once. The transaction is in the scope of its client (and brand). Returns the new lines."""
+def account_of(provider_id: str, env: Mapping[str, str] | None = None) -> str | None:
+    """The name a person gave the paid account whose key is in use (``BN_PROVIDER_ACCOUNT_<PROVIDER>``), never the key. Not named or
+    not usable as a name: unknown."""
+    name = (os.environ if env is None else env).get(ACCOUNT_ENV + re.sub(r"[^A-Za-z0-9]", "_", provider_id).upper(), "").strip()
+    if name and not ACCOUNT_NAME.fullmatch(name):
+        log.warning("the name of the paid account of %s is not usable and is left out", provider_id)  # never the value: it may be a key
+        return None
+    return name or None
+
+
+def write(conn: Connection, request_id: Any, *, now: bool = False) -> int:
+    """The lines of one ended order, once. The transaction is in the scope of its client (and brand). Returns the new lines.
+    ``now``: the order has just ended, so the account named today is the one it used; for an older order it stays unknown."""
     r = conn.execute(text(f"SELECT {ORDER_COLS} FROM provider_requests WHERE request_id=:r"), {"r": request_id}).mappings().first()
     if r is None or r["state"] not in OUTCOME:
         return 0
     o, new = dict(r), 0
+    if not o["synthetic"]:
+        told = conn.execute(text("SELECT provider_account_ref FROM usage_records WHERE tenant_id=:t AND request_id=:r AND line_id='order'"),
+                            {"t": o["tenant_id"], "r": str(o["request_id"])}).first()
+        o["account"] = told[0] if told else account_of(o["provider_id"]) if now else None
     for x in lines_of(o, trace_of(conn, o)):
         new += conn.execute(text(
             "INSERT INTO usage_records (usage_record_id, tenant_id, brand_id, property_id, provider_id, request_id, line_id, meter,"
@@ -123,7 +143,7 @@ def record(conn: Connection, request_id: Any) -> None:
     order without its line and writes it (``catch_up``)."""
     try:
         with conn.begin_nested():
-            write(conn, request_id)
+            write(conn, request_id, now=True)
     except Exception:  # noqa: BLE001 - see above
         log.exception("the usage line of provider request %s was not written", request_id)
 
@@ -238,5 +258,5 @@ def money(klass: str, micro: int | None, locks: dict[str, dict[str, Any]]) -> di
             "example": bool((rate and rate["example"]) or (fx and fx["example"]))}
 
 
-__all__ = ["CARD_CURRENCIES", "ORDER_COLS", "RECORDER", "catch_up", "cost", "evidence", "lines_of", "lock_prices", "money", "record",
+__all__ = ["ACCOUNT_ENV", "CARD_CURRENCIES", "ORDER_COLS", "RECORDER", "account_of", "catch_up", "cost", "evidence", "lines_of", "lock_prices", "money", "record",
            "run_and_step", "staging_of", "write"]

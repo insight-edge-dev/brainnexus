@@ -62,12 +62,15 @@ class Decisions(BaseModel):
 def words(p: dict[str, Any]) -> dict[str, Any]:
     """Every word of the job, made from the approved script. Chapter names count only when the script contains them; the first
     chapter is named by the plain label for an introduction otherwise."""
+    if p.get("native"):  # its own approved words for YouTube
+        return {k: p["native"][k] for k in ("title", "description", "tags")} | {"captions_name": ""}
     s, marks = p["script"], p["chapters"]
     if any(t not in p["text"] for _, t in marks[1:]):
         marks = []
     elif marks and marks[0][1] not in p["text"]:
         marks = [(marks[0][0], label(str(s.get("language") or "en"), "intro")), *marks[1:]]
-    return {"title": s["title"], "description": description(s, marks), "tags": [], "captions_name": ""}
+    link = p.get("link_line")  # Mission 45: the link of the approved passport (``related_content``)
+    return {"title": s["title"], "description": description(s, marks) + (f"\n\n{link}" if link else ""), "tags": [], "captions_name": ""}
 
 
 def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_sha: str, content: dict[str, Any]
@@ -99,9 +102,13 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
         return "CONTENT_CHANGED", "The words of the job are not the approved words of the piece."
     if not content.get("width") or not content.get("duration_seconds"):
         return "FILE_NOT_MEASURED", "The length and size of the video could not be read from its file."
+    native = media_status.of_approval(conn, tenant, brand, approval_id) if p.get("native") else None
+    if p.get("native") and p["native"]["platform"] != "youtube":
+        return "OTHER_PLATFORM", "This version was made for another platform than YouTube."
     for key, sha in (("media_sha256", str(video)), *extra.items()):
         code, name = EXTRA.get(key, ("VIDEO", "video"))
-        st = media_status.of(conn, tenant, brand, [sha], run_id=None if key == "thumbnail_sha256" else p["run_id"])[sha]
+        st = native if native and key != "thumbnail_sha256" else media_status.of(
+            conn, tenant, brand, [sha], run_id=None if key == "thumbnail_sha256" else p["run_id"])[sha]
         if st["release"] != "APPROVED_FOR_PUBLICATION" and (real or not st["rehearsed"]):
             return st["code"] or f"{code}_NOT_APPROVED", f"The {name}: {st['reason'] or media_status.WAITING}"
         if real and "youtube" not in rights_records.effective(conn, tenant, brand, sha)["uses"]:

@@ -36,6 +36,7 @@ from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import content_about, content_index, storyboard_view
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
@@ -46,7 +47,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0081_creative_references"
+SCHEMA_REVISION = "0067_brand_access"
 
 
 def run_root(key: str) -> str:
@@ -406,6 +407,7 @@ class _Tenant:
     pubs: list[dict[str, Any]]
     accounts: dict[str, dict[str, Any]]
     archive: dict[str, dict[str, Any]]    # content_id -> its last archive event
+    correcting: set[str] = field(default_factory=set)  # items with an open correction that needs a corrected version
     taken: dict[str, dict[str, Any]] = field(default_factory=dict)  # content_id: who has it in hand (Mission 45)
 
 
@@ -484,6 +486,7 @@ class ContentCenter:
                                   ).mappings():
                 prod[str(r["execution_id"])] = dict(r)
         revisions: list[dict[str, Any]] = []
+        correcting: set[str] = set()
         archive: dict[str, dict[str, Any]] = {}
         for b in sorted({r["brand_id"] for r in (*auto.values(), *prod.values()) if r["brand_id"]}):
             with self.db.scoped(tid, b) as conn:  # content_revisions has a brand policy: read it per brand
@@ -491,6 +494,9 @@ class ContentCenter:
                     "SELECT * FROM content_revisions WHERE tenant_id=:t AND brand_id=:b AND (content_id = ANY(:c) OR"
                     " new_run_id = ANY(:e)) ORDER BY created_at"),
                     {"t": tid, "b": b, "c": content_ids, "e": [uuid.UUID(e) for e in prod]}).mappings()]
+                correcting |= set(conn.execute(text(
+                    "SELECT content_id FROM content_corrections WHERE tenant_id=:t AND brand_id=:b AND content_id = ANY(:c)"
+                    " AND state = 'open' AND remedy = 'correct'"), {"t": tid, "b": b, "c": content_ids}).scalars())
                 archive.update({r["content_id"]: dict(r) for r in conn.execute(text(
                     "SELECT DISTINCT ON (content_id) content_id, event, content_version, reason, actor_id, created_at"
                     " FROM content_archive_events WHERE tenant_id=:t AND brand_id=:b AND content_id = ANY(:c)"
@@ -532,7 +538,7 @@ class ContentCenter:
                 "SELECT p.content_id, p.production_run_id, p.automation_run_id, coalesce(m.display_name, p.holder) AS name FROM"
                 " piece_takeovers p LEFT JOIN client_team_members m ON m.tenant_id=p.tenant_id AND m.actor_id=p.holder"
                 " WHERE p.tenant_id=:t AND p.active AND p.content_id = ANY(:c)"), {"t": tid, "c": content_ids}).mappings()}
-        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive, taken)
+        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive, correcting, taken)
 
     def summaries(self, p: Principal | None, tid: str, content_ids: list[str], *, brand: str | None = None
                   ) -> dict[str, dict[str, Any]]:
@@ -847,7 +853,9 @@ class ContentCenter:
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
             if brand is None or brand in brands:
-                yield tid, brand, prop, brands, content_index.refresh(self, tid)
+                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                    complete = content_index.refresh(self, tid)
+                yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
         """The found pieces (updated, piece, tenant, brand) as they are now, read again from their records."""
@@ -1405,7 +1413,7 @@ class ContentCenter:
             elif p.scope.brand_id != cur.prun["brand_id"]:
                 regen = no(f"Needs a membership scoped to brand {cur.prun['brand_id']}: a production run reads that "
                            "brand's memory, which is per brand.")
-            elif status not in REGENERATE_FROM:
+            elif status not in REGENERATE_FROM and cid not in d.correcting:  # Mission 45: a mistake asks for a new version
                 regen = no(f"Regeneration is offered when a version needs revision, failed or is held (now "
                            f"{STATUS_LABELS[status]}).")
             else:
@@ -1614,7 +1622,8 @@ class ContentCenter:
         pending_approvals = 0
         truncated = False
         for tid, brand in self.scopes(p, tenant_id, all_clients=True):
-            truncated = not content_index.refresh(self, tid) or truncated
+            with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                truncated = not content_index.refresh(self, tid) or truncated
             prop = None if is_platform_admin(p) else p.scope.property_id
             with self.db.scoped(tid) as conn:
                 name, _ = self._names(conn, tid, brand)

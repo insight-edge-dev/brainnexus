@@ -810,6 +810,9 @@ class ContentDecisionIn(_In):
     expected_version: int = Field(ge=1)
     note: str | None = Field(default=None, max_length=1000)
     for_publication: bool = False  # approve only: say that exactly this version may be published
+    # Mission 45 (approve only): the passport that was shown, and the open checks the person confirms by name
+    passport_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    confirmed_checks: list[str] = Field(default_factory=list, max_length=10)
 
 
 class ContentRevisionIn(_In):
@@ -1231,7 +1234,7 @@ def build_content_router(svc: Any) -> APIRouter:
 
     def _decide(p: Principal, request: Request, content_id: str, tenant_id: str | None, decision: str,
                 asset_hash: str, content_version: int | None, expected: int, note: str | None,
-                for_publication: bool = False):
+                for_publication: bool = False, passport_sha256: str | None = None, confirmed_checks: list[str] | None = None):
         from brain_nexus.sandbox.models import ApprovalDecisionRequest
 
         d, versions, ctx, _ = _current(p, content_id, tenant_id, expected)
@@ -1240,7 +1243,7 @@ def build_content_router(svc: Any) -> APIRouter:
             raise SandboxError(409, "NO_APPROVAL_REQUEST", "this version has no approval request yet")
         out = svc.decide_approval(p, str(ap["approval_id"]), ApprovalDecisionRequest(
             decision=decision, asset_hash=asset_hash, note=note, content_version=content_version,
-            for_publication=for_publication),
+            for_publication=for_publication, passport_sha256=passport_sha256, confirmed_checks=confirmed_checks or []),
             correlation_id=corr(request))
         return d, versions, ap, out
 
@@ -1259,7 +1262,8 @@ def build_content_router(svc: Any) -> APIRouter:
 
         def run() -> dict[str, Any]:
             d, _, ap, out = _decide(p, request, content_id, tenant_id, "approve", body.asset_hash,
-                                    body.content_version, body.expected_version, body.note, body.for_publication)
+                                    body.content_version, body.expected_version, body.note, body.for_publication,
+                                    body.passport_sha256, body.confirmed_checks)
             if out["decision"] == "GO":
                 done.append((d.tid, ap["brand_id"], str(ap["approval_id"])))
             return _result(p, content_id, tenant_id, "approve", out["decision"], out["decision"], None, None)
