@@ -442,6 +442,7 @@ class ProviderMedia:
                            (0 if own else again if mine is None else again + 1) + seed)
 
     left_out: frozenset[str] = frozenset()  # stored pictures that do not belong to the subject: recorded, never shown
+    drawn: bool = False  # a real, directed piece: what the engine draws (diagrams, places, type) is its design, no stand-in
     own_only: bool = False  # a scene without a picture of its own borrows none
     stand_ins: bool = False  # the piece is completed with the engine's own drawings, tones or mock presenter
 
