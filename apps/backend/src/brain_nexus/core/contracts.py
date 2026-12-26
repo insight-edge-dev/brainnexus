@@ -249,6 +249,7 @@ class PublishRequest(CanonicalModel):
     author_id: NonEmpty
     approval_id: UUID | None = None
     evidence: tuple[EvidenceReceipt, ...] = ()
+    destinations: tuple[NonEmpty, ...] = ()  # every link of the words (Mission 45)
 
 
 class ConfigureRouteRequest(CanonicalModel):

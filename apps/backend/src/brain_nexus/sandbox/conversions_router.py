@@ -1,0 +1,218 @@
+"""Journeys and conversions over HTTP (Mission 45). Journeys and callback sources are recorded and approved through
+``/sandbox/v1/registries``; here are their events and figures.
+
+| Method | Path | Who |
+|---|---|---|
+| GET | ``/sandbox/v1/conversions`` | the client's own team: figures of a period, sources, the last events |
+| GET | ``/sandbox/v1/conversions/choices`` | the same: what a new journey can be made of |
+| POST | ``/sandbox/v1/conversions/events`` | a person (``publisher`` / ``brand_editor``): one event with its evidence |
+| POST | ``/sandbox/v1/webhooks/conversions/{tenant_id}/{brand_id}/{source}`` | a registered source, by its signature |
+
+A source signs ``<timestamp>.<body>`` with HMAC-SHA256: headers ``x-bn-timestamp`` (seconds) and ``x-bn-signature`` (hex). The
+proxy of a server does not let ``/webhooks`` through by default.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Literal
+
+from fastapi import APIRouter, Header, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
+
+from brain_nexus.core import audit
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import EventStatus
+from brain_nexus.publishing.conversions import ConversionError, Conversions
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+
+MAX_BODY = 4096
+Kind = Literal["click", "conversion", "reversal"]
+How = Literal["reported", "by_hand", "practice"]
+
+
+class _M(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ConversionFigures(_M):
+    how: How
+    clicks: int
+    conversions: int
+    taken_back: int
+    last_at: str | None
+
+
+class ConversionJourney(_M):
+    journey: str
+    name: str
+    platform: str
+    job_id: str
+    piece: str
+    destination: str
+    source: str | None
+    expires_on: str
+    practice: bool
+    stopped: str | None
+    figures: list[ConversionFigures]
+
+
+class ConversionSource(_M):
+    source: str
+    provider: str
+    provider_account: str
+    destination: str
+    key_ref: str
+    key_present: bool
+
+
+class ConversionEventRow(_M):
+    event_id: str
+    journey: str
+    visit: str
+    kind: Kind
+    occurred_at: str
+    recorded_via: Literal["callback", "person"]
+    practice: bool
+    evidence_ref: str | None
+
+
+class ConversionReport(_M):
+    brand_id: str
+    start: str
+    end: str
+    journeys: list[ConversionJourney]
+    sources: list[ConversionSource]
+    events: list[ConversionEventRow]
+    totals: list[ConversionFigures]
+    forecast: None
+    forecast_note: str
+
+
+class JourneyPiece(_M):
+    job_id: str
+    platform: str
+    title: str
+    practice: bool
+    destinations: list[str]
+
+
+class JourneySource(_M):
+    source: str
+    destination: str
+
+
+class JourneyChoices(_M):
+    pieces: list[JourneyPiece]
+    destinations: list[str]
+    sources: list[JourneySource]
+    consents: list[str]
+
+
+class ConversionEventBody(_M):
+    brand_id: str | None = Field(default=None, min_length=1, max_length=120)
+    journey: str = Field(min_length=3, max_length=60)
+    visit: str = Field(min_length=8, max_length=64)
+    kind: Kind
+    occurred_at: datetime
+    evidence_ref: str = Field(min_length=3, max_length=300)
+    reverses: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class ConversionAck(_M):
+    event_id: str
+    kind: Kind
+    counted: bool
+    duplicate: bool
+    practice: bool
+
+
+def build_conversions_router(svc: SandboxService) -> APIRouter:
+    r = APIRouter(prefix="/sandbox/v1", tags=["conversions"])
+    store = Conversions(svc.db)
+
+    def call(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ConversionError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
+
+    def brand_of(p: Principal, brand_id: str | None) -> str:
+        if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
+            raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        b = p.scope.brand_id or brand_id
+        if not b:
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
+                            {"b": b, "t": p.scope.tenant_id}).first() is None:
+                raise SandboxError(404, "NOT_FOUND", "brand not found")
+        return b
+
+    def note(tenant: str, brand: str, actor: str, key: str, status: EventStatus, detail: dict[str, Any]) -> None:
+        env = audit.audit_envelope(tenant_id=tenant, brand_id=brand, property_id=None, actor_id=actor, event_type="conversion.received",
+                                   task_id="n/a", correlation_id=key[:128], idempotency_key=key[:200],
+                                   payload_ref=f"conversion:{key[:64]}", status=status)
+        with svc.db.scoped(tenant, brand) as conn:
+            audit.append(conn, svc.settings.audit_hmac_key, svc.settings.audit_key_id, env, detail)
+
+    @r.get("/conversions", response_model=ConversionReport)
+    def report(brand_id: str | None = None, start: date | None = None, end: date | None = None,
+               authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        b = brand_of(p, brand_id)
+        last = end or datetime.now(timezone.utc).date()
+        return call(store.report, p.scope.tenant_id, b, start or last - timedelta(days=29), last)
+
+    @r.get("/conversions/choices", response_model=JourneyChoices)
+    def choices(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = svc.principal(authorization)
+        return call(store.choices, p.scope.tenant_id, brand_of(p, brand_id))
+
+    @r.post("/conversions/events", response_model=ConversionAck)
+    def event(body: ConversionEventBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """No key of the request is needed: the same event a second time counts nothing and says so."""
+        p = svc.principal(authorization)
+        b = brand_of(p, body.brand_id)
+        out = call(store.record, p, b, **body.model_dump(exclude={"brand_id"}))
+        note(p.scope.tenant_id, b, p.actor_id, f"conversion:{out['event_id']}",
+             EventStatus.duplicate if out["duplicate"] else EventStatus.accepted, {"via": "person", **out})
+        return out
+
+    def _receive(tenant: str, brand: str, source: str, raw: bytes, h: dict[str, str | None]) -> dict[str, Any]:
+        with svc.db.scoped(tenant, brand) as conn:
+            known = conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"), {"b": brand, "t": tenant}).first()
+        digest = hashlib.sha256(raw).hexdigest()
+        try:
+            out = store.receive(tenant, brand, source, raw, h["timestamp"], h["signature"])
+        except ConversionError as e:
+            if known is not None:
+                note(tenant, brand, "source:unverified" if e.status == 401 else f"source:{source}", f"conversion:{digest[:40]}",
+                     EventStatus.rejected, {"via": "callback", "source": source, "code": e.code, "body_sha256": digest})
+            raise SandboxError(e.status, e.code, e.message) from None
+        note(tenant, brand, f"source:{source}", f"conversion:{out['event_id']}",
+             EventStatus.duplicate if out["duplicate"] else EventStatus.accepted, {"via": "callback", "source": source, **out})
+        return out
+
+    @r.post("/webhooks/conversions/{tenant_id}/{brand_id}/{source}", response_model=ConversionAck,
+            responses={401: {"description": "unknown source or signature (nothing is recorded)"},
+                       409: {"description": "the event does not fit the registered journey"},
+                       413: {"description": "body too large"}, 503: {"description": "no key on this server"}})
+    async def callback(tenant_id: str, brand_id: str, source: str, request: Request) -> dict[str, Any]:
+        if max(len(tenant_id), len(brand_id), len(source)) > 120:
+            raise SandboxError(401, "CALLBACK_NOT_ACCEPTED", "unknown source, or the signature does not fit")
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > MAX_BODY:
+                raise SandboxError(413, "CALLBACK_TOO_LARGE", "an event is at most 4096 bytes")
+        h = {"timestamp": request.headers.get("x-bn-timestamp"), "signature": request.headers.get("x-bn-signature")}
+        return await run_in_threadpool(_receive, tenant_id, brand_id, source, raw, h)
+
+    return r
+
+
+__all__ = ["ConversionReport", "JourneyChoices", "build_conversions_router"]

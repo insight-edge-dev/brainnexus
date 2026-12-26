@@ -95,6 +95,7 @@ def test_off_means_off_and_the_real_way_out_is_never_used_under_test():
 def test_no_worker_starts_with_the_switch(role):
     assert [x for x in worker_main.guard(role, {"BN_YOUTUBE_CONNECT_ENABLED": "1"}) if "BN_YOUTUBE_CONNECT_ENABLED" in x]
     assert not [x for x in worker_main.guard(role, {"BN_YOUTUBE_CONNECT_ENABLED": "0"}) if "BN_YOUTUBE_CONNECT_ENABLED" in x]
+    assert [x for x in worker_main.guard(role, {"BN_CALLBACK_KEY_SHOP": "x" * 32}) if "BN_CALLBACK_KEY_SHOP" in x]
 
 
 def test_the_configuration_check_names_what_is_missing_and_no_value():

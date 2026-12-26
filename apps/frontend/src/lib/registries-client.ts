@@ -12,6 +12,8 @@ export const REGISTRIES: { id: RegistryName; title: string; subject: string; hin
   { id: "consent", title: "Consent", subject: "Subject key (e.g. audience or contact list reference)", hint: "Needs a lawful basis and a purpose (3-200 characters each)." },
   { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "Marks whether the destination is regulated." },
   { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Records whether links are allowed on that platform." },
+  { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
+  { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
 ];
 
 const seg = (s: string) => encodeURIComponent(s);
@@ -32,10 +34,26 @@ export interface RegistryDraft {
   purpose: string;
   regulated: boolean;
   linksAllowed: boolean;
+  /** Mission 45: a reporting source and a journey. */
+  provider: string;
+  providerAccount: string;
+  destination: string;
+  keyRef: string;
+  title: string;
+  jobId: string;
+  source: string;
+  consent: string;
+  expiresOn: string;
   note: string;
 }
 
+export const EMPTY_REGISTRY_DRAFT: Omit<RegistryDraft, "registry"> = {
+  action: "RECORD", subject: "", basis: "", purpose: "", regulated: false, linksAllowed: false, note: "",
+  provider: "own-website", providerAccount: "", destination: "", keyRef: "BN_CALLBACK_KEY_", title: "", jobId: "", source: "", consent: "", expiresOn: "",
+};
+
 const PLATFORM = /^[a-z][a-z0-9_]{0,39}$/; // store.py PLATFORM_RE
+const NAME = /^[a-z0-9][a-z0-9-]{2,59}$/; // store.py NAME_RE
 
 export function registryDraftErrors(d: RegistryDraft): string[] {
   const e: string[] = [];
@@ -53,6 +71,19 @@ export function registryDraftErrors(d: RegistryDraft): string[] {
     if (!ok) e.push("A destination subject is an https URL without credentials.");
   }
   if (d.registry === "link_rule" && s && !PLATFORM.test(s)) e.push("A link-rule subject is a platform id (lowercase).");
+  if ((d.registry === "callback_source" || d.registry === "journey") && s && !NAME.test(s)) e.push("Name: 3-60 small letters, digits and hyphens.");
+  if (d.action === "RECORD" && (d.registry === "callback_source" || d.registry === "journey") && !d.destination) e.push("Choose the page.");
+  if (d.action === "RECORD" && d.registry === "callback_source") {
+    if (!NAME.test(d.provider.trim())) e.push("Provider: a short name such as own-website.");
+    if (!/^[A-Za-z0-9._:/-]{1,120}$/.test(d.providerAccount.trim())) e.push("Account: the name of the website or shop.");
+    if (!/^BN_CALLBACK_KEY_[A-Z0-9_]{1,40}$/.test(d.keyRef.trim())) e.push("Name of the key: BN_CALLBACK_KEY_ and capital letters. Never the key itself.");
+  }
+  if (d.action === "RECORD" && d.registry === "journey") {
+    if (!d.title.trim()) e.push("Give the journey a title.");
+    if (!d.jobId) e.push("Choose the published piece.");
+    if (!d.consent) e.push("Choose the consent to measure.");
+    if (!d.expiresOn) e.push("Choose the last day.");
+  }
   if (d.action === "RECORD" && d.registry === "consent") {
     for (const [k, v] of [["Basis", d.basis], ["Purpose", d.purpose]] as const) {
       const n = v.trim().length;
@@ -69,6 +100,8 @@ export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCr
   if (d.action === "RECORD") {
     if (d.registry === "consent") value = { basis: d.basis.trim(), purpose: d.purpose.trim() };
     else if (d.registry === "destination") value = { regulated: d.regulated };
+    else if (d.registry === "callback_source") value = { provider: d.provider.trim(), provider_account: d.providerAccount.trim(), destination: d.destination, key_ref: d.keyRef.trim() };
+    else if (d.registry === "journey") value = { name: d.title.trim(), job_id: d.jobId, destination: d.destination, source: d.source || null, consent: d.consent, expires_on: d.expiresOn };
     else value = { links_allowed: d.linksAllowed };
   }
   return { subject_key: d.subject.trim(), action: d.action, value, brand_id: brandId || null, note: d.note.trim() || null };
@@ -84,7 +117,7 @@ export function reviewBlock(e: RegistryEntryView, actorId: string | null): strin
 }
 
 export const REGISTRY_STATUS_TEXT: Record<RegistryEntryView["status"], string> = {
-  ACTIVE: "Active: approved, current, counts for W15",
+  ACTIVE: "Active: approved and current",
   PENDING_REVIEW: "Pending review by a different human sandbox_approver; does not count yet",
   REJECTED: "Rejected by the reviewer; does not count",
   REVOCATION: "Revocation: the subject no longer counts",
