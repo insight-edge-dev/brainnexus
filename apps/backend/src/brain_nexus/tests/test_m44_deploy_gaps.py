@@ -6,9 +6,12 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import yaml
 from sqlalchemy import text
 
 from brain_nexus.config import hardening
@@ -16,6 +19,10 @@ from brain_nexus.config.environment import ConfigError, ConfigSources, Layer
 from brain_nexus.core import identity_admin, oidc
 from brain_nexus.core.clients import operator_tenant
 from brain_nexus.core.identity_store import DbMembershipStore
+from brain_nexus.publishing.youtube.config import load_youtube_config
+from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore, YouTubeError
+from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport
+from brain_nexus.workflows import worker_main
 
 BACKEND = Path(__file__).resolve().parents[3]
 ISSUER = "https://idp.example.invalid/realms/bn"
@@ -198,3 +205,37 @@ def test_the_media_image_is_built_from_checked_sources_for_the_media_worker_only
     assert all(lock[f"node_modules/{p}"]["integrity"].startswith("sha512-") for p in ("playwright", "playwright-core", "next"))
     workers = (BACKEND.parents[1] / "infra/deploy/topology/compose.workers.yml").read_text(encoding="utf-8")
     assert "${BN_MEDIA_WORKER_IMAGE:?" in workers  # never silently the image that cannot render
+
+
+# ---- provider keys in app.env, and no simulated channel in production ------------------------------------------------
+@pytest.mark.parametrize("overlay,service,role,extra", [
+    ("compose.workers.yml", "worker-core", "core", {}),
+    ("compose.publisher.yml", "worker-publisher", "publisher",
+     {"BN_PUBLISHER_WORKER_ENABLED": "1", "BN_YOUTUBE_TOKEN_KEY": "x" * 64})])
+def test_provider_keys_in_the_app_secrets_file_never_stop_a_worker(overlay, service, role, extra):
+    """The API and the workers load the same file: every name of its template is withheld or allowed, none refused."""
+    deploy = BACKEND.parents[1] / "infra" / "deploy"
+    template = (deploy / "secrets" / "app.env.example").read_text(encoding="utf-8")
+    names = re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=$", template, re.M)
+    keys = {"OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOOK_SECRET", "YOUTUBE_API_KEY"}
+    assert keys | {"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"} <= set(names) and "BN_YOUTUBE_TOKEN_KEY" not in names
+    held = {n: "x" * 40 for n in names if not n.startswith("BN_MEDIA_S3_")}  # S3 is the other choice of media store
+    own = yaml.safe_load((deploy / "topology" / overlay).read_text(encoding="utf-8"))["services"][service]["environment"]
+    fixed = {k: str(v) for k, v in own.items() if "${" not in str(v)}
+    env = {**held, **fixed, "BN_ENV": "staging", "BN_TEMPORAL_TARGET": "temporal:7233", "BN_TEMPORAL_NAMESPACE": "bn", **extra}
+    assert worker_main.guard(role, env) == []
+    assert not [k for k in keys if env[k]]
+
+
+def test_production_never_simulates_a_connected_channel(db, settings):
+    who = SimpleNamespace(scope=SimpleNamespace(tenant_id="t"))
+    cfg = load_youtube_config({}.get)
+    yt = YouTubeConnectionStore(db, replace(settings, env="production"), cfg, MockGoogleTransport())
+    for step in (lambda: yt.start(who, "a", redirect_uri=None), lambda: yt.mock_consent(who, "s" * 40)):
+        with pytest.raises(YouTubeError) as e:
+            step()
+        assert e.value.code == "REAL_CONNECTION_OFF"
+    rehearsal = YouTubeConnectionStore(db, replace(settings, env="staging"), cfg, MockGoogleTransport())
+    with pytest.raises(YouTubeError) as e:  # a rehearsal on staging still reaches the ordinary checks
+        rehearsal.mock_consent(who, "s" * 40)
+    assert e.value.code == "OAUTH_STATE_INVALID"

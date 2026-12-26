@@ -33,6 +33,7 @@ from urllib.parse import urlencode
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
+from brain_nexus.config.environment import PRODUCTION, canonical_env
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal, account_in_scope, is_client
@@ -140,9 +141,16 @@ class YouTubeConnectionStore:
                               + (" FOR UPDATE" if lock else "")), {"t": tenant, "a": account_id}).mappings().first()
         return dict(r) if r else None
 
+    def _no_simulation_in_production(self) -> None:
+        """Mission 44: on the production server a person must never see a simulated channel as connected."""
+        if self.transport.synthetic and canonical_env(self.settings.env) == PRODUCTION:
+            raise YouTubeError(409, "REAL_CONNECTION_OFF", "connecting a YouTube channel is switched off on this server:"
+                               " the connection to Google is not open yet, and nothing is simulated in production")
+
     # ---- 1. start -------------------------------------------------------------------------------------------
     def start(self, p: Principal, account_id: str, *, redirect_uri: str | None,
               scopes: list[str] | None = None) -> dict[str, Any]:
+        self._no_simulation_in_production()
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             acct = self._account(conn, tenant, account_id, p)
@@ -194,6 +202,7 @@ class YouTubeConnectionStore:
 
     def mock_consent(self, p: Principal, state: str) -> dict[str, Any]:
         """Sandbox only (mock transport): simulate the Google consent screen for a started session."""
+        self._no_simulation_in_production()
         if not self.transport.synthetic or not hasattr(self.transport, "authorize"):
             raise YouTubeError(409, "MOCK_CONSENT_UNAVAILABLE", "consent simulation exists only with the mock transport")
         with self.db.scoped(p.scope.tenant_id) as conn:

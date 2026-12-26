@@ -1,0 +1,120 @@
+# Publishing activation guide
+
+2026-12-26. For the person or AI agent that takes over the deployment. **Nothing has been published, uploaded or connected so far. Public
+publishing stays off until section 6 is fulfilled.** Setting names: `PRODUCTION_ENVIRONMENT_CHECKLIST.md`.
+
+## 1. What is supported
+
+| | State | Meaning |
+|---|---|---|
+| Plan, approve, schedule; content package for WhatsApp; receipts and history | **Supported** | works and is tested |
+| WhatsApp Channel, posted by hand with a recorded release | **Supported, closed** | the switch stays `0` until ADR-0075 is accepted |
+| YouTube: connect, private upload, receipt, retry, revoke | **Built, tested against a stand-in for Google only** | unavailable on a server today (section 2) |
+| YouTube analytics | **Built, tested against a stand-in only** | needs a connected channel |
+| Automatic posting to a WhatsApp Channel | **Unavailable** | WhatsApp offers no official interface for Channels |
+| Unofficial WhatsApp gateway | **Experimental, development only** | refused on every server, can get a number blocked. **Never production-ready** |
+| Instagram, Facebook, Telegram, X, website | **Unavailable** | refused by the program |
+
+On a server, a job that was typed by hand and has no human publication approval is delivered to the stand-in and gets a receipt marked
+**synthetic**. Such a receipt is no proof of a post. Approved real pieces never go that way; they wait for a release.
+
+## 2. YouTube: what stops it today
+
+| Stop | Where | Kind |
+|---|---|---|
+| Even connecting needs `BN_YOUTUBE_REAL_TRANSPORT=1` **and** `BN_PROVIDER_REAL_ENABLED=1`; production refuses the second | `publishing/youtube/transport.py`, `config/settings.py` | missing engineering: a switch for connecting only |
+| No file gives the API the key for stored grants; in `app.env` it stops the core worker | `BN_YOUTUBE_TOKEN_KEY` | missing engineering: a secrets file for the API alone |
+| Every real upload is refused (`LIVE_PUBLISHING_OFF`, `REAL_SEND_REQUIRES_LIVE_GATE`) | `publishing/gate.py`, `publishing/engine/service.py` | by design, until T47, T50 and T51 |
+| The publisher worker has no way out and refuses real sending | `topology/compose.publisher.yml` | missing engineering plus a security review |
+| The release by hand accepts WhatsApp only | `publishing/manual_release.py` | not built for YouTube |
+
+(Python paths are below `apps/backend/src/brain_nexus/`.) In production, "Connect" therefore answers `REAL_CONNECTION_OFF`; it never pretends
+that a channel is connected. **Fallback today:** upload the finished file by hand in YouTube Studio, after the approvals of section 6. The
+application cannot record that post as a real receipt.
+
+Order of work: connect-only switch and API secrets file → decision record for a live mode → way out for the publisher → one private upload (T51).
+
+## 3. YouTube: preparation by the owner
+
+Once, in the Google Cloud console:
+
+1. Enable *YouTube Data API v3*, *YouTube Analytics API* and *YouTube Reporting API*.
+2. Consent screen: type *External*, authorised domain = your domain, scopes `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`.
+   Add `youtube.force-ssl` only for caption files.
+3. OAuth client of type *Web application*, redirect address exactly:
+
+   ```text
+   https://<host>/oauth/youtube/callback
+   ```
+
+   The same text goes into `GOOGLE_REDIRECT_URI`. One different character, and connecting is refused.
+4. While the app is "in testing", add every channel owner as a test user. Grants of such an app are commonly reported to end after 7 days
+   (not verified here). For lasting use, publish the app and pass Google's verification.
+
+For each of the three channels:
+
+1. Verify the channel by phone (needed for own thumbnails and long videos).
+2. In the application: Workspace, add the account with its brand and the channel ID (`UC…`, 24 characters).
+3. The **channel owner** opens Workspace, **Connections**, connects the account, signs in at Google, picks the right channel and grants every permission.
+4. A person confirms the channel. A channel can be connected only once in the whole installation; a different channel is refused (`CHANNEL_MISMATCH`).
+
+## 4. YouTube: how it behaves
+
+| Subject | Behaviour |
+|---|---|
+| Grant | stored encrypted; never shown or logged. Access is renewed by itself. If Google refuses, the account shows `needs_reauth` and the owner connects again |
+| Revoke | in Connections; also possible in the Google account of the owner |
+| Visibility | always sent explicitly. First upload: **private**. It is read back; more visible than approved goes to a person (`PRIVACY_MORE_OPEN_THAN_APPROVED`) |
+| AI declaration | a piece made with AI must declare it, else `SYNTHETIC_MEDIA_NOT_DECLARED` |
+| Scheduling | the workflow waits until the planned time and survives a restart |
+| Receipt | written only after YouTube reports the video on the right channel |
+| No duplicates | same file, channel and version upload once. An unclear end is checked at YouTube first and never sent again blindly |
+| Interrupted upload | continues where it stopped; a failed cover or caption never causes a second video |
+| Stuck job | `RECONCILE_REQUIRED`: use **Reconcile** in the Publishing tab; if it stays unclear, a person looks in YouTube Studio and records what is true |
+| Quota | default 10,000 units and 100 uploads a day for the Google project |
+
+First real check, only after section 6: one approved video, uploaded as private; compare title, channel, visibility, cover and receipt; run
+the same job again and see that no second video appears; revoke and see that the next upload is refused.
+
+## 5. WhatsApp Channels: posting by hand
+
+For each of the seven channels: create it, make the person who posts an administrator, add the account with its brand in Workspace, and keep
+its link `https://whatsapp.com/channel/…`. No password, key or connection is stored.
+
+| Step | Page or address (`/sandbox/v1` before each) | Who |
+|---|---|---|
+| 1 Plan | "Plan for WhatsApp" on the approved piece; `POST /whatsapp/jobs/from-approval` | publisher |
+| 2 Ask for release | `POST /whatsapp/jobs/{job_id}/release` | publisher |
+| 3 Independent review, valid 72 hours | `POST /whatsapp/releases/{release_id}/review` | `release_reviewer` (T47) |
+| 4 GO for this one post, valid 4 hours | `POST /whatsapp/releases/{release_id}/go` | `release_human` (T50) |
+| 5 Open the work order and post by hand | `POST /whatsapp/releases/{release_id}/place` | publisher, channel administrator (T51) |
+| 6 Record the post | `POST /whatsapp/releases/{release_id}/receipt` | the same person |
+| Not posted, or stop | `…/not-placed`, `…/revoke` | |
+
+- Post only from a package that does **not** say `DO NOT POST`, with exactly its words and file.
+- Steps 3, 4 and 5 need three different people, none of whom made the content. The two release roles need two-step sign-in and must be named
+  in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
+- One release at a time in the whole installation. A posted file is never released again for that channel.
+- If the person is not sure whether the post went out, they look in the channel first and then record "posted" or "not posted".
+
+## 6. The gates
+
+| Gate | Requires | Who |
+|---|---|---|
+| T19 | staging runs on a real server and is tested there | lead developer and independent tester |
+| T47 | independent review of the release | a person who built neither the product nor the content |
+| T50 | written GO | a named release approver |
+| T51 | one single controlled post, checked with its receipt | owner chooses the channel, the publisher posts |
+
+They need named people. No command, setting or AI agent can stand in for a signature. To open the WhatsApp way: T19 done → ADR-0075 accepted in
+`DECISIONS.md` by an independent reviewer → `BN_MANUAL_RELEASE_ENABLED=1` in `backend.config.env` → restart the API → section 5 for one post.
+
+It also needs a real, approved piece. A server cannot make one today (`PROVIDER_CONFIGURATION_GUIDE.md`, section 9), and test pieces are refused.
+
+To stop everything: set `BN_MANUAL_RELEASE_ENABLED=0` and restart, revoke the open release, and use the emergency stop of the account.
+
+## 7. Tested
+
+373 targeted tests passed on 2026-12-26 on the development computer, with stand-ins for Google and WhatsApp. No test reached a real platform.
+Main files in `apps/backend/src/brain_nexus/tests/`: `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`,
+`test_m44_from_approved.py`, `test_m44_manual_release.py`.
