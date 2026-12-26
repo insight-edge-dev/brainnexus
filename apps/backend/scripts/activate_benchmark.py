@@ -573,7 +573,9 @@ def table(a: dict[str, Any], plan: dict[str, Any]) -> list[str]:
     out.append(f"  Together: at most USD {plan['max_usd']}")
     out += ["  These are fixed maxima for each piece. The texts are written later, by the language model from the facts below; an",
             "  order above its maximum is refused, and a piece that lacks anything real is not made."]
-    out += [f"    {p.piece_id}  {p.title}" for p in P.pieces_of(plan["stage"])]
+    anew = again_of(a, plan)
+    out += [f"    {p.piece_id}  {p.title}" + ("  (made anew; the earlier version is kept)" if p.piece_id in anew else "")
+            for p in P.pieces_of(plan["stage"])]
     if a.get("mode") != "staging":
         return out
     out.append("Spending limits for the billing approver (both stages together): " + ", ".join(
@@ -1090,7 +1092,15 @@ def start_command(a: dict[str, Any], plan: dict[str, Any]) -> str:
     return ("BN_PROVIDER_REAL_ENABLED=1 BN_MEDIA_STORE_BACKEND=cloudinary ./dev.sh benchmark run --mode live --stage "
             f"{plan['stage']} --tenant {a['client_id']} --brand {a['brand_id']} --operator-id "
             f"{a['people']['operator']['actor_id']} --avatar-id {a['rights']['avatar_id']} --confirm-spend "
-            f"--max-microcredits {plan['max_microcredits']}")
+            f"--max-microcredits {plan['max_microcredits']}" + "".join(f" --retake {k}={n}" for k, n in sorted(again_of(a, plan).items())))
+
+
+def again_of(a: dict[str, Any], plan: dict[str, Any]) -> dict[str, int]:
+    """The pieces of this stage a person wants made anew (``--again D01,D06``); every other finished piece is used again."""
+    from brain_nexus.media.benchmark import pieces as P
+
+    here = {p.piece_id for p in P.pieces_of(plan["stage"])}
+    return {k: n for k, n in (a.get("again") or {}).items() if k in here}
 
 
 def _providers(environ: Any) -> Path:
@@ -1158,6 +1168,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--stage", choices=("smoke", "full"), help="instead of the stage in the approval file")
+    ap.add_argument("--again", default="", metavar="D01,D06", help="make these finished pieces anew (paid again); without it, "
+                                                                   "a finished piece is used again. D01=2 for the second time")
     ap.add_argument("--check", action="store_true", help="read only and offline: what is missing, what it can cost")
     ap.add_argument("--new", action="store_true", help="create the approval file with our proposals; nothing is accepted yet")
     ap.add_argument("--guided", action="store_true", help="human only, everything in one go: accounts, questions, one sentence")
@@ -1232,6 +1244,17 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
         return EXIT_OK
     if args.stage:
         a["stage"] = args.stage
+    if args.again:
+        from brain_nexus.media.benchmark.real import retake_problem
+
+        try:
+            a["again"] = {k.strip(): int(n or 1) for k, _, n in (x.partition("=") for x in args.again.split(",") if x.strip())}
+            wrong = retake_problem(a["again"], a["stage"])
+        except (ValueError, KeyError):
+            wrong = "write the pieces like this: --again D01,D06"
+        if wrong:
+            cli.emit({"event": "refused", "codes": ["RETAKE_NOT_ALLOWED"], "reasons": [wrong], "network_calls": 0})
+            return EXIT_REFUSED
     missing = problems(a, io["environ"])
     if args.check:
         if a.get("stage") in NEEDED:

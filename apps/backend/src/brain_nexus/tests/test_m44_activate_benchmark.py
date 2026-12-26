@@ -437,3 +437,15 @@ def test_a_database_that_does_not_answer_is_said_before_the_first_question(desk,
     said = capsys.readouterr().out
     assert rc == 2 and "DATABASE_NOT_REACHABLE" in said and f"127.0.0.1:{port}" in said and "not-a-password" not in said
     assert (desk.dir / "approval.json").read_bytes() == before
+
+
+def test_a_finished_piece_is_made_anew_only_when_the_owner_names_it(desk):
+    rc, out, _asked = desk(answers(), "--stage", "smoke", "--again", "D01,D10", "--check")
+    assert rc == 0 and out.count("made anew") == 2
+    for wrong in ("D99", "D01=0", "D01=x"):
+        rc, out, _asked = desk(answers(), "--stage", "smoke", "--again", wrong, "--check")
+        assert rc == cmd.EXIT_REFUSED and "RETAKE_NOT_ALLOWED" in out, wrong
+    a = {**answers(), "stage": "smoke", "again": {"D10": 1, "D01": 1}}
+    line = cmd.start_command(a, cmd.plan_of(a))
+    assert line.endswith(" --retake D01=1 --retake D10=1") and "--retake" in cmd.powershell(line)
+    assert "--retake" not in cmd.start_command({**a, "again": {}}, cmd.plan_of(a))

@@ -1265,6 +1265,7 @@ cmd_benchmark() {
 # ./dev.sh activate-benchmark --previews        offline: a local page with the pictures, to choose a presenter
 #   --root PATH  with one of these three, from a worktree: the .env and .local of the main project are used, not copied
 # ./dev.sh activate-benchmark --check           offline, read-only: everything that is missing, and the highest cost
+# ./dev.sh activate-benchmark --again D01,D06   HUMAN ONLY: make finished pieces anew (paid again); without it they are used again
 # ./dev.sh activate-benchmark --stop            anyone, at any time: stop all paid orders of the client now
 # ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: one typed sentence of the owner (mode development), or
 #                                               every decision of the three people (mode staging)
