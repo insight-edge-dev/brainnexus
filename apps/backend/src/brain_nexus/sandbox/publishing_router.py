@@ -381,6 +381,15 @@ class YouTubeAnalyticsIngestBody(_M):
     video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{11}$")
 
 
+FigureState = Literal["current", "old", "ended"]  # youtube.analytics.state_of
+
+
+class YouTubeFigureStand(_M):
+    state: FigureState
+    fetched_at: str
+    revision: int
+
+
 class YouTubeSnapshotView(_M):
     snapshot_id: str
     account_id: str
@@ -396,6 +405,10 @@ class YouTubeSnapshotView(_M):
     job_id: str | None = None  # the publication this video belongs to (Mission 45); null: a channel total or a foreign video
     approval_id: str | None = None
     title: str | None = None
+    revision: int
+    superseded: bool  # a newer answer of the platform replaced this one
+    fetched_at: str
+    state: FigureState
 
 
 class YouTubeSnapshotList(_M):
@@ -421,6 +434,8 @@ class YouTubeCompareView(_M):
     account_id: str
     current: bool
     previous: bool
+    current_figures: YouTubeFigureStand | None
+    previous_figures: YouTubeFigureStand | None
     metrics: list[YouTubeCompareRow]
     synthetic: bool
 
@@ -735,10 +750,10 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(S(request).youtube_analytics.ingest_reach, p, account_id)
 
     @yt.get("/accounts/{account_id}/analytics/snapshots", response_model=YouTubeSnapshotList)
-    def analytics_snapshots(account_id: str, request: Request, limit: int = 200,
+    def analytics_snapshots(account_id: str, request: Request, limit: int = 200, as_of: datetime | None = None,
                             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit)}
+        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit, as_of)}
 
     @yt.get("/accounts/{account_id}/analytics/compare", response_model=YouTubeCompareView)
     def analytics_compare(account_id: str, current_start: date, current_end: date, previous_start: date,

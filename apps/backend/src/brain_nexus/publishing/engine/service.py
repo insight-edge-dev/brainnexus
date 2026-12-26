@@ -59,6 +59,7 @@ from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, Publ
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import destinations
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
@@ -304,6 +305,8 @@ class PublishingEngine:
             except ValueError:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
         with self.db.scoped(tenant, brand) as conn:
+            if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content))):
+                raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
                                              "asset_sha256": asset_sha256, "content": content})):
                 raise EngineError(409, *bad)
@@ -476,7 +479,8 @@ class PublishingEngine:
         return PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
                                           format=job["format"]),
                               asset_sha256=job["asset_sha256"], idempotency_key=key, config_generation=1,
-                              mode=PublishMode.sandbox, author_id=job["created_by"], approval_id=job["approval_id"])
+                              mode=PublishMode.sandbox, author_id=job["created_by"], approval_id=job["approval_id"],
+                              destinations=tuple(destinations.links(job["content"])))
 
     def _lookup_ctx(self, p: Principal, job: dict[str, Any], ad: PlatformAdapter) -> DeliveryContext:
         """For a lookup. It never makes a publication; what it may still add to one that exists (the cover of a Short) needs
@@ -601,7 +605,7 @@ class PublishingEngine:
         elif outcome.decision is not Decision.ALLOW:
             # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
             # other gate DENY closes the job
-            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF)
+            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED)
                      else "DENIED")
             code, event = outcome.reason, "gate_" + outcome.decision.value.lower()
         elif outcome.duplicate or res is None:

@@ -163,12 +163,13 @@ test("item page: a test run and its figures never look like a publication", asyn
   await openPiece(page, {
     ...d,
     publication: { ...(d.publication as Record<string, unknown>), synthetic_deliveries: 1, jobs: [{ attempts: 1, job_id: ID, last_code: null, planned_for: null, platform: "youtube", progress: TEST_ONLY, state: "PUBLISHED", synthetic: true, updated_at: T }] },
-    performance: { ...(d.performance as Record<string, unknown>), figures: [{ job_id: ID, video_id: "fxvideo0001", platform: "youtube", source: "analytics_api", period_start: "2026-12-01", period_end: "2026-12-07", synthetic: true, metrics: [{ metric: "views", value: 120 }, { metric: "likes", value: null }] }] },
+    performance: { ...(d.performance as Record<string, unknown>), figures: [{ job_id: ID, video_id: "fxvideo0001", platform: "youtube", source: "analytics_api", period_start: "2026-12-01", period_end: "2026-12-07", synthetic: true, fetched_at: "2026-12-09T08:00:00.000Z", state: "old", metrics: [{ metric: "views", value: 120 }, { metric: "likes", value: null }] }] },
   });
   await expect(page.getByTestId("content-publication-job")).toContainText("Test run, not published");
   await expect(page.getByTestId("content-publication-job")).not.toContainText(/published on/i);
   const figures = page.getByTestId("content-figures");
   await expect(figures).toContainText("practice figures, not real");
+  await expect(figures).toContainText("old figures of 2026-12-09: fetch them again");
   await expect(figures.getByRole("listitem").nth(0)).toContainText("120");
   await expect(figures.getByRole("listitem").nth(1)).toContainText("not reported"); // absent is not zero
 });

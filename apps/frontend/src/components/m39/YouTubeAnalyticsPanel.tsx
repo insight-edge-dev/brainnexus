@@ -9,7 +9,7 @@
  */
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { PUBLISH_ROLES, YT_METRIC_LABEL, comparePeriods, youtubeApi, type YouTubeSnapshotView } from "../../lib/publishing-client";
+import { PUBLISH_ROLES, YT_METRIC_LABEL, comparePeriods, figureAge, youtubeApi, type YouTubeSnapshotView } from "../../lib/publishing-client";
 import { formatInt, humanize } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
@@ -159,7 +159,7 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
         {(d) => (
           <div className="stack">
             <p className="small" data-testid="yta-compare-coverage">
-              Current period {d.current ? "has a snapshot" : "has no snapshot (not reported)"} · previous period {d.previous ? "has a snapshot" : "has no snapshot (not reported)"}
+              Current period {d.current_figures ? figureAge(d.current_figures) : "has no snapshot (not reported)"} · previous period {d.previous_figures ? figureAge(d.previous_figures) : "has no snapshot (not reported)"}
               {d.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
             </p>
             <div className="table-wrap">
@@ -247,7 +247,7 @@ function Snapshots({ items }: { items: YouTubeSnapshotView[] }) {
               <strong>
                 {s.period_start} → {s.period_end}
               </strong>{" "}
-              · {s.level}
+              · {s.superseded ? "replaced by a newer answer" : figureAge(s)} · {s.level}
               {s.video_id ? ` ${s.title ? `“${s.title}”` : s.video_id}${s.job_id ? "" : " (not published by Brain Nexus)"}` : ""} · {humanize(s.source)}
               {s.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
               <span className="cell-sub">

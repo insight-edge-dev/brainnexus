@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { contentRange, parseRange, proxyRange } from "../src/lib/http-range";
 import { ROLE_REQUIREMENTS, roleBlock } from "../src/lib/roles";
-import { registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
+import { EMPTY_REGISTRY_DRAFT, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
 import { fxBody, fxErrors, invoiceBody, invoiceErrors, rateErrors, type FxDraft, type InvoiceDraft, type RateDraft } from "../src/lib/usage-evidence";
 import { EVIDENCE_WORKFLOWS, parseRunInput, readActivity } from "../src/lib/runs-client";
 import type { RegistryEntryView } from "../src/contracts/generated";
@@ -65,7 +65,7 @@ test("roleBlock: unknown roles never block; a missing role gives the exact reaso
   expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("has: none");
 });
 
-const REG: RegistryDraft = { registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
+const REG: RegistryDraft = { ...EMPTY_REGISTRY_DRAFT, registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
 
 test("registries: validation mirrors store.validate; bodies carry only the registry's fields; review blocks", () => {
   expect(registryDraftErrors(REG)).toEqual([]);

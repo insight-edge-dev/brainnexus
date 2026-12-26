@@ -45,7 +45,7 @@ import { ScopeRequired } from "../ScopeRequired";
 import { MediaBadge } from "../m44/MediaBadge";
 import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
-import { YT_METRIC_LABEL } from "../../lib/publishing-client";
+import { YT_METRIC_LABEL, figureAge } from "../../lib/publishing-client";
 import { PlanYouTube } from "../m44/PlanYouTube";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
@@ -1024,7 +1024,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
           </p>
           {d.performance.figures.map((f) => (
             <div key={`${f.job_id}-${f.source}`} className="small" data-testid="content-figures">
-              {platformLabel(f.platform)}, {f.period_start} to {f.period_end} {f.synthetic ? <span className="badge badge-warn">practice figures, not real</span> : null}
+              {platformLabel(f.platform)}, {f.period_start} to {f.period_end}, {figureAge(f)} {f.synthetic ? <span className="badge badge-warn">practice figures, not real</span> : null}
               <ul style={{ margin: 0, paddingLeft: "1rem" }}>
                 {f.metrics.map((m) => (
                   <li key={m.metric}>

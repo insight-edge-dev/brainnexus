@@ -18,6 +18,7 @@ import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
+import { JourneyResults } from "../m44/JourneyResults";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -215,6 +216,7 @@ export function AnalyticsView({ mode }: { mode: ApiMode }) {
       <div className="stack">
         {offline && <OfflineSampleNotice what="analytics runs" />}
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
+        {!offline && brand ? <OwnRecordsOnly><JourneyResults key={brand} brandId={brand} /></OwnRecordsOnly> : null}
         <section className="card" data-testid="analytics-rules">
           <div className="card-head">
             <div>

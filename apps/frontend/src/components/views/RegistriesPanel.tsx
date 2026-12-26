@@ -10,13 +10,14 @@
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { RegistryEntryList, RegistryEntryView } from "../../contracts/generated";
-import { REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
+import { EMPTY_REGISTRY_DRAFT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, shortId } from "../../lib/format";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
+import { MeasuringFields } from "../m44/MeasuringFields";
 import { FormErrors, errText, newKey, useActor, useActorRoles } from "../forms/shared";
 
 const EMPTY: RegistryEntryList = { items: [], next_cursor: null };
@@ -86,7 +87,7 @@ function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView;
 
 function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { registry: RegistryName; brandId: string; offline: boolean; authorBlock: string | null; onDone: () => void }) {
   const id = useId();
-  const [d, setD] = useState<RegistryDraft>({ registry, action: "RECORD", subject: "", basis: "", purpose: "", regulated: false, linksAllowed: false, note: "" });
+  const [d, setD] = useState<RegistryDraft>({ registry, ...EMPTY_REGISTRY_DRAFT });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<RegistryEntryView | null>(null);
@@ -146,6 +147,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
             <input type="checkbox" checked={d.linksAllowed} onChange={(e) => set({ linksAllowed: e.target.checked })} /> Links allowed on this platform
           </label>
         )}
+        {d.action === "RECORD" && !offline && brandId && (registry === "callback_source" || registry === "journey") && <MeasuringFields kind={registry} brandId={brandId} d={d} set={set} />}
         <div className="field">
           <label htmlFor={`${id}-note`}>Note (optional)</label>
           <input id={`${id}-note`} className="input" maxLength={1000} value={d.note} onChange={(e) => set({ note: e.target.value })} />
@@ -179,7 +181,7 @@ function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { regis
   if (s.state.data.items.length === 0)
     return (
       <EmptyState icon="file" title="No entries yet" testId="registry-empty">
-        Nothing is recorded for this registry and brand. W15 treats a missing entry as not consented / not verified.
+        Nothing is recorded for this brand. What is missing here counts as not allowed.
       </EmptyState>
     );
   return (
@@ -216,8 +218,8 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
     <section className="card" data-testid="registries-panel">
       <div className="card-head">
         <div>
-          <h2>Consent, destination &amp; link-rule registries</h2>
-          <p>Append-only evidence used by audience journeys (W15). An entry counts only when approved by a different human; revocations apply at once.</p>
+          <h2>Consent, pages, link rules, sources and journeys</h2>
+          <p>A publication links only to a page that is registered here. An entry counts when another person has approved it; a revocation applies at once.</p>
         </div>
       </div>
       <div className="card-body stack">

@@ -155,6 +155,13 @@ export function comparePeriods(days: number, today: Date = new Date()): { curren
 }
 
 /** Metric display names (snake_case keys as the backend reports them). */
+/** How old a figure is, in words (youtube/analytics.py state_of). Old figures are never shown as today's. */
+export function figureAge(f: { state: "current" | "old" | "ended"; fetched_at: string }): string {
+  const day = f.fetched_at.slice(0, 10);
+  if (f.state === "ended") return `last known figures of ${day}: the channel is no longer connected`;
+  return f.state === "old" ? `old figures of ${day}: fetch them again` : `as of ${day}`;
+}
+
 export const YT_METRIC_LABEL: Record<string, string> = {
   views: "Views",
   estimated_minutes_watched: "Minutes watched (estimated)",

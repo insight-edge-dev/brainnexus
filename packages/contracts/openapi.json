@@ -15374,6 +15374,10 @@
         "additionalProperties": false,
         "description": "What the platform reported for one publication of this piece (Mission 45). A missing figure is null, never 0.",
         "properties": {
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
           "job_id": {
             "title": "Job Id",
             "type": "string"
@@ -15405,6 +15409,15 @@
             "title": "Source",
             "type": "string"
           },
+          "state": {
+            "enum": [
+              "current",
+              "old",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
           "synthetic": {
             "title": "Synthetic",
             "type": "boolean"
@@ -15422,6 +15435,8 @@
           "period_start",
           "period_end",
           "synthetic",
+          "fetched_at",
+          "state",
           "metrics"
         ],
         "title": "ContentFigures",
@@ -19624,6 +19639,414 @@
           "items"
         ],
         "title": "ContractRecords",
+        "type": "object"
+      },
+      "ConversionAck": {
+        "additionalProperties": false,
+        "properties": {
+          "counted": {
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "click",
+              "conversion",
+              "reversal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "counted",
+          "duplicate",
+          "practice"
+        ],
+        "title": "ConversionAck",
+        "type": "object"
+      },
+      "ConversionEventBody": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "evidence_ref": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "journey": {
+            "maxLength": 60,
+            "minLength": 3,
+            "title": "Journey",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "click",
+              "conversion",
+              "reversal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "reverses": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverses"
+          },
+          "visit": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Visit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journey",
+          "visit",
+          "kind",
+          "occurred_at",
+          "evidence_ref"
+        ],
+        "title": "ConversionEventBody",
+        "type": "object"
+      },
+      "ConversionEventRow": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "journey": {
+            "title": "Journey",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "click",
+              "conversion",
+              "reversal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "recorded_via": {
+            "enum": [
+              "callback",
+              "person"
+            ],
+            "title": "Recorded Via",
+            "type": "string"
+          },
+          "visit": {
+            "title": "Visit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "journey",
+          "visit",
+          "kind",
+          "occurred_at",
+          "recorded_via",
+          "practice",
+          "evidence_ref"
+        ],
+        "title": "ConversionEventRow",
+        "type": "object"
+      },
+      "ConversionFigures": {
+        "additionalProperties": false,
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "conversions": {
+            "title": "Conversions",
+            "type": "integer"
+          },
+          "how": {
+            "enum": [
+              "reported",
+              "by_hand",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "clicks",
+          "conversions",
+          "taken_back",
+          "last_at"
+        ],
+        "title": "ConversionFigures",
+        "type": "object"
+      },
+      "ConversionJourney": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "expires_on": {
+            "title": "Expires On",
+            "type": "string"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionFigures"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "journey": {
+            "title": "Journey",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "piece": {
+            "title": "Piece",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          }
+        },
+        "required": [
+          "journey",
+          "name",
+          "platform",
+          "job_id",
+          "piece",
+          "destination",
+          "source",
+          "expires_on",
+          "practice",
+          "stopped",
+          "figures"
+        ],
+        "title": "ConversionJourney",
+        "type": "object"
+      },
+      "ConversionReport": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionEventRow"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "forecast": {
+            "title": "Forecast",
+            "type": "null"
+          },
+          "forecast_note": {
+            "title": "Forecast Note",
+            "type": "string"
+          },
+          "journeys": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionJourney"
+            },
+            "title": "Journeys",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionFigures"
+            },
+            "title": "Totals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "start",
+          "end",
+          "journeys",
+          "sources",
+          "events",
+          "totals",
+          "forecast",
+          "forecast_note"
+        ],
+        "title": "ConversionReport",
+        "type": "object"
+      },
+      "ConversionSource": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "key_present": {
+            "title": "Key Present",
+            "type": "boolean"
+          },
+          "key_ref": {
+            "title": "Key Ref",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_account": {
+            "title": "Provider Account",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "provider",
+          "provider_account",
+          "destination",
+          "key_ref",
+          "key_present"
+        ],
+        "title": "ConversionSource",
         "type": "object"
       },
       "CoverConcept": {
@@ -31184,6 +31607,84 @@
         "title": "JobProgress",
         "type": "object"
       },
+      "JourneyChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "consents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Consents",
+            "type": "array"
+          },
+          "destinations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/JourneyPiece"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/JourneySource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pieces",
+          "destinations",
+          "sources",
+          "consents"
+        ],
+        "title": "JourneyChoices",
+        "type": "object"
+      },
+      "JourneyPiece": {
+        "additionalProperties": false,
+        "properties": {
+          "destinations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "platform",
+          "title",
+          "practice",
+          "destinations"
+        ],
+        "title": "JourneyPiece",
+        "type": "object"
+      },
       "JourneyRunCreate": {
         "additionalProperties": false,
         "description": "W15 run body: journey, CTA and measurement inputs (caller data).",
@@ -31352,6 +31853,25 @@
           "target_platform"
         ],
         "title": "JourneyRunCreate",
+        "type": "object"
+      },
+      "JourneySource": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ],
+        "title": "JourneySource",
         "type": "object"
       },
       "K01Envelope": {
@@ -58736,7 +59256,7 @@
           },
           "value": {
             "additionalProperties": true,
-            "maxProperties": 5,
+            "maxProperties": 8,
             "title": "Value",
             "type": "object"
           }
@@ -58838,7 +59358,9 @@
             "enum": [
               "consent",
               "destination",
-              "link_rule"
+              "link_rule",
+              "callback_source",
+              "journey"
             ],
             "title": "Registry",
             "type": "string"
@@ -82170,6 +82692,16 @@
             "title": "Current",
             "type": "boolean"
           },
+          "current_figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YouTubeFigureStand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metrics": {
             "items": {
               "$ref": "#/components/schemas/YouTubeCompareRow"
@@ -82181,6 +82713,16 @@
             "title": "Previous",
             "type": "boolean"
           },
+          "previous_figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YouTubeFigureStand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "synthetic": {
             "title": "Synthetic",
             "type": "boolean"
@@ -82190,6 +82732,8 @@
           "account_id",
           "current",
           "previous",
+          "current_figures",
+          "previous_figures",
           "metrics",
           "synthetic"
         ],
@@ -82539,6 +83083,35 @@
           "paid_promotion"
         ],
         "title": "YouTubeDecisions",
+        "type": "object"
+      },
+      "YouTubeFigureStand": {
+        "additionalProperties": false,
+        "properties": {
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "current",
+              "old",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "fetched_at",
+          "revision"
+        ],
+        "title": "YouTubeFigureStand",
         "type": "object"
       },
       "YouTubeFile": {
@@ -83687,6 +84260,10 @@
             "title": "Content Sha256",
             "type": "string"
           },
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
           "job_id": {
             "anyOf": [
               {
@@ -83728,6 +84305,10 @@
             "title": "Period Start",
             "type": "string"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
           "snapshot_id": {
             "title": "Snapshot Id",
             "type": "string"
@@ -83739,6 +84320,19 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "state": {
+            "enum": [
+              "current",
+              "old",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "superseded": {
+            "title": "Superseded",
+            "type": "boolean"
           },
           "synthetic": {
             "title": "Synthetic",
@@ -83778,7 +84372,11 @@
           "metrics",
           "availability",
           "synthetic",
-          "content_sha256"
+          "content_sha256",
+          "revision",
+          "superseded",
+          "fetched_at",
+          "state"
         ],
         "title": "YouTubeSnapshotView",
         "type": "object"
@@ -106460,6 +107058,230 @@
         "summary": "Contract Records",
         "tags": [
           "content strategy"
+        ]
+      }
+    },
+    "/sandbox/v1/conversions": {
+      "get": {
+        "operationId": "report_sandbox_v1_conversions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report",
+        "tags": [
+          "conversions"
+        ]
+      }
+    },
+    "/sandbox/v1/conversions/choices": {
+      "get": {
+        "operationId": "choices_sandbox_v1_conversions_choices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyChoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choices",
+        "tags": [
+          "conversions"
+        ]
+      }
+    },
+    "/sandbox/v1/conversions/events": {
+      "post": {
+        "description": "No key of the request is needed: the same event a second time counts nothing and says so.",
+        "operationId": "event_sandbox_v1_conversions_events_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionEventBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Event",
+        "tags": [
+          "conversions"
         ]
       }
     },
@@ -137733,7 +138555,9 @@
               "enum": [
                 "consent",
                 "destination",
-                "link_rule"
+                "link_rule",
+                "callback_source",
+                "journey"
               ],
               "title": "Registry",
               "type": "string"
@@ -137833,7 +138657,9 @@
               "enum": [
                 "consent",
                 "destination",
-                "link_rule"
+                "link_rule",
+                "callback_source",
+                "journey"
               ],
               "title": "Registry",
               "type": "string"
@@ -137903,7 +138729,9 @@
               "enum": [
                 "consent",
                 "destination",
-                "link_rule"
+                "link_rule",
+                "callback_source",
+                "journey"
               ],
               "title": "Registry",
               "type": "string"
@@ -145462,6 +146290,78 @@
         "summary": "State"
       }
     },
+    "/sandbox/v1/webhooks/conversions/{tenant_id}/{brand_id}/{source}": {
+      "post": {
+        "operationId": "callback_sandbox_v1_webhooks_conversions__tenant_id___brand_id___source__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "title": "Source",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionAck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "unknown source or signature (nothing is recorded)"
+          },
+          "409": {
+            "description": "the event does not fit the registered journey"
+          },
+          "413": {
+            "description": "body too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "no key on this server"
+          }
+        },
+        "summary": "Callback",
+        "tags": [
+          "conversions"
+        ]
+      }
+    },
     "/sandbox/v1/webhooks/heygen/{tenant_id}": {
       "post": {
         "description": "Signed HeyGen delivery -> durable dedup -> reconcile signal for a known video. Never fetches anything.",
@@ -147638,6 +148538,23 @@
               "default": 200,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
             }
           },
           {

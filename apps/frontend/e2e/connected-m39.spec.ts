@@ -414,7 +414,7 @@ test.describe("Publishing history", () => {
 
 test.describe("YouTube analytics", () => {
   test("compare: nulls are 'not reported'; proposals are PROPOSED only; ingest posts both periods", async ({ page }) => {
-    const snap = { snapshot_id: "fx-snap-2", account_id: "fx-acc-yt", level: "channel", video_id: null, source: "analytics_api", period_start: "2026-11-23", period_end: "2026-12-20", metrics: {}, availability: {}, synthetic: true, content_sha256: "1".repeat(64) };
+    const snap = { snapshot_id: "fx-snap-2", account_id: "fx-acc-yt", level: "channel", video_id: null, source: "analytics_api", period_start: "2026-11-23", period_end: "2026-12-20", metrics: {}, availability: {}, synthetic: true, content_sha256: "1".repeat(64), revision: 1, superseded: false, fetched_at: "2026-12-22T08:00:00.000Z", state: "current" };
     const log = await installM37(page, m39Gets(CTX_EDITOR), (c) => (c.method === "POST" && c.path === "youtube/accounts/fx-acc-yt/analytics/ingest" ? { status: 201, body: snap } : undefined));
     await page.goto("/workspace?tab=analytics");
     const panel = page.getByTestId("yt-analytics");
