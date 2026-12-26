@@ -63,6 +63,25 @@ export const FLOW_NODE_H = 76;
 const PAD = 22;
 const HEAD = 26;
 
+/**
+ * What is wrong with an order of steps, or null (Mission 45, fails safe): a step named twice, a connection to a step that
+ * is not there or to itself, or steps that wait for each other. Such an order is never drawn as if it were a workflow.
+ */
+export function orderFault(nodes: readonly { id: string }[], edges: readonly { source: string; target: string }[]): string | null {
+  const ids = new Set(nodes.map((n) => n.id));
+  if (ids.size !== nodes.length) return "one step is listed twice";
+  if (edges.some((e) => !ids.has(e.source) || !ids.has(e.target))) return "a connection leads to a step that is not in the list";
+  if (edges.some((e) => e.source === e.target)) return "a step waits for itself";
+  const before = new Map([...ids].map((id) => [id, new Set<string>()]));
+  for (const e of edges) before.get(e.target)!.add(e.source);
+  const done = new Set<string>();
+  for (let more = true; more; ) {
+    more = false;
+    for (const [id, needs] of before) if (!done.has(id) && [...needs].every((x) => done.has(x))) { done.add(id); more = true; }
+  }
+  return done.size === ids.size ? null : "some steps wait for each other in a circle";
+}
+
 /** Left-to-right (or top-to-bottom) automatic layout; positions are the nodes' top-left corners. */
 export function autoLayout(nodes: readonly FlowNodeData[], edges: readonly FlowEdgeData[], dir: "LR" | "TB" = "LR"): Record<string, { x: number; y: number }> {
   const g = new Graph({ compound: true });

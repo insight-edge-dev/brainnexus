@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { contentRange, parseRange, proxyRange } from "../src/lib/http-range";
 import { ROLE_REQUIREMENTS, roleBlock } from "../src/lib/roles";
-import { registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
+import { EMPTY_REGISTRY_DRAFT, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
 import { fxBody, fxErrors, invoiceBody, invoiceErrors, rateErrors, type FxDraft, type InvoiceDraft, type RateDraft } from "../src/lib/usage-evidence";
 import { EVIDENCE_WORKFLOWS, parseRunInput, readActivity } from "../src/lib/runs-client";
 import type { RegistryEntryView } from "../src/contracts/generated";
@@ -59,13 +59,12 @@ test("roleBlock: unknown roles never block; a missing role gives the exact reaso
   expect(roleBlock(["brand_editor"], ROLE_REQUIREMENTS.usageEvidence)).toBeNull();
   expect(roleBlock(["publisher"], ROLE_REQUIREMENTS.registryAuthor)).toBeNull();
   const r = roleBlock(["viewer"], ROLE_REQUIREMENTS.registryReviewer);
-  expect(r).toContain("sandbox_approver");
-  expect(r).toContain("viewer");
-  expect(r).toContain("403");
-  expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("has: none");
+  expect(r).toContain("needs this role: Approver"); // in words, not in the names of the backend (Mission 45)
+  expect(r).toContain("You have: Viewer");
+  expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("You have: No role");
 });
 
-const REG: RegistryDraft = { registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
+const REG: RegistryDraft = { ...EMPTY_REGISTRY_DRAFT, registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
 
 test("registries: validation mirrors store.validate; bodies carry only the registry's fields; review blocks", () => {
   expect(registryDraftErrors(REG)).toEqual([]);
@@ -163,7 +162,7 @@ test("offline /policy: registries panel validates per registry, explains the rev
   const p = page.getByTestId("registries-panel");
   await expect(p).toBeVisible({ timeout: 15_000 });
   await expect(p.getByTestId("registry-submit")).toBeDisabled();
-  await expect(p.getByTestId("registry-submit-block")).toContainText("Offline Demo Mode");
+  await expect(p.getByTestId("registry-submit-block")).toContainText("not possible in the offline demonstration");
   await expect(p.getByTestId("registry-errors")).toContainText("Subject key is required");
   await p.getByTestId("registry-tab-destination").click();
   await expect(p.getByTestId("registry-form")).toHaveAttribute("data-registry", "destination");
@@ -215,7 +214,7 @@ import { validateWire } from "../src/contracts/validate";
 test("production: recovery reasons mirror production_b9c.recover; stage origin read as recorded", () => {
   const run = { ...MOCK_PRODUCTION_RUN };
   expect(recoveryBlock(run, "sample-actor", true)).toContain("Offline");
-  expect(recoveryBlock(run, "sample-actor", false)).toContain("RUN_NOT_RECOVERABLE");
+  expect(recoveryBlock(run, "sample-actor", false)).toContain("can be repaired");
   const failed = { ...run, status: "FAILED", activity: { ...run.activity, recovery_endpoint: "POST /sandbox/v1/production/runs/x/recovery" } };
   expect(recoveryBlock(failed, "someone-else", false)).toContain("NOT_RUN_REQUESTER");
   expect(recoveryBlock(failed, "sample-actor", false)).toBeNull();
@@ -250,13 +249,13 @@ test("platforms helpers: vault reference names only, quota lines, JSON objects; 
   expect(parseQuotaOps("videos.insert tomorrow").ok).toBe(false);
   expect(parseQuotaOps("").ok).toBe(false);
   expect(parseObject("[1]", "Content").ok).toBe(false);
-  expect(DISPATCH_BLOCKER).toContain("409");
+  expect(DISPATCH_BLOCKER).toContain("Nothing is sent from here.");
 });
 
 test("offline /platforms: connector operations explain they need the backend and that dispatch is always refused", async ({ page }) => {
   const calls = await noBackend(page);
   await page.goto("/platforms");
-  await expect(page.getByTestId("platform-ops-offline")).toContainText("always refused");
+  await expect(page.getByTestId("platform-ops-offline")).toContainText("Nothing is sent from here. Publish by hand");
   expect(calls).toEqual([]);
 });
 
@@ -282,7 +281,7 @@ test("offline /media: tools stay editable, run/upload disabled with the reason; 
   const t = page.getByTestId("media-tools");
   await expect(t).toBeVisible({ timeout: 15_000 });
   await expect(t.getByTestId("media-tool-run")).toBeDisabled();
-  await expect(t.getByTestId("media-tool-offline")).toContainText("Offline Demo Mode");
+  await expect(t.getByTestId("media-tool-offline")).toContainText("not possible in the offline demonstration");
   await t.getByTestId("media-tool-op").selectOption("qa-audio");
   await expect(t.getByTestId("media-tool-note")).toContainText("creative/qa/audio");
   await expect(t.getByTestId("media-tool-errors")).toContainText("placeholder");

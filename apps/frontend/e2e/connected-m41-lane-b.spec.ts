@@ -52,7 +52,7 @@ test("connected /media: Cloudinary backend, provider identities with SYNTHETIC/R
   await expect(s.getByTestId("media-storage-summary")).toHaveAttribute("data-backend", "cloudinary");
   await expect(s.getByTestId("media-storage-backend")).toHaveText("Cloudinary managed media store");
   await expect(s).toContainText("PostgreSQL stays authoritative for ownership, lifecycle and rights");
-  await expect(s.getByTestId("media-storage-counts")).toHaveText("3 registered asset(s) listed · 2 with a provider object (1 synthetic, 1 real)");
+  await expect(s.getByTestId("media-storage-counts")).toHaveText("3 registered asset(s) listed · 2 with a provider object (1 test data, 1 real)");
   await expect(s.getByTestId("storage-object")).toHaveCount(2);
   const syn = s.locator('[data-testid="storage-object"][data-synthetic="true"]');
   await expect(syn).toContainText(`bn/sandbox/${TEN}/${B}/${SHA_SYN}`);

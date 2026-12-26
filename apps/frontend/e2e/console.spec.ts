@@ -93,12 +93,12 @@ test("platforms: only WhatsApp/YouTube in planning scope; nothing live; website 
     await expect(others.nth(i)).not.toContainText(/enabled|planning scope/i);
   }
   for (const row of await page.locator('[data-testid=platform-row][data-platform=whatsapp], [data-testid=platform-row][data-platform=youtube]').all()) {
-    await expect(row).toContainText("Planning scope / live OFF");
+    await expect(row).toContainText(/Can be planned\s*Off/);
   }
   await expect(page.locator('[data-platform=website]')).toContainText("Pending owner decision");
   // Mission 43: live publishing has no endpoint, so the page states it and offers no control for it at all.
   await expect(page.getByTestId("live-publish-state")).toHaveCount(19);
-  for (const s of await page.getByTestId("live-publish-state").all()) await expect(s).toHaveText("Live OFF");
+  for (const s of await page.getByTestId("live-publish-state").all()) await expect(s).toHaveText("Off");
   await expect(page.getByRole("button", { name: /live|publish/i })).toHaveCount(0);
 });
 
@@ -163,7 +163,7 @@ test("evidence (W04): sandbox definitions and permitted methods per platform; re
   await expect(defs.getByTestId("evidence-method")).toHaveCount(3);
   await expect(defs.locator("[data-metric=impression_ctr]")).toContainText("ratio of parts");
   await expect(page.getByTestId("evidence-obs-row")).toHaveCount(5);
-  await expect(page.getByText("Snapshots and runs are stored by the local backend")).toBeVisible();
+  await expect(page.getByText("Snapshots and runs are stored by the system")).toBeVisible();
   expect(backendCalls).toEqual([]);
 });
 
@@ -259,7 +259,7 @@ test("prompts (W21): held-out comparison, rollback target, release pending a hum
   await expect(pending.getByTestId("w21-scorecard")).toContainText("held_out (same fixtures for both)");
   await expect(pending.getByTestId("w21-scorecard")).toContainText("never gate evidence");
   await expect(pending.getByTestId("w21-rollback-target")).toHaveText("A14/C018@2.0.0+registry.sample");
-  await expect(pending).toContainText("unchanged by this run");
+  await expect(pending).toContainText("not changed by this run");
   await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
   await expect(runs.nth(1).getByTestId("w21-scorecard")).toContainText("No held-out comparison");
   const reg = page.getByTestId("w21-registry");
@@ -316,7 +316,7 @@ test("cockpit (W19) offline: demonstration only, no invented measures, the repor
   const external = await guardNetwork(page);
   await page.goto("/cockpit");
   await expect(page.getByTestId("cockpit-demo")).toBeVisible();
-  await expect(page.getByTestId("cockpit-demo")).toContainText("never invents measures");
+  await expect(page.getByTestId("cockpit-demo")).toContainText("never invents any");
   await expect(page.getByTestId("cockpit-measures")).toHaveCount(0);
   await expect(page.getByTestId("cockpit-prepare-button")).toBeDisabled();
   expect(external).toEqual([]);
@@ -398,7 +398,7 @@ test("recovery (W24) offline: disposition and reconciliation shown, resume locke
   await expect(pending.getByTestId("w24-disposition")).toContainText("Retry proposed");
   await expect(pending.getByTestId("w24-resume-state")).toHaveAttribute("data-state", "WAITING");
   await expect(pending.getByTestId("w24-resume-button")).toHaveCount(0);
-  await expect(pending).toContainText("applied: no");
+  await expect(pending).toContainText("plan carried out: no");
   const held = runs.nth(1);
   await expect(held.getByTestId("w24-reconcile")).toContainText("Unknown side effect hold");
   await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
@@ -415,7 +415,7 @@ for (const [path, form, submit] of [
     const calls = await noBackend(page);
     await page.goto(path);
     await expect(page.getByTestId(form)).toBeVisible();
-    await expect(page.getByTestId(form)).toContainText("Offline Demo Mode: submitting is disabled");
+    await expect(page.getByTestId(form)).toContainText("not possible in the offline demonstration");
     await expect(page.getByTestId(submit)).toBeDisabled();
     await expect(page.getByRole("button", { name: /approve|activate/i })).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText("vault://");

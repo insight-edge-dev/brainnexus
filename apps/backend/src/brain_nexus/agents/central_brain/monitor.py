@@ -365,7 +365,7 @@ class BrainMonitor:
                 "SELECT job_id, platform, state, platform_ref, receipt IS NOT NULL AS receipt, synthetic, updated_at"
                 " FROM publication_jobs WHERE tenant_id=:t AND (approval_id = ANY(:a) OR asset_sha256 = ANY(:s))"
                 " ORDER BY created_at LIMIT 50"), {"t": tid, "a": aids, "s": shas}).mappings()]
-            videos = [j["platform_ref"] for j in jobs if j["platform_ref"]]
+            videos = [j["platform_ref"] for j in jobs if j["state"] == "PUBLISHED"]  # a reference before the final receipt is no publication
             snaps = [dict(r) for r in conn.execute(text(
                 "SELECT snapshot_id, period_start, period_end, synthetic, created_at FROM youtube_analytics_snapshots"
                 " WHERE tenant_id=:t AND video_id = ANY(:v) ORDER BY created_at DESC LIMIT 20"),

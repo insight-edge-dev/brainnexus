@@ -49,23 +49,23 @@ export function ContentOverviewPanel({
               {o.truncated ? <ContentTruncated testId="content-overview-truncated" /> : null}
               <div className="grid grid-kpi" data-testid="content-kpis">
                 <KpiCard label="Content items" value={o.items} icon="inbox" note={madeOf(o.by_origin)} testId="content-kpi-items" />
-                <KpiCard label="In production" value={o.in_production} icon="activity" tone="cyan" note="researching → quality review" testId="content-kpi-production" />
+                <KpiCard label="In production" value={o.in_production} icon="activity" tone="cyan" note="from research to quality check" testId="content-kpi-production" />
                 <KpiCard
                   label="Awaiting approval"
                   value={count("awaiting_approval")}
                   icon="approvals"
                   tone="amber"
-                  note={`${o.pending_approvals} open approval request(s), working steps included`}
+                  note={`${o.pending_approvals} open approval request(s), with working steps`}
                   testId="content-kpi-approval"
                 />
-                <KpiCard label="Needs attention" value={attention} icon="alert" tone="red" note="revision required, failed or held" testId="content-kpi-attention" />
+                <KpiCard label="Needs attention" value={attention} icon="alert" tone="red" note="to revise, failed or held" testId="content-kpi-attention" />
                 <KpiCard label="Scheduled" value={count("scheduled")} icon="calendar" note={`${o.scheduled_next_7_days} in the next 7 days · not published`} testId="content-kpi-scheduled" />
                 <KpiCard
                   label="Published (verified)"
                   value={o.published_verified}
                   icon="check"
                   tone="green"
-                  note={o.live_publishing === "OFF" ? "live publishing is OFF" : "verified platform receipts"}
+                  note={o.live_publishing === "OFF" ? "live publishing is OFF" : "confirmed by the platform"}
                   testId="content-kpi-published"
                 />
               </div>
@@ -89,7 +89,7 @@ export function ContentOverviewPanel({
                 <div className="card" data-testid="content-clients">
                   <div className="card-head">
                     <h2>Clients</h2>
-                    <span className="small muted">Counts per client; each platform read is audited in the operator chain. As of {formatUtc(o.generated_at)}.</span>
+                    <span className="small muted">As of {formatUtc(o.generated_at)}.</span>
                   </div>
                   <div className="table-wrap">
                     <table>

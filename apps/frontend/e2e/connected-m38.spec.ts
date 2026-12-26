@@ -65,7 +65,7 @@ test.describe("Automation Studio: settings and accounts", () => {
     await installM37(page, m38Gets(CTX_VIEWER));
     await page.goto("/automations/fx-auto-1");
     await expect(page.getByTestId("settings-edit")).toBeDisabled();
-    await expect(page.getByTestId("settings-role-note")).toContainText("client_viewer");
+    await expect(page.getByTestId("settings-role-note")).toContainText("You have: Read-only");
   });
 
   test("settings: VERSION_CONFLICT on save is surfaced and nothing is assumed saved", async ({ page }) => {
@@ -224,7 +224,7 @@ test.describe("Automation Studio: runs", () => {
     await page.goto("/automations/fx-auto-1/runs/fx-run-held");
     await expect(page.getByTestId("run-detail-cancel")).toBeDisabled();
     await expect(page.getByTestId("run-detail-retry")).toBeDisabled();
-    await expect(page.getByTestId("run-detail-role-note")).toContainText("client_viewer");
+    await expect(page.getByTestId("run-detail-role-note")).toContainText("You have: Read-only");
   });
 
   test("run detail: stages missing → 'not reported'; unknown run → backend error shown", async ({ page }) => {
@@ -424,7 +424,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await expect(page.getByTestId("team-edit").first()).toBeDisabled();
     await expect(page.getByTestId("team-disable").first()).toBeDisabled();
     await expect(page.getByTestId("team-add")).toBeDisabled();
-    await expect(page.getByTestId("team-role-note")).toContainText("needs the tenant_admin or platform_admin role");
+    await expect(page.getByTestId("team-role-note")).toContainText("needs this role: Administrator or Platform administrator");
   });
 
   test("team: 403 from the backend is 'not permitted', never an empty list", async ({ page }) => {
@@ -444,7 +444,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await expect(page.getByTestId("media-tile")).toHaveCount(2);
     await expect(page.getByTestId("media-img")).toHaveAttribute("src", /^\/api\/sandbox\/creative\/assets\/1{64}\/preview\?brand_id=fx-brand-a&tenant_id=fx-client-a$/);
     await expect(page.locator('[data-kind="video"]')).toContainText("3.0 MB");
-    await expect(page.locator('[data-kind="image"]')).toContainText("synthetic");
+    await expect(page.locator('[data-kind="image"]')).toContainText("test data");
     await page.getByTestId("media-kind").selectOption("video");
     await expect.poll(() => log.calls.some((c) => c.path === "clients/fx-client-a/media" && new URLSearchParams(c.search).get("kind") === "video")).toBe(true);
     await page.getByTestId("media-brand").selectOption("fx-brand-b");

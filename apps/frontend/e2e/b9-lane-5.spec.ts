@@ -129,7 +129,7 @@ test.describe("B9-5 pages offline", () => {
     await expect(st).toBeVisible();
     await expect(st).toHaveAttribute("data-ready", "false");
     await expect(st).toHaveAttribute("data-real", "DISABLED");
-    await expect(page.getByTestId("staging-cap")).toContainText("0 µcr");
+    await expect(page.getByTestId("staging-cap")).toContainText("USD 0.00");
     await expect(page.getByTestId("staging-missing").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("staging-missing")).toContainText("REAL_EXECUTION_DISABLED");
     await expect(page.getByTestId("staging-purposes").locator("tbody tr")).toHaveCount(2);

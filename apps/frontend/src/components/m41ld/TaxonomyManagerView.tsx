@@ -46,7 +46,7 @@ function Header() {
     <LdHeader
       area="platform"
       title="Category taxonomy"
-      subtitle="The dynamic Industry → Category → Subcategory → Niche taxonomy every client and brand is placed in. Changes are versioned and audited; a retired node stays readable but is no longer usable."
+      subtitle="The subject areas for clients and brands: industry, category, subcategory and niche. A retired area stays readable but can no longer be chosen."
       actions={<LdTabs area="platform" current="/platform/taxonomy" />}
     />
   );
@@ -101,7 +101,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               {levelCounts(l.counts).map((c) => (
                 <KpiCard key={c.level} icon="layers" label={humanize(c.level)} value={countText(c.count)} note="active and retired nodes" testId={`taxonomy-count-${c.level}`} />
               ))}
-              <KpiCard icon="box" label="Sandbox seed nodes" value={countText(l.sandbox_seed_nodes)} note="synthetic seed, never client data" />
+              <KpiCard icon="box" label="Example nodes" value={countText(l.sandbox_seed_nodes)} note="an example, never client data" />
             </div>
             <LdStatus a={{ done: create.done, error: null }} testId="taxonomy-create" />
             <div className="grid grid-2 section" style={{ alignItems: "start" }}>
@@ -120,16 +120,16 @@ function Connected({ mode }: { mode: ApiMode }) {
                       className="btn btn-sm"
                       disabled={!!block || seed.busy}
                       data-testid="taxonomy-seed"
-                      title="Loads the synthetic sandbox seed (idempotent): existing nodes are kept."
+                      title="Loads the example; what exists is kept."
                       onClick={() =>
                         seed.run(async () => {
                           const r = await taxonomyAdminApi.seed(ldKey("seed"));
                           changed();
-                          return `Sandbox seed ${r.seed_id}: ${r.created} created, ${r.existing} already present (synthetic).`;
+                          return `Example ${r.seed_id}: ${r.created} created, ${r.existing} already present (test data).`;
                         })
                       }
                     >
-                      {seed.busy ? "Loading…" : "Load sandbox seed"}
+                      {seed.busy ? "Loading…" : "Load example"}
                     </button>
                   </div>
                 </div>
@@ -150,7 +150,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                   <LdStatus a={seed} testId="taxonomy-seed" />
                   {rows.length === 0 ? (
                     <EmptyState icon="layers" title={l.nodes.length === 0 ? "No taxonomy node yet." : "No node matches."} testId="taxonomy-empty">
-                      {l.nodes.length === 0 ? "Create an industry, or load the synthetic sandbox seed." : "Clear the search or show retired nodes."}
+                      {l.nodes.length === 0 ? "Create an industry, or load the example." : "Clear the search or show retired nodes."}
                     </EmptyState>
                   ) : (
                     <ul className="list" data-testid="taxonomy-tree" aria-label="Taxonomy nodes">
@@ -438,7 +438,7 @@ function NodeDetail({
             <>
               <dt>Origin</dt>
               <dd>
-                <SyntheticLabel /> sandbox seed <code>{d.sandbox_seed}</code>
+                <SyntheticLabel /> example <code>{d.sandbox_seed}</code>
               </dd>
             </>
           ) : null}
@@ -598,7 +598,7 @@ function EditNodeForm({ node, busy, onCancel, onSave }: { node: TaxonomyNodeDeta
         </div>
       </div>
       <FormErrors errors={errors} testId="taxonomy-edit-errors" />
-      <p className="small muted">Saved against version {node.version}: if someone changed the node meanwhile, the backend refuses (VERSION_CONFLICT) and nothing is overwritten.</p>
+      <p className="small muted">Saved against version {node.version}: if someone changed the node meanwhile, your change is refused and nothing is overwritten.</p>
       <div className="btn-row">
         <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !changed || errors.length > 0} data-testid="taxonomy-edit-save">
           {busy ? "Saving…" : changed ? "Save changes" : "No changes"}

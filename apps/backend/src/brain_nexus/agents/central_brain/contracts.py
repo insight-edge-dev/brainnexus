@@ -940,7 +940,7 @@ class EndpointObservationIn(BrainModel):
     observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
     certificate_expires_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
     cta_destination: bool = False
-    method: Literal["manual", "synthetic"]
+    method: Literal["manual", "synthetic", "measured"]  # measured: the stored check of the Guardian (Mission 45)
 
 
 class CredentialObservationIn(BrainModel):
@@ -956,7 +956,7 @@ class CredentialObservationIn(BrainModel):
                               Field(max_length=20)] = ()
     requested_scopes: Annotated[tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.:-]{1,63}$")], ...],
                                 Field(max_length=20)] = ()
-    subscription_status: Literal["active", "lapsed", "unknown"] = "unknown"
+    subscription_status: Literal["active", "lapsed", "unknown", "not_needed"] = "unknown"
     configured_model_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     observed_model_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     synthetic: bool = False
@@ -982,6 +982,7 @@ class GuardianParams(BrainModel):
 
     workflow: Literal["W27", "W28"]
     trigger: Literal[GUARDIAN_TRIGGERS]  # type: ignore[valid-type]
+    from_records: bool = False  # Mission 45: every observation below was read by the server from stored records
     provider_events: Annotated[tuple[ProviderEventIn, ...], Field(max_length=100)] = ()
     billing: Annotated[tuple[BillingObservationIn, ...], Field(max_length=10)] = ()
     lanes: Annotated[tuple[ProviderLaneIn, ...], Field(max_length=30)] = ()

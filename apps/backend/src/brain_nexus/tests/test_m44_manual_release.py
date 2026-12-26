@@ -21,6 +21,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.app import create_app
 from brain_nexus.config.settings import SettingsError, load_settings
+from brain_nexus.core import release_manifest as RM
 from brain_nexus.core.authz import DevTokenAuthenticator, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.content_items import ContentCenter
@@ -31,6 +32,7 @@ from brain_nexus.publishing.whatsapp import config as wc
 from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
 from brain_nexus.tests import test_m39_wa_api as WA
 from brain_nexus.tests.conftest import T1
+from brain_nexus.tests.m44_support import cleared_build
 
 B, PROP, PROP_REG, OTHER = "brand-m44rel", "prop-m44rel", "prop-m44rel-reg", "tenant-m44rel-other"
 CHANNEL = "https://whatsapp.com/channel/0029VaRelease0001"
@@ -59,7 +61,8 @@ def env(db, settings, admin_engine):
     services = build_services(db, replace(settings, env="staging"), assets=assets, whatsapp_transport=mock,
                               whatsapp_config=wc.load_whatsapp_config({"BN_ENV": "test"}.get))
     services.release.environ = OPEN_ENV
-    return {"s": services, "rel": services.release, "mock": mock, "assets": assets}
+    with cleared_build(admin_engine, T1, B, [(p, x) for p in (PROP, PROP_REG) for x in ("whatsapp", "youtube")]):
+        yield {"s": services, "rel": services.release, "mock": mock, "assets": assets}
 
 
 @pytest.fixture(autouse=True)
@@ -183,6 +186,13 @@ def test_the_live_publishing_switch_stays_refused(monkeypatch):
 
 
 # ---- the whole way ---------------------------------------------------------------------------------------------
+def test_a_server_whose_build_nobody_cleared_opens_nothing(env, admin_engine, monkeypatch):
+    job, _ = item(env, admin_engine)
+    rid = upto(env, job, "GO")
+    monkeypatch.setattr(RM, "status", lambda: {"state": "UNSIGNED", "text": "", "manifest": None, "signed_at": None, "key_id": None})
+    refused(env["rel"].place, "RELEASE_NOT_CLEARED", who("publisher"), rid, **shown(env["rel"], job), reason="posting now")
+
+
 def test_one_update_from_request_to_history(env, admin_engine):
     rel, engine = env["rel"], env["s"].engine
     job, sha = item(env, admin_engine)

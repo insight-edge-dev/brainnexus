@@ -13,10 +13,10 @@ export type Kind = "PROPOSAL" | "SYNTHETIC" | "PENDING_APPROVAL" | "HELD" | "EXE
 
 const KIND: Record<Kind, { cls: string; label: string; title: string }> = {
   PROPOSAL: { cls: "badge-accent", label: "Proposal", title: "A recommendation for a named human. Nothing has been applied." },
-  SYNTHETIC: { cls: "badge-info", label: "Synthetic output", title: "Sandbox output from fixtures or deterministic lenses. Never gate evidence." },
+  SYNTHETIC: { cls: "badge-info", label: "Test output", title: "Made from test data or fixed rules. No evidence." },
   PENDING_APPROVAL: { cls: "badge-warn", label: "Pending approval", title: "Waits for an independent human decision in Approvals." },
   HELD: { cls: "badge-hold", label: "Held", title: "Stopped by a deterministic gate. No approval was created." },
-  EXECUTABLE: { cls: "badge-ok", label: "Executable action", title: "This console can perform this action through the sandbox backend." },
+  EXECUTABLE: { cls: "badge-ok", label: "Executable action", title: "You can do this here." },
   NOT_ACTIVE: { cls: "badge-neutral", label: "Not active", title: "Registry and runtime are unchanged. Nothing was activated." },
 };
 
@@ -133,8 +133,7 @@ export function OfflineSampleNotice({ what }: { what: string }) {
     <div className="notice warn" data-testid="offline-sample-notice">
       <Icon name="info" size={16} />
       <div>
-        Offline Demo Mode: the {what} below are synthetic sample records bundled with the console, validated against the wire contract. They are not stored anywhere and
-        nothing can be submitted. Connect the sandbox backend to see real sandbox runs.
+        Offline Demo Mode: the {what} below are samples (test data). They are not stored and nothing can be sent. Open the connected application to see real runs.
       </div>
     </div>
   );

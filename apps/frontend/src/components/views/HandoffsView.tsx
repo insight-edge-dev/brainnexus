@@ -30,10 +30,10 @@ export function handoffPassportSummary(r: ContextHandoffResult): string {
   );
 }
 const TARGETS: { value: Target; label: string }[] = [
-  { value: "W12", label: "W12 · WhatsApp text update" },
-  { value: "W09", label: "W09 · YouTube Short (specs only)" },
-  { value: "W10", label: "W10 · Static image / carousel (specs only)" },
-  { value: "W14", label: "W14 · Scheduling preparation (never publishes)" },
+  { value: "W12", label: "WhatsApp text" },
+  { value: "W09", label: "YouTube Short (plan only)" },
+  { value: "W10", label: "Image or carousel (plan only)" },
+  { value: "W14", label: "Preparing a date (never publishes)" },
 ];
 const STATUS_LABEL: Record<string, string> = {
   PENDING_ACCEPTANCE: "Pending acceptance",
@@ -60,9 +60,9 @@ function isoDay(offset: number): string {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Memory"
+      eyebrow="System"
       title="Context Handoffs"
-      subtitle="W20: before a calendar entry or an earlier run is handed to the next workflow, the Knowledge & Memory Agent builds a Context Passport of references (approved sources, labelled hypotheses, prior decisions, policy version). Security narrows it to a deny-by-default envelope for the registry owner of the next step. Orchestration writes a durable task record and checks the receipt. A human accepts each handoff. Nothing is published."
+      subtitle="What one workflow passes on to the next: the approved sources, earlier decisions and rules that belong to a piece. A person accepts each handover."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -163,7 +163,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
         </div>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !ready} data-testid="handoff-submit">
-            <Icon name="layers" size={14} /> {busy ? "Preparing…" : "Prepare handoff (W20)"}
+            <Icon name="layers" size={14} /> {busy ? "Preparing…" : "Prepare handoff"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -401,7 +401,7 @@ export function HandoffsView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">Context handoffs and their task records are stored by the local backend. Offline Demo Mode has none to show.</Notice>
+        <Notice tone="warn">Context handoffs and their task records are stored by the system. Offline Demo Mode has none to show.</Notice>
       </>
     );
   }
