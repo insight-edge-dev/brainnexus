@@ -55,7 +55,7 @@ Write "not run" where a check was not run.
 
 | Item | Value |
 |---|---|
-| Pieces | 4: one graphic, one thumbnail, two Shorts with presenter |
+| Pieces | 4: one graphic, one thumbnail, one Short without a presenter, one Short with a presenter |
 | Paid, once, by the owner | about USD 3.42: HeyGen 1.90, OpenAI 1.473, ElevenLabs 0.048. Cloudinary: one private upload |
 | First versions | **rejected by the owner**: unrelated workshop pictures, slide look, too little presenter |
 | Current versions | composed again from the paid voice and presenter files, free of charge |
