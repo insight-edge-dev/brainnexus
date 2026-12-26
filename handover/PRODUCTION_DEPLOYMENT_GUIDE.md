@@ -7,7 +7,7 @@ on a server of its own, with the same image digests.
 ## 1. Before you touch the server
 
 - [ ] Release commit checked out; `git log -1` shows the commit in [RELEASE_VERIFICATION_REPORT.md](RELEASE_VERIFICATION_REPORT.md)
-- [ ] The GitHub repository is private (it was found public on 2026-12-26)
+- [ ] You know that the GitHub repository is public by the owner's decision: nothing secret goes into it
 - [ ] Written approval for the server and its monthly cost
 - [ ] Everything in the table of R1 is there, or you know who brings it
 - [ ] Sign-in provider chosen: own Keycloak or another that fits ([SUPER_ADMIN_SETUP.md](SUPER_ADMIN_SETUP.md))

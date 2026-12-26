@@ -1,12 +1,12 @@
 # Prompt for the agent that installs Brain Nexus
 
-Replace the three placeholders (`<RELEASE_COMMIT>`, `<REPOSITORY_URL>`, `<SERVER_ACCESS>`) and paste the block into the other AI coding agent. Do not
+Replace the placeholders `<RELEASE_COMMIT>` (`git log -1 origin/main`; already filled in the copy in the handover ZIP) and `<SERVER_ACCESS>` and paste the block into the other AI coding agent. Do not
 add a password or key: secrets go into the files on the server.
 
 ```text
 You will install the application "Brain Nexus" on a Linux server. You know nothing about it except what the repository says.
 
-Repository: <REPOSITORY_URL>
+Repository: https://github.com/insight-edge-dev/brainnexus   (public: never push a secret, client data or specification text)
 Release commit: <RELEASE_COMMIT>
 Server: <SERVER_ACCESS>   (how you reach it; no password or key here)
 

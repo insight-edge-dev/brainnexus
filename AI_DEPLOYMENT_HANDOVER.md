@@ -200,10 +200,15 @@ Steps: [handover/SUPER_ADMIN_SETUP.md](handover/SUPER_ADMIN_SETUP.md). In short:
 
 - The app keeps no passwords. The provider must use https, send a group claim, and report two-step sign-in as `amr: ["mfa"]`. Google
   directly does not fit: its token and key addresses are on other hosts.
-- **Proposed provider: Keycloak on the same server**, as an optional overlay made in the release branch `feat/M44-release-auth`:
+- **Proposed provider: Keycloak on the same server**, as an optional overlay (merged into this release):
   `compose.idp.yml` in `D/topology/`, the realm in `D/idp/`, the account script `idp_admin.example.sh` in `D/host/`. Check that your release has them.
 - `deploy_identity.py bootstrap-admin` works **once**. It needs the person's exact `sub` and a group mapped to `platform_admin` in
-  `BN_OIDC_ROLE_MAP`. A second platform administrator cannot be made in the app or with this command (known limit).
+  `BN_OIDC_ROLE_MAP`. A second platform administrator cannot be made in the app or with this command (known limit). If the first one loses
+  the authenticator, `idp_admin.sh reset-authenticator EMAIL` on the server gives access back with the same `sub`.
+- Leave `BN_OIDC_DISCOVERY=false` with Keycloak on the same server. With `true` the API waits for the provider while the proxy waits for the API.
+- Without an e-mail service, the sign-in in which a person sets up the authenticator ends with a refusal. That is expected: sign in again.
+- Do not invite anybody with the role `billing_approver`. The only `tenant_admin` of a client cannot be suspended (`409 LAST_ADMIN`).
+- An open Super Admin session cannot be ended by somebody else in the app; see section 8 of the set-up guide for the emergency steps.
 - Everybody else is invited in the app.
 - The development sign-in (`/sign-in?as=…`) cannot exist on a server (runbook 8). Do not try to switch it on.
 
@@ -314,7 +319,7 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | **T50** GO | **Production activation required** | a named person, for one exact piece and channel |
 | **T51** one single post | **Production activation required** | after T50; wider use (T48) later |
 | Real generation on a server | **Production activation required** and engineering | missing code and its order: "What stops real functions on a server" in `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` |
-| Private GitHub repository | **External configuration required** | it was found PUBLIC on 2026-12-26; the owner must make it private before confidential work is pushed |
+| GitHub repository | **Complete** | **public by the owner's explicit decision** (2026-12-26). Everybody can read code, documents and history: never commit a secret, a client's data or text from the specification |
 | Instagram, Facebook, X, Telegram, website, Google SEO | **Deferred** | off by scope |
 | Model that looks at finished pictures (D-10) | **Deferred** | not built |
 
@@ -383,8 +388,8 @@ review. A database change is a new migration after `0061`; existing ones are nev
 ## L. Directive for the receiving agent
 
 1. **Read** `CLAUDE.md`, `AGENTS.md`, this file, the runbook, then the files in `handover/`.
-2. **Inspect** without changing: the repository (`git status`, `git log -1`, the commit equals the release, and it is **private** on GitHub; it was found public on 2026-12-26. If it still
-   is, tell your user before anything is pushed) and the server (system, size, disk, Docker, open ports,
+2. **Inspect** without changing: the repository (`git status`, `git log -1`, the commit equals the release. The repository is **public** by the owner's decision:
+   whatever you push can be read by everybody) and the server (system, size, disk, Docker, open ports,
    anything already running there). Look before you overwrite; ask if you find data.
 3. **Collect only what is missing**, in one list to your user: runbook section 1. Never ask for a secret in chat; say into which file it goes.
 4. **Staging first.** Section C, steps 1 to 16. After each step compare the result with the expected one. Stop at a refusal and fix its cause.

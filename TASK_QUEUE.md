@@ -5,7 +5,10 @@ The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_ST
 ## Mission 44 (integrated 2026-12-26; hand-over: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`)
 - [x] All lanes merged, one migration chain to `0061`, live app upgraded with a backup, final regression, browser journeys
 - [x] An approved piece becomes a WhatsApp job with exactly its words and file; the manual release stays closed (ADR-0075)
-- [ ] **Owner:** permission for the small real test, then a look at the four pieces
+- [x] Small real test run by the owner (USD 3.42); its first pieces rejected, composed again
+- [ ] **Owner:** judgement of the four new versions
+- [x] Handover for the server: `AI_DEPLOYMENT_HANDOVER.md`, `handover/`; open work in `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md`
+- [ ] **Colleague:** staging server, then the gates
 - [x] The four held pieces of the full test (D-54)
 - [ ] Full real test, after the owner has accepted the small one
 - [ ] **Owner:** lasting English voice, people for the four roles, server, domain, sign-in provider, written answer from HeyGen

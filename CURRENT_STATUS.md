@@ -13,7 +13,10 @@
 >   Without `--again` finished pieces are used again.
 > - Deployment: `docs/operations/M44_DEPLOY_RUNBOOK.md`. The whole stack starts under production rules on this computer; nothing is
 >   deployed. Server, domain, sign-in provider, off-host backup and the named people are missing.
-> - Not pushed. Production HOLD (T19, T47, T50, T51).
+> - **Release and handover, 2026-12-26 night:** sign-in form, invitation page and sign-in bound to the browser; Keycloak overlay for a server
+>   (PROPOSED); handover in `AI_DEPLOYMENT_HANDOVER.md` and `handover/`. Released through a pull request from `development/dec21-home` into
+>   `main`. The repository stays public by the owner's decision. A colleague installs it; **nothing is deployed**.
+> - No independent human review took place. Production HOLD (T19, T47, T50, T51).
 
 > ### Before: Mission 44 integrated, 2026-12-26 morning
 

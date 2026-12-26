@@ -96,7 +96,7 @@ Addresses to register elsewhere (`<host>` = `BN_PUBLIC_HOST`):
 | `BN_OIDC_ISSUER` | the sign-in provider | R | config | no | sign-in provider | https address, exactly as in its tokens | `https://auth.example.com/realms/REPLACE_ME` | nobody can sign in |
 | `BN_OIDC_CLIENT_ID` | the application's id there | R | config | no | sign-in provider | text | `brain-nexus` | configuration refused |
 | `BN_OIDC_API_AUDIENCE` | accepts access tokens for this API | O | config | no | sign-in provider | text | `brain-nexus-api` | access tokens are refused; browser sign-in works with the client ID |
-| `BN_OIDC_DISCOVERY` | reads the provider's addresses at start | R, or the next row | config | no | installer | `true` | `true` | configuration refused unless the addresses are given |
+| `BN_OIDC_DISCOVERY` | reads the provider's addresses at start | R, or the next row | config | no | installer | `true` for a provider elsewhere; **`false` with Keycloak on the same server**, or the start never finishes | `false` | configuration refused unless the addresses are given |
 | `BN_OIDC_AUTHORIZATION_ENDPOINT`, `BN_OIDC_TOKEN_ENDPOINT`, `BN_OIDC_JWKS_URI`, `BN_OIDC_END_SESSION_ENDPOINT` | the same addresses by hand | O | config | no | sign-in provider | https, on the issuer's own host | `https://auth.example.com/REPLACE_ME` | discovery is used |
 | `BN_OIDC_REDIRECT_ALLOWLIST` | where the provider may send people back | R | config | no | from the domain | `["https://<host>/auth/callback"]` | `["https://console.example.com/auth/callback"]` | configuration refused |
 | `BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST` | where people land after signing out | O | config | no | from the domain | JSON list of https addresses | `["https://console.example.com/"]` | no return after provider sign-out |
@@ -114,7 +114,7 @@ Addresses to register elsewhere (`<host>` = `BN_PUBLIC_HOST`):
 The first Super Admin is created once with `scripts/deploy_identity.py bootstrap-admin` (runbook), not with a setting or a password.
 
 **Only with the bundled Keycloak** (`infra/deploy/topology/compose.idp.yml`; templates `topology/idp.env.example`, `secrets/idp.env.example`).
-This part is prepared on the branch `feat/M44-release-auth`; the templates there are the authority if a name differs.
+The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md](SUPER_ADMIN_SETUP.md).
 
 | Name | Purpose | Status | File | Sensitive | Where to get it | Format | Safe placeholder | If missing |
 |---|---|---|---|---|---|---|---|---|
@@ -155,7 +155,7 @@ This part is prepared on the branch `feat/M44-release-auth`; the templates there
 | `BN_BACKUP_ROOT`, `BN_BACKUP_LOCAL_KEEP_DAYS` | local copies | R, O | no | template | path, days | `/var/backups/brain-nexus`, `3` | script stops without the path |
 | `BN_BACKUP_PG_MODE`, `BN_BACKUP_PG_CONTAINER` | how the database is read | R | no | template | `bundled`, container name | `bundled` | script stops |
 | `BN_BACKUP_PG_ENV_FILE`, `BN_BACKUP_PG_CLIENT_IMAGE`, `BN_BACKUP_PG_NETWORK` | managed database only | R with `remote` | the file: yes | database provider | path, image, network | (leave out) | script stops |
-| `BN_BACKUP_DATABASES` | which databases | R | no | template; add Keycloak's database if used | names, application first | `"brain_nexus_production temporal temporal_visibility"` | script stops |
+| `BN_BACKUP_DATABASES` | which databases | R | no | template; `keycloak` too with the bundled Keycloak | names, application first | `"brain_nexus_production temporal temporal_visibility keycloak"` | script stops |
 | `BN_BACKUP_VOLUMES` | client media and production runs | R | no | template | Docker volume names | see the template | those files are not saved |
 | `BN_BACKUP_AGE_RECIPIENTS_FILE` | public keys that encrypt the backup | R | no; the private half is, and stays off the server | `age-keygen` on another computer | path of a file with `age1…` | `/etc/brain-nexus/backup-recipients.txt` | script stops |
 | `BN_BACKUP_RCLONE_REMOTE` | copy at another provider; its key is in `rclone.conf` | R | `rclone.conf`: yes | storage provider | `remote:bucket` | `offsite:brain-nexus-backups` | script stops |

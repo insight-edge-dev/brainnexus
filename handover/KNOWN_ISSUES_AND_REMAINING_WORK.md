@@ -7,7 +7,7 @@ Nothing in S1 stops the installation of a staging server for sign-in, planning a
 
 ## Fixed in the last hours: confirm in your release
 
-Made on separate branches on 2026-12-26 and to be merged into the release by the coordinator. Check them; if one is missing, it is an open S2.
+Made on 2026-12-26 and merged into this release. Check them after the installation; if one does not hold, it is an open S2.
 
 | Fault | How to check | File |
 |---|---|---|
@@ -45,7 +45,7 @@ value (`B/config/settings.py`).
 | 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
 | 5 | **YouTube has no release step and no live mode**; a channel cannot be connected on a server (`BN_PROVIDER_REAL_ENABLED=1` needed); the key for stored grants has no secrets file for the API alone | Workspace, Connections in production: `REAL_CONNECTION_OFF` | order: a switch for connecting only and a secrets file; the manual release for YouTube; ADR for a live mode; egress for the publisher | `B/publishing/youtube/transport.py`, `B/publishing/manual_release.py`, `B/publishing/gate.py`, `D/topology/compose.publisher.yml` |
 | 6 | **No independent review, no named reviewers.** ADR-0072 to ADR-0075 are PROPOSED | `DECISIONS.md` | the owner names people; they review and sign | – |
-| 7 | **The GitHub repository was found PUBLIC on 2026-12-26** | open its address in a private browser window: it must not be found | the owner makes it private **before** anything confidential is pushed. Treat what was public until then as read by others | repository settings |
+| 7 | **The GitHub repository is public, by the owner's explicit decision** (2026-12-26). Everybody can read the code, the documents and the history. Before the release the whole history was searched: no key or password was found | open its address in a private browser window | never commit a secret, a client's data or specification text; run `./dev.sh test security` before every push. The branches `main` and `development/dec21-home` had no protection rule on 2026-12-26: the owner should require the CI checks and one human review | repository settings |
 
 ## S2: main functions with a gap
 
