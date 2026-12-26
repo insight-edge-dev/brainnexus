@@ -318,7 +318,7 @@ class _Stage:
         t = f"{pre}{_num(v)}{post}"
         digits = len(_num(v).split(".")[1]) if "." in _num(v) else 0
         self.ends.append(t)
-        if v <= 50:  # a small number is simply set down: running up to it would show other, wrong sums on the way
+        if v <= 100:  # a small number is simply set down: running up to it would show other, wrong sums on the way
             return _up(a, a + 0.07, self.text(x, y, t, size, fill, anchor, weight, spacing=-0.03))
         ex = (f'data-anim="count" data-to="{v:g}" data-from="0" data-digits="{digits}" data-pre="{pre}" data-post="{post}" '
               f'data-at="{_t(a):.3f}" data-end="{_t(b):.3f}"')
@@ -566,7 +566,7 @@ def _stop_distance(s: _Stage) -> None:
     room_w = half - dim - 30 * u
     # width = trade size, height = distance: equal areas are the equal loss
     kw, kh = room_w / big, room_h / far
-    for i, (dist, vol, name, tone, a) in enumerate(((near, big, s.word("tight"), "hi", 0.12), (far, small, s.word("wide"), "acc", 0.44))):
+    for i, (dist, vol, name, tone, a) in enumerate(((near, big, s.word("tight"), "hi", 0.02), (far, small, s.word("wide"), "acc", 0.38))):
         cx = i * (half + gap)
         bw, bh = vol * kw, dist * kh
         bx = cx + dim
@@ -603,7 +603,7 @@ def _stop_distance(s: _Stage) -> None:
         y1 = y0 + near * kh + tag_h * 1.2
         s.add(_up(0.78, 0.88, s.label(half / 2, (y1 + s.h - keep) / 2, s.word("same_loss"), half * 0.94, size * 1.45, s.acc_ink, lines=1 if s.band else 2)))
         return
-    s.add(_up(0.74, 0.82, s.label(s.w / 2, yb, s.word("same_loss"), s.w * 0.4 if s.wide else s.w - 40 * u, size * 1.22, s.acc_ink)))
+    s.add(_up(0.70, 0.80, s.label(s.w / 2, yb, s.word("same_loss"), s.w * 0.4 if s.wide else s.w - 40 * u, size * 1.22, s.acc_ink)))
     for i, (dist, vol, a) in enumerate(((near, big, 0.80), (far, small, 0.86))):
         t = f"{_num(dist)} × {_num(vol)} = {_num(limit)}"
         s.add(_up(a, a + 0.08, s.label(s.w * (0.15 + 0.70 * i), yb, t, s.w * 0.28, size * 1.1, s.ink) if s.wide
@@ -849,7 +849,7 @@ def _risk_plan(s: _Stage) -> None:
         gap = 90 * u
         col = (s.w - 2 * gap) / 3
         nl = s.same([f"{i + 1}. {t}" for i, t in enumerate(names)], col, L * 1.55, 1)
-        q = min(col * 0.88, H - (L * 5.0 if not s.thumb and not s.band else L * 2.7))
+        q = min(col * 0.80, H - (L * 5.0 if not s.thumb and not s.band else L * 2.7))
         for k in range(3):
             a = 0.06 + 0.29 * k
             cx = k * (col + gap) + col / 2
