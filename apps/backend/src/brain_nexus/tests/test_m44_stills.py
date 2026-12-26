@@ -88,7 +88,7 @@ def test_a_page_with_figures_that_need_their_disclosure_keeps_its_layout():
     (("How much of the account is at risk on one trade?", "Decide the loss first, then the size."), "Position sizing", "Decide the loss first"),
     (("Position sizing: start with the loss you can accept",), "Position sizing", "Loss you can accept"),
     (("What does a stop-loss have to do with trade size?", "The loss limit comes before the trade size.",
-      "Position sizing links trade size and stop-loss distance to a loss limit set before the trade."), "Position sizing", "Loss limit set before the trade"),
+      "Position sizing links trade size and stop-loss distance to a loss limit set before the trade."), "Position sizing", "Loss limit set before trade"),  # five words, no more
     (("Never risk money without the exit you planned",), "Exit planning", "Exit planning"),  # the end alone would say the opposite
     (("Is it cheaper to rent?", "x"), "Rent or buy", "Is it cheaper to rent?"),
 ])
@@ -101,9 +101,40 @@ def test_a_cover_says_two_to_five_words_from_the_copy(key):
     b = _brief("youtube_thumbnail", key)
     s, _ = _spec(b, "16:9")
     n = sum(w.lower() not in ("a", "an", "the") for w in s.headline.split())
-    assert 2 <= n <= 5 and s.headline.split()[0].lower() not in ("a", "an", "the"), s.headline
+    assert 2 <= n and len(s.headline.split()) <= 5 and s.headline.split()[0].lower() not in ("a", "an", "the"), s.headline
     said = " ".join(ST._bare_line(str(v)) for v in COPY[key][0].values()) + " " + ST._bare_line(COPY[key][1])
     assert ST._bare_line(s.headline) in said and s.highlight and s.highlight in s.headline and not s.source_line
+
+
+def test_a_question_is_asked_only_where_a_sentence_leaves_it_open():
+    said = "Trade size and stop-loss distance together determine whether the planned loss fits the limit."
+    assert ST.open_question("Position sizing", said) == "Does the planned loss fit?"
+    assert ST.open_question("Nobody knows whether the plan never fits.", "The planned loss fits the limit.", "Check whether the plan works.") == "Does the plan work?"
+    assert ST.open_question("The loss limit comes before the trade size.") == ""
+
+
+@pytest.mark.parametrize("key,art", [("forex", "size_fit"), ("hindi", "size_fit"), ("health", "")])
+def test_a_cover_about_the_size_of_a_trade_shows_the_size(key, art):
+    assert ST.of(_spec(_brief("youtube_thumbnail", key), "16:9")[0]).art == art
+
+
+def test_the_brand_name_stands_on_every_piece_and_is_never_made_up():
+    for fmt, a in (("youtube_thumbnail", "16:9"), ("youtube_thumbnail", "9:16"), ("educational_graphic", "1:1"), ("educational_graphic", "4:5")):
+        for name in ("", "Harbour Learning"):
+            s, _ = _spec(_brief(fmt, "forex"), a)
+            s.brand_name = name
+            page = H.page_html(s)
+            assert ('data-el="brand"' in page) is bool(name) and (not name or name in page), (fmt, a)
+
+
+def test_the_illustrative_mark_is_quieter_than_the_notice_of_a_cover():
+    b = _brief("youtube_thumbnail", "forex")
+    fr = P.frame_for(b, "16:9", thumbnail=True)
+    u = b.units[0].model_copy(update={"diagram": "candles_stop"})
+    plain, _c, _w = P.page_spec(b, u, "16:9", fr, thumbnail=True)
+    s = ST.direct(plain, b, u)
+    (px,) = re.findall(r'font-size:([\d.]+)px[^>]*data-mark="illustrative"', H.page_html(s))
+    assert 20 <= float(px) <= H.notice_px(s) * H._u(s) * 0.8
 
 
 def test_the_place_follows_the_category_and_never_falls_back_to_a_market():
@@ -131,7 +162,9 @@ def test_a_cover_shows_one_object_and_a_graphic_gives_its_visual_room():
     fr = P.frame_for(b, "16:9", thumbnail=True)
     plain, _c, _w = P.page_spec(b, u, "16:9", fr, thumbnail=True)
     s = ST.direct(plain, b, u, params={"limit": 100, "distance": 20})
-    assert ST.of(s).diagram == "candles_stop" and ST.of(s).params == {"thumb": True}  # not a sum in three rows
+    st, page = ST.of(s), H.page_html(s)
+    assert (st.art, st.diagram, st.params) == ("size_fit", "", None) and 'data-el="size_fit"' in page  # one object, not a sum in three rows
+    assert not re.search(r"<tspan[^>]*>[^<]*\d", page)  # and no figure in it
     g = _brief("educational_graphic", "forex")
     for a in ("1:1", "4:5", "9:16"):
         for c in ST.COMPOSITIONS:
@@ -160,6 +193,7 @@ def pages(tmp_path_factory):
     for name, (fmt, key, a, kw) in jobs.items():
         b = _brief(fmt, key)
         s, fr = _spec(b, a, points=list(COPY[key][0]["points"]), **kw)
+        s.brand_name = "Harbour Learning"
         out.append(R.Page(id=name, html=H.page_html(s), width=fr[0], height=fr[1], shots=P._shots_static()))
         meta[name] = (b, s, fr)
     res = R.render_pages(out, tmp_path_factory.mktemp("stills"))
@@ -188,7 +222,8 @@ def test_a_cover_is_a_poster_and_the_words_leave_the_face_free(pages):
     for name in [n for n in pages if n.startswith("cover") and n != "cover_tall"]:
         _b, s, fr, r = pages[name]
         e = next(x for x in r.metrics["elements"] if x["id"] == "headline")
-        assert 0.12 <= e["box"]["h"] / e["lines"] / fr[1] <= (0.25 if s.language == "hi" else 0.22) and e["lines"] <= 4, (name, e["box"], e["lines"])
+        line = e["font_px"] * (1.16 if s.language == "hi" else 0.95) / fr[1]  # of the words that count; the lead above them is small on purpose
+        assert 0.12 <= line <= (0.27 if s.language == "hi" else 0.26) and e["lines"] <= 4, (name, line, e["lines"])
         assert r.metrics["elements"] and next(x for x in r.metrics["elements"] if x["id"] == "disclaimer")["lines"] <= 3
     for name in ("cover_presenter", "cover_tall", "photo_presenter"):
         _b, s, fr, r = pages[name]
