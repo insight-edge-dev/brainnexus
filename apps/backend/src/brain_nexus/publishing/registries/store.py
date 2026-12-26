@@ -25,8 +25,8 @@ from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 
-Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey"]
-REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey")
+Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric"]
+REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey", "metric")
 AUTHOR_ROLES = frozenset({"brand_editor", "publisher"})
 REVIEWER_ROLE = "sandbox_approver"
 PLATFORM_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -62,18 +62,23 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         raise RegistryError(422, "VALIDATION_FAILED", "a link-rule subject is a platform id (lowercase)")
     elif registry in ("callback_source", "journey") and not NAME_RE.fullmatch(subject_key):
         raise RegistryError(422, "VALIDATION_FAILED", "a name has 3-60 small letters, digits and hyphens")
+    elif registry == "metric" and not _figure(subject_key):
+        raise RegistryError(422, "VALIDATION_FAILED", "name a figure this system stores, for example youtube:views")
     if action == "REVOKE":
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
         return {}
     allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
-               "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"}}[registry]
+               "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"},
+               "metric": {"label", "unit", "counts", "window", "source_url"}}[registry]
     extra = set(value) - allowed
     if extra:
         raise RegistryError(422, "VALIDATION_FAILED", f"unknown value field(s) {sorted(extra)}")
     if registry in ("callback_source", "journey"):
         return _measured(registry, value)
+    if registry == "metric":
+        return _meaning(subject_key, value)
     if registry == "consent":
         out = {k: value.get(k) for k in ("basis", "purpose")}
         if not all(isinstance(v, str) and 3 <= len(v.strip()) <= 200 for v in out.values()):
@@ -88,6 +93,31 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
     if not isinstance(la, bool):
         raise RegistryError(422, "VALIDATION_FAILED", "links_allowed is a boolean")
     return {"links_allowed": la}
+
+
+def _figure(subject: str) -> bool:
+    from brain_nexus.publishing.youtube.analytics import SNAKE, UNITS
+
+    platform, _, name = subject.partition(":")
+    return platform == "youtube" and name in {SNAKE.get(m, m) for m in UNITS}
+
+
+def _meaning(subject: str, v: dict[str, Any]) -> dict[str, Any]:
+    """What a figure counts, in the words of a person who read the platform's own description. The unit is the stored one."""
+    from brain_nexus.publishing.youtube.analytics import SNAKE, UNITS
+
+    unit = {SNAKE.get(m, m): u for m, u in UNITS.items()}[subject.partition(":")[2]]
+    for field, low, high, optional in (("label", 2, 60, False), ("counts", 10, 300, False), ("window", 3, 100, True)):
+        if v.get(field) is None and optional:
+            continue
+        if not isinstance(v.get(field), str) or not low <= len(v[field].strip()) <= high:
+            raise RegistryError(422, "VALIDATION_FAILED", f"{field} has {low} to {high} characters")
+    if v.get("unit", unit) != unit:
+        raise RegistryError(422, "UNIT_DOES_NOT_FIT", f"this figure is stored in {unit}")
+    if not _https(v.get("source_url")):
+        raise RegistryError(422, "VALIDATION_FAILED", "give the https address where the platform describes this figure")
+    return {"label": v["label"].strip(), "unit": unit, "counts": v["counts"].strip(), "window": (v.get("window") or "").strip() or None,
+            "source_url": v["source_url"]}
 
 
 def _measured(registry: str, v: dict[str, Any]) -> dict[str, Any]:

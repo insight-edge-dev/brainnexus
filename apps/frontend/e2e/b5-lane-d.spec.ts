@@ -125,6 +125,8 @@ test.describe("analytics W16/W17 and usage/credit forms offline", () => {
   test("W16/W17 forms render, cannot submit offline, and show validation errors", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/analytics");
+    await page.getByText("Enter figures by hand").click();
+    await page.getByText("Enter visits and enquiries by hand").click();
     await expect(page.getByTestId("w16-form")).toBeVisible();
     await expect(page.getByTestId("w17-form")).toBeVisible();
     await expect(page.getByTestId("w16-submit")).toBeDisabled();

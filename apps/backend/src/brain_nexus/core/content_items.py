@@ -46,7 +46,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0068_work_control"
+SCHEMA_REVISION = "0084_channel_settings"
 
 
 def run_root(key: str) -> str:
@@ -219,7 +219,8 @@ class Facts:
 
 # what has to happen before a planned publication goes out (publishing.progress)
 NEXT_STEP = {"PLANNED": "people release it by hand", "WAITING_FOR_RELEASE": "people release it by hand",
-             "RELEASED": "the publisher posts it once and records the link"}
+             "RELEASED": "the publisher posts it once and records the link",
+             "PLAN_AGAIN": "a person plans this publication again"}
 
 
 def _verified(pb: dict[str, Any]) -> bool:

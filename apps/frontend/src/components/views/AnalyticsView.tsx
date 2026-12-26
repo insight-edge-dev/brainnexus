@@ -7,6 +7,7 @@
  * performance number. There is no approve, apply, publish or activate control: a named human other than the
  * requester decides each report and proposal in Approvals, and an approved proposal is recorded, never applied.
  */
+import { useSearchParams } from "next/navigation";
 import { useCallback, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { AnalyticsRunList, AnalyticsRunResult, BrandList } from "../../contracts/generated";
@@ -20,6 +21,7 @@ import { humanize } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { JourneyResults } from "../m44/JourneyResults";
 import { ConnectionError } from "../ConnectionError";
+import { ChannelFigures } from "../m45/ChannelFigures";
 import { PeriodResults } from "../m45/PeriodResults";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -165,6 +167,19 @@ function ProposalRun({ r }: { r: AnalyticsRunResult }) {
   );
 }
 
+/** The forms stand behind the results. A link that asks for one result of a form opens them. */
+function ByHand({ summary, children }: { summary: string; children: ReactNode }) {
+  const asked = useSearchParams().get("variant") !== null;
+  return (
+    <OwnRecordsOnly>
+      <details className="fold" open={asked || undefined} data-testid="by-hand">
+        <summary>{summary}</summary>
+        <div className="mt-1">{children}</div>
+      </details>
+    </OwnRecordsOnly>
+  );
+}
+
 function Group({ title, note, children, testId }: { title: string; note: string; children: ReactNode; testId: string }) {
   return (
     <section className="stack" data-testid={testId} aria-label={title}>
@@ -217,13 +232,14 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
       {part ? null : <Header onRefresh={offline ? undefined : refresh} />}
       <div className="stack">
         {offline && <OfflineSampleNotice what="analytics runs" />}
-        {part ? null : <PeriodResults mode={mode} />}
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
+        {!offline && brand && !part ? <OwnRecordsOnly><ChannelFigures key={brand} mode={mode} brandId={brand} /></OwnRecordsOnly> : null}
+        {part ? null : <PeriodResults mode={mode} />}
         {!offline && brand && !part ? <OwnRecordsOnly><JourneyResults key={brand} brandId={brand} /></OwnRecordsOnly> : null}
         <Group testId="analytics-w16" title="Performance metrics" note="Per platform and channel, with entitlement, evidence provenance, missing values and conflicts as recorded.">
-          <OwnRecordsOnly>
+          <ByHand summary="Enter figures by hand">
             <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-          </OwnRecordsOnly>
+          </ByHand>
           {w16.length === 0 ? (
             <EmptyState icon="analytics" title="No metric reports yet" testId="w16-empty">
               Enter the figures of one period, from an export or by hand.
@@ -233,9 +249,9 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
           )}
         </Group>
         <Group testId="analytics-w17" title="First-party attribution" note="Funnels, attribution claims with confidence and evidence, and like-for-like period comparisons as returned.">
-          <OwnRecordsOnly>
+          <ByHand summary="Enter visits and enquiries by hand">
             <AttributionForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-          </OwnRecordsOnly>
+          </ByHand>
           {w17.length === 0 ? (
             <EmptyState icon="analytics" title="No attribution reports yet" testId="w17-empty">
               Enter visits and enquiries by hand; the website is not connected.
@@ -245,9 +261,9 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
           )}
         </Group>
         <Group testId="analytics-w18" title="Optimization proposals" note="Hypotheses stay UNTESTED; each proposal waits for a named human in Approvals and is never applied automatically.">
-          <OwnRecordsOnly>
+          <ByHand summary="Ask for a proposal">
             <AnalyticsOptimizationForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-          </OwnRecordsOnly>
+          </ByHand>
           {w18.length === 0 ? (
             <EmptyState icon="analytics" title="No optimization proposals yet" testId="w18-empty">
               Choose the reports a person approved.

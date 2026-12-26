@@ -23,6 +23,7 @@ import { LoadingState, PageHeader } from "../ui/primitives";
 import { Headline, TrendChart } from "../ui/surface";
 import { AnalyticsView } from "../views/AnalyticsView";
 import { STUCK, listHref } from "./CommandHome";
+import { ChannelFigures } from "./ChannelFigures";
 import { ScopeBar } from "./ScopeBar";
 
 const LIVE = "connected-sandbox" as const;
@@ -71,6 +72,7 @@ export function ClientPerformance({ me }: { me: PortalMe }) {
           </>
         )}
       </SectionGate>
+      {brand && !readOnly ? <ChannelFigures key={`figures-${brand}`} mode={LIVE} brandId={brand} /> : null}
       {brand ? <JourneyResults key={brand} brandId={brand} /> : brands.state.data ? <p className="card card-pad muted" data-testid="performance-brand">Choose a brand above to see the clicks and results of its published pieces.</p> : null}
       <p className="small muted">Reports that were approved for you stand under <Link href="/cockpit">Reports</Link>.</p>
       {readOnly ? null : (

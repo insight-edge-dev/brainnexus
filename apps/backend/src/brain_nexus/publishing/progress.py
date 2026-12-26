@@ -1,7 +1,8 @@
 """Where a publication job stands, in words a client understands (Mission 45).
 
 A planned time is never called a publication, a test run never either, and a private upload on YouTube says that nobody else
-can see it. Pure: the caller brings the job, the kind of its approval and its newest release; ``of_jobs`` reads the last two.
+can see it. A job for another version than the approved one says so. Pure: the caller brings the job with the version and the
+decision of its approval, the kind of that approval and its newest release; ``of_jobs`` reads them.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ WORDS: dict[str, tuple[str, str]] = {
     "PUBLISHED_BY_HAND": ("Published by hand", "A person posted it and recorded the link."),
     "UPLOADED_PRIVATE": ("Uploaded by hand, private", "A person uploaded it as a private video. The public cannot see it."),
     "PUBLISHED": ("Published", "The platform confirmed the publication."),
+    "APPROVE_AGAIN": ("Needs a new approval", "The approval of this piece ended. A person has to look at it and approve it again. Nothing is published."),
+    "PLAN_AGAIN": ("Has to be planned again", "The piece was approved again after this was planned. A person plans it again. Nothing is published."),
     "SENDING": ("Being sent", "The result is not known yet."),
     "UNKNOWN": ("Result not known", "It is not known whether this arrived. A person has to look at the channel."),
     "NOT_POSTED": ("Not posted", "A person stopped before posting. Nothing was published."),
@@ -37,6 +40,7 @@ class JobProgress(BaseModel):
     text: str
 
 
+UNSENT = ("PENDING", "FAILED_RETRYABLE", "HELD")
 OPEN = ("REQUESTED", "REVIEWED", "GO", "PLACED")
 
 
@@ -58,6 +62,11 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
         return "NOT_POSTED"
     if state in ("FAILED_TERMINAL", "DENIED"):
         return "FAILED"
+    other = job.get("approved_version") not in (None, job.get("content_version"))  # planned for another version than the approved one
+    if state in UNSENT and (kind == HUMAN or other and kind is None) and job.get("decision") not in (None, "GO"):
+        return "APPROVE_AGAIN"
+    if state in UNSENT and kind == HUMAN and other:
+        return "PLAN_AGAIN"
     if r.get("state") in ("GO", "PLACED"):
         return "RELEASED"
     if kind != HUMAN:  # a rehearsal: whatever it says on the way, it ends at the stand-in
@@ -80,7 +89,8 @@ def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime
     """``{job_id: {key, label, text}}``. An id of another client is left out."""
     ids = sorted({str(j) for j in job_ids})
     rows = conn.execute(text(
-        "SELECT j.job_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, a.approver_kind,"
+        "SELECT j.job_id, j.brand_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, j.content_version,"
+        " a.approver_kind, a.decision, a.content_version AS approved_version,"
         " r.state AS r_state, r.outcome, r.expires_at FROM publication_jobs j"
         " LEFT JOIN approvals a ON a.tenant_id = j.tenant_id AND a.approval_id = j.approval_id"
         " LEFT JOIN LATERAL (SELECT state, outcome, expires_at FROM manual_releases m WHERE m.tenant_id = j.tenant_id"
@@ -91,8 +101,8 @@ def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime
 
 
 # what the client should see first when a piece has several jobs: what went out, then what is nearest to it
-FIRST = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED", "WAITING_FOR_RELEASE", "PLANNED",
-         "FAILED", "NOT_POSTED", "CANCELLED", "TEST_ONLY")
+FIRST = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED",
+         "WAITING_FOR_RELEASE", "APPROVE_AGAIN", "PLAN_AGAIN", "PLANNED", "FAILED", "NOT_POSTED", "CANCELLED", "TEST_ONLY")
 
 
 def leading(found: Iterable[dict[str, str]]) -> dict[str, str] | None:

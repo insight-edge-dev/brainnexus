@@ -22,7 +22,7 @@ from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
-from brain_nexus.publishing.engine.service import EngineError, PublishingEngine
+from brain_nexus.publishing.engine.service import EXECUTABLE, EngineError, PublishingEngine
 
 FORMAT = "channel_update"
 KIND = {"image": "image", "video": "video", "audio": "audio"}  # no PDF: WhatsApp does not let one be shared to a channel
@@ -122,7 +122,7 @@ def _check(conn: Connection, engine: PublishingEngine, tenant: str, brand: str, 
 
 def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str, platform: str,
          channel: str, check: Any) -> tuple[dict[str, Any], dict[str, Any], int]:
-    """``(piece, approval, content version)`` for a signed-in person with the publisher role. ``check``: the platform's own
+    """``(piece, approval, earlier jobs of the piece on this channel)`` for a signed-in person with the publisher role. ``check``: the platform's own
     reading of the piece (``_check``); ``channel``: how the platform's account is called in a sentence."""
     if is_client(p) or AD.is_workload(p) or not p.human or not p.user_id:
         raise EngineError(403, "SIGNED_IN_PERSON_REQUIRED", "Only a person signed in with an own account can plan a real post.")
@@ -133,7 +133,7 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
     t = p.scope.tenant_id
     with engine.db.scoped(t) as conn:
         try:
-            ClientStore.require_executable(conn, t)
+            ClientStore.require_executable(conn, t, new_work=False)
         except ClientError as e:
             raise EngineError(e.status, e.code, e.message if e.code == "WORK_PAUSED" else
                               "This client is not active, so nothing new can be planned.") from None
@@ -154,24 +154,41 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
         conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
         got = check(conn, engine, t, brand, row)
         earlier = conn.execute(text(
-            "SELECT job_id, state, idempotency_key FROM publication_jobs WHERE tenant_id=:t AND account_id=:a"
+            "SELECT job_id, state, idempotency_key, content_version FROM publication_jobs WHERE tenant_id=:t AND account_id=:a"
             " AND asset_sha256=:s ORDER BY created_at"), {"t": t, "a": account_id, "s": got["sha256"]}).mappings().all()
     same = next((i for i, j in enumerate(earlier) if j["idempotency_key"] == idempotency_key), None)
-    if same is None and (live := next((j for j in earlier if j["state"] not in NOT_POSTED), None)):
+    if same is None and (live := next((j for j in earlier if j["state"] not in NOT_POSTED and not _outdated(j, row)), None)):
         raise EngineError(409, "DUPLICATE_PUBLICATION", "This piece already has a job for this channel. It is never planned"
                           " twice.", {"job_id": str(live["job_id"])})
-    return got, row, 1 + (len(earlier) if same is None else same)
+    return got, row, len(earlier) if same is None else same
+
+
+def _outdated(job: Any, approval: dict[str, Any]) -> bool:
+    """Not sent, and planned for another version than the approved one: it can never be released any more."""
+    return job["state"] in EXECUTABLE and job["content_version"] != int(approval.get("content_version") or 1)
+
+
+def submit(engine: PublishingEngine, p: Principal, approval: dict[str, Any], *, account_id: str, asset_sha256: str, **kw: Any
+           ) -> tuple[bool, dict[str, Any]]:
+    """The job of exactly the version people approved. Unsent jobs of another version on this channel end with it."""
+    made, job = engine.submit(p, account_id=account_id, asset_sha256=asset_sha256, content_version=int(approval.get("content_version") or 1),
+                              approval_id=str(approval["approval_id"]), **kw)
+    with engine.db.scoped(p.scope.tenant_id, approval["brand_id"]) as conn:
+        for j in conn.execute(text("SELECT job_id, state, content_version FROM publication_jobs WHERE tenant_id=:t AND account_id=:a AND"
+                                   " approval_id=:ap"), {"t": p.scope.tenant_id, "a": account_id, "ap": approval["approval_id"]}
+                              ).mappings().all():
+            if _outdated(j, approval):
+                engine.cancel_in(conn, p, str(j["job_id"]), f"planned again after a new approval: {job['job_id']}")
+    return made, job
 
 
 def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str
          ) -> tuple[bool, dict[str, Any]]:
     """``(created, job)``. Only a signed-in person with the publisher role; everything is read from the records."""
-    got, row, version = read(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
+    got, row, again = read(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
                              platform="whatsapp", channel="WhatsApp", check=_check)
-    return engine.submit(
-        p, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=got["sha256"], fmt=FORMAT,
-        content={"text": got["text"], **got["media"]},
-        content_version=version, approval_id=str(row["approval_id"]))
+    return submit(engine, p, row, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=got["sha256"], fmt=FORMAT,
+                  content={"text": got["text"], **got["media"]}, again=again)
 
 
-__all__ = ["approved", "piece", "plan", "read", "refusal", "FORMAT"]
+__all__ = ["approved", "piece", "plan", "read", "refusal", "submit", "FORMAT"]

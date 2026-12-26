@@ -48,7 +48,7 @@ from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations
+from brain_nexus.publishing import day_limit, destinations
 
 
 def _is_workload(p: Principal) -> bool:
@@ -220,6 +220,8 @@ class PublishGate:
                 return PublishOutcome(Decision.DENY, why)
             # Live/paid OFF globally and no live adapter exists: every real publish is denied.
             return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
+        if day_limit.day_full(conn, req):
+            return PublishOutcome(Decision.HOLD, day_limit.DAY_FULL)  # Mission 45: another day it may go
         return PublishOutcome(Decision.ALLOW, RESERVED)
 
     def recheck(self, p: Principal, req: PublishRequest) -> PublishOutcome | None:
@@ -326,6 +328,8 @@ class PublishGate:
         # Mission 45: on a server something goes live only from a build that named people cleared for this place.
         if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
+        if day_limit.day_full(conn, req):
+            return PublishOutcome(Decision.HOLD, day_limit.DAY_FULL)
         from brain_nexus.media import media_status
 
         if (why := media_status.publication_refusal(conn, s.tenant_id, s.brand_id, req.asset_sha256, req.approval_id)):

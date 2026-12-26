@@ -1,0 +1,430 @@
+"""A client's own data: take it along, have it deleted, and see who of the platform looked at it (T43; migration 0065).
+
+Export      the client's administrator gets one file (ZIP) at once: what the client gave, what was made for it and what was
+            decided, from a fixed list of tables and columns. ``manifest.json`` names every file with its hash. Secrets, keys,
+            what a supplier costs and the inner working of the application are never in it.
+Deletion    asked for by the client's administrator, approved by another person (a platform administrator), carried out after
+            a waiting period, never while a legal hold exists. ``privacy_rules`` says for every table whether it is erased or why
+            it stays. The database function checks all of this again. The result is counted afterwards and kept as proof.
+Support     every time a platform administrator opened or changed something of the client, from the audit chain.
+
+Nothing here reaches into backups or the systems of a provider; the result says so in plain words.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+import zipfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import DBAPIError
+
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError, ClientStore, _json, claim, operator_tenant, require_platform_admin, row
+from brain_nexus.core.commercial import invoices, subscriptions
+from brain_nexus.core.commercial.common import audit_both, client_of, known_client, now_utc, sees_documents, words
+from brain_nexus.core.notifications import notify
+
+MIN_WAIT_DAYS, MAX_WAIT_DAYS = 7, 90
+MAX_FILES_BYTES = 500 * 1024 * 1024
+STORE_ENV = "BN_MEDIA_STORE_DIR"
+# file: (table, columns). Only what is named here ever leaves the application.
+EXPORTS: dict[str, tuple[str, str]] = {
+    "brands": ("brands", "brand_id, name, status, settings, created_at"),
+    "accounts": ("social_accounts", "account_id, brand_id, platform, handle, display_name, status, language, timezone, target_audience,"
+                                    " content_categories, approved_formats, instructions, created_at"),
+    "team": ("client_team_members", "actor_id, display_name, roles, brand_id, status, created_at"),
+    "automations": ("automations", "automation_id, brand_id, name, status, created_at"),
+    "automation_versions": ("automation_versions", "automation_id, version, definition, state, created_at, approved_at"),
+    "content": ("content_index", "content_id, brand_id, platform, format, title, topic, language, status, created_at, scheduled_at"),
+    "content_texts": ("brain_executions", "execution_id, brand_id, created_at, result->'state'->'title' AS title, result->'state'->'script'"
+                                          " AS script, result->'state'->'package' AS package"),
+    "content_feedback": ("content_revisions", "content_id, brand_id, kind, feedback, created_at"),
+    "content_requests": ("client_content_requests", "request_id, brand_id, topic, details, format, language, wanted_by, state, decision_note, created_at"),
+    "content_plans": ("content_strategies", "strategy_id, brand_id, version, status, payload, valid_from, valid_to, created_at"),
+    "calendar": ("content_calendar_entries", "entry_id, brand_id, platform, planned_date, slot_local, timezone, topic, angle, category, format,"
+                                             " status, language, created_at"),
+    "pronunciations": ("voice_pronunciations", "brand_id, language, written, spoken, created_at, retired_at"),
+    "memory": ("memory_items", "item_id, brand_id, kind, title, content, tags, status, created_at"),
+    "memory_texts": ("memory_chunks", "chunk_id, brand_id, content, source_kind, source_ref, approval_state, tags, created_at"),
+    "knowledge": ("client_intelligence_items", "item_id, title, content, source_label, permission_basis, published_at, collected_at, review_state,"
+                                               " status, created_at"),
+    "knowledge_sources": ("knowledge_sources", "source_id, name, source_type, url, permission_basis, status, created_at"),
+    "knowledge_documents": ("knowledge_documents", "document_id, filename, media_type, byte_size, sha256, created_at"),
+    "research_sources": ("research_sources", "source_id, brand_id, source_type, name, url, status, created_at"),
+    "research": ("research_items", "item_id, brand_id, item_type, title, content, url, published_at, tags, created_at"),
+    "competitors": ("competitors", "competitor_id, brand_id, name, display_name, description, category, website_url, tags, created_at"),
+    "briefs": ("intelligence_briefs", "brief_id, brand_id, title, summary, sections, status, created_at"),
+    "trends": ("trend_signals", "signal_id, brand_id, title, description, status, created_at"),
+    "media": ("media_assets", "asset_id, brand_id, sha256, mime_type, kind, byte_size, width, height, duration_ms, label, source, license_status,"
+                              " rights_status, synthetic, asset_role, expires_at, created_at"),
+    "approvals": ("approvals", "approval_id, brand_id, subject_ref, decision, decision_note, synthetic, created_at, decided_at"),
+    "publications": ("publication_jobs", "job_id, brand_id, platform, account_id, format, content, state, platform_ref, synthetic, created_at"),
+    "channel_figures": ("youtube_analytics_snapshots", "snapshot_id, brand_id, level, video_id, period_start, period_end, metrics, created_at"),
+    "notifications": ("client_notifications", "brand_id, severity, title, detail, created_at"),
+    "credits": ("credit_ledger_entries", "kind, available_delta, reserved_delta, consumed_delta, reason, created_at"),
+}
+_PRIVATE = re.compile(r"token|secret|credential|password|cookie|api_?key|embedding|cost|microcredit|spend|estimate|budget|provider|"
+                      r"model_id|prompt|storage_key|signed_url", re.I)
+NOT_REACHED = ("Backups made before: they end with their own retention period. After a backup is restored, this deletion must be carried out"
+               " again.", "Copies that a provider keeps under its own terms: ask the provider.",
+               "What was already published on a channel: remove it there.")
+READS = {"platform.client.viewed": "opened the page of your organization", "platform.client_page.read": "read a page of your organization",
+         "platform.media_library.read": "looked at your files", "platform.executions.viewed": "looked at how a piece was made",
+         "platform.taxonomy.client_viewed": "looked at your topics", "platform.taxonomy.brand_viewed": "looked at the topics of a brand",
+         "commercial.costs_viewed": "looked at the orders made for you"}
+
+
+def _clean(v: Any) -> Any:
+    """Keys that name a secret, a supplier or its cost never leave, at any depth."""
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items() if not _PRIVATE.search(str(k))}
+    return [_clean(x) for x in v] if isinstance(v, list) else v
+
+
+def _tree(root: str | Path | None, *parts: str) -> Path | None:
+    """A folder below ``root``, or nothing when a name could lead out of it."""
+    if not root:
+        return None
+    base = Path(root).resolve()
+    p = base.joinpath(*parts).resolve()
+    return p if p != base and base in p.parents and p.exists() else None
+
+
+def _columns(conn: Connection, table: str) -> set[str]:
+    return set(conn.execute(text("SELECT attname FROM pg_attribute WHERE attrelid=to_regclass(:t) AND attnum > 0 AND NOT attisdropped"), {"t": table}).scalars())
+
+
+class Privacy:
+    def __init__(self, db: Any, settings: Any):
+        self.db, self.settings, self.clients = db, settings, ClientStore(db, settings)
+
+    @staticmethod
+    def _admin(p: Principal) -> str:
+        t = client_of(p)
+        if not sees_documents(p):
+            raise ClientError(403, "CLIENT_ADMIN_REQUIRED", "only the administrator of the client decides about its data")
+        return t
+
+    def _brands(self, tenant: str) -> list[str]:
+        with self.db.scoped(tenant) as conn:
+            return list(conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t ORDER BY brand_id"), {"t": tenant}).scalars())
+
+    def _rows(self, tenant: str, brands: list[str], table: str, what: str) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        with self.db.scoped(tenant) as conn:
+            by_brand = "brand_id" in _columns(conn, table)
+        for b in [None, *brands] if by_brand else [None]:
+            cond = "true" if not by_brand else "brand_id=:b" if b else "(brand_id IS NULL OR brand_id <> ALL(:all))"
+            with self.db.scoped(tenant, b) as conn:
+                out += [dict(r) for r in conn.execute(text(f"SELECT {what} FROM {table} WHERE tenant_id=:t AND {cond}"),
+                                                      {"t": tenant, "b": b, "all": brands}).mappings()]
+        return out
+
+    # ---- the client --------------------------------------------------------------------------------------------------------
+    def mine(self, p: Principal) -> dict[str, Any]:
+        t = self._admin(p)
+        with self.db.scoped(t) as conn:
+            return {**self._state(conn, t, client=True), "rules": self._rules(conn), "waiting_days": [MIN_WAIT_DAYS, MAX_WAIT_DAYS],
+                    "not_reached": list(NOT_REACHED)}
+
+    @staticmethod
+    def _rules(conn: Connection) -> list[dict[str, Any]]:
+        return [dict(r) for r in conn.execute(text(
+            "SELECT rule, what FROM privacy_rules WHERE what NOT LIKE 'belongs to the platform%' GROUP BY rule, what ORDER BY rule, what")).mappings()]
+
+    @staticmethod
+    def _held(conn: Connection, tenant: str) -> list[dict[str, Any]]:
+        return [row(r) for r in conn.execute(text(
+            "SELECT entry_id, reason, person_name, recorded_at FROM legal_holds h WHERE tenant_id=:t AND kind='PLACED' AND NOT EXISTS (SELECT 1"
+            " FROM legal_holds x WHERE x.lifts=h.entry_id) ORDER BY recorded_at"), {"t": tenant}).mappings()]
+
+    def _state(self, conn: Connection, tenant: str, *, client: bool) -> dict[str, Any]:
+        items = [row(r) for r in conn.execute(text(
+            "SELECT request_id, kind, state, reason, requested_by, requested_at, decided_at, decision_reason, not_before, keep_records_until AS records_kept_to, result,"
+            " done_at FROM privacy_requests WHERE tenant_id=:t ORDER BY requested_at DESC LIMIT 100"), {"t": tenant}).mappings()]
+        held = self._held(conn, tenant)
+        return {"requests": items, "on_hold": bool(held), "holds": [] if client else held}
+
+    def export(self, p: Principal, *, with_files: bool) -> tuple[BinaryIO, dict[str, Any]]:
+        """The file and its manifest. The file is not kept; its hash and what was in it are."""
+        t = self._admin(p)
+        brands, files, counts = self._brands(t), {}, {}
+        out: BinaryIO = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)  # type: ignore[assignment]  # noqa: SIM115 - the answer closes it
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            def add(name: str, data: bytes) -> None:
+                z.writestr(name, data)
+                files[name] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+
+            media: list[dict[str, Any]] = []
+            for name, (table, what) in EXPORTS.items():
+                rows = [_clean(row(r)) for r in self._rows(t, brands, table, what)]
+                if name == "content_texts":
+                    rows = [r for r in rows if r["title"] or r["script"] or r["package"]]
+                if name == "media":
+                    media = rows
+                counts[name] = len(rows)
+                add(f"data/{name}.json", json.dumps(rows, ensure_ascii=False, indent=1, default=str).encode())
+            with self.db.scoped(t) as conn:
+                docs = {"documents": invoices.of_client(conn, t, client=True),
+                        "subscription": subscriptions._view(conn, subscriptions.advance(conn, t), client=True)}
+            add("data/plan_and_documents.json", json.dumps(docs, ensure_ascii=False, indent=1, default=str).encode())
+            left_out = self._media_files(z, t, media, files) if with_files else {"files": len(media), "why": "files were not asked for"}
+            manifest = {"client": t, "made_at": now_utc().isoformat(), "rows": counts, "files": files, "media_not_included": left_out,
+                        "never_included": "keys and secrets, what a supplier costs, how the application works inside, other clients"}
+            z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
+        out.seek(0)
+        h = hashlib.sha256()
+        while part := out.read(1 << 20):
+            h.update(part)
+        size = out.tell()
+        out.seek(0)
+        proof = {"sha256": h.hexdigest(), "bytes": size, "rows": counts, "files": len(files), "media_not_included": left_out["files"]}
+        with self.db.scoped(t) as conn:
+            rid = conn.execute(text(
+                "INSERT INTO privacy_requests (tenant_id, kind, state, reason, requested_by, result, done_by, done_at) VALUES (:t, 'EXPORT', 'done',"
+                " 'the client took its data along', :a, CAST(:r AS jsonb), :a, clock_timestamp()) RETURNING request_id"),
+                {"t": t, "a": p.actor_id, "r": _json(proof)}).scalar_one()
+            audit_both(conn, self.settings, t, p.actor_id, "privacy.exported", f"privacy:{rid}", {k: proof[k] for k in ("sha256", "bytes", "files")})
+        return out, proof
+
+    @staticmethod
+    def _media_files(z: zipfile.ZipFile, tenant: str, media: list[dict[str, Any]], files: dict[str, Any]) -> dict[str, Any]:
+        from brain_nexus.media.store import AssetNotFound, LocalAssetStore, MediaStoreError
+
+        root, missing, too_much, room = os.environ.get(STORE_ENV), 0, 0, MAX_FILES_BYTES
+        store = LocalAssetStore(root) if root else None
+        for m in media:
+            size = int(m["byte_size"] or 0)
+            if size > room:
+                too_much += 1
+                continue
+            try:
+                if store is None:
+                    raise AssetNotFound("no store")
+                data = store.get(tenant, m["brand_id"], m["sha256"])
+            except (LookupError, RuntimeError, ValueError, OSError, MediaStoreError):
+                missing += 1
+                continue
+            room -= len(data)
+            name = f"files/{m['brand_id']}/{m['sha256'][:24]}.{(m['mime_type'] or 'application/bin').split('/')[-1].split('+')[0]}"
+            if name in files:
+                continue
+            z.writestr(zipfile.ZipInfo(name), data)  # pictures and films are packed already
+            files[name] = {"sha256": m["sha256"], "bytes": len(data)}
+        return {"files": missing + too_much, "why": f"{missing} not on this server, {too_much} over the size of one export"}
+
+    def ask_deletion(self, p: Principal, reason: str) -> dict[str, Any]:
+        t, why = self._admin(p), words(reason, "reason", 5)
+        with self.db.scoped(t) as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"bn-privacy:{t}"})
+            if conn.execute(text("SELECT 1 FROM privacy_requests WHERE tenant_id=:t AND kind='DELETION' AND state IN ('requested', 'approved')"), {"t": t}).first():
+                raise ClientError(409, "REQUEST_EXISTS", "a request to delete waits already")
+            rid = conn.execute(text("INSERT INTO privacy_requests (tenant_id, kind, state, reason, requested_by) VALUES (:t, 'DELETION', 'requested',"
+                                    " :w, :a) RETURNING request_id"), {"t": t, "w": why, "a": p.actor_id}).scalar_one()
+            audit_both(conn, self.settings, t, p.actor_id, "privacy.deletion_requested", f"privacy:{rid}", {"reason": why})
+            claim(conn, operator_tenant(), platform=True)
+            notify(conn, operator_tenant(), "privacy.deletion_requested", "critical", "A client asks for the deletion of its data",
+                   f"Client {t}. Decide about it under Client data.", "privacy_request", str(rid), dedup_key=f"privacy:{rid}")
+        return self.mine(p)
+
+    def _change(self, conn: Connection, p: Principal, tenant: str, request_id: str, event: str, states: tuple[str, ...], detail: dict[str, Any],
+                **new: Any) -> dict[str, Any]:
+        r = conn.execute(text("SELECT * FROM privacy_requests WHERE tenant_id=:t AND request_id::text=:r AND kind='DELETION' FOR UPDATE"),
+                         {"t": tenant, "r": request_id}).mappings().first()
+        if r is None:
+            raise ClientError(404, "NOT_FOUND", "there is no such request")
+        if r["state"] not in states:
+            raise ClientError(409, "INVALID_TRANSITION", f"this request is {r['state']} already")
+        if new.get("state") in ("approved", "refused") and r["requested_by"] == p.actor_id:
+            raise ClientError(403, "SELF_APPROVAL", "somebody else than the person who asked must decide")
+        conn.execute(text(f"UPDATE privacy_requests SET {', '.join(f'{k}=:{k}' for k in new)} WHERE request_id=:_r"), {**new, "_r": r["request_id"]})
+        audit_both(conn, self.settings, tenant, p.actor_id, f"privacy.{event}", f"privacy:{request_id}", detail)
+        return dict(r)
+
+    def withdraw(self, p: Principal, request_id: str) -> dict[str, Any]:
+        t = self._admin(p)
+        with self.db.scoped(t) as conn:
+            self._change(conn, p, t, request_id, "deletion_withdrawn", ("requested", "approved"), {}, state="withdrawn")
+        return self.mine(p)
+
+    def support_log(self, p: Principal, *, limit: int = 200) -> dict[str, Any]:
+        """Who of the platform opened or changed something of this client. The operator's chain holds every such event."""
+        t = self._admin(p)
+        with self.db.scoped(operator_tenant()) as conn:
+            got = conn.execute(text(
+                "SELECT event->'envelope'->>'event_type' AS what, created_at, event->'detail'->>'reason' AS reason FROM audit_log WHERE tenant_id=:o AND"
+                " event->'detail'->>'client' = :t ORDER BY chain_index DESC LIMIT :n"), {"o": operator_tenant(), "t": t, "n": limit}).all()
+        items = [{"at": row({"x": r.created_at})["x"], "read_only": r.what.endswith(("viewed", "read", "listed")),
+                  "what": READS.get(r.what) or " ".join(r.what.split(".")[-2:]).replace("_", " "), "reason": (r.reason or None)} for r in got]
+        return {"items": items, "limit": limit}
+
+    # ---- the platform administrator --------------------------------------------------------------------------------------------
+    def overview(self, p: Principal) -> dict[str, Any]:
+        require_platform_admin(p)
+        items = []
+        for t in self.clients.tenant_ids():
+            with self.db.scoped(t) as conn:
+                c = conn.execute(text("SELECT coalesce(display_name, name) AS name, status FROM tenants WHERE tenant_id=:t"), {"t": t}).one()
+                items.append({"tenant_id": t, "name": c.name, "client_status": c.status, **self._state(conn, t, client=False)})
+        with self.db.scoped(operator_tenant()) as conn:
+            return {"items": items, "rules": self._rules(conn), "waiting_days": [MIN_WAIT_DAYS, MAX_WAIT_DAYS], "not_reached": list(NOT_REACHED)}
+
+    def decide(self, p: Principal, tenant: str, request_id: str, b: dict[str, Any]) -> dict[str, Any]:
+        """``records_kept_to``: how long the records that stay are kept; it comes from the owner, nothing is assumed."""
+        require_platform_admin(p)
+        why, keep = words(b["reason"], "reason", 5), b.get("records_kept_to")
+        with self.db.scoped(tenant) as conn:
+            known_client(conn, tenant)
+            if b["approve"]:
+                if isinstance(keep, date) and keep < now_utc().date():
+                    raise ClientError(422, "VALIDATION_FAILED", "the end of keeping the records lies in the past")
+                until = now_utc() + timedelta(days=int(b["waiting_days"]))
+                self._change(conn, p, tenant, request_id, "deletion_approved", ("requested",), {"reason": why, "not_before": until.isoformat()},
+                             state="approved", decided_by=p.actor_id, decided_at=now_utc(), decision_reason=why, not_before=until, keep_records_until=keep)
+            else:
+                self._change(conn, p, tenant, request_id, "deletion_refused", ("requested",), {"reason": why}, state="refused", decided_by=p.actor_id,
+                             decided_at=now_utc(), decision_reason=why)
+            notify(conn, tenant, "privacy.decided", "warning", "Your request to delete your data was " + ("approved" if b["approve"] else "refused"),
+                   why, "privacy_request", request_id, dedup_key=f"privacy-decided:{request_id}")
+        return self.overview(p)
+
+    def hold(self, p: Principal, tenant: str, b: dict[str, Any]) -> dict[str, Any]:
+        """Place a legal hold, or lift one (``lifts``). While one exists nothing of the client is erased."""
+        require_platform_admin(p)
+        name, why, lifts = words(b["person_name"], "name", 3, 120), words(b["reason"], "reason", 5), b.get("lifts")
+        with self.db.scoped(tenant) as conn:
+            known_client(conn, tenant)
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"bn-privacy:{tenant}"})
+            if lifts is not None and lifts not in {str(h["entry_id"]) for h in self._held(conn, tenant)}:
+                raise ClientError(409, "NO_SUCH_HOLD", "this hold does not exist or was lifted already")
+            eid = conn.execute(text("INSERT INTO legal_holds (tenant_id, kind, lifts, reason, person_name, recorded_by) VALUES (:t, :k,"
+                                    " CAST(:l AS uuid), :w, :n, :a) RETURNING entry_id"),
+                               {"t": tenant, "k": "LIFTED" if lifts else "PLACED", "l": lifts, "w": why, "n": name, "a": p.actor_id}).scalar_one()
+            audit_both(conn, self.settings, tenant, p.actor_id, "privacy.hold_lifted" if lifts else "privacy.hold_placed", f"hold:{eid}",
+                       {"reason": why, "person": name})
+        return self.overview(p)
+
+    def _plan(self, tenant: str, request_id: str) -> dict[str, Any]:
+        """What a deletion would do, counted now."""
+        brands = self._brands(tenant)
+        with self.db.scoped(tenant) as conn:
+            rules = {r[0]: r[1] for r in conn.execute(text("SELECT table_name, rule FROM privacy_rules"))}
+            tables = [r[0] for r in conn.execute(text(
+                "SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='tenant_id' AND NOT a.attisdropped WHERE"
+                " c.relkind='r' AND c.relnamespace='public'::regnamespace ORDER BY 1"))]
+            needs: dict[str, set[str]] = {t: set() for t in tables}
+            for child, parent in conn.execute(text("SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint WHERE contype='f'")):
+                if parent in needs and child in needs and child != parent:
+                    needs[parent].add(child)
+            rid = conn.execute(text("SELECT request_id FROM privacy_requests WHERE tenant_id=:t AND request_id::text=:r AND kind='DELETION'"),
+                               {"t": tenant, "r": request_id}).scalar()
+            if rid is None:
+                raise ClientError(404, "NOT_FOUND", "there is no such request")
+            order: list[str] = []
+            todo = [t for t in tables if rules.get(t) == "ERASE"]
+            while todo:  # a table goes when nothing that is still to be erased points at it
+                free = [t for t in todo if not (needs[t] & set(todo))] or todo[:1]
+                order += free
+                todo = [t for t in todo if t not in free]
+            rows = {t: self._erase(conn, rid, t, count=True)["rows"] for t in order}
+            elsewhere = 0
+        for b in brands:
+            with self.db.scoped(tenant, b) as conn:
+                elsewhere += conn.execute(text(
+                    "SELECT count(*) FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND (backend <> 'local' OR EXISTS (SELECT 1 FROM"
+                    " media_storage_objects o WHERE o.asset_id=a.asset_id)) AND coalesce((SELECT e.state_after FROM media_asset_events e WHERE"
+                    " e.asset_id=a.asset_id ORDER BY e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b}).scalar_one()
+        undecided = {t: n for t in tables if t not in rules and (n := len(self._rows(tenant, brands, t, "1 AS x")))}
+        return {"id": rid, "order": order, "rows": rows, "undecided": undecided, "files_elsewhere": elsewhere, "folders": self._folders(tenant, brands)}
+
+    def _folders(self, tenant: str, brands: list[str]) -> list[Path]:
+        from brain_nexus.agents.central_brain.production_b9c import runs_dir
+        from brain_nexus.media.voice_tasks import VoiceCache
+
+        runs = [str(r["execution_id"]) for r in self._rows(tenant, brands, "brain_executions", "execution_id")]
+        found = [_tree(os.environ.get(STORE_ENV), tenant), _tree(VoiceCache().root, tenant), *(_tree(runs_dir(), r) for r in runs)]
+        return [f for f in found if f is not None]
+
+    @staticmethod
+    def _erase(conn: Connection, rid: uuid.UUID, table: str, *, count: bool) -> dict[str, int]:
+        return conn.execute(text("SELECT privacy_erase(:r, :t, :c)"), {"r": rid, "t": table, "c": count}).scalar_one()
+
+    def preview(self, p: Principal, tenant: str, request_id: str) -> dict[str, Any]:
+        require_platform_admin(p)
+        x = self._plan(tenant, request_id)
+        return {"request_id": request_id, "rows": sum(x["rows"].values()), "tables": {k: v for k, v in x["rows"].items() if v},
+                "undecided": x["undecided"], "files_elsewhere": x["files_elsewhere"], "folders": len(x["folders"]),
+                "problems": self._problems(tenant, x)}
+
+    def _problems(self, tenant: str, x: dict[str, Any]) -> list[dict[str, str]]:
+        with self.db.scoped(tenant) as conn:
+            status = known_client(conn, tenant)
+            r = conn.execute(text("SELECT state, not_before FROM privacy_requests WHERE request_id=:r"), {"r": x["id"]}).one()
+            held = self._held(conn, tenant)
+        out = []
+        if r.state != "approved":
+            out.append(("NOT_APPROVED", "nobody approved the deletion yet" if r.state == "requested" else f"the request is {r.state}"))
+        elif r.not_before > now_utc():
+            out.append(("STILL_WAITING", f"the waiting period ends on {r.not_before:%d %b %Y}"))
+        if held:
+            out.append(("LEGAL_HOLD", "a legal hold forbids the deletion: " + held[0]["reason"]))
+        if status != "archived":
+            out.append(("CLIENT_NOT_ARCHIVED", "archive the client first; then nothing new can come into being"))
+        if x["undecided"]:
+            out.append(("DATA_NOT_CLASSIFIED", "for these records nobody decided whether they are erased: " + ", ".join(sorted(x["undecided"]))))
+        if x["files_elsewhere"]:
+            out.append(("FILES_ELSEWHERE", f"{x['files_elsewhere']} files lie in the external media store; the operator must delete them there first"))
+        return [{"code": a, "text": b} for a, b in out]
+
+    def carry_out(self, p: Principal, tenant: str, request_id: str, confirm: str) -> dict[str, Any]:
+        """Files first, then every row in one transaction: when something fails, the same call finishes the work."""
+        require_platform_admin(p)
+        if confirm != tenant:
+            raise ClientError(422, "CONFIRMATION_DIFFERS", "type the id of the client exactly")
+        x = self._plan(tenant, request_id)
+        if problems := self._problems(tenant, x):
+            raise ClientError(409, problems[0]["code"], problems[0]["text"], {"problems": problems})
+        files = 0
+        for folder in x["folders"]:
+            files += sum(1 for f in folder.rglob("*") if f.is_file())
+            shutil.rmtree(folder, ignore_errors=True)
+        still = [f.name for f in x["folders"] if f.exists()]
+        if still:
+            raise ClientError(503, "FILES_IN_USE", "some files are in use; try again later", {"folders": len(still)})
+        try:
+            with self.db.scoped(tenant) as conn:
+                conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+                done = {t: self._erase(conn, x["id"], t, count=False) for t in x["order"] if x["rows"][t]}
+                conn.execute(text("UPDATE brands SET settings='{}'::jsonb WHERE tenant_id=:t"), {"t": tenant})
+                conn.execute(text("UPDATE tenants SET settings='{}'::jsonb, version=version+1 WHERE tenant_id=:t"), {"t": tenant})
+                for b in self._brands(tenant):
+                    claim(conn, tenant, b)
+                    conn.execute(text("UPDATE social_accounts SET instructions=NULL, target_audience=NULL, version=version+1 WHERE tenant_id=:t AND"
+                                      " brand_id=:b"), {"t": tenant, "b": b})
+                claim(conn, tenant)
+                left = {t: n for t in x["order"] if (n := self._erase(conn, x["id"], t, count=True)["rows"])}
+                proof = {"erased": {t: v["erased"] for t, v in done.items()}, "rows_erased": sum(v["erased"] for v in done.values()), "left": left,
+                         "files_erased": files, "not_reached": list(NOT_REACHED)}
+                proof["sha256"] = hashlib.sha256(_json(proof).encode()).hexdigest()
+                conn.execute(text("UPDATE privacy_requests SET state='done', done_by=:a, done_at=clock_timestamp(), result=CAST(:r AS jsonb) WHERE"
+                                  " request_id=:i"), {"a": p.actor_id, "r": _json(proof), "i": x["id"]})
+                audit_both(conn, self.settings, tenant, p.actor_id, "privacy.deletion_done", f"privacy:{request_id}",
+                           {"rows": proof["rows_erased"], "files": files, "left": left, "sha256": proof["sha256"]})
+        except DBAPIError as e:
+            if "lock timeout" in str(e.orig).lower():
+                raise ClientError(503, "BUSY", "the database is busy; nothing was erased there, try again") from None
+            raise
+        return self.overview(p)
+
+
+__all__ = ["EXPORTS", "MAX_WAIT_DAYS", "MIN_WAIT_DAYS", "Privacy"]
