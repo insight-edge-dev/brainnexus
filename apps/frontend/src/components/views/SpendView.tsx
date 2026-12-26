@@ -17,9 +17,9 @@ import { EmptyState, KpiCard, LoadingState, Notice, PageHeader } from "../ui/pri
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Cost control"
+      eyebrow="Insights"
       title="Spend & Usage"
-      subtitle="Zero-spend sandbox: the provider gateway reserves cost before every call and denies any real provider while the cap is ₹0."
+      subtitle="What was spent with AI services, what the limit is and which orders were refused."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>

@@ -99,7 +99,7 @@ test.describe("M38 helpers", () => {
     expect(isMoving(runDetail("r", "held", [stage("qa", "running")]) as never)).toBe(true);
     expect(isMoving(null)).toBe(false);
     for (const code of ["LAST_ADMIN", "ROLE_NOT_ALLOWED", "VERSION_CONFLICT", "RETRY_EXHAUSTED", "APPROVAL_BELOW_MANDATORY"]) expect(ERROR_TEXT[code], code).toBeTruthy();
-    expect(roleBlock(["brand_editor"], ROLE_REQUIREMENTS.teamAdmin)).toMatch(/tenant_admin or platform_admin/);
+    expect(roleBlock(["brand_editor"], ROLE_REQUIREMENTS.teamAdmin)).toContain("Administrator or Platform administrator");
     expect(roleBlock(["tenant_admin"], ROLE_REQUIREMENTS.teamAdmin)).toBeNull();
     expect(qs({ unread: "true", limit: 1, offset: 0 })).toBe("?unread=true&limit=1&offset=0");
     expect(monthValid("2026-12")).toBe(true);

@@ -487,7 +487,7 @@ def pipeline_view(stages: list[dict[str, Any]], package: dict[str, Any] | None, 
                 bad = [i["key"] for i in items if i["required"] and not i["ok"]]
                 status = "HELD" if bad else ("PASS" if items else "NOT_APPLICABLE")
                 reason = (f"package items failing/missing: {bad}" if bad else
-                          f"{len(items)} package item(s) complete") + " (synthetic)"
+                          f"{len(items)} package item(s) complete")
             else:
                 bad = [i["key"] for i in items if i["required"] and not i["ok"]]
                 q = by.get(15, {}).get("status", "PENDING")

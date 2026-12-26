@@ -735,6 +735,8 @@ workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-t
 
 # Mission 41 central (item 11): the media store backend the API uses (non-secret: the shell, else the root .env).
 media_store_backend() { local b="${BN_MEDIA_STORE_BACKEND:-$(root_env_value BN_MEDIA_STORE_BACKEND)}"; b="${b//[[:space:]]/}"; printf '%s' "${b,,}"; }
+# the names of brain_nexus/core/human_session.py (AGENT_MARKERS); a test keeps both lists the same
+AGENT_MARKS="CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CURSOR_AGENT AIDER_MODEL GITHUB_ACTIONS CI"
 # Prints NAME=value lines (one per line) for the role's environment. Values may be secrets: never printed by callers.
 worker_env_lines() { # role
   local role="$1" v k
@@ -794,6 +796,13 @@ worker_env_lines() { # role
         [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
       done
     fi
+  fi
+  # Mission 45 (PROPOSED ADR-0076): the core worker asks what a scheduled piece may cost, the generation worker orders it. The
+  # marks an AI or CI session leaves in its programs go along, so that a worker it started can never spend money.
+  if [ "$role" = core ] || [ "$role" = generation ]; then
+    printf 'BN_CLIENT_SPENDING_ENABLED=%s\n' "${BN_CLIENT_SPENDING_ENABLED:-0}"
+    [ "$role" = core ] && printf 'BN_GENERATION_WORKER_ENABLED=%s\n' "${BN_GENERATION_WORKER_ENABLED:-0}"
+    for k in $AGENT_MARKS; do [ -z "${!k:-}" ] || printf '%s=1\n' "$k"; done
   fi
   if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ]; then
     load_sandbox_env
@@ -1288,6 +1297,15 @@ cmd_activate_benchmark() {
 }
 [ "${1:-}" = activate-benchmark ] && { shift; cmd_activate_benchmark "$@"; exit $?; }
 # ---- end Mission 44 ----
+
+# ---- Mission 45 (PROPOSED ADR-0076): the code with which a person allows or starts paid work on the pages. HUMAN ONLY; it
+# spends nothing. ./dev.sh paid-starts code --client <id> --person <id> --name "First Last" (the page shows the whole line)
+if [ "${1:-}" = paid-starts ]; then
+  shift; p="$(py)"
+  sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+  with_backend_env person_python "$p" scripts/paid_starts.py "$@"; exit $?
+fi
+# ---- end Mission 45 ----
 
 # Mission 39 lane I: supply-chain inventory. Offline lockfile SBOMs + licence policy (exit 1 on a flagged runtime
 # licence), then optional image SBOMs through the digest-pinned Trivy (tools/ci/image_sbom.sh). Never deploys/pushes.

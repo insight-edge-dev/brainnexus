@@ -1,0 +1,96 @@
+"""Mission 45: the next version of a piece. It costs nothing unless a person confirms exactly the highest cost that was shown;
+that the version before was made with real providers starts nothing by itself. Throwaway database, stand-in providers, no spend."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
+from brain_nexus.tests.m45_paid import paid_client
+from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
+    _no_network, fakes, inputs, live_gw, people, rows, scope)
+from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
+from brain_nexus.tests.test_m44_generation_worker_db import client  # noqa: F401 - fixture
+from brain_nexus.tests.test_m44_real_benchmark_db import owner  # noqa: F401 - fixture
+
+ITEMS = "/sandbox/v1/content/items"
+
+
+@pytest.fixture
+def stopped(client, monkeypatch, db, settings):  # noqa: F811
+    """A client whose real picture stopped because OpenAI did not answer: its piece can get a new version."""
+    x = paid_client(client, monkeypatch, db, settings, "again")
+
+    def away(*_a):
+        raise ProviderError(ErrorKind.CONNECT_TIMEOUT, "no connection")
+
+    x.allow()
+    x.fake.rule = away
+    x.rid = x.pay()["run_id"]
+    x.work(x.rid)
+    x.fake.rule = None
+    x.asked = len(x.fake.seen)
+    x.cid = f"pr-{x.rid}"
+    x.item = lambda k="maker": x.call(k, "GET", f"{ITEMS}/{x.cid}")
+    x.look = lambda k="maker", status=200, v=1: x.call(k, "POST", f"{ITEMS}/{x.cid}/regenerate/offer", {"expected_version": v}, status)
+    x.again = lambda body=None, k="maker", status=200, key=None: x.call(
+        k, "POST", f"{ITEMS}/{x.cid}/regenerate", {"expected_version": 1, **(body or {})}, status, key)
+    x.runs = lambda: rows_of(db, x)
+    assert x.item()["actions"]["regenerate"]["allowed"], x.item()["status_reason"]
+    return x
+
+
+def rows_of(db, x):
+    with db.scoped(x.tn, x.b) as c:
+        return [tuple(r) for r in c.execute(text(
+            "SELECT objective->>'ai_mode', objective->'design'->>'format', execution_id::text FROM brain_executions WHERE tenant_id=:t"
+            " AND idempotency_key LIKE 'production-b9c:%' ORDER BY created_at"), {"t": x.tn})]
+
+
+def test_a_new_version_of_a_real_piece_costs_nothing_by_itself(stopped, admin_engine):
+    x = stopped
+    got = x.again({"feedback": "Shorter, please"})
+    assert got["new_version"] == 2
+    first, second = x.runs()
+    assert (first[0], second[0]) == ("real", "mock") and first[1] == second[1]  # what was chosen for the piece stays
+    assert len(x.fake.seen) == x.asked
+    assert rows(admin_engine, "SELECT count(*) FROM client_paid_runs WHERE tenant_id=:t", t=x.tn) == [(1,)]
+
+
+def test_a_real_version_needs_exactly_the_amount_that_was_shown(stopped, admin_engine):
+    x = stopped
+    o = x.look()
+    assert o["possible"] and o["max_microcredits"] > 0 and o["code_needed"]
+    yes = {"confirm": True, "max_microcredits": o["max_microcredits"], "code": x.codes["maker"]}
+    assert x.again({"paid": {**yes, "confirm": False}}, status=409)["error_code"] == "CONFIRM_SPEND_REQUIRED"
+    assert x.again({"paid": {**yes, "max_microcredits": yes["max_microcredits"] + 1}}, status=409)["error_code"] == "CLIENT_FIGURE_CHANGED"
+    assert x.again({"paid": {**yes, "code": None}}, status=409)["error_code"] == "START_CODE_REQUIRED"
+    assert x.again({"paid": {**yes, "code": x.codes["second"]}}, status=409)["error_code"] == "START_CODE_INVALID"
+    x.look("reader", 403)
+    x.again({"paid": yes}, "reader", 403)
+    x.look(status=409, v=2)
+    assert len(x.runs()) == 1 and x.item()["version"] == 1  # a refusal leaves the piece as it was
+    key = uuid.uuid4().hex
+    got = x.again({"paid": yes}, key=key)
+    assert got["new_version"] == 2 and x.again({"paid": yes}, key=key) == got
+    assert x.again({"paid": yes}, status=409)["error_code"] == "VERSION_CHANGED"
+    assert [r[0] for r in x.runs()] == ["real", "real"] and len(x.fake.seen) == x.asked  # the worker orders, not the request
+    b = x.see()["budgets"][0]
+    assert b["held_microcredits"] == o["max_microcredits"]
+    assert rows(admin_engine, "SELECT count(*) FROM client_paid_runs WHERE tenant_id=:t", t=x.tn) == [(2,)]
+    piece = x.item()
+    assert piece["version"] == 2 and [v["version"] for v in piece["versions"]] == [1, 2]
+
+
+def test_without_money_the_piece_keeps_its_version_and_its_planned_time(stopped, admin_engine):
+    x = stopped
+    x.call("boss", "POST", f"/sandbox/v1/client-spending/{x.see()['budgets'][0]['seq']}/end", {"reason": "enough for now"})
+    o = x.look()
+    assert not o["possible"] and "CLIENT_BUDGET_MISSING" in x.missing(o)
+    said = x.again({"paid": {"confirm": True, "max_microcredits": o["max_microcredits"], "code": x.codes["maker"]}}, status=409)
+    assert said["error_code"] == "CLIENT_RUN_NOT_POSSIBLE" and said["details"]["missing"]
+    assert len(x.runs()) == 1 and len(x.fake.seen) == x.asked
+    assert rows(admin_engine, "SELECT count(*) FROM calendar_entries WHERE tenant_id=:t AND status LIKE 'CANCEL%'", t=x.tn) == [(0,)]
