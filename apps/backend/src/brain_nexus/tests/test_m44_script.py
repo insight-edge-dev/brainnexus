@@ -65,12 +65,13 @@ class Model:
         return 100_000
 
 
-def ask(*answers, fmt="faceless_short", language="en", topic="Loss limits for forex beginners", facts=FACTS):
+def ask(*answers, fmt="faceless_short", language="en", topic="Loss limits for forex beginners", facts=FACTS, said=()):
     m = Model(*answers)
     rt = SimpleNamespace(binding=TaskBinding(tenant_id="t", brand_id="b", workflow_id="W12", step_id="s", run_id="r",
                                              correlation_id="r", provider_id="openai", mode="provider"),
                          handle=m, step=SimpleNamespace(role_id="A15", capability_id="C096"))
-    return run_brain_task(sc.SCRIPT_WRITING, {"topic": topic, "format": fmt, "language": language, "knowledge": facts}, rt), m
+    return run_brain_task(sc.SCRIPT_WRITING, {"topic": topic, "format": fmt, "language": language, "knowledge": facts,
+                                              **({"client_said": said} if said else {})}, rt), m
 
 
 def changed(**kw):

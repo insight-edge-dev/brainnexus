@@ -101,7 +101,7 @@ class RunDetailOut(_Out):
     controls: dict[str, Any]
     fire: dict[str, Any] | None
     timing: dict[str, Any] | None = None  # Mission 40 PB: start delay vs the nominal slot, duration (None = not reported)
-    synthetic: Literal[True]
+    synthetic: bool  # false: made with real AI under a standing approval (Mission 45)
     published: Literal[False]
 
 

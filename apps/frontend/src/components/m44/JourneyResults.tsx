@@ -18,6 +18,8 @@ import { platformLabel } from "../../lib/format";
 
 const KIND = { click: "Click", conversion: "Result", reversal: "Result taken back" } as const;
 
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
 export function JourneyResults({ brandId }: { brandId: string }) {
   const [days, setDays] = useState(30);
   const load = useCallback(() => conversionsApi.report(brandId, period(days).start, period(days).end), [brandId, days]);
@@ -57,7 +59,7 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
             <div className="card-body">
               <strong className="small">{HOW[t.how].title}</strong>
               <p style={{ margin: "0.3rem 0" }}>
-                {t.clicks} clicks · {t.conversions} results{t.taken_back ? ` · ${t.taken_back} taken back` : ""}
+                {count(t.clicks, "click")} · {count(t.conversions, "result")}{t.taken_back ? ` · ${t.taken_back} taken back` : ""}
               </p>
               <span className="small muted">{HOW[t.how].note}</span>
             </div>
@@ -79,7 +81,7 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
                 {j.figures.length ? (
                   j.figures.map((f) => (
                     <span key={f.how} className="small">
-                      {HOW[f.how].title}: {f.clicks} clicks, {f.conversions} results{f.taken_back ? `, ${f.taken_back} taken back` : ""}
+                      {HOW[f.how].title}: {count(f.clicks, "click")}, {count(f.conversions, "result")}{f.taken_back ? `, ${f.taken_back} taken back` : ""}
                       {f.last_at ? ` · last ${formatUtc(f.last_at)}` : ""}
                     </span>
                   ))

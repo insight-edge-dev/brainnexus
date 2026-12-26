@@ -21,9 +21,10 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
+from brain_nexus.publishing.registries.uses import uses
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
-RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey"]
+RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric"]
 
 
 class RegistryEntryCreate(BaseModel):
@@ -49,6 +50,15 @@ class RegistryReviewView(BaseModel):
     reviewed_at: str
 
 
+class RegistryUses(BaseModel):
+    """What the current entry of a page, a consent or a source is used by."""
+    model_config = ConfigDict(extra="forbid")
+    published: int
+    waiting: int
+    journeys: int
+    sources: int
+
+
 class RegistryEntryView(BaseModel):
     model_config = ConfigDict(extra="forbid")
     entry_id: str
@@ -66,6 +76,7 @@ class RegistryEntryView(BaseModel):
     current: bool | None = None
     status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED", "REVOCATION", "SUPERSEDED", "SYNTHETIC_NOT_COUNTED"]
     published: Literal[False] = False
+    used_by: RegistryUses | None = None
 
 
 class RegistryEntryList(BaseModel):
@@ -150,7 +161,10 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
         rows = store.history(p.scope.tenant_id, b, registry, subject_key, limit=limit)
-        return {"items": [RegistryEntryView.model_validate(x).model_dump(mode="json") for x in rows],
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            used = uses(conn, p.scope.tenant_id, b, registry, [x["subject_key"] for x in rows if x["current"]])
+        return {"items": [RegistryEntryView.model_validate({**x, "used_by": used.get(x["subject_key"]) if x["current"] else None})
+                          .model_dump(mode="json") for x in rows],
                 "next_cursor": None}
 
     return r

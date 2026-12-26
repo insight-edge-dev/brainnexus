@@ -22,7 +22,7 @@
 
 > **START HERE: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`** (what works, what waits for the owner, in which order).
 >
-> - Branch `development/dec21-home`, not pushed. Every lane of Mission 44 is merged here. Database at `0061_owner_test_budget`;
+> - Branch `development/dec21-home`, not pushed. Every lane of Mission 44 is merged here. Database at `0061_owner_test_budget` (branch `feat/M45-generation` adds `0062_client_spending`, after `0063_platform_admins`, `0064_youtube_release` and `0080_sources_and_competitors`, and then `0078_content_archive`);
 >   next free number `0062`. The backup before the last upgrade is the newest folder in `.local/backups`.
 > - The app runs locally: frontend 3100, backend 8000, workers, development sign-in, simulated WhatsApp gateway. Three synthetic
 >   demo clients produce on their own Temporal schedules.

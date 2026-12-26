@@ -29,8 +29,14 @@ const channel = (id: string, platform: string) => ({ channel_id: id, platform, l
 const pub = (id: string, over: Record<string, unknown>) => ({ job_id: id, brand_id: "fx-brand-1", platform: "whatsapp", account_id: "fx-acc", format: "text", content: { text: `Update ${id.slice(0, 4)}` }, state: "PENDING", not_before: `${DAY}T10:00:00.000Z`, updated_at: T, created_at: T, version: 1, synthetic: true, progress: progress("PLANNED", "Planned"), ...over });
 const JOBS = [pub(JOB, {}), pub("22222222-2222-4333-8444-555555555555", { state: "PUBLISHED", progress: progress("TEST_ONLY", "Test run, not published") })];
 
+const setting = (over: Record<string, unknown> = {}) => ({
+  account_id: "fx-acc", account_name: "Fixture whatsapp", platform: "whatsapp", format: "text", timezone: "UTC", level: "main", weekly_target: 5, per_day: 1, version: 2, reason: "agreed with the client",
+  changed_by: "fx-admin", changed_at: T, days: [], published: 2, planned: 1, ...over,
+});
+const full = (over: Record<string, unknown> = {}) => ({ day: DAY, published: 0, released: 0, planned: 1, full: false, over: false, ...over });
+
 async function calendar(page: Page, query = `?day=${DAY}`, ctx: Parameters<typeof m37Gets>[0] = CTX_EDITOR, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
-  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, "publishing/jobs": { items: JOBS } }, (c) => {
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, "publishing/jobs": { items: JOBS }, "publishing/format-settings": { start: DAY, end: DAY, items: [setting({ days: [full()] })] } }, (c) => {
     const own = handler?.(c);
     if (own) return own;
     const q = new URLSearchParams(c.search);
@@ -133,12 +139,58 @@ test("publications: moved and cancelled here, a closed one offers neither", asyn
   await expect.poll(() => posts(log.calls, `publishing/jobs/${JOB}/cancel`).length).toBe(1);
 });
 
+test("a day with too much or no place left is named, and a new time on a full day is warned about", async ({ page }) => {
+  const days = [full({ planned: 2, over: true }), full({ day: "2027-02-11", planned: 0, published: 1, full: true })];
+  await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => (c.path === "publishing/format-settings" ? { body: { start: DAY, end: DAY, items: [setting({ days })] } } : undefined));
+  const notes = page.getByTestId("limit-days").getByRole("listitem");
+  await expect(notes.nth(0)).toHaveText("2027-02-10, Fixture whatsapp, text: 2 pieces on this day, 1 allowed. 1 must move to another day.");
+  await expect(notes.nth(1)).toHaveText("2027-02-11, Fixture whatsapp, text: the limit of 1 is reached. Nothing more goes out on this day.");
+  await page.getByTestId("publication-move").first().click();
+  await page.getByLabel(/New time on your clock/).fill("2027-02-11T15:30");
+  await expect(page.getByTestId("move-full")).toContainText("2027-02-11 is full for this format on the channel: 1 piece already, 1 allowed.");
+  await page.getByLabel(/New time on your clock/).fill("2027-02-12T04:00"); // still the 11th on the clock of the channel
+  await expect(page.getByTestId("move-full")).toContainText("2027-02-11 is full");
+  await page.getByLabel(/New time on your clock/).fill("2027-02-12T15:30");
+  await expect(page.getByTestId("move-full")).toHaveCount(0);
+});
+
+test("a limit is changed with a reason, a refusal is no success, and the page reads it again", async ({ page }) => {
+  let tries = 0;
+  const log = await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => {
+    if (c.method !== "PUT") return undefined;
+    tries += 1;
+    return tries === 1 ? { status: 409, body: { error_code: "VERSION_CONFLICT", message: "somebody changed this meanwhile", retryable: false, correlation_id: "c", synthetic: true } } : { body: { version: 3 } };
+  });
+  const card = page.getByTestId("format-limits");
+  await expect(card.getByTestId("limits-table-row")).toContainText("2 of 5 published");
+  await card.getByRole("button", { name: /Change/ }).click();
+  await expect(card.getByTestId("limit-day")).toHaveValue("1");
+  await expect(card.getByTestId("limit-form")).toContainText("Last change by fx-admin: agreed with the client");
+  await expect(card.getByTestId("limit-save")).toBeDisabled(); // no reason yet
+  await card.getByTestId("limit-day").fill("101");
+  await card.getByTestId("limit-reason").fill("the client wants fewer");
+  await expect(card.getByRole("alert")).toContainText("whole number up to 100");
+  await expect(card.getByTestId("limit-save")).toBeDisabled();
+  await card.getByTestId("limit-day").fill("0");
+  await card.getByTestId("limit-target").fill("");
+  await card.getByTestId("limit-save").click();
+  await expect(card.getByTestId("limits-action-error")).toBeVisible();
+  await expect(card.getByTestId("limits-action-done")).toHaveCount(0);
+  const before = log.calls.filter((c) => c.path === "publishing/format-settings").length;
+  await card.getByTestId("limit-save").click();
+  await expect(card.getByTestId("limits-action-done")).toContainText("Saved for Fixture whatsapp, text.");
+  await expect.poll(() => log.calls.filter((c) => c.path === "publishing/format-settings").length).toBeGreaterThan(before);
+  expect(posts(log.calls, "publishing/format-settings/fx-acc/text", "PUT")[1].body).toEqual({ level: "main", weekly_target: null, per_day: 0, reason: "the client wants fewer", expected_version: 2 });
+});
+
 test("without the role everything can be read and nothing changed, and the page says why", async ({ page }) => {
   const log = await calendar(page, `?day=${DAY}`, CTX_VIEWER);
   await page.getByTestId("calendar-entry").filter({ hasText: "fx-a" }).click();
   await expect(page.getByTestId("detail-block")).toContainText("needs this role");
   for (const id of ["schedule-button", "move-button", "cancel-entry-button", "plan-button", "add-entry-button"]) await expect(page.getByTestId(id)).toBeDisabled();
   await expect(page.getByTestId("publication-move")).toBeDisabled();
+  await expect(page.getByTestId("limits-role-note")).toBeVisible();
+  await expect(page.getByTestId("format-limits").getByRole("button")).toHaveCount(0);
   expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
 
@@ -151,7 +203,7 @@ test("every view fits every width, and works with the keyboard", async ({ page }
     for (const width of [1920, 1440, 1366, 1024, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${view} at ${width}`).toBeLessThanOrEqual(1);
-      if (SHOTS && [1440, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
+      if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
   }
   await page.getByTestId("calendar-entry").first().focus();

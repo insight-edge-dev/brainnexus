@@ -40,10 +40,10 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await expect(page.getByTestId("journey-source")).toContainText("no key named BN_CALLBACK_KEY_SHOP, so nothing is accepted");
   await page.getByTestId("journey-days").selectOption("7");
   await expect.poll(() => new Set(log.calls.filter((c) => c.path === "conversions").map((c) => new URLSearchParams(c.search).get("start"))).size).toBe(2);
-  for (const width of [1440, 390]) {
+  for (const width of [1920, 1366, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const over = await page.getByTestId("journey-results").evaluate((e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - window.innerWidth]);
-    if (width === 390) expect(Math.max(...over)).toBeLessThanOrEqual(1);
+    expect(Math.max(...over)).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/journeys-${width}.png` });
   }
 });
@@ -89,4 +89,38 @@ test("a journey is put together from what is published and registered", async ({
   await page.getByTestId("registry-submit").click();
   await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
   expect(posts(log.calls, "registries/journey/entries")[0].body).toMatchObject({ subject_key: "course", action: "RECORD", value: { name: "Course page", job_id: JOB, destination: PAGE, source: "shop-site", consent: "website-visitors", expires_on: "2027-01-31" } });
+});
+
+test("a registered page says what depends on it before somebody revokes it", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const entry = (id: string, subject: string, used_by: unknown) => ({
+    entry_id: id, registry: "destination", subject_key: subject, action: "RECORD", value: { regulated: false }, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64),
+    created_at: T, review: { decision: "APPROVED", reviewer_id: "fx-approver", reviewed_at: T }, current: used_by !== null, status: used_by === null ? "SUPERSEDED" : "ACTIVE", published: false, used_by,
+  });
+  const items = [entry("e1", PAGE, { published: 2, waiting: 1, journeys: 1, sources: 0 }), entry("e2", "https://shop.example/new", { published: 0, waiting: 0, journeys: 0, sources: 0 }), entry("e3", PAGE, null)];
+  await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/destination/entries": { items, next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : undefined,
+  );
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-destination").click();
+  await expect(page.getByTestId("registry-used-by")).toHaveText(["Used by: 2 published, 1 waiting to be published, 1 journey", "Not used yet"]);
+});
+
+test("the meaning of a figure is recorded from a list, with the page of the platform as its source", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "registries/consent/entries": { items: [], next_cursor: null }, "registries/metric/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/metric/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "metric", subject_key: "youtube:views", action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-metric").click();
+  await page.getByTestId("registry-subject").selectOption("youtube:views");
+  await page.getByTestId("registry-title").fill("Views");
+  await page.getByTestId("registry-counts").fill("how often somebody started the video");
+  await page.getByTestId("registry-sourceUrl").fill("http://support.google.com/youtube");
+  await expect(page.getByTestId("registry-errors")).toContainText("https address");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-sourceUrl").fill("https://support.google.com/youtube");
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  expect(posts(log.calls, "registries/metric/entries")[0].body).toMatchObject({ subject_key: "youtube:views", value: { label: "Views", counts: "how often somebody started the video", window: null, source_url: "https://support.google.com/youtube" } });
 });

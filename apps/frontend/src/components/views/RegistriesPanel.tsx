@@ -13,10 +13,11 @@ import type { RegistryEntryList, RegistryEntryView } from "../../contracts/gener
 import { EMPTY_REGISTRY_DRAFT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { formatUtc, shortId } from "../../lib/format";
+import { formatUtc, humanize, shortId } from "../../lib/format";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
+import { YT_METRIC_LABEL } from "../../lib/publishing-client";
 import { MeasuringFields } from "../m44/MeasuringFields";
 import { FormErrors, errText, newKey, useActor, useActorRoles } from "../forms/shared";
 
@@ -25,8 +26,20 @@ const EMPTY: RegistryEntryList = { items: [], next_cursor: null };
 function valueText(e: RegistryEntryView): string {
   if (e.action === "REVOKE") return "revoked";
   return Object.entries(e.value)
-    .map(([k, v]) => `${k}: ${String(v)}`)
+    .filter(([, v]) => v !== null)
+    .map(([k, v]) => `${humanize(k)}: ${String(v)}`)
     .join(" · ");
+}
+
+/** What depends on the entry: a revocation stops all of it at once. */
+function usedText(u: NonNullable<RegistryEntryView["used_by"]>): string {
+  const parts = [
+    [u.published, "published"],
+    [u.waiting, "waiting to be published"],
+    [u.journeys, u.journeys === 1 ? "journey" : "journeys"],
+    [u.sources, u.sources === 1 ? "source" : "sources"],
+  ].filter(([n]) => n !== 0);
+  return parts.length ? `Used by: ${parts.map(([n, w]) => `${n} ${w}`).join(", ")}` : "Not used yet";
 }
 
 function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView; actorId: string | null; reviewerBlock: string | null; onDone: () => void }) {
@@ -52,6 +65,11 @@ function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView;
       </th>
       <td>
         {e.action} · {valueText(e)} {e.synthetic && <SyntheticLabel />}
+        {e.used_by ? (
+          <div className="muted small" data-testid="registry-used-by">
+            {usedText(e.used_by)}
+          </div>
+        ) : null}
       </td>
       <td>
         <StatusBadge value={e.status} />
@@ -123,7 +141,14 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
         </div>
         <div className="field">
           <label htmlFor={`${id}-subject`}>{meta.subject}</label>
-          <input id={`${id}-subject`} className="input" maxLength={500} value={d.subject} onChange={(e) => set({ subject: e.target.value })} data-testid="registry-subject" />
+          {registry === "metric" ? (
+            <select id={`${id}-subject`} className="select" value={d.subject} onChange={(e) => set({ subject: e.target.value })} data-testid="registry-subject">
+              <option value="">Choose a figure</option>
+              {Object.entries(YT_METRIC_LABEL).map(([k, t]) => <option key={k} value={`youtube:${k}`}>YouTube: {t}</option>)}
+            </select>
+          ) : (
+            <input id={`${id}-subject`} className="input" maxLength={500} value={d.subject} onChange={(e) => set({ subject: e.target.value })} data-testid="registry-subject" />
+          )}
         </div>
         {d.action === "RECORD" && registry === "consent" && (
           <>
@@ -147,6 +172,13 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
             <input type="checkbox" checked={d.linksAllowed} onChange={(e) => set({ linksAllowed: e.target.checked })} /> Links allowed on this platform
           </label>
         )}
+        {d.action === "RECORD" && registry === "metric" &&
+          ([["title", "Short name", 60], ["counts", "What it counts", 300], ["countWindow", "Which days it covers (optional)", 100], ["sourceUrl", "Where the platform describes it (https)", 500]] as const).map(([k, label, max]) => (
+            <label key={k} className="field">
+              <span>{label}</span>
+              <input className="input" maxLength={max} value={d[k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`registry-${k}`} />
+            </label>
+          ))}
         {d.action === "RECORD" && !offline && brandId && (registry === "callback_source" || registry === "journey") && <MeasuringFields kind={registry} brandId={brandId} d={d} set={set} />}
         <div className="field">
           <label htmlFor={`${id}-note`}>Note (optional)</label>
@@ -218,7 +250,7 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
     <section className="card" data-testid="registries-panel">
       <div className="card-head">
         <div>
-          <h2>Consent, pages, link rules, sources and journeys</h2>
+          <h2>Consent, pages, link rules, sources, journeys and figures</h2>
           <p>A publication links only to a page that is registered here. An entry counts when another person has approved it; a revocation applies at once.</p>
         </div>
       </div>

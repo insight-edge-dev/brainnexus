@@ -11,6 +11,10 @@
  * - The YouTube routes take no tenant_id: they act in the principal's own tenant.
  */
 import type {
+  FormatSettingBody,
+  FormatSettingSaved,
+  FormatSettingsView,
+  PiecePerformanceView,
   PublicationEventList,
   PublicationJobList,
   PublicationJobView,
@@ -34,7 +38,7 @@ import type {
   YouTubeSnapshotView,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
-import { sandboxGet, sandboxPost } from "./sandbox-client";
+import { sandboxGet, sandboxPost, sandboxPut } from "./sandbox-client";
 
 export type {
   PublicationEventView,
@@ -58,17 +62,19 @@ export const PUBLISH_ROLES = {
   execute: ["publisher"],
   cancel: ["publisher", "brand_editor"],
   resolve: ["publisher"],
+  formatLimits: ["tenant_admin", "publisher"],
   ytManage: ["tenant_admin", "publisher"],
   ytAnalyst: ["publisher", "brand_editor"],
 } as const;
 
 /** What a human can do with a publication job now (null = allowed as far as the UI can tell; the backend decides). */
-export function jobActions(job: Pick<PublicationJobView, "state">): { execute: string | null; reconcile: string | null; resolve: string | null; cancel: string | null } {
+export function jobActions(job: Pick<PublicationJobView, "state">): { execute: string | null; reconcile: string | null; resolve: string | null; cancel: string | null; unknown: string | null } {
   const s = job.state;
   return {
     execute: EXECUTABLE.includes(s) ? null : s === "RECONCILE_REQUIRED" ? "Reconcile first: the last attempt may have reached the platform." : `A ${s} job is not executed again.`,
     reconcile: s === "RECONCILE_REQUIRED" || s === "DELIVERING" ? null : "Only an ambiguous or stale delivery is reconciled.",
     resolve: s === "RECONCILE_REQUIRED" ? null : "Only a job whose reconciliation is unresolved can be resolved by a human.",
+    unknown: s === "DELIVERING" ? null : "Nothing of this publication is being sent right now.",
     cancel: CLOSED.includes(s) || s === "DELIVERING" || s === "RECONCILE_REQUIRED" ? `A ${s} job cannot be cancelled.` : null,
   };
 }
@@ -183,11 +189,16 @@ export const publishingApi = {
   history: (id: string) => sandboxGet<PublicationEventList>(`publishing/jobs/${seg(id)}/history`),
   execute: (id: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/execute`, {}, intentKey("pub-execute")),
   reconcile: (id: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/reconcile`, {}, intentKey("pub-reconcile")),
+  /** A person says that a running send does not come back; its result is unknown until it is checked. */
+  markUnknown: (id: string, reason: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/hold`, { reason }, intentKey("pub-unknown")),
   resolve: (id: string, body: { published: boolean; platform_ref?: string | null; reason: string }) =>
     sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/resolve`, body, intentKey("pub-resolve")),
   cancel: (id: string, reason: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/cancel`, { reason }, intentKey("pub-cancel")),
   /** Another time for a publication that is not sent; one with a calendar entry moves with its entry. */
   moveJob: (id: string, notBefore: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/reschedule`, { not_before: notBefore }, intentKey("pub-move")),
+  /** Targets and limits per channel and format, with what is planned and went out on these days. */
+  formatSettings: (brandId: string, start: string, end: string) => sandboxGet<FormatSettingsView>(`publishing/format-settings${qs({ brand_id: brandId, start, end })}`),
+  saveFormatSetting: (accountId: string, format: string, body: FormatSettingBody) => sandboxPut<FormatSettingSaved>(`publishing/format-settings/${seg(accountId)}/${seg(format)}`, body),
 };
 
 export const youtubeApi = {
@@ -206,6 +217,9 @@ export const youtubeApi = {
   revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
   ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
     sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),
+  /** Every video over the same days after its publication, beside comparable ones; the second call asks YouTube for what is missing. */
+  pieces: (accountId: string, days: number) => sandboxGet<PiecePerformanceView>(`youtube/accounts/${seg(accountId)}/analytics/pieces${qs({ days })}`),
+  fetchPieces: (accountId: string, days: number) => sandboxPost<PiecePerformanceView>(`youtube/accounts/${seg(accountId)}/analytics/pieces`, { days }, intentKey("yt-pieces")),
   reach: (accountId: string) => sandboxPost<YouTubeReachView>(`youtube/accounts/${seg(accountId)}/analytics/reach`, {}, intentKey("yt-reach")),
   snapshots: (accountId: string, limit = 50) => sandboxGet<YouTubeSnapshotList>(`youtube/accounts/${seg(accountId)}/analytics/snapshots${qs({ limit })}`),
   compare: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeCompareView>(`youtube/accounts/${seg(accountId)}/analytics/compare${qs(p)}`),
@@ -224,7 +238,13 @@ export function youtubePackageUrl(jobId: string): string | null {
 
 /** Plain-language hints for the publishing / YouTube refusal codes (the backend message is shown too). */
 export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
-  HUMAN_PUBLISHER_REQUIRED: "Only a human with the publisher role can resolve a reconciliation.",
+  HUMAN_PUBLISHER_REQUIRED: "Only a person with the publisher role can decide about a result that is unknown.",
+  DAILY_LIMIT_REACHED: "The day limit of this format on the channel is reached. It can go out on another day, or a person changes the limit in the calendar.",
+  FORMAT_NOT_SUPPORTED: "This channel has no such format.",
+  NOT_SENDING: "Nothing of this publication is being sent right now. Reload and look at its state.",
+  MARKED_UNKNOWN: "A person said that the send did not come back. Check the channel before anything is sent again.",
+  LATE_RESULT_SAYS_SENT: "The send came back later and named a published item. Look for it on the channel and record it as published.",
+  DELIVERY_IN_PROGRESS: "The send or a check of it is still running. Try again when it has ended.",
   NOT_RECONCILABLE: "This job is not waiting for reconciliation.",
   NOT_CANCELLABLE: "This job can no longer be cancelled.",
   RECONCILIATION_REQUIRED: "The last attempt may have reached the platform: reconcile before any new attempt.",
