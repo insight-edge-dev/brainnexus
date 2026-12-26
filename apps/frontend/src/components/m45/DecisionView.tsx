@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
 import { AssignPerson } from "./AssignPerson";
+import { PieceControl } from "./PieceControl";
 
 const POINT = { ok: ["badge-ok", "In order"], warn: ["badge-warn", "Look at it"], bad: ["badge-bad", "Wrong"], unknown: ["badge-warn", "Not known"] } as const;
 const STATE = { open: ["badge-info", "Waits for a decision"], approved: ["badge-ok", "Approved"], rejected: ["badge-bad", "Rejected"], withdrawn: ["badge-neutral", "Withdrawn"], expired: ["badge-bad", "Time is over"], superseded: ["badge-neutral", "Replaced by a newer version"] } as const;
@@ -45,12 +46,12 @@ export function DecisionView({ mode, approvalId, tenant }: { mode: ApiMode; appr
     );
   return (
     <SectionGate state={card.state} retry={card.retry} what="This request" testId="decision-state" rows={3}>
-      {(d) => <Card d={d} tenant={tenant} back={back} onChange={card.refresh} />}
+      {(d) => <Card d={d} mode={mode} tenant={tenant} back={back} onChange={card.refresh} />}
     </SectionGate>
   );
 }
 
-function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string | null; back: React.ReactNode; onChange: () => void }) {
+function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiMode; tenant: string | null; back: React.ReactNode; onChange: () => void }) {
   const a = useAction();
   const [ask, setAsk] = useState<Option | null>(null);
   const b = d.bound_to;
@@ -79,10 +80,11 @@ function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string |
         <p className="small muted" style={{ margin: 0 }}>The recommendation follows fixed rules from the evidence below. No AI decides. {d.nothing_happened}</p>
         {d.now ? <p style={{ margin: 0 }} data-testid="decision-now"><strong>The piece now: {d.now.label}.</strong> {d.now.detail}</p> : null}
         {d.content_id ? (
-          <span>
+          <span className="btn-row">
             <Link className="btn btn-primary" href={contentHref(d.content_id, tenant, b.piece_version)} data-testid="decision-open-content">
               Look at the content first
             </Link>
+            {tenant ? <Link className="btn" href={`/platform${placeQuery({ client: tenant, piece: d.content_id })}`} data-testid="decision-open-map">Where this piece stands</Link> : null}
           </span>
         ) : null}
       </section>
@@ -140,6 +142,7 @@ function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string |
               </dl>
             </div>
           </section>
+          {d.content_id && d.state === "open" ? <PieceControl mode={mode} contentId={d.content_id} tenant={tenant} stamp={d.approval_id} onChange={onChange} /> : null}
           <section className="card" aria-labelledby="effect-h">
             <div className="card-head"><h2 id="effect-h">Effect and risk</h2></div>
             <div className="card-body stack">
