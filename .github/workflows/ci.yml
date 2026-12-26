@@ -6,9 +6,10 @@
 name: ci
 
 on:
+  # The development branch has an open pull request: only that run tests it, so that a commit is not tested twice.
   pull_request:
   push:
-    branches: [main, "development/**", "feat/**", "integration/**"]
+    branches: [main, "feat/**", "integration/**"]
   workflow_dispatch:
 
 permissions:
@@ -43,12 +44,12 @@ jobs:
   # The test files are dealt out to four machines, each with its own database (Mission 45: one machine needed an hour and
   # had no browser, so everything that renders was skipped). The job "backend" below carries the result of all four.
   backend-part:
-    name: backend tests, part ${{ matrix.part }} of 4
+    name: backend tests, part ${{ matrix.part }} of 8
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3, 4] }
+      matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8] }
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
@@ -97,7 +98,7 @@ jobs:
       - name: Backend tests
         working-directory: apps/backend
         run: |
-          files=$(ls src/brain_nexus/tests/test_*.py | awk -v n=${{ matrix.part }} 'NR % 4 == n % 4')
+          files=$(ls src/brain_nexus/tests/test_*.py | awk -v n=${{ matrix.part }} 'NR % 8 == n % 8')
           uv run --frozen python -m pytest -q -p no:cacheprovider -rs --durations=15 $files
 
   backend:
@@ -106,7 +107,7 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: All four parts passed
+      - name: All eight parts passed
         run: test "${{ needs.backend-part.result }}" = success
 
   frontend:
