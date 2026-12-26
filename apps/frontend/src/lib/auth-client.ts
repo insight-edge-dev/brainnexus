@@ -24,7 +24,7 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {

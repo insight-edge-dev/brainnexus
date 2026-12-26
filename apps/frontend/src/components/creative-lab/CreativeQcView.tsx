@@ -73,7 +73,7 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
     <LabHeader
       title="Creative QC & Output"
       current="/creative/qc"
-      subtitle="Rendered outputs with their QC rubric, mandatory overrides, checks, advisory AI evaluation and repair history. A pass is pending human review; nothing is accepted or published here."
+      subtitle="The finished designs with their quality check and repairs. A passed check still needs the approval of a person."
       onRefresh={
         mode === "connected-sandbox"
           ? () => {
@@ -124,7 +124,7 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
               </div>
             </div>
             {!brand ? (
-              <EmptyState title="No brand in scope">The backend lists no brand this principal is authorized for.</EmptyState>
+              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <div className="grid grid-main" style={{ alignItems: "start" }}>
                 <div className="stack">
@@ -419,7 +419,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
               </Field>
               {video.presenter ? (
                 <Field label="Presenter">
-                  provider {reported(video.presenter.providerId)} · {video.presenter.synthetic === false ? "reported real" : "SYNTHETIC placeholder (mock provider)"}
+                  provider {reported(video.presenter.providerId)} · {video.presenter.synthetic === false ? "reported real" : "TEST DATA placeholder (simulated AI service)"}
                 </Field>
               ) : null}
               {video.repairedComponents.length ? <Field label="Repaired components">{video.repairedComponents.join(", ")}</Field> : null}
@@ -689,7 +689,7 @@ function AdvisoryPanel({ out }: { out: CreativeLabQcOut }) {
   const a = out.qc.advisory;
   const scores = (a.scores ?? []).filter((s): s is Record<string, unknown> => !!s && typeof s === "object");
   return (
-    <Card title="AI evaluation (advisory)" sub="Through the provider gateway (mock provider in the sandbox). Recorded only: weight 0, it never moves the verdict." testId="creative-qc-advisory">
+    <Card title="AI evaluation (advisory)" sub="The opinion of an AI service (simulated here). It is recorded and never changes the result." testId="creative-qc-advisory">
       <dl className="kv">
         <Field label="Run">{a.kind === "not_run" ? "not run" : a.kind}</Field>
         <Field label="Provider">

@@ -709,7 +709,7 @@ function Duplicates({ mode, tenant }: { mode: ApiMode; tenant: string | null }) 
     <section className="card" aria-label="Duplicates">
       <div className="card-body">
         <p className="small muted" style={{ margin: 0 }}>
-          The same content (equal SHA-256) stored for more than one brand. Within one brand a file is stored once. Nothing is removed automatically: each brand keeps its own copy, rights and retention.
+          The same content (byte for byte) stored for more than one brand. Within one brand a file is stored once. Nothing is removed automatically: each brand keeps its own copy, rights and retention.
         </p>
       </div>
       <SectionGate state={u.state} retry={u.retry} what="Duplicates" testId="library-duplicates-state">

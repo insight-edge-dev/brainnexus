@@ -28,6 +28,7 @@ import {
   type Definition,
 } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
+import { choiceName } from "../../lib/provider-selection-client";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, type Action, type WorkspaceScope } from "../m37/common";
@@ -40,7 +41,7 @@ export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: stri
 
 /** An optional setting that nobody has set: said so, it is not a missing answer. */
 const NOT_SET = "not set";
-const PROVIDER: Record<string, string> = { mock: "simulated", openai: "OpenAI", heygen: "HeyGen" };
+const providerText = (v: string | undefined): string => (!v || v === "mock" ? "simulated" : choiceName(v));
 
 function intOrUndef(v: string): number | undefined {
   if (v.trim() === "") return undefined;
@@ -241,14 +242,14 @@ export function SettingsFields({
             <label htmlFor={`${id}-ps`}>Script</label>
             <select id={`${id}-ps`} className="select" data-testid={`${p}-provider-script`} disabled={readOnly} value={pp.script ?? "mock"} onChange={(e) => set({ provider_preferences: { ...pp, script: e.target.value as "mock" | "openai" } })}>
               <option value="mock">Simulated</option>
-              <option value="openai">OpenAI (held)</option>
+              <option value="openai">{choiceName("openai")} (switched off)</option>
             </select>
           </div>
           <div className="field">
             <label htmlFor={`${id}-pr`}>Presenter</label>
             <select id={`${id}-pr`} className="select" data-testid={`${p}-provider-presenter`} disabled={readOnly} value={pp.presenter ?? "mock"} onChange={(e) => set({ provider_preferences: { ...pp, presenter: e.target.value as "mock" | "heygen" } })}>
               <option value="mock">Simulated</option>
-              <option value="heygen">HeyGen (held)</option>
+              <option value="heygen">{choiceName("heygen")} (switched off)</option>
             </select>
           </div>
         </div>
@@ -357,7 +358,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
       <dd>{s.creative_profile_id || s.creative_profile || NOT_SET}</dd>
       <dt>Providers</dt>
       <dd data-testid="settings-providers">
-        script {PROVIDER[pp?.script ?? "mock"]} · presenter {PROVIDER[pp?.presenter ?? "mock"]} <span className="badge badge-hold">simulated: paid work is switched off</span>
+        script {providerText(pp?.script)} · presenter {providerText(pp?.presenter)} <span className="badge badge-hold">simulated: paid work is switched off</span>
       </dd>
       <dt>Budget</dt>
       <dd data-testid="settings-budget">

@@ -111,7 +111,7 @@ function Header({ onRefresh, real = false }: { onRefresh?: () => void; real?: bo
           Provider Benchmark {real ? null : <SyntheticLabel />}
         </>
       }
-      subtitle="The twelve financial-education deliverables through the product pipeline (Central Brain run, creative brief, composition, QC, bounded repair, media store), with the evidence record of each. Mock runs only from this console; a live run is human only and refused without every activation record."
+      subtitle="Twelve standard pieces are produced and checked, to compare quality over time. From this page only test runs with simulated services can be started."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -136,11 +136,11 @@ function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
         <div>
           <h2>Live first stage: maximum cost per operation</h2>
           <p>
-            ESTIMATED from planning prices or PENDING_OWNER (no owner-verified rate). This is a plan, not an authorization: nothing here reserves or spends.
+            ESTIMATED from planning prices, or not decided yet. This is a plan and no approval: nothing here spends.
           </p>
         </div>
         <span className={`badge ${plan.stage_maximum.startsWith("PENDING_OWNER") ? "badge-warn" : "badge-info"}`} data-testid="benchmark-stage-maximum">
-          {plan.stage_maximum.startsWith("PENDING_OWNER") ? "Stage maximum PENDING_OWNER" : plan.stage_maximum}
+          {plan.stage_maximum.startsWith("PENDING_OWNER") ? "Stage maximum not decided yet" : plan.stage_maximum}
         </span>
       </div>
       <div className="card-body stack">
@@ -241,8 +241,8 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
     <section className="card" data-testid="benchmark-mock-form">
       <div className="card-head">
         <div>
-          <h2>Start a mock run</h2>
-          <p>Mock providers and the local renderer only: every output is SYNTHETIC. The run is synchronous and can take minutes (a full stage renders twelve deliverables).</p>
+          <h2>Start a simulated run</h2>
+          <p>Simulated AI services and the local renderer only: every output is test data. This can take some minutes (a full stage makes twelve files).</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -270,7 +270,7 @@ function MockRunForm({ mode, onStarted }: { mode: ApiMode; onStarted: (r: Benchm
             </select>
           </div>
           <button type="button" className="btn btn-primary" disabled={!brand || busy} onClick={start} data-testid="benchmark-start-mock">
-            {busy ? "Running…" : "Start mock run"}
+            {busy ? "Running…" : "Start simulated run"}
           </button>
         </div>
         {msg ? (
@@ -287,7 +287,7 @@ function RunsCard({ list, current, onSelect }: { list: BenchmarkRunList; current
   if (!list.items.length)
     return (
       <EmptyState icon="activity" title="No benchmark runs yet" testId="benchmark-runs-empty">
-        No benchmark run exists in your scope. Start a mock run above, or run <code>./dev.sh benchmark run --tenant T --brand B</code>.
+        No benchmark run exists in your scope. Start a simulated run above, or run <code>./dev.sh benchmark run --tenant T --brand B</code>.
       </EmptyState>
     );
   return (
@@ -737,8 +737,8 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
         <div className="notice warn" data-testid="benchmark-offline" data-state="OFFLINE">
           <Icon name="info" size={16} />
           <div>
-            <strong>The provider benchmark is not available in Offline Demo Mode.</strong> Benchmark runs, their outputs and evidence records are stored by the sandbox backend; no
-            sample output is shown in their place. Connect the sandbox backend to use this page.
+            <strong>The provider benchmark is not available in Offline Demo Mode.</strong> Benchmark runs, their outputs and evidence records are stored by the system; no
+            sample output is shown in their place. Open the connected application to use this page.
           </div>
         </div>
       </>
@@ -752,7 +752,7 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
             <div className="notice info" data-testid="benchmark-scope">
               <Icon name="shield" size={16} />
               <div>
-                Mock runs use the mock provider and the local renderer, so every output is a <strong>TEST FIXTURE</strong> and never real evidence. A live run is{" "}
+                Simulated runs use the simulated AI service and the local renderer, so every output is a <strong>TEST FIXTURE</strong> and never real evidence. A live run is{" "}
                 <strong>human only</strong> (interactive terminal) and is refused before anything is submitted unless every activation record, approved cap and remaining budget
                 holds. Nothing is published or uploaded to a platform; YouTube thumbnails are produced, never uploaded. Human acceptance is always PENDING here.
               </div>

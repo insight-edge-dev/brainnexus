@@ -159,6 +159,10 @@ class PublicationReasonBody(_M):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class PublicationMoveBody(_M):
+    not_before: datetime
+
+
 class PublicationResolveBody(_M):
     published: bool
     platform_ref: str | None = Field(default=None, min_length=1, max_length=120)
@@ -381,6 +385,15 @@ class YouTubeAnalyticsIngestBody(_M):
     video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{11}$")
 
 
+FigureState = Literal["current", "old", "ended"]  # youtube.analytics.state_of
+
+
+class YouTubeFigureStand(_M):
+    state: FigureState
+    fetched_at: str
+    revision: int
+
+
 class YouTubeSnapshotView(_M):
     snapshot_id: str
     account_id: str
@@ -396,6 +409,10 @@ class YouTubeSnapshotView(_M):
     job_id: str | None = None  # the publication this video belongs to (Mission 45); null: a channel total or a foreign video
     approval_id: str | None = None
     title: str | None = None
+    revision: int
+    superseded: bool  # a newer answer of the platform replaced this one
+    fetched_at: str
+    state: FigureState
 
 
 class YouTubeSnapshotList(_M):
@@ -421,6 +438,8 @@ class YouTubeCompareView(_M):
     account_id: str
     current: bool
     previous: bool
+    current_figures: YouTubeFigureStand | None
+    previous_figures: YouTubeFigureStand | None
     metrics: list[YouTubeCompareRow]
     synthetic: bool
 
@@ -465,13 +484,9 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     yt = APIRouter(prefix="/sandbox/v1/youtube")
 
     def S(request: Request) -> Any:
-        s = getattr(request.app.state, "publishing_services", None)
-        if s is None:
-            from brain_nexus.publishing.engine.factory import build_services
+        from brain_nexus.publishing.engine.factory import services_of
 
-            s = build_services(svc.db, svc.settings)
-            request.app.state.publishing_services = s
-        return s
+        return services_of(request.app, svc.db, svc.settings)
 
     def call(fn, *a, **kw):
         try:
@@ -588,6 +603,17 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         # a platform admin may cancel (removes authority only); the derived principal holds just enough to cancel
         p = acting(svc.principal(authorization), tenant_id, "jobs.cancel", job_id, role="publisher")
         return call(S(request).engine.cancel, p, job_id, body.reason)
+
+    @pub.post("/jobs/{job_id}/reschedule", response_model=PublicationJobView)
+    def reschedule(job_id: str, body: PublicationMoveBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 45: another time for a publication that is not sent. One with a calendar entry moves with its entry."""
+        p = svc.principal(authorization)
+        eng = S(request).engine
+        cur = call(eng.get, p, job_id)
+        with svc.db.scoped(p.scope.tenant_id, cur["brand_id"]) as conn:
+            if progress.entry_of_job(conn, p.scope.tenant_id, cur["brand_id"], cur["job_id"]) is not None:
+                raise SandboxError(409, "MOVE_IN_CALENDAR", "this piece has an entry in the calendar: move the entry, the publication follows")
+        return told(p, [call(eng.move, p, job_id, body.not_before)])[0]
 
     @pub.post("/jobs/{job_id}/start", response_model=PublicationStartView)
     def start(job_id: str, request: Request, authorization: str | None = Header(default=None)):
@@ -735,10 +761,10 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(S(request).youtube_analytics.ingest_reach, p, account_id)
 
     @yt.get("/accounts/{account_id}/analytics/snapshots", response_model=YouTubeSnapshotList)
-    def analytics_snapshots(account_id: str, request: Request, limit: int = 200,
+    def analytics_snapshots(account_id: str, request: Request, limit: int = 200, as_of: datetime | None = None,
                             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit)}
+        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit, as_of)}
 
     @yt.get("/accounts/{account_id}/analytics/compare", response_model=YouTubeCompareView)
     def analytics_compare(account_id: str, current_start: date, current_end: date, previous_start: date,

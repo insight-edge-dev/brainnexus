@@ -99,7 +99,7 @@ test.describe("M37 helpers", () => {
       expect(ERROR_TEXT[code], code).toBeTruthy();
     }
     expect(explainError(new SandboxApiError("m", 409, "VERSION_CONFLICT", "c1", false))).toEqual({ code: "VERSION_CONFLICT", message: "m", hint: ERROR_TEXT.VERSION_CONFLICT, correlationId: "c1" });
-    expect(roleBlock(["client_viewer"], ROLE_REQUIREMENTS.automationAuthor)).toMatch(/client_viewer/);
+    expect(roleBlock(["client_viewer"], ROLE_REQUIREMENTS.automationAuthor)).toContain("You have: Read-only");
     expect(roleBlock(["brand_editor"], ROLE_REQUIREMENTS.automationAuthor)).toBeNull();
     expect(roleBlock(null, ROLE_REQUIREMENTS.platformAdmin)).toBeNull();
     // The catalogue's JSON Schema keys are not wire keys; everything else in the response still is.
