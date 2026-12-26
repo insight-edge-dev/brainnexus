@@ -155,7 +155,10 @@ def test_a_run_accepted_while_temporal_is_down_is_handed_over_later(env, monkeyp
     with RealCoreWorker():
         assert HO.relay_pending(env["db"]) >= 1
         assert _settled(env, tok, v["run_id"])["run_status"] == "AWAITING_APPROVAL"
-        assert HO.relay_pending(env["db"]) == 0  # it waits for a person now, not for a worker
+        with env["db"].engine.begin() as conn:  # it waits for a person now, not for a worker (other files leave queued runs)
+            waiting = {str(x) for x in conn.execute(text("SELECT execution_id FROM production_runs_to_hand_over(0, :s, 1000)"),
+                                                    {"s": HO.RELAY_STALE_S}).scalars()}
+        assert v["run_id"] not in waiting
     assert _trace(env, v["run_id"]) == {"entries": 1, "generations": 1}
 
 

@@ -26,27 +26,27 @@ from brain_nexus.agents.central_brain.service import CentralBrain, default_regis
 from brain_nexus.config.settings import TEMPORAL_NAMESPACE, TEMPORAL_TARGET
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.contracts import Decision
-from brain_nexus.memory.brand_memory import BrandMemory
-from brain_nexus.tests.conftest import B1, P_STD, T1, T2, principal
-from brain_nexus.tests.test_cb_longform_api import FULLER, SRC
+from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.conftest import T1, T2
+from brain_nexus.tests.conftest import principal as _principal
 from brain_nexus.workflows import central_brain as W
 from brain_nexus.workflows import execution_graph as eg
 from brain_nexus.workflows.step_slots import STAGES, StepSlots, client_limit, max_parallel
 
 HISTORIES = Path(__file__).parent / "fixtures" / "central_brain_histories_before_m44.json"
 W08 = {"s1": [], "s2": ["s1"], "s3": ["s2"], "s4": ["s2"], "s5": ["s1"], "s6": ["s3", "s4", "s5"], "s7": ["s6"]}
+B1, P_STD = "brand-m44ps", "prop-m44ps-std"  # a brand of its own: other test files fill the shared one with knowledge
 OBJ = "Create a YouTube video explaining basic risk management in forex trading"
+
+
+def principal(**kw):
+    return _principal(**{"brand": B1, "prop": P_STD, **kw})
 
 
 @pytest.fixture(scope="module")
 def brain(db, settings, admin_engine):
-    human = principal(actor="editor-1", roles=("brand_editor",), human=True)
-    for kind, title, content, tags in seed.ITEMS:
-        BrandMemory(db).add_knowledge(human, B1, kind=kind, title=title, content=content, source_ref=seed.SOURCE_REF,
-                                      tags=tags)
-    for title, content in FULLER:  # enough approved material for the chapters of a long video
-        BrandMemory(db).add_knowledge(human, B1, kind="knowledge", title=title, content=content, source_ref=SRC,
-                                      tags=seed.FOREX_TAGS)
+    # with enough approved material for the chapters of a long video
+    inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=B1, property_id=P_STD)
     return CentralBrain(db, settings)
 
 
@@ -386,7 +386,7 @@ class StageCtx:
         for _, key, _ in pb.STAGES:
             def fn(rec, key=key):
                 self.callers[key] = CALLER.get()
-                time.sleep(0.25 if key in slow else 0)
+                time.sleep(1.0 if key in slow else 0)  # long enough to overlap on a busy machine
                 if key == "voiceover":
                     self.st["_media"] = [{"asset_sha256": "v" * 64}]
                 rec.reason = key

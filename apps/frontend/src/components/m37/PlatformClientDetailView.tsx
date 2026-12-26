@@ -5,13 +5,14 @@
  * GET /clients/{id} · GET /clients/{id}/lifecycle · POST /platform/clients/{id}/status (reason + expected_version) ·
  * PUT /platform/clients/{id}/limits (expected_version of the entitlements) · POST /clients/{id}/brands.
  * Lifecycle actions always go through the reason dialog; the backend enforces the transition table and versions.
- * Mission 38: client profile editing (display name, plan) through PATCH /clients/{id} with expected_version.
+ * Mission 38: client profile editing (display name) through PATCH /clients/{id} with expected_version.
+ * Mission 45: the plan is changed together with its limits, after both were shown and confirmed (m45/PlanChange).
  */
 import { CreditsInput } from "../m44/CreditsInput";
 import { creditsText } from "../../lib/credits";
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { ClientLimits, ClientOut, LifecycleList, PlanList } from "../../contracts/generated";
+import type { ClientLimits, ClientOut, LifecycleList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { CLIENT_TRANSITIONS, SLUG, clientsApi, microcredits, platformApi } from "../../lib/multiclient-client";
 import { formatUtc } from "../../lib/format";
@@ -23,6 +24,7 @@ import { useActorRoles } from "../forms/shared";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, rememberScope, useAction } from "./common";
 import { PlatformTabs } from "./PlatformOverviewView";
+import { PlanChange } from "../m45/PlanChange";
 
 function Header({ title }: { title?: string }) {
   return (
@@ -54,6 +56,7 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
   const client = useSandbox<ClientOut>(mode, loadClient);
   const life = useSandbox<LifecycleList>(mode, loadLife);
   const [target, setTarget] = useState<"active" | "suspended" | "archived" | null>(null);
+  const [afterPlan, setAfterPlan] = useState<ClientOut | null>(null); // the limits form starts again with the limits of a new plan
   const a = useAction();
   const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.platformAdmin);
   const refresh = () => {
@@ -131,9 +134,18 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
                 </p>
               </ReasonDialog>
             ) : null}
-            <ProfileEditor mode={mode} c={c} block={block} onSaved={refresh} />
+            <ProfileEditor c={c} block={block} onSaved={refresh} />
+            <PlanChange
+              mode={mode}
+              c={c}
+              block={block}
+              onSaved={(r) => {
+                refresh();
+                setAfterPlan(r);
+              }}
+            />
             <div className="grid grid-2 mt-2">
-              <LimitsEditor c={c} block={block} onSaved={refresh} />
+              <LimitsEditor key={afterPlan?.entitlements?.version ?? 0} c={(afterPlan?.entitlements?.version ?? 0) > (c.entitlements?.version ?? 0) ? (afterPlan as ClientOut) : c} block={block} onSaved={refresh} />
               <BrandsPanel c={c} block={block} onSaved={refresh} />
             </div>
             <section className="card mt-2" aria-labelledby="life-h">
@@ -183,8 +195,8 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
 }
 
 const LIMIT_FIELDS = [
-  ["credit_allocation_microcredits", "Credit allocation (credits; for information, stops nothing)", 10 ** 12],
-  ["spend_limit_microcredits", "Monthly spend limit (credits; 0 = no limit)", 10 ** 12],
+  ["credit_allocation_microcredits", "Credits per month (0 = no limit)", 10 ** 12],
+  ["spend_limit_microcredits", "Spending limit per month (credits; 0 = no limit)", 10 ** 12],
   ["max_brands", "Max brands", 1000],
   ["max_accounts", "Max accounts", 10000],
   ["max_automations", "Max automations", 10000],
@@ -327,16 +339,13 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
   );
 }
 
-function ProfileEditor({ mode, c, block, onSaved }: { mode: ApiMode; c: ClientOut; block: string | null; onSaved: () => void }) {
+function ProfileEditor({ c, block, onSaved }: { c: ClientOut; block: string | null; onSaved: () => void }) {
   const id = useId();
-  const plans = useSandbox<PlanList>(mode, platformApi.plans);
   const [name, setName] = useState(c.display_name ?? "");
-  const [plan, setPlan] = useState(c.plan_id ?? "");
   const a = useAction();
   const archived = c.status === "archived";
-  const changed = name.trim() !== (c.display_name ?? "") || plan !== (c.plan_id ?? "");
+  const changed = name.trim() !== (c.display_name ?? "");
   const errs = [!name.trim() ? "Display name: required" : null, name.length > 200 ? "Display name: at most 200 characters" : null].filter((x): x is string => !!x);
-  const options = (plans.state.data?.items ?? []).filter((p) => p.active || p.plan_id === c.plan_id);
   return (
     <form
       className="card card-pad stack mt-2"
@@ -349,8 +358,7 @@ function ProfileEditor({ mode, c, block, onSaved }: { mode: ApiMode; c: ClientOu
           .run(async () => {
             const r = await clientsApi.update(c.tenant_id, {
               expected_version: c.version,
-              ...(name.trim() !== (c.display_name ?? "") ? { display_name: name.trim() } : {}),
-              ...(plan !== (c.plan_id ?? "") ? { plan_id: plan || null } : {}),
+              display_name: name.trim(),
             });
             return `Client profile saved (version ${r.version}).`;
           })
@@ -362,19 +370,6 @@ function ProfileEditor({ mode, c, block, onSaved }: { mode: ApiMode; c: ClientOu
         <div className="field">
           <label htmlFor={`${id}-n`}>Display name</label>
           <input id={`${id}-n`} className="input" data-testid="profile-name" value={name} maxLength={200} disabled={archived} onChange={(e) => (setName(e.target.value), a.done && a.reset())} />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-p`}>Plan (price pending owner)</label>
-          <select id={`${id}-p`} className="select" data-testid="profile-plan" value={plan} disabled={archived || plans.state.status !== "ok"} onChange={(e) => (setPlan(e.target.value), a.done && a.reset())}>
-            <option value="">No plan</option>
-            {c.plan_id && !options.some((p) => p.plan_id === c.plan_id) ? <option value={c.plan_id}>{c.plan_id}</option> : null}
-            {options.map((p) => (
-              <option key={p.plan_id} value={p.plan_id}>
-                {p.name} ({p.plan_id})
-              </option>
-            ))}
-          </select>
-          {plans.state.status === "error" ? <span className="field-hint">Plans could not be loaded: {plans.state.error?.message}</span> : null}
         </div>
       </div>
       {errs.length ? (
@@ -389,7 +384,6 @@ function ProfileEditor({ mode, c, block, onSaved }: { mode: ApiMode; c: ClientOu
           Save profile
         </button>
       </div>
-      <p className="small muted">Saved with record version {c.version}; a concurrent change is refused (VERSION_CONFLICT). Changing the plan never creates a price or a payment.</p>
       <ActionStatus a={a} testId="profile" />
     </form>
   );

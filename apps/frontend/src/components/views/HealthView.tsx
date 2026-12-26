@@ -14,14 +14,16 @@ import { HealthPanel } from "../dashboard/sections";
 import { SectionState } from "../ui/resource";
 import { healthApi, type WatchdogStateOut } from "../../lib/health-client";
 import { countText } from "../../lib/reported";
+import { useActorRoles } from "../forms/shared";
+import { WatchdogIncidents } from "../m45/WatchdogIncidents";
 
 function stateTone(v: string): string {
   const u = v.toUpperCase();
   return u === "OK" ? "ok" : u === "STALE" || u === "MISSING" ? "warn" : "bad";
 }
 
-/** Watchdog state exactly as reported by GET /sandbox/v1/watchdog/state (read-only; nothing is acknowledged here). */
-function WatchdogPanel({ w }: { w: WatchdogStateOut }) {
+/** Watchdog state exactly as reported by GET /sandbox/v1/watchdog/state (read-only). */
+function WatchdogPanel({ w, canAcknowledge }: { w: WatchdogStateOut; canAcknowledge: boolean }) {
   const services = w.services ?? [];
   const incidents = w.open_incidents ?? [];
   const freezes = w.active_freezes ?? [];
@@ -62,39 +64,7 @@ function WatchdogPanel({ w }: { w: WatchdogStateOut }) {
           </table>
         </div>
       )}
-      <div data-testid="watchdog-incidents" data-count={incidents.length}>
-        <h3 style={{ margin: "4px 0" }}>Open incidents ({incidents.length})</h3>
-        {incidents.length === 0 ? (
-          <p className="small muted" style={{ margin: 0 }}>No open incident reported.</p>
-        ) : (
-          <ul className="list">
-            {incidents.map((i) => (
-              <li key={i.incident_id} className="list-row" data-testid="watchdog-incident" data-severity={i.severity}>
-                <span className="svc-icon"><Icon name="alert" size={16} /></span>
-                <div className="grow">
-                  <div className="list-title">
-                    {i.severity} · {humanize(i.kind)} · <code>{i.service_id}</code>
-                  </div>
-                  <div className="list-sub">
-                    {i.status} · escalation level {i.escalation_level} · {i.acknowledged ? "acknowledged" : "not acknowledged"} ·{" "}
-                    {i.service_recovered ? "service has recovered since" : "service not recovered"} · opened {formatUtc(i.opened_at)}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="small muted" style={{ margin: "4px 0 0" }}>
-          Acknowledging an incident is an operator action outside this console; this page only reads the state.
-        </p>
-      </div>
-      {freezes.length > 0 && (
-        <Notice tone="bad" icon="lock">
-          <span data-testid="watchdog-freezes">
-            Active freezes: {freezes.map((f) => `${f.scope} (${f.actions.join(", ") || "no actions listed"}) since ${formatUtc(f.frozen_at)}`).join(" · ")}
-          </span>
-        </Notice>
-      )}
+      <WatchdogIncidents incidents={incidents} freezes={freezes} canAcknowledge={canAcknowledge} />
     </div>
   );
 }
@@ -121,6 +91,7 @@ function ConnectedHealth() {
   const audit = useSandbox<AuditResponse>("connected-sandbox", sandboxApi.audit);
   const receipts = useSandbox<ReceiptList>("connected-sandbox", sandboxApi.receipts);
   const watchdog = useSandbox("connected-sandbox", healthApi.watchdog);
+  const roles = useActorRoles("connected-sandbox");
   const retryAll = useRetryAll(health.retry, audit.retry, receipts.retry);
   const refreshAll = useRetryAll(health.refresh, audit.refresh, receipts.refresh);
   const failed = [health, audit, receipts].find((s) => s.state.status === "error");
@@ -199,7 +170,7 @@ function ConnectedHealth() {
         </div>
         <div className="card-body">
           <SectionState state={watchdog.state} retry={watchdog.retry} what="Watchdog state" contract="GET /sandbox/v1/watchdog/state" testId="watchdog-state">
-            {(w) => <WatchdogPanel w={w} />}
+            {(w) => <WatchdogPanel w={w} canAcknowledge={!!roles?.includes("platform_admin")} />}
           </SectionState>
         </div>
       </section>

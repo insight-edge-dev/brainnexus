@@ -13,7 +13,7 @@
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { ERROR_TEXT, INTERVALS, automationsApi, secondsText, type FireRow, type ScheduleDetail, type SchedulePatch } from "../../lib/multiclient-client";
+import { ERROR_TEXT, INTERVALS, automationHref, automationsApi, secondsText, type FireRow, type ScheduleDetail, type SchedulePatch } from "../../lib/multiclient-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { OVERLAP_POLICIES, WEEKDAYS, buildSpec, describeSpec, scheduleErrors } from "../../lib/schedule-form";
@@ -130,7 +130,7 @@ export function SchedulePanel({
                     <>
                       {" "}
                       ·{" "}
-                      <Link href={`/automations/${encodeURIComponent(automationId)}/runs/${encodeURIComponent(r.run_id)}`} data-testid="sched-recent-run">
+                      <Link href={automationHref(automationId, tp, null, `/runs/${encodeURIComponent(r.run_id)}`)} data-testid="sched-recent-run">
                         run {shortId(r.run_id)}
                       </Link>
                     </>
@@ -141,7 +141,7 @@ export function SchedulePanel({
           )}
         </div>
       </div>
-      <FireHistory fires={s.fires ?? null} automationId={automationId} />
+      <FireHistory fires={s.fires ?? null} automationId={automationId} tp={tp} />
       {s.status !== "archived" ? (
         <div>
           <button type="button" className="btn btn-sm" data-testid="sched-edit" aria-expanded={editing} disabled={!!block} onClick={() => setEditing((v) => !v)}>
@@ -172,7 +172,7 @@ export function SchedulePanel({
 }
 
 /** Mission 40 PB: the schedule's recent fires (latest first): outcome, reason, attempts, queueing delay, run. */
-function FireHistory({ fires, automationId }: { fires: FireRow[] | null; automationId: string }) {
+function FireHistory({ fires, automationId, tp }: { fires: FireRow[] | null; automationId: string; tp: string | null }) {
   if (fires === null)
     return (
       <p className="small muted" data-testid="sched-fires-missing">
@@ -209,7 +209,7 @@ function FireHistory({ fires, automationId }: { fires: FireRow[] | null; automat
                 <>
                   {" "}
                   ·{" "}
-                  <Link href={`/automations/${encodeURIComponent(automationId)}/runs/${encodeURIComponent(f.run_id)}`} data-testid="sched-fire-run">
+                  <Link href={automationHref(automationId, tp, null, `/runs/${encodeURIComponent(f.run_id)}`)} data-testid="sched-fire-run">
                     run {shortId(f.run_id)}
                   </Link>
                 </>

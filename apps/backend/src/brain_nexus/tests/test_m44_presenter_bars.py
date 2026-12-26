@@ -24,7 +24,9 @@ def clip(d, name: str, source: str, more: str) -> object:
     ("wall.mp4", PICTURE, "pad=540:960:0:676:0xB0A090", (0.0, 0.0, 1.0, 1.0))])  # a plain wall above a speaker is no bar
 def test_only_bars_on_both_sides_are_cut_off(tmp_path, name, source, more, want):
     got = HD.picture_box(clip(tmp_path, name, source, more), tmp_path)
-    assert got == pytest.approx(want, abs=0.012)
+    assert got == pytest.approx(want, abs=0.016)  # up to 15 lines of 960: every cut takes its soft edge along
+    assert got[0] >= want[0] and got[1] >= want[1]  # and never leaves a part of a bar
+    assert got[0] + got[2] <= want[0] + want[2] + 1e-4 and got[1] + got[3] <= want[1] + want[3] + 1e-4
     assert got[1] >= want[1] and got[1] + got[3] <= want[1] + want[3] + 1e-6  # nothing of a bar is left
 
 

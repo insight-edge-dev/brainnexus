@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
+import { withClientAddress } from "../../../../src/lib/client-address";
 
 /**
  * Same-origin BFF proxy for the lane E auth endpoints (/auth/v1/*). Batch 6 lane G.
@@ -68,6 +69,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const headers: Record<string, string> = { accept: "application/json" };
   const session = req.cookies.get(SESSION_COOKIE)?.value;
   if (session) headers.cookie = `${SESSION_COOKIE}=${session}`;
+  withClientAddress(headers, req);
   const origin = sameOrigin(req);
   if (origin) headers.origin = origin;
   const qs = name === "logout" && new URL(req.url).searchParams.get("everywhere") === "true" ? "?everywhere=true" : "";

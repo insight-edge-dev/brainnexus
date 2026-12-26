@@ -121,11 +121,28 @@ Check: after sign-in the session shows `platform_admin` and `mfa: true`. [tried 
 | Super Admin's mailbox is gone | in the console change the address of the **existing** account, then `reset-authenticator` | [verify] |
 
 - **Never delete the Super Admin's account in Keycloak.** A new account has a new `sub`, and the application refuses a second bootstrap for ever.
-  Only a restore of the database `keycloak` brings the old one back. This is why that database must be in the backup.
-- **A second Super Admin is not possible today.** No page, API or command makes one; `bootstrap-admin` works once and invitations cannot carry
-  `platform_admin`. This needs a decision by the owner and a reviewed change. Do not write into the database to get around it.
-- If the Super Admin leaves: hand the existing account to the successor (change the address in the console, then `reset-authenticator`).
-  The audit log keeps the same actor name for both people, so write down the date.
+  Then only the recovery below, or a restore of the database `keycloak`, helps. This is why that database must be in the backup.
+- **Make a second Super Admin soon after the first** (Mission 45; the way is a proposed decision). With only one, a loss costs a day and two people.
+
+  1. Make the person's account at the sign-in provider, in the group for `platform_admin`, and note its `sub`.
+  2. On the server, somebody asks for them. This gives nothing yet:
+
+     ```bash
+     bn run --rm --no-deps backend python scripts/deploy_identity.py request-admin --issuer <issuer> --subject <sub> --actor <id> \
+       --person "Full Name" --requested-by "Full Name" --reason "second administrator"
+     ```
+  3. The present Super Admin opens **Administrators** (`/admin`), speaks with the person, and confirms or refuses. Nobody can confirm themselves.
+- **The only Super Admin is lost for good:** the same request, then a **second person** confirms it on the server. That person did not ask and is
+  not the new administrator. While an administrator exists who could still answer in the app, this opens 24 hours after the request; a request
+  is open for 7 days:
+
+  ```bash
+  bn run --rm --no-deps backend python scripts/deploy_identity.py confirm-admin --request <request id> --confirmed-by "Full Name"
+  ```
+  The names are what the people at the server type; they are written into the audit log, not proven. Keep access to the server with people you trust.
+- **A Super Admin's computer or phone was stolen:** another Super Admin ends all their sessions under **Administrators**, or on the server:
+  `deploy_identity.py end-sessions --actor <id> --by "Full Name" --reason "..."`. Then lock or reset the account at the provider.
+- **If a Super Admin leaves:** another one removes them under **Administrators**. The last one can never be removed: add the successor first.
 
 ## 6. Clients and invitations
 

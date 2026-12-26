@@ -54,6 +54,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=2).status == 200 else 1)"]
 # Graceful shutdown: SIGTERM -> uvicorn drains in-flight requests (bounded) before exit.
-# --proxy-headers/--forwarded-allow-ips: run behind the TLS-terminating reverse proxy on the private network.
+# --no-proxy-headers: X-Forwarded-For is judged in one place only, by its trusted peers (core.rate_limit; Mission 45).
 CMD ["uvicorn", "brain_nexus.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "20", "--no-server-header"]
+     "--no-proxy-headers", "--timeout-graceful-shutdown", "20", "--no-server-header"]

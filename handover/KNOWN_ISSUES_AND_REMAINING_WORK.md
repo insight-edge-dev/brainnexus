@@ -51,14 +51,14 @@ value (`B/config/settings.py`).
 
 | # | Issue and effect | How to see it | Recommended fix | File |
 |---|---|---|---|---|
-| 8 | **Only one platform administrator can be made.** If that person is lost, nobody can take over in the app | run `bootstrap-admin` twice: `PLATFORM_ADMIN_EXISTS` | a server-side command that adds a second one, with audit record and two people. Until then keep the first account recoverable at the provider | `B/core/identity_admin.py`, `apps/backend/scripts/deploy_identity.py` |
-| 9 | **Super Admin cannot connect a client's channels**; the client's own people must | Workspace, Connections as Super Admin | decide whether this is intended; if so, say it on the page | `B/publishing/youtube/connections.py` |
-| 10 | **Automation link in the Super Admin's list loses the client** | `/automations` as Super Admin, open an entry of a client | add the client to the link | `F/src/components/m37/AutomationsView.tsx:127` |
-| 11 | **Takeover status answers 403 for the Super Admin** | automation page of a client as Super Admin | allow reading, keep taking over with the client; negative test | `B/core/takeover.py` (`get`) |
-| 12 | **A changed client plan does not change the limits.** Limits are copied when the client is created | change the plan, look at the limits | apply on confirmation, with audit | `B/core/clients.py` (`set_limits`) |
-| 13 | **Credit allocation is display only**; what limits spending is the spend limit and the provider budgets | set a small allocation, start a run | enforce it, or remove the field | `B/core/clients.py` |
+| 8 | **Done (M45): a second platform administrator, and recovery.** Asked for on the server, confirmed in the app by another administrator, or on the server by a second named person. The last one can never be removed | [SUPER_ADMIN_SETUP.md](SUPER_ADMIN_SETUP.md), section 5; page `/admin` | the owner accepts or changes the proposed decision, then makes a second administrator | `B/core/platform_admins.py`, `apps/backend/scripts/deploy_identity.py` |
+| 9 | **Done (M45): the rule stays** that only the client's own people connect its channels; the page says so to the Super Admin | Workspace, Channel connections as Super Admin | – | `F/src/components/m39/ConnectionsTab.tsx` |
+| 10 | **Done (M45): links to an automation keep the client** | `/automations` as Super Admin, open an entry of a client, reload | – | `F/src/lib/multiclient-client.ts` (`automationHref`) |
+| 11 | **Done (M45): the Super Admin reads the takeover status**; taking over and handing back stay with the client | automation page of a client as Super Admin | – | `B/core/takeover.py` |
+| 12 | **Done (M45): a new plan changes the limits**, after old and new values were shown and confirmed with a reason | client page of the Super Admin, Plan | – | `B/core/clients.py` (`change_plan`) |
+| 13 | **Done (M45): the credits of a month are enforced** where a run of an automation sets its limit aside; 0 = no limit. Runs started outside an automation are not counted, as with the spend limit | set small credits, start a run: `CLIENT_CREDITS_USED_UP` | – | `B/workflows/automation/store.py` (`_budget_checks`) |
 | 14 | **No billing.** No price, invoice or payment | `/platform/plans` | separate decision and project | – |
-| 15 | **Old incidents stay frozen on `/health`**, and no button acknowledges them | stop and start a service, open `/health` | an audited action, or clear text with the command. Today: `watchdog ack` or `reset` in the container | `B/sandbox/watchdog_router.py`, `B/analytics/watchdog/__main__.py` |
+| 15 | **Done (M45): a platform administrator acknowledges an incident** with a reason, and the page says what it means. Closing it stays with a named person at the watchdog's own command | stop and start a service, open `/health` | – | `B/core/incident_ack.py`, `F/src/components/m45/WatchdogIncidents.tsx` |
 | 16 | **Closed (Mission 45):** a YouTube job is planned on the page of the approved piece, with a preview | `/content/[contentId]`: "Plan for YouTube" | – | `F/src/components/m44/PlanYouTube.tsx` |
 | 17 | **Cloudinary is not usable on a server yet**; media stays on the volume | `BN_MEDIA_STORE_BACKEND` unset | named security review, host firewall, then the overlay | `D/topology/compose.media-egress.yml` |
 | 18 | **No model looks at finished pictures or videos** (D-10) | – | until then a person looks at every piece | `B/connectors/provider_gateway.py` |
@@ -72,14 +72,14 @@ value (`B/config/settings.py`).
 
 | # | Issue | Recommended fix | File |
 |---|---|---|---|
-| 24 | `/demo` stays in the menu in production | hide it outside development | `F/src/lib/nav.ts`, `F/src/lib/portal.ts` |
+| 24 | **Done (M45):** `/demo` exists only on a development computer | – | `F/src/lib/nav.ts` (`menuFor`) |
 | 25 | Proxy accepts 50 MB, the app 64 MB | set about 70 MB after review | `D/proxy/Caddyfile.example`, `F/src/lib/media-tools.ts` |
 | 26 | The API has no FFmpeg by design: it stores new provider speech without measuring it, and `/render/renderer` says unavailable | keep; say so on the page | `B/media/render/engine.py` |
 | 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
 | 28 | The entry of a real run that stored no file is labelled TEST FIXTURE (D-65) | correct the label | `B/core/content_items.py` |
 | 29 | WhatsApp jobs: several pictures and text-only pieces are built (Mission 45). **No production format makes a text-only piece yet**: a run without files is held as `NOTHING_TO_REVIEW` | production run without files | a text-only format that sets `text_only` in its state | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
 | 30 | Hindi risk notice is a draft (D-13) | a financial reviewer approves it | `B/media/creative/wording.json` |
-| 31 | All signed-out visitors share one rate limit | pass on the address safely | `B/core/rate_limit.py` |
+| 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |
 | 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
 
 ## Creative defects of the four revised pieces

@@ -9,13 +9,13 @@ through its placed release, as a WhatsApp job already is. Nothing opens: the gat
 Downgrade refuses while a YouTube release or a real authorization exists: neither has a place in the older tables.
 
 Revision ID: 0064_youtube_release
-Revises: 0061_owner_test_budget
+Revises: 0063_platform_admins
 """
 
 from alembic import op
 
 revision = "0064_youtube_release"
-down_revision = "0061_owner_test_budget"
+down_revision = "0063_platform_admins"
 branch_labels = None
 depends_on = None
 

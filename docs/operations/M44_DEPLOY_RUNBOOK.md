@@ -75,6 +75,7 @@ bn exec worker-core python -c "import urllib.request as u; print(u.urlopen('http
 bn run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin --issuer <issuer> --subject <sub> --actor <id> --confirm-first-admin  # works once
 ```
 
+A second administrator belongs to the start: `request-admin` on the server, confirmed by the first one at `/admin` (`handover/SUPER_ADMIN_SETUP.md`, section 5).
 Then the administrator signs in with two steps, creates one test client and checks that a second client cannot see it.
 **Monitoring:** fill `/etc/brain-nexus/monitoring.env` and `monitoring/` (`infra/deploy/monitoring/*.example`), start
 `compose.monitoring.yml` with the profiles `server app-local postgres workers metrics-agent`. Alerts reach **nobody** until you write `webhook` or

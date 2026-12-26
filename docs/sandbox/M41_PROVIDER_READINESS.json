@@ -70,7 +70,7 @@
     "READY": 6
   },
   "definition": {
-    "definition_sha256": "60afa507b8c8a7572cf600c9557166126ca90f838b200b0820bc98fbe3b4135d",
+    "definition_sha256": "aeb1d355b42fdb3a764c87095b7c77f9da01c28e2c353a1bcfcab60ecdc29585",
     "version": "2026-12-25.2"
   },
   "first_stage_blocking": [
@@ -105,14 +105,14 @@
   ],
   "first_stage_plan": {
     "conflicts": [],
-    "max_usd": "5.0337",
+    "max_usd": "6.5337",
     "pending_owner": [
       "price:avatar_6",
       "price:elevenlabs",
       "price:openai_image",
       "price:openai_text"
     ],
-    "stage_maximum": "at most USD 5.0337 (the owner still confirms the price of: avatar_6, elevenlabs, openai_image, openai_text)"
+    "stage_maximum": "at most USD 6.5337 (the owner still confirms the price of: avatar_6, elevenlabs, openai_image, openai_text)"
   },
   "generated_on": "2026-12-26",
   "generator": "apps/backend/scripts/m41_provider_readiness.py (offline: tools without --db)",
@@ -341,18 +341,18 @@
       "derivation": "owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
       "item": "D10",
       "label": "ESTIMATED",
-      "max_microcredits": 3000000,
-      "max_per_request_microcredits": 1600000,
-      "max_usd": "3.0000",
+      "max_microcredits": 4500000,
+      "max_per_request_microcredits": 1800000,
+      "max_usd": "4.5000",
       "model_id": "heygen-avatar-6",
       "provider_id": "heygen",
-      "requests": 2,
+      "requests": 3,
       "stage": "smoke",
       "step": "avatar_6",
       "title": "Presenter Short: placing a stop-loss: presenter clips",
       "units": {
         "kind": "second",
-        "maximum": 30
+        "maximum": 45
       }
     },
     {
@@ -788,10 +788,10 @@
           "source": "apps/backend/src/brain_nexus/media/benchmark/costs.py",
           "status": "PENDING_OWNER",
           "value": {
-            "derivation": "2 request(s) for D10; owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
+            "derivation": "3 request(s) for D10; owner's signed-in account (read 2026-12-25): from USD 0.05 a second; upper bound twice that",
             "label": "ESTIMATED",
-            "max_microcredits": 3000000,
-            "max_usd": "3.0000"
+            "max_microcredits": 4500000,
+            "max_usd": "4.5000"
           }
         },
         {

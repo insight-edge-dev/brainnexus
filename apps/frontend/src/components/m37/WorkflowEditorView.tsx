@@ -23,7 +23,7 @@ import { emptyHistory, record, redo, undo, type History } from "../../lib/editor
 import { issueText, sideBySide } from "../../lib/editor-issues";
 import { accountIneligible, settingsErrors } from "../../lib/automation-settings";
 import { FLOW_NODE_W, FLOW_NODE_H, foldedLayout, type FlowEdgeData, type FlowNodeData } from "../../lib/flow-graph";
-import { automationsApi, intentKey, microcredits, type AutomationDetail, type Catalog, type Definition, type Estimate, type Issue, type ValidationOut } from "../../lib/multiclient-client";
+import { automationHref, automationsApi, intentKey, microcredits, type AutomationDetail, type Catalog, type Definition, type Estimate, type Issue, type ValidationOut } from "../../lib/multiclient-client";
 import { humanize } from "../../lib/format";
 import { lengthText } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -41,7 +41,7 @@ import "../avatar-studio/studio.css";
 import { deskOf } from "../avatar-studio/desk";
 import { ActionError, ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
-function Header({ a }: { a?: AutomationDetail }) {
+function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | null }) {
   return (
     <PageHeader
       eyebrow="Automation Studio · Workflow editor"
@@ -49,7 +49,7 @@ function Header({ a }: { a?: AutomationDetail }) {
       subtitle="Compose a workflow from the approved node catalogue. Saving creates a new draft version; it runs only after backend validation, an independent approval and activation. The editor itself executes nothing."
       actions={
         a ? (
-          <Link href={`/automations/${encodeURIComponent(a.automation_id)}`} className="btn">
+          <Link href={automationHref(a.automation_id, tenant, a.brand_id)} className="btn">
             Back to automation
           </Link>
         ) : undefined
@@ -94,7 +94,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
         const a = auto.state.data as AutomationDetail;
         return (
           <>
-            <Header a={a} />
+            <Header a={a} tenant={tp} />
             {a.latest_definition ? (
               <Editor key={`${a.automation_id}-${a.latest_version}`} mode={mode} scope={scope} a={a} catalog={catalog.state.data as Catalog} save={save} onSaved={auto.refresh} />
             ) : (
@@ -410,7 +410,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
             void extra.run(async () => {
               const r = await automationsApi.clone(tp, a.automation_id, name);
               setCopying(false);
-              router.push(`/automations/${encodeURIComponent(r.automation_id)}/editor`);
+              router.push(automationHref(r.automation_id, tp, a.brand_id, "/editor"));
               return `Duplicated as ${r.name}.`;
             })
           }

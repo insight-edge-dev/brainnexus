@@ -152,7 +152,7 @@ def _membership_view(r: Any, privileged: frozenset[str]) -> dict[str, Any]:
 def bootstrap_platform_admin(db: Any, settings: Any, *, issuer: str, subject: str, actor_id: str) -> dict[str, Any]:
     """The first platform administrator of a server (``scripts/deploy_identity.py``; no API reaches this).
 
-    One time only: refused (``PLATFORM_ADMIN_EXISTS``) as soon as the operator tenant holds, or ever held, a
+    One time only (further ones: ``core.platform_admins``): refused (``PLATFORM_ADMIN_EXISTS``) as soon as the operator tenant holds, or ever held, a
     ``platform_admin`` membership. One transaction, serialized by an advisory lock, on the application role under
     forced RLS: membership and audit record are written together or not at all. It grants no session and no sign-in:
     the person still signs in at the identity provider, which must assert the role and prove MFA."""
@@ -211,6 +211,13 @@ class IdentityAdmin:
     def _not_self(admin: AdminContext, *, actor_id: str | None = None, user_id: str | None = None) -> None:
         if (actor_id and actor_id == admin.actor_id) or (user_id and admin.user_id and user_id == admin.user_id):
             raise AdminError(403, "SELF_ADMINISTRATION", "an administrator cannot change their own access")
+
+    @staticmethod
+    def _keep_one(conn: Connection, admin: AdminContext, user_id: str) -> None:
+        """Mission 45: an administrator of the platform organization cannot take away its last platform administrator."""
+        from brain_nexus.core.platform_admins import keep_one
+
+        keep_one(conn, admin.tenant_id, user_id)
 
     @staticmethod
     def _check_scope(conn: Connection, tenant_id: str, brand_id: str | None, property_id: str | None) -> None:
@@ -312,6 +319,7 @@ class IdentityAdmin:
             rs = self._check_roles(roles, old["kind"])
             if rs == frozenset(old["roles"]):
                 return _membership_view(old, self.policy.privileged_roles)
+            self._keep_one(conn, admin, str(old["user_id"]))
             conn.execute(text("UPDATE tenant_memberships SET active = false, revoked_at = now(), revoked_by = :by"
                               " WHERE membership_id = :m AND active"), {"m": membership_id, "by": admin.actor_id})
             revoked = self._revoke_where(conn, "membership_id = :m", {"m": membership_id}, reason="revoked",
@@ -335,6 +343,7 @@ class IdentityAdmin:
             self._not_self(admin, actor_id=old["actor_id"], user_id=str(old["user_id"]))
             if not old["active"]:
                 raise AdminError(409, "MEMBERSHIP_INACTIVE", "membership already removed")
+            self._keep_one(conn, admin, str(old["user_id"]))
             conn.execute(text("UPDATE tenant_memberships SET active = false, revoked_at = now(), revoked_by = :by"
                               " WHERE membership_id = :m AND active"), {"m": membership_id, "by": admin.actor_id})
             revoked = self._revoke_where(conn, "user_id = :u", {"u": old["user_id"]}, reason="actor_revoked",
@@ -364,6 +373,8 @@ class IdentityAdmin:
                 raise AdminError(404, "NOT_FOUND", "user not found in this tenant")
             if admin.actor_id in actors:
                 raise AdminError(403, "SELF_ADMINISTRATION", "an administrator cannot change their own access")
+            if status != "active":
+                self._keep_one(conn, admin, user_id)
             cur = conn.execute(text("SELECT status FROM tenant_account_status WHERE tenant_id = :t AND user_id = :u"
                                     " FOR UPDATE"), {"t": admin.tenant_id, "u": user_id}).scalar()
             previous = cur or "active"

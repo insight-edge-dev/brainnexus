@@ -26,7 +26,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError
+from brain_nexus.core.clients import ClientError, is_platform_admin
 
 TAKEOVER_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 FENCED = "TAKEOVER_FENCED"
@@ -109,7 +109,8 @@ class TakeoverStore:
         self._audit = audit_fn  # (conn, tenant, brand, actor, event, ref, detail)
 
     def get(self, p: Principal, tid: str, brand: str) -> dict[str, Any]:
-        if p.scope.tenant_id != tid or p.scope.brand_id not in (None, brand):
+        # Mission 45: a platform administrator may see who has control; taking over stays with the client (``_authorize``)
+        if not is_platform_admin(p) and (p.scope.tenant_id != tid or p.scope.brand_id not in (None, brand)):
             raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         with self.db.scoped(tid) as conn:
             self._brand(conn, tid, brand)
