@@ -103,9 +103,9 @@ function ruleReady(r: DraftRule): boolean {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Compliance"
+      eyebrow="Operations"
       title="Policy & Rights"
-      subtitle="W26: a rule, licence or jurisdiction change becomes a new, hashed policy version. Approvals it invalidates are revoked, linked calendar entries held, prepared schedules cancelled and memory built on expired sources retracted. A human then confirms or reverts the version. Policy only gets stricter here, and nothing is published."
+      subtitle="Record a changed rule, licence or law. Approvals and plans it makes invalid are taken back at once; a person then confirms or withdraws the change. Rules can only become stricter here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -322,7 +322,7 @@ function ChangeForm({ brandId, onDone }: { brandId: string; onDone: () => void }
         </label>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !ready} data-testid="policy-submit">
-            <Icon name="shield" size={14} /> {busy ? "Applying…" : "Apply change (W26)"}
+            <Icon name="shield" size={14} /> {busy ? "Applying…" : "Apply change"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -453,7 +453,7 @@ export function PolicyView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">Brand policy versions are stored by the local backend. Offline Demo Mode has no policy to show.</Notice>
+        <Notice tone="warn">Brand policy versions are stored by the system. Offline Demo Mode has no policy to show.</Notice>
         <RegistriesPanel mode={mode} brandId="" />
       </>
     );

@@ -161,7 +161,7 @@ export interface BackfillDraft {
 export function backfillErrors(d: BackfillDraft): string[] {
   const out: string[] = [];
   if (!d.brandId) out.push("No brand in scope");
-  if (!(W02_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W02 trigger");
+  if (!(W02_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Demand window", d.demandStart, d.demandEnd));
   out.push(...windowErrors("Content window", d.contentStart, d.contentEnd, false));
   out.push(...sourceErrors(d.sources));
@@ -239,7 +239,7 @@ export interface SignalsDraft {
 export function signalsErrors(d: SignalsDraft): string[] {
   const out: string[] = [];
   if (!d.brandId) out.push("No brand in scope");
-  if (!(W03_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W03 trigger");
+  if (!(W03_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...sourceErrors(d.sources));
   if (d.signals.length > 50) out.push("Signals: at most 50");
   d.signals.forEach((r, i) => {

@@ -76,7 +76,7 @@ const COLLECTORS: { value: Collector; label: string }[] = [
 const PURPOSES: { value: Purpose; label: string }[] = [
   { value: "reporting", label: "Reporting" },
   { value: "ai_analysis", label: "AI analysis (separately authorized; never for restricted data)" },
-  { value: "retention", label: "Retention (90 sandbox days)" },
+  { value: "retention", label: "Kept for 90 days" },
 ];
 const ENTRY_LABEL: Record<string, string> = {
   COVERED_MANUAL: "Covered (manual)",
@@ -164,9 +164,9 @@ export function outcomeOf(r: ManualEvidenceResult): { tone: string; label: strin
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Analytics"
+      eyebrow="Insights"
       title="Manual Evidence"
-      subtitle="W04 permitted manual data fallback: when a connector is missing, out of quota, denied, delayed or restricted, an authorized person files what they read on the platform's own screens. Platform Compliance checks the method and purposes (scraping and API claims are blocked), Data Verification labels each observation manual (stale readings become refresh tickets, a gap stays missing and is never zero), Analytics updates coverage and Knowledge & Memory assembles a snapshot that a human approves. Nothing is fetched, scraped or published."
+      subtitle="When a platform gives no figures by itself, a person can enter what they read on the platform's own screens. Such figures stay marked as entered by hand, and a second person approves them before they count."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -186,7 +186,7 @@ function DefinitionsCard({ defs, offline }: { defs: Definitions; offline?: boole
           <h2>
             {platformLabel(defs.platform)} metric definitions <SyntheticLabel />
           </h2>
-          <p>{offline ? "Offline copy of the sandbox registry. " : ""}Native definitions only: never comparable with another platform, and people counts are never summed into unique people.</p>
+          <p>{offline ? "Offline copy. " : ""}Native definitions only: never comparable with another platform, and people counts are never summed into unique people.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -519,12 +519,12 @@ function EvidenceForm({
         </fieldset>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={openReview} disabled={busy || !brandId || !ready} data-testid="evidence-review">
-            <Icon name="file" size={14} /> Review before filing (W04)
+            <Icon name="file" size={14} /> Review before filing
           </button>
         </div>
         {offlineDone && (
           <div role="status" data-testid="evidence-result" data-status="NOT_FILED">
-            <Notice tone="warn">Offline Demo Mode: nothing was filed and no snapshot exists. Connect the local backend to run W04.</Notice>
+            <Notice tone="warn">Offline Demo Mode: nothing was filed and no snapshot exists. Open the connected application to file it.</Notice>
           </div>
         )}
         {result && <Outcome result={result} defs={defs} />}
@@ -533,7 +533,7 @@ function EvidenceForm({
       {review && (
         <ConfirmDialog
           title="File this manual evidence?"
-          confirmLabel={offline ? "Confirm (offline: nothing is filed)" : "File manual evidence (W04)"}
+          confirmLabel={offline ? "Confirm (offline: nothing is filed)" : "File manual evidence"}
           busy={busy}
           onConfirm={confirm}
           onCancel={() => setReview(null)}
@@ -609,7 +609,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
           <h2>
             Snapshots and runs <SyntheticLabel />
           </h2>
-          <p>Every W04 run of this brand, newest first. Approving a snapshot keeps it as manual evidence; it is still never written to the AI index here.</p>
+          <p>All entries of this brand, newest first. Approving one keeps it as evidence entered by hand; the AI does not learn from it.</p>
         </div>
       </div>
       <div className="card-body">
@@ -780,8 +780,7 @@ function OfflineEvidence() {
       <Header />
       <div className="stack">
         <Notice tone="warn">
-          Offline Demo Mode: the definitions below are a synthetic offline copy of the sandbox registry for {brand.label}. Evidence is filed and snapshots are stored only by the local
-          backend; nothing is filed here.
+          Offline Demo Mode: the definitions below are a copy with test data for {brand.label}. Nothing is filed here.
         </Notice>
         <div className="grid grid-2">
           <ChannelPicker channels={channels} value={channel.channel_id} onChange={setChannelId} />
@@ -792,7 +791,7 @@ function OfflineEvidence() {
         ) : (
           <LoadingState label="Preparing the form…" rows={1} />
         )}
-        <Notice tone="info">Snapshots and runs are stored by the local backend. Offline Demo Mode has none to show.</Notice>
+        <Notice tone="info">Snapshots and runs are stored by the system. Offline Demo Mode has none to show.</Notice>
       </div>
     </>
   );

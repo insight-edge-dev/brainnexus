@@ -57,7 +57,7 @@ export const NAV_GROUPS: NavGroup[] = [
     // Mission 37 (PROPOSED beyond RC4): multi-client SaaS foundations, synthetic sandbox only.
     label: "Clients & Automation",
     items: [
-      { href: "/platform", label: "Platform Admin", icon: "server" },
+      { href: "/platform", label: "Platform Overview", icon: "server" },
       { href: "/platform/clients", label: "Clients", icon: "users" },
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/release", label: "Release Origin", icon: "shield" },
@@ -67,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
       { href: "/settings/content", label: "Content Settings", icon: "settings" },
+      { href: "/spending", label: "Spending Approvals", icon: "spend" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
       { href: "/executions", label: "Executions", icon: "activity" },
     ],
@@ -75,8 +76,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Category Intelligence",
     items: [
-      { href: "/platform/taxonomy", label: "Taxonomy (Super Admin)", icon: "layers" },
-      { href: "/platform/taxonomy/authorizations", label: "Client Taxonomy Access", icon: "lock" },
+      { href: "/platform/taxonomy", label: "Subject Areas", icon: "layers" },
+      { href: "/platform/taxonomy/authorizations", label: "Subject Areas per Client", icon: "lock" },
       { href: "/platform/knowledge", label: "Shared Knowledge Review", icon: "globe" },
       { href: "/workspace/niches", label: "Brand Niches", icon: "brand" },
       { href: "/workspace/strategy", label: "Content Strategy", icon: "file" },
@@ -92,7 +93,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Operations",
     items: [
       { href: "/platforms", label: "Platforms & Channels", icon: "platforms" },
-      { href: "/workflows", label: "Workflows", icon: "workflows" },
       { href: "/runs", label: "Workflow Runs", icon: "activity" },
       { href: "/onboarding", label: "Brand Onboarding", icon: "brand" },
       { href: "/pipeline", label: "Content Pipeline", icon: "layers" },
@@ -130,9 +130,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Administration",
     items: [
-      { href: "/session", label: "Session & Sign-in", icon: "user" },
-      { href: "/admin", label: "Tenant administration", icon: "user" },
-      { label: "Settings", icon: "settings", planned: true },
+      { href: "/session", label: "My Account", icon: "user" },
+      { href: "/admin", label: "People & Access", icon: "user" },
     ],
   },
 ];

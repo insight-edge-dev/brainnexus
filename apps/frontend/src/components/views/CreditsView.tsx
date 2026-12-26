@@ -44,9 +44,9 @@ function Delta({ value }: { value: number }) {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · W30"
+      eyebrow="Insights"
       title="Credit Ledger"
-      subtitle="Synthetic test credits only: the sandbox wallet, its append-only ledger, reservations, settlements and releases, the reconciliation of entries against the balance, and the price book (synthetic or pending-owner rates, never commercial). Nothing here bills, collects a payment, issues an invoice or buys a top-up; credits have no monetary value."
+      subtitle="The test credits of a brand: balance, what was reserved and used, and the price list behind it. Test credits are not money, and nothing is billed here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>

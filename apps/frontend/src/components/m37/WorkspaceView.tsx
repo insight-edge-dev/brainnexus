@@ -59,9 +59,9 @@ import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote
 function Header() {
   return (
     <PageHeader
-      eyebrow="Client workspace"
+      eyebrow="Workspace"
       title="Workspace"
-      subtitle="One client organization and its brands: settings, connected accounts, knowledge base and activity. Synthetic sandbox only, live publishing OFF."
+      subtitle="One organization and its brands: settings, connected channels, people, knowledge, activity and use."
     />
   );
 }
@@ -544,11 +544,11 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
         >
           <p>
             {transition.to === "connected_synthetic"
-              ? "A synthetic connection only: no real platform authorization is made and live publishing stays OFF."
+              ? "A test connection only: no real platform authorization is made and live publishing stays OFF."
               : transition.to === "disabled"
                 ? "Suspending the account stops every automation from targeting it; its history stays readable."
                 : transition.to === "draft" && transition.a.status === "disabled"
-                  ? "Resuming returns the account to draft: it must be authorized again (synthetic) before automations can target it."
+                  ? "Resuming returns the account to draft: it must be authorized again (test data) before automations can target it."
                   : "The change is versioned and audited."}
           </p>
         </ReasonDialog>
@@ -595,7 +595,7 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
   const chosen = connectors?.find((c) => c.platform === platform) ?? null;
   const errs = [
     !platform ? "Platform: required" : null,
-    chosen && chosen.state !== "ENABLED_PLANNING" ? `${chosen.label} is ${PLATFORM_STATE_TEXT[chosen.state] ?? chosen.state}: ${chosen.reason}. The backend records it as disabled.` : null,
+    chosen && chosen.state !== "ENABLED_PLANNING" ? `${chosen.label} is ${PLATFORM_STATE_TEXT[chosen.state] ?? chosen.state}: ${chosen.reason}. The system records it as disabled.` : null,
     !handle.trim() ? "Handle: required" : textSecretErr("Handle", handle),
     !name.trim() ? "Display name: required" : textSecretErr("Display name", name),
     credentialErr(cred),
@@ -897,7 +897,7 @@ function Knowledge({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSc
               })
           }
         >
-          <p>Only approved chunks may support a claim. The backend refuses a review by the chunk&apos;s own author.</p>
+          <p>Only approved chunks may support a claim. The system refuses a review by the chunk&apos;s own author.</p>
         </ReasonDialog>
       ) : null}
       <div className="grid grid-2">
@@ -1100,7 +1100,7 @@ function Activity({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
                         </div>
                         <div className="list-sub">
                           <code>{shortId(r.run_id)}</code> · {r.created_at ? formatUtc(r.created_at) : "time not reported"}
-                          {r.error_code ? ` · ${r.error_code}` : ""} · synthetic
+                          {r.error_code ? ` · ${r.error_code}` : ""} · test
                         </div>
                       </div>
                     </li>
@@ -1202,7 +1202,7 @@ function BillingBody({ d }: { d: UsageOut }) {
         <KpiCard testId="billing-allocation" label="Credits per month" icon="spend" value={d.credit_allocation_microcredits === 0 ? "no limit" : microcredits(d.credit_allocation_microcredits)} note="a run over them does not start" />
         <KpiCard testId="billing-limit" label="Monthly spend limit" icon="shield" value={microcredits(d.spend_limit_microcredits)} />
         <KpiCard testId="billing-reserved" label="Reserved ceilings" icon="layers" value={microcredits(d.reserved_ceiling_microcredits)} note={d.month ? `month ${d.month}` : "current month"} />
-        <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={`real spend ${d.real_spend_authorized === false ? "not authorized" : "not reported"}`} />
+        <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={d.real_spend_authorized ? "money is allowed for real AI content, see Spending approvals" : "no money is allowed for real AI content"} />
       </section>
       <p className="small muted">Credits are limits and simulated costs, not prices or invoices. No price is shown until the owner sets one.</p>
       {alerts.length ? (
@@ -1273,7 +1273,7 @@ function BillingBody({ d }: { d: UsageOut }) {
                     <th scope="col">Provider</th>
                     <th scope="col">Operation</th>
                     <th scope="col" className="num">Requests</th>
-                    <th scope="col" className="num">Mock</th>
+                    <th scope="col" className="num">Simulated</th>
                     <th scope="col" className="num">Cost</th>
                   </tr>
                 </thead>

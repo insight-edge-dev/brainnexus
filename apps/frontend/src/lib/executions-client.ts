@@ -2,7 +2,7 @@
  * Mission 43 (operator-approved, beyond RC4; sandbox, pre-T00): typed client and pure helpers of the execution pages
  * (/sandbox/v1/executions). Every state shown comes from the backend's stored records.
  */
-import type { ExecutionGraphOut, ExecutionPage, NodeInspector, RunDecisionOut } from "../contracts/generated";
+import type { ExecutionGraphOut, ExecutionPage, NodeInspector, ProviderHoldOut, RunDecisionOut } from "../contracts/generated";
 import { qs, seg } from "./multiclient-client";
 import { ldKey } from "./category-intel";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
@@ -45,8 +45,29 @@ export const executionsApi = {
 /** A Central Brain run that has not ended: a person continues it or ends it. */
 export const runDecision = {
   go: (t: string | null, id: string) => sandboxPost<RunDecisionOut>(`executions/workflow/${seg(id)}/continue${qs({ tenant_id: t })}`, {}, ldKey("run")),
+  /** Mission 45: wait for the provider that is away, or go on with another approved engine. It orders nothing. */
+  provider: (t: string | null, id: string, choice: "wait" | "other_engine", engine?: string) =>
+    sandboxPost<ProviderHoldOut>(`executions/production/${seg(id)}/provider-choice${qs({ tenant_id: t })}`, { choice, ...(engine ? { engine } : {}) }, ldKey("run")),
   end: (t: string | null, id: string, reason: string) => sandboxPost<RunDecisionOut>(`executions/workflow/${seg(id)}/end${qs({ tenant_id: t })}`, { reason }, ldKey("run")),
 };
+
+const count = (n: number, part: string) => `${n} ${part}${n === 1 ? "" : "s"}`;
+function counted(parts: readonly string[]): string {
+  const by = new Map<string, number>();
+  for (const p of parts) by.set(p, (by.get(p) ?? 0) + 1);
+  return [...by].map(([p, n]) => count(n, p)).join(", ");
+}
+
+/** Which parts are held, and which were not even ordered because of it. */
+export function heldText(h: Pick<ProviderHoldOut, "held" | "provider">): string {
+  const of = (b: "unavailable" | "not_ordered") => counted(h.held.filter((x) => x.because === b).map((x) => x.part));
+  const rest = of("not_ordered");
+  return `This piece is held because ${h.provider} is unavailable. Missing because of it: ${of("unavailable")}.${rest ? ` Not ordered any more: ${rest}.` : ""}`;
+}
+
+/** What is made already and is not paid for twice. */
+export const keptText = (h: Pick<ProviderHoldOut, "kept">): string =>
+  h.kept.length ? `Already made and kept: ${h.kept.map((k) => count(k.count, k.part)).join(", ")}.` : "Nothing was made before it stopped.";
 
 /** "Until 24 Dec" includes the whole day: the backend's upper bound is exclusive. */
 export function dayAfter(day: string): string | null {

@@ -62,9 +62,9 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
       <PageHeader eyebrow="Administration · Access" title="Completing sign-in" subtitle="Exchanging the identity provider response for a server-side session." />
       <div className="stack" data-testid="auth-callback" data-state={offline ? "OFFLINE" : state.kind}>
         {offline ? (
-          <Notice tone="warn">Offline Demo Mode: there is no backend, so sign-in cannot complete here. <SyntheticLabel /></Notice>
+          <Notice tone="warn">Offline Demo Mode: sign-in cannot complete here. <SyntheticLabel /></Notice>
         ) : state.kind === "done" ? (
-          <Notice tone="ok">Signed in as {state.actor}. Roles are display only; the backend decides every authorization.</Notice>
+          <Notice tone="ok">Signed in as {state.actor}. Roles are display only; the system decides every authorization.</Notice>
         ) : state.kind === "error" ? (
           <Notice tone="bad">Sign-in refused: {state.message}</Notice>
         ) : (

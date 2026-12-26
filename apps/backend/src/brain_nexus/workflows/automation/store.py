@@ -1449,7 +1449,7 @@ class AutomationStore:
                          {"o": _fire_outcome(status), "s": status, "e": err, "t": tid, "r": uuid.UUID(run_id)})
             escalation = None
             if run.get("schedule_id") and run["trigger"] == "schedule" and not (
-                    durable and status == "failed" and EV.retry_delay(run) is not None):
+                    durable and status == "failed" and EV.retry_delay({**run, "detail": {**run["detail"], "result": result}}) is not None):
                 escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id)
             out = row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                    {"r": uuid.UUID(run_id)}).mappings().one())
@@ -1852,19 +1852,22 @@ class AutomationStore:
                 prod_id = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND"
                                             " idempotency_key=:k"),
                                        {"t": tid, "k": f"production-b9c:automation:{run['run_id']}"}).scalar()
+        simulated = not result.get("paid")
         progress: dict[str, Any] = {"production_run_id": prod_id, "stages": [], "counts": {}, "run_status": None,
                                     "waiting_for": result.get("waiting_for")}
         if prod_id:
             try:
                 from brain_nexus.agents.central_brain.production_b9c import KIND, ProductionCoordinator
+                from brain_nexus.agents.central_brain.production_b9c import simulated as is_simulated
                 from brain_nexus.agents.central_brain.service import CentralBrain
 
                 prow = CentralBrain(self.db, self.settings).store.get(tid, run["brand_id"], prod_id)
                 if prow is not None and (prow.get("objective") or {}).get("kind") == KIND:
+                    simulated = is_simulated(prow)
                     view = ProductionCoordinator.view(prow)
                     client = is_client(p)
                     progress["run_status"] = view.get("run_status")
-                    finished = view.get("run_status") not in (None, "RUNNING")
+                    finished = view.get("run_status") not in (None, "PLANNED", "QUEUED", "RUNNING")
                     progress["stages"] = [_stage_view(st, finished, client) for st in view.get("stages") or []]
                     for st in progress["stages"]:
                         progress["counts"][st["status"]] = progress["counts"].get(st["status"], 0) + 1
@@ -1889,6 +1892,7 @@ class AutomationStore:
                       "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/retry"},
             "cancel": {"allowed": run["status"] not in TERMINAL and human_author,
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
+        run["synthetic"] = simulated
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
         fire_view = wire_times(row(fire)) if fire else None
@@ -1898,7 +1902,7 @@ class AutomationStore:
                                     for h in (fire_view.get("history") or []) if isinstance(h, dict)]
         return {"run": run, "status": run["status"], "production_run_id": prod_id, "stages": progress["stages"],
                 "progress": progress, "failure": failure, "controls": controls,
-                "fire": fire_view, "timing": run_timing(run), "synthetic": True, "published": False}
+                "fire": fire_view, "timing": run_timing(run), "synthetic": simulated, "published": False}
 
     def version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
         """One version row with its full definition (Studio version diff)."""

@@ -52,6 +52,8 @@ import { ProviderOrders } from "../m44/ProviderOrders";
 import { StoryboardPanel } from "../m44/Storyboard";
 import { LifecycleStrip } from "../m43/Lifecycle";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
+import { PieceKeeping } from "../m45/PieceKeeping";
+import { PieceSources } from "../m45/PieceSources";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -59,18 +61,19 @@ import { Kv, SectionGate } from "./common";
 
 registerErrorText(CONTENT_ERROR_TEXT);
 
-type Tab = "preview" | "script" | "timeline" | "quality" | "versions" | "history";
+type Tab = "preview" | "script" | "sources" | "timeline" | "quality" | "versions" | "history";
 const TABS: { key: Tab; label: string }[] = [
   { key: "preview", label: "Preview" },
   { key: "script", label: "Script & captions" },
+  { key: "sources", label: "Sources" },
   { key: "timeline", label: "Timeline" },
   { key: "quality", label: "Quality" },
   { key: "versions", label: "Versions" },
   { key: "history", label: "Revisions" },
 ];
 /** Where the outputs of a lifecycle phase are on this page. Approval, schedule and receipts have their own cards. */
-const OUTPUT_TAB: Partial<Record<ContentPhaseOutput["kind"], Tab>> = { media: "preview", script: "script", quality: "quality" };
-const OUTPUT_CARD: Partial<Record<ContentPhaseOutput["kind"], string>> = { approval: "content-approval-h", schedule: "content-schedule-h", publication: "content-schedule-h", performance: "content-schedule-h", research: "content-about-h" };
+const OUTPUT_TAB: Partial<Record<ContentPhaseOutput["kind"], Tab>> = { media: "preview", script: "script", quality: "quality", research: "sources" };
+const OUTPUT_CARD: Partial<Record<ContentPhaseOutput["kind"], string>> = { approval: "content-approval-h", schedule: "content-schedule-h", publication: "content-schedule-h", performance: "content-schedule-h" };
 type Dialog = "approve" | "reject" | "revision" | "regenerate" | "resume" | "retry";
 
 export function ContentDetailView({ mode, contentId, tenant, version }: { mode: ApiMode; contentId: string; tenant: string | null; version: number | null }) {
@@ -162,6 +165,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
               <div role="tabpanel" data-testid={`content-panel-${tab}`}>
                 {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}:${focus ?? ""}`} mode={mode} d={d} tenant={tenant} initial={focus} /> : null}
                 {tab === "script" ? <ScriptPanel d={d} /> : null}
+                {tab === "sources" ? <PieceSources d={d} /> : null}
                 {tab === "timeline" ? <TimelinePanel d={d} /> : null}
                 {tab === "quality" ? <QualityPanel d={d} /> : null}
                 {tab === "versions" ? <VersionsPanel mode={mode} d={d} tenant={tenant} onVersion={choose} /> : null}
@@ -492,7 +496,7 @@ function ScriptPanel({ d }: { d: ContentItemDetail }) {
       <div className="card-head">
         <h2>{s.title ?? "Script"}</h2>
         <span className="small muted">
-          {s.chars} characters{s.truncated ? " (shown truncated)" : ""} · {s.synthetic ? "synthetic sandbox output" : "generated"}
+          {s.chars} characters{s.truncated ? " (shown truncated)" : ""} · {s.synthetic ? "test output" : "generated"}
         </span>
       </div>
       <div className="card-body stack">
@@ -506,7 +510,7 @@ function ScriptPanel({ d }: { d: ContentItemDetail }) {
           <Kv label="Tags" value={s.tags.length ? s.tags.join(", ") : null} />
           <Kv label="Alt text" value={s.alt_texts.length ? s.alt_texts.join(" · ") : null} />
           <Kv label="Workflow" value={s.workflow_id} mono />
-          <Kv label="Payload hash" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
+          <Kv label="Checksum" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
         </dl>
       </div>
     </div>
@@ -844,7 +848,7 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
   return (
     <div className="card-body stack">
       <Notice tone="info">
-        {sameScript ? "The two versions carry the same script (identical payload hash)." : "The scripts differ (different or missing payload hashes)."}
+        {sameScript ? "The two versions carry the same script (identical)." : "The scripts differ."}
         {same ? " This file is identical in both versions." : ""}
       </Notice>
       {choices.length > 1 ? (
@@ -1010,7 +1014,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
           ) : (
             <Notice tone="info">
               <strong>Not published.</strong> {p.note}
-              {p.synthetic_deliveries ? ` ${p.synthetic_deliveries} synthetic delivery record(s) exist; they are never a publication.` : ""}
+              {p.synthetic_deliveries ? ` ${p.synthetic_deliveries} test delivery record(s) exist; they are never a publication.` : ""}
             </Notice>
           )}
         </div>
@@ -1038,7 +1042,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
             <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
               {d.performance.observations.map((o) => (
                 <li key={o.metric}>
-                  {humanize(o.metric)}: {o.value ?? "not reported"} {d.performance.synthetic ? "(synthetic observation)" : ""}
+                  {humanize(o.metric)}: {o.value ?? "not reported"} {d.performance.synthetic ? "(test data)" : ""}
                 </li>
               ))}
             </ul>
@@ -1091,7 +1095,7 @@ function DetailsCard({ d, tenant }: { d: ContentItemDetail; tenant: string | nul
             <strong className="small">Supplier usage (internal)</strong>
             <dl className="kv">
               <Kv label="Provider requests" value={c.provider_requests} />
-              <Kv label="Mock requests" value={c.mock_requests} />
+              <Kv label="Simulated requests" value={c.mock_requests} />
               <Kv label="Real requests" value={c.real_requests} />
               <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : usdText(c.real_spent_microcredits)} />
               <Kv label="Automation estimate" value={c.automation_estimated_microcredits === null ? null : microcredits(c.automation_estimated_microcredits)} />
@@ -1143,7 +1147,7 @@ function AboutCard({ d }: { d: ContentItemDetail }) {
                     <span className="muted">
                       {" "}
                       · {r.source ?? "source not reported"} · {humanize(r.usage)} · {r.freshness ? humanize(r.freshness) : "freshness not reported"}
-                      {r.synthetic ? " · synthetic" : ""}
+                      {r.synthetic ? " · test data" : ""}
                     </span>
                   </li>
                 ))}
@@ -1239,6 +1243,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           </div>
         ))}
         {!dialog ? <ActionStatus a={a} testId="content-action" /> : null}
+        <PieceKeeping d={d} tenant={tenant} latest={latest} onDone={onDone} />
       </div>
       {dialog === "approve" ? (
         <ConfirmDialog
@@ -1256,7 +1261,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           }
         >
           <p className="small">
-            You approve exactly the reviewed bytes (asset hash <code>{shortId(acts.asset_hash, 12)}</code>, content version {acts.content_version ?? "not reported"}). The backend refuses
+            You approve exactly the reviewed bytes (asset hash <code>{shortId(acts.asset_hash, 12)}</code>, content version {acts.content_version ?? "not reported"}). The system refuses
             self-approval and a changed item. Approval never publishes anything.
           </p>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: "0.35rem" }} data-testid="content-approve-kind">
@@ -1334,7 +1339,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           }
         >
           <p className="small">
-            A new production run starts with the same brand, property, format and topic (mock or deterministic AI mode as before; no paid call). The superseded version&apos;s calendar entry is released
+            A new production run starts with the same brand, property, format and topic (simulated as before; nothing is paid). The superseded version&apos;s calendar entry is released
             first. The new version needs its own independent approval.
           </p>
           <div className="field">
