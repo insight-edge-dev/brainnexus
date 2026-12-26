@@ -315,7 +315,7 @@ def _staged_cuts(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has
     return [*at, length_s]
 
 
-STARTS_AT = 0.1  # a diagram is never an empty field: its first parts stand there with the first frame
+STARTS_AT = 0.16  # a diagram is never an empty field: its first parts stand there with the first frame
 BUILT_AT = 1.0  # a diagram is complete at about three quarters of its time; to the end it breathes, it never stands frozen
 
 

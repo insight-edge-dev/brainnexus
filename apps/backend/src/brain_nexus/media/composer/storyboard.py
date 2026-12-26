@@ -207,9 +207,11 @@ def check_chart(chart: ChartData) -> None:
 
 def build_storyboard(script: ProductionScript, spec: FormatSpec, *, narration_ms: dict[int, int] | None = None,
                      frame: tuple[int, int] | None = None, fps: int | None = None, intro: bool = True,
-                     outro: bool = True, cuts: bool = False) -> ProductionStoryboard:
+                     outro: bool = True, cuts: bool = False, closing_ms: int = 0) -> ProductionStoryboard:
     """Deterministic storyboard for a video format. ``narration_ms`` maps section index -> MEASURED narration length
-    (e.g. ElevenLabs narration durations from lane E, probed with FFmpeg); missing sections are estimated."""
+    (e.g. ElevenLabs narration durations from lane E, probed with FFmpeg); missing sections are estimated.
+    ``closing_ms``: how much longer the last scene stands after its last word, so that a closing card can be read; it never
+    takes the piece over the format's maximum."""
     if spec.kind != "video":
         raise StoryboardError("FORMAT_NOT_VIDEO", f"{spec.key} is a {spec.kind} format (no storyboard timeline)")
     w, h = frame or (int(spec.width or 0), int(spec.height or 0))
@@ -241,6 +243,9 @@ def build_storyboard(script: ProductionScript, spec: FormatSpec, *, narration_ms
     if outro:
         plan.append({"kind": "outro", "section_index": None, "narration": "", "heading": script.cta or script.title,
                      "on_screen": script.brand_name, "n_ms": 0, "measured": False, "budget": OUTRO_MS, "refs": ()})
+    if closing_ms and plan:
+        room = closing_ms if spec.max_duration_ms is None else spec.max_duration_ms - sum(_snap(int(p["budget"]), fr) for p in plan) - 100
+        plan[-1]["budget"] += max(0, min(closing_ms, room))
     scenes: list[StoryScene] = []
     t, prev = 0, None
     for i, p in enumerate(plan):

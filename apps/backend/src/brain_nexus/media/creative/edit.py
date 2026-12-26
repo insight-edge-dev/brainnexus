@@ -27,15 +27,18 @@ from brain_nexus.media.creative import shots as SH
 from brain_nexus.media.creative import stamp
 from brain_nexus.media.creative import watch as W
 from brain_nexus.media.creative.brief import ContentUnit, StructuredCreativeBrief, timed_text
-from brain_nexus.media.creative.palette import mix
+from brain_nexus.media.creative.palette import derive_palette, luminance, mix
 from brain_nexus.media.creative.provider_media import Box
 
 CAPTION_PX = {"9:16": 62, "16:9": 46}  # at the 1080 reference; a phone shows a third of it
+CAPTION_MOST_MS = 2200  # in an upright video a few words at a time, one line, gone again quickly
+CARD_LEAST_S, CARD_AFTER_S = 1.2, 0.3  # a silent rest at least so long is a closing card; it comes so soon after the last word
 WHOLE: Box = (0.0, 0.0, 1.0, 1.0)
 ENLARGED = 2.2  # a presenter filmed smaller than this never fills a tall frame: it would be soft
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
 DIAGRAM_FPS = 15  # of an animated diagram, which builds up while the voice explains it
 SPLIT, ALONE = 0.35, 0.53  # share of a tall frame for a framed presenter: beside a diagram, and alone
+CURTAIN_MOST_MS, CURTAIN_S = 1000, 0.36  # shut eyes may be covered for so long; the title card then goes up in so many seconds
 RISE_S = 0.16  # words arrive quickly and then stand still
 
 
@@ -71,7 +74,11 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
                     clip_s=media.clips.get(("b_roll", u.unit_id), (0,))[0] / 1000,
                     motion_s=media.clips.get(("motion", u.unit_id), (0,))[0] / 1000,
                     diagram=direction is not None and bool(direction.of(u.unit_id).diagram))
-        got = D.direct(u, length, say, has, rhythm=rhythm)
+        ends = max((w.end_s for w in say), default=length) + CARD_AFTER_S
+        card = v is not None and sc is sb.scenes[-1] and length - ends >= CARD_LEAST_S
+        got = D.direct(u, ends if card else length, say, has, rhythm=rhythm)
+        if card:
+            got = with_card(got, u, length, brief.messaging.cta)
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
     before = None
@@ -83,6 +90,20 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
                 field = 1 - field
             before = field
     return out
+
+
+def with_card(got: tuple[D.Shot, ...], u: ContentUnit, length: float, cta: str) -> tuple[D.Shot, ...]:
+    """The closing card stands until the end: the scene's own last page of type, else one of its own after the last word,
+    with what to do next (or the point of the piece) and the brand's name."""
+    last = got[-1]
+    if last.kind == "type":
+        return (*got[:-1], replace(last, end_s=length))
+    shown = {s.head.rstrip(".") for s in got if s.head}
+    lines = [x for x in (D.short_line(cta), D.short_line(u.highlight if len(u.highlight.split()) > 2 else "", u.body), D.short_line(u.headline)) if x]
+    line = next((x for x in lines if x.rstrip(".") not in shown), lines[0] if lines else "")
+    if not line:
+        return (*got[:-1], replace(last, end_s=length))
+    return (*got, D.Shot("abcdefghijklmnopqrstuvwxyz"[len(got) % 26], "type", start_s=last.end_s, end_s=length, head=line, tone=1))
 
 
 def _field_of(s: D.Shot) -> int | None:
@@ -117,7 +138,7 @@ def foot_px(specs: list[H.PageSpec], width: float, u: float) -> float:
 
 def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int, int], *, media: PM.ProviderMedia,
             overrides: dict[str, Any], counter: str, wide_clip: bool, last: bool,
-            small_clip: bool = False, direction: Any = None) -> tuple[H.PageSpec, Any]:
+            small_clip: bool = False, direction: Any = None, mood: str = "") -> tuple[H.PageSpec, Any]:
     """The page of one shot. The note of a calculation stands where its figures are, the names of a script's sources
     once, at the end; supplied data is named in every shot."""
     from brain_nexus.media.creative.produce import page_spec
@@ -147,7 +168,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.quiet_note = spec.source_line if last and spec.source_line in named else ""
             spec.source_line = ""
     spec.shot, spec.presenter, spec.lower_third = t.shot, None, None
-    spec.presenter_full = False
+    spec.presenter_full, spec.mood = False, mood
     spec.brand_card = last and t.shot.kind == "type"
     spec.presenter_framed = face and aspect != "16:9" and ((wide_clip and (t.shot.kind == "wide" or small_clip)) or bool(t.shot.graphic) or (
         not wide_clip and t.shot.kind == "close" and t.shot.look == 1 and bool(t.shot.head))) and (
@@ -155,7 +176,10 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
     if direction is not None:
-        spec.environ = None if t.unit.backdrop == "brand_colour" else _environment(brief, direction, t.unit.index)
+        from brain_nexus.media.creative import stills as ST
+
+        spec.sense = ST.sense_of(direction.of(t.unit.unit_id).diagram, f"{t.unit.headline} {t.unit.body}", t.unit.index, len(brief.units))
+        spec.environ = None if t.unit.backdrop == "brand_colour" else _environment(brief, direction, t.unit.index, t.shot.graphic, spec.sense)
         if spec.presenter_framed:
             spec.share = SPLIT if t.shot.graphic else ALONE
         if t.shot.graphic:
@@ -165,12 +189,34 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
     return spec, chart
 
 
-def _environment(brief: StructuredCreativeBrief, direction: Any, index: int) -> Any:
+def _environment(brief: StructuredCreativeBrief, direction: Any, index: int, calm: bool = False, sense: str = "") -> Any:
     from brain_nexus.media.creative import stills as ST
 
     def draw(w: int, h: int, dark: bool, tone: int) -> str:
-        return ST.environment(direction.category_key, brief.visual.palette, w, h, dark, index * 3 + tone)
+        return ST.environment(direction.category_key, brief.visual.palette, w, h, dark, index * 3 + tone, calm, sense)
     return draw
+
+
+def mood_of(brief: StructuredCreativeBrief, media: PM.ProviderMedia, direction: Any = None) -> str:
+    """The one light a piece plays in. A presenter's words stand on the brand's deep colour, and a market is shown on a
+    dark screen; everything else follows the palette the piece was designed with."""
+    from brain_nexus.media.creative import stills as ST
+
+    dark = luminance(brief.visual.palette.background) < 0.2 or any(u is not None for u in media.of("presenter")) or (
+        direction is not None and ST.kin(direction.category_key) == "markets")
+    return "dark" if dark else "light"
+
+
+def _in_mood(brief: StructuredCreativeBrief, mood: str, direction: Any = None) -> StructuredCreativeBrief:
+    """The same brief with the brand's palette for this light, so that figures and charts stand on it too; a brand
+    without colours of its own gets those of its category."""
+    from brain_nexus.media.creative import stills as ST
+
+    p = brief.visual.palette if direction is None else ST.house_palette(brief.visual.palette, direction.category_key)
+    if (luminance(p.background) < 0.2) == (mood == "dark"):
+        return brief if p is brief.visual.palette else brief.model_copy(update={"visual": brief.visual.model_copy(update={"palette": p})})
+    other = derive_palette(p.source_palette, "brand_dark" if mood == "dark" else "brand_light")
+    return brief.model_copy(update={"visual": brief.visual.model_copy(update={"palette": other})})
 
 
 def _diagram(brief: StructuredCreativeBrief, scene: Any, shot: D.Shot, spec: H.PageSpec, fr: tuple[int, int]) -> Any:
@@ -178,7 +224,7 @@ def _diagram(brief: StructuredCreativeBrief, scene: Any, shot: D.Shot, spec: H.P
     from brain_nexus.media.creative import diagrams as DIA
 
     u = min(fr) / 1080
-    dark = shot.kind != "diagram" or shot.tone % 2 == 0
+    dark = shot.kind != "diagram" or SH.diagram_tone(spec.mood, shot) % 2 == 0
     # beside a presenter there is room for the picture and its few names only
     params = {**scene.params, **({"thumb": True} if shot.kind in D.FACE else {})} or None
 
@@ -233,7 +279,7 @@ class Moving:
 
 def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving: Moving | None, chart: bool,
           steps: list[tuple[Path, int, int, float]], mark: Path | None, chart_fps: int = CHART_FPS,
-          drift: MO.PictureMotion | None = None) -> Path:
+          drift: MO.PictureMotion | None = None, curtain: tuple[Path, int, float] | None = None) -> Path:
     from brain_nexus.media.render import engine
     from brain_nexus.media.render.ffmpeg_caps import encoder_args
 
@@ -275,6 +321,13 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
                   "setsar=1,format=rgba[mv]")
         k += 1
         over("mv", x, y)
+    def up() -> None:
+        assert curtain is not None
+        path, high, goes = curtain
+        fg.append(f"[{still(path)}:v]format=rgba[cu]")
+        over("cu", 0, f"'-{high + 4}*pow(min(1,max(0,t-{goes:.3f})/{CURTAIN_S}),2)'")
+    if curtain is not None and curtain[1] < h:
+        up()
     fg.append(f"[{still(d / 'surface.png')}:v]format=rgba[sf]")
     over("sf")
     if chart:
@@ -289,6 +342,8 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
             continue
         fg.append(f"[{still(p)}:v]format=rgba,fade=t=in:st={at:.3f}:d={RISE_S}:alpha=1[s{i}]")
         over(f"s{i}", x, f"'{y}+{26 * u:.1f}*pow(max(0,1-max(0,t-{at:.3f})/{RISE_S * 1.6:.2f}),2)'")
+    if curtain is not None and curtain[1] >= h:
+        up()
     fg.append(f"[{still(d / 'furniture.png')}:v]format=rgba[fu]")
     over("fu")
     if mark is not None:
@@ -331,7 +386,21 @@ def _words_in(pr: Any, names: list[str], times: list[float], d: Path) -> list[tu
     return out
 
 
+STROKE_MS = 1300  # after the last word the page underlines it at the latest now: a line that is read never stands frozen
+
+
 def step_times(t: Take, n: int, fps: int) -> list[float]:
+    """When each part of a page arrives. A page of type ends with a stroke under its line (``shots.UNDERLINED``): halfway
+    through the time the finished line is read."""
+    if t.shot.kind not in SH.UNDERLINED or n < 1:
+        return _word_steps(t, n, fps)
+    if n == 1:  # a line of three words stands there at once
+        return [round(min(STROKE_MS / 1000, t.shot.seconds / 2), 3)]
+    at = _word_steps(t, n - 1, fps)
+    return [*at, round(at[-1] + max(0.25, min(STROKE_MS / 1000, (t.shot.seconds - at[-1]) / 2)), 3)]
+
+
+def _word_steps(t: Take, n: int, fps: int) -> list[float]:
     """When each of ``n`` groups of words arrives: with the voice when it says the line, else in quick succession."""
     if n <= 0:
         return []
@@ -407,7 +476,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     from PIL import Image
 
     from brain_nexus.media.composer import compose
-    from brain_nexus.media.creative.produce import _metrics_summary, dhash
+    from brain_nexus.media.creative.produce import VIDEO_KINDS, _metrics_summary, dhash
     from brain_nexus.media.render import video as rvideo
 
     counts = compose.clip_frames(sb)
@@ -415,6 +484,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     files: dict[str, Path] = {}
     heads: dict[str, HD.Head] = {}
     sizes: dict[str, tuple[int, int]] = {}
+    shut: dict[str, int | None] = {}  # how long a clip begins with shut eyes
     parts_of: dict[str, Box] = {}  # where the picture stands in the clip
     (work / "clips").mkdir(exist_ok=True)
     moving = _moving_clips(media, work, fr)
@@ -428,8 +498,11 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         looks[uid] = rvideo.poster_frame(shown, at_ms=400, out_name=f"{uid}.png").read_bytes()
         heads[uid] = HD.find(shown, work / "clips")
         sizes[uid] = Image.open(io.BytesIO(looks[uid])).size
+        shut[uid] = HD.shut_for(files[uid], parts_of[uid], heads[uid], work / "clips")
     plan = takes(brief, sb, counts, fps, voice, media, overrides, direction)
     many = brief.format_key == "longform_education"
+    mood = mood_of(brief, media, direction)
+    brief = _in_mood(brief, mood, direction)
     specs: list[tuple[Take, H.PageSpec, Any]] = []
     for i, scene in enumerate(plan):
         for k, t in enumerate(scene):
@@ -437,18 +510,21 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             spec, chart = spec_of(brief, t, aspect, fr, media=media, overrides=overrides.get(t.unit.unit_id) or {},
                                   counter=f"{i + 1}/{len(plan)}" if many else "", wide_clip=_is_wide(seen),
                                   small_clip=fr[1] > ENLARGED * sizes.get(t.unit.unit_id, fr)[1],
-                                  last=i == len(plan) - 1 and k == len(scene) - 1, direction=direction)
+                                  last=i == len(plan) - 1 and k == len(scene) - 1, direction=direction, mood=mood)
             specs.append((t, spec, chart))
     u = min(fr) / 1080
     foot = foot_px([s for _t, s, _c in specs], fr[0] - safe["left_px"] - safe["right_px"], u)
     low = safe["bottom_px"] - round(fr[1] * 0.05) if fr[0] > fr[1] else 0  # in a wide frame the band counts from 5 %
-    band = compose.caption_band(fr, safe, burn_in=burn_in and bool(voice), foot_px=round(foot + 30 * u) + max(0, low),
-                                font_px=CAPTION_PX.get(aspect, 50), accent=_caption_accent(brief))
+    captioned = VIDEO_KINDS[brief.format_key]["voice"] and VIDEO_KINDS[brief.format_key]["captions"]  # also a silent draft of a narrated piece
+    band = compose.caption_band(fr, safe, burn_in=burn_in and (bool(voice) or captioned), foot_px=round(foot + 30 * u) + max(0, low),
+                                font_px=CAPTION_PX.get(aspect, 50), accent=_caption_accent(brief),
+                                **({"lines": 1, "most_ms": CAPTION_MOST_MS} if fr[1] > fr[0] else {}))
     area = area_for(brief, [s for _t, s, _c in specs], fr, safe, band)
     pages = []
     views: list[tuple[Box, tuple[int, int, int, int], dict[str, int]] | None] = []  # of the presenter: view, box, head on the page
     before: tuple[PM.Artwork, Any] | None = None  # the photograph of the shot before, and which part of it
     typed = False  # the shot before was a page of type
+    covers: list[R.Page] = []
     for i, (t, spec, _chart) in enumerate(specs):
         views.append(None)
         # a line that the voice reads out needs no caption on top: it may use that room
@@ -483,7 +559,10 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
         if spec.chart_svg:
             shots += [R.Shot(id=f"c_{k:03d}", layers=["chart"], transparent=True, progress=p) for k, p in enumerate(_progress(t, fps))]
         pages.append((R.Page(id=f"{t.unit.unit_id}_{t.shot.key}", html=html, width=fr[0], height=fr[1], shots=shots), n))
-    res = R.render_pages([p for p, _n in pages], work / "pages")
+        if (seen_at := views[-1]) is not None and t.first == 0 and 0 < (shut.get(uid) or 0) <= CURTAIN_MOST_MS:
+            covers.append(R.Page(id=f"{uid}_curtain", html=H.page_html(_curtain(brief, spec, t, seen_at[1], area, u)), width=fr[0], height=fr[1],
+                                 shots=[R.Shot(id="full")]))
+    res = R.render_pages([*(p for p, _n in pages), *covers], work / "pages")
     mark = None
     if media.mark:
         mark = work / "mark.png"
@@ -522,8 +601,13 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
             words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
             drift = MO.PictureMotion(d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5]) if spec.environ is not None else None
+            curtain = None
+            if t.first == 0 and seen_at is not None and (cover := res.get(f"{unit.unit_id}_curtain")) is not None:
+                (_x, _y, bw, bh) = seen_at[1]
+                Image.open(io.BytesIO(cover.png("full"))).convert("RGB").crop((0, 0, bw, bh)).save(d / "curtain.png")
+                curtain = d / "curtain.png", bh, round(max(0.1, t.lead_s + (shut[unit.unit_id] or 0) / 1000 - 0.12), 3)  # the lower edge goes first: the eyes last
             parts.append(_clip(folder / f"{t.shot.key}.mp4", t.frames, fps, fr, d, moving=m, chart=has_chart, steps=words,
-                               mark=mark, chart_fps=DIAGRAM_FPS if t.shot.graphic else CHART_FPS, drift=drift))
+                               mark=mark, chart_fps=DIAGRAM_FPS if t.shot.graphic else CHART_FPS, drift=drift, curtain=curtain))
             at = round(t.frames / fps * 1000 * 0.7)
             png = rvideo.poster_frame(parts[-1], at_ms=at, out_name=f"{t.shot.key}_key.png").read_bytes()
             key = out.put("scene_keyframe", png, label=f"{brief.brief_id} {sc.scene_id} shot {t.shot.key} at {at} ms "
@@ -540,7 +624,10 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 "keyframe_sha256": key["asset_sha256"], "keyframe_at_ms": at, "dhash": dhash(png),
                 "chart_frames": len(_progress(t, fps)) if has_chart else 0, "steps": n,
                 "picture_motion": m.picture.kind if m is not None and m.picture is not None else None,
-                "clip_frozen_ms": frozen,
+                "eyes_shut_ms": shut.get(unit.unit_id) if t.first == 0 and seen_at is not None else None, "eyes_covered": curtain is not None,
+                "clip_frozen_ms": frozen, "luma": _luma(png), "drawn": t.shot.kind not in D.FACE and m is None,
+                "stands_ms": round(1000 * _stands(d, t, fps, times, drawn=has_chart))
+                if t.shot.graphic or (m is None and t.shot.kind in ("type", "myth", "list", "item")) else None,
                 "head": heads[unit.unit_id].record() if face and unit.unit_id in heads else None,
                 # what the finished file is measured against: lips and sound of this clip (``avsync``)
                 "sync": {"asset_sha256": i.asset_sha256, "clip_from_s": round(t.first / fps - t.lead_s, 3), "view": list(seen_at[0]),
@@ -573,6 +660,50 @@ def _progress(t: Take, fps: int) -> list[float]:
     n = max(2, round(t.frames / fps * DIAGRAM_FPS))
     out = [round(min(1.0, a + (b - a) * k / (n - 1)), 4) for k in range(n)]
     return out[:next((k + 1 for k, p in enumerate(out) if p >= 1.0), n)]  # complete: the last picture stays
+
+
+def _curtain(brief: StructuredCreativeBrief, spec: H.PageSpec, t: Take, box: tuple[int, int, int, int], area: SH.Area, u: float) -> H.PageSpec:
+    """The title card that stands over the presenter while their eyes are still shut, and goes up when they open: the
+    piece's subject in large letters on the category's own place."""
+    line = brief.topic if t.unit.index == 0 or not D.short_line(t.unit.headline, most=40) else t.unit.headline
+    shot = D.Shot("a", "type", head=line, tone=1)
+    return replace(spec, shot=shot, placed=[], presenter_framed=False, image=None, chart_svg="", chart_draw=None, highlight="", brand_card=True,
+                   area=replace(area, y=min(area.y, box[3] * 0.12), low=box[3] - 10 * u if box[3] < spec.height else area.low))
+
+
+def _luma(png: bytes) -> float:
+    """Mean brightness of a finished picture, 0 to 1."""
+    from PIL import Image, ImageStat
+
+    return round(ImageStat.Stat(Image.open(io.BytesIO(png)).convert("L")).mean[0] / 255, 3)
+
+
+STANDS_STEP = 3  # pictures of a diagram between two compared ones (0.2 s)
+MOVED_LEVEL, MOVED_SHARE = 24, 0.0012  # a part of the picture this large shows something else: more than a slow push alone
+
+
+def _stands(d: Path, t: Take, fps: int, times: list[float], *, drawn: bool) -> float:
+    """The longest time (s) in which the main content of a drawn page does not change: a diagram measured in its own
+    pictures, words by their arrival. The drift of the place behind it and the slow push do not count."""
+    from PIL import Image, ImageChops
+
+    end = t.frames / fps
+    if not drawn:
+        at = [0.0, *sorted(times), end]
+        return max(b - a for a, b in zip(at, at[1:], strict=False))
+    n = len(_progress(t, fps))
+    best = last = 0.0
+    before = None
+    for f in [*range(0, n - 1, STANDS_STEP), n - 1]:
+        im = Image.open(d / f"c_{f:03d}.png").convert("RGBA")
+        im = im.resize((270, max(1, round(270 * im.height / im.width))), Image.Resampling.BOX)
+        flat = Image.alpha_composite(Image.new("RGBA", im.size, "#808080"), im).convert("L")
+        if before is not None:
+            hist = ImageChops.difference(before, flat).histogram()
+            if sum(hist[MOVED_LEVEL:]) > MOVED_SHARE * flat.width * flat.height * 0.5:
+                best, last = max(best, f / DIAGRAM_FPS - last), f / DIAGRAM_FPS
+        before = flat
+    return max(best, end - last)
 
 
 @dataclass(frozen=True)

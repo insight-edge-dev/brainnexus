@@ -62,9 +62,15 @@ def stage_palette(p: Palette, dark: bool) -> Palette:
 
 
 # ---- the place ----------------------------------------------------------------------------------------------------
-_KIN = (("markets", r"financ|forex|trad|invest|market|bank|crypto|insur|fund|account|econom"),
-        ("care", r"health|medic|clinic|dental|hospital|fitness|wellness|pharma|yoga|beauty|food|nutrition"),
-        ("city", r"real.?estate|propert|construct|architect|interior|hous|hotel|hospitality|travel"),
+_KIN = (("shelter", r"insur"),
+        ("markets", r"financ|forex|trad|invest|market|bank|crypto|fund|account|econom"),
+        ("lanes", r"fitness|sport|gym|running"),
+        ("table", r"food|bak|restaurant|cook|nutrition|cafe"),
+        ("care", r"health|medic|clinic|dental|hospital|wellness|pharma|yoga|beauty"),
+        ("hills", r"travel|touris|hospitality|outdoor|agri|farm"),
+        ("city", r"real.?estate|propert|construct|architect|interior|hous|hotel"),
+        ("shelves", r"educat|school|teach|learn|course|student|librar"),
+        ("goods", r"retail|shop|store|e.?commerce|fashion"),
         ("grid", r"tech|software|\bai\b|\bit\b|saas|data|cloud|cyber|automat|manufact|engineer|logistic|electr"))
 
 
@@ -74,17 +80,58 @@ def kin(category: str) -> str:
     return next((k for k, pat in _KIN if re.search(pat, c)), "open")
 
 
+# (primary, accent) of a brand that has given no colours of its own: they come from what it does, not from one house style
+_HOUSE = {"care": ("#0E5560", "#F2765A"), "city": ("#33414F", "#D9713C"), "shelves": ("#38308A", "#F5B921"), "grid": ("#123A78", "#16B8D4"),
+          "table": ("#6E2B20", "#F0A02E"), "goods": ("#5B2350", "#F0628F"), "lanes": ("#23303A", "#9CCB19"), "hills": ("#11574F", "#F29A38"),
+          "shelter": ("#1B4166", "#35B48C")}
+
+
+def house_palette(p: Palette, category: str) -> Palette:
+    """The brand's own palette where it has one; else the colours of its category."""
+    from brain_nexus.agents.central_brain.skills_creative import SANDBOX_STYLE
+
+    own, plain = p.source_palette, SANDBOX_STYLE["palette"]
+    if (new := _HOUSE.get(kin(category))) is None or any(own.get(k, plain[k]).upper() != plain[k].upper() for k in ("primary", "secondary", "accent")):
+        return p
+    return derive_palette({**own, "primary": new[0], "secondary": mix(new[0], "#FFFFFF", 0.3), "accent": new[1]}, p.scheme)
+
+
+# ---- what a scene says, and the place it is said in -----------------------------------------------------------------
+SENSES = ("level", "measure", "danger", "growth", "close")
+_SENSE_OF = {"candles_stop": "level", "trend_range": "level", "risk_plan": "level", "checklist_ticks": "level", "position_size": "measure",
+             "stop_distance": "measure", "leverage": "measure", "share_ring": "measure", "compare_bars": "measure", "risk_budget": "measure",
+             "stop_moved": "danger", "growth_curve": "growth", "steps_flow": "growth", "timeline_path": "growth"}
+_SAYS = (("danger", re.compile(r"\b(danger|mistake|wrong|warn|lose|loses|losing|loss|losses|damage|penalt|fraud|scam|fail|debt|damp|too (much|late|fast)|raises? the risk|risk(s|ier|y)?)\w*\b|नुकसान|जोखिम|ग़?लत|खतर|ख़तर", re.I)),
+         ("measure", re.compile(r"\b(calculat|measur|per ?cent|cost|price|amount|size|divid|compar|budget|number|minute|hour|how (much|many))\w*\b|\d|हिसाब|कीमत|प्रतिशत|कितना|कितने", re.I)),
+         ("growth", re.compile(r"\b(grow|improv|increas|build|better|progress|learn|practi[cs]e|habit|stronger|save|every day|step)\w*\b|बढ़|बेहतर|सीख|रोज़", re.I)))
+
+
+def sense_of(diagram: str, text: str, index: int, n: int) -> str:
+    """What a scene states: a limit, a calculation, a danger, a rise or the end; "": the subject itself. The place behind
+    it says the same, so a piece never plays in front of one wallpaper."""
+    if index == 0:
+        return ""
+    if index == n - 1:
+        return "close"
+    text = re.sub(r"stop[- ]?loss(es)?|loss limit|स्टॉप[- ]?लॉस", "", text, flags=re.I)
+    said = next((k for k, pat in _SAYS if pat.search(text)), "")
+    if diagram in ("leverage", "risk_budget") and said == "danger" and re.search(r"\b(loss|lose|losses|loses)\b|नुकसान", text, re.I):
+        return "danger"
+    return _SENSE_OF.get(diagram) or said or ("level" if index % 2 else "growth")
+
+
 def _f(v: float) -> str:
     return f"{v:.1f}".rstrip("0").rstrip(".")
 
 
-def environment(category: str, palette: Palette, w: int, h: int, dark: bool = True, seed: str | int = "") -> str:
-    """A branded place without any word, number or real data in it: a deep field, a floor with perspective, the soft
+def environment(category: str, palette: Palette, w: int, h: int, dark: bool = True, seed: str | int = "", calm: bool = False, sense: str = "") -> str:
+    """``sense``: what is said here (``SENSES``) changes light and ground. ``calm``: only the field, the floor and the light, for a page whose own drawing must not compete with shapes.
+    A branded place without any word, number or real data in it: a deep field, a floor with perspective, the soft
     shapes of the category far behind and close in front, and light. One SVG of ``w`` x ``h``; same input, same place."""
     k = kin(category)
     p = palette if (luminance(palette.background) < 0.2) == dark else stage_palette(palette, dark)
     r = random.Random(int(hashlib.sha256(f"{k}|{seed}".encode()).hexdigest()[:12], 16))
-    i = "e" + hashlib.sha256(f"{k}|{seed}|{w}|{h}|{dark}|{p.background}".encode()).hexdigest()[:6]
+    i = "e" + hashlib.sha256(f"{k}|{seed}|{w}|{h}|{dark}|{p.background}{"|calm" if calm else ""}{sense and "|" + sense}".encode()).hexdigest()[:6]
     m = float(min(w, h))
     hue = hls(p.primary)
     if dark:
@@ -93,9 +140,20 @@ def environment(category: str, palette: Palette, w: int, h: int, dark: bool = Tr
     else:
         top, low, line = "#FFFFFF", mix(p.background, p.primary, 0.16), mix(p.primary, "#FFFFFF", 0.35)
         body, light, glow_o, shape_o = mix(p.primary, "#FFFFFF", 0.45), p.accent, 0.2, 0.3
+    if sense == "danger":  # red light from below, the ground gives way
+        light = from_hls(0.0, 0.52 if dark else 0.62, 0.78)
+        top, low, glow_o = (mix(top, "#1A0509", 0.55), "#1B0408", 0.5) if dark else ("#FFFFFF", mix(p.background, light, 0.22), 0.34)
+        body, line = mix(body, light, 0.45), mix(line, light, 0.5)
+    elif sense == "measure":  # the light of a drawing board
+        light = mix(line, "#FFFFFF", 0.35) if dark else mix(p.primary, "#FFFFFF", 0.5)
+        top, low = (from_hls(hue[0], 0.17, min(0.7, max(0.4, hue[2]))), from_hls(hue[0], 0.085, min(0.7, max(0.35, hue[2])))) if dark else ("#FFFFFF", mix(p.background, p.primary, 0.09))
     side = 1 if r.random() < 0.5 else -1
     gx = w * (0.5 + side * 0.34)
     hy = h * r.uniform(0.6, 0.68)  # the horizon
+    if sense in ("level", "close"):
+        hy, gx = h * (0.56 if sense == "level" else 0.7), w * 0.5
+    elif sense == "growth":
+        gx = w * (0.9 if side > 0 else 0.1)
     d = [f'<linearGradient id="{i}g" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{low}"/></linearGradient>',
          f'<radialGradient id="{i}a"><stop offset="0" stop-color="{light}" stop-opacity="{glow_o}"/><stop offset="0.5" stop-color="{light}" stop-opacity="{glow_o * 0.32:.3f}"/><stop offset="1" stop-color="{light}" stop-opacity="0"/></radialGradient>',
          f'<radialGradient id="{i}b"><stop offset="0" stop-color="{body}" stop-opacity="{0.6 if dark else 0.35}"/><stop offset="1" stop-color="{body}" stop-opacity="0"/></radialGradient>',
@@ -107,24 +165,65 @@ def environment(category: str, palette: Palette, w: int, h: int, dark: bool = Tr
            f'<ellipse cx="{_f(w - gx)}" cy="{_f(h * 0.1)}" rx="{_f(w * 0.62)}" ry="{_f(h * 0.6)}" fill="url(#{i}b)"/>',
            f'<ellipse cx="{_f(gx)}" cy="{_f(hy)}" rx="{_f(max(w, h) * 0.5)}" ry="{_f(m * 0.46)}" fill="url(#{i}a)"/>']
     far, near = _shapes(k, r, w, h, hy, body, light, line)
-    out.append(f'<g filter="url(#{i}1)" opacity="{shape_o}">{far}</g>')
+    if not calm and sense not in ("measure", "close"):
+        out.append(f'<g filter="url(#{i}1)" opacity="{shape_o}">{far}</g>')
+    if sense:
+        out.append(_said_by(sense, i, w, h, hy, m, side, body, light, line, dark))
     # the floor
     vx, rows = w * (0.5 + side * 0.1), []
-    for n in range(-16, 17):
+    for n in range(-16, 17) if sense != "measure" else ():
         rows.append(f'M{_f(vx + n * w * 0.022)} {_f(hy)}L{_f(vx + n * w * 0.24)} {h}')
-    for n in range(1, 13):
+    for n in range(1, 13) if sense != "measure" else ():
         y = hy + (h - hy) * (n / 12) ** 2.1
         rows.append(f'M0 {_f(y)}H{w}')
     out.append(f'<g mask="url(#{i}m)"><path d="{"".join(rows)}" fill="none" stroke="{line}" stroke-width="{_f(max(1.0, m * 0.0014))}" opacity="{0.36 if dark else 0.5}"/></g>')
-    out.append(f'<rect x="0" y="{_f(hy - m * 0.002)}" width="{w}" height="{_f(m * 0.004)}" fill="url(#{i}s)"/>')
-    out.append(f'<g filter="url(#{i}2)" opacity="{0.34 if dark else 0.26}">{near}</g>')
-    for n in range(3):  # light that falls through the place
+    if sense != "measure":
+        out.append(f'<rect x="0" y="{_f(hy - m * 0.002)}" width="{w}" height="{_f(m * 0.004)}" fill="url(#{i}s)"/>')
+    if not calm and sense not in ("measure", "close"):
+        out.append(f'<g filter="url(#{i}2)" opacity="{0.34 if dark else 0.26}">{near}</g>')
+    for n in range(3) if sense not in ("measure", "danger", "close") else ():  # light that falls through the place
         x, bw = w * (0.15 + 0.32 * n + r.uniform(-0.08, 0.08)), m * r.uniform(0.09, 0.24)
         out.append(f'<rect x="{_f(x)}" y="{_f(-h * 0.3)}" width="{_f(bw)}" height="{_f(h * 1.7)}" fill="url(#{i}s)" filter="url(#{i}2)" transform="rotate({_f(side * 24)} {_f(x)} {_f(h / 2)})"/>')
     dust = "".join(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(r.uniform(0, h * 0.9))}" r="{_f(m * r.choice((0.0016, 0.0022, 0.0034)))}" opacity="{r.uniform(0.2, 0.8):.2f}"/>' for _ in range(34))
     out.append(f'<g fill="{mix(light, "#FFFFFF", 0.4) if dark else light}" opacity="{0.55 if dark else 0.4}">{dust}</g>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice" '
             f'aria-hidden="true" data-env="{k}"><defs>{"".join(d)}</defs>{"".join(out)}</svg>')
+
+
+def _said_by(sense: str, i: str, w: int, h: int, hy: float, m: float, side: int, body: str, light: str, line: str, dark: bool) -> str:
+    """The large quiet form that says what the scene says: a lit line that holds, a drawing board, ground that falls
+    away under red light, steps that climb, or an open horizon at the end."""
+    o = 1.0 if dark else 0.7
+    if sense == "level":
+        return (f'<rect x="0" y="{_f(hy)}" width="{w}" height="{_f(h - hy)}" fill="{body}" opacity="{0.16 * o:.2f}"/>'
+                f'<rect x="{_f(-w * 0.1)}" y="{_f(hy - m * 0.05)}" width="{_f(w * 1.2)}" height="{_f(m * 0.1)}" fill="{light}" opacity="{0.42 * o:.2f}" filter="url(#{i}3)"/>'
+                f'<rect x="0" y="{_f(hy - m * 0.004)}" width="{w}" height="{_f(m * 0.008)}" fill="{light}" opacity="{0.8 * o:.2f}"/>')
+    if sense == "measure":
+        cell = m / 18
+        thin = "".join(f"M{_f(k * cell)} 0V{h}" for k in range(1, int(w / cell) + 1) if k % 4) + "".join(f"M0 {_f(k * cell)}H{w}" for k in range(1, int(h / cell) + 1) if k % 4)
+        bold = "".join(f"M{_f(k * cell)} 0V{h}" for k in range(0, int(w / cell) + 1, 4)) + "".join(f"M0 {_f(k * cell)}H{w}" for k in range(0, int(h / cell) + 1, 4))
+        q = max(1.0, m * 0.0015)
+        return (f'<g fill="none" stroke="{line}"><path d="{thin}" stroke-width="{_f(q)}" opacity="{0.13 if dark else 0.28}"/><path d="{bold}" stroke-width="{_f(q * 1.6)}" opacity="{0.28 if dark else 0.5}"/></g>'
+                f'<circle cx="{_f(w * (0.5 + side * 0.42))}" cy="{_f(h * 0.8)}" r="{_f(m * 0.5)}" fill="none" stroke="{line}" stroke-width="{_f(q * 3)}" opacity="{0.24 if dark else 0.4}"/>'
+                f'<circle cx="{_f(w * (0.5 + side * 0.42))}" cy="{_f(h * 0.8)}" r="{_f(m * 0.36)}" fill="none" stroke="{line}" stroke-width="{_f(q * 2)}" stroke-dasharray="{_f(m * 0.02)} {_f(m * 0.016)}" opacity="{0.24 if dark else 0.4}"/>')
+    n = 6
+    if sense == "danger":  # steps that fall away to one side, lit from below
+        out = [f'<ellipse cx="{_f(w * 0.5)}" cy="{_f(h * 1.02)}" rx="{_f(w * 0.95)}" ry="{_f(h * 0.42)}" fill="url(#{i}a)"/>']
+        for k in range(n):
+            x, y = w * k / n if side > 0 else w * (n - 1 - k) / n, h * (0.3 + 0.1 * k)
+            out.append(f'<rect x="{_f(x)}" y="{_f(y)}" width="{_f(w / n + 1)}" height="{_f(h - y)}" fill="{light}" opacity="{(0.05 + 0.035 * k) * o:.3f}"/>'
+                       f'<rect x="{_f(x)}" y="{_f(y)}" width="{_f(w / n + 1)}" height="{_f(m * 0.006)}" fill="{light}" opacity="{0.4 * o:.2f}"/>')
+        return "".join(out)
+    if sense == "growth":
+        out = []
+        for k in range(n):
+            x, y = w * k / n if side > 0 else w * (n - 1 - k) / n, h * (0.9 - 0.1 * k)
+            out.append(f'<rect x="{_f(x)}" y="{_f(y)}" width="{_f(w / n + 1)}" height="{_f(h - y)}" fill="{body}" opacity="{(0.1 + 0.04 * k) * o:.2f}"/>'
+                       f'<rect x="{_f(x)}" y="{_f(y)}" width="{_f(w / n + 1)}" height="{_f(m * 0.007)}" fill="{light}" opacity="{(0.25 + 0.1 * k) * o:.2f}"/>')
+        return "".join(out)
+    return (f'<ellipse cx="{_f(w * 0.5)}" cy="{_f(hy)}" rx="{_f(w * 0.8)}" ry="{_f(m * 0.62)}" fill="url(#{i}a)"/>'
+            f'<circle cx="{_f(w * 0.5)}" cy="{_f(hy)}" r="{_f(m * 0.3)}" fill="{light}" opacity="{0.34 * o:.2f}" filter="url(#{i}3)"/>'
+            f'<rect x="0" y="{_f(hy)}" width="{w}" height="{_f(h - hy)}" fill="{body}" opacity="{0.2 * o:.2f}"/>')
 
 
 def _shapes(k: str, r: random.Random, w: float, h: float, hy: float, body: str, light: str, line: str) -> tuple[str, str]:
@@ -165,6 +264,67 @@ def _shapes(k: str, r: random.Random, w: float, h: float, hy: float, body: str, 
             far.append(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(r.uniform(0.05, 0.6) * h)}" r="{_f(m * r.uniform(0.02, 0.075))}" fill="none" stroke="{line}" stroke-width="{_f(m * 0.004)}" opacity="0.6"/>')
         for j in range(6):
             near.append(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(r.uniform(0.2, 0.95) * h)}" r="{_f(m * r.uniform(0.05, 0.12))}" fill="{light if j % 3 == 0 else body}"/>')
+    elif k == "shelves":  # rows of book spines, far out of focus
+        for y in (hy * 0.52, hy):
+            x = -m * 0.03
+            while x < w:
+                bw, bh = m * r.uniform(0.022, 0.06), hy * r.uniform(0.26, 0.4)
+                if r.random() < 0.88:
+                    far.append(f'<rect x="{_f(x)}" y="{_f(y - bh)}" width="{_f(bw * 0.9)}" height="{_f(bh)}" rx="{_f(m * 0.004)}" fill="{light if r.random() < 0.2 else body}" opacity="{r.uniform(0.35, 0.95):.2f}"/>')
+                x += bw
+            far.append(f'<rect x="0" y="{_f(y)}" width="{_f(w)}" height="{_f(m * 0.012)}" fill="{line}" opacity="0.7"/>')
+        for j in range(max(4, round(w / m * 3))):
+            x, bh = r.uniform(0, w), h * r.uniform(0.22, 0.4)
+            near.append(f'<rect x="{_f(x)}" y="{_f(h - bh)}" width="{_f(m * r.uniform(0.06, 0.12))}" height="{_f(bh)}" rx="{_f(m * 0.012)}" fill="{light if j % 3 == 0 else body}"/>')
+    elif k == "table":  # plates on a table and warmth that rises from them
+        for j in range(max(4, round(w / m * 3))):
+            x, q = w * (j + r.uniform(0.1, 0.9)) / max(4, round(w / m * 3)), m * r.uniform(0.09, 0.17)
+            y = hy + (h - hy) * r.uniform(0.05, 0.4)
+            far.append(f'<ellipse cx="{_f(x)}" cy="{_f(y)}" rx="{_f(q)}" ry="{_f(q * 0.3)}" fill="{body}" opacity="0.8"/><ellipse cx="{_f(x)}" cy="{_f(y - q * 0.05)}" rx="{_f(q * 0.66)}" ry="{_f(q * 0.18)}" fill="{light if j % 2 else line}" opacity="0.7"/>')
+            for e in (-0.25, 0.1, 0.4):
+                far.append(f'<path d="M{_f(x + e * q)} {_f(y - q * 0.4)}c{_f(-q * 0.3)} {_f(-q * 0.7)} {_f(q * 0.35)} {_f(-q * 1.1)} 0 {_f(-q * 2)}" fill="none" stroke="{light}" stroke-width="{_f(m * 0.008)}" opacity="0.35"/>')
+        for j in range(max(5, round(w / m * 4))):
+            near.append(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(r.uniform(0.0, 0.5) * h)}" r="{_f(m * r.uniform(0.03, 0.07))}" fill="{light}"/>')
+    elif k == "hills":  # ridges one behind the other and a low sun
+        cx = w * r.uniform(0.2, 0.8)
+        far.append(f'<circle cx="{_f(cx)}" cy="{_f(hy * 0.62)}" r="{_f(m * 0.13)}" fill="{light}" opacity="0.85"/>')
+        for j in range(4):
+            y, a, q = hy * (0.66 + 0.12 * j), hy * (0.2 - 0.03 * j), m * r.uniform(0.5, 0.8)
+            x, d = -r.uniform(0, q), f"M{_f(-q)} {_f(h)}"
+            d += f"L{_f(x)} {_f(y)}"
+            while x < w + q:
+                d += f"q{_f(q * 0.25)} {_f(-a * r.uniform(0.6, 1.2))} {_f(q * 0.5)} 0t{_f(q * 0.5)} 0"
+                x += q
+            far.append(f'<path d="{d}V{_f(h)}Z" fill="{body}" opacity="{0.3 + 0.17 * j:.2f}"/>')
+        for j in range(6):
+            near.append(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(h * r.uniform(0.86, 1.02))}" r="{_f(m * r.uniform(0.06, 0.13))}" fill="{body}"/>')
+    elif k == "goods":  # boxes and bags on wide shelves
+        for y in (hy * 0.34, hy * 0.67, hy):
+            x = m * 0.02
+            while x < w:
+                bw, bh = m * r.uniform(0.07, 0.15), hy * r.uniform(0.12, 0.23)
+                far.append(f'<rect x="{_f(x)}" y="{_f(y - bh)}" width="{_f(bw)}" height="{_f(bh)}" rx="{_f(m * 0.012)}" fill="{light if r.random() < 0.18 else body}" opacity="{r.uniform(0.35, 0.9):.2f}"/>')
+                if r.random() < 0.4:
+                    far.append(f'<path d="M{_f(x + bw * 0.3)} {_f(y - bh)}q{_f(bw * 0.2)} {_f(-bw * 0.35)} {_f(bw * 0.4)} 0" fill="none" stroke="{body}" stroke-width="{_f(m * 0.007)}"/>')
+                x += bw + m * r.uniform(0.02, 0.07)
+            far.append(f'<rect x="0" y="{_f(y)}" width="{_f(w)}" height="{_f(m * 0.01)}" fill="{line}" opacity="0.7"/>')
+        for j in range(5):
+            near.append(f'<rect x="{_f(r.uniform(0, w))}" y="{_f(h * r.uniform(0.66, 0.85))}" width="{_f(m * 0.15)}" height="{_f(m * 0.2)}" rx="{_f(m * 0.02)}" fill="{light if j == 1 else body}"/>')
+    elif k == "shelter":  # wide roofs, one over the other: something is held off
+        for j in range(4):
+            cx, q = w * r.uniform(0.1, 0.9), m * r.uniform(0.34, 0.6)
+            y = hy * r.uniform(0.55, 0.95)
+            far.append(f'<path d="M{_f(cx - q)} {_f(y)}A{_f(q)} {_f(q * 0.92)} 0 0 1 {_f(cx + q)} {_f(y)}" fill="{light if j == 1 else body}" opacity="{0.3 + 0.14 * j:.2f}"/>'
+                       f'<path d="M{_f(cx)} {_f(y)}V{_f(y + q * 0.7)}" stroke="{body}" stroke-width="{_f(m * 0.01)}" opacity="0.6"/>')
+        for j in range(5):
+            near.append(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(r.uniform(0.5, 1.0) * h)}" r="{_f(m * r.uniform(0.05, 0.1))}" fill="{light if j % 3 == 0 else body}"/>')
+    elif k == "lanes":  # the lanes of a track that sweep through the picture
+        for j in range(9):
+            q = m * (0.42 + 0.085 * j)
+            far.append(f'<path d="M{_f(-w * 0.1)} {_f(hy + m * 0.32 - j * m * 0.03)}C{_f(w * 0.35)} {_f(hy + m * 0.3 - q * 0.2)} {_f(w * 0.6)} {_f(hy - q * 0.5)} {_f(w * 1.1)} {_f(hy - q * 0.95)}" fill="none" '
+                       f'stroke="{light if j == 4 else body}" stroke-width="{_f(m * (0.03 if j == 4 else 0.012))}" opacity="{0.9 if j == 4 else 0.55}"/>')
+        for j in range(6):
+            near.append(f'<circle cx="{_f(r.uniform(0, w))}" cy="{_f(r.uniform(0.1, 0.9) * h)}" r="{_f(m * r.uniform(0.03, 0.07))}" fill="{light if j % 2 else body}"/>')
     elif k == "grid":
         pts = [(r.uniform(0, w), r.uniform(0.04, 0.6) * h) for _ in range(26)]
         for a, b in itertools.combinations(pts, 2):
@@ -455,7 +615,7 @@ def _presenter(s: PageSpec, st: Still, box: Box, *, face: float, at: tuple[float
 # ---- a directed page ------------------------------------------------------------------------------------------------
 @dataclass
 class Still:
-    kind: str  # thumbnail | graphic
+    kind: str  # thumbnail | graphic | slide
     composition: str
     category: str
     dark: bool
@@ -474,12 +634,16 @@ def of(s: PageSpec) -> Still | None:
 
 
 def wanted(brief: Any, unit: Any) -> bool:
-    """The piece is directed, is one still page, and holds what a poster can carry. Carousels keep their pages; a
+    """The piece is directed, is one still page or a set of them (``series``), and holds what a poster can carry; a
     comparison, a table of dates or a calculated chart keeps the layout that shows its figures with their disclosure."""
-    if brief.format_kind not in ("static", "thumbnail"):
+    if brief.format_kind not in ("static", "thumbnail", "carousel"):
         return False
     if not (unit.treatment or unit.diagram or unit.setting or SCRIPT in brief.messaging.copy_ref):
         return False
+    if brief.format_kind == "carousel":
+        from brain_nexus.media.creative import series
+
+        return series.suits(brief)
     return brief.format_kind == "thumbnail" or bool(unit.diagram) or not (unit.sides or unit.milestones or unit.chart or unit.figure)
 
 
@@ -494,7 +658,7 @@ def category_of(brief: Any) -> str:
 
 def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = None, face: Box | None = None, category: str = "",
            params: dict[str, Any] | None = None, points: list[str] | None = None, composition: str = "", dark: bool | None = None,
-           art_seed: int = 0) -> PageSpec:
+           art_seed: int = 0, diagram: str = "") -> PageSpec:
     """``spec`` (from ``produce.page_spec``) as a directed still, or untouched when the piece is not directed. Call it as
     the last step before ``html.page_html``. ``presenter``: one frame of the presenter's clip; ``category``: the
     client's own category in words (default: what the notice says); ``params``: of the diagram; ``points``:
@@ -502,11 +666,16 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
     if spec.video or not wanted(brief, unit):
         return spec
     cat = category or category_of(brief)
+    if brief.format_kind == "carousel":
+        from brain_nexus.media.creative import series
+
+        return series.direct(spec, brief, unit, category=cat, diagram=diagram, params=params, art_seed=art_seed)
     thumb = bool(spec.thumb)
     seed = f"{brief.brief_sha256[:12] or brief.brief_id}|{unit.unit_id}|{art_seed}"
     n = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16)
     kicker, title = split_title(unit.headline)
     kicker = kicker or unit.kicker or (brief.topic if _bare_line(brief.topic) != _bare_line(title) and len(brief.topic) <= 34 else "")
+    kicker = _tag_line(kicker)
     told = [c.title for c in spec.cells] or list(spec.points) or ([] if spec.myth and spec.fact else [q for q in brief.messaging.supporting_points if q.strip()])
     listed = _short(points or told) if points or told else short_points(spec)
     points = [] if thumb else listed
@@ -542,10 +711,11 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
     if kind and thumb and kind not in _LISTS:
         short = {"distance_label": "स्टॉप" if spec.language == "hi" else "Stop"} if kind == "position_size" else {}
         params = {**short, **(params or {}), "thumb": True}
+    spec.palette = house_palette(spec.palette, cat)
     # a cover competes in a feed: always the deep field; a graphic follows the brand scheme the plan chose for it
     deep = dark if dark is not None else thumb or luminance(spec.palette.background) < 0.2 or (n >> 4) % 3 == 0
     spec.palette = stage_palette(spec.palette, deep)
-    comp = composition or ("cover" if thumb else "photo" if spec.image is not None or presenter else COMPOSITIONS[n % len(COMPOSITIONS)])
+    comp = composition or ("cover" if thumb else "photo" if spec.image is not None or presenter else (may := compositions(spec.headline))[n % len(may)])
     spec.family, spec.cards, spec.flip = FAMILY, False, False
     spec.still = Still("thumbnail" if thumb else "graphic", comp, cat, deep, seed, kind, params, points,  # type: ignore[attr-defined]
                        "" if thumb else brief.messaging.cta, cut_presenter(presenter, face) if presenter else None, art=art)
@@ -608,7 +778,7 @@ _LISTS = frozenset({"checklist_ticks", "steps_flow", "timeline_path", "funnel_st
 # ---- parts ------------------------------------------------------------------------------------------------------------
 def _place(s: PageSpec, st: Still) -> str:
     return (f'<div class="art" data-layer="artwork" data-el="artwork" style="{_box(0, 0, s.width, s.height)}">'
-            f'{environment(st.category, s.palette, s.width, s.height, st.dark, st.seed)}</div>')
+            f'{environment(st.category, s.palette, s.width, s.height, st.dark, st.seed, calm=bool(st.diagram or st.art))}</div>')
 
 
 def _shade(s: PageSpec, css: str, el: str = "shade") -> str:
@@ -655,6 +825,21 @@ def _quiet_mark(svg: str, px: float) -> str:
     return _MARK.sub(small, svg)
 
 
+_OF_LOSS = re.compile(r"\b(loss(es)?|lose|losing|risk\w*)\b|नुकसान|जोखिम|रिस्क", re.I)
+_OF_SIZE = re.compile(r"\b(siz(e|ing|ed)|big|large|small|units?|lots?)\b|सा[इई]ज|कितना बड़ा|यूनिट|लॉट", re.I)
+
+
+def block_word(headline: str, language: str = "en") -> str:
+    """What the block is that has to fit into the limit: the very thing the headline asks about."""
+    loss = bool(_OF_LOSS.search(headline)) and not _OF_SIZE.search(headline)
+    return ("तय नुकसान" if loss else "ट्रेड साइज़") if language == "hi" else "Planned loss" if loss else "Trade size"
+
+
+def answers(headline: str, block: str, language: str = "en") -> bool:
+    """Whether the block on a cover names what its headline asks about."""
+    return block.casefold() == block_word(headline, language).casefold()
+
+
 def _size_fit(s: PageSpec, box: Box) -> str:
     """A trade that has to go into its loss limit: a lit solid block half way into a box of glass. No figure, no path."""
     x, y, w, h = box
@@ -681,7 +866,7 @@ def _size_fit(s: PageSpec, box: Box) -> str:
 
     m, e, lo, up, top = 0.12, 0.88, 0.40, 1.10, 0.62  # the block, its lower and upper side; the rim of the box
     acc, dark = p.accent, "#0B0F14" if contrast("#0B0F14", p.accent) > 4.5 else "#FFFFFF"
-    size_w, limit_w = ("ट्रेड साइज़", "नुकसान सीमा") if hi else ("Trade size", "Loss limit")
+    size_w, limit_w = block_word(s.headline, s.language), "नुकसान सीमा" if hi else "Loss limit"
     rim_w = f'stroke="{rim}" stroke-width="{_f(k * 0.014)}" stroke-linejoin="round"'
     gx, gy = at(0.5, 0.5, 0.3)
     defs = (f'<linearGradient id="sfl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{mix(acc, "#FFFFFF", 0.18)}"/><stop offset="1" stop-color="{acc}"/></linearGradient>'
@@ -698,7 +883,7 @@ def _size_fit(s: PageSpec, box: Box) -> str:
             + face((0, 1, 0), (1, 1, 0), (1, 1, top), (0, 1, top), fill="url(#sfg)", extra=rim_w)
             + face((1, 1, 0), (1, 0, 0), (1, 0, top), (1, 1, top), fill="url(#sfg)", extra=rim_w)
             + words(limit_w, 0.08, 1, 0.40, 0.8, 0.17 if hi else 0.2, "#FFFFFF"))
-    return (f'<div class="art" data-layer="artwork" data-el="size_fit" style="{_box(x, y, w, h)}overflow:visible;filter:drop-shadow(0 {_px(k * 0.05)} {_px(k * 0.09)} rgba(0,0,0,.6))">'
+    return (f'<div class="art" data-layer="artwork" data-el="size_fit" data-block-word="{H.E(size_w)}" style="{_box(x, y, w, h)}overflow:visible;filter:drop-shadow(0 {_px(k * 0.05)} {_px(k * 0.09)} rgba(0,0,0,.6))">'
             f'<svg style="overflow:visible" width="100%" height="100%" viewBox="0 0 {_f(w)} {_f(h)}"><defs>{defs}</defs>{body}</svg></div>')
 
 
@@ -915,11 +1100,11 @@ def _line_up(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> 
     return "".join(out)
 
 
-def _rows(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> str:
-    """The points one under the other with large figures."""
+def _rows(s: PageSpec, st: Still, x: float, y: float, w: float, h: float, most: float = 0) -> str:
+    """The points one under the other with large figures. ``most``: how high one of them may stand."""
     u, n = _u(s), max(1, len(st.points))
     g = 14 * u
-    rh = min((h - g * (n - 1)) / n, 118 * u)
+    rh = min((h - g * (n - 1)) / n, most or 118 * u)
     out = []
     for i, t in enumerate(st.points):
         y1 = y + i * (rh + g)
@@ -971,10 +1156,21 @@ def _cta(s: PageSpec, st: Still, x: float, y: float, w: float, size: float) -> s
            + _t("cta", "body", st.cta, fit=False, style=f"font-size:{_px(size)};line-height:1.3;font-weight:720;color:var(--display);white-space:nowrap") + "</div>")
 
 
+def compositions(headline: str) -> tuple[str, ...]:
+    """The orders a graphic may take. A question stands above its answer: never below the picture that gives it away."""
+    return tuple(c for c in COMPOSITIONS if c != "summit") if headline.rstrip().endswith(("?", "？")) else COMPOSITIONS
+
+
+def _tag_line(topic: str) -> str:
+    """The topic as a tag: "Risk per trade for forex" is "Risk per trade" where the piece says the rest anyway."""
+    m = re.fullmatch(r"(\S+(?: \S+)+?) for \S+(?: \S+)?", topic.strip())
+    return m[1] if m else topic
+
+
 def _graphic(s: PageSpec, st: Still) -> str:
     """The chosen composition; when its visual finds no room, another one, at last without the points."""
     chosen, points = st.composition, st.points
-    order = [chosen] if chosen == "photo" else [chosen, *(c for c in COMPOSITIONS if c != chosen)]
+    order = [chosen] if chosen == "photo" else [chosen, *(c for c in compositions(s.headline) if c != chosen)]
     for st.points, st.composition in [(q, c) for q in ((points, []) if points else ([],)) for c in order]:
         s.placed.clear()
         st.low = False
@@ -1052,13 +1248,13 @@ def _composed(s: PageSpec, st: Still) -> str:
         head, need = _headline(s, x0, hy, w, ch * share, most=most, top=128 * u)
         py = hy + need + 36 * u
         if asp == "1:1" and pts:
-            box = (W * 0.47, py, W * 0.6, end - py)
-            out += [_glass(s, box, tilt=-3), _visual(s, st, (box[0] + 26 * u, box[1] + 24 * u, W - box[0] - 44 * u, box[3] - 48 * u), size=1.1, css="transform:rotate(-3deg);", glow=False)]
-            rows_html = _rows(s, st, x0, py + 10 * u, W * 0.42 - x0, end - py - 10 * u)
+            box = (W * 0.452, py, W * 0.6, end - py)
+            out += [_glass(s, box), _visual(s, st, (box[0] + 28 * u, box[1] + 28 * u, x1 - box[0] - 22 * u, box[3] - 50 * u), size=1.02, glow=False)]
+            rows_html = _rows(s, st, x0, py + 10 * u, W * 0.42 - x0, end - py - 20 * u, most=172 * u)
         else:
             rows = len(st.points) * 62 * u if pts else 0
             box = (x0, py, W, end - py - rows - (30 * u if pts else 0))
-            out += [_glass(s, box, tilt=-2.2), _visual(s, st, (box[0] + 34 * u, box[1] + 20 * u, W - x0 - 60 * u, box[3] - 40 * u), size=1.4, css="transform:rotate(-2.2deg);", glow=False)]
+            out += [_glass(s, box), _visual(s, st, (box[0] + 34 * u, box[1] + 24 * u, x1 - x0 - 34 * u, box[3] - 46 * u), size=1.4, glow=False)]
             rows_html = _rows(s, st, x0, end - rows, w, rows) if pts else ""
         out += [head, rows_html]
     else:  # diagonal: a field of the brand's strong colour cuts through the frame and carries the headline
@@ -1133,6 +1329,10 @@ def page(s: PageSpec, z: dict[str, float] | None = None) -> str:
     st = of(s)
     assert st is not None
     s.backdrop = True  # the place fills the frame down to its lower edge
+    if st.kind == "slide":
+        from brain_nexus.media.creative import series
+
+        return series.page(s, st)
     if st.kind == "thumbnail":
         return _cover_wide(s, st) if _aspect(s) == "16:9" else _cover_tall(s, st)
     return _graphic(s, st)
@@ -1148,7 +1348,7 @@ def css(s: PageSpec) -> str:
 .still_num{{color:var(--accent);font-weight:850;line-height:1;font-variant-numeric:tabular-nums lining-nums;letter-spacing:-0.03em}}
 .still_line{{position:absolute;border-radius:{_px(3 * u)}}} .still_step{{position:absolute}}
 .still_row{{flex-direction:row;align-items:center}} .still_cta{{position:absolute;display:flex;align-items:center;gap:{_px(16 * u)}}}
-.still_foot{{overflow:visible}}
+.still_foot{{overflow:visible}} .slide_foot .shquiet{{position:absolute;display:flex;flex-direction:column;justify-content:flex-end;font-weight:460}}
 """
 
 

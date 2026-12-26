@@ -32,6 +32,7 @@ from brain_nexus.media.creative.palette import (Palette, contrast, ensure_contra
 
 LABEL_MIN = 34.0  # px at the 1080 reference: no word of a diagram is set smaller, except the "Illustrative" mark
 MARK_PX = 29.0
+RISING, FALLING = "#12A06E", "#E5484D"  # the market's own two colours: each reads on a dark and on a light surface
 
 
 class DiagramError(ValueError):
@@ -58,6 +59,8 @@ def _of(*keys: str) -> dict[str, float]:
 WORDS: dict[str, tuple[str, str]] = {
     "illustrative": ("Illustrative", "केवल उदाहरण"),
     "entry": ("Entry", "एंट्री"), "stop": ("Stop-loss", "स्टॉप-लॉस"), "zone": ("Planned loss", "तय नुकसान"),
+    "last_low": ("Last low", "पिछला लो"), "zone_of": ("Planned loss: {m}", "तय नुकसान: {m}"),
+    "unit_value": ("{n} units × {v} = position of {m}", "{n} यूनिट × {v} = {m} की पोज़िशन"),
     "exit": ("Exit", "एग्ज़िट"), "tight": ("Tight stop", "पास का स्टॉप"), "wide": ("Wide stop", "दूर का स्टॉप"),
     "same_loss": ("Same loss limit: {m}", "नुकसान की सीमा वही: {m}"), "size": ("Trade size", "ट्रेड साइज़"),
     "limit": ("Loss limit", "नुकसान की सीमा"), "distance": ("Stop distance", "स्टॉप की दूरी"),
@@ -141,7 +144,7 @@ def _figure(p: dict[str, Any], key: str) -> float:
 
 
 # ---- the build-up -------------------------------------------------------------------------------------------------
-HEAD = 0.12  # this share of the build-up has already happened in the very first picture: a scene never starts empty
+HEAD = 0.2  # this share of the build-up has already happened in the very first picture: a scene never starts empty
 
 
 def _t(v: float) -> float:
@@ -260,6 +263,8 @@ class _Stage:
         self.warn, self.warn_ink = ensure_contrast(red, self.base, 3.6)[0], ensure_contrast(red, self.base, 4.5)[0]
         self.acc_l, self.acc_d = mix(self.acc, "#FFFFFF", 0.38), mix(self.acc, "#000000", 0.34)
         self.on_acc = max(("#FFFFFF", "#0B1118"), key=lambda c: contrast(c, self.acc))
+        # a rising and a falling candle mean the same in every theme and for every brand
+        self.rise, self.fall = RISING, FALLING
 
     # words
     def word(self, key: str, **k: str) -> str:
@@ -341,13 +346,14 @@ class _Stage:
                        for i, g in enumerate(got))
 
     def count(self, x: float, y: float, v: float, size: float, fill: str, a: float, b: float, anchor: str = "middle",
-              pre: str = "", post: str = "", weight: int = 800) -> str:
+              pre: str = "", post: str = "", weight: int = 800, block: str = "") -> str:
+        """``block``: the slab (``data-block``) this number stands in and must never leave, also while both grow."""
         t = f"{pre}{_num(v)}{post}"
         digits = len(_num(v).split(".")[1]) if "." in _num(v) else 0
         self.ends.append(t)
         if v <= 100:  # a small number is simply set down: running up to it would show other, wrong sums on the way
             return _up(a, a + 0.07, self.text(x, y, t, size, fill, anchor, weight, spacing=-0.03))
-        ex = (f'data-anim="count" data-to="{v:g}" data-from="0" data-digits="{digits}" data-pre="{pre}" data-post="{post}" '
+        ex = (f'data-in="{block}" ' if block else "") + (f'data-anim="count" data-to="{v:g}" data-from="0" data-digits="{digits}" data-pre="{pre}" data-post="{post}" '
               f'data-at="{_t(a):.3f}" data-end="{_t(b):.3f}"')
         return _fade(a, a + 0.03, self.text(x, y, t, size, fill, anchor, weight, ex, -0.03))
 
@@ -423,21 +429,20 @@ class _Stage:
         return s + (_path(head(x0, y0, a + math.pi), col, sw, at=at) if both else "")
 
     def candle(self, x: float, bw: float, o: float, c: float, hi: float, lo: float, a: float, b: float) -> str:
-        """``o``..``lo`` are heights in px; a rising candle is light, a falling one deep."""
+        """``o``..``lo`` are heights in px; a rising candle is green, a falling one red."""
         rises = c < o
-        edge = self.hi if rises else self.mid
+        edge = self.rise if rises else self.fall
         y, h = min(o, c), max(abs(o - c), bw * 0.12)
         fill = f"url(#{self.id}{'cu' if rises else 'cd'})"
-        return _pop(a, b, _rect(x - bw * 0.075, hi, bw * 0.15, lo - hi, edge, bw * 0.07)
-                    + _rect(x - bw / 2, y, bw, h, fill, bw * 0.1)
+        rim = f'stroke="{self.base}" stroke-width="{_n(3 * self.u)}" paint-order="stroke"'  # on a coloured zone the body keeps its edge
+        return _pop(a, b, _rect(x - bw * 0.075, hi, bw * 0.15, lo - hi, edge, bw * 0.07, rim)
+                    + _rect(x - bw / 2, y, bw, h, fill, bw * 0.1, rim)
                     + _rect(x - bw * 0.40, y + bw * 0.1, bw * 0.1, max(0.0, h - bw * 0.2), "#FFFFFF", bw * 0.05, 'fill-opacity="0.35"'),
                     axis="Y")
 
     def candle_paint(self) -> None:
-        up = (("#FFFFFF", self.hi) if self.dark else (mix(self.hi, "#FFFFFF", 0.22), self.hi))
-        down = (self.mid, self.low) if self.dark else (self.low, self.mid)
-        self.grad("cu", [(0, up[0], 1), (1, up[1], 1)])
-        self.grad("cd", [(0, down[0], 1), (1, down[1], 1)])
+        for name, c in (("cu", self.rise), ("cd", self.fall)):
+            self.grad(name, [(0, mix(c, "#FFFFFF", 0.12), 1), (1, mix(c, "#000000", 0.06), 1)])
 
     def light(self) -> None:
         """A soft light that passes over the finished picture: it starts before the build-up ends and is gone at p = 1."""
@@ -453,17 +458,21 @@ class _Stage:
 
 
 # ---- trading -----------------------------------------------------------------------------------------------------
-# an invented path as shares of the price range: (open, close, high, low)
-_PATH = ((.33, .45, .49, .28), (.45, .38, .50, .34), (.38, .54, .57, .35), (.54, .49, .60, .45), (.49, .62, .66, .46),
-         (.62, .74, .78, .59), (.74, .68, .81, .64), (.68, .80, .86, .66), (.80, .63, .83, .59), (.63, .51, .67, .47),
-         (.51, .56, .60, .47), (.56, .36, .58, .32), (.36, .20, .39, .17))
-_BEFORE = 5  # candles before the entry
+# an invented path as shares of the price range: (open, close, high, low). It falls to a last low, turns, rises through
+# the entry and comes back: the stop-loss lies just below that low, where the idea of the trade would be wrong
+_PATH = ((.66, .56, .70, .52), (.56, .43, .59, .39), (.43, .32, .46, .25), (.32, .46, .49, .30), (.46, .62, .65, .44),
+         (.62, .73, .77, .59), (.73, .68, .80, .64), (.68, .80, .86, .65), (.80, .60, .83, .56), (.60, .39, .63, .35), (.39, .18, .42, .15))
+_LOW, _BEFORE = 2, 5  # the candle with the last low; candles before the entry
+
+
+def _ring(s: _Stage, x: float, y: float, r: float, a: float) -> str:
+    return _pop(a, a + 0.06, _circ(x, y, r, s.base, 'fill-opacity="0.35"') + _circ(x, y, r, "none", f'stroke="{s.ink}" stroke-width="{_n(5 * s.u)}"'))
 
 
 def _candles_stop(s: _Stage) -> None:
     keep = s.mark()
     top, bot = 10 * s.u, s.h - keep
-    entry, stop, lo, hi = 0.62, 0.17, 0.10, 0.88
+    entry, stop, low_at, lo, hi = 0.62, 0.17, _PATH[_LOW][3], 0.09, 0.88
 
     def Y(v: float) -> float:
         return bot - (v - lo) / (hi - lo) * (bot - top)
@@ -471,39 +480,48 @@ def _candles_stop(s: _Stage) -> None:
     s.backdrop(grid=6, y0=top + 20 * s.u, y1=bot - 10 * s.u)
     s.candle_paint()
     size = s.L * 1.12
+    amount = s.p.get("amount")
+    zone_word = s.word("zone_of", m=_num(_figure(s.p, "amount"))) if amount and not s.p.get("zone") else s.word("zone")
     words = [s.word("entry"), s.word("stop")]
     gutter = min(s.w * (0.38 if s.thumb else 0.31), max(max(s.tag_w(t, size) for t in words),
-                                                        text_width(max(s.word("zone").split(), key=len), size) + 60 * s.u) + 18 * s.u)
-    cut = 3 if s.thumb else 0 if s.wide else 2  # fewer and broader candles where the place is narrow
-    path, first = _PATH[cut:], _BEFORE - cut
+                                                        text_width(max(zone_word.split(), key=len), size) + 60 * s.u) + 18 * s.u)
+    path, first = _PATH, _BEFORE
     step = (s.w - gutter - s.pad) / len(path)
     bw = min(step * 0.72, 84 * s.u)
     xs = [s.pad + step * (i + 0.5) for i in range(len(path))]
     x0 = xs[first] - step * 0.5
     ye, ys = Y(entry), Y(stop)
+    if ys - ye < size * 1.85:
+        raise DiagramError("the box is too low: the entry and the stop-loss would touch")
     zone = s.grad("zn", [(0, s.acc, 0.05), (0.5, s.acc, 0.20), (1, s.acc, 0.66 if s.dark else 0.5)])
     s.add(s.wipe("zw", x0, ye, s.w - x0, ys - ye, 0.42, 0.56, _rect(x0, ye, s.w - x0, ys - ye, zone)))
     s.add(s.wipe("zs", x0, ys - 26 * s.u, s.w - x0, 60 * s.u, 0.32, 0.44,
                  _rect(x0, ys - 22 * s.u, s.w - x0, 44 * s.u, s.grad("sg", [(0, s.acc, 0), (0.5, s.acc, 0.5), (1, s.acc, 0)]))))
     # the plan stands before the market moves: lines first, the later candles after them
     for i, (o, c, h, low) in enumerate(path):
-        a = 0.02 + i * 0.04 if i < first else 0.52 + (i - first) * 0.043
-        body = s.candle(xs[i], bw, Y(o), Y(c), Y(h), Y(low), a, a + 0.07)
+        a = 0.02 + i * 0.035 if i < first else 0.50 + (i - first) * 0.068
+        body = s.candle(xs[i], bw, Y(o), Y(c), Y(h), Y(low), a, a + 0.08)
         s.add(_breathe(body, 0.035, "Y") if i == len(path) - 1 else body)
-    s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(s.w - 8 * s.u)}", s.ink, 6 * s.u, at=(0.20, 0.31)),
-          _path(f"M{_n(x0)} {_n(ys)} H{_n(s.w - 8 * s.u)}", s.acc, 10 * s.u, at=(0.32, 0.43)))
-    s.add(_up(0.25, 0.33, s.tag(s.w - 4 * s.u, ye, words[0], size, room=gutter - 6 * s.u)),
-          _up(0.37, 0.45, s.tag(s.w - 4 * s.u, ys, words[1], size, accent=True, room=gutter - 6 * s.u)))
-    if ys - ye < size * 1.85:
-        raise DiagramError("the box is too low: the entry and the stop-loss would touch")
+    # what the level rests on: the last low before the entry, and the stop-loss a little below it
+    xl, yl, r = xs[_LOW], Y(low_at), min(bw * 0.30, 22 * s.u)
+    s.add(_fade(0.20, 0.27, _path(f"M{_n(xl + r)} {_n(yl)} H{_n(x0 + step * 2.2)}", s.ink, 4 * s.u, extra=f'stroke-dasharray="{_n(12 * s.u)} {_n(13 * s.u)}"')),
+          _ring(s, xl, yl, r, 0.17))
+    room = xl - r - 14 * s.u - s.pad
+    told, px = s.fit(s.word("last_low"), room, size, 2)
+    if px >= LABEL_MIN * s.u * (1.15 if s.thumb else 1):
+        s.add(_up(0.18, 0.26, s.label(xl - r - 14 * s.u, yl, s.word("last_low"), room, min(size, px), s.ink, "end", 2)))
+    s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(s.w - 8 * s.u)}", s.ink, 6 * s.u, at=(0.24, 0.33)),
+          _path(f"M{_n(xl - step * 0.4)} {_n(ys)} H{_n(s.w - 8 * s.u)}", s.acc, 10 * s.u, at=(0.31, 0.43)))
+    s.add(_up(0.27, 0.35, s.tag(s.w - 4 * s.u, ye, words[0], size, room=gutter - 6 * s.u)),
+          _up(0.38, 0.46, s.tag(s.w - 4 * s.u, ys, words[1], size, accent=True, room=gutter - 6 * s.u)))
     xa = s.w - gutter + 26 * s.u
-    told, px = s.fit(s.word("zone"), s.w - xa - 34 * s.u, size, 2)
+    told, px = s.fit(zone_word, s.w - xa - 34 * s.u, size, 2)
     if not s.thumb and ys - ye >= size * 1.62 + px * (1.16 * len(told) + 0.5):  # the words stand clear of both name plates
         s.add(s.arrow(xa, ye + size, xa, ys - size, s.ink, 6 * s.u, (0.52, 0.64)))
-        s.add(_fade(0.58, 0.66, s.label(xa + 26 * s.u, (ye + ys) / 2, s.word("zone"), s.w - xa - 34 * s.u, size, s.ink,
+        s.add(_fade(0.58, 0.66, s.label(xa + 26 * s.u, (ye + ys) / 2, zone_word, s.w - xa - 34 * s.u, size, s.ink,
                                         "start", 2)))
     ex, r = xs[-1], bw * 0.42
-    s.add(_breathe(_pop(0.90, 0.98, s.glow(ex, ys, r * 3.6, r * 3.6, s.acc_l, 0.7) + _circ(ex, ys, r, s.base) + _circ(ex, ys, r * 0.62, s.acc)
+    s.add(_breathe(_pop(0.91, 0.98, s.glow(ex, ys, r * 3.6, r * 3.6, s.acc_l, 0.7) + _circ(ex, ys, r, s.base) + _circ(ex, ys, r * 0.62, s.acc)
                + _circ(ex, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(5 * s.u)}"')), 0.12))
 
 
@@ -556,11 +574,19 @@ def _stop_moved(s: _Stage) -> None:
         body = s.candle(s.pad + step * (i + 0.5), bw, Y(o), Y(cl), Y(h), Y(low), a, a + 0.08)
         s.add(_breathe(body, 0.035, "Y") if i == len(_SLIDE) - 1 else body)
     s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(end)}", s.ink, 6 * u, at=(0.04, 0.14)))
-    s.add(_path(f"M{_n(x0)} {_n(ya)} H{_n(end)}", s.acc, 8 * u, at=(0.12, 0.22)))
+    s.add(_path(f"M{_n(s.pad)} {_n(ya)} H{_n(end)}", s.acc, 8 * u, at=(0.12, 0.22)))
+    # the first stop rests on the last low before the entry
+    xl, yl, r = s.pad + step * 0.5, Y(_SLIDE[0][3]), min(bw * 0.28, 20 * u)
+    s.add(_ring(s, xl, yl, r, 0.13))
+    told, px = s.fit(s.word("last_low"), x0 - s.pad - 8 * u, size, 2)
+    if px >= LABEL_MIN * u and not s.band:
+        s.add(_up(0.16, 0.24, s.label(s.pad, ya + 22 * u + px * 1.16 * len(told) / 2, s.word("last_low"), x0 - s.pad - 8 * u, px, s.ink, "start", 2)))
     s.add(_fade(0.44, 0.46, _slide(0.46, 0.64, _path(f"M{_n(x0)} {_n(yb)} H{_n(end)}", s.warn, 11 * u), dy=ya - yb)))
     room = s.w * 0.36
     s.add(_up(0.06, 0.14, s.tag(end, ye, s.word("entry"), size, room=room)), _up(0.16, 0.24, s.tag(end, ya, s.word("first_stop"), size, accent=True, room=room)))
-    s.add(_fade(0.44, 0.48, _slide(0.46, 0.64, s.tag(end, yb, s.word("moved_stop"), size, warn=True, room=room), dy=ya - yb)))
+    # its name comes once the line has left the first stop's name behind: the two never lie on each other
+    clear = 0.46 + 0.18 * (1 - (1 - min(0.96, size * 1.80 / (yb - ya))) ** (1 / 3))
+    s.add(_fade(clear, clear + 0.05, _slide(0.46, 0.64, s.tag(end, yb, s.word("moved_stop"), size, warn=True, room=room), dy=ya - yb)))
     # what stands to be lost, measured from the entry both times
     x1, x2 = left + 26 * u, left + 26 * u + (36 if s.band else 48) * u
     s.add(s.arrow(x1, ye + 16 * u, x1, ya - 14 * u, s.acc, 8 * u, (0.24, 0.36)))
@@ -571,7 +597,7 @@ def _stop_moved(s: _Stage) -> None:
     told = [s.word("planned", m=_num(first)), s.word("total", m=_num(larger))]
     fs = s.same(told, end - tx - 6 * u, min(ya - ye - size * 1.75, (yb - ya) - size * 1.75, 120 * u) * 0.94, 1)
     for t, y0, y1, a in ((told[0], ye, ya, 0.28), (told[1], ya, yb, 0.66)):
-        s.add(_up(a, a + 0.12, s.label(tx, (y0 + y1) / 2, t, end - tx, fs, s.ink, "start", weight=800)))
+        s.add(_fade(a, a + 0.12, s.label(tx, (y0 + y1) / 2, t, end - tx, fs, s.ink, "start", weight=800)))  # on its place at once: the stop's name is on its way here
 
 
 def _stop_distance(s: _Stage) -> None:
@@ -593,7 +619,7 @@ def _stop_distance(s: _Stage) -> None:
     room_w = half - dim - 30 * u
     # width = trade size, height = distance: equal areas are the equal loss
     kw, kh = room_w / big, room_h / far
-    for i, (dist, vol, name, tone, a) in enumerate(((near, big, s.word("tight"), "hi", 0.02), (far, small, s.word("wide"), "acc", 0.38))):
+    for i, (dist, vol, name, tone, a) in enumerate(((near, big, s.word("tight"), "hi", 0.02), (far, small, s.word("wide"), "acc", 0.35))):
         cx = i * (half + gap)
         bw, bh = vol * kw, dist * kh
         bx = cx + dim
@@ -633,10 +659,10 @@ def _stop_distance(s: _Stage) -> None:
     yb = s.h - keep - size * (0.45 if s.wide else 2.05)
     if beside:
         y1 = y0 + near * kh + tag_h * 1.2
-        s.add(_up(0.78, 0.88, s.label(half / 2, (y1 + s.h - keep) / 2, s.word("same_loss", m=_num(limit)), half * 0.94, size * 1.45, s.acc_ink, lines=1 if s.band else 2)))
+        s.add(_up(0.64, 0.76, s.label(half / 2, (y1 + s.h - keep) / 2, s.word("same_loss", m=_num(limit)), half * 0.94, size * 1.45, s.acc_ink, lines=1 if s.band else 2)))
         return
-    s.add(_up(0.70, 0.80, s.label(s.w / 2, yb, s.word("same_loss", m=_num(limit)), s.w * 0.4 if s.wide else s.w - 40 * u, size * 1.22, s.acc_ink)))
-    for i, (dist, vol, a) in enumerate(((near, big, 0.80), (far, small, 0.86))):
+    s.add(_up(0.65, 0.77, s.label(s.w / 2, yb, s.word("same_loss", m=_num(limit)), s.w * 0.4 if s.wide else s.w - 40 * u, size * 1.22, s.acc_ink)))
+    for i, (dist, vol, a) in enumerate(((near, big, 0.79), (far, small, 0.89))):
         t = f"{_num(dist)} × {_num(vol)} = {_num(limit)}"
         s.add(_up(a, a + 0.08, s.label(s.w * (0.15 + 0.70 * i), yb, t, s.w * 0.28, size * 1.1, s.ink) if s.wide
                   else s.label(i * (half + gap) + half / 2, yb + size * 1.5, t, half, size * 1.1, s.ink)))
@@ -653,8 +679,14 @@ def _position_size(s: _Stage) -> None:
     parts = int(size_v) if size_v == int(size_v) and 2 <= size_v <= 10 else 1
     names = (s.word("limit"), s.word("distance"), s.word("size"))
     units = (s.word("limit_unit"), s.word("distance_unit"), s.word("units"))
-    rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.30), (size_v, names[2], "acc", 0.52))
+    rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.28), (size_v, names[2], "acc", 0.48))
     H = s.h - keep
+    whole = s.p.get("position")
+    if whole and not s.thumb and not s.band:  # the same trade as the position shown before: so many units of so much each
+        each = _quotient(_figure(s.p, "position"), size_v, "price of one unit")
+        tie = s.word("unit_value", n=_num(size_v), v=_num(each), m=_num(whole))
+        s.add(_up(0.88, 0.95, s.label(s.w / 2, H - L * 0.62, tie, s.w - 2 * s.pad, L * 1.02, s.acc_ink)))
+        H -= L * 1.55
 
     def bar(k: int, x: float, y: float, w: float, h: float, a: float, tone: str) -> str:
         d, g = 14 * u, 12 * u
@@ -663,12 +695,15 @@ def _position_size(s: _Stage) -> None:
         for j in range(parts):
             cx = x + j * (cell + g)
             if k == 1 and j:
-                got += _fade(a, a + 0.08, _rect(cx, y, cell, h, "none", 6 * u, f'stroke="{s.line}" stroke-width="{_n(3 * u)}" '
+                got += _fade(a + 0.03 * j, a + 0.03 * j + 0.06, _rect(cx, y, cell, h, "none", 6 * u, f'stroke="{s.line}" stroke-width="{_n(3 * u)}" '
                                                 f'stroke-dasharray="{_n(12 * u)} {_n(10 * u)}"'))
                 continue
-            at = a + 0.05 + (0.10 * j / parts if k == 0 else 0.20 * j / parts if k == 2 else 0)
+            at = a + 0.05 + (0.14 * j / parts if k == 0 else 0.30 * j / parts if k == 2 else 0)
             got += _pop(at, at + 0.09, s.slab(cx, y, cell, h, tone, d, f"p{k}{j}"), "50% 100%", "Y")
         return got
+
+    def told(k: int, a: float) -> tuple[float, float]:  # the result is named when its units have been counted out
+        return (a + 0.04, a + 0.2 + 0.08 * k) if k < 2 else (a + 0.32, a + 0.42)
 
     if s.wide:
         opw = (58 if s.w < 1100 * u else 96) * u
@@ -691,7 +726,7 @@ def _position_size(s: _Stage) -> None:
                 s.add(_fade(0.6, 0.75, s.glow(x + col / 2, yn, col * 0.6, H * 0.42, s.acc, 0.42)))
             s.add(_up(a, a + 0.08, s.label(x + col / 2, yl, name, col, L, s.ink if k < 2 else c)),
                   _up(a + 0.03, a + 0.11, s.label(x + col / 2, (yh + yb) / 2, units[k], col, us, s.soft, lines=2, weight=600)),
-                  s.count(x + col / 2, yn, v, fs, c, a + 0.04, a + 0.2 + 0.08 * k), bar(k, x, y1, col, bh, a, tone))
+                  s.count(x + col / 2, yn, v, fs, c, *told(k, a)), bar(k, x, y1, col, bh, a, tone))
             if k:
                 s.add(_pop(a, a + 0.06, s.text(x - opw / 2, yn, "÷=" [k - 1], fs * 0.62, s.soft, weight=600)))
         return
@@ -711,7 +746,7 @@ def _position_size(s: _Stage) -> None:
         nw = text_width(_num(v), fs)
         s.add(_up(a, a + 0.08, s.label(x, ty - us * 0.68, name, s.w - x - nw - 30 * u, nl, s.ink if k < 2 else c, "start")),
               _up(a + 0.03, a + 0.11, s.label(x, ty + nl * 0.68, units[k], s.w - x - nw - 30 * u, us, s.soft, "start", weight=600)),
-              s.count(s.w - s.pad, ty, v, fs, c, a + 0.04, a + 0.2 + 0.08 * k, "end"))
+              s.count(s.w - s.pad, ty, v, fs, c, *told(k, a), "end"))
         by = ty + fs * 0.355 + 28 * u
         s.add(bar(k, s.pad, by, s.w - 2 * s.pad, y + rh - by - 22 * u, a, tone))
 
@@ -732,7 +767,8 @@ def _risk_budget(s: _Stage) -> None:
         gw, gh = s.w * 0.46, H - gy - 4 * u
     else:
         cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
-        gw, gh = s.w, H - gy - max(L * 4.3, 190 * u) - 16 * u
+        said_px = s.fit(said, s.w * 0.74, 170 * u, 1)[1]  # the words take what they need, the hundred parts the rest
+        gw, gh = s.w, H - gy - max(L * 2.6, said_px * 1.25 + L * 1.75) - 16 * u
     g = 10 * u
     cw, ch = (gw - 2 * s.pad - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows
     s.add(_up(0.0, 0.08, s.label(s.pad, L * 0.62, s.word("account", m=_num(balance)), gw - 2 * s.pad, L, s.ink, "start")))
@@ -748,11 +784,11 @@ def _risk_budget(s: _Stage) -> None:
                 pts.append((x + cw / 2, y + ch / 2))
             else:
                 row += _rect(x, y, cw, ch, cool, 9 * u)
-        a = 0.04 + r * 0.036
+        a = 0.02 + r * 0.045
         s.add(_up(a, a + 0.1, row + after, 30 * u))
     pts.sort()
     for k, (x, y) in enumerate(pts):
-        a = 0.46 + 0.10 * k / max(1, n - 1) if n > 1 else 0.48
+        a = 0.52 + 0.12 * k / max(1, n - 1) if n > 1 else 0.55
         s.add(_rect(x - cw / 2, y - ch / 2, cw, ch, "none", 9 * u, f'stroke="{s.acc}" stroke-width="{_n(4 * u)}" stroke-opacity="0.5"'),
               _pop(a, a + 0.12, s.glow(x, y, cw * 1.5, ch * 1.5, s.acc, 0.6) + _rect(x - cw / 2 - 3 * u, y - ch / 2 - 3 * u, cw + 6 * u, ch + 6 * u, hot, 10 * u)))
     mx = sum(x for x, _ in pts) / len(pts)
@@ -764,12 +800,12 @@ def _risk_budget(s: _Stage) -> None:
         yn = max(fs * 0.7, (H - tall) * 0.42 + fs * 0.5)
         yt = yn + fs * 0.7 + L * 0.3 + px * 0.6 * len(got)
         s.add(_fade(0.6, 0.72, s.glow((x0 + s.w) / 2, yn, (s.w - x0) * 0.6, H * 0.4, s.acc, 0.3)),
-              _up(0.60, 0.72, s.label(x0, yn, said, s.w - x0, fs, s.acc_ink, "start", weight=800)),
-              _up(0.72, 0.82, s.label(x0, yt, part, s.w - x0, px, s.ink, "start", 2)))
+              _up(0.70, 0.80, s.label(x0, yn, said, s.w - x0, fs, s.acc_ink, "start", weight=800)),
+              _up(0.84, 0.93, s.label(x0, yt, part, s.w - x0, px, s.ink, "start", 2)))
         yl, ya = pts[-1][1], yt + px * 0.6 * len(got) + 24 * u
         if yl - ya > 30 * u:
-            s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.56, 0.66)),
-                  _fade(0.64, 0.68, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
+            s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.65, 0.73)),
+                  _fade(0.71, 0.75, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
     else:
         y1 = gy + gh
         room = mx - 60 * u - s.pad
@@ -778,10 +814,10 @@ def _risk_budget(s: _Stage) -> None:
         yt = H - px * 0.72
         yn = (y1 + 20 * u + yt - px * 0.7) / 2
         xt = s.pad + text_width(said, fs) + 26 * u
-        s.add(_path(f"M{_n(mx)} {_n(y1 + 12 * u)} V{_n(yn)} H{_n(min(mx - 24 * u, xt))}", s.acc, 7 * u, at=(0.56, 0.66)),
-              _fade(0.64, 0.68, _circ(min(mx - 24 * u, xt), yn, 11 * u, s.acc)),
-              _up(0.60, 0.72, s.label(s.pad, yn, said, room, fs, s.acc_ink, "start", weight=800)),
-              _up(0.72, 0.82, s.label(s.pad, yt, part, s.w - 2 * s.pad, px, s.ink, "start")))
+        s.add(_path(f"M{_n(mx)} {_n(y1 + 12 * u)} V{_n(yn)} H{_n(min(mx - 24 * u, xt))}", s.acc, 7 * u, at=(0.65, 0.73)),
+              _fade(0.71, 0.75, _circ(min(mx - 24 * u, xt), yn, 11 * u, s.acc)),
+              _up(0.70, 0.80, s.label(s.pad, yn, said, room, fs, s.acc_ink, "start", weight=800)),
+              _up(0.84, 0.93, s.label(s.pad, yt, part, s.w - 2 * s.pad, px, s.ink, "start")))
 
 
 def _leverage(s: _Stage) -> None:
@@ -814,17 +850,29 @@ def _leverage(s: _Stage) -> None:
     room = aw - sw - d
     dx = max(s.pad, (room - ds) / 2 - 10 * u)
     px = aw - sw - d - s.pad
+    fs = min(side * (0.34 if alone else 0.40), sw * 0.88 / (len(_num(pos)) * 0.6))
     s.add(_fade(0.2, 0.36, s.glow(px + sw / 2, ground - side / 2, sw * 0.75, side * 0.7, s.acc, 0.34)),
           _pop(0.02, 0.12, s.slab(dx, ground - ds, ds, ds, "hi", d * 0.7, "dp"), "50% 100%"),
-          _pop(0.16, 0.36, s.slab(px, ground - side, sw, side, "acc", d, "ps"), "0% 100%"))
+          _pop(0.16, 0.46, f'<g data-block="ps">{s.slab(px, ground - side, sw, side, "acc", d, "ps")}</g>'
+               + s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.17, 0.46, block="ps"), "0% 100%"))
     s.add(_up(0.06, 0.14, s.label(dx + ds / 2, ground + L * 0.85, s.word("deposit"), max(room - 6 * u, ds), L, s.ink)),
           s.count(dx + ds / 2, ground - ds - d - L * 0.75, dep, L * 1.35, s.ink, 0.06, 0.14))
     s.add(_up(0.26, 0.36, s.label(px + sw / 2, ground + L * 0.85, s.word("position"), sw, L, s.ink)))
-    fs = min(side * 0.40, sw * 0.88 / (len(_num(pos)) * 0.6))
-    s.add(s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.22, 0.42),
-          _fade(0.40, 0.46, s.text(px + sw / 2, ground - side * 0.60 + fs * 0.66 + L * 1.0, f"× {_num(times)}", min(L * 1.5, side * 0.19), s.on("acc"))))
+    s.add(_pop(0.46, 0.54, s.text(px + sw / 2, ground - side * 0.60 + fs * 0.66 + min(L, side * 0.12), f"× {_num(times)}", min(L * 1.5, side * 0.17), s.on("acc"))))
     s.ends.append(f"× {_num(times)}")
-    if alone:
+    if alone:  # the small move on both: what it does to the deposit and to the position
+        lx, size = s.pad, max(LABEL_MIN * u, min(L, side * 0.13))
+        room = px - lx - 12 * u
+        y = ground - ds - d - L * 2.0
+        both = y - size * 2.6 > size * 0.6 and s.fit(s.word("move", m=_num(move)), room, size, 2)[1] >= LABEL_MIN * u * 0.99
+        if not both:  # no room over the deposit: the move is told on the position alone
+            told = f"{s.word('move', m=_num(move))}: ± {_num(large)}"
+            s.add(_up(0.66, 0.76, s.label(px + sw / 2, ground - side * 0.085, told, sw * 0.92, min(side * 0.11, L), s.on("acc"))))
+        else:
+            s.add(_up(0.60, 0.68, s.label(dx + ds / 2, y - size * 2.3, s.word("move", m=_num(move)), min(room, 2 * (dx + ds / 2 - s.pad)), size, s.soft, "middle", 2)),
+                  _up(0.70, 0.78, s.text(dx + ds / 2, y - size * 0.4, f"± {_num(small)}", size * 1.15, s.ink)),
+                  _up(0.82, 0.92, s.text(px + sw / 2, ground - side * 0.13, f"± {_num(large)}", min(side * 0.17, size * 2), s.on("acc"))))
+            s.ends += [f"± {_num(small)}", f"± {_num(large)}"]
         return
     # lower part: the same small move, both ways, on each of them
     bx, by, bw, bh = (s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
@@ -1459,9 +1507,15 @@ def params_for(kind: str, text: str, piece: str = "") -> dict[str, Any]:
         n = _few(next(g for g in risk.groups() if g)) if risk else 0
         v = _few(next(g for g in lev.groups() if g)) if lev else 0
         n, v = n if 1 <= n <= 20 else 0, v if 2 <= v <= 50 and _round_number(v) else 0
-        if n or v:
-            made, own = worked_example(n or 2, v or 10), KINDS[kind].defaults
-            return {k: x for k, x in made.items() if k in own and x != own[k]}
+        made, own = worked_example(n or 2, v or 10), KINDS[kind].defaults
+        got = {k: x for k, x in made.items() if k in own and x != own[k]}
+        # one example through the whole piece: a picture that comes before or after another one names the figure they share
+        shown = {k for k in ("position_size", "stop_moved", "stop_distance", "leverage") if piece and any(re.search(p, piece, re.I | re.S) for p in KINDS[k].strong)}
+        if kind == "candles_stop" and shown & {"position_size", "stop_moved", "stop_distance"}:
+            got["amount"] = made["limit"]
+        if kind == "position_size" and "leverage" in shown:
+            got["position"] = made["deposit"] * made["times"]
+        return got
     return {}
 
 

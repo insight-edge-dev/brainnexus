@@ -153,9 +153,9 @@ def narration_cues(sb: ProductionStoryboard) -> tuple[list[subtitles.Cue], list[
 
 
 def caption_band(frame: tuple[int, int], safe: dict[str, int], *, burn_in: bool, foot_px: int = 0, font_px: float = 0,
-                 accent: str = "") -> captions.Band | None:
+                 accent: str = "", lines: int = 0, most_ms: int = 0) -> captions.Band | None:
     """The strip a layout keeps free, or None when this production burns no captions in."""
-    return captions.band(frame, safe, foot_px=foot_px, font_px=font_px, accent=accent) if burn_in and engine.capabilities().subtitle_burn_in else None
+    return captions.band(frame, safe, foot_px=foot_px, font_px=font_px, accent=accent, lines=lines, most_ms=most_ms) if burn_in and engine.capabilities().subtitle_burn_in else None
 
 
 def final_encode(sb: ProductionStoryboard, video: Path, audio: Path, work: Path, *, cues: list[subtitles.Cue],
