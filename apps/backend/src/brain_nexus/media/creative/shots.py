@@ -42,8 +42,36 @@ class Area:
     quiet_h: float
 
 
-def quiet_rows(text: str, w: float, u: float, px: float = FINE) -> int:
-    return max(1, min(3, _est_lines(text, px * u, w, em=0.51)))
+SLACK = 1.05  # another computer sets the same font up to a few percent wider: every line is planned with that much air
+BRAND = 30.0  # px at 1080: as large as the line that names the AI voice
+
+
+def set_w(s: PageSpec, text: str, px: float, weight: int = 480, track: float = 0.0) -> float:
+    """The width of a line in the page's own font, with the air another text engine may need."""
+    from brain_nexus.media.creative.stills import _em
+
+    return _em(s, text, weight, track) * px * SLACK
+
+
+def set_rows(s: PageSpec, text: str, px: float, w: float, weight: int = 480, track: float = 0.0) -> int:
+    """How many lines ``text`` takes in ``w``, measured in the page's own font."""
+    n, cur = 1, ""
+    for word in text.split():
+        line = f"{cur} {word}".strip()
+        if cur and set_w(s, line, px, weight, track) > w:
+            n, cur = n + 1, word
+        else:
+            cur = line
+    return n
+
+
+def head_rows(s: PageSpec, text: str, px: float, w: float, em: float = 0.55) -> int:
+    """Lines of a headline: the careful estimate, or the measured ones when they are more."""
+    return max(_est_lines(text, px, w, em=em), set_rows(s, text, px, w, 780, 0.0 if s.language == "hi" else -0.025))
+
+
+def quiet_rows(s: PageSpec, text: str, w: float, px: float = FINE, weight: int = 480) -> int:
+    return max(1, set_rows(s, text, px * _u(s), w, weight))
 
 
 def notice_w(s: PageSpec, w: float) -> float:
@@ -55,8 +83,22 @@ def quiet_h(s: PageSpec, w: float) -> float:
     """Height of the fine print of one shot."""
     u, lh, px = _u(s), 1.5 if s.language == "hi" else FINE_LH, H.notice_px(s)
     first = "  ".join(x for x in (s.badge, s.counter) if x)
-    rows = sum(quiet_rows(t, w, u) * FINE for t in (first, s.quiet_note) if t)
-    return (rows + (quiet_rows(s.disclaimer, notice_w(s, w), u, px) * px if s.disclaimer else 0)) * lh * u
+    beside = _brand_beside(s, w)
+    rows = quiet_rows(s, first, w, weight=680) * FINE if first else 0.0
+    rows += quiet_rows(s, s.quiet_note, w) * FINE if s.quiet_note else 0
+    rows += 0 if not _signs(s) else max(0.0, BRAND * 1.2 / lh - FINE) if beside and first else BRAND * 1.2 / lh
+    return (rows + (quiet_rows(s, s.disclaimer, notice_w(s, w), px) * px if s.disclaimer else 0)) * lh * u
+
+
+def _signs(s: PageSpec) -> bool:
+    return bool(s.brand_name) and not s.brand_card
+
+
+def _brand_beside(s: PageSpec, w: float) -> bool:
+    """The brand's name has room in the first row of the fine print; a longer one gets a row of its own above it."""
+    u = _u(s)
+    first = "  ".join(x for x in (s.badge, s.counter) if x)
+    return set_w(s, first, FINE * u, 680) + set_w(s, s.brand_name, BRAND * u, 720) + (18 + 21 + 24) * u <= w
 
 
 def _dark(s: PageSpec) -> str:
@@ -142,8 +184,8 @@ def _largest(s: PageSpec, text: str, w: float, h: float, *, most: float, least: 
     """The largest size at which the line fits the box in at most ``lines`` lines."""
     u, px, least = _u(s), max(least * s.type_k, most * s.type_k), least * s.type_k
     longest = max((H._vis(x) for x in text.split()), default=1)
-    while px > least and (_est_lines(text, px * u, w, em=em) > lines or longest * px * u * 0.6 > w
-                          or _est_lines(text, px * u, w, em=em) * px * u * _lead(s, tight) > h):
+    while px > least and (head_rows(s, text, px * u, w, em) > lines or longest * px * u * 0.6 > w
+                          or head_rows(s, text, px * u, w, em) * px * u * _lead(s, tight) > h):
         px -= 4
     return px
 
@@ -194,22 +236,23 @@ def quiet(s: PageSpec, a: Area, ink: str) -> str:
     def line(el: str, text: str, css: str = "") -> str:
         return f'<div data-layer="furniture" data-el="{el}" data-text="1" style="{css}">{H.E(text)}</div>' if text else ""
     first = line("badge", s.badge, "font-weight:680") + line("counter", s.counter)
-    mark = _brand(s, a, ink) if s.brand_name and not s.brand_card else ""
+    mark = _brand(s) if _signs(s) else ""  # in one flow with the notice, so that the two can never meet
+    if mark and _brand_beside(s, a.w):
+        first, mark = first + mark, ""
     return (f'<div class="shquiet" data-layer="furniture" style="{_box(a.x, a.quiet_y, a.w, a.quiet_h)}{st}">'
+            + (f'<div class="shrow">{mark}</div>' if mark else "")
             + (f'<div class="shrow" style="gap:{_px(18 * _u(s))}">{first}</div>' if first else "")
             + line("disclaimer", s.disclaimer, f"font-size:{_px(H.notice_px(s) * _u(s))};max-width:{_px(notice_w(s, a.w))}")
-            + line("source", s.quiet_note) + "</div>" + mark)
+            + line("source", s.quiet_note) + "</div>")
 
 
-def _brand(s: PageSpec, a: Area, ink: str) -> str:
-    """The brand's own name, small, at the same place on every page: where the captions begin, on the other side of the
-    fine print."""
-    u, w, px = _u(s), a.w * 0.42, 30.0  # as large as the line that names the AI voice
-
-    return (f'<div data-layer="furniture" style="{_box(a.x + a.w - w, a.quiet_y, w, 44 * u)}position:absolute;display:flex;justify-content:flex-end;'
-            f'align-items:center;gap:{_px(12 * u)};color:{ink}"><span style="width:{_px(9 * u)};height:{_px(30 * u)};background:var(--accent);'
-            f'border-radius:{_px(3 * u)}"></span>' + _t("brand", "small", s.brand_name, layer="furniture", max_lines=2,
-                                                        style=f"font-size:{_px(px * u)};font-weight:720;letter-spacing:0;line-height:1.2;text-align:left") + "</div>")
+def _brand(s: PageSpec) -> str:
+    """The brand's own name, small, at the same place on every page: at the right end of the first row of the fine print."""
+    u = _u(s)
+    return (f'<div data-layer="furniture" style="margin-left:auto;display:flex;align-items:center;gap:{_px(12 * u)}">'
+            f'<span style="width:{_px(9 * u)};height:{_px(30 * u)};background:var(--accent);border-radius:{_px(3 * u)}"></span>'
+            + _t("brand", "small", s.brand_name, layer="furniture", fit=False, max_lines=1,
+                 style=f"font-size:{_px(BRAND * u)};font-weight:720;letter-spacing:0;line-height:1.2;white-space:nowrap") + "</div>")
 
 
 # ---- photographs --------------------------------------------------------------------------------------------------
@@ -265,7 +308,7 @@ def _apart(s: PageSpec, a: Area, sh: Shot) -> str:
     """A line that finds no quiet place on its photograph: alone on the light field (what stands next to it is dark), or,
     where that would be one more page of type in a row, next to the photograph."""
     if not sh.beside:
-        return type_(s, a, replace(sh, tone=1))
+        return type_(s, a, replace(sh, tone=1))  # in a piece with one light: its other field
     assert s.image is not None
     u, W, H_ = _u(s), float(s.width), float(s.height)
     wide = _aspect(s) == "16:9"
@@ -277,7 +320,7 @@ def _apart(s: PageSpec, a: Area, sh: Shot) -> str:
     bx = (W * 0.54, 0.0, W * 0.46, H_ if own else a.quiet_y - 18 * u) if wide else (0.0, 0.0, W, H_ * H_FRAMED)
     crop = s.image.crop(bx[2], bx[3], at=(0.5, 0.5), variant=s.variant + sh.look).box
     art, _c = PH.place(s, *bx, crop=crop, el="artwork" if sh.look == 0 else "closeup")
-    colour, ink = _colours(s, 1)
+    colour, ink = _colours(s, _field_no(s, 1))
     x, y = a.x, a.y + 20 * u if wide else bx[3] + 34 * u
     w, h = (left if wide else a.w), a.low - 24 * u - y
     tag = lang.label(s.language, sh.kind) if sh.kind == "fact" else ""
@@ -300,7 +343,7 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0)
     room = (a.low - a.y) * (0.8 if wide else 0.4)
     n = 5 if wide else 4
     px = _largest(s, head, tw, room - (90 * u if tag else 0), most=132 if not wide else 120, least=64, lines=n, tight=tight) * size if head else 0
-    need = (_est_lines(head, px * u, tw, em=0.55) * px * u * _lead(s, tight) * 1.04 + (90 * u if tag else 0)) if head else 0
+    need = (head_rows(s, head, px * u, tw) * px * u * _lead(s, tight) * 1.04 + (90 * u if tag else 0)) if head else 0
     y = a.low - 34 * u - need
     other = False  # words to the right, or above, where the photograph is free
     x = a.x
@@ -392,7 +435,7 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
         top = s.height * share + (8 * u if s.presenter_framed else 0)
         top = min(top, a.low - 14 * u - DIAGRAM_LOW * u)  # beside a clip filmed tall the fine print and the captions leave less
         under = "" if s.presenter_framed else _shade(s, top + 60 * u, 0.94, fade=300 * u)
-        return ground + under + quiet(s, a, WHITE) + _chart(s, a.x - 12 * u, top, a.w + 24 * u, a.low - 14 * u - top)
+        return ground + under + quiet(s, a, WHITE) + f'<div class="push">{_chart(s, a.x - 12 * u, top, a.w + 24 * u, a.low - 14 * u - top)}</div>'
     if sh.graphic:
         x = s.width * 0.5
         return ground + _side_shade(s, s.width - x, 0.92, fade=s.width * 0.14, right=True) + quiet(s, a, WHITE) + _chart(
@@ -400,10 +443,10 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     if not sh.head:
         return ground + ("" if ground else _shade(s, a.low, _strength(tones, dark), fade=260 * u)) + quiet(s, a, WHITE)
     tw = min(a.w, s.width * 0.42) if wide else a.w
-    top = s.height * (share if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
+    top = s.height * (share if s.presenter_framed else min(0.62, s.face_low or FACE_LOW)) + 30 * u  # from the chin that was measured
     room = (a.low - a.y) * 0.8 if wide else a.low - 26 * u - top
-    px = _largest(s, sh.head, tw, room, most=(124 if s.share else 112) if s.presenter_framed else 96, least=58, lines=4, tight=1.0)
-    need = _est_lines(sh.head, px * u, tw, em=0.55) * px * u * _lead(s, 1.0) * 1.04
+    px = _largest(s, sh.head, tw, room, most=(124 if s.share else 112) if s.presenter_framed else 96, least=52, lines=4, tight=1.0)
+    need = head_rows(s, sh.head, px * u, tw) * px * u * _lead(s, 1.0) * 1.04
     y = a.y + (a.low - a.y - need) / 2 if wide else a.low - 26 * u - need if not s.presenter_framed else top
     words = _col(a.x, y - 10 * u, tw, max(need, room if s.presenter_framed else 0) + 16 * u, _display(
         s, "headline", sh.head, px, lines=4, highlight=sh.highlight), just="center" if wide or s.presenter_framed else "flex-end", gap=20 * u)
@@ -416,7 +459,7 @@ def motion(s: PageSpec, a: Area) -> str:
     """A finished motion-graphics clip brings its own words: here only the line of fine print."""
     if s.whole:
         return _shade(s, a.low, _strength(s.under_tones or GREY, _dark(s)), fade=200 * _u(s)) + quiet(s, a, WHITE)
-    colour, ink = _colours(s, 0)
+    colour, ink = _colours(s, _field_no(s, 0))
     return _field(s, colour, ink, quiet(s, a, ink), "")
 
 
@@ -462,11 +505,12 @@ def diagram(s: PageSpec, a: Area, sh: Shot) -> str:
     """An animated diagram as the picture: the whole of it with the line of the scene above, or, closer, alone and larger."""
     u = _u(s)
     wide = _aspect(s) == "16:9"
-    colour, ink = _colours(s, sh.tone)
+    tone = diagram_tone(s.mood, sh)
+    colour, ink = _colours(s, tone)
     words, y = "", a.y + 16 * u
     if sh.head and not wide:
         px = _largest(s, sh.head, a.w, (a.low - a.y) * 0.25, most=118, least=64, lines=3, tight=0.98)
-        need = _est_lines(sh.head, px * u, a.w, em=0.55) * px * u * _lead(s, 0.98) * 1.05
+        need = head_rows(s, sh.head, px * u, a.w) * px * u * _lead(s, 0.98) * 1.05
         bar = f'<div data-layer="surface" data-el="bar" style="width:{_px(120 * u)};height:{_px(12 * u)};background:var(--accent)"></div>'
         words = _col(a.x, y, a.w, need + 44 * u, bar + _display(s, "headline", sh.head, px, lines=4, highlight=sh.highlight, tight=0.98),
                      just="flex-start", gap=24 * u)
@@ -478,17 +522,29 @@ def diagram(s: PageSpec, a: Area, sh: Shot) -> str:
         words = _col(a.x, a.y, tw, a.low - a.y, _display(s, "headline", sh.head, px, lines=6, highlight=sh.highlight, tight=0.98), just="center", gap=0)
         x, w, y = a.x + tw + 50 * u, a.w - tw - 50 * u, a.y + 20 * u
     chart = _chart(s, x, y, w, a.low - 18 * u - y)
-    return _field(s, colour, ink, words + quiet(s, a, ink), tone=sh.tone) + chart
+    return _field(s, colour, ink, words + quiet(s, a, ink), tone=tone) + f'<div class="push">{chart}</div>'
+
+
+def _field_no(s: PageSpec, n: int) -> int:
+    """The tone of a piece's field ``n`` (0 or 1). A piece plays in one light: its second field is the same place, a
+    little brighter, never the opposite."""
+    return n if not s.mood else (0 if s.mood == "dark" else 1) + 2 * (n % 2)
+
+
+def diagram_tone(mood: str, sh: Shot) -> int:
+    return sh.tone if not mood else (0 if mood == "dark" else 1) + 2 * ((sh.tone // 2) % 2)
 
 
 def _colours(s: PageSpec, tone: int) -> tuple[str, str]:
     """(field, ink): the brand's primary colour, or its light counterpart, in turn."""
+    if s.mood and tone % 4 == 3:  # inside one light the closer view keeps nearer to the wide one
+        return mix(s.palette.primary, "#FBFAF7", 0.76), mix(s.palette.primary, "#05080C", 0.66)
     if tone % 4 == 2:  # the closer view of a dark scene: the same place, lit in the brand's own colour
         return ensure_contrast(mix(s.palette.primary, "#05080C", 0.06), WHITE, 6.0)[0], WHITE
     if tone % 4 == 3:  # the closer view of a light one
         return mix(s.palette.primary, "#FBFAF7", 0.62), mix(s.palette.primary, "#05080C", 0.66)
     if tone % 2 == 0:
-        deep = mix(s.palette.primary, "#05080C", 0.28)
+        deep = mix(s.palette.primary, "#05080C", 0.38 if s.mood else 0.28)  # the wide view of a dark piece leaves room for a lit closer one
         return ensure_contrast(deep, WHITE, 7.0)[0], WHITE
     return mix(s.palette.primary, "#FBFAF7", 0.93), mix(s.palette.primary, "#05080C", 0.6)
 
@@ -510,9 +566,15 @@ def _signed(s: PageSpec, ink: str) -> str:
                  style=f"color:{ink};font-size:{_px(54 * u)};font-weight:740;letter-spacing:-0.01em;line-height:1.1") + "</div>")
 
 
+def type_steps(line: str) -> int:
+    """A line arrives in groups of about two words, so that something happens for as long as it is spoken."""
+    return max(3, min(6, round(len(line.split()) / 2)))
+
+
 def type_(s: PageSpec, a: Area, sh: Shot) -> str:
     u = _u(s)
-    colour, ink = _colours(s, sh.tone)
+    tone = _field_no(s, sh.tone)
+    colour, ink = _colours(s, tone)
     wide = _aspect(s) == "16:9"
     h = a.low - a.y - 40 * u
     tw = a.w * (0.8 if wide else 1.0)
@@ -522,9 +584,9 @@ def type_(s: PageSpec, a: Area, sh: Shot) -> str:
     bar = (f'<div data-layer="surface" data-el="bar" style="width:{_px(150 * u)};height:{_px(14 * u)};background:var(--accent)">'
            '</div>')
     inner = _col(a.x, a.y + 20 * u, tw, h, (_tag(s, f"{sh.kind}_label", tag, 44) if tag else bar) + _display(
-        s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=3, tight=0.98) + (_signed(s, ink) if s.brand_card and s.brand_name else ""),
+        s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=type_steps(sh.head), tight=0.98) + (_signed(s, ink) if s.brand_card and s.brand_name else ""),
                  just="center", gap=40 * u)
-    return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=sh.tone)
+    return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=tone)
 
 
 def item(s: PageSpec, a: Area, sh: Shot) -> str:
@@ -535,7 +597,7 @@ def item(s: PageSpec, a: Area, sh: Shot) -> str:
     on_photo = s.image is not None and sh.tone % 2 == 1
     most = 150 if not wide else 128
     px = _largest(s, sh.head, tw, (a.low - a.y) * 0.5, most=most, least=64, lines=4, tight=0.98)
-    need = _est_lines(sh.head, px * u, tw, em=0.55) * px * u * _lead(s, 0.98) * 1.05
+    need = head_rows(s, sh.head, px * u, tw) * px * u * _lead(s, 0.98) * 1.05
     big = 170 if on_photo else 300 if not wide else 230
     num = (f'<div data-layer="typography" data-el="pnum_{sh.n}" data-text="1" style="font-size:{_px(big * u)};line-height:0.86;'
            f'font-weight:820;letter-spacing:-0.05em;color:var(--accent)">{sh.n}</div>')
@@ -551,14 +613,14 @@ def item(s: PageSpec, a: Area, sh: Shot) -> str:
         shade = (f'<div class="scrim" data-layer="surface" data-el="shade" style="{_box(0, 0, s.width, s.height)}'
                  f'background:{_rgb(_dark(s), k)}"></div>')
         return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, WHITE)
-    colour, ink = _colours(s, sh.tone // 2)
+    colour, ink = _colours(s, _field_no(s, sh.tone // 2))
     return _field(s, colour, ink, words + quiet(s, a, ink), _sweep(s, ink, sh.n))
 
 
 def list_(s: PageSpec, a: Area, sh: Shot) -> str:
     """Every point on one page, large; each arrives when it is said."""
     u = _u(s)
-    colour, ink = _colours(s, 0)
+    colour, ink = _colours(s, _field_no(s, 0))
     wide = _aspect(s) == "16:9"
     n = len(sh.lines)
     gap, num = 30 * u, 110 * u
@@ -632,7 +694,7 @@ def versus(s: PageSpec, a: Area, sh: Shot) -> str:
     cut = W / 2 if wide else a.y + (a.low - a.y) * 0.49
     ink = WHITE
     for i, sd in enumerate(s.sides[:2]):
-        colour, ink = _colours(s, i)
+        colour, ink = _colours(s, _field_no(s, i))
         bx = (0 if i == 0 else cut, 0, cut, H_) if wide else (0, 0 if i == 0 else cut, W, cut if i == 0 else H_ - cut)
         x = a.x if i == 0 or not wide else cut + 60 * u
         w = (cut - a.x - 60 * u if i == 0 else a.x + a.w - x) if wide else a.w
@@ -659,7 +721,7 @@ def versus(s: PageSpec, a: Area, sh: Shot) -> str:
         foot = (f'<div style="--ink:{ink}">' + _col(a.x if not wide else cut + 60 * u, a.low - 14 * u - note_h, a.w if not wide else a.x + a.w - cut - 60 * u,
                 note_h, _small(s, "source", s.source_line, FINE, lines=3, weight=460), just="flex-end", gap=0, el="note") + "</div>")
     if wide:  # the fine print runs over both halves: it gets a field of its own
-        c0, i0 = _colours(s, 0)
+        c0, i0 = _colours(s, _field_no(s, 0))
         out += f'<div data-layer="surface" style="position:absolute;{_box(0, a.quiet_y - 16 * u, W, H_ - a.quiet_y + 16 * u)}background:{c0}"></div>'
         ink = i0
     return out + foot + quiet(s, a, ink)
@@ -693,6 +755,7 @@ def css(s: PageSpec) -> str:
     return """
 .shot mark{background:none;color:var(--accent);padding:0}
 .shot .display{color:var(--display);text-wrap:balance;width:100%} .shot .body,.shot .figure{color:var(--ink);width:100%}
+.push .chart{transform-origin:50% 50%;transform:scale(calc(0.955 + 0.045*var(--p,1)))}
 .shtag{background:var(--accent);flex:0 0 auto}
 .shrow{display:flex} .shline{display:flex;width:100%;align-items:baseline}
 .shquiet>div{text-wrap:balance}

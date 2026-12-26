@@ -132,7 +132,16 @@ def ai_disclosure(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> di
             "platform_flag": "altered_or_synthetic_content"}
 
 
-def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) -> dict[str, int]:
+def presenter_framing(unit: ContentUnit, n: int) -> str:
+    """How a presenter without a real clip stands in a tall frame. ``lead``: large and edge to edge, for the opening and
+    the last word; ``aside``: small, beside the headline, so that the content gets the frame; ``card``: the window above
+    the content. Two scenes next to each other never have the same one."""
+    if unit.index == 0 or unit.index == n - 1:
+        return "lead"
+    return "aside" if unit.index % 2 else "card"
+
+
+def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int], framing: str = "card") -> dict[str, int]:
     w, h = frame
     if aspect == "16:9":
         pw = int(w * 0.34)
@@ -140,6 +149,11 @@ def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) 
                 "h": int((h - safe["top_px"] - safe["bottom_px"]) * 0.86)}
     # a vertical frame: the presenter is the subject (head and shoulders, name tag below the face). The window may start
     # above the platform's text-safe top: it holds a picture, and its name tag sits at its lower edge
+    if framing == "lead":
+        return {"x": 0, "y": 0, "w": w, "h": 2 * int(h * 0.215)}
+    if framing == "aside":
+        pw = int(w * 0.42)
+        return {"x": w - safe["right_px"] - pw, "y": int(h * 0.07), "w": pw, "h": int(h * 0.255)}
     pw = int(w * 0.86)
     return {"x": (w - pw) // 2, "y": int(h * 0.045), "w": pw, "h": int(h * 0.325)}
 
@@ -198,7 +212,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     w, h = frame
     safe = _safe(brief, aspect, (w, h), thumbnail=thumbnail)
     safe["bottom_px"] += reserve_bottom_px
-    window = None
+    window, framing = None, ""
     tongue = brief.audience.language
     real_clip = media is not None and unit.unit_id in media.of("presenter")
     tall = video and unit.presenter and real_clip and aspect != "16:9"
@@ -214,7 +228,8 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         window = {"x": 0, "y": 0, "w": w, "h": 2 * round(h * PH.FRAMED_TOP / 2)}
         safe = {**safe, "top_px": window["h"] + round(0.018 * h)}
     elif video and unit.presenter:
-        window = presenter_window(aspect, (w, h), safe)
+        framing = presenter_framing(unit, len(brief.units))
+        window = presenter_window(aspect, (w, h), safe, framing)
         if aspect == "16:9":
             safe = {**safe, "right_px": w - window["x"] + int(0.03 * w)}
         else:
@@ -308,7 +323,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         badge_px=H.FINE_COVER_PX if thumbnail and aspect == "16:9" else BADGE_SPOKEN_PX if spoken or video or (
             thumbnail and aspect == "9:16") else 17.0, disclaimer=finance_d,
         source_line=disclosure,
-        counter=counter, video=video, presenter=window,
+        counter=counter, video=video, presenter=window, framing=framing if window is not None and aspect != "16:9" else "",
         lower_third=(who["name"], who["role"]) if window and not tall else None,  # the AI line above the fine print says it
         max_lines=dict(ov.get("max_lines") or {}), thumb=thumbnail)
     return spec, chart, window
@@ -513,6 +528,7 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
                    "box": e.get("box"), "text": (e.get("text") or "")[:400]} for e in text_els],
         "svg_text": (svg or {}).get("text", ""), "svg_fallback": (svg or {}).get("fallback", []),
         "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "chart_collisions": m.get("chart_collisions", []),
+        "moving_collisions": m.get("moving_collisions", []),
         "charts": m.get("charts", []), "outside_frame":
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
         "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
@@ -568,7 +584,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                 ov = overrides.get(unit.unit_id) or {}
                 scene = direction.of(unit.unit_id) if direction is not None else None
                 spec = ST.direct(spec, brief, unit, presenter=person, category=direction.category_key if direction is not None else "",
-                                 params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)))
+                                 params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)),
+                                 diagram=scene.diagram if scene is not None else "")
             html = H.page_html(spec)
             if (still := ST.of(spec)) is not None and still.diagram:  # setting the page may change or drop the diagram
                 chart = ch.ChartRender("", f"diagram:{still.diagram}", [still.diagram], params=still.params)
@@ -647,12 +664,28 @@ def _section_kind(unit: ContentUnit, i: int, n: int) -> str:
 
 
 def is_directed(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
-    """Every picture, voice and presenter the video needs is there: it is cut shot by shot (``edit``). A draft with
-    stand-ins keeps the plain scene pages."""
+    """Every picture, voice and presenter the video needs is there: it is cut shot by shot (``edit``). So is the silent
+    draft of a script that nobody has to present: it shows what the finished piece will look like. A draft with a
+    stand-in presenter, or with a voice for some scenes only, keeps the plain scene pages."""
     pres, narr = media.of("presenter"), media.of("narration")
+    if brief.format_kind == "video" and DR.is_real(brief) and not pres and not narr and not any(u.presenter for u in brief.units):
+        return True
     return brief.format_kind == "video" and (bool(media.of("artwork")) or DR.is_real(brief)) and (
         not VIDEO_KINDS[brief.format_key]["voice"]
         or all(u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units))
+
+
+CLOSING_MS = 2200  # what the last scene of a Short gets on top, so that its closing card can be read
+
+
+def _closing_ms(brief: StructuredCreativeBrief, voice: dict[int, Voice] | None) -> int:
+    from brain_nexus.media.composer.storyboard import LEAD_IN_MS, TAIL_MS
+
+    most = brief.restrictions.platform.max_duration_ms
+    if not voice or brief.format_key == "longform_education":
+        return 0
+    long = sum(v.duration_ms + LEAD_IN_MS + TAIL_MS for v in voice.values())
+    return CLOSING_MS if most is None else max(0, min(CLOSING_MS, most - long - 300))
 
 
 def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, int], fps: int, *,
@@ -681,7 +714,8 @@ def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, 
                               source_refs=(brief.brief_id,))
     try:
         return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False, cuts=cuts,
-                                narration_ms={i: v.duration_ms for i, v in voice.items()} if voice else None)
+                                narration_ms={i: v.duration_ms for i, v in voice.items()} if voice else None,
+                                closing_ms=_closing_ms(brief, voice) if cuts else 0)
     except StoryboardError as e:
         raise CreativeProductionError(e.code, e.message, e.details) from e
 
@@ -1182,7 +1216,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             next(iter(real_clips))].provider_id})
     if any(u.presenter and u.unit_id not in real_clips for u in brief.units):
         route = presenter_route_for({"presenter_audio": "assembly", "presenter": "mock"})
-        pw = presenter_window(aspect, fr, page_safe)
+        pw = max((m[2] for m in meta.values() if m[2] is not None), key=lambda b: b["w"] * b["h"])
         clip = presenter_video.synthetic_clip(ctx, _even(pw["w"] / 2), _even(pw["h"] / 2), 4)
         presenter_clip = work / "presenter_mock.mp4"
         presenter_clip.write_bytes(clip)
@@ -1260,7 +1294,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                       "(composed scene)", kind="png", extra={"unit_id": unit.unit_id})
         units_out.append({"unit_id": unit.unit_id, "scene_id": sc.scene_id, "role": unit.role,
                           "layout_family": unit.layout_family, "composition": unit.composition,
-                          "rendered_layout": "presenter_card" if (unit.presenter and aspect != "16:9")
+                          "rendered_layout": f"presenter_{spec_p.framing or 'card'}" if (unit.presenter and aspect != "16:9")
                           else unit.layout_family,
                           "presenter": unit.presenter, "start_ms": sc.start_ms, "duration_ms": sc.duration_ms,
                           "transition_in": sc.transition_in, "keyframe_sha256": key["asset_sha256"],
