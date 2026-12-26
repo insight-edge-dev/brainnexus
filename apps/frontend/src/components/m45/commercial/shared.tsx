@@ -105,13 +105,14 @@ export function CreditNumbers({ w }: { w: WalletOut }) {
   );
 }
 
-export function CreditEntries({ w }: { w: WalletOut }) {
+/** `own`: the list names only the pieces of the reader's brands, so an empty one says nothing about the others. */
+export function CreditEntries({ w, own = false }: { w: WalletOut; own?: boolean }) {
   const signed = (n: number) => (n > 0 ? `+${creditsText(n)}` : creditsText(n));
   return (
     <DataTable
       testId="credit-entries"
       caption="Every change of the credits"
-      empty="No credits have moved yet."
+      empty={own ? "No credits have moved for the pieces of your brands yet." : "No credits have moved yet."}
       head={["When", "What", "Free credits", "For"]}
       rows={w.entries.map((e) => ({
         key: e.entry_id,

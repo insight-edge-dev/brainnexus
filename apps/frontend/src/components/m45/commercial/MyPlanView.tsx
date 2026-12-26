@@ -63,7 +63,12 @@ export function MyPlanView({ mode }: { mode: ApiMode }) {
                 <div className="card-body">
                   <CreditNumbers w={r.credits} />
                 </div>
-                <CreditEntries w={r.credits} />
+                <CreditEntries w={r.credits} own={r.own_brands_only} />
+                {r.own_brands_only ? (
+                  <p className="card-body small muted" data-testid="own-brands-only">
+                    The numbers above are for your whole organization. The list names only the pieces of the brands you work for.
+                  </p>
+                ) : null}
               </Card>
             ) : null}
             {r.sees_documents ? <MyDocuments mode={mode} /> : null}

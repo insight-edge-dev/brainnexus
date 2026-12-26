@@ -230,7 +230,7 @@ _LOOKS: dict[str, _Def] = {
          "thumbs": ("A stethoscope beside a tablet on a clean clinic desk, bright soft daylight, one strong shadow",
                     "A doctor's hands around a glass of water in a bright consultation room")}),
     "fitness": _Def(
-        "fitness", "fitness|gym|work ?outs?|exercis\\w*|yoga|squats?|push[- ]?ups?|muscles?|strength training|cardio|running(?! (?:an?|the|your|costs?|out))|marathon|warm[- ]?up|warming "
+        "fitness", "fitness|gym|work ?outs?|exercis\\w*|yoga|squats?|push[- ]?ups?|muscles?|strength training|cardio|running(?= (?:shoes?|tracks?|plans?|clubs?|coach\\w*|pace|form|technique|injur\\w*|routines?|gear|distances?|for (?:beginners|fitness|health|weight)))|(?:go|start|love|of|distance|trail) running|^running$|runners?|marathon|warm[- ]?up|warming "
         "up|stretching|resistance (?:bands?|training)|rest days?|weight loss|pilates|reps|repetitions|bodyweight|athlet\\w*",
         "strength|progress\\w*|coach|sports?|endurance|recovery", ("फिटनेस", "जिम", "व्यायाम", "कसरत", "योग", "वर्कआउट", "दौड़"),
         ("gym", "kitchen", "farm"),

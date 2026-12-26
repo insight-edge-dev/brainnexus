@@ -144,8 +144,9 @@ test("knowledge of the whole client: the page says which brand does not use it, 
 });
 
 test("library: details are changed and stay changed", async ({ page }) => {
-  const { log } = await open(page, "/intelligence/library", "editor", (b) => (b.add("Holidays", "Closed on Mondays."), b.finish()));
+  const { log } = await open(page, "/intelligence/library", "editor", (b) => (b.add("Holidays", "Closed on Mondays. Ask shop@bread.example."), b.finish()));
   await page.getByTestId("library-table-open").click();
+  await expect(page.getByTestId("entry-personal")).toContainText("This text names 1 e-mail address.");
   await page.getByTestId("entry-part-details").click();
   await page.getByTestId("entry-edit").click();
   await page.getByTestId("entry-edit-title").fill("Holidays 2027");

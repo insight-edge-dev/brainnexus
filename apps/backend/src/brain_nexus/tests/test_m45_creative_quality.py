@@ -18,6 +18,8 @@ from brain_nexus.media.creative import director as DR
 from brain_nexus.media.creative import edit as ED
 from brain_nexus.media.creative import head as HD
 from brain_nexus.media.creative import html as H
+from brain_nexus.media.creative import language as LA
+from brain_nexus.media.creative import objects as OB
 from brain_nexus.media.creative import produce as P
 from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.media.creative import qc_media as QM
@@ -316,3 +318,107 @@ def test_a_list_drawn_on_the_opening_carries_the_names_of_the_points():
     assert DR._names(units[0], tuple(units)) == ["Visit by day", "Test everything", "Read the contract"] and DR._names(units[2], tuple(units)) == []
     units[1] = units[1].model_copy(update={"headline": "A name that is far too long to be read at a glance"})
     assert DR._names(units[0], tuple(units)) == []
+
+
+# ---- the thing a scene speaks of ------------------------------------------------------------------------------------
+FLAT = [("What do people forget when they view a flat?", ""), ("Visit by day", "Daylight shows damp walls."), ("Test everything", "Open the taps, the windows and every door."),
+        ("Read the contract", "Ask who pays for repairs before you sign."), ("Take the list with you", "")]
+
+
+def test_every_scene_shows_the_thing_it_speaks_of():
+    assert OB.for_piece(FLAT, "Checklist before renting a flat", "city") == ["checklist", "window", "tap", "contract", "checklist"]
+    copies = OB.for_piece([("When did you last open a file from your backup?", ""), ("Keep a second copy", "Store it away."), ("Automate it", "What needs memory is forgotten.")], "Backups", "grid")
+    assert copies[1:] == ["drives", "gears"] and copies[0] not in copies[1:]
+
+
+@pytest.mark.parametrize(("line", "family", "right", "never"), [
+    ("Store it away from the first one.", "grid", "safe", "shop"), ("Store the copy safely.", "grid", "drives", "shop"), ("Restore one file this week.", "grid", "restore", "table"),
+    ("Try it with your next meeting.", "open", "table", "dumbbell"), ("Why do meetings end without a decision?", "open", "table", "signpost"), ("Invite few", "open", "people", "signpost"),
+    ("Only people who decide or know the facts.", "open", "people", "signpost"), ("What do people forget when they view a flat?", "city", "", "people"),
+    ("A second look costs less than a wrong contract.", "city", "contract", "leaky_tank"), ("Bring one file back every month.", "grid", "restore", "loaf")])
+def test_the_object_follows_the_sense_of_the_sentence(line, family, right, never):
+    got = OB.for_piece([("Qwx", ""), (line, ""), ("Zzz", "")], "Qwx", family)[1]
+    assert got == right if right else got in OB._CATEGORY[family]
+    assert got != never
+
+
+def test_a_scene_that_names_nothing_gets_the_neutral_thing_of_its_category():
+    assert OB.for_piece([("Qwx", ""), ("Qwx", ""), ("Qwx", "")], "Qwx", "care")[1] in OB._CATEGORY["care"]
+
+
+def test_the_explanation_shows_its_own_thing_only_when_it_plainly_names_one():
+    assert OB.second("Store it away from the first one.", "drives", "gears") == "safe"
+    assert OB.second("Daylight shows damp walls and worn windows.", "window", "tap") == ""  # the same thing: it is looked at from closer
+    assert OB.second("Bring one file back every month.", "calendar", "restore") == "" == OB.second("Zzz qwx.", "books", "")
+
+
+@pytest.mark.parametrize("name", sorted(OB.SCENES))
+def test_going_closer_never_cuts_what_the_object_says(name):
+    whole, near = (OB.fit(name, 474.0, 1062.0, 1104.0, 1785.0, page_h=1920.0, near=n) for n in (False, True))
+    x0, y0, x1, y1 = OB.BOXES[name]
+    for p, (l, t, r, b) in ((whole, (x0, y0, x1, y1)), (near, (x0, y0, OB.FOCUS.get(name, x1), y0 + (y1 - y0) * 0.8))):
+        assert p.x + (l - 0.5) * p.size >= 473 and p.x + (r - 0.5) * p.size <= 1063 and p.ground + (t - 0.86) * p.size >= 1103 and p.ground + (b - 0.86) * p.size <= 1901
+    assert near.size >= whole.size and set(OB.BOXES) == set(OB.SCENES)
+
+
+def test_running_a_business_is_no_sport():
+    from brain_nexus.media.creative import category as C
+
+    assert C.look_for("general", "Running better meetings").key != "fitness" and C.look_for("running").key == "fitness" == C.look_for("general", "Running shoes for beginners").key
+
+
+@pytest.mark.parametrize("family", ["care", "city", "shelves", "grid", "table", "goods", "lanes", "hills", "shelter", "markets", "open", "unheard of"])
+def test_words_that_name_nothing_still_get_an_object_and_never_the_same_twice_in_a_row(family):
+    got = OB.for_piece([("Qwx", "zzz")] * 9, "Qwx", family)
+    assert len(got) == 9 and set(got) <= set(OB.SCENES) and all(a != b for a, b in itertools.pairwise(got)) and len(set(got)) >= 6
+
+
+@pytest.mark.parametrize("name", sorted(OB.SCENES))
+def test_an_object_holds_no_word_and_no_figure(name):
+    out = OB.svg(name, LIGHT, 1080, 1920, OB.Place(740, 1760, 760, 1100), field="#E6EAF0")
+    assert "<text" not in out and "nan" not in out and out.count("<g") == out.count("</g>")
+
+
+@pytest.mark.parametrize("size", [(1080, 1920), (1080, 1350), (1920, 1080), (1080, 1080)])
+@pytest.mark.parametrize("near", [False, True])
+def test_the_object_begins_under_the_words_and_fills_what_was_empty(size, near):
+    w, h = size
+    a = SH.Area(60, h * 0.11, w - 200.0, h * 0.68, h * 0.7, h * 0.08)
+    s = replace(_page("Northlight"), width=w, height=h, thing="window", near=near, environ=lambda *_a: "<svg></svg>", area=a)
+    at = SH.stand(s, a)
+    words = SH._above(s, a, at)
+    if w <= h:
+        assert words.low < at.top and (near or at.ground > h * (0.85 if h > w * 1.5 else 0.6))
+        assert words.low - words.y > h * 0.22  # and leaves the words their room
+    else:
+        assert SH._beside(s, a, at, 0.8) + a.x < at.x + (OB.BOXES["window"][0] - 0.5) * at.size
+    assert SH.stand(replace(s, thing=""), a) is None and SH.stand(replace(s, environ=None), a) is None
+
+
+def test_captions_and_the_object_never_share_a_place():
+    s = replace(_page("Northlight"), thing="window", environ=lambda *_a: "<svg></svg>")
+    a = SH.Area(60, 220, 880, 1080, 1330, 160)  # the captions stand between 1080 and 1330
+    assert SH.stand(s, a).top >= a.quiet_y - 12 and SH.stand(s, a, under=True).top >= a.quiet_y - 12
+
+
+def test_a_page_with_only_words_on_a_field_is_a_fault_the_check_can_see():
+    assert "V-BARE" not in _checked()  # an older record says nothing about objects
+    assert _checked(kind=("type", "type"), object=("window", None))["V-BARE"] == (False, "major") and _checked(kind=("type", "type"), object=("window", "tap"))["V-BARE"][0]
+
+
+@pytest.mark.parametrize(("topic", "takeaway", "kind"), [
+    ("Checklist before renting a flat", "Go twice.", "save_list"), ("Loan or lease: how to choose", "Look at the whole term.", "save_choice"),
+    ("Running better meetings", "Try it.", "save_team"), ("Exam plan", "Start today.", "save_learn"), ("Better sleep habits", "Keep one.", "save_habit")])
+def test_the_last_request_follows_what_the_piece_is_for(topic, takeaway, kind):
+    for lang in ("en", "hi"):
+        assert LA.next_step(lang, topic, takeaway) == LA.label(lang, kind)
+    assert LA.next_step("en", "Colour", "Look.") in (LA.label("en", "save"), LA.label("en", "save_pass"))
+
+
+def test_only_a_market_is_ever_lit_in_red():
+    u = (b := brief()).units[1].model_copy(update={"headline": "a mistake and a loss", "body": "a mistake and a loss"})
+    for category, red in (("real_estate", False), ("healthcare", False), ("finance.forex", True)):
+        how = SimpleNamespace(category_key=category, of=lambda _u: SimpleNamespace(diagram="", params={}))
+        spec, _chart = ED.spec_of(b, ED.Take(u, D.Shot("a", "type", 0.0, 2.0, head=u.headline), 0, 50, 0.0, ()), "9:16", (1080, 1920), media=PM.ProviderMedia(), overrides={},
+                                  counter="", wide_clip=False, last=False, direction=how)
+        assert (spec.sense == "danger") == red, category

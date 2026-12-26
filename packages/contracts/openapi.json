@@ -36244,6 +36244,18 @@
             "title": "Scope Level",
             "type": "string"
           },
+          "scope_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of the client or brand; null: read the key",
+            "title": "Scope Name"
+          },
           "severity": {
             "enum": [
               "warning",
@@ -36463,6 +36475,18 @@
           "scope_level": {
             "title": "Scope Level",
             "type": "string"
+          },
+          "scope_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of the client or brand; null: read the key",
+            "title": "Scope Name"
           },
           "severity": {
             "enum": [
@@ -49691,6 +49715,22 @@
             "title": "Level",
             "type": "string"
           },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a client that takes no part now: nothing starts for it and it is not counted above",
+            "title": "Standing"
+          },
           "state": {
             "enum": [
               "stopped",
@@ -50017,6 +50057,22 @@
             ],
             "title": "Level",
             "type": "string"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a client that takes no part now: nothing starts for it and it is not counted above",
+            "title": "Standing"
           },
           "state": {
             "enum": [
@@ -53947,6 +54003,10 @@
             ],
             "title": "Monthly Credit Limit Microcredits"
           },
+          "own_brands_only": {
+            "title": "Own Brands Only",
+            "type": "boolean"
+          },
           "payments_on": {
             "title": "Payments On",
             "type": "boolean"
@@ -53972,6 +54032,7 @@
           "limits",
           "credits",
           "sees_documents",
+          "own_brands_only",
           "monthly_credit_limit_microcredits",
           "credit_price",
           "payments_on"
