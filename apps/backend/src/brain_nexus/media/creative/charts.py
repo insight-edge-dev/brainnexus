@@ -27,6 +27,7 @@ class ChartRender:
     axis_labels: list[str] = field(default_factory=list)
     end_labels: list[str] = field(default_factory=list)
     calc_id: str = ""
+    params: dict[str, object] | None = None  # of an illustrative diagram: what it was drawn with
 
 
 def _nice(vmax: float) -> tuple[float, int]:

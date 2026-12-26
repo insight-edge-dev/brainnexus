@@ -108,6 +108,28 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
     return Direction(name, look, home, concept[:400], scenes, tuple(look.unrelated)[:24])
 
 
+def plan_units(units: tuple[ContentUnit, ...], *, category: str, topic: str, place: str) -> tuple[ContentUnit, ...]:
+    """Settles what a script asked for: its place when it belongs to the category, a diagram that exists for the words of
+    the scene (else the place carries it), and a picture idea from the category's own world for every scene."""
+    from brain_nexus.media.creative import category as cat
+    from brain_nexus.media.creative import diagrams as dia
+
+    look = cat.look_for(category, " ".join([topic, *(u.headline for u in units)]))
+    home = place if place and cat.relevance(look, place, topic).ok and not cat.readable(place) else cat.place_for(look, topic)
+    out, used = [], frozenset()
+    for u in units:
+        says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
+        kind = ""
+        if u.treatment != "place":  # beside a presenter a diagram is welcome, too
+            kind = dia.pick(f"{u.diagram} {says}", look.key, used) or dia.pick(says, look.key)
+        treatment = "presenter" if u.presenter else "diagram" if kind else "place"
+        out.append(u.model_copy(update={
+            "treatment": treatment, "diagram": kind, "setting": home,
+            "picture_idea": cat.fitting(look, u.picture_idea, says, seed=topic, index=u.index)[:300]}))
+        used |= {kind} if kind else set()
+    return tuple(out)
+
+
 def _subject(u: ContentUnit, kind: str, dia: Any, treatment: str, home: str) -> str:
     if treatment == "presenter":
         return f"the presenter{', beside ' + dia.KINDS[kind].label.lower() if kind else ''}"
@@ -118,4 +140,4 @@ def sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.?!।])\s+", text.strip()) if s]
 
 
-__all__ = ["Direction", "REAL_SCRIPT", "Scene", "category_of", "direction_for", "is_real"]
+__all__ = ["Direction", "REAL_SCRIPT", "Scene", "category_of", "direction_for", "is_real", "plan_units"]

@@ -40,7 +40,7 @@ def copy_of(s: dict[str, Any], run_id: str) -> dict[str, Any]:
     """The Creative Lab's copy: exactly these words."""
     return {"exact": True, "script_ref": f"production-run:{run_id}", "headline": s["title"][:140], "hook": s["hook"],
             "key_message": s["key_message"], "points": [f"{p['heading']}: {p['text']}" for p in s["points"]],
-            "takeaway": s["closing"], "pictures": s["pictures"]}
+            "takeaway": s["closing"], "pictures": s["pictures"], "place": s.get("place") or "", "scenes": s.get("scenes") or []}
 
 
 def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
@@ -94,7 +94,8 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
         return _take(ctx, rec, s, prov, f"script of the earlier try {run[:8]}, not ordered again: ")
     try:
         out, prov = ctx.ai.run("script", {"topic": str(ctx.req["topic"])[:200], "format": format_key, "platform": platform,
-                                          "language": language, "knowledge": facts})
+                                          "language": language, "knowledge": facts,
+                                          "category": str((ctx.st["full"].get("intent") or {}).get("domain") or "")})
     except ModelTaskHeld as e:
         raise _Held(f"REAL_SCRIPT_MISSING: {str(e.reason)[:300]}", {"provider_id": "openai", "asset": "script",
                                                                     "model_task": e.record()}) from e
@@ -105,6 +106,7 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
     s = {"title": out["title"], "hook": out["hook"], "key_message": out["key_message"]["text"],
          "points": [{"heading": p["heading"], "text": p["text"], "sources": p["evidence_ids"]} for p in out["points"]],
          "closing": out["closing"], "pictures": [pics["opening"], *pics["points"], pics["closing"]],
+         "place": pics.get("place") or "", "scenes": [{"treatment": x["treatment"], "diagram": x["diagram"]} for x in out.get("scenes") or ()],
          "language": language, "format": format_key, "model_id": prov.get("model_id"),
          "sources": sorted({x for p in out["points"] for x in p["evidence_ids"]} | set(out["key_message"]["evidence_ids"])),
          "facts_sha256": {f["item_id"]: hashlib.sha256(f["text"].encode()).hexdigest() for f in facts}}

@@ -523,7 +523,7 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
         "fonts_ready": m.get("fonts_ready"), "safe": safe, "frame": list(frame),
         "chart": None if chart is None else {"kind": chart.kind, "series": chart.series,
                                              "axis_labels": chart.axis_labels, "end_labels": chart.end_labels,
-                                             "calc_id": chart.calc_id}}
+                                             "calc_id": chart.calc_id, **({"params": chart.params} if chart.kind.startswith("diagram:") else {})}}
 
 
 # ---- statics, carousels, thumbnails ----------------------------------------------------------------------------
@@ -568,6 +568,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                 scene = direction.of(unit.unit_id) if direction is not None else None
                 spec = ST.direct(spec, brief, unit, presenter=person, category=direction.category_key if direction is not None else "",
                                  params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)))
+                if (still := ST.of(spec)) is not None and still.diagram:
+                    chart = ch.ChartRender("", f"diagram:{still.diagram}", [still.diagram], params=still.params)
             pages.append(R.Page(id=pid, html=H.page_html(spec), width=fr[0], height=fr[1], shots=_shots_static()))
             meta[pid] = (unit, a, fr, chart, spec.safe, list(spec.placed))
     res = R.render_pages(pages, work)
@@ -1615,9 +1617,11 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
         raise CreativeProductionError("ASPECT_NOT_SUPPORTED", f"{brief.format_key} renders {brief.visual.aspects}")
     refs = tuple(dict.fromkeys([brief.brief_id, *(e.ref_id for e in brief.evidence)]))[:40]
     synthetic = media.stand_ins = placeholders(brief, media)
-    out = _Out(ctx, synthetic, refs, parents=tuple(dict.fromkeys(i.asset_sha256 for i in media.inputs)),
+    out = _Out(ctx, synthetic, refs, parents=tuple(dict.fromkeys(i.asset_sha256 for i in media.inputs if i.asset_sha256 not in media.left_out)),
                marks=(DRAFT_WORDING_MARK,) if unapproved else ())
     for i in media.inputs:
+        if i.asset_sha256 in media.left_out:
+            continue  # recorded in ``pictures_left_out``; it is no part of the piece
         out.add_input(f"provider_{i.role}", i.asset_sha256, media.records[i.asset_sha256],
                       {"status": "TEST_FIXTURE" if media.fixture else "CHECKED_AT_GENERATION_BY_GATEWAY", "receipt": i.receipt})
     arts = media.of("artwork")
