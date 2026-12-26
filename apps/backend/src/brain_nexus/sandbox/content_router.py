@@ -563,6 +563,7 @@ class StoryboardRelevance(_Out):
     ok: bool
     score: float | None
     reasons: list[str]
+    note: str | None  # what the engine did about it, e.g. the picture is not shown
 
 
 class StoryboardScene(_Out):
@@ -570,6 +571,7 @@ class StoryboardScene(_Out):
     start_s: float | None
     end_s: float | None
     narration: str | None
+    words: str | None  # the line on the screen
     objective: str | None
     carried_by: str | None
     subject: str | None
@@ -577,7 +579,7 @@ class StoryboardScene(_Out):
     foreground: str | None
     presenter: StoryboardPresenter | None
     shots: list[StoryboardShot]
-    transition: str | None
+    transition: str | None  # into this scene
     relevance: StoryboardRelevance | None
 
 
