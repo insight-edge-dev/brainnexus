@@ -36,6 +36,7 @@ import {
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
+import type { Background } from "../../lib/storyboard";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { validateWire } from "../../contracts/validate";
@@ -46,6 +47,7 @@ import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaDeck } from "../m43/MediaViewer";
+import { BackgroundField } from "../m44/BackgroundField";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
@@ -284,6 +286,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
   const [pipeline, setPipeline] = useState<ProductionPipeline>("whatsapp");
   const [aiMode, setAiMode] = useState<(typeof CONSOLE_AI_MODES)[number]>("mock");
   const [topic, setTopic] = useState("");
+  const [background, setBackground] = useState<Background>("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const t = topic.trim();
@@ -292,7 +295,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
     setBusy(true);
     setError(null);
     try {
-      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}) }, newKey()));
+      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(background !== "auto" ? { design: { background } } : {}) }, newKey()));
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -332,6 +335,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
               </option>
             </select>
           </div>
+          <BackgroundField value={background} onChange={setBackground} disabled={busy || !!disabledReason} testId="production-background" />
           <div className="field span-2">
             <label htmlFor={`${id}-t`}>Topic (optional, 3–200 characters; the backend uses its default otherwise)</label>
             <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!disabledReason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />

@@ -4,6 +4,7 @@ operator-approved OP-02/OP-04/OP-13/OP-14, beyond RC4).
 * ``GET  /content/items``                                  content items with filters, status counts and facets
 * ``GET  /content/items/{content_id}``                     one item: versions, timeline, assets, script, QC, approval,
                                                             schedule, publication, performance, revisions, actions
+* ``GET  /content/items/{content_id}/storyboard``         the scenes of one version as the creative engine kept them
 * ``GET  /content/items/{content_id}/media/{sha}/preview`` inline bytes of one of the item's assets (Range supported)
 * ``GET  /content/items/{content_id}/media/{sha}/download`` the same bytes as an attachment
 * ``GET  /content/items/{content_id}/media/{sha}/text``    a text file (captions, manifest) as bounded plain text
@@ -267,6 +268,12 @@ class ContentHold(_Out):
     reason: str
 
 
+class ContentFinding(_Out):
+    level: Literal["stops", "note"]  # stops: the piece is held until a person or a new version solves it
+    code: str | None
+    text: str
+
+
 class ContentQuality(_Out):
     evaluation_status: str | None
     evaluation_reason: str | None
@@ -277,6 +284,7 @@ class ContentQuality(_Out):
     package_failing: list[str]
     checks: list[ContentCheck]
     holds: list[ContentHold]
+    findings: list[ContentFinding] = []  # what the design check of the piece said (Mission 44)
     note: str
 
 
@@ -520,6 +528,68 @@ class ContentTextPreview(_Out):
     text: str
     truncated: bool
     synthetic: bool
+
+
+class StoryboardDirection(_Out):
+    objective: str | None
+    audience: str | None
+    hook: str | None
+    visual_concept: str | None
+    setting: str | None
+    narrative: str | None
+    motion: str | None
+    presenter: str | None
+    cta: str | None
+    disclosures: list[str]
+    prohibited: list[str]
+
+
+class StoryboardPresenter(_Out):
+    visible: bool | None
+    seconds: float | None
+    framing: str | None
+    position: str | None
+
+
+class StoryboardShot(_Out):
+    kind: str | None
+    start_s: float | None
+    end_s: float | None
+    words: str | None
+    motion: str | None
+
+
+class StoryboardRelevance(_Out):
+    ok: bool
+    score: float | None
+    reasons: list[str]
+
+
+class StoryboardScene(_Out):
+    scene_id: str
+    start_s: float | None
+    end_s: float | None
+    narration: str | None
+    objective: str | None
+    carried_by: str | None
+    subject: str | None
+    background: str | None
+    foreground: str | None
+    presenter: StoryboardPresenter | None
+    shots: list[StoryboardShot]
+    transition: str | None
+    relevance: StoryboardRelevance | None
+
+
+class PieceStoryboard(_Out):
+    direction: StoryboardDirection
+    scenes: list[StoryboardScene]
+
+
+class ContentStoryboard(_Out):
+    content_id: str
+    version: int
+    storyboard: PieceStoryboard | None  # null: no storyboard was kept with this version
 
 
 class ContentItemDetail(ContentItemSummary):
@@ -848,6 +918,12 @@ def build_content_router(svc: Any) -> APIRouter:
              authorization: str | None = Header(default=None)):
         p = reader(authorization)
         return call(center.get, p, content_id, tenant_id=tenant_id, version=version)
+
+    @r.get("/content/items/{content_id}/storyboard", response_model=ContentStoryboard)
+    def storyboard(content_id: str, tenant_id: str | None = None, version: int | None = Query(default=None, ge=1),
+                   authorization: str | None = Header(default=None)):
+        """The direction and the scenes of one version. Null when none was kept; picture prompts are never returned."""
+        return call(center.storyboard, reader(authorization), content_id, tenant_id=tenant_id, version=version)
 
     @r.get("/content/lifecycle/{item_id}", response_model=ContentLifecycle)
     def lifecycle(item_id: str, tenant_id: str | None = None, version: int | None = Query(default=None, ge=1),

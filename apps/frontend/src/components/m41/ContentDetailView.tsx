@@ -15,7 +15,7 @@
 import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput } from "../../contracts/generated";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import {
@@ -45,6 +45,7 @@ import { ScopeRequired } from "../ScopeRequired";
 import { MediaBadge } from "../m44/MediaBadge";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
 import { ProviderOrders } from "../m44/ProviderOrders";
+import { StoryboardPanel } from "../m44/Storyboard";
 import { LifecycleStrip } from "../m43/Lifecycle";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -155,7 +156,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
                 ))}
               </div>
               <div role="tabpanel" data-testid={`content-panel-${tab}`}>
-                {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}:${focus ?? ""}`} d={d} tenant={tenant} initial={focus} /> : null}
+                {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}:${focus ?? ""}`} mode={mode} d={d} tenant={tenant} initial={focus} /> : null}
                 {tab === "script" ? <ScriptPanel d={d} /> : null}
                 {tab === "timeline" ? <TimelinePanel d={d} /> : null}
                 {tab === "quality" ? <QualityPanel d={d} /> : null}
@@ -270,7 +271,43 @@ function viewerItem(d: ContentItemDetail, a: ContentAsset, tenant: string | null
   };
 }
 
-export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDetail; tenant: string | null; initial?: string | null }) {
+/** Moves the player to a second, also when the video is only now being shown, and says which second is on screen. */
+function usePlayer() {
+  const box = useRef<HTMLDivElement>(null);
+  const wanted = useRef<{ url: string; at: number } | null>(null);
+  const [second, setSecond] = useState<number | null>(null);
+  const go = useCallback(() => {
+    const v = box.current?.querySelector("video");
+    if (!v || !wanted.current || v.getAttribute("src") !== wanted.current.url || v.readyState < 1) return;
+    v.currentTime = wanted.current.at;
+    wanted.current = null;
+  }, []);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const tick = (e: Event) => setSecond(Math.floor((e.target as HTMLMediaElement).currentTime * 10) / 10);
+    // Media events do not bubble: they are caught on their way down.
+    el.addEventListener("loadedmetadata", go, true);
+    for (const n of ["timeupdate", "seeked"]) el.addEventListener(n, tick, true);
+    return () => {
+      el.removeEventListener("loadedmetadata", go, true);
+      for (const n of ["timeupdate", "seeked"]) el.removeEventListener(n, tick, true);
+    };
+  }, [go]);
+  const seek = useCallback(
+    (url: string, at: number) => {
+      wanted.current = { url, at };
+      setSecond(at);
+      go();
+      box.current?.scrollIntoView({ block: "nearest" });
+    },
+    [go],
+  );
+  return { box, second, seek };
+}
+
+/** `mode`: given where the storyboard belongs under the files (the piece's own page and the approval), left out in a quick look. */
+export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMode; d: ContentItemDetail; tenant: string | null; initial?: string | null }) {
   const assets = useMemo(() => versionAssets(d.assets, d.selected_version), [d.assets, d.selected_version]);
   const deck = useMemo(() => slidesOf(assets), [assets]);
   // The caller keys this panel by item and version, so the selection starts fresh for each version.
@@ -287,6 +324,7 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
     setSlide(Math.max(0, Math.min(deck.length - 1, i)));
   };
   const swipe = useSwipe((by) => toSlide(slide + by));
+  const player = usePlayer();
   if (assets.length === 0) {
     return (
       <div className="card">
@@ -311,8 +349,16 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
     e.preventDefault();
     toSlide(slide + (e.key === "ArrowRight" ? 1 : -1));
   };
+  const video = assets.find((a) => a.role === "video" && a.previewable) ?? assets.find((a) => a.kind === "video" && a.previewable);
+  const seek = (s: number) => {
+    const url = video ? items.get(video.sha256)?.url : null;
+    if (!video || !url) return;
+    setCurrent(video.sha256);
+    player.seek(url, s);
+  };
   return (
-    <div className="card" data-testid="content-preview">
+    <div className="stack">
+    <div className="card" data-testid="content-preview" ref={player.box}>
       <div className="card-head">
         <h2>{carousel ? "Carousel" : "Preview"}</h2>
         <span className="small muted">
@@ -414,6 +460,8 @@ export function PreviewPanel({ d, tenant, initial = null }: { d: ContentItemDeta
           </table>
         </div>
       </div>
+    </div>
+      {mode ? <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} video={!!video} second={shown.sha256 === video?.sha256 ? player.second : null} onSeek={seek} /> : null}
     </div>
   );
 }
@@ -606,6 +654,19 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        ) : null}
+        {q.findings?.length ? (
+          <div data-testid="content-quality-findings">
+            <strong className="small">What the design check found</strong>
+            <ul className="stack" style={{ listStyle: "none", margin: "0.5rem 0 0", padding: 0, gap: "0.5rem" }}>
+              {q.findings.map((f, i) => (
+                <li key={i} className="row" style={{ alignItems: "baseline", gap: "0.6rem" }} data-level={f.level} title={f.code ?? undefined}>
+                  <span className={`badge ${f.level === "stops" ? "badge-bad" : "badge-neutral"}`}>{f.level === "stops" ? "Must be solved" : "Note"}</span>
+                  <span className="small" style={{ flex: 1, minWidth: 0 }}>{f.text}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : null}
         {q.holds.length ? (
