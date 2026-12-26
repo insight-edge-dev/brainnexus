@@ -12,6 +12,7 @@ import { Fragment, useCallback, useId, useState } from "react";
 import type { MonitorExecution, MonitorExecutionList, MonitorExplanation, MonitorLineage, MonitorOverview } from "../../contracts/generated";
 import { PATH_TEXT, brainMonitorApi, filterAgents, lineageGraph, type AgentFilter } from "../../lib/brain-monitor";
 import { UUID_RE } from "../../lib/category-intel";
+import { usdText } from "../../lib/executions-client";
 import { flowState } from "../../lib/flow-graph";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -581,7 +582,7 @@ function Records({ x }: { x: MonitorExplanation }) {
                 </span>
                 <span className="small">
                   {humanize(p.state)}
-                  {p.error_kind ? ` (${p.error_kind})` : ""} · {p.cost_microcredits === null ? (x.costs_visible ? "cost not reported" : "cost hidden for this role") : `${p.cost_microcredits} µcr`}
+                  {p.error_kind ? ` (${p.error_kind})` : ""} · {p.cost_microcredits === null ? (x.costs_visible ? "cost not reported" : "cost hidden for this role") : usdText(p.cost_microcredits)}
                 </span>
                 <SyntheticMark synthetic={p.synthetic} />
               </li>

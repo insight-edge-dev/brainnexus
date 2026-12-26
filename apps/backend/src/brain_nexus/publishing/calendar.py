@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
@@ -104,6 +105,30 @@ def local_to_utc(day: date, slot: str, tz: str) -> tuple[datetime, tuple[str, ..
     if first.utcoffset() != second.utcoffset():
         notes.append(f"ambiguous local time in {tz} (daylight-saving overlap): first occurrence used")
     return first.astimezone(timezone.utc), tuple(notes)
+
+
+def clashes(rows: Iterable[dict[str, Any]], gaps: dict[str, int]) -> dict[str, list[str]]:
+    """``{entry_id: [entries on the same channel that are nearer than its smallest gap]}``, from the stored times."""
+    by: dict[str, list[tuple[datetime, str]]] = {}
+    for e in rows:
+        if e["status"] in TERMINAL:
+            continue
+        try:
+            at = local_to_utc(parse_date(str(e["planned_date"])), e["slot_local"], e["timezone"])[0]
+        except CalendarError:
+            continue  # a stored time that does not exist has no instant to compare
+        by.setdefault(e["channel_id"], []).append((at, str(e["entry_id"])))
+    out: dict[str, list[str]] = {}
+    for channel, times in by.items():
+        times.sort()
+        gap = timedelta(minutes=gaps.get(channel, DEFAULT_MIN_GAP_MINUTES))
+        for i, (at, one) in enumerate(times):
+            for later, other in times[i + 1:]:
+                if later != at and later - at >= gap:
+                    break
+                out.setdefault(one, []).append(other)
+                out.setdefault(other, []).append(one)
+    return out
 
 
 def check_transition(old: str, new: str) -> None:
@@ -303,9 +328,13 @@ class CalendarStore:
         return last is not None and (last[0], last[1]) == (status, request[:300])
 
     def reschedule(self, tenant_id: str, brand_id: str, entry_id: str, *, actor: str, planned_date: str,
-                   slot_local: str, tz: str, expected_version: int, correlation_id: str) -> dict[str, Any]:
+                   slot_local: str, tz: str, expected_version: int, correlation_id: str,
+                   follow: Callable[[Connection, datetime], list[str]] | None = None) -> dict[str, Any]:
+        """``follow`` moves the publications of the entry in the same transaction: both get the new time or none."""
         day = parse_date(planned_date)
-        local_to_utc(day, slot_local, tz)  # validates slot + timezone (refuses DST-gap times)
+        at, _ = local_to_utc(day, slot_local, tz)  # validates slot + timezone (refuses DST-gap times)
+        if at <= datetime.now(timezone.utc):
+            raise CalendarError(422, "SLOT_IN_PAST", "this time has passed; choose a later one")
         try:
             with self.db.scoped(tenant_id, brand_id) as conn:
                 row = self._locked(conn, entry_id)
@@ -323,10 +352,11 @@ class CalendarStore:
                     "UPDATE content_calendar_entries SET planned_date=:d, slot_local=:s, timezone=:tz, status=:st,"
                     " version=version+1, updated_at=now() WHERE entry_id=:e"),
                     {"d": day, "s": slot_local, "tz": tz, "st": status, "e": row["entry_id"]})
+                jobs = follow(conn, at) if follow else []
                 self._event(conn, tenant_id, brand_id, actor, "rescheduled",
                             {"from": {"date": str(row["planned_date"]), "slot": row["slot_local"], "tz": row["timezone"]},
                              "to": {"date": planned_date, "slot": slot_local, "tz": tz},
-                             "schedule_superseded": row["status"] == "SCHEDULE_PREPARED"},
+                             "schedule_superseded": row["status"] == "SCHEDULE_PREPARED", **({"publications": jobs} if jobs else {})},
                             entry_id=row["entry_id"], from_status=row["status"], to_status=status,
                             correlation_id=correlation_id)
                 return _row(self._locked(conn, entry_id))
@@ -334,15 +364,18 @@ class CalendarStore:
             raise CalendarError(409, "CALENDAR_CONFLICT", "another active entry already uses that channel slot") from ex
 
     def cancel_entry(self, tenant_id: str, brand_id: str, entry_id: str, *, actor: str, reason: str,
-                     correlation_id: str) -> dict[str, Any]:
+                     correlation_id: str, follow: Callable[[Connection], list[str]] | None = None) -> dict[str, Any]:
+        """``follow`` cancels the publications of the entry in the same transaction."""
         with self.db.scoped(tenant_id, brand_id) as conn:
             row = self._locked(conn, entry_id)
             check_transition(row["status"], "CANCELLED")
+            jobs = follow(conn) if follow else []
             conn.execute(text("UPDATE schedule_intents SET state='CANCELLED', cancel_reason=:r, updated_at=now()"
                               " WHERE entry_id=:e AND state='PREPARED'"), {"e": row["entry_id"], "r": reason})
             conn.execute(text("UPDATE content_calendar_entries SET status='CANCELLED', version=version+1,"
                               " updated_at=now() WHERE entry_id=:e"), {"e": row["entry_id"]})
-            self._event(conn, tenant_id, brand_id, actor, "cancelled", {"reason": reason}, entry_id=row["entry_id"],
+            self._event(conn, tenant_id, brand_id, actor, "cancelled",
+                        {"reason": reason, **({"publications": jobs} if jobs else {})}, entry_id=row["entry_id"],
                         from_status=row["status"], to_status="CANCELLED", correlation_id=correlation_id)
             return _row(self._locked(conn, entry_id))
 
@@ -458,5 +491,5 @@ class CalendarStore:
                                      {"i": iid}).mappings().one())
 
 
-__all__ = ["CalendarStore", "CalendarError", "local_to_utc", "topic_key", "check_timezone", "TRANSITIONS",
+__all__ = ["CalendarStore", "CalendarError", "clashes", "local_to_utc", "topic_key", "check_timezone", "TRANSITIONS",
            "DEFAULT_CONFIG", "DEFAULT_TIMEZONE", "APPROVAL_MAX_AGE_DAYS", "PLATFORMS"]

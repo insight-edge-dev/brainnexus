@@ -18,6 +18,7 @@ import { CLIENT_TRANSITIONS, SLUG, clientsApi, microcredits, platformApi } from 
 import { formatUtc } from "../../lib/format";
 import { flagText, reported } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useTrail } from "../shell/Trail";
 import { PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { useActorRoles } from "../forms/shared";
@@ -31,7 +32,7 @@ function Header({ title }: { title?: string }) {
     <PageHeader
       eyebrow="Platform · Client"
       title={title ?? "Client"}
-      subtitle="Lifecycle, entitlements, brands and history of one client. Every change is versioned and audited by the backend."
+      subtitle="Status, plan, limits, brands and history of one client. Every change is recorded with the person and the reason."
       actions={<PlatformTabs current="/platform/clients" />}
     />
   );
@@ -54,6 +55,8 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
   const loadClient = useCallback(() => clientsApi.get(tenantId), [tenantId]);
   const loadLife = useCallback(() => clientsApi.lifecycle(tenantId), [tenantId]);
   const client = useSandbox<ClientOut>(mode, loadClient);
+  const at = client.state.data;
+  useTrail(at ? [{ level: "client", label: at.display_name ?? at.name }] : []);
   const life = useSandbox<LifecycleList>(mode, loadLife);
   const [target, setTarget] = useState<"active" | "suspended" | "archived" | null>(null);
   const [afterPlan, setAfterPlan] = useState<ClientOut | null>(null); // the limits form starts again with the limits of a new plan
@@ -130,7 +133,7 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
                     ? "A suspended client cannot create accounts or automations and no run starts."
                     : target === "archived"
                       ? "Archiving is terminal: the client becomes read-only."
-                      : "The client can create and run automations again (synthetic sandbox only)."}
+                      : "The client can create and run automations again."}
                 </p>
               </ReasonDialog>
             ) : null}

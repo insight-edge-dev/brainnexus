@@ -19,9 +19,10 @@ import type { Optional } from "../../lib/optional";
 import { errText } from "../forms/shared";
 import type { ContextResponse } from "../../contracts/generated";
 import { sandboxApi } from "../../lib/sandbox-client";
+import { humanize } from "../../lib/format";
+import { rolesText } from "../../lib/role-names";
 import { useConsoleResource } from "../../lib/use-workflow";
 import { MOCK_AUTH_STATUS, MOCK_CONTEXT } from "../../mock/session";
-import { SyntheticLabel } from "../SyntheticLabel";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -29,17 +30,16 @@ import { ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 
 const STATUS_CONTRACT = "GET /auth/v1/status → {oidc, reason, login_available, rp_logout_available, session_cookie, dev_tokens_allowed}";
-const SESSION_CONTRACT = "GET /auth/v1/session → SessionView (401 when signed out)";
 const STATUS_SAMPLE: Optional<AuthStatus> = { available: true, data: MOCK_AUTH_STATUS };
 const SESSION_SAMPLE: SessionResult & { synthetic: true } = { state: "SIGNED_OUT", reason: "Offline Demo Mode: no session (sample)", synthetic: true };
 /** Shown while the backend reports no usable identity provider (login_available false or status unknown). */
 export const LOGIN_BUILD_NOTE =
-  "Sign-in cannot complete in this build until the backend reports an identity provider CONFIGURED with login available; the callback refuses otherwise.";
+  "Sign-in is not possible until a sign-in service is set up.";
 
 const MFA_TEXT: Record<MfaState, string> = {
-  VERIFIED: "Verified for this session",
-  NOT_VERIFIED: "Not verified: approver actions require multi-factor authentication",
-  UNKNOWN: "Not reported by this backend build",
+  VERIFIED: "Done for this session",
+  NOT_VERIFIED: "Not done: decisions on approvals need it",
+  UNKNOWN: "Not reported",
 };
 
 function SignedIn({ r }: { r: SessionResult }) {
@@ -52,68 +52,69 @@ function SignedIn({ r }: { r: SessionResult }) {
   }
   const s = r.session;
   return (
-    <dl className="kv" data-testid="auth-session" data-state="SIGNED_IN" data-mfa={s.mfa}>
-      {s.user && (
-        <>
-          <dt>Signed-in user</dt>
-          <dd data-testid="auth-user">
-            <code>{s.user.user_id}</code>
-            {s.user.issuer ? <span className="muted"> · issuer {s.user.issuer}</span> : null}
+    <div className="stack" data-testid="auth-session" data-state="SIGNED_IN" data-mfa={s.mfa}>
+      <dl className="kv">
+        <dt>Second step at sign-in</dt>
+        <dd data-testid="auth-mfa" data-state={s.mfa}>
+          <span className={`badge ${s.mfa === "VERIFIED" ? "badge-ok" : "badge-warn"}`}>{humanize(s.mfa)}</span> {MFA_TEXT[s.mfa]}
+        </dd>
+        <dt>Needed for</dt>
+        <dd data-testid="auth-mfa-required">
+          {s.mfa_required_roles.length ? rolesText(s.mfa_required_roles) : "no role"}
+          {mfaRequiredHeld(s).length > 0 && s.mfa !== "VERIFIED" ? <strong> · you have {rolesText(mfaRequiredHeld(s))}: sign in with the second step to use it</strong> : null}
+        </dd>
+        <dt>You stay signed in</dt>
+        <dd data-testid="auth-expiry">
+          {formatRemaining(s.idle_expires_in_s)} without doing anything, and {formatRemaining(s.absolute_expires_in_s)} at most
+        </dd>
+        <dt>You belong to</dt>
+        <dd>
+          {s.memberships === null ? (
+            <span className="muted">Not reported</span>
+          ) : s.memberships.length === 0 ? (
+            "None"
+          ) : (
+            <ul style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid="auth-memberships">
+              {s.memberships.map((m, i) => (
+                <li key={`${m.tenant_id}-${m.brand_id ?? ""}-${i}`} data-testid="auth-membership">
+                  {m.tenant_id}
+                  {m.brand_id ? ` / ${m.brand_id}` : ""} · {m.roles.length ? rolesText(m.roles) : "no roles"}
+                  {m.current ? " · this one" : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+      </dl>
+      <details className="support small">
+        <summary>Details for support</summary>
+        <dl className="kv">
+          {s.user && (
+            <>
+              <dt>Account</dt>
+              <dd data-testid="auth-user">
+                <code>{s.user.user_id}</code>
+                {s.user.issuer ? ` · ${s.user.issuer}` : ""}
+              </dd>
+            </>
+          )}
+          <dt>Name in the records</dt>
+          <dd>
+            <code>{s.actor_id}</code> ({s.human ? "person" : "service"}, {s.audience})
           </dd>
-        </>
-      )}
-      <dt>Actor</dt>
-      <dd>
-        <code>{s.actor_id}</code> ({s.human ? "human" : "service"}, {s.audience})
-      </dd>
-      <dt>Roles (display only)</dt>
-      <dd>{s.roles.length ? s.roles.join(", ") : "None"}</dd>
-      <dt>Scope</dt>
-      <dd>
-        <code>{s.scope.tenant_id}</code> / {s.scope.brand_id ?? "all brands"} / {s.scope.property_id ?? "all properties"}
-      </dd>
-      <dt>Method</dt>
-      <dd>{s.auth_method}</dd>
-      <dt>Multi-factor authentication</dt>
-      <dd data-testid="auth-mfa" data-state={s.mfa}>
-        <span className={`badge ${s.mfa === "VERIFIED" ? "badge-ok" : "badge-warn"}`}>{s.mfa}</span> {MFA_TEXT[s.mfa]}
-        {s.amr.length ? ` · methods: ${s.amr.join(", ")}` : ""}
-        {s.acr ? ` · assurance ${s.acr}` : ""}
-      </dd>
-      <dt>Roles needing MFA</dt>
-      <dd data-testid="auth-mfa-required">
-        {s.mfa_required_roles.length ? s.mfa_required_roles.join(", ") : "None reported"}
-        {mfaRequiredHeld(s).length > 0 && s.mfa !== "VERIFIED" ? <strong> · you hold {mfaRequiredHeld(s).join(", ")}: sign in with MFA to use them</strong> : null}
-      </dd>
-      <dt>Expires</dt>
-      <dd data-testid="auth-expiry">
-        idle in {formatRemaining(s.idle_expires_in_s)} · absolute in {formatRemaining(s.absolute_expires_in_s)} (enforced by the backend)
-      </dd>
-      <dt>Tenant memberships</dt>
-      <dd>
-        {s.memberships === null ? (
-          <span className="muted">Not reported by this backend build</span>
-        ) : s.memberships.length === 0 ? (
-          "None"
-        ) : (
-          <ul style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid="auth-memberships">
-            {s.memberships.map((m, i) => (
-              <li key={`${m.tenant_id}-${m.brand_id ?? ""}-${i}`} data-testid="auth-membership">
-                <code>{m.tenant_id}</code>
-                {m.brand_id ? (
-                  <>
-                    {" "}/ <code>{m.brand_id}</code>
-                  </>
-                ) : null}{" "}
-                · {m.roles.length ? m.roles.join(", ") : "no roles"}
-                {` · ${m.kind}`}
-                {m.current ? " · current" : ""}
-              </li>
-            ))}
-          </ul>
-        )}
-      </dd>
-    </dl>
+          <dt>Works for</dt>
+          <dd>
+            <code>{s.scope.tenant_id}</code> / {s.scope.brand_id ?? "all brands"} / {s.scope.property_id ?? "all properties"}
+          </dd>
+          <dt>Signed in with</dt>
+          <dd>
+            {s.auth_method}
+            {s.amr.length ? ` · ${s.amr.join(", ")}` : ""}
+            {s.acr ? ` · ${s.acr}` : ""}
+          </dd>
+        </dl>
+      </details>
+    </div>
   );
 }
 
@@ -156,7 +157,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
     try {
       const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: scope ? scope.brand : brand.trim() || null });
       const url = safeIdpUrl(r.authorization_url);
-      if (!url) throw new Error("The backend returned an identity provider URL that is neither https nor a loopback development IdP; not navigating.");
+      if (!url) throw new Error("The address of the sign-in service is not a safe one and was not opened.");
       window.location.assign(url);
     } catch (e) {
       setError(errText(e));
@@ -168,7 +169,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
     setError(null);
     try {
       await authApi.rotate();
-      setNote("Session cookie rotated: the previous cookie no longer works; the deadline is unchanged.");
+      setNote("This session was renewed. It ends at the same time as before.");
       session.refresh();
       shell.refreshAuth();
     } catch (e) {
@@ -199,26 +200,26 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
       <div className="card-head">
         <div>
           <h2>
-            Sign-in <SyntheticLabel />
+            Sign-in
           </h2>
-          <p>Identity provider status and the browser session (an opaque HttpOnly cookie the page cannot read).</p>
+          <p>How long you stay signed in, and how to sign out here or on every device.</p>
         </div>
       </div>
       <div className="card-body stack">
         <SectionState state={status.state} retry={status.retry} what="Auth status" contract={STATUS_CONTRACT} testId="auth-status-state">
           {(a) => (
             <dl className="kv" data-testid="auth-status" data-oidc={a.oidc}>
-              <dt>External identity provider</dt>
+              <dt>Sign-in service</dt>
               <dd>
                 <span className={`badge ${a.oidc === "CONFIGURED" ? "badge-ok" : "badge-warn"}`} data-testid="session-idp" data-state={a.oidc}>
-                  {a.oidc}
+                  {a.oidc === "CONFIGURED" ? "Set up" : humanize(a.oidc)}
                 </span>{" "}
                 {a.oidc === "PENDING" ? <span data-testid="auth-pending-text">{IDP_PENDING_TEXT}.</span> : null}
               </dd>
-              <dt>Login available</dt>
+              <dt>Sign-in possible</dt>
               <dd data-testid="auth-login-available">{a.login_available ? "Yes" : "No"}</dd>
-              <dt>Sandbox dev tokens</dt>
-              <dd>{a.dev_tokens_allowed ? "Allowed in this environment (server-side only)" : "Not allowed"}</dd>
+              <dt>Development access</dt>
+              <dd>{a.dev_tokens_allowed ? "Allowed on this computer" : "Not allowed"}</dd>
             </dl>
           )}
         </SectionState>
@@ -249,7 +250,7 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
         ) : null}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={busy || !loginAvailable || signedIn || !CLIENT_ID.test(client.trim())} onClick={() => signIn()} data-testid="auth-sign-in" title={loginAvailable ? "" : IDP_PENDING_TEXT}>
-            <Icon name="user" size={14} /> Sign in with identity provider
+            <Icon name="user" size={14} /> Sign in
           </button>
           <button
             type="button"
@@ -269,15 +270,14 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
             Sign out everywhere
           </button>
           <button type="button" className="btn" disabled={busy || offline || !signedIn} onClick={rotate} data-testid="auth-rotate">
-            Rotate session
+            Extend this session
           </button>
         </div>
         {note && <Notice tone="ok">{note}</Notice>}
         {error && <Notice tone="bad">{error}</Notice>}
         <Notice tone="info" icon="lock">
-          There is no sign-in bypass, role switch, impersonation or token entry in this console. Roles shown here are display only; the backend decides every authorization.
+          Your roles are given by an administrator. They cannot be changed here.
         </Notice>
-        <p className="muted small">Contract: {SESSION_CONTRACT}.</p>
       </div>
     </section>
   );
@@ -286,9 +286,9 @@ function AuthPanel({ offline, tenantId, brandId }: { offline: boolean; tenantId:
 function Header() {
   return (
     <PageHeader
-      eyebrow="Administration · Access"
-      title="Session & Sign-in"
-      subtitle="Who this console acts as, with which roles and tenant/brand scopes, as the backend resolves the principal. Authorization is always decided by deterministic backend code."
+      eyebrow="Administration"
+      title="My account"
+      subtitle="Who you are signed in as, what you may do, and how you signed in."
     />
   );
 }
@@ -310,7 +310,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
     );
   }
   return (
-    <ResourceGate resources={[ctx]} header={<Header />} loadingLabel="Loading the current principal…" rows={1}>
+    <ResourceGate resources={[ctx]} header={<Header />} loadingLabel="Loading your account…" rows={1}>
       {() => {
         const c = ctx.state.data as ContextResponse;
         return (
@@ -323,31 +323,31 @@ export function SessionView({ mode }: { mode: ApiMode }) {
                 <div className="card-head">
                   <div>
                     <h2>
-                      Current principal <SyntheticLabel />
+                      Your account
                     </h2>
-                    <p>As returned by GET /sandbox/v1/context.</p>
+                    <p>Your name, what you may do, and the client and brands you work for.</p>
                   </div>
                 </div>
                 <div className="card-body stack">
                   <dl className="kv">
-                    <dt>Actor</dt>
+                    <dt>Name</dt>
                     <dd>
                       <code data-testid="session-actor">{c.actor_id}</code>
                     </dd>
                     <dt>Roles</dt>
-                    <dd data-testid="session-roles">{c.roles.length ? c.roles.join(", ") : "None"}</dd>
+                    <dd data-testid="session-roles">{rolesText(c.roles) || "None"}</dd>
                   </dl>
                   {c.scopes.length === 0 ? (
-                    <EmptyState icon="lock" title="No scope granted" testId="session-no-scope">
-                      The backend resolved no tenant or brand scope for this principal; every scoped request is refused.
+                    <EmptyState icon="lock" title="Nothing assigned yet" testId="session-no-scope">
+                      No client and no brand belong to this account, so it cannot open anything.
                     </EmptyState>
                   ) : (
                     <div className="table-wrap">
                       <table data-testid="session-scopes">
-                        <caption>Granted scopes</caption>
+                        <caption>What this account may see</caption>
                         <thead>
                           <tr>
-                            <th scope="col">Tenant</th>
+                            <th scope="col">Client</th>
                             <th scope="col">Brand</th>
                             <th scope="col">Property</th>
                           </tr>
@@ -358,7 +358,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
                               <td>
                                 <code>{s.tenant_id}</code>
                               </td>
-                              <td>{s.brand_id ? <code>{s.brand_id}</code> : "All brands in tenant"}</td>
+                              <td>{s.brand_id ? <code>{s.brand_id}</code> : "All brands"}</td>
                               <td>{s.property_id ? <code>{s.property_id}</code> : "All properties"}</td>
                             </tr>
                           ))}
@@ -370,7 +370,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
               </section>
               <AuthPanel offline={offline} tenantId={c.scopes[0]?.tenant_id ?? null} brandId={c.scopes[0]?.brand_id ?? null} />
               <p className="muted">
-                <Icon name="info" size={13} /> Synthetic sandbox principal: never evidence of a real user, approval or consent.
+                <Icon name="info" size={13} /> A development account: its decisions never count as those of a real person.
               </p>
             </div>
           </>
