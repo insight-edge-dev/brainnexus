@@ -28,8 +28,8 @@ export function QuickFind() {
   }, []);
   return (
     <>
-      <button type="button" className="find-button" onClick={() => setOpen(true)} aria-haspopup="dialog" data-testid="find-open">
-        <Icon name="search" size={16} /> <span>Search pages, brands and content</span> <kbd>Ctrl K</kbd>
+      <button type="button" className="find-button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Search pages, brands and content" data-testid="find-open">
+        <Icon name="search" size={16} /> <span>Search pages, brands and content</span> <kbd aria-hidden="true">Ctrl K</kbd>
       </button>
       {open ? <FindDialog onClose={() => setOpen(false)} /> : null}
     </>

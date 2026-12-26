@@ -40,7 +40,7 @@ export function libraryApi(owner: Owner) {
     newVersion: (id: string, body: LibraryVersionIn, key: string) => sandboxPost<LibraryFed>(at(id, "/versions"), body, key),
     useVersion: (id: string, v: number, reason: string, key: string) => sandboxPost<LibraryEntryDetail>(at(id, `/versions/${v}/use`), { reason }, key),
     review: (id: string, v: number, body: LibraryDecisionIn, key: string) => sandboxPost<LibraryEntryDetail>(at(id, `/versions/${v}/review`), body, key),
-    originalHref: (id: string, v: number) => `/api/sandbox/${at(id, `/versions/${v}/original`)}`,
+    originalHref: (id: string, v: number) => `/api/sandbox/${base}/${seg(id)}/versions/${v}/original`,
     again: (id: string, key: string) => sandboxPost<LibraryFed>(at(id, "/again"), {}, key),
     archive: (id: string, reason: string, key: string) => sandboxPost<LibraryEntryDetail>(at(id, "/archive"), { reason }, key),
     bringBack: (id: string, key: string) => sandboxPost<LibraryEntryDetail>(at(id, "/bring-back"), {}, key),

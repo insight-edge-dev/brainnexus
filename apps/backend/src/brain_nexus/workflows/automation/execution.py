@@ -60,6 +60,7 @@ class RunBusy(Exception):
 
 def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correlation_id: str | None = None):
     from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator, ProductionError
+    from brain_nexus.core.work_control import PAUSED
     from brain_nexus.media.client_spending import ClientSpending
 
     def run(p: Principal, plan: dict[str, Any], run_row: dict[str, Any]) -> dict[str, Any]:
@@ -95,6 +96,8 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
         except ProductionError as e:
             if e.code == "RUN_BUSY":
                 raise RunBusy(e.message) from None
+            if e.code == PAUSED:  # Mission 45: stopped between the queue and here
+                return {"run_status": "RUNNING", "waiting_for": {"stage": "paused", "code": PAUSED}}
             return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
         return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
                 "topic": view.get("topic"),

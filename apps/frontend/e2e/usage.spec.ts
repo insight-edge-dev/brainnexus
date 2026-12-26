@@ -109,7 +109,7 @@ test("credits (W30) offline: synthetic wallet, ledger, reservations, reconciliat
   const calls = await noBackend(page);
   await page.goto("/credits");
   const wallet = page.getByTestId("w30-wallet");
-  await expect(wallet).toContainText("Synthetic test credits");
+  await expect(wallet).toContainText("Credits for tests");
   await expect(wallet).toContainText("Not money");
   await expect(wallet.getByTestId("w30-balances")).toContainText("600,000 µcr");
   await expect(wallet).not.toContainText("₹");

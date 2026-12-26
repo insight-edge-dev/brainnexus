@@ -75,7 +75,8 @@ END $$;
 
 def upgrade() -> None:
     op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT {NAME}")
-    op.execute(f"ALTER TABLE {TABLE} ADD CONSTRAINT {NAME} CHECK (kind IN ({KINDS},'step_started'))")
+    op.execute(f"ALTER TABLE {TABLE} ADD CONSTRAINT {NAME} CHECK (kind IN ({KINDS},'step_started'))"
+               " NOT VALID")  # after a downgrade, rows of a later kind (0066) may be stored; 0066 checks every row again
     op.execute(DDL)
     op.execute(f'CREATE POLICY brain_executions_production_relay ON brain_executions FOR SELECT TO "{OWNER_ROLE}"'
                " USING (current_setting('app.production_relay', true) = 'on')")

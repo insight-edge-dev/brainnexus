@@ -1,0 +1,32 @@
+/* Mission 45: the picture of all platforms around the chosen place. Only shared tokens; a list on a narrow screen. */
+.orbit { position: relative; }
+.orbit svg { display: none; }
+.orbit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.orbit-node { display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.55rem 0.8rem; min-height: 44px; border: 1px solid var(--border-strong); border-left: 4px solid var(--tone, var(--text-3)); border-radius: var(--radius); background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; font-size: 0.86rem; }
+.orbit-node:hover { background: var(--surface-3); }
+.orbit-node[aria-current="true"] { border-color: var(--cyan); }
+.orbit-node small { display: block; color: var(--text-2); }
+.orbit-centre { display: none; }
+.tone-stopped, .tone-wrong { --tone: var(--danger); }
+.tone-unknown, .tone-person { --tone: var(--warning); }
+.tone-decision, .tone-working { --tone: var(--cyan); }
+.tone-ok { --tone: var(--success); }
+@container (min-width: 620px) {
+  .orbit { height: 340px; }
+  .orbit svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  .orbit-list li { position: absolute; transform: translate(-50%, -50%); width: 168px; }
+  .orbit-list { display: block; }
+  .orbit-centre { display: grid; place-items: center; text-align: center; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 132px; height: 132px; border-radius: 50%; border: 2px solid var(--tone, var(--text-3)); background: var(--surface-3); padding: 0.5rem; font-size: 0.86rem; overflow: hidden; }
+}
+.orbit-box { container-type: inline-size; }
+.map-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; list-style: none; margin: 0; padding: 0; }
+.map-path li + li::before { content: "›"; margin-right: 0.3rem; color: var(--text-3); }
+.map-path button { background: none; border: 0; padding: 0.35rem 0.2rem; min-height: 32px; color: var(--primary-text); cursor: pointer; text-align: left; }
+.map-path [aria-current] { font-weight: 600; padding: 0.35rem 0.2rem; }
+.map-old { opacity: 0.65; }
+
+.figure-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); }
+.figure { display: grid; gap: 0.15rem; align-content: start; height: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); color: inherit; text-decoration: none; }
+.figure:hover { border-color: var(--border-strong); }
+.figure strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.figure[data-needs="true"] { border-color: var(--warning); }

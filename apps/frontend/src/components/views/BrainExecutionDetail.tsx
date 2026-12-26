@@ -84,7 +84,7 @@ export function BrainExecutionBody({ e, approvalDecision }: { e: BrainExecutionO
         </dd>
         <dt>Execution</dt>
         <dd>
-          <code title={e.execution_id}>{shortId(e.execution_id, 12)}</code> · Temporal <code title={e.temporal_workflow_id}>{shortId(e.temporal_workflow_id, 18)}</code>
+          <code title={e.execution_id}>{shortId(e.execution_id, 12)}</code> · work queue <code title={e.temporal_workflow_id}>{shortId(e.temporal_workflow_id, 18)}</code>
         </dd>
       </dl>
       <div>

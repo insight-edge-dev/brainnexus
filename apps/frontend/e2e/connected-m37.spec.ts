@@ -144,10 +144,10 @@ test.describe("client management", () => {
     expect(posts(log.calls, "platform/clients/fx-client-a/limits", "PUT")[0].body).toMatchObject({ expected_version: 4, max_accounts: 40 });
   });
 
-  test("plans: no price field anywhere; PENDING_OWNER badge; save uses expected_version", async ({ page }) => {
+  test("plans: limits only, the price is entered under Prices and plans; save uses expected_version", async ({ page }) => {
     const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => (c.method === "PUT" && c.path === "platform/plans" ? { body: { ...(c.body as object), price_status: "PENDING_OWNER", version: 3, entitlements: {}, description: null } } : undefined));
     await page.goto("/platform/plans");
-    await expect(page.getByTestId("plan-price-status")).toHaveText("Pending owner");
+    await expect(page.getByTestId("plan-price-status")).toHaveAttribute("href", "/platform/commercial/prices");
     await page.getByTestId("plan-edit").click();
     await expect(page.getByTestId("plan-form").locator("input")).not.toHaveCount(0);
     await expect(page.getByTestId("plan-form").getByLabel(/price/i)).toHaveCount(0);
@@ -163,8 +163,8 @@ test.describe("client workspace", () => {
   test("switcher lists only the principal's memberships; brand settings PATCH with expected_version", async ({ page }) => {
     const log = await installM37(page, m37Gets(CTX_EDITOR), (c) => (c.method === "PATCH" ? { body: { ...client().brands[0], name: "Renamed", version: 3 } } : undefined));
     await page.goto("/workspace");
-    await expect(page.getByTestId("scope-bar-tenant").locator("option")).toHaveCount(1);
     await expect(page.getByTestId("scope-bar-brand").locator("option")).toHaveCount(2);
+    await expect(page.getByTestId("scope-bar-tenant")).toHaveCount(0); // one organization: nothing to choose
     await expect(page.getByTestId("ws-paid")).toHaveText("OFF");
     await page.getByTestId("ws-tab-brand").click();
     await page.getByTestId("brand-name").fill("Renamed");
@@ -208,7 +208,7 @@ test.describe("client workspace", () => {
     const gets = m37Gets(CTX_VIEWER);
     await installM37(page, gets);
     await page.goto("/workspace");
-    await expect(page.getByTestId("scope-bar-brand").locator("option")).toHaveCount(1);
+    await expect(page.getByTestId("scope-bar")).toHaveText(/^Brand Fixture Brand/); // one brand: nothing to choose
     await page.getByTestId("ws-tab-accounts").click();
     await expect(page.getByTestId("acc-role-note")).toContainText("You have: Read-only");
     await expect(page.getByTestId("acc-submit")).toBeDisabled();
