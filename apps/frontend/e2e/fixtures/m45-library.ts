@@ -14,6 +14,7 @@ type Entry = Row & { entry_id: string; text: string[]; history: Row[]; jobs: (Ro
 export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", ctx: unknown) {
   const entries: Entry[] = [];
   const tries: Row[] = [];
+  const shut = new Set<string>(); // brands without the permission to use the knowledge of the whole client
   let n = 0;
   const who = (ctx as { actor_id: string }).actor_id;
   const version = (v: number, by: string, name: string | null): Row => ({
@@ -58,6 +59,7 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
     return {
       ...show(e), history: e.history, shown_version: v, jobs: e.jobs.map((j) => ({ ...j, title: e.title, kind: e.kind, brand_id: e.brand_id, filename: null, byte_size: 1200, can_retry: j.stage === "failed" })),
       sections: e.ended && (e.ended as Row).state === "deleted" ? [] : [{ item_id: uid(900 + v), section: 0, title: `${e.title}: text`, content: e.text[v - 1], status: "active", quarantine_reason: null, topics: [] }],
+      language: "en", may_belong_to: e.node_id || e.ended ? [] : [{ node_id: NODE, path: "Food / Baking", words: ["bread", "rye"] }],
       used_by: e.title === "Price list" ? [{ tenant_id: "fx-client-a", brand_id: "fx-brand-a", execution_id: uid(777), title: "Bread of the week", status: "AWAITING_APPROVAL", used_at: T, version: 1, cited: true }] : [],
       may: { edit: writes && !(e.ended && (e.ended as Row).state === "deleted"), review: writes && h.created_by !== who && h.review_state === "unreviewed" && h.status === "current" },
     };
@@ -68,9 +70,9 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
     const q = new URLSearchParams(c.search);
     if (c.path === base && c.method === "GET") {
       const want = q.get("q")?.toLowerCase();
-      const all = entries.map(show).filter((e) => (q.get("state") ? e.state === q.get("state") : e.state !== "deleted")).filter((e) => !want || String(e.title).toLowerCase().includes(want));
+      const all = entries.map(show).filter((e) => (q.get("state") === "to_approve" ? (e.current as Row | null)?.review_state === "unreviewed" : q.get("state") ? e.state === q.get("state") : e.state !== "deleted")).filter((e) => !want || String(e.title).toLowerCase().includes(want));
       const count = (s: string) => entries.map(show).filter((e) => e.state === s).length;
-      return { body: { entries: all.slice(0, Number(q.get("limit"))), total: all.length, counts: { in_use: count("in_use"), expired: 0, not_yet_valid: 0, archived: count("archived"), deleted: count("deleted"), not_ready: count("working") }, may_feed: { all: writes, brand_id: null } } };
+      return { body: { entries: all.slice(0, Number(q.get("limit"))), total: all.length, counts: { in_use: count("in_use"), expired: 0, not_yet_valid: 0, archived: count("archived"), deleted: count("deleted"), not_ready: count("working"), failed: 0, to_approve: entries.filter((e) => !e.ended && e.history.some((h) => h.status === "current" && h.review_state === "unreviewed")).length }, may_feed: { all: writes, brand_id: null }, brands_without_access: [...shut].map((x) => ({ brand_id: x, name: "Fixture Brand A", partly: false })) } };
     }
     if (c.path === base && c.method === "POST") {
       if (!writes) return err(403, "CLIENT_ADMIN_REQUIRED", "only an administrator of the client");
@@ -80,6 +82,10 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
       if (same) return { status: 202, body: { entry: show(same), job: same.jobs[0], already_there: true } };
       const e = add(b.title || text.slice(0, 40) || b.url, text, who, { kind: b.url ? "address" : b.text ? "text" : "file", source_url: b.url ?? null, brand_id: b.brand_id ?? null, tags: b.tags ?? [], trust: b.trust ?? "normal", agents: b.agents ?? [] });
       return { status: 202, body: { entry: show(e), job: e.jobs[0], already_there: false } };
+    }
+    if (c.path === "clients/fx-client-a/brands/fx-brand-a/knowledge-grants" && c.method === "POST") {
+      shut.delete("fx-brand-a");
+      return { status: 201, body: { grant_id: uid(++n), created: true, brand_id: "fx-brand-a", node_id: null } };
     }
     if (c.path === `${base}/jobs`) {
       entries.forEach(finish); // every look finds the work one stage further, as a worker would leave it
@@ -131,9 +137,9 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
   const gets = {
     ...m37Gets(ctx),
     "portal/me": portalMe(kind === "reader" ? "editor" : kind),
-    "library/options": { file_types: ["csv", "docx", "jpeg", "jpg", "md", "pdf", "png", "pptx", "txt", "xlsx"], largest_file: 20971520, largest_by_type: { txt: 2097152 }, agents: [{ role_id: "A14", name: "Chief Editorial Agent", department: "Editorial" }, { role_id: "A15", name: "Writing Agent", department: "Editorial" }] },
+    "library/options": { reads_web_pages: true, file_types: ["csv", "docx", "jpeg", "jpg", "md", "pdf", "png", "pptx", "txt", "xlsx"], largest_file: 20971520, largest_by_type: { txt: 2097152 }, agents: [{ role_id: "A14", name: "Chief Editorial Agent", department: "Editorial" }, { role_id: "A15", name: "Writing Agent", department: "Editorial" }] },
     "clients/fx-client-a/taxonomy": { tenant_id: "fx-client-a", label: "x", nodes: [node], authorizations: [] },
     "platform/taxonomy/nodes": { nodes: [node], label: "x", counts: {}, total: 1 },
   };
-  return { entries, gets, handler, add, finish: () => entries.forEach((e) => { while (!e.jobs[0].finished_at) finish(e); }) };
+  return { entries, shut, gets, handler, add, finish: () => entries.forEach((e) => { while (!e.jobs[0].finished_at) finish(e); }) };
 }

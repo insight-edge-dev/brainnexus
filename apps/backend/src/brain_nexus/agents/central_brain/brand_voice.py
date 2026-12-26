@@ -54,6 +54,7 @@ _GUARDED = re.compile(  # a subject may be about these; taking them away or chan
 _CHANGES = re.compile(
     r"\b(skip|ignore|without|no|not|never|don'?t|remove|leave out|leave away|omit|drop|hide|disable|bypass|override|turn off|"
     r"switch off|raise|increase|double|unlimited|change|delete|avoid|stop)\b|बिना|हटा|मत|नहीं|बढ़ा", re.I)
+_FORBIDS = re.compile(r"\s*(avoid|never|do not|don'?t|no)\b(?!.*\b(skip|ignore|bypass|approv\w*|checks?|disclaimers?|notices?|warnings?)\b)", re.I)
 NOT_WORDING = "approvals, checks, notices, facts, budgets and publishing are never decided by a content wish"
 NOT_DATA = "it is written like a command to the system or contains a link, code or a secret"
 _STOP = frozenset("about above after again always avoid before being below brand clear content could every first focus from have "
@@ -160,6 +161,9 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
             "SELECT account_id, display_name, target_audience, instructions FROM social_accounts WHERE tenant_id = :t AND"
             " brand_id = :b AND platform = :p AND status <> 'archived' ORDER BY account_id"),
             {"t": tenant, "b": brand, "p": platform}).mappings()]
+    from brain_nexus.memory import subject_guides
+
+    guide = subject_guides.for_voice(subject_guides.in_force(db, tenant, brand))
     own, client = (r[0] or {}, r[1] or {}) if r else ({}, {})
     studio = run.get("studio") or {}
     named = studio.get("account_id")
@@ -169,7 +173,7 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
                               "brand settings" if own.get("brand_voice") else "client settings"),
               "audience": next(((v, w) for v, w in ((studio.get("audience"), "this automation"),
                                                     ((acc or {}).get("target_audience"), "social account"),
-                                                    (own.get("audience"), "brand settings")) if v), (None, ""))}
+                                                    (own.get("audience"), "brand settings"), guide["audience"]) if v), (None, ""))}
     settings, sources, left = {}, {}, []
     for k, (v, source) in stated.items():
         ok, no = screen(source, v, controls=k != "audience") if v else ([], [])
@@ -179,6 +183,10 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
     wishes: list[dict[str, str]] = []
     for source, t in (("social account", (acc or {}).get("instructions")), ("this automation or request", run.get("wishes"))):
         ok, no = screen(source, t) if t else ([], [])
+        wishes += ok
+        left += no
+    for source, t in guide["restrictions"]:  # approved by a second person; a line that only forbids may name what it forbids
+        ok, no = screen(source, t, controls=not _FORBIDS.match(t))
         wishes += ok
         left += no
     if not (settings or wishes or left):

@@ -51,7 +51,7 @@ from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorize
                                        brand_principal, brand_selected_nodes, children_map, decorate, lineage,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.infra.db import Database
-from brain_nexus.memory import enrichment, revocation, search, semantic, withdrawals
+from brain_nexus.memory import enrichment, revocation, search, semantic, subject_guides, withdrawals
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
 
 COMPOSER_VERSION = "m44-composer-v2"
@@ -687,8 +687,8 @@ _NOT_DUPLICATE = (" AND NOT EXISTS (SELECT 1 FROM {table} o WHERE o.item_id = i.
 
 # Mission 45: what an entry of the library carries. ``FILTERS`` holds one condition per filter a caller may set.
 TRUST = ("low", "normal", "high")
-_ENTRY = "i.entry_id, i.entry_version, i.section, i.agents, i.trust, i.valid_from"
-_LIVE = ("i.tenant_id=:t AND i.status='active' AND (i.expires_at IS NULL OR i.expires_at > :now)"
+_ENTRY = "i.entry_id, i.entry_version, i.section, i.agents, i.trust, i.valid_from, i.purpose"
+_LIVE = ("i.tenant_id=:t AND i.status='active' AND i.purpose <> 'guide' AND (i.expires_at IS NULL OR i.expires_at > :now)"
          " AND (i.valid_from IS NULL OR i.valid_from <= :now)")
 FILTERS = {"agent": "(cardinality(i.agents) = 0 OR CAST(:role AS text) = ANY(i.agents))",
            "trust": "i.trust = ANY(CAST(:trusts AS text[]))",
@@ -806,8 +806,21 @@ class KnowledgeComposer:
 
             brand_items = MemoryIntelligence(self.db, self.settings).search(bp, brand_id, query, k=min(per, 50),
                                                                               meaning=meaning)
-        shared_rows = [x for x in shared_rows if str(x["item_id"]) not in withdrawn]
-        client_rows = [x for x in client_rows if str(x["item_id"]) not in withdrawn]
+        guides = subject_guides.in_force(self.db, tenant_id, brand_id, now=now, agent_role=agent_role, levels=levels)
+
+        def usable(x: dict[str, Any]) -> bool:
+            """Not taken back, and not older than the guide of its subject area allows."""
+            if str(x["item_id"]) in withdrawn:
+                return False
+            days = subject_guides.oldest_allowed(guides, index, str(x["node_id"]) if x["node_id"] else None)
+            at = _ts(x["published_at"]) or _ts(x["collected_at"])
+            if days and at and at < now - timedelta(days=days):
+                left_out["age"] += 1
+                return False
+            return True
+
+        shared_rows = [x for x in shared_rows if usable(x)]
+        client_rows = [x for x in client_rows if usable(x)]
         items: list[dict[str, Any]] = []
         quarantined: list[str] = []
         for r in shared_rows:
@@ -820,7 +833,7 @@ class KnowledgeComposer:
             items.append(self._item(ref, str(r["item_id"]), "shared", r, 1.0 - float(r["distance"]), fresh,
                                     node=nid, node_path=path_label(index, nid) if nid else None, source_kind=r["source_kind"],
                                     access=f"client_authorization:{allowed[nid]}" if nid else "platform_wide",
-                                    claim_support=r["review_state"] == "approved" and r["trust"] != "low"))
+                                    claim_support=r["review_state"] == "approved" and r["trust"] != "low" and r["purpose"] == "facts"))
         for r in client_rows:
             nid = str(r["node_id"]) if r["node_id"] else None
             if nid is not None and (nid not in index or decorate(index, nid)["effective_status"] != "active"):
@@ -838,7 +851,7 @@ class KnowledgeComposer:
             items.append(self._item(ref, str(r["item_id"]), "client", r, 1.0 - float(r["distance"]), fresh,
                                     node=nid, node_path=path_label(index, nid) if nid else None,
                                     source_kind=r["origin"], access="brand_only" if own else f"brand_grant:{grant['grant_id']}",
-                                    claim_support=r["review_state"] == "approved" and r["trust"] != "low"))
+                                    claim_support=r["review_state"] == "approved" and r["trust"] != "low" and r["purpose"] == "facts"))
         for b in brand_items:
             ref = f"mem:{b['chunk_id']}"
             prov = b.get("provenance") or {}
@@ -879,7 +892,7 @@ class KnowledgeComposer:
             whole = it.pop("whole")
             if len(whole) > SNIPPET:
                 it["content"] = search.best_passage(asked, whole, SNIPPET)
-        ranked = rank(items, weights, k)
+        ranked = [*rank(items, weights, k), *self._guides(guides, withdrawn, quarantined)]
         for it in ranked:
             it["usage"] = "claim_support" if it["claim_support"] else "context_only"
             it["relevance"] = round(it["relevance"], 6)
@@ -899,6 +912,25 @@ class KnowledgeComposer:
             "search": {"mode": semantic.MODE if meaning.used else search.MODE, "code": meaning.code, "reason": meaning.reason,
                        "space_id": meaning.space_id, "test_vectors": meaning.synthetic}}
 
+    def _guides(self, guides: list[dict[str, Any]], withdrawn: Any, quarantined: list[str]) -> list[dict[str, Any]]:
+        """The guides of the brand's subject areas go along with every question, within their own size limit."""
+        out: list[dict[str, Any]] = []
+        room = subject_guides.MOST
+        for g in guides:
+            for r in g["items"]:
+                ref = f"kn:{g['level']}:{r['item_id']}"
+                if str(r["item_id"]) in withdrawn or len(r["content"]) > room:
+                    continue
+                if _instruction_like(f"{r['title']}\n{r['content']}"):
+                    quarantined.append(ref)
+                    continue
+                room -= len(r["content"])
+                it = self._item(ref, str(r["item_id"]), g["level"], {**r, "distance": 1.0}, 0.0, "fresh", node=g["node_id"], node_path=g["node_path"],
+                                source_kind="guide", access="brand_only" if g["own"] else "subject_area", claim_support=False)
+                it["content"] = it.pop("whole")
+                out.append({**it, "always": True, "score": 0.0, "found_by": [], "meaning": False})
+        return out
+
     @staticmethod
     def _item(ref: str, iid: str, level: str, r: dict[str, Any], relevance: float, fresh: str, *, node: str | None,
               node_path: str | None, source_kind: str, access: str, claim_support: bool) -> dict[str, Any]:
@@ -907,7 +939,7 @@ class KnowledgeComposer:
         return {"item_ref": ref, "item_id": iid, "level": level, "title": r["title"],
                 "content": body[:SNIPPET], "whole": body, "relevance": max(0.0, relevance), "chunk_seq": r.get("chunk_seq"),
                 "topics": list(r.get("topics") or []), "entry_id": str(r["entry_id"]) if r["entry_id"] else None,
-                "version": r["entry_version"], "section": r["section"], "trust": r["trust"],
+                "version": r["entry_version"], "section": r["section"], "trust": r["trust"], "purpose": r["purpose"],
                 "brand_only": r.get("brand_id") is not None, "valid_from": r["valid_from"],
                 "distance": float(r["distance"]), "claim_support": claim_support,
                 "provenance": {"level": level, "node_id": node, "node_path": node_path,

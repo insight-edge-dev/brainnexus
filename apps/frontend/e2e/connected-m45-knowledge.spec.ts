@@ -20,6 +20,7 @@ test("several files are handed over at once; each says what happened, and the wo
   await expect(page.getByTestId("feed-file")).toHaveCount(3);
   await expect(page.getByTestId("feed-file").nth(2)).toContainText(".doc files cannot be read");
   await page.getByTestId("details-brand").selectOption({ label: "Only Fixture Brand A" });
+  await page.getByTestId("details-more").locator("summary").first().click();
   await page.getByTestId("details-tags").fill("shop, hours");
   await page.getByTestId("feed-send").click();
   await expect(page.getByTestId("feed-action-done")).toContainText("1 file is stored and being read. 1 could not be taken");
@@ -114,6 +115,32 @@ test("library: search, open, new version, back to the earlier one, archive, use 
   await page.getByTestId("entry-delete-dialog-submit").click();
   await expect(entry.getByTestId("entry-state")).toHaveText("Deleted");
   await expect(entry.getByTestId("entry-text")).toContainText("The text was deleted.");
+});
+
+test("library: what waits for approval is one click away, and a proposed subject area is stored", async ({ page }) => {
+  await open(page, "/intelligence/library", "editor", (b) => (b.add("Price list", "Rye bread costs four.", "fx-other"), b.finish()));
+  await expect(page.getByTestId("library-tile-to_approve")).toContainText("1");
+  await page.getByTestId("library-tile-to_approve").click();
+  await expect(page.getByTestId("library-table-row")).toHaveCount(1);
+  await page.getByTestId("library-table-open").click();
+  await page.getByTestId("entry-suggested").click();
+  await expect(page.getByTestId("entry-action-done")).toContainText("Stored under Food / Baking");
+  await expect(page.getByTestId("entry-suggestion")).toHaveCount(0);
+  await page.getByTestId("entry-approve").click();
+  await expect(page.getByTestId("entry-approved")).toBeVisible();
+  await expect(page.getByTestId("library-tile-to_approve")).toContainText("0");
+});
+
+test("knowledge of the whole client: the page says which brand does not use it, and the administrator allows it there", async ({ page }) => {
+  const { log } = await open(page, "/intelligence/feed", "editor", (b) => b.shut.add("fx-brand-a"));
+  await expect(page.getByTestId("brand-access")).toContainText("Fixture Brand A does not use what is fed for the whole client");
+  await page.getByTestId("brand-access-one").click();
+  await expect(page.getByTestId("brand-access-done")).toContainText("may use the knowledge of the whole client now");
+  await expect(page.getByTestId("brand-access-one")).toHaveCount(0);
+  expect(posts(log.calls, "clients/fx-client-a/brands/fx-brand-a/knowledge-grants")).toHaveLength(1);
+  await open(page, "/intelligence/library", "reader", (b) => b.shut.add("fx-brand-a"));
+  await expect(page.getByTestId("brand-access")).toContainText("after the administrator of the client allowed it");
+  await expect(page.getByTestId("brand-access-one")).toHaveCount(0); // only the administrator decides
 });
 
 test("library: details are changed and stay changed", async ({ page }) => {

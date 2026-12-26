@@ -6,17 +6,17 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { PlaygroundAnswer, PlaygroundAsk, PlaygroundBrief, PlaygroundHit, PlaygroundTries } from "../../contracts/generated";
+import type { LibraryEntries, PlaygroundAnswer, PlaygroundAsk, PlaygroundBrief, PlaygroundHit, PlaygroundTries } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
-import { dayOf, playgroundApi } from "../../lib/library-client";
+import { dayOf, libraryApi, playgroundApi } from "../../lib/library-client";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, Notice } from "../ui/primitives";
-import { KnowledgePage, type KnowledgePlace } from "./knowledge-place";
+import { BrandAccess, KnowledgePage, type KnowledgePlace } from "./knowledge-place";
 
 const FOR: [NonNullable<PlaygroundAsk["brief_for"]>, string][] = [
   ["whatsapp", "WhatsApp"],
@@ -69,6 +69,8 @@ function Playground({ mode, place, tenant, brand }: { mode: ApiMode; place: Know
   const [answer, setAnswer] = useState<PlaygroundAnswer | null>(null);
   const load = useCallback(() => playgroundApi.tries(tenant, brand), [tenant, brand]);
   const tries = useSandbox<PlaygroundTries>(mode, load);
+  const loadMay = useCallback(() => libraryApi(place.owner).list({ limit: 1 }), [place.owner]);
+  const may = useSandbox<LibraryEntries>(mode, loadMay);
   const a = useAction();
   const ask = () =>
     a.run(async () => {
@@ -92,6 +94,7 @@ function Playground({ mode, place, tenant, brand }: { mode: ApiMode; place: Know
     });
   return (
     <div className="stack section">
+      {may.state.data ? <BrandAccess place={place} d={may.state.data} brandId={brand} onChanged={may.refresh} /> : null}
       <form
         className="card"
         onSubmit={(e) => {

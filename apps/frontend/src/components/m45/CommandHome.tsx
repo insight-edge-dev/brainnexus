@@ -13,13 +13,15 @@ import type { BrandNow, ChannelNow, CommandOverviewOut, WaitingDecision } from "
 import { contentApi, contentHref } from "../../lib/content-client";
 import { bucketLabel, commandApi, countLine, platformName, shareChange, testNote } from "../../lib/command";
 import { formatUtc, relativeTime } from "../../lib/format";
-import { healthApi } from "../../lib/health-client";
+import { optionalGet } from "../../lib/optional";
+import { providersApi } from "../../lib/providers-client";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useChosen, usePeriod } from "../../lib/view-choice";
 import { changeOf } from "../../lib/trend";
 import { SectionGate } from "../m41/common";
 import { ContentOverviewPanel } from "../m41/ContentOverviewPanel";
+import { useShellStatus } from "../shell/ShellStatus";
 import { PageHeader } from "../ui/primitives";
 import { Headline, PriorityItem, PulseStrip, TrendChart, UniverseMap, type Channel } from "../ui/surface";
 import { ScopeBar } from "./ScopeBar";
@@ -104,33 +106,51 @@ function BrandHealth({ d, admin, onChoose }: { d: CommandOverviewOut; admin: boo
   );
 }
 
-/** The state of the independent watchdog in one line; a watchdog nobody can read is never "all well". */
-function Watch() {
-  const w = useSandbox(LIVE, healthApi.watchdog);
-  usePoll(w.poll, 60_000, !!w.state.data);
-  const s = w.state.data?.available ? w.state.data.data : null;
-  const open = s?.open_incidents?.length ?? 0;
-  const say = w.state.status === "loading" ? "Checking…" : s?.status === "OK" ? (open ? `${open} open` : "None open") : "Not known";
-  return (
-    <Link href="/health" className="pulse-tile" data-testid="pulse-incidents" data-state={s?.status ?? "UNKNOWN"}>
-      <span className={`dot ${s?.status === "OK" ? (open ? "warn" : "ok") : "idle"}`} aria-hidden="true" />
-      <span><strong>{say}</strong><span className="cell-sub">{s?.status === "OK" ? "incidents, as the watchdog reports" : "incidents: the watchdog gives no current state"}</span></span>
-    </Link>
-  );
-}
+type Tile = { id: string; href: string; tone: "ok" | "warn" | "bad" | "idle"; value: string; what: string; title?: string };
 
-function Pulse({ d, href }: { d: CommandOverviewOut; href: (status: string[]) => string }) {
-  const tile = (to: string, n: number, what: string, tone: string, id: string) => (
-    <Link href={to} className="pulse-tile" data-testid={`pulse-${id}`}><span className={`dot ${tone}`} aria-hidden="true" /><span><strong>{n}</strong><span className="cell-sub">{what}</span></span></Link>
-  );
+/** The newest backup as the checks of the installation measured it; until they do, it says "not measured". */
+type Checks = { measurements: { measure: string; value: number | null; state: "ok" | "warning" | "critical" | "unknown"; old: boolean; detail: Record<string, unknown> }[] };
+const loadChecks = () => optionalGet<Checks>("guardian/overview", "checks");
+const nothing = async () => null;
+
+const hoursAgo = (h: number) => (h < 1 ? "under an hour ago" : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} d ago`);
+
+/**
+ * What the strip above does not say: how long somebody has been waiting, what stands still, what is stopped, and whether
+ * the installation behind the work is sound. A source that cannot be read is "not known", never green.
+ */
+function Pulse({ d, admin, href }: { d: CommandOverviewOut; admin: boolean; href: (status: string[]) => string }) {
+  const { watch } = useShellStatus();
+  const services = useSandbox(LIVE, admin ? providersApi.health : nothing);
+  const checks = useSandbox(LIVE, admin ? loadChecks : nothing);
+  const w = watch.data?.available && watch.data.data.status === "OK" ? watch.data.data : null;
+  const open = w?.open_incidents?.length ?? 0, stops = w?.active_freezes?.length ?? 0;
+  const loading = watch.status === "loading";
+  const tiles: Tile[] = [
+    { id: "oldest", href: href(["awaiting_approval"]), tone: d.oldest_waiting_at ? "warn" : "ok", value: d.oldest_waiting_at ? relativeTime(d.oldest_waiting_at) : "Nothing waits", what: d.oldest_waiting_at ? "the oldest open decision" : "for a decision", title: d.oldest_waiting_at ? formatUtc(d.oldest_waiting_at) : undefined },
+    { id: "silent", href: href(MAKING), tone: d.now.silent ? "warn" : "ok", value: String(d.now.silent), what: "in production without news for a day" },
+    { id: "manual", href: "/automations", tone: d.now.manual ? "warn" : "idle", value: String(d.now.manual), what: d.now.manual === 1 ? "brand in a person's hands" : "brands in a person's hands" },
+    { id: "incidents", href: "/health", tone: w ? (open ? "warn" : "ok") : "idle", value: loading ? "Checking…" : w ? (open ? `${open} open` : "None open") : "Not known", what: w ? "incidents, as the watchdog reports" : "incidents: the watchdog gives no current state" },
+    { id: "stops", href: "/health", tone: w ? (stops ? "bad" : "ok") : "idle", value: loading ? "Checking…" : w ? (stops ? String(stops) : "None") : "Not known", what: "stops in force" },
+  ];
+  if (admin) {
+    const p = services.state.data?.available ? services.state.data.data.items.filter((x) => x.kind === "real") : null;
+    const set = p?.filter((x) => x.configured).length ?? 0, off = p?.filter((x) => x.configured && x.circuit_state === "OPEN").length ?? 0;
+    tiles.push({ id: "services", href: "/providers", tone: !p ? "idle" : off ? "bad" : "ok", value: services.state.status === "loading" ? "Checking…" : !p ? "Not known" : off ? `${off} of ${set} paused` : `${set} of ${p.length}`, what: off ? "AI services, after errors" : "AI services set up" });
+    const b = checks.state.data?.available ? checks.state.data.data.measurements.find((m) => m.measure === "backup_age") : undefined;
+    const known = b && !b.old && b.value !== null;
+    tiles.push({ id: "backup", href: "/health", tone: !b || b.old || b.state === "unknown" ? "idle" : b.state === "ok" ? "ok" : b.state === "warning" ? "warn" : "bad", value: checks.state.status === "loading" ? "Checking…" : known ? hoursAgo(b.value!) : b?.state === "critical" ? "None found" : "Not measured", what: "last backup", title: typeof b?.detail.text === "string" ? b.detail.text : undefined });
+  }
   return (
     <section className="card" aria-labelledby="pulse-h" data-testid="operational-pulse">
-      <div className="card-head"><div><h2 id="pulse-h">Operation now</h2><p>As of {formatUtc(d.to)}</p></div></div>
+      <div className="card-head"><div><h2 id="pulse-h">Behind the work</h2><p>As of {formatUtc(d.to)}</p></div></div>
       <div className="card-body pulse-tiles">
-        {tile(href(MAKING), d.now.running, d.now.silent ? `running · ${d.now.silent} without news for a day` : "running", d.now.silent ? "warn" : d.now.running ? "ok" : "idle", "running")}
-        {tile(href(STUCK), d.now.stuck, "stopped or on hold", d.now.stuck ? "bad" : "ok", "stuck")}
-        {tile("/automations", d.now.manual, d.now.manual === 1 ? "brand in a person's hands" : "brands in a person's hands", d.now.manual ? "warn" : "idle", "manual")}
-        <Watch />
+        {tiles.map((t) => (
+          <Link key={t.id} href={t.href} className="pulse-tile" data-testid={`pulse-${t.id}`} data-tone={t.tone} title={t.title}>
+            <span className={`dot ${t.tone}`} aria-hidden="true" />
+            <span><strong>{t.value}</strong><span className="cell-sub">{t.what}</span></span>
+          </Link>
+        ))}
       </div>
     </section>
   );
@@ -172,7 +192,7 @@ export function CommandHome({ view, admin }: { view: "owner" | "team"; admin: bo
       queue: <Decisions key="queue" d={d} admin={admin} all={href(["failed", "held", "revision_required", "awaiting_approval"])} />,
       brands: <BrandHealth key="brands" d={d} admin={admin} onChoose={(b) => choose({ tenant: admin ? b.tenant_id : null, client: b.client_name, brand: b.brand_id, brandName: b.brand_name })} />,
       map: <UniverseMap key="map" title="Live map" subtitle="A light moves where something is being made" center={brand ? "Brand" : tenant ? "Client" : "All"} channels={channelsOf(d.channels)} onOpen={(id) => router.push(href([], id))} />,
-      pulse: <Pulse key="pulse" d={d} href={(s) => href(s)} />,
+      pulse: <Pulse key="pulse" d={d} admin={admin} href={(s) => href(s)} />,
     };
   };
   return (
@@ -185,9 +205,9 @@ export function CommandHome({ view, admin }: { view: "owner" | "team"; admin: bo
             <>
               {d.truncated ? <p className="small muted" data-testid="command-truncated">There are more records than can be counted at once; the oldest are not in these figures.</p> : null}
               {view === "owner" ? (
-                <>{p.figures}{p.strip}<div className="grid grid-main"><div className="stack">{p.trend}{p.brands}</div><div className="stack">{p.queue}{p.map}</div></div>{p.pulse}</>
+                <>{p.figures}{p.strip}<div className="grid grid-main side-first"><div className="stack">{p.queue}{p.map}</div><div className="stack">{p.trend}{p.brands}{p.pulse}</div></div></>
               ) : (
-                <>{p.strip}<div className="grid grid-2">{p.map}{p.queue}</div>{p.pulse}{p.figures}<div className="grid grid-main">{p.trend}{p.brands}</div></>
+                <>{p.strip}<div className="grid grid-main side-first"><div className="stack">{p.queue}{p.map}</div><div className="stack">{p.pulse}{p.trend}{p.brands}</div></div>{p.figures}</>
               )}
             </>
           );

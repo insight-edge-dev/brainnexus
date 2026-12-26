@@ -5,6 +5,7 @@
  * GET /publishing/jobs?brand_id&account_id&state · GET /publishing/jobs/{id} · GET …/history ·
  * POST …/execute (one attempt; the sole gateway decides; sandbox mock delivery only) · POST …/reconcile ·
  * POST …/resolve {published, platform_ref?, reason} (human publisher, RECONCILE_REQUIRED only) · POST …/cancel {reason}.
+ * POST …/hold {reason} (human publisher, DELIVERING only: its result counts as unknown).
  * An ambiguous outcome (RECONCILE_REQUIRED) is shown as "outcome unknown", never as published or failed; the
  * human "resolve" action is offered only where the backend allows it. Every receipt in this build is synthetic.
  */
@@ -165,7 +166,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
   const loadHist = useCallback(() => avail(publishingApi.history(jobId)), [jobId]);
   const hist = useSandbox(mode, loadHist);
   const act = useAction();
-  const [dialog, setDialog] = useState<"cancel" | "resolve" | null>(null);
+  const [dialog, setDialog] = useState<"cancel" | "resolve" | "unknown" | null>(null);
   const refresh = () => {
     job.refresh();
     hist.refresh();
@@ -261,6 +262,11 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                   <button type="button" className="btn btn-sm" data-testid="pub-reconcile" disabled={act.busy || !!a.reconcile} title={a.reconcile ?? undefined} onClick={() => run(() => publishingApi.reconcile(j.job_id), "Reconciled")}>
                     Reconcile
                   </button>
+                  {j.state === "DELIVERING" ? (
+                    <button type="button" className="btn btn-sm" data-testid="pub-unknown" disabled={act.busy || !!a.unknown || !!bResolve} title={a.unknown ?? undefined} onClick={() => setDialog("unknown")}>
+                      The send does not come back
+                    </button>
+                  ) : null}
                   <button type="button" className="btn btn-sm" data-testid="pub-resolve" disabled={act.busy || !!a.resolve || !!bResolve} title={a.resolve ?? undefined} onClick={() => setDialog("resolve")}>
                     Resolve (human)
                   </button>
@@ -300,6 +306,21 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                 ) : null}
                 {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (
                   <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
+                ) : null}
+                {dialog === "unknown" ? (
+                  <ReasonDialog
+                    title="Mark the result of this send as unknown?"
+                    confirmLabel="Mark as unknown"
+                    busy={act.busy}
+                    testId="pub-unknown-dialog"
+                    onCancel={() => setDialog(null)}
+                    onConfirm={(reason) => {
+                      setDialog(null);
+                      run(() => publishingApi.markUnknown(j.job_id, reason), "Marked as unknown");
+                    }}
+                  >
+                    <p>Nothing is sent again until the channel was checked. If nothing is there, another person than the one who started this send has to confirm it.</p>
+                  </ReasonDialog>
                 ) : null}
                 {dialog === "resolve" ? (
                   <ResolveDialog

@@ -223,7 +223,7 @@ class MediaLibrary:
               SELECT execution_id AS run FROM hit
               UNION
               SELECT CASE WHEN r.new_run_id = fam.run THEN r.source_run_id ELSE r.new_run_id END FROM fam
-                JOIN content_revisions r ON r.kind = 'regeneration' AND fam.run IN (r.new_run_id, r.source_run_id)
+                JOIN content_revisions r ON r.kind IN ('regeneration', 'manual_edit') AND fam.run IN (r.new_run_id, r.source_run_id)
             )
             SELECT DISTINCT e.execution_id, e.created_at, m->>'asset_sha256' AS sha, m->>'role' AS role
               FROM fam JOIN brain_executions e ON e.execution_id = fam.run AND e.tenant_id=:t AND e.brand_id=:b

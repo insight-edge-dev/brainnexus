@@ -10,6 +10,7 @@ import { PageHeader } from "../ui/primitives";
 
 export const PLATFORM_TABS = [
   { key: "", label: "Overview" },
+  { key: "incidents", label: "Incidents" },
   { key: "renewals", label: "Renewals" },
   { key: "providers", label: "Providers" },
   { key: "links", label: "Links" },

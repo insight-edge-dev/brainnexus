@@ -35,7 +35,7 @@ from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.taxonomy import audit_event, node_index
 from brain_nexus.memory import enrichment
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
-from brain_nexus.memory.library import Library, Place, _when, now_iso
+from brain_nexus.memory.library import WAITS, Library, Place, _when, now_iso
 
 _LOG = logging.getLogger("brain_nexus.knowledge_feed")
 LEASE = timedelta(minutes=4)
@@ -325,15 +325,15 @@ class FeedWorker:
                 " reviewed_by=NULL, reviewed_at=NULL, review_note=NULL WHERE entry_id=:e AND version=:v"),
                 {"s": json.dumps(sections), "x": got.extractor, "c": sum(len(b) for _, b in got.sections), "tr": got.truncated,
                  "m": json.dumps(got.measured), "e": eid, "v": n})
-            if odd:
+            if odd or e["purpose"] in WAITS:
                 conn.execute(text(f"UPDATE {at.table} SET status='quarantined', quarantine_reason='reads like an instruction' WHERE entry_id=:e"
                                   " AND entry_version=:v AND item_id = ANY(CAST(:i AS uuid[]))"),
-                             {"e": eid, "v": n, "i": [s["item_id"] for s in sections]})
+                             {"e": eid, "v": n, "i": [s["item_id"] for s in sections] if odd else []})
                 if v["status"] == "current":  # the same version read anew now needs a decision: it leaves use until then
                     conn.execute(text("UPDATE knowledge_entry_versions SET status='review' WHERE entry_id=:e AND version=:v"), {"e": eid, "v": n})
                     conn.execute(text("UPDATE knowledge_entries SET current_version=NULL, status='preparing' WHERE entry_id=:e AND status='active'"),
                                  {"e": eid})
-                self._mark(conn, jid, "review", held_back=len(odd))
+                self._mark(conn, jid, "review", held_back=len(odd) or None)
                 self._audit(conn, at, job, "version_held_back", {"entry_id": eid, "version": n, "sections": len(odd)})
                 return "review"
             self.lib.make_current(conn, at, e, n)
@@ -355,14 +355,14 @@ class FeedWorker:
         return str(conn.execute(text(
             f"INSERT INTO {at.table} (tenant_id, node_id, title, content, content_sha256, {'source_kind' if shared else 'origin, brand_id'},"
             " source_label, permission_basis, external_ref, expires_at, valid_from, status, synthetic, created_by, embedding, space_id, dim,"
-            " embedding_synthetic, entry_id, entry_version, section, agents, trust) VALUES (:t, :n, :ti, :c, :h,"
+            " embedding_synthetic, entry_id, entry_version, section, agents, trust, purpose) VALUES (:t, :n, :ti, :c, :h,"
             f" {chr(39) + 'library' + chr(39) if shared else chr(39) + 'human' + chr(39) + ', :b'}, :sl, :pb, :er, :vu, :vf, 'old', :syn, :a,"
-            " CAST(:v AS vector), :sp, :dim, true, :e, :ev, :s, :ag, :tr) RETURNING item_id"),
+            " CAST(:v AS vector), :sp, :dim, true, :e, :ev, :s, :ag, :tr, :pu) RETURNING item_id"),
             {"t": at.tenant, "n": e["node_id"], "ti": title[:300], "c": body[:20000], "h": key, "b": e["brand_id"], "sl": e["title"][:200],
              "pb": e["permission_basis"], "er": (e["source_url"] or None) and e["source_url"][:500], "vu": e["valid_until"], "vf": e["valid_from"],
              "syn": bool(e["synthetic"]), "a": job["by"] if job.get("by") else self._author(conn, job), "v": vec_literal(vec, len(vec)),
              "sp": self.embedder.embedder_id, "dim": len(vec), "e": e["entry_id"], "ev": job["version"], "s": i + 1, "ag": e["agents"],
-             "tr": e["trust"]}).scalar_one())
+             "tr": e["trust"], "pu": e["purpose"]}).scalar_one())
 
     @staticmethod
     def _author(conn: Connection, job: dict[str, Any]) -> str:

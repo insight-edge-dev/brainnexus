@@ -266,6 +266,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
+    from brain_nexus.sandbox.work_control_router import build_work_control_router  # Mission 45
+    app.include_router(build_work_control_router(sandbox))  # /sandbox/v1/work/stops
+    from brain_nexus.sandbox.piece_control_router import build_piece_control_router
+
+    app.include_router(build_piece_control_router(sandbox))  # /sandbox/v1/work/pieces, runs and assignments
+    from brain_nexus.sandbox.work_map_router import build_work_map_router
+
+    app.include_router(build_work_map_router(sandbox))  # /sandbox/v1/work/map and /holds
     from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
 
     app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations
@@ -286,6 +294,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
+    from brain_nexus.sandbox.competitor_book import build_competitor_book_router
+    app.include_router(build_competitor_book_router(sandbox))  # competitors of a brand: seen, concluded, own steps
     from brain_nexus.sandbox.learning_guard_router import build_learning_guard_router  # Mission 43 (T18)
     app.include_router(build_learning_guard_router(sandbox))  # shadow comparison, canary, drift alerts
     from brain_nexus.sandbox.automation_events_router import build_automation_events_router  # Mission 43

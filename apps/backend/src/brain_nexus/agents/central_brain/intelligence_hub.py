@@ -147,8 +147,13 @@ def research_context_for_brand(db: Database, tenant_id: str, brand_id: str,
             "count(*) FILTER (WHERE status='error') AS errored FROM research_sources "
             "WHERE tenant_id=:t AND brand_id=:b AND status <> 'revoked' GROUP BY source_type ORDER BY source_type"),
             p).mappings().all()
+        from brain_nexus.sandbox.competitor_book import for_context
+
+        noted = for_context(conn, tenant_id, brand_id, [str(c["competitor_id"]) for c in competitors]) if competitors else {}
     comp = [{"competitor_id": str(c["competitor_id"]), "name": c["name"], "description": c["description"] or "",
-             "category": c["category"], "status": c["status"]} for c in competitors
+             "category": c["category"], "status": c["status"],
+             # Mission 45: what people saw there and what they concluded, apart; for planning, never to repeat
+             **{k: [x for x in v if not _screened(x, "")] for k, v in noted[str(c["competitor_id"])].items() if v}} for c in competitors
             if not _screened(c["name"], c["description"])]
     if comp:
         items.append(ContextItem(key="competitors", status=ContextStatus.AVAILABLE, value=comp,

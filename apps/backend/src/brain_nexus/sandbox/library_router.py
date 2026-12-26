@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, BackgroundTasks, Header, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from brain_nexus.memory import subject_guides
 from brain_nexus.memory.library import FILES, MAX_FILE, Library
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, UUID_RE
 from brain_nexus.sandbox.intelligence_ops_router import guarded, idem
@@ -134,6 +135,7 @@ class LibraryJob(LibraryJobState):
 
 class LibraryEntry(_Out):
     entry_id: str
+    purpose: Literal["facts", "guide", "competitors"] = "facts"
     level: Literal["shared", "client"]
     scope: Literal["platform", "category", "client", "brand"]
     brand_id: str | None = None
@@ -170,7 +172,15 @@ class LibraryMayFeed(_Out):
     brand_id: str | None = None
 
 
+class LibraryBrandWithout(_Out):
+    """A brand that does not use the knowledge of the whole client. ``partly``: it may use some subject areas."""
+    brand_id: str
+    name: str
+    partly: bool
+
+
 class LibraryEntries(_Out):
+    brands_without_access: list[LibraryBrandWithout] = []
     may_feed: LibraryMayFeed
     entries: list[LibraryEntry]
     total: int
@@ -214,7 +224,16 @@ class LibraryMay(_Out):
     review: bool
 
 
+class LibraryMayBelong(_Out):
+    """A subject area this text seems to speak about, and the words that say so. A person decides."""
+    node_id: str
+    path: str
+    words: list[str]
+
+
 class LibraryEntryDetail(LibraryEntry):
+    language: str | None = None
+    may_belong_to: list[LibraryMayBelong] = []
     history: list[LibraryEntryVersion]
     shown_version: int
     sections: list[LibrarySection]
@@ -250,6 +269,7 @@ class LibraryOptions(_Out):
     file_types: list[str]
     largest_file: int
     largest_by_type: dict[str, int]
+    reads_web_pages: bool = False
     agents: list[LibraryAgent]
 
 
@@ -264,6 +284,51 @@ def _content(body: LibraryContent) -> dict[str, Any]:
         if not d["data"]:
             raise SandboxError(422, "FILE_EMPTY", "the file is empty")
     return d
+
+
+class GuideTerm(_In):
+    term: str = Field(min_length=1, max_length=120)
+    meaning: str = Field(min_length=1, max_length=600)
+
+
+class GuideParts(_In):
+    """The parts of a guide of a subject area. What is left empty says nothing."""
+    audience: str | None = Field(default=None, max_length=1500)
+    terms: list[GuideTerm] = Field(default=[], max_length=80)
+    restrictions: list[Annotated[str, Field(min_length=3, max_length=300)]] = Field(default=[], max_length=40)
+    strategy: str | None = Field(default=None, max_length=3000)
+    formats: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default=[], max_length=30)
+    visual: str | None = Field(default=None, max_length=3000)
+    fresh_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class GuideIn(GuideParts):
+    node_id: str = Field(pattern=UUID_RE)
+    brand_id: str | None = Field(default=None, max_length=128)
+    newest: int | None = Field(default=None, ge=1)  # the newest version the person saw; empty when there was none
+    note: str | None = Field(default=None, max_length=500)
+
+
+class GuideVersion(_Out):
+    version: int
+    created_by: str
+    created_at: str | None = None
+    reviewed_by: str | None = None
+    note: str | None = None
+    parts: GuideParts
+
+
+class SubjectGuide(_Out):
+    entry: LibraryEntry
+    newest: int
+    in_force: GuideVersion | None = None
+    waiting: GuideVersion | None = None
+
+
+class SubjectGuides(_Out):
+    guides: list[SubjectGuide]
+    parts: dict[str, str]
+    may_change: LibraryMayFeed
 
 
 def build_library_router(svc: Any) -> APIRouter:
@@ -285,8 +350,10 @@ def build_library_router(svc: Any) -> APIRouter:
 
     @r.get("/sandbox/v1/library/options", response_model=LibraryOptions)
     def library_options(authorization: Auth = None):
+        from brain_nexus.sandbox.knowledge_collectors import egress_enabled
+
         svc.principal(authorization, client_ok=True)
-        return {"file_types": sorted(FILES), "largest_file": MAX_FILE, "largest_by_type": {k: v[2] for k, v in FILES.items()},
+        return {"reads_web_pages": egress_enabled(), "file_types": sorted(FILES), "largest_file": MAX_FILE, "largest_by_type": {k: v[2] for k, v in FILES.items()},
                 "agents": [{"role_id": a.id, "name": a.name, "department": a.department} for a in svc.brain.registry.agents.values()]}
 
     def routes(level: str) -> None:
@@ -302,14 +369,24 @@ def build_library_router(svc: Any) -> APIRouter:
                             operation_id=f"{side}_library_{name}")
 
         def list_entries(tenant_id: str, authorization: Auth = None, q: Annotated[str, Query(max_length=400)] = "",
-                         state: Literal["in_use", "expired", "not_yet_valid", "archived", "deleted", "not_ready"] | None = None,
+                         state: Literal["in_use", "expired", "not_yet_valid", "archived", "deleted", "not_ready", "to_approve", "failed"] | None = None,
                          kind: Kind | None = None, node_id: Annotated[str | None, Query(pattern=UUID_RE)] = None,
                          brand_id: Annotated[str | None, Query(max_length=128)] = None, agent: Annotated[str | None, Query(max_length=32)] = None,
                          tag: Annotated[str | None, Query(max_length=60)] = None, trust: Trust | None = None,
                          review: Literal["unreviewed", "approved", "rejected"] | None = None,
+                         purpose: Literal["facts", "guide", "competitors"] | None = None,
+                         changed_from: Annotated[str | None, Query(max_length=40)] = None, changed_until: Annotated[str | None, Query(max_length=40)] = None,
                          limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0, le=100_000)] = 0):
             return guarded(lib().entries, svc.principal(authorization, client_ok=True), level, tenant_id, q=q, state=state, kind=kind,
-                           node_id=node_id, brand_id=brand_id, agent=agent, tag=tag, trust=trust, review=review, limit=limit, offset=offset)
+                           node_id=node_id, brand_id=brand_id, agent=agent, tag=tag, trust=trust, review=review, purpose=purpose,
+                           changed_from=changed_from, changed_until=changed_until, limit=limit, offset=offset)
+
+        def list_guides(tenant_id: str, authorization: Auth = None):
+            return guarded(subject_guides.guides, lib(), svc.principal(authorization, client_ok=True), level, tenant_id)
+
+        def save_guide(tenant_id: str, body: GuideIn, tasks: BackgroundTasks, authorization: Auth = None, idempotency_key: Auth = None):
+            return begin(tasks, level, guarded(subject_guides.save, lib(), svc.principal(authorization), level, tenant_id, body.model_dump(),
+                                               request_key=idem(idempotency_key)))
 
         def feed(tenant_id: str, body: LibraryFeedIn, tasks: BackgroundTasks, authorization: Auth = None,
                  idempotency_key: Auth = None):
@@ -369,6 +446,8 @@ def build_library_router(svc: Any) -> APIRouter:
 
         add("", list_entries, "GET", LibraryEntries, "list")
         add("", feed, "POST", LibraryFed, "feed", 202)
+        add("/guides", list_guides, "GET", SubjectGuides, "guides")
+        add("/guides", save_guide, "POST", LibraryFed, "save_guide", 202)
         add("/jobs", jobs, "GET", LibraryJobs, "jobs")
         add("/jobs/{job_id}/retry", retry, "POST", LibraryFed, "retry", 202)
         add("/jobs/{job_id}/stop", stop, "POST", LibraryJob, "stop")

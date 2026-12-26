@@ -1,13 +1,14 @@
 "use client";
 
 /** Whose knowledge a page shows: the platform's own, or one client's. Shared by the feed, the library and the question page (Mission 45). */
+import Link from "next/link";
 import { useCallback, useId, useState, type ReactNode } from "react";
-import type { LibraryAgent, LibraryEntry } from "../../contracts/generated";
-import { clientKnowledgeApi, taxonomyAdminApi } from "../../lib/category-intel";
+import type { LibraryAgent, LibraryEntries, LibraryEntry } from "../../contracts/generated";
+import { clientKnowledgeApi, ldKey, taxonomyAdminApi } from "../../lib/category-intel";
 import { BASIS_TEXT, TRUST_TEXT, basesFor, libraryOptions, type Owner } from "../../lib/library-client";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
+import { ActionStatus, ConnectedOnly, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -108,6 +109,57 @@ function Connected({ mode, area, header, testId, children }: { mode: ApiMode; ar
   );
 }
 
+/**
+ * What is fed for a whole client is used by a brand only after the client's administrator allowed it. Whoever does not know
+ * that would see "in use" and wonder why nobody finds it: said wherever it matters, with the way to allow it.
+ */
+export function BrandAccess({ place, d, brandId, onChanged }: { place: KnowledgePlace; d: LibraryEntries; brandId?: string; onChanged: () => void }) {
+  const a = useAction();
+  const shut = (d.brands_without_access ?? []).filter((b) => !brandId || b.brand_id === brandId);
+  if (place.owner === null || (!shut.length && !a.done && !a.error)) return null;
+  const names = shut.map((b) => b.name).join(", ");
+  const allow = (list: typeof shut) =>
+    a.run(async () => {
+      try {
+        for (const b of list) await clientKnowledgeApi.grant(place.owner!, b.brand_id, { node_id: null, reason: "allowed on the knowledge pages" }, ldKey("grant"));
+      } finally {
+        onChanged();
+      }
+      return `${list.map((b) => b.name).join(", ")} may use the knowledge of the whole client now.`;
+    });
+  return (
+    <div className="stack" data-testid="brand-access">
+      {shut.length ? (
+        <Notice tone="warn">
+          <div className="stack" style={{ gap: "0.5rem" }}>
+            <span>
+              {names} {shut.length === 1 ? "does" : "do"} not use what is fed for the whole client{shut.every((b) => b.partly) ? ", except in some subject areas" : ""}. A brand finds it only after the administrator of the client allowed it. What is fed for one brand alone needs no permission.
+            </span>
+            {d.may_feed.all ? (
+              <div className="btn-row">
+                {shut.length > 1 ? (
+                  <button type="button" className="btn btn-sm btn-primary" disabled={a.busy} onClick={() => allow(shut)} data-testid="brand-access-all">
+                    Allow all {shut.length}
+                  </button>
+                ) : null}
+                {shut.slice(0, 8).map((b) => (
+                  <button key={b.brand_id} type="button" className="btn btn-sm" disabled={a.busy} onClick={() => allow([b])} data-testid="brand-access-one">
+                    Allow {b.name}
+                  </button>
+                ))}
+                <Link className="btn btn-sm btn-ghost" href="/intelligence/knowledge">
+                  See and take back permissions
+                </Link>
+              </div>
+            ) : null}
+          </div>
+        </Notice>
+      ) : null}
+      <ActionStatus a={a} testId="brand-access" />
+    </div>
+  );
+}
+
 /** What a person states about an entry; the same fields when it is added and when it is changed. */
 export interface DetailsForm {
   brand: string;
@@ -122,12 +174,12 @@ export interface DetailsForm {
 }
 export const emptyDetails = (owner: Owner, brand = ""): DetailsForm => ({ brand, node: "", tags: "", agents: [], owner: "", trust: "normal", basis: owner === null ? "own_property" : "client_supplied", from: "", until: "" });
 
-export function DetailsFields({ place, value, onChange, fixedBrand, disabled }: { place: KnowledgePlace; value: DetailsForm; onChange: (v: DetailsForm) => void; fixedBrand?: string | null; disabled?: boolean }) {
+export function DetailsFields({ place, value, onChange, fixedBrand, disabled, short }: { place: KnowledgePlace; value: DetailsForm; onChange: (v: DetailsForm) => void; fixedBrand?: string | null; disabled?: boolean; /** only for whom and which subject stand open; the rest has a good answer already */ short?: boolean }) {
   const id = useId();
   const set = <K extends keyof DetailsForm>(k: K, v: DetailsForm[K]) => onChange({ ...value, [k]: v });
   const shared = place.owner === null;
-  return (
-    <div className="form-grid">
+  const first = (
+    <>
       {shared ? null : (
         <div className="field">
           <label htmlFor={`${id}-b`}>For whom</label>
@@ -152,6 +204,10 @@ export function DetailsFields({ place, value, onChange, fixedBrand, disabled }: 
           ))}
         </select>
       </div>
+    </>
+  );
+  const more = (
+    <>
       <div className="field">
         <label htmlFor={`${id}-t`}>How far do you trust it?</label>
         <select id={`${id}-t`} className="select" value={value.trust} disabled={disabled} onChange={(e) => set("trust", e.target.value as DetailsForm["trust"])} data-testid="details-trust">
@@ -192,6 +248,26 @@ export function DetailsFields({ place, value, onChange, fixedBrand, disabled }: 
       <div className="span-2">
         <AgentChoice agents={place.agents} chosen={value.agents} disabled={disabled} onChange={(a) => set("agents", a)} />
       </div>
+    </>
+  );
+  if (!short)
+    return (
+      <div className="form-grid">
+        {first}
+        {more}
+      </div>
+    );
+  return (
+    <div className="stack">
+      <div className="form-grid">{first}</div>
+      <details className="card fold" data-testid="details-more">
+        <summary>
+          More, if you want: {TRUST_TEXT[value.trust].split(":")[0].toLowerCase()} trust, {value.until ? `valid until ${value.until}` : "always valid"}, {value.agents.length ? "for some agents" : "for all agents"}
+        </summary>
+        <div className="card-body">
+          <div className="form-grid">{more}</div>
+        </div>
+      </details>
     </div>
   );
 }

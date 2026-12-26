@@ -13,6 +13,13 @@ export function formatUtc(ts: string | null | undefined): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
 }
 
+/** "21 Dec 2026, 15:30 GMT+5:30": the reader's own time with its zone. Only after data has loaded in the browser. */
+export function formatLocalTime(ts: string): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(d);
+}
+
 export function formatTimeUtc(ts: string | null | undefined): string {
   if (!ts) return "—";
   const d = new Date(ts);

@@ -29,6 +29,17 @@ function valueText(e: RegistryEntryView): string {
     .join(" · ");
 }
 
+/** What depends on the entry: a revocation stops all of it at once. */
+function usedText(u: NonNullable<RegistryEntryView["used_by"]>): string {
+  const parts = [
+    [u.published, "published"],
+    [u.waiting, "waiting to be published"],
+    [u.journeys, u.journeys === 1 ? "journey" : "journeys"],
+    [u.sources, u.sources === 1 ? "source" : "sources"],
+  ].filter(([n]) => n !== 0);
+  return parts.length ? `Used by: ${parts.map(([n, w]) => `${n} ${w}`).join(", ")}` : "Not used yet";
+}
+
 function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView; actorId: string | null; reviewerBlock: string | null; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +63,11 @@ function EntryRow({ e, actorId, reviewerBlock, onDone }: { e: RegistryEntryView;
       </th>
       <td>
         {e.action} · {valueText(e)} {e.synthetic && <SyntheticLabel />}
+        {e.used_by ? (
+          <div className="muted small" data-testid="registry-used-by">
+            {usedText(e.used_by)}
+          </div>
+        ) : null}
       </td>
       <td>
         <StatusBadge value={e.status} />

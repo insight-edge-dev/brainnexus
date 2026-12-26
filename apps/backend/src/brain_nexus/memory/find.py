@@ -23,6 +23,8 @@ MAX_BUDGET = 60_000
 
 
 def _why(it: dict[str, Any]) -> str:
+    if it.get("always"):
+        return f"The guide of {it['provenance']['node_path']} goes along with every question in this subject area. Version {it['version']}, approved."
     words = it.get("found_by") or []
     if words:
         out = "It speaks about " + ", ".join(words[:4])
@@ -55,7 +57,7 @@ def find_knowledge(db: Any, settings: Any, p: Principal, tenant_id: str, brand_i
                            min_trust=min_trust, max_age_days=max_age_days)
     seen: set[str] = set()
     kept, used, left = [], 0, {**out["left_out"], "duplicate": 0, "budget": 0}
-    for it in out["items"]:
+    for it in sorted(out["items"], key=lambda x: not x.get("always")):  # a guide is never cut by the size limit
         same = re.sub(r"\W+", " ", it["content"].lower()).strip()
         if same in seen:
             left["duplicate"] += 1
@@ -71,6 +73,7 @@ def find_knowledge(db: Any, settings: Any, p: Principal, tenant_id: str, brand_i
         it.update(age_days=max(0, (now - at).days) if at else None, valid_until=prov["expires_at"], retrieved_at=format_utc(now))
         it["why"] = _why(it)
         kept.append(it)
+    kept.sort(key=lambda x: bool(x.get("always")))
     return {**out, "items": kept, "left_out": left, "used_chars": used, "retrieved_at": format_utc(now),
             "filters": {"node_id": node_id, "agent_role": agent_role, "levels": list(levels), "min_trust": min_trust,
                         "max_age_days": max_age_days, "k": k, "char_budget": budget}}

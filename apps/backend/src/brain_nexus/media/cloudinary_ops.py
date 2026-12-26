@@ -101,8 +101,8 @@ class DbGovernor:
         if OT.off_ref(conn, tenant_id, brand_id, "provider", cs.PROVIDER_ID) is not None:
             codes.add(OT.OFF_CODE)
         if conn.execute(text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*') OR"
-                             " (level='tenant' AND key=:t) OR (level='provider' AND key=:p))"),
-                        {"t": tenant_id, "p": cs.PROVIDER_ID}).first() is not None:
+                             " (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='provider' AND key=:p))"),
+                        {"t": tenant_id, "b": brand_id or "", "p": cs.PROVIDER_ID}).first() is not None:
             codes.add("KILL_SWITCH")  # Mission 42: the same switches the provider gateway obeys, reads included
         if su.shutdown_active(conn, tenant_id, self.environ):
             codes.add("STAGING_SHUTDOWN")

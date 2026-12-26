@@ -190,9 +190,22 @@ export function command(admin: boolean, over: Record<string, unknown> = {}) {
     clients: admin ? 2 : 1, days: 7, decisions: [wait(CID2, "failed", "Holiday opening hours (fixture)"), wait(CID, "awaiting_approval", "Budgeting basics (fixture)", { test_fixture: true })], decisions_total: 2,
     from: "2026-12-15T00:00:00.000Z", health: { before: 75, ended: 5, good: 4, value: 80 },
     made: { before: 4, series: [1, 0, 2, 0, 1, 1, 1], series_before: [0, 1, 0, 1, 0, 1, 1], test_fixture: 1, value: 6 },
-    now: { manual: admin ? 1 : 0, running: 1, scheduled: 1, silent: 0, stuck: 1, waiting: 1 }, reach: { before: null, reason: "No channel is connected that reports its figures; publishing is off.", value: null },
+    oldest_waiting_at: T, now: { manual: admin ? 1 : 0, running: 1, scheduled: 1, silent: 0, stuck: 1, waiting: 1 }, reach: { before: null, reason: "No channel is connected that reports its figures; publishing is off.", value: null },
     to: "2026-12-21T12:00:00.000Z", truncated: false, ...over,
   };
+}
+
+/** One level of the universe as the backend answers it: the place decides the level. */
+export function universe(admin: boolean, search: string) {
+  const q = new URLSearchParams(search), client = q.get("tenant_id"), brand = q.get("brand_id"), channel = q.get("channel");
+  const part = (kind: string, id: string, name: string | null, o: Record<string, unknown> = {}) => ({ accounts: kind === "channel" ? 0 : null, at: T2, id, kind, made: 0, name, running: 0, status: null, status_label: null, stuck: 0, tenant_id: "fx-client-a", test_fixture: false, waiting: 0, ...o });
+  const all = { id: null, kind: "all", name: null }, c = { id: "fx-client-a", kind: "client", name: "Fixture Client A" }, b = { id: "fx-brand-a", kind: "brand", name: "Fixture Brand A" };
+  const above = admin ? [all, c] : [c];
+  const answer = (level: string, path: unknown[], parts: unknown[]) => ({ days: Number(q.get("days") ?? 7), level, parts, path, total: parts.length, truncated: false });
+  if (admin && !client) return answer("client", [all], [part("client", "fx-client-a", "Fixture Client A", { made: 6, running: 1, stuck: 1, waiting: 1 }), part("client", "fx-client-b", "Fixture Client B", { tenant_id: "fx-client-b" })]);
+  if (!brand) return answer("brand", above, [part("brand", "fx-brand-a", "Fixture Brand A", { made: 6, running: 1, stuck: 1, waiting: 1 }), part("brand", "fx-brand-2", "Fixture Brand Two")]);
+  if (!channel) return answer("channel", [...above, b], [part("channel", "youtube", null, { made: 2, running: 1 }), part("channel", "instagram", null, { accounts: 1, made: 3, stuck: 1, waiting: 1 }), part("channel", "telegram", null)]);
+  return answer("piece", [...above, b, { id: channel, kind: "channel", name: null }], [part("piece", CID, "Budgeting basics (fixture)", { status: "awaiting_approval", status_label: "Awaiting approval", test_fixture: true, waiting: 1 })]);
 }
 
 export function activity(over: Record<string, unknown> = {}) {
