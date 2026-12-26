@@ -8,7 +8,9 @@
 import { MediaBadge } from "../m44/MediaBadge";
 import Link from "next/link";
 import { useCallback, useId, useState, type FormEvent } from "react";
-import type { ProductionRunCreate, StudioAsk, StudioCandidate, StudioChanges, StudioEstimate, StudioOverride, StudioPerson, StudioProposal, StudioSelection } from "../../contracts/generated";
+import type { StudioAsk, StudioCandidate, StudioChanges, StudioEstimate, StudioOverride, StudioPerson, StudioProposal, StudioSelection } from "../../contracts/generated";
+import { contentHref } from "../../lib/content-client";
+import { DEFAULT_PIECE, formatText, PIECES, pieceOf } from "../../lib/create-content";
 import { executionHref } from "../../lib/executions-client";
 import { formatUtc } from "../../lib/format";
 import { accountsApi, automationsApi, intentKey } from "../../lib/multiclient-client";
@@ -21,20 +23,11 @@ import { ActionStatus, Pager, RoleNote, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
 import { BackgroundField } from "../m44/BackgroundField";
+import type { Piece } from "../../lib/create-content";
 import type { Background } from "../../lib/storyboard";
 import { PersonDialog, PickDialog } from "./PeopleBrowser";
 import { Reasons, WideDialog, type Desk } from "./parts";
 
-const FORMATS: { v: string; t: string; pipeline: ProductionRunCreate["pipeline"] }[] = [
-  { v: "youtube_short", t: "Short video", pipeline: "shorts" },
-  { v: "presenter_short", t: "Short video with a presenter", pipeline: "shorts" },
-  { v: "faceless_short", t: "Short video without a presenter", pipeline: "shorts" },
-  { v: "youtube_longform", t: "Long video", pipeline: "longform" },
-  { v: "presenter_video", t: "Presenter video", pipeline: "longform" },
-  { v: "static", t: "Picture", pipeline: "static" },
-  { v: "carousel", t: "Carousel", pipeline: "carousel" },
-];
-export const formatText = (v: unknown): string => FORMATS.find((f) => f.v === v)?.t ?? ({ shorts: "Short video", longform: "Long video" } as Record<string, string>)[String(v)] ?? (typeof v === "string" && v ? v.replace(/_/g, " ") : "Not stated");
 const WHO: Record<Kind, string> = { avatar: "Presenter", voice: "Voice" };
 
 function Candidate({ kind, c, chosen, onOpen, onUse, busy }: { kind: Kind; c: StudioCandidate; chosen: boolean; onOpen?: () => void; onUse?: () => void; busy: boolean }) {
@@ -247,13 +240,14 @@ function History({ desk, turn }: { desk: Desk; turn: number }) {
   );
 }
 
-export function PlanSection({ desk }: { desk: Desk }) {
+/** `start`: what "Create content" already knows (the topic and what is made). */
+export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topic: string; piece: string } }) {
   const id = useId();
   const { tenant, brand } = desk.at;
-  const [f, setF] = useState({ format: "youtube_short", language: "en" as "en" | "hi", presenter: "", seconds: "", budget: "", category: "", audience: "", account: "", automation: "", real: false });
+  const [f, setF] = useState({ format: pieceOf(given?.piece)?.v ?? DEFAULT_PIECE, language: "en" as "en" | "hi", presenter: "", seconds: "", budget: "", category: "", audience: "", account: "", automation: "", real: false });
   const [own, setOwn] = useState<StudioChanges>({});
-  const [result, setResult] = useState<{ ask: StudioAsk; p: StudioProposal; e: StudioEstimate } | null>(null);
-  const [topic, setTopic] = useState("");
+  const [result, setResult] = useState<{ ask: StudioAsk; p: StudioProposal; e: StudioEstimate; piece: Piece } | null>(null);
+  const [topic, setTopic] = useState(given?.topic ?? "");
   const [background, setBackground] = useState<Background>("auto");
   const [started, setStarted] = useState<string | null>(null);
   const [turn, setTurn] = useState(0);
@@ -267,12 +261,14 @@ export function PlanSection({ desk }: { desk: Desk }) {
   const places = useSandbox(desk.mode, loadPlaces);
   if (!brand) return <EmptyState icon="users" title="This client has no brand yet">A presenter is chosen for a brand.</EmptyState>;
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
+  const piece = pieceOf(f.format) ?? PIECES[0];
+  const presenter = piece.presenter ?? (f.presenter ? f.presenter === "yes" : null);
   const secs = f.seconds ? Math.round(Number(f.seconds)) : null;
   const money = f.budget ? Math.round(Number(f.budget) * 1_000_000) : null;
   const bad = (secs !== null && !(secs >= 1 && secs <= 3600)) || (money !== null && !(money >= 1));
   const askOf = (pref: StudioChanges): StudioAsk => ({
-    brand_id: brand, content_format: f.format, language: f.language, simulated: !f.real,
-    ...(f.presenter ? { presenter: f.presenter === "yes" } : {}), ...(secs ? { seconds: secs } : {}), ...(money ? { max_microcredits: money } : {}),
+    brand_id: brand, content_format: piece.ask, language: f.language, simulated: !f.real,
+    ...(presenter !== null ? { presenter } : {}), ...(secs ? { seconds: secs } : {}), ...(money ? { max_microcredits: money } : {}),
     ...(f.category.trim() ? { category: f.category.trim() } : {}), ...(f.audience.trim() ? { audience: f.audience.trim() } : {}),
     ...(f.account ? { account_id: f.account } : {}), ...(f.automation ? { automation_id: f.automation } : {}), ...(Object.keys(pref).length ? { preferences: pref } : {}),
   });
@@ -282,7 +278,7 @@ export function PlanSection({ desk }: { desk: Desk }) {
       const [p, e] = await Promise.all([studioApi.recommend({ tenant, brand }, ask), studioApi.estimate({ tenant, brand }, ask)]);
       setOwn(pref);
       setStarted(null);
-      setResult({ ask, p, e });
+      setResult({ ask, p, e, piece });
     });
   const use = (kind: Kind, person: string) => work({ ...own, mode: "manual", ...(result?.p.avatar && kind === "voice" && result.p.avatar.provider_id !== "mock" && !own.avatar ? { avatar: result.p.avatar.person_id } : {}), ...(result?.p.voice && kind === "avatar" && result.p.voice.provider_id !== "mock" && !own[`voice_${f.language}`] ? { [`voice_${f.language}`]: result.p.voice.person_id } : {}), [kind === "avatar" ? "avatar" : `voice_${f.language}`]: person });
   const keep = () => a.run(async () => (await studioApi.store({ tenant, brand }, result!.ask), setTurn((n) => n + 1), "The choice was kept. It can be used for a run."));
@@ -290,7 +286,8 @@ export function PlanSection({ desk }: { desk: Desk }) {
     a.run(async () => {
       const s = await studioApi.store({ tenant, brand }, result!.ask);
       const run = await productionApi.start({
-        brand_id: brand, pipeline: FORMATS.find((x) => x.v === result!.ask.content_format)?.pipeline ?? "shorts", ai_mode: "mock", topic: topic.trim(), language: f.language, ...(background !== "auto" ? { design: { background } } : {}),
+        brand_id: brand, pipeline: result!.piece.pipeline, ai_mode: "mock", topic: topic.trim(), language: result!.ask.language,
+        design: { format: result!.piece.design, ...(background !== "auto" ? { background } : {}) },
         studio: { selection_id: s.selection_id, ...(result!.ask.presenter !== undefined ? { presenter: result!.ask.presenter } : {}), ...(result!.ask.category ? { category: result!.ask.category } : {}), ...(result!.ask.account_id ? { account_id: result!.ask.account_id } : {}) },
       }, intentKey("studio-run"));
       setStarted(run.run_id);
@@ -305,9 +302,9 @@ export function PlanSection({ desk }: { desk: Desk }) {
         <div className="card-body stack">
           <form onSubmit={(e: FormEvent) => (e.preventDefault(), work(own))} className="stack">
             <div className="form-grid">
-              <div className="field"><label htmlFor={`${id}-f`}>What is made</label><select id={`${id}-f`} className="select" value={f.format} onChange={(e) => set({ format: e.target.value })} data-testid="plan-format">{FORMATS.map((x) => (<option key={x.v} value={x.v}>{x.t}</option>))}</select></div>
+              <div className="field"><label htmlFor={`${id}-f`}>What is made</label><select id={`${id}-f`} className="select" value={f.format} onChange={(e) => set({ format: e.target.value })} data-testid="plan-format">{PIECES.map((x) => (<option key={x.v} value={x.v}>{x.t}</option>))}</select></div>
               <div className="field"><label htmlFor={`${id}-l`}>Language</label><select id={`${id}-l`} className="select" value={f.language} onChange={(e) => (set({ language: e.target.value as "en" | "hi" }), setOwn((o) => (o.avatar ? { mode: "manual", avatar: o.avatar } : {})))} data-testid="plan-language"><option value="en">English</option><option value="hi">Hindi</option></select></div>
-              <div className="field"><label htmlFor={`${id}-p`}>Presenter</label><select id={`${id}-p`} className="select" value={f.presenter} onChange={(e) => set({ presenter: e.target.value })} data-testid="plan-presenter"><option value="">The settings decide</option><option value="yes">With a presenter</option><option value="no">Without a presenter</option></select></div>
+              <div className="field"><label htmlFor={`${id}-p`}>Presenter</label><select id={`${id}-p`} className="select" value={presenter === null ? "" : presenter ? "yes" : "no"} disabled={piece.presenter !== undefined} title={piece.presenter !== undefined ? "Follows from what is made" : undefined} onChange={(e) => set({ presenter: e.target.value })} data-testid="plan-presenter"><option value="">The settings decide</option><option value="yes">With a presenter</option><option value="no">Without a presenter</option></select></div>
               <BackgroundField value={background} onChange={setBackground} testId="plan-background" />
               <div className="field"><label htmlFor={`${id}-s`}>Length in seconds</label><input id={`${id}-s`} className="input" type="number" min={1} max={3600} value={f.seconds} placeholder="usual length" onChange={(e) => set({ seconds: e.target.value })} data-testid="plan-seconds" /></div>
               <div className="field"><label htmlFor={`${id}-b`}>Limit for this piece (USD)</label><input id={`${id}-b`} className="input" type="number" min={0.01} step={0.01} value={f.budget} placeholder="none" onChange={(e) => set({ budget: e.target.value })} data-testid="plan-budget" /></div>
@@ -339,13 +336,14 @@ export function PlanSection({ desk }: { desk: Desk }) {
             <section className="card" aria-label="Use this choice">
               <div className="card-head"><h2>Use this choice</h2></div>
               <div className="card-body stack">
-                {desk.author ? <div className="field"><label htmlFor={`${id}-t`}>Topic for a simulated run</label><input id={`${id}-t`} className="input" maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} data-testid="plan-topic" /></div> : null}
+                <p className="small" style={{ margin: 0 }}>What is made: <strong data-testid="plan-piece">{result.piece.t}</strong>{result.piece.v !== piece.v ? ". You changed it above: work it out again to use the change." : ""}</p>
+                {desk.author ? <div className="field"><label htmlFor={`${id}-t`}>Topic for a simulated run</label><input id={`${id}-t`} className="input" maxLength={200} value={topic} onChange={(e) => setTopic(e.target.value)} data-testid="plan-topic" /></div> : null}
                 <span className="btn-row">
-                  {desk.author ? <button type="button" className="btn btn-primary" disabled={a.busy || topic.trim().length < 3} onClick={() => void start()} data-testid="plan-start">Start a simulated run</button> : null}
+                  {desk.author ? <button type="button" className="btn btn-primary" disabled={a.busy || topic.trim().length < 3 || result.piece.v !== piece.v} onClick={() => void start()} data-testid="plan-start">Start a simulated run</button> : null}
                   <button type="button" className="btn" disabled={a.busy} onClick={() => void keep()} data-testid="plan-keep">Keep this choice</button>
                 </span>
                 <p className="small muted">A simulated run makes labelled test files. It asks no provider and costs nothing.{desk.author ? "" : " An editor or publisher of the client starts it."}</p>
-                {started ? <span><Link className="btn btn-primary" href={executionHref("production", started, tenant)} data-testid="plan-open-run">Follow the run</Link></span> : null}
+                {started ? <span className="btn-row"><Link className="btn btn-primary" href={executionHref("production", started, tenant)} data-testid="plan-open-run">Follow the run</Link> <Link className="btn" href={contentHref(`pr-${started}`, tenant)} data-testid="plan-open-item">Review, approve and schedule it</Link></span> : null}
                 <ActionStatus a={a} testId="plan-use" />
               </div>
             </section>

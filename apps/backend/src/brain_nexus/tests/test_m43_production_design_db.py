@@ -107,3 +107,15 @@ def test_nobody_approves_a_piece_whose_media_is_still_being_made(env, db):
     assert r.status_code == 409 and r.json()["error_code"] == "CONTENT_NOT_FINISHED", r.text
     stage("PASS")
     assert approve().status_code == 200
+
+
+@pytest.mark.parametrize("n,key,want", [(0, "shorts", "presenter_short"), (1, "shorts", "hybrid_short"), (2, "shorts", "motion_graphic"),
+                                        (3, "static", "youtube_thumbnail"), (4, "static", "social_static")])
+def test_a_simulated_run_makes_the_format_it_was_asked_for(env, n, key, want):
+    r = env["c"].post("/sandbox/v1/production/runs", headers=_h(env["pr"].author.token, f"pd-ask-{want}"),
+                      json={"brand_id": B, "property_id": P, "pipeline": key, "design": {"format": want},
+                            "planned_date": (date.today() + timedelta(days=230 + n)).isoformat()})
+    assert r.status_code in (200, 202), r.text
+    s14 = next(s for s in r.json()["stages"] if s["index"] == 14)
+    design = s14["evidence"]["design"]
+    assert (design["status"], design.get("format"), design.get("holds")) == ("MADE", want, []), (s14["status"], s14["reason"], design)
