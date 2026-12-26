@@ -71,15 +71,15 @@ function Readiness({ r }: { r: WaReadiness }) {
         </span>
       </dd>
       <dt>Default path</dt>
-      <dd data-testid="wa-default-path">{r.default_path === "MANUAL_ADMIN_WORK_ORDER" ? "Manual admin work order (RC4)" : (r.default_path ?? NOT_REPORTED)}</dd>
+      <dd data-testid="wa-default-path">{r.default_path === "MANUAL_ADMIN_WORK_ORDER" ? "Order for a person" : (r.default_path ?? NOT_REPORTED)}</dd>
       <dt>Experimental engines</dt>
       <dd data-testid="wa-exp-allowed" data-allowed={String(r.experimental_allowed === true)}>
-        {r.experimental_allowed === true ? "allowed in this sandbox (test accounts only)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{r.experimental_reason ?? NOT_REPORTED}</code>
+        {r.experimental_allowed === true ? "allowed here (test accounts only)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{r.experimental_reason ?? NOT_REPORTED}</code>
       </dd>
       <dt>Gateway flag · transport</dt>
       <dd data-testid="wa-transport">
         {flagText(r.gateway_flag)} · {r.transport ?? NOT_REPORTED}
-        {r.transport === "mock" ? <span className="badge badge-warn"> SANDBOX MOCK</span> : null}
+        {r.transport === "mock" ? <span className="badge badge-warn"> SIMULATED</span> : null}
       </dd>
       <dt>Gateway secret</dt>
       <dd data-testid="wa-credentials">{creds ? creds.map(([k, v]) => `${k}: ${v}`).join(" · ") || "none" : NOT_REPORTED}</dd>
@@ -120,7 +120,7 @@ function Served({ mode, scope, brandId, r }: { mode: ApiMode; scope: WorkspaceSc
       </SectionState>
       <RoleNote reason={manage} testId="wa-role-note" />
       <p className="small muted" data-testid="wa-receipt-hint">
-        Manual placement receipts are recorded by a human publisher on the WhatsApp job in Publishing history (synthetic only while live publishing is OFF).
+        Manual placement receipts are recorded by a human publisher on the WhatsApp job in Publishing history (test data only while live publishing is OFF).
       </p>
     </div>
   );

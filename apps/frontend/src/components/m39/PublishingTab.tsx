@@ -198,7 +198,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                 <div className="chip-row">
                   <ProgressBadge p={j.progress} />
                   {stateBadge(j)}
-                  {j.synthetic ? <span className="badge badge-warn">synthetic</span> : null}
+                  {j.synthetic ? <span className="badge badge-warn">test data</span> : null}
                   <span className="badge badge-hold">live OFF</span>
                 </div>
                 <p className="small" data-testid="pub-state-text">
@@ -233,7 +233,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                   <dt>Receipt</dt>
                   <dd data-testid="pub-receipt">
                     {receipt
-                      ? `${receipt.synthetic === true ? "synthetic" : receipt.synthetic === false ? "NOT synthetic" : "synthetic flag not reported"}${typeof receipt.delivery_ref === "string" ? ` · ${receipt.delivery_ref}` : ""}${typeof receipt.resolved_by === "string" ? ` · resolved by ${receipt.resolved_by}` : ""}`
+                      ? `${receipt.synthetic === true ? "test data" : receipt.synthetic === false ? "not test data" : "not reported whether test data"}${typeof receipt.delivery_ref === "string" ? ` · ${receipt.delivery_ref}` : ""}${typeof receipt.resolved_by === "string" ? ` · resolved by ${receipt.resolved_by}` : ""}`
                       : NOT_REPORTED}
                   </dd>
                   <dt>Last code</dt>

@@ -70,7 +70,7 @@ export function ClientActivity() {
                 <ul className="list">
                   {d.items.map((r) => (
                     <li key={r.run_id} className="list-row" data-testid="activity-run" data-status={r.status}>
-                      <span className="grow">
+                      <span className="grow cell-title">
                         <Link href={contentHref(`ar-${r.run_id}`, null)}>{r.trigger ? `${humanize(r.trigger)} run` : "Run"}</Link>
                         <span className="cell-sub" title={r.created_at ? formatUtc(r.created_at) : undefined}>
                           {r.created_at ? relativeTime(r.created_at) : "time not reported"}
@@ -93,7 +93,7 @@ export function ClientActivity() {
                 <ul className="list">
                   {d.items.map((r) => (
                     <li key={r.request_id} className="list-row" data-testid="activity-request">
-                      <span className="grow">
+                      <span className="grow cell-title">
                         {r.content_id ? <Link href={contentHref(r.content_id, null)}>{r.topic}</Link> : <span className="cell-title">{r.topic}</span>}
                         <span className="cell-sub">asked by {r.requested_by}</span>
                       </span>
@@ -114,7 +114,7 @@ export function ClientActivity() {
                 <ul className="list">
                   {d.items.map((it) => (
                     <li key={it.content_id} className="list-row">
-                      <span className="grow">
+                      <span className="grow cell-title">
                         <Link href={contentHref(it.content_id, null)}>{it.title}</Link>
                         <span className="cell-sub">{it.destination?.label ?? "destination not reported"}</span>
                       </span>
@@ -135,7 +135,7 @@ export function ClientActivity() {
                 <ul className="list">
                   {d.items.map((x) => (
                     <li key={x.job_id} className="list-row">
-                      <span className="grow">
+                      <span className="grow cell-title">
                         {humanize(x.platform)}
                         <span className="cell-sub">{x.platform_ref}</span>
                       </span>

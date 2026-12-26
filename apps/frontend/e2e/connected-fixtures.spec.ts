@@ -166,11 +166,11 @@ test.describe("absent backend fields are 'not reported', never a policy-looking 
     await expect(page.getByTestId("kpi-channels")).toContainText("2");
     await expect(page.getByTestId("approvals-waiting")).toContainText("1 wait for a decision (first page only; more exist)");
     await expect(page.getByTestId("brand-list")).toHaveText("Fixture Brand One");
-    await expect(page.getByTestId("dashboard-safety-flags")).toContainText("live publishing OFF");
-    await expect(page.getByTestId("platform-live-whatsapp")).toHaveText("Live OFF");
+    await expect(page.getByTestId("dashboard-safety-flags")).toContainText("nothing is published");
+    await expect(page.getByTestId("platform-live-whatsapp")).toHaveText("Publishing off");
   });
 
-  test("dashboard: a live channel record is shown as live, not as 'Live OFF'", async ({ page }) => {
+  test("dashboard: a live channel record is shown as live, not as 'Publishing off'", async ({ page }) => {
     const f = baseFixtures();
     const ch = f.channels as { items: Record<string, unknown>[] };
     ch.items[0] = { ...ch.items[0], live_enabled: true };

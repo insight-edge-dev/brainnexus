@@ -43,7 +43,7 @@ export type {
 };
 
 export const LANE_E_LABEL = "Benchmark";
-export const NOT_REPORTED_MOCK = "not reported (mock provider)";
+export const NOT_REPORTED_MOCK = "not reported (simulated AI service)";
 export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const STAGES = ["smoke", "full"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -134,9 +134,9 @@ export function originView(synthetic: unknown, mode?: string | null, media_statu
       media_status,
       synthetic: true,
       label: "SYNTHETIC",
-      detail: mode === "live" ? "Synthetic output inside a live run (a local step or a stand-in): never real evidence." : "Mock provider and local renderer: never real evidence, never publishable.",
+      detail: mode === "live" ? "Test output inside a live run (a local step or a stand-in): never real evidence." : "Simulated AI service and local renderer: never real evidence, never publishable.",
     };
-  return { media_status, synthetic: true, label: "SYNTHETIC", detail: `Origin ${NOT_REPORTED}: treated as SYNTHETIC (never as real output).` };
+  return { media_status, synthetic: true, label: "SYNTHETIC", detail: `Origin ${NOT_REPORTED}: treated as test data (never as real output).` };
 }
 
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
@@ -159,7 +159,7 @@ export function runStatusView(status: string | null | undefined): { tone: Tone; 
     case null:
     case undefined:
     case "":
-      return { tone: "neutral", label: NOT_REPORTED, detail: "The backend reported no status." };
+      return { tone: "neutral", label: NOT_REPORTED, detail: "The system reported no status." };
     default:
       return { tone: "neutral", label: status.replace(/_/g, " "), detail: "A status this console does not recognise; shown as reported." };
   }

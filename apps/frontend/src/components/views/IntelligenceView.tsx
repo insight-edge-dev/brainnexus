@@ -36,13 +36,13 @@ type Tab = "overview" | "sources" | "collections" | "items" | "competitors" | "t
 function Header({ actions }: { actions?: ReactNode }) {
   return (
     <PageHeader
-      eyebrow="Client intelligence"
+      eyebrow="Brand intelligence"
       title={
         <>
           Intelligence Hub <SyntheticLabel />
         </>
       }
-      subtitle="Per-brand research: sources with a recorded permission basis, scheduled collection, history, competitor analysis, trends, opportunities and a daily brief. Collection in this sandbox serves synthetic fixture data only; nothing is fetched from the internet."
+      subtitle="What is known about the market of this brand: sources and permission to use them, collected items, competitors, trends, opportunities and a daily brief. This installation works with test data and fetches nothing from the internet."
       actions={actions}
     />
   );
@@ -67,7 +67,7 @@ function Overview({ mode, brandId, rev }: { mode: ApiMode; brandId: string; rev:
   const f = freshState.data;
   if (dashState.status === "loading") return <LoadingState label="Loading the brand's intelligence summary" kpis={4} />;
   if (dashState.status === "error" && dashState.error) return <ConnectionError error={dashState.error} onRetry={retryDash} />;
-  if (!d) return <EmptyState icon="analytics" title="Connect the sandbox to see this brand's intelligence." />;
+  if (!d) return <EmptyState icon="analytics" title="Open the connected application to see this brand's trends." />;
   const topics = records(d.top_topics);
   const health = records(d.source_health);
   return (
@@ -79,7 +79,7 @@ function Overview({ mode, brandId, rev }: { mode: ApiMode; brandId: string; rev:
         <KpiCard icon="refresh" label="Collection runs (24 h)" value={<Value v={d.collections_last_24h} />} note={<>{d.failed_collections_last_7d ?? "not reported"} failed in 7 days</>} tone={(d.failed_collections_last_7d ?? 0) > 0 ? "amber" : ""} />
         <KpiCard icon="shield" label="Quarantined" value={<Value v={d.quarantined_items} />} note="instruction-like text, kept out of analysis" tone={(d.quarantined_items ?? 0) > 0 ? "amber" : ""} />
         <KpiCard icon="zap" label="Active signals" value={<Value v={d.active_trends} />} note={<>{d.briefs_generated ?? "not reported"} briefs generated</>} />
-        <KpiCard icon="box" label="Synthetic items" value={<Value v={d.synthetic_items} />} note="fixture data, never real evidence" />
+        <KpiCard icon="box" label="Test items" value={<Value v={d.synthetic_items} />} note="fixture data, never real evidence" />
       </div>
       <div className="grid grid-2">
         <section className="card">

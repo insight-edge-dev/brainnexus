@@ -97,7 +97,8 @@ class AutomationRunWorkflow:
                 retry_policy=_policy())
         if inp.resume:
             return await workflow.execute_activity(
-                CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult, task_queue=queue,
+                CONTINUE_ACTIVITY, RunRequest(inp.tenant_id, inp.run_id), result_type=RunResult,
+                task_queue=f"{workflow.info().task_queue}-approvals",  # Mission 45 (T09): a slot no waiting run can take
                 start_to_close_timeout=timedelta(minutes=30), heartbeat_timeout=HEARTBEAT, retry_policy=_policy())
         out = await execute_run(RunRequest(inp.tenant_id, inp.run_id), queue)
         return out if out.retry_in_s is None else await retry_failed(inp.tenant_id, out.run_id, out.retry_in_s, queue)
@@ -192,6 +193,7 @@ class AutomationRunActivities:
         from temporalio.exceptions import ApplicationError
 
         from brain_nexus.core.clients import ClientError
+        from brain_nexus.core.work_control import PAUSED, TAKEN_OVER
         from brain_nexus.workflows.automation import events as EV
         from brain_nexus.workflows.automation.execution import RunBusy, runner_executor
         from brain_nexus.workflows.automation.runner_identity import runner_principal
@@ -223,6 +225,8 @@ class AutomationRunActivities:
             raise ApplicationError(str(e), type="RUN_BUSY") from None
         except ClientError as e:  # suspended, taken over, switched off, over budget: nothing runs, and it says why
             return RunResult(rid, "refused", e.code)
+        if out["status"] == "queued" and out.get("error_code") in (PAUSED, TAKEN_OVER):
+            return RunResult(rid, "queued", out["error_code"])  # Mission 45: whoever ends the stop hands it over again
         if out["status"] == "queued":  # the client's concurrency limit: free this slot and try again
             raise ApplicationError("the client's concurrent-run limit is reached", type=BUSY)
         return RunResult(rid, out["status"], out.get("error_code"), int(out.get("attempt") or 1),

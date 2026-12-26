@@ -57,6 +57,8 @@ services:
       # Same volumes as the API: it shows what this worker makes.
       BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
       BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
+      # This worker runs the Guardian checks (Mission 45)
+      BN_BACKUP_METRICS_DIR: /var/lib/brainnexus/backup-metrics
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
       # Names the shared app secrets file may hold but this worker must not: an empty value here wins over the file, so
@@ -78,6 +80,7 @@ services:
       - production-runs:/var/lib/brainnexus/production-runs
       - ${BN_MEDIA_CLOUDINARY_CONFIG_FILE:-/dev/null}:/run/brain-nexus/cloudinary_store.json:ro
       - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
+      - ${BN_BACKUP_METRICS_HOST_DIR:-/dev/null}:/var/lib/brainnexus/backup-metrics:ro
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       # app role password + audit key only; NEVER the migration (admin) secrets file.

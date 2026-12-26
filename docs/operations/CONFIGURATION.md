@@ -95,6 +95,15 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_WATCHDOG_URL` | | yes | Watchdog status URL used by system health (development `http://127.0.0.1:8090/`) |
 | `BN_WATCHDOG_STATE` | | | Watchdog SQLite state path (read-only for the API; gates W24 resume) |
 | `BN_BACKUP_DIR` | | | Backup location the W27 Guardian checks. Unset = MISSING, so W27 holds (owner decision) |
+| `BN_BACKUP_METRICS_DIR` | | | Folder with the records of the server's backup and restore scripts (`brain_nexus_backup.prom`, `brain_nexus_restore_drill.prom`), read by the page Backups. Unset: only `BN_BACKUP_DIR` is read; with neither the state is "not known". On a server the compose files set it and `BN_BACKUP_METRICS_HOST_DIR` names the folder on the host |
+| `BN_GUARDIAN_CHECK_MINUTES` | | | How often the core worker runs the Guardian checks (1..60, default 5). After three missed passes the pages say that the values are old |
+| `BN_DESTINATION_CHECKS_ENABLED` | | | `0` (default) or `1`: open approved links every six hours. While it is off no link counts as checked, and **a post that carries a link waits** |
+| `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. Otherwise alerts are only shown in the application |
+| `BN_ALERT_<NAME>` | S | per receiver | Key, chat or address of one alert receiver. The page Alert receivers holds only the name. Loaded by the API and the core worker |
+| `BN_PUBLIC_ORIGIN` | | | Address of this application (`https://...`), put in front of the page named in an alert |
+| `BN_MAX_RUNNING_RUNS` | | | Automation runs at work at once, for all clients (default 8) |
+| `BN_RESERVED_URGENT_RUNS` | | | Of these, places that only urgent runs use (default 2) |
+| `BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT` | | | From this memory use on, work that can wait is not started (default 95; 0 = never) |
 | `BN_SANDBOX_STATE_FILE` | | | Sandbox API process-state JSON (development) |
 | `BN_MEDIA_STORE_DIR` | | | Local content-addressed media store for rendered/uploaded assets (development). Unset means the asset and render routes return 503; `./dev.sh backend` sets `.local/media` unless the variable is given |
 | `BN_PRODUCTION_RUNS_DIR` | | | Artifacts of production runs (media, manifests). Unset means `<tmp>/brain_nexus_production`, which is not durable; `./dev.sh` sets `.local/production-runs` for the API, the core worker and the tools, and `./dev.sh sandbox backup` archives it with the media store |

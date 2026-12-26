@@ -34,7 +34,7 @@ export function CreativeDnaView({ mode }: { mode: ApiMode }) {
   const brand = pickBrand(brands.state.data?.items, chosen);
   const libLoader = useCallback(() => maybe(brand ? () => creativeLabApi.dna(brand) : null), [brand]);
   const lib = useSandbox<Maybe<CreativeLabDnaLibrary>>(mode, libLoader);
-  const header = <LabHeader title="Creative DNA" current="/creative/dna" subtitle="Design insights from the brand's eligible references, used to inform original designs." onRefresh={mode === "connected-sandbox" ? lib.refresh : undefined} />;
+  const header = <LabHeader title="Creative DNA" current="/creative/dna" subtitle="What the brand's own reference designs have in common, used for new original designs." onRefresh={mode === "connected-sandbox" ? lib.refresh : undefined} />;
   if (mode !== "connected-sandbox")
     return (
       <>
@@ -51,7 +51,7 @@ export function CreativeDnaView({ mode }: { mode: ApiMode }) {
             <LaneNotice />
             <BrandSelect id={`${id}-brand`} brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
             {!brand || !lib.state.data?.some ? (
-              <EmptyState title="No brand in scope">The backend lists no brand this principal is authorized for.</EmptyState>
+              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <Library brand={brand} lib={lib.state.data.d} onAnalyzed={lib.refresh} />
             )}

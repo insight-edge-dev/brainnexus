@@ -12,7 +12,6 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, numOrNull } from "./shared";
 
 const TRIGGERS: AgentFactoryCreate["trigger"][] = ["persistent_backlog", "deadline_breach", "capability_gap", "worker_failure", "expansion_request"];
@@ -55,7 +54,7 @@ export function FactoryProposalForm({ brandId, offline, actorId, onDone }: { bra
   if (!brandId) errors.push("No brand in scope");
   const s = lenErr("Summary", summary, 3, 300);
   if (s) errors.push(s);
-  if (!PATTERNS.role.test(role)) errors.push("Target role: a registry role ID A01–A65");
+  if (!PATTERNS.role.test(role)) errors.push("Agent: its number, A01 to A65");
   const cw = intIn(current, 1, 64);
   const mw = intIn(max, 1, 64);
   if (cw === null) errors.push("Current workers: 1–64");
@@ -116,12 +115,11 @@ export function FactoryProposalForm({ brandId, offline, actorId, onDone }: { bra
       <div className="card-head">
         <div>
           <h2>Submit a capacity review</h2>
-          <p>Runs W22 once for one role. Enter measured queue windows from your sandbox telemetry; a short spike or too few windows is held. The result is a proposal: nothing becomes executable.</p>
+          <p>Checks one agent. Enter the waiting times you measured; a short spike or too few of them gives no proposal. The result is a proposal: nothing becomes executable.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-role`}>Target role ID</label>
@@ -184,11 +182,11 @@ export function FactoryProposalForm({ brandId, offline, actorId, onDone }: { bra
         {!offline && <FormErrors errors={errors} testId="w22-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w22-submit">
-            <Icon name="cpu" size={14} /> {busy ? "Running capacity review…" : "Run capacity review (W22)"}
+            <Icon name="cpu" size={14} /> {busy ? "Running capacity review…" : "Run capacity review"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
-        {result && <SubmissionOutcome run={result} actorId={actorId} testId="w22-result" what="whether this capacity proposal goes ahead (approval activates nothing in the sandbox)" />}
+        {result && <SubmissionOutcome run={result} actorId={actorId} testId="w22-result" what="whether this capacity proposal goes ahead (approval activates nothing here)" />}
       </div>
     </section>
   );
