@@ -33,7 +33,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
@@ -79,7 +79,7 @@ class DescribedShortScriptOutput(ScriptOutput):
 
 
 def describe(topic: str, beats, chapters, financial: bool, source_refs: dict[str, str],
-             long_form: bool) -> DescriptionReferences:
+             long_form: bool, voice: brand_voice.HouseVoice | None = None) -> DescriptionReferences:
     points = [b for b in beats if b.kind == "point"]
     order: list[str] = []
     for b in points:
@@ -90,7 +90,7 @@ def describe(topic: str, beats, chapters, financial: bool, source_refs: dict[str
     chapter_lines = tuple(f"{clock(float(c.start_s))} {c.title}" for c in chapters)
     # Mission 44: nothing is translated. A Hindi description opens with the topic itself, and a heading without an
     # approved Hindi label is left out; the disclaimer and the synthetic notice always stay
-    intro = wording.line(f"A learning video on {topic}." if long_form else f"A short learning note on {topic}.", topic)
+    intro = wording.line(brand_voice.intro(voice, topic, long_form), topic)
 
     def heading(english: str, key: str) -> str:
         words = wording.line(english, wording.label(key))
@@ -135,7 +135,7 @@ def long_description(rt: StepRuntime, inp: DescribedLongScriptInput) -> HandlerR
     """W08 step 1: the unchanged C058 long-form script plus its description and reference list."""
     base = longform_script(rt, LongScriptInput(**inp.model_dump(exclude={"source_refs"})))
     s: LongScriptOutput = base.output
-    dr = describe(inp.topic, s.beats, s.chapters, inp.financial, inp.source_refs, True)
+    dr = describe(inp.topic, s.beats, s.chapters, inp.financial, inp.source_refs, True, inp.voice)
     return _finish(base, DescribedLongScriptOutput(**s.model_dump(), description_references=dr), dr)
 
 
@@ -143,7 +143,7 @@ def short_description(rt: StepRuntime, inp: DescribedShortScriptInput) -> Handle
     """W09 step 1: the unchanged C021 Shorts script plus its description and reference list."""
     base = short_script(rt, ScriptInput(**inp.model_dump(exclude={"source_refs"})))
     s: ScriptOutput = base.output
-    dr = describe(inp.topic, s.beats, (), inp.financial, inp.source_refs, False)
+    dr = describe(inp.topic, s.beats, (), inp.financial, inp.source_refs, False, inp.voice)
     return _finish(base, DescribedShortScriptOutput(**s.model_dump(), description_references=dr), dr)
 
 

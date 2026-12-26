@@ -88,7 +88,7 @@ SOURCE_COLS = ("source_id, tenant_id, level, node_id, name, source_type, url, co
                " fetch_interval_minutes, sandbox_interval_seconds, backfill_days, retention_days, status, cursor,"
                " last_collected_at, last_run_at, schedule_state, schedule_error, schedule_synced_at, synthetic,"
                " created_by, created_at, updated_at, competitor_label, consecutive_failures, next_retry_at,"
-               " last_error_code")
+               " last_error_code, trust, fresh_for_days")
 RUN_COLS = ("run_id, tenant_id, source_id, level, mode, trigger, collector, status, window_start, window_end,"
             " cursor_before, cursor_after, new_count, duplicate_count, rejected_count, quarantined_count, error_code,"
             " idempotency_key, temporal_workflow_id, actor_id, detail, synthetic, started_at, finished_at, attempt,"
@@ -289,7 +289,20 @@ def freshness_label(src: dict[str, Any], now: datetime) -> str:
         last = datetime.fromisoformat(last.replace("Z", "+00:00"))
     iv = int(src.get("sandbox_interval_seconds") or 0) or int(src.get("fetch_interval_minutes") or 1440) * 60
     age = (now - last).total_seconds()
+    if days := src.get("fresh_for_days"):  # Mission 45: a person said how long this source's knowledge stays good
+        return "stale" if age > days * 86400 else ("aging" if age > days * 86400 * 0.75 else "fresh")
     return "fresh" if age <= 1.5 * iv else ("aging" if age <= 3 * iv else "stale")
+
+
+def next_collection(src: dict[str, Any], now: datetime) -> str | None:
+    """When the stored schedule collects next (its slots start at the epoch, as Temporal counts them); None when it does not."""
+    if src.get("status") != "active" or src.get("schedule_state") != "synced":
+        return None
+    iv = int(src.get("sandbox_interval_seconds") or 0) or int(src.get("fetch_interval_minutes") or 1440) * 60
+    at = now
+    if retry := src.get("next_retry_at"):  # after failures the runs before this time are refused
+        at = max(at, datetime.fromisoformat(str(retry).replace("Z", "+00:00")))
+    return format_utc(datetime.fromtimestamp((int(at.timestamp()) // iv + 1) * iv, UTC))
 
 
 def _sha(s: str) -> str:
@@ -418,10 +431,11 @@ class KnowledgeAcquisition:
                 " permission_basis, terms_url, terms_reviewed_by, terms_reviewed_at, robots_policy, robots_checked_at,"
                 " attribution_required, attribution_text, compliance_notes, rate_limit_per_minute, max_items_per_run,"
                 " min_interval_minutes, fetch_interval_minutes, sandbox_interval_seconds, backfill_days,"
-                " retention_days, synthetic, created_by, competitor_label) VALUES (:t, :lv, :n, :name, :st, :url, :col, :pb, :tu,"
-                " :trb, :tra, :rp, :rca, :ar, :at, :cn, :rl, :mi, :mn, :fi, :sbx, :bd, :rd, :syn, :a, :cl)"
+                " retention_days, synthetic, created_by, competitor_label, trust, fresh_for_days) VALUES (:t, :lv, :n, :name, :st, :url, :col, :pb, :tu,"
+                " :trb, :tra, :rp, :rca, :ar, :at, :cn, :rl, :mi, :mn, :fi, :sbx, :bd, :rd, :syn, :a, :cl, :trust, :fresh)"
                 " RETURNING source_id"),
-                {"t": tenant, "lv": level, "n": node, "name": body["name"].strip(),
+                {"t": tenant, "lv": level, "n": node, "name": body["name"].strip(), "trust": body.get("trust") or "normal",
+                 "fresh": body.get("fresh_for_days"),
                  "st": body.get("source_type") or DEFAULT_TYPE.get(collector, "manual_entry"),
                  "url": body.get("url"), "col": collector, "pb": basis, "tu": body.get("terms_url"),
                  "trb": p.actor_id if reviewed else None, "tra": self.clock() if reviewed else None, "rp": robots,
@@ -453,7 +467,7 @@ class KnowledgeAcquisition:
     def _present(self, src: dict[str, Any], index: dict[str, Any]) -> dict[str, Any]:
         nid = str(src["node_id"])
         return {**src, "node_path": path_label(index, nid) if nid in index else None,
-                "freshness": freshness_label(src, self.clock()),
+                "freshness": freshness_label(src, self.clock()), "next_collection_at": next_collection(src, self.clock()),
                 "collector_enabled": src["collector"] not in REAL_COLLECTORS or self._egress() is not None,
                 "network_access": src["collector"] in REAL_COLLECTORS and self._egress() is not None}
 
@@ -485,7 +499,14 @@ class KnowledgeAcquisition:
                 f"SELECT {SOURCE_COLS} FROM knowledge_sources WHERE tenant_id=:t AND level=:lv ORDER BY created_at"
                 " DESC LIMIT 500"), {"t": tenant, "lv": level}).mappings()]
         return {"level": level, "tenant_id": tenant, "sources": [self._present(r, index) for r in rows],
-                "label": LABEL, "network_access": self._egress() is not None}
+                "label": LABEL, "network_access": self._egress() is not None, "may_change": self._may_change(p, level, tenant)}
+
+    def _may_change(self, p: Principal, level: str, tenant: str) -> bool:
+        try:
+            self._owner(p, level, tenant)
+        except ClientError:
+            return False
+        return True
 
     def set_status(self, p: Principal, level: str, tenant_id: str | None, source_id: str,
                    status: str) -> dict[str, Any]:
@@ -511,6 +532,43 @@ class KnowledgeAcquisition:
                 audit_both(conn, self.settings, p, tenant, "client.knowledge.source_status", sid,
                            {"source_id": sid, "status": status})
         self._sched().sync(tenant, [sid])
+        return self.get_source(p, level, tenant_id, sid)
+
+    def change_source(self, p: Principal, level: str, tenant_id: str | None, source_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Name, refresh time, trust and how long its knowledge stays good (Mission 45). What the source is and why it may
+        be used stays as it was registered. A new trust holds for what was collected already, too."""
+        tenant = self._owner(p, level, tenant_id)
+        sid = uuid_or_422(source_id, "source_id")
+        change = {k: body[k] for k in ("name", "fetch_interval_minutes", "trust", "fresh_for_days") if k in body}
+        if not change or any(v is None for k, v in change.items() if k != "fresh_for_days"):
+            raise ClientError(422, "VALIDATION_FAILED", "nothing to change was given")
+        if "name" in change:
+            change["name"] = change["name"].strip()
+            if not change["name"] or secret_kinds(change["name"]):
+                raise ClientError(422, "VALIDATION_FAILED", "a source needs a name")
+        with self._scope(tenant) as conn:
+            src = self._source(conn, tenant, sid, lock=True)
+            if src["level"] != level:
+                raise ClientError(404, "NOT_FOUND", "knowledge source not found")
+            if src["status"] == "revoked":
+                raise ClientError(409, "SOURCE_REVOKED", "a revoked source is final")
+            if change.get("fetch_interval_minutes") and change["fetch_interval_minutes"] < src["min_interval_minutes"]:
+                raise ClientError(422, "INTERVAL_TOO_SHORT", f"this source may be read every {src['min_interval_minutes']} minutes at most")
+            conn.execute(text(f"UPDATE knowledge_sources SET {', '.join(f'{k}=:{k}' for k in change)}, updated_at=now() WHERE source_id=:i"),
+                         {**change, "i": sid})
+            if "trust" in change:
+                table = "shared_knowledge_items" if level == "shared" else "client_intelligence_items"
+                conn.execute(text(f"UPDATE {table} SET trust=:tr WHERE tenant_id=:t AND source_id=:i"),
+                             {"tr": change["trust"], "t": tenant, "i": sid})
+            detail = {"source_id": sid, "changed": {k: {"from": src[k], "to": v} for k, v in change.items() if k != "name"},
+                      "renamed": "name" in change}
+            if level == "shared":
+                audit_event(conn, self.settings, tenant=tenant, actor=p.actor_id, event_type="platform.knowledge.source_changed", ref=sid,
+                            detail=detail)
+            else:
+                audit_both(conn, self.settings, p, tenant, "client.knowledge.source_changed", sid, detail)
+        if "fetch_interval_minutes" in change:
+            self._sched().sync(tenant, [sid])
         return self.get_source(p, level, tenant_id, sid)
 
     def runs(self, p: Principal, level: str, tenant_id: str | None, source_id: str) -> dict[str, Any]:
@@ -654,14 +712,14 @@ class KnowledgeAcquisition:
                 r = conn.execute(text(
                     f"INSERT INTO {table} (tenant_id, node_id, title, content, content_sha256, {kind_cols}, run_id,"
                     " source_label, permission_basis, external_ref, published_at, collected_at, expires_at, status,"
-                    " quarantine_reason, synthetic, created_by, embedding, space_id, dim, embedding_synthetic)"
+                    " quarantine_reason, synthetic, created_by, embedding, space_id, dim, embedding_synthetic, trust)"
                     f" VALUES (:t, :n, :ti, :c, :h, {kind_vals}, :run, :sl, :pb, :er, :pub, :now, :exp, :st, :qr,"
-                    " :syn, :a, CAST(:v AS vector), :sp, :dim, true) ON CONFLICT DO NOTHING RETURNING item_id"),
+                    " :syn, :a, CAST(:v AS vector), :sp, :dim, true, :trust) ON CONFLICT DO NOTHING RETURNING item_id"),
                     {"t": tenant, "n": str(src["node_id"]), "ti": e.title[:300], "c": e.content[:20000],
                      "h": _sha(body), "s": sid, "run": run_id, "sl": src["name"][:200], "pb": src["permission_basis"],
                      "er": (e.external_ref or None) and e.external_ref[:500], "pub": e.published_at, "now": now,
                      "exp": now + timedelta(days=int(src["retention_days"])),
-                     "st": "quarantined" if quarantined else "active",
+                     "st": "quarantined" if quarantined else "active", "trust": src["trust"],
                      "qr": "instruction-like text" if quarantined else None, "syn": e.synthetic, "a": actor,
                      "v": vec_literal(v, len(v)), "sp": self.embedder.embedder_id, "dim": len(v)}).first()
                 if r is None:

@@ -348,7 +348,7 @@ test.describe("navigation (delimited Lane D group)", () => {
   test("one Category Intelligence group; longest prefix stays correct", () => {
     const g = NAV_GROUPS.filter((x) => x.label === "Category Intelligence");
     expect(g).toHaveLength(1);
-    expect(g[0].items.map((i) => i.href)).toEqual(["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/workspace/niches", "/workspace/strategy", "/platform/strategies", "/intelligence/knowledge", "/intelligence/why", "/intelligence/brain", "/learning"]);
+    expect(g[0].items.map((i) => i.href)).toEqual(["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/workspace/niches", "/workspace/strategy", "/platform/strategies", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/brain", "/learning"]);
     expect(findNav("/platform/taxonomy/authorizations")?.entry.href).toBe("/platform/taxonomy/authorizations");
     expect(findNav("/platform/taxonomy")?.entry.href).toBe("/platform/taxonomy");
     expect(findNav("/platform")?.entry.href).toBe("/platform");
