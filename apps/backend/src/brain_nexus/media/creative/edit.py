@@ -35,7 +35,7 @@ WHOLE: Box = (0.0, 0.0, 1.0, 1.0)
 ENLARGED = 2.2  # a presenter filmed smaller than this never fills a tall frame: it would be soft
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
 DIAGRAM_FPS = 15  # of an animated diagram, which builds up while the voice explains it
-SPLIT, ALONE = 0.35, 0.58  # share of a tall frame for a framed presenter: beside a diagram, and alone
+SPLIT, ALONE = 0.35, 0.53  # share of a tall frame for a framed presenter: beside a diagram, and alone
 RISE_S = 0.16  # words arrive quickly and then stand still
 
 

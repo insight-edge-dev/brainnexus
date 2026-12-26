@@ -289,13 +289,14 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
     for s, a, b in zip(plan, at, at[1:], strict=False):
         part = (0.0, 1.0)
         if s.graphic:  # built up for most of the time it is seen, then it stands to be read
-            part = (min(1.0, done / total / BUILT_AT), min(1.0, (done + b - a) / total / BUILT_AT))
+            part = tuple(round(min(1.0, STARTS_AT + (1 - STARTS_AT) * x / total / BUILT_AT), 4) for x in (done, done + b - a))
             done += b - a
         said_first = bool(s.head) and (got := _spoken_at(say, s.head)) is not None and got[0] == 0
         out.append(replace(s, key="abcdefgh"[len(out)], start_s=a, end_s=b, part=part, spoken_head=said_first))
     return tuple(out)
 
 
+STARTS_AT = 0.1  # a diagram is never an empty field: its first parts stand there with the first frame
 BUILT_AT = 0.86  # share of its time on screen after which a diagram is complete
 
 
