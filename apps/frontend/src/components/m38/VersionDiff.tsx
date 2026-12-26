@@ -172,7 +172,7 @@ export function VersionHistoryDiff({ tp, a, blocked, onRestored, dirty = false }
             </div>
           ) : null}
           {state.status === "unavailable" ? (
-            <ApiUnavailable what="Comparing versions" reason="The backend has no compare route in this build" contract="GET /sandbox/v1/automations/{automation_id}/compare" testId="ver-diff-unavailable" />
+            <ApiUnavailable what="Comparing versions" reason="Two versions cannot be compared here" contract="GET /sandbox/v1/automations/{automation_id}/compare" testId="ver-diff-unavailable" />
           ) : null}
           {state.status === "error" ? <ActionError error={state.error} testId="ver-diff-error" /> : null}
         </div>

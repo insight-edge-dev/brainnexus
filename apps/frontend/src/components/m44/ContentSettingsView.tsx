@@ -9,6 +9,7 @@ import { useCallback, useId, useState } from "react";
 import type { PeopleOut, ProviderOption, ProviderOptionsChoice, ProviderOptionsOut } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
+import { useClientAudience } from "../../lib/use-audience";
 import { choiceName, providerOptionsApi, settingHelp, settingName } from "../../lib/provider-selection-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, RoleNote, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope } from "../m37/common";
@@ -38,6 +39,7 @@ export function ContentSettingsView({ mode }: { mode: ApiMode }) {
 }
 
 function Connected({ mode }: { mode: ApiMode }) {
+  useClientAudience();
   const scope = useWorkspaceScope(mode);
   const reading = scope.admin && !!scope.tenantParam;
   const known = scope.settled && (!!scope.client.state.data || !!scope.client.state.error);
@@ -109,7 +111,7 @@ function Form({ d, people, mayChange, reading, tenant, brand, onSaved }: { d: Pr
     >
       {d.problem ? <Notice tone="warn">The settings could not be read completely. The platform&apos;s own choice is used until this is repaired.</Notice> : null}
       <p className="small muted" style={{ margin: 0 }}>
-        These settings are for {d.brand_id ? `the brand ${d.brand_id}` : "all brands of your organization"}. A real request also needs an approved budget and a recorded consent; test pieces always use the simulated provider.
+        {d.brand_id ? "These settings are for the brand chosen above." : "These settings are for all brands of your organization."} Test pieces are always simulated; a real person or voice also needs a recorded consent.
         {d.updated_by ? ` Last changed by ${d.updated_by} on ${formatUtc(d.updated_at)}.` : ""}
       </p>
       {plain.length ? (

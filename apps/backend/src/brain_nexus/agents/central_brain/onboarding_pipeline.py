@@ -269,13 +269,14 @@ def finalize_w01(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
 
 def on_onboarding_decision(row: dict[str, Any], actor: str, decision: str) -> dict[str, Any]:
     """Recorded on the execution: approver identity and closure only. Nothing is written to brand memory, no
-    policy version is created and no channel or agent is activated: those stay separate human-initiated steps."""
+    policy version is created and no channel or agent is activated: those stay separate human-initiated steps. The caller
+    then writes the draft property (Mission 45, ``core.onboarding_records``)."""
     res = row["result"]
     approved = decision == "GO"
     return {"launch_plan_id": res["launch"]["plan_id"], "approved": approved, "approver_id": actor,
             "closure": "APPROVED" if approved else "REJECTED", "memory_written": False,
             "policy_version_created": False, "activated": False,
-            "next": "apply approved knowledge through Brand Memory and policy rules through W26" if approved
+            "next": "complete the draft property, then apply approved knowledge through Brand Memory and policy rules through W26" if approved
             else "revise and resubmit the onboarding"}
 
 

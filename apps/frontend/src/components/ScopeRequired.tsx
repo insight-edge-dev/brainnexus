@@ -17,6 +17,7 @@ import { clientReadHref, isClientReadPage } from "../lib/client-read";
 import { workspaceHref, type MissingScope } from "../lib/scope-required";
 import { ScopeBar, useWorkspaceScope } from "./m37/common";
 import { Icon } from "./ui/Icon";
+import { SupportDetails } from "./ui/SupportDetails";
 
 export function ScopeRequired({ missing, error = null, onUse }: { missing: MissingScope; error?: SandboxErrorInfo | null; onUse?: (tenantId: string) => void }) {
   const scope = useWorkspaceScope("connected-sandbox");
@@ -33,24 +34,13 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
           <Icon name="users" size={18} /> {scope.settled && !scope.admin ? "Select a brand" : "Select a client and a brand"}
         </h2>
         <p>
-          {error ? "The backend is running and answered. " : ""}
-          {ownOrgOnly ? "This page shows one brand at a time, and no brand is selected." : "This page shows one client's record, and no client is selected."} Nothing is shown in its place.
+          {ownOrgOnly ? "This page shows one brand at a time." : "This page shows one client at a time."} {scope.settled && !scope.admin ? "Choose the brand here." : "Choose the client here."}
         </p>
       </div>
-      {error ? (
-        <p className="small">
-          Error code: <code>{error.error_code}</code> ({error.message})
-          {error.correlation_id ? (
-            <>
-              {" "}· Correlation ID: <code data-testid="error-correlation-id">{error.correlation_id}</code>
-            </>
-          ) : null}
-        </p>
-      ) : null}
       <ScopeBar scope={scope} testId="scope-required-bar" />
       {failed ? (
         <p className="small" data-testid="scope-required-unavailable">
-          The list of clients and brands could not be loaded: {failed.message} (<code>{failed.error_code}</code>).
+          The list of clients and brands could not be loaded: {failed.message}
         </p>
       ) : null}
       {scope.settled && !failed ? (
@@ -72,7 +62,7 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
           ) : picked && ownOrgOnly ? (
             <>
               <p className="small" style={{ margin: 0 }}>
-                This page reads only the brands of your own organization. Continue with the selected client in the client workspace.
+                This page is a working tool of the brand&apos;s own team. You can look at the selected client in its workspace.
               </p>
               <div>
                 <Link href={workspaceHref(pathname)} className="btn btn-primary" data-testid="scope-required-open">
@@ -88,7 +78,7 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
             </div>
           ) : scope.admin ? (
             <p className="small" style={{ margin: 0 }}>
-              {scope.options.length > 1 ? "Select a client in the Organization list." : "There is no client yet."}{" "}
+              {scope.options.length > 1 ? "Choose a client in the first list." : "There is no client yet."}{" "}
               <Link href="/platform/clients">All clients and onboarding</Link>
             </p>
           ) : null}
@@ -100,6 +90,7 @@ export function ScopeRequired({ missing, error = null, onUse }: { missing: Missi
           ) : null}
         </div>
       ) : null}
+      {error ? <SupportDetails error={error} /> : null}
     </section>
   );
 }

@@ -7,10 +7,12 @@
  * reason: the backend decides (OIDC session with MFA, tenant_admin, no self-administration, configured role maxima).
  * Identities shown are the IdP subject and actor id; nothing here reads or shows a token.
  */
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
+import { forgetAll } from "../../lib/kept";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, useActorRoles } from "../forms/shared";
 import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
@@ -32,7 +34,7 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   const can = !!a?.can_administer;
   const platform = !!useActorRoles(mode)?.includes("platform_admin");
   const disabledReason = offline
-    ? "Offline Demo Mode: administration needs the connected backend."
+    ? "The offline demonstration has no people to manage."
     : a && !a.can_administer
       ? (ADMIN_REASON_TEXT[a.reason ?? ""] ?? `Not permitted (${a.reason ?? "unknown"}).`)
       : access.state.status === "error"
@@ -59,9 +61,9 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   return (
     <>
       <PageHeader
-        eyebrow="Administration · Identity"
-        title="Tenant administration"
-        subtitle="Memberships, roles, account status and sessions for this tenant. The backend authorizes every action; administrators can never change their own access."
+        eyebrow="Administration"
+        title="People & access"
+        subtitle="The people of your organization: roles, account status and open sessions. Nobody can change their own access."
       />
       <div className="stack" data-testid="admin-page" data-can-administer={can ? "yes" : "no"}>
         <AccessCard offline={offline} access={a} reason={can ? null : disabledReason} onChange={access.refresh} />
@@ -88,7 +90,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
     try {
       const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: null });
       const url = adminIdpUrl(r.authorization_url);
-      if (!url) throw new Error("The backend returned an identity provider URL this console will not open (https, or loopback http in development only).");
+      if (!url) throw new Error("The address of the sign-in service is not a safe one and was not opened.");
       window.location.assign(url);
     } catch (e) {
       setError(errText(e));
@@ -99,6 +101,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
     setBusy(true);
     try {
       await authApi.logout();
+      forgetAll();
       shell.refreshAuth();
       onChange();
     } catch (e) {
@@ -122,7 +125,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
             <code>{access.tenant_id}</code>
           </dd>
           <dt>Sign-in</dt>
-          <dd>{access.auth_method === "oidc" ? "Identity provider session" : "Sandbox dev principal (cannot administer)"}</dd>
+          <dd>{access.auth_method === "oidc" ? "Identity provider session" : "Development account (cannot administer)"}</dd>
           <dt>MFA</dt>
           <dd>{access.mfa ? "Verified for this session" : "Not verified"}</dd>
         </dl>
@@ -148,7 +151,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
           </button>
         )}
       </div>
-      {!offline && !loginAvailable && <p className="muted">Sign-in is unavailable until the backend reports an identity provider (development: ./dev.sh idp up).</p>}
+      {!offline && !loginAvailable && <p className="muted">Sign-in is unavailable until a sign-in service is set up.</p>}
     </section>
   );
 }
@@ -333,6 +336,7 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
       }}
     >
       <h3>Grant a membership</h3>
+      <p className="small muted" data-testid="admin-grant-hint">For chosen brands, single pages or an end date use <Link href="/workspace?tab=team">the team list</Link>: there each person has the button “Access”.</p>
       <label>
         IdP subject <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
       </label>

@@ -52,6 +52,8 @@ class InvitationIn(_In):
     email: str | None = Field(default=None, min_length=3, max_length=254)
     subject: str | None = Field(default=None, min_length=1, max_length=255)
     expires_in_hours: int | None = Field(default=None, ge=1, le=720)
+    # Mission 45: the person starts with no brand; an administrator then chooses brands and properties
+    choose_access: bool = False
 
 
 class InvitationOut(_Out):

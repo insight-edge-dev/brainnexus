@@ -8,22 +8,17 @@ export function ModeIndicator({ mode }: { mode: ApiMode }) {
         className="pill warn"
         data-testid="offline-demo-indicator"
         role="status"
-        title="Local mock data only. The backend is not connected."
+        title="Sample data only. The system is not connected."
       >
         <span className="dot warn" aria-hidden="true" />
-        Offline Demo Mode<span className="sr-only"> — local mock data only. The backend is not connected.</span>
+        Offline Demo Mode<span className="sr-only"> — sample data only. The system is not connected.</span>
       </span>
     );
   }
+  // The normal state needs no pill of its own (Mission 45): the top bar already says whether the services answer.
   return (
-    <span
-      className="pill accent"
-      data-testid="mode-indicator"
-      role="status"
-      title="Local FastAPI backend (test files are marked TEST FIXTURE)"
-    >
-      <span className="dot ok" aria-hidden="true" />
-      Connected Sandbox Mode<span className="sr-only"> — local FastAPI backend (test files are marked TEST FIXTURE)</span>
+    <span className="sr-only" data-testid="mode-indicator" role="status">
+      Connected. Test files are marked TEST FIXTURE.
     </span>
   );
 }
