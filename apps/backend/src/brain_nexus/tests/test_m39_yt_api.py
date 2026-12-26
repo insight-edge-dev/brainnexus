@@ -200,10 +200,10 @@ def test_oauth_state_replay_actor_expiry_and_redirect_checks(env, admin_engine):
     assert st2["purpose"] == "reconnect"
     r2 = c.post("/sandbox/v1/youtube/oauth/callback", headers=H2, json={"state": st2["state"], "code": "x"})
     assert r2.status_code == 403 and r2.json()["error_code"] == "OAUTH_ACTOR_MISMATCH"
-    # expired
+    # expired (by a minute: the clocks of the database container and of the application may differ by a second)
     st3 = c.post(f"/sandbox/v1/youtube/accounts/{aid}/oauth/start", headers=H, json={}).json()
     with admin_engine.begin() as a:
-        a.execute(text("UPDATE youtube_oauth_sessions SET expires_at=now() - interval '1 second'"
+        a.execute(text("UPDATE youtube_oauth_sessions SET expires_at=now() - interval '1 minute'"
                        " WHERE session_id=:i"), {"i": st3["session_id"]})
     r3 = c.post("/sandbox/v1/youtube/oauth/callback", headers=H, json={"state": st3["state"], "code": "x"})
     assert r3.status_code == 400 and r3.json()["error_code"] == "OAUTH_STATE_EXPIRED"
