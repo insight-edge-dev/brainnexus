@@ -79,7 +79,7 @@ export function KnowledgeSourcesPanel({ mode, target, nodes, blocked, readOnly =
         <div>
           <h2 id={`src-h-${tenantKey}`}>{target.level === "shared" ? "Curated platform sources" : "Private client sources"}</h2>
           <p className="small muted">
-            Network access: <strong data-testid="sources-network">{flagText(d.network_access)}</strong>. The synthetic fixture collector, manual entry and authorized imports work in this sandbox; collectors that need the network stay disabled.
+            Network access: <strong data-testid="sources-network">{flagText(d.network_access)}</strong>. Test data, entries by hand and permitted imports work here; collectors that need the internet stay switched off.
           </p>
         </div>
         {!readOnly ? (
@@ -208,7 +208,7 @@ function SourceRow({
         <td className="small">
           {s.schedule_state ? humanize(s.schedule_state) : "not reported"}
           <div className="cell-sub">
-            every {s.sandbox_interval_seconds ? `${s.sandbox_interval_seconds} s (sandbox)` : `${s.fetch_interval_minutes} min`} · {s.rate_limit_per_minute}/min
+            every {s.sandbox_interval_seconds ? `${s.sandbox_interval_seconds} s (test)` : `${s.fetch_interval_minutes} min`} · {s.rate_limit_per_minute}/min
           </div>
         </td>
         <td>
@@ -314,7 +314,7 @@ function SourceRow({
 
 function runLine(r: { status: string; mode: string; new_count: number; duplicate_count: number; rejected_count: number; quarantined_count: number; error_code?: string | null; duplicate?: boolean; synthetic: boolean }): string {
   const base = `${humanize(r.mode)} run: ${knowledgeRunSummary(r)}`;
-  return `${base}${r.duplicate ? " (same request: the earlier run is returned)" : ""}${r.synthetic ? " · synthetic data" : ""}.`;
+  return `${base}${r.duplicate ? " (same request: the earlier run is returned)" : ""}${r.synthetic ? " · test data" : ""}.`;
 }
 
 function SourceRuns({ mode, level, tenantKey, sourceId, onRetry }: { mode: ApiMode; level: "shared" | "client"; tenantKey: string; sourceId: string; onRetry: ((runId: string) => void) | null }) {
@@ -524,7 +524,7 @@ function SourceCreateForm({ level, nodes, blocked, onCreate }: { level: "shared"
         </div>
       </div>
       {REAL_COLLECTORS.includes(f.collector) ? (
-        <p className="small muted">A real collector can be registered with its compliance record, but it stays disabled: it never runs, resolves or connects in this sandbox.</p>
+        <p className="small muted">A real collector can be registered with its compliance record, but it stays disabled: it never runs, resolves or connects here.</p>
       ) : null}
       <FormErrors errors={errors} testId="source-create-errors" />
       <button type="submit" className="btn btn-primary btn-sm" disabled={!!blocked || errors.length > 0} data-testid="source-create-submit">

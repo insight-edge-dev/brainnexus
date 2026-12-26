@@ -13,6 +13,7 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { BrandPlacesView } from "../m45/BrandPlacesView";
 import { FactoryProposalForm } from "../forms/FactoryProposalForm";
 import { useActor } from "../forms/shared";
 import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
@@ -20,9 +21,9 @@ import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflo
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W22"
+      eyebrow="System"
       title="Agent Factory"
-      subtitle="A63 diagnoses measured workload of one role, A61 proposes the smallest change (a worker-pool change or a new role boundary from registry capabilities), A62 builds a candidate package, A64 evaluates it independently, A65 records the lifecycle and A45 the capacity record. Every outcome is a proposal: nothing becomes executable, the registry never changes and a human decides in Approvals."
+      subtitle="How busy each agent role is, and proposals for more capacity or a new role. A proposal changes nothing by itself: a person decides in Approvals."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -46,7 +47,7 @@ function ProposalDetail({ p }: { p: AgentFactoryResult }) {
       run={p}
       testId="w22-run"
       title={<>Capacity review for {p.target_role_id} <SyntheticLabel /></>}
-      approvalWhat="whether this capacity proposal goes ahead (approval activates nothing in the sandbox)"
+      approvalWhat="whether this capacity proposal goes ahead (approval activates nothing here)"
       extraKinds={["NOT_ACTIVE"]}
     >
       <dl className="kv">
@@ -116,7 +117,12 @@ function ProposalDetail({ p }: { p: AgentFactoryResult }) {
   );
 }
 
+/** Connected: only stored figures (Mission 45). The sample below stays for the offline demonstration. */
 export function FactoryView({ mode }: { mode: ApiMode }) {
+  return mode === "connected-sandbox" ? <BrandPlacesView mode={mode} /> : <OfflineFactory mode={mode} />;
+}
+
+function OfflineFactory({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
@@ -165,7 +171,7 @@ export function FactoryView({ mode }: { mode: ApiMode }) {
         <div className="grid grid-kpi">
           <KpiCard label="Executable roles" value={`${countText(r.counts.executable)} / ${r.counts.defined ?? r.roles.length}`} note={r.label} icon="cpu" testId="kpi-w22-executable" />
           <KpiCard label="Proposals pending a human" value={pending} note="Approval activates nothing" icon="clock" tone={pending ? "amber" : ""} />
-          <KpiCard label="Real spend cap" value={reported(r.envelope.real_spend_cap as number | null | undefined)} note="Sandbox envelope only" icon="spend" />
+          <KpiCard label="Real spend cap" value={reported(r.envelope.real_spend_cap as number | null | undefined)} note="Only for tests" icon="spend" />
         </div>
         <Notice tone="info">
           Submitting a capacity review needs measured queue windows (form below). A candidate role is a{" "}

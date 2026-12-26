@@ -490,9 +490,11 @@ class SandboxService:
             self._audit_decision_refused(p, e.row, e.refusal.code, body, correlation_id)
             raise SandboxError(e.refusal.status, e.refusal.code, e.refusal.message, details=e.refusal.details) from None
         if out["decision"] != "PENDING":  # Mission 43: an automated run goes on by itself
+            from brain_nexus.core import piece_control
             from brain_nexus.workflows.automation.continuation import after_decision
 
             after_decision(self.db, p.scope.tenant_id, out["approval_id"])
+            piece_control.after_decision(self.db, self.settings, p.scope.tenant_id, out["approval_id"])  # Mission 45
         return out
 
     def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
@@ -508,8 +510,8 @@ class SandboxService:
             self._require_scope(p, row["tenant_id"], row["brand_id"], row["property_id"])
             subject = row["subject_ref"] or ""
             if row["decision"] == "REVOKED":
-                raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked by a brand policy change; "
-                                                          "the content needs a new draft and review")
+                raise SandboxError(409, "APPROVAL_REVOKED", "this approval was withdrawn: a newer version replaces it, the"
+                                                          " piece was stopped or the brand policy changed")
             # M38 lane I: a tombstone outlives a restore that rolled this row back; a held derived package (built
             # from a revoked memory source / approval / consent) cannot be approved either.
             blocked = revocation.approval_block_db(self.db, row["tenant_id"], row["brand_id"], row["approval_id"])
@@ -527,6 +529,11 @@ class SandboxService:
             if arun is not None and TK.is_stale(conn, row["tenant_id"], arun["brand_id"], arun, lock="share"):
                 raise SandboxError(409, "APPROVAL_FENCED", "a manual takeover voided this automated approval request;"
                                                           " the content needs a new run or a human draft")
+            from brain_nexus.core import piece_control
+
+            if (holder := piece_control.held_by(conn, row["tenant_id"], approval_id=row["approval_id"])) is not None:
+                raise SandboxError(409, "PIECE_TAKEN_OVER", "a person has taken over this piece; it is decided after it was"
+                                                            " handed back", details={"holder": holder})  # Mission 45
             if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
                 raise _SelfDecisionRefused(dict(row))
             # Batch 7 integration (R16-02): a Central Brain approval's author is the drafting agent (agent:A15), so the
@@ -747,13 +754,13 @@ class SandboxService:
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
         return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
 
-    def require_client_executable(self, tenant_id: str) -> None:
+    def require_client_executable(self, tenant_id: str, brand_id: str | None = None) -> None:
         """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""
         from brain_nexus.core.clients import ClientError, ClientStore
 
         try:
             with self.db.scoped(tenant_id) as conn:
-                ClientStore.require_executable(conn, tenant_id)
+                ClientStore.require_executable(conn, tenant_id, brand=brand_id)
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message) from None
 
@@ -769,7 +776,7 @@ class SandboxService:
             if prior is not None:
                 return prior
             self._require_scope(p, p.scope.tenant_id, body.brand_id, body.property_id)
-            self.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients start nothing
+            self.require_client_executable(p.scope.tenant_id, body.brand_id)  # Mission 37: suspended clients start nothing
             with self.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
                 brand = conn.execute(text("SELECT brand_id FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                                      {"b": body.brand_id, "t": p.scope.tenant_id}).first()

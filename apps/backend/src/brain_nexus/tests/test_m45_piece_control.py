@@ -1,0 +1,432 @@
+"""Mission 45: one piece in the hands of one named person (API over a throwaway DB, mock providers): take, edit, pass on, hand
+back, stop. The double takeover, an edit while the automation runs, a decision on an old version, who may never decide, and
+the other client. Also who has which piece of work."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from brain_nexus.agents.central_brain import production_b9c as pb
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
+from brain_nexus.core.piece_control import check
+from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.conftest import T1, T2
+from brain_nexus.workflows.automation import places as PL
+from brain_nexus.workflows.automation.execution import runner_executor
+from brain_nexus.workflows.automation.runner_identity import RUNNER_ROLES
+from brain_nexus.workflows.automation.store import AutomationStore
+
+OP = "platform-operator"
+BA, PA, BB, PB = "brand-m45p-a", "prop-m45p-a", "brand-m45p-b", "prop-m45p-b"
+SPECS = {
+    "padmin": {"actor_id": "m45p-padmin", "roles": ["platform_admin"], "tenant_id": OP},
+    "admin": {"actor_id": "m45p-admin", "roles": ["tenant_admin"], "tenant_id": T1},
+    "author": {"actor_id": "m45p-author", "roles": ["publisher", "brand_editor"], "tenant_id": T1, "brand_id": BA},
+    "editor": {"actor_id": "m45p-editor", "roles": ["brand_editor", "sandbox_approver"], "tenant_id": T1, "brand_id": BA},
+    "second": {"actor_id": "m45p-second", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": BA},
+    "viewer": {"actor_id": "m45p-viewer", "roles": ["client_viewer"], "tenant_id": T1, "brand_id": BA},
+    "approver": {"actor_id": "m45p-approver", "roles": ["sandbox_approver"], "tenant_id": T1},
+    "other": {"actor_id": "m45p-other", "roles": ["publisher", "brand_editor"], "tenant_id": T2, "brand_id": BB},
+}
+TOK = {k: secrets.token_urlsafe(32) for k in SPECS}
+TABLE = {TOK[k]: {"brand_id": None, "property_id": None, "human": True, **v} for k, v in SPECS.items()}
+P, I, A = "/sandbox/v1/work/pieces", "/sandbox/v1/content/items", "/sandbox/v1/work/assignments"
+WHY = "the wording needs a person"
+RUNNER = Principal(actor_id=f"automation-runner:{BA}", roles=RUNNER_ROLES, human=False,
+                   scope=Scope(tenant_id=T1, brand_id=BA, property_id=None))
+
+
+def H(who: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOK[who]}", "Idempotency-Key": f"m45p-{uuid.uuid4()}"}
+
+
+@pytest.fixture(scope="module")
+def c(db, settings, admin_engine, tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    for k in ("BN_PRODUCTION_RUNS_DIR", "BN_MEDIA_STORE_DIR"):
+        mp.setenv(k, str(tmp_path_factory.mktemp(k.lower())))
+    mp.setenv("BN_PROVIDER_CONFIG", str(tmp_path_factory.mktemp("m45p-cfg") / "absent.json"))
+    mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
+    for t, b, p in ((T1, BA, PA), (T2, BB, PB)):
+        inprocess.seed_brand(settings, db, tenant_id=t, brand_id=b, property_id=p)
+    with admin_engine.begin() as conn:
+        for k, name in (("author", "Asha"), ("editor", "Ravi"), ("second", "Meera"), ("approver", "Dev")):
+            conn.execute(text("INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, brand_id, created_by,"
+                              " updated_by) VALUES (:t, :a, :n, :r, :b, 'm45p', 'm45p')"),
+                         {"t": T1, "a": SPECS[k]["actor_id"], "n": name, "r": SPECS[k]["roles"], "b": SPECS[k].get("brand_id")})
+    with inprocess.build_client(settings, db, TABLE) as client:
+        yield client
+    mp.undo()
+
+
+def ok(r, code=200):
+    assert r.status_code == code, f"{r.status_code} {r.text[:900]}"
+    return r.json()
+
+
+def refused(r, status, code):
+    assert (r.status_code, r.json()["error_code"]) == (status, code), r.text[:500]
+
+
+def make(c, days, topic):
+    run = ok(c.post("/sandbox/v1/production/runs", headers=H("author"), json={
+        "brand_id": BA, "property_id": PA, "pipeline": "whatsapp", "topic": topic,
+        "planned_date": (date.today() + timedelta(days=days)).isoformat()}), 202)
+    assert run["run_status"] == "AWAITING_APPROVAL", [(s["key"], s["status"], s["reason"][:90]) for s in run["stages"]]
+    return f"pr-{run['run_id']}"
+
+
+def item(c, cid, who="author"):
+    return ok(c.get(f"{I}/{cid}", headers=H(who)))
+
+
+def take(c, cid, who="editor", version=1, reason=WHY):
+    return c.post(f"{P}/{cid}/take", headers=H(who), json={"expected_version": version, "reason": reason})
+
+
+def edit(c, cid, who="editor", fence=1, version=1, title="A calmer title", body="Write the plan down before you begin.",
+         cta="Save this note.", note="made it shorter"):
+    return c.post(f"{P}/{cid}/edit", headers=H(who), json={"fence": fence, "expected_version": version, "title": title,
+                                                           "text": body, "call_to_action": cta, "note": note})
+
+
+def back(c, cid, who="editor", fence=1, outcome="go_on", note="read it, the words are right now"):
+    return c.post(f"{P}/{cid}/hand-back", headers=H(who), json={"fence": fence, "outcome": outcome, "note": note})
+
+
+def approve(c, it, who="approver", **over):
+    body = {"asset_hash": it["approval"]["asset_hash"], "content_version": it["approval"]["content_version"],
+            "expected_version": it["versions_count"], **over}
+    return c.post(f"{I}/{it['content_id']}/approve", headers=H(who), json=body)
+
+
+def test_a_person_takes_over_edits_and_an_independent_person_decides_about_the_new_version(c, db):
+    cid = make(c, 401, "Position sizing in calm markets")
+    before = item(c, cid)
+    seen = ok(c.get(f"{P}/{cid}", headers=H("editor")))
+    assert seen["active"] is False and seen["actions"]["take"]["allowed"] and not seen["actions"]["edit"]["allowed"]
+    assert seen["words"]["title"] and seen["words"]["text"]
+    refused(edit(c, cid), 409, "NOT_TAKEN_OVER")
+    assert take(c, cid, reason="no").status_code == 422
+    refused(take(c, cid, version=2), 409, "VERSION_CHANGED")
+    refused(take(c, cid, who="approver"), 403, "FORBIDDEN")
+    got = ok(take(c, cid))
+    assert (got["active"], got["mine"], got["fence"], got["holder_name"]) == (True, True, 1, "Ravi")
+    # nobody else: no second takeover, no decision, no edit, no regeneration
+    refused(take(c, cid, who="second"), 409, "ALREADY_TAKEN_OVER")
+    now = item(c, cid)
+    assert now["status"] == "held" and "taken over" in now["status_reason"] and "Ravi" not in now["status_reason"]
+    assert now["approval"]["content_version"] == before["approval"]["content_version"] + 1
+    refused(approve(c, now), 409, "PIECE_TAKEN_OVER")
+    refused(c.post(f"/sandbox/v1/approvals/{now['approval_id']}/decision", headers=H("approver"), json={
+        "decision": "reject", "asset_hash": now["approval"]["asset_hash"]}), 409, "PIECE_TAKEN_OVER")
+    refused(edit(c, cid, who="second"), 403, "NOT_THE_HOLDER")
+    refused(edit(c, cid, fence=7), 409, "FENCE_CONFLICT")
+    refused(edit(c, cid, version=4), 409, "VERSION_CHANGED")
+    words = seen["words"]
+    refused(edit(c, cid, title=words["title"], body=words["text"], cta=words["call_to_action"]), 409, "CONTENT_UNCHANGED")
+    no = edit(c, cid, body="Guaranteed profit for everybody who starts today.")
+    refused(no, 422, "WORDS_REFUSED")
+    assert item(c, cid)["versions_count"] == 1  # a refused edit leaves nothing behind
+
+    done = ok(edit(c, cid, body="Write the plan down before you begin. Risk at most 7 percent."))
+    assert done["version"] == 2 and done["edited"] and done["words"]["title"] == "A calmer title"
+    now = item(c, cid)
+    assert [v["origin"] for v in now["versions"]] == ["manual", "manual_edit"] and now["status"] == "held"
+    assert now["script"]["title"] == "A calmer title" and "Save this note." in now["script"]["text"]
+    assert any("7" in f["text"] for f in now["quality"]["findings"])  # a figure nobody has checked is said to the reviewer
+    assert now["asset_count"] == before["asset_count"]
+    first = ok(c.get(f"{I}/{cid}", headers=H("author"), params={"version": 1}))
+    assert first["script"]["text"] == before["script"]["text"] and first["selected_status"] == "cancelled"
+    refused(approve(c, now), 409, "PIECE_TAKEN_OVER")
+    assert ok(back(c, cid))["active"] is False
+    now = item(c, cid)
+    assert now["status"] == "awaiting_approval" and now["approval_id"] != before["approval_id"]
+    # whoever wrote, edited or asked for it never decides; the old approval is gone; the old hash is refused
+    refused(approve(c, now, who="editor"), 409, "SELF_APPROVAL")
+    refused(c.post(f"/sandbox/v1/approvals/{before['approval_id']}/decision", headers=H("approver"), json={
+        "decision": "approve", "asset_hash": before["approval"]["asset_hash"]}), 409, "APPROVAL_REVOKED")
+    refused(approve(c, now, asset_hash=before["approval"]["asset_hash"]), 409, "ASSET_HASH_MISMATCH")
+    out = ok(approve(c, now))
+    assert out["approval_decision"] == "GO" and out["item"]["status"] == "approved"
+    assert "plans" in out["item"]["required_action"]
+    ev = ok(c.get(f"{P}/{cid}", headers=H("author")))["events"]
+    assert [e["event"] for e in ev] == ["handed_back", "edited", "taken"] and ev[0]["detail"]["disposition"] == "review"
+    with db.scoped(T1, BA) as conn:
+        st = conn.execute(text("SELECT status, result->>'run_status' FROM brain_executions WHERE execution_id=:e"),
+                          {"e": uuid.UUID(now["production_run_id"])}).one()
+        n = conn.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id=:t AND event::text LIKE '%content.piece.%'"),
+                         {"t": T1}).scalar_one()
+    assert tuple(st) == ("PREPARED", "COMPLETED") and n >= 3
+    data = c.get(f"{I}/{cid}/media/{now['assets'][-1]['sha256']}/preview", headers=H("author"))
+    assert data.status_code == 200
+
+
+def test_other_clients_and_readers_do_nothing(c):
+    cid = make(c, 402, "Spread costs for beginners")
+    for call in (take(c, cid, who="other"), c.get(f"{P}/{cid}", headers=H("other")), back(c, cid, who="other")):
+        assert call.status_code == 404
+    for call in (take(c, cid, who="viewer"), c.get(f"{P}/{cid}", headers=H("viewer"))):
+        assert call.status_code == 403
+    # the platform administrator looks and does not act on a client's content
+    seen = ok(c.get(f"{P}/{cid}", headers=H("padmin"), params={"tenant_id": T1}))
+    assert not any(a["allowed"] for a in seen["actions"].values())
+    assert take(c, cid, who="padmin").status_code in (403, 404, 422)
+    ok(take(c, cid))
+    assert "Ravi" not in c.get(f"{I}/{cid}", headers=H("viewer")).text  # the client reads the state, not the name
+
+
+def test_an_approval_given_before_the_takeover_is_void(c):
+    cid = make(c, 403, "Reading an economic calendar")
+    old = item(c, cid)
+    assert ok(approve(c, old))["approval_decision"] == "GO"
+    ok(take(c, cid))
+    now = item(c, cid)
+    assert now["approval"]["decision"] == "PENDING" and now["approval"]["asset_hash"] == old["approval"]["asset_hash"]
+    ok(back(c, cid, note="nothing to change, the words are right"))
+    stale = approve(c, old)  # the page of before the takeover
+    assert stale.status_code == 409, stale.text
+    assert ok(approve(c, item(c, cid)))["approval_decision"] == "GO"
+    assert ok(c.get(f"{P}/{cid}", headers=H("author")))["events"][0]["detail"]["disposition"] == "continue"
+
+
+def test_passing_on_and_stopping(c, db):
+    cid = make(c, 404, "What a pip is")
+    ok(take(c, cid))
+    r = f"{P}/{cid}/reassign"
+    body = {"fence": 1, "to": "m45p-second", "reason": "knows this topic better"}
+    refused(c.post(r, headers=H("author"), json=body), 403, "NOT_THE_HOLDER")
+    refused(c.post(r, headers=H("editor"), json={**body, "to": "m45p-approver"}), 409, "PERSON_NOT_AVAILABLE")  # no right to edit
+    refused(c.post(r, headers=H("editor"), json={**body, "to": "m45p-other"}), 409, "PERSON_NOT_AVAILABLE")
+    got = ok(c.post(r, headers=H("editor"), json=body))
+    assert (got["fence"], got["holder_name"], got["mine"]) == (2, "Meera", False)
+    refused(edit(c, cid), 409, "FENCE_CONFLICT")
+    refused(edit(c, cid, fence=2), 403, "NOT_THE_HOLDER")
+    # the client's administrator takes it away again
+    assert ok(c.post(r, headers=H("admin"), json={**body, "fence": 2, "to": "m45p-author", "reason": "she is away today"}))[
+        "holder"] == "m45p-author"
+    out = ok(back(c, cid, who="author", fence=3, outcome="stop", note="the topic is out of date"))
+    assert out["active"] is False
+    now = item(c, cid)
+    assert now["status"] == "cancelled" and "out of date" in now["status_reason"] and now["approval_decision"] == "REVOKED"
+    refused(take(c, cid), 409, "PIECE_ENDED")
+    refused(c.post(f"/sandbox/v1/approvals/{now['approval_id']}/decision", headers=H("approver"), json={
+        "decision": "approve", "asset_hash": now["approval"]["asset_hash"]}), 409, "APPROVAL_REVOKED")
+
+
+def queue(admin_engine, topic, n=1):
+    """``n`` queued runs of an active automation, as a schedule leaves them."""
+    aid, rids = uuid.uuid4(), []
+    with admin_engine.begin() as conn:
+        conn.execute(text("INSERT INTO client_entitlements (tenant_id, updated_by) VALUES (:t, 'm45p') ON CONFLICT DO NOTHING"),
+                     {"t": T1})
+        conn.execute(text("INSERT INTO automations (automation_id, tenant_id, brand_id, name, template_id, status, approved_version,"
+                          " created_by) VALUES (:a, :t, :b, 'M45 piece', 'whatsapp_educational', 'active', 1, 'm45p')"),
+                     {"a": aid, "t": T1, "b": BA})
+        for _ in range(n):
+            rid = uuid.uuid4()
+            conn.execute(text("INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, trigger,"
+                              " idempotency_key, created_by, detail) VALUES (:r, :t, :b, :a, 1, 'manual', :k, 'm45p', CAST(:d AS"
+                              " jsonb))"), {"r": rid, "t": T1, "b": BA, "a": aid, "k": f"m45p-{rid}",
+                                            "d": json.dumps({"plan": {"pipeline": "whatsapp", "topic_hint": topic},
+                                                             "takeover_fence": 0})})
+            rids.append(str(rid))
+    return rids
+
+
+def execute(c, db, settings, rid):
+    with runner_executor(c.app.state.sandbox, c.app, RUNNER, "m45p") as ex:
+        return AutomationStore(db, settings).execute(RUNNER, T1, rid, ex)
+
+
+def test_a_takeover_while_the_automation_runs_stops_it_until_the_hand_back(c, db, settings, admin_engine, monkeypatch):
+    (rid,) = queue(admin_engine, "Leverage explained slowly")
+    cid, real, did = f"ar-{rid}", pb._run_stage, []
+
+    def stage(ctx, s, st, reuse):
+        out = real(ctx, s, st, reuse)
+        if s.key == "creative_direction" and not did:
+            did.append(ok(take(c, cid)))
+            refused(edit(c, cid), 409, "PIECE_NOT_FINISHED")  # no edit of something the automation still makes
+        return out
+
+    monkeypatch.setattr(pb, "_run_stage", stage)
+    got = execute(c, db, settings, rid)
+    assert (got["status"], got["error_code"]) == ("queued", "PIECE_TAKEN_OVER"), got
+    assert execute(c, db, settings, rid)["error_code"] == "PIECE_TAKEN_OVER"  # also when a worker asks again
+    now = item(c, cid)
+    assert now["status"] == "held" and not now["actions"]["retry_automation"]["allowed"], (now["status_reason"], [
+        (s["key"], s["status"], s["reason"][:200]) for s in now["timeline"] if s["status"] not in ("PASS", "PENDING")])
+    ok(back(c, cid))
+    got = execute(c, db, settings, rid)
+    assert got["status"] == "awaiting_approval", got
+    # finished: taken over again, edited, and the automation's own run ends with that
+    ok(take(c, cid, who="second"))
+    ok(edit(c, cid, who="second", fence=3))
+    with db.scoped(T1) as conn:
+        assert tuple(conn.execute(text("SELECT status, error_code FROM automation_runs WHERE run_id=:r"),
+                                  {"r": uuid.UUID(rid)}).one()) == ("held", "PIECE_EDITED")
+    ok(back(c, cid, who="second", fence=3))
+    now = item(c, cid)
+    assert now["content_id"] == cid and now["status"] == "awaiting_approval" and now["versions"][-1]["origin"] == "manual_edit"
+    listed = ok(c.get(I, headers=H("author"), params={"limit": 100}))["items"]
+    assert [x["version"] for x in listed if x["content_id"] == cid] == [2] and not any(
+        x["content_id"] == f"pr-{now['production_run_id']}" for x in listed)
+    assert ok(approve(c, now))["item"]["status"] == "approved"
+
+
+def test_a_waiting_run_is_taken_over_and_stopped_and_holds_up_nobody(c, db, settings, admin_engine):
+    first, second = queue(admin_engine, "Two waiting runs", 2)
+
+    def waits():
+        with db.scoped(T1) as conn:
+            conn.execute(text("UPDATE automation_runs SET priority=0 WHERE run_id=:r"), {"r": uuid.UUID(first)})
+            run = conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"), {"r": uuid.UUID(second)}).mappings().one()
+            return PL.why_wait(conn, T1, dict(run), running=0, client_limit=1)
+
+    assert waits() == "HIGHER_PRIORITY_FIRST"
+    ok(take(c, f"ar-{first}"))
+    assert execute(c, db, settings, first)["error_code"] == "PIECE_TAKEN_OVER"
+    assert waits() != "HIGHER_PRIORITY_FIRST"  # it waits for a person now, not for the place
+    ok(back(c, f"ar-{first}", outcome="stop", note="nobody needs this piece"))
+    with db.scoped(T1) as conn:
+        assert tuple(conn.execute(text("SELECT status, error_code FROM automation_runs WHERE run_id=:r"),
+                                  {"r": uuid.UUID(first)}).one()) == ("cancelled", "PIECE_STOPPED")
+        conn.execute(text("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE run_id=:r"),
+                     {"r": uuid.UUID(second)})
+
+
+def test_a_decision_is_given_to_a_person_until_a_time(c):
+    cid = make(c, 405, "Stop orders in plain words")
+    aid = item(c, cid)["approval_id"]
+    q = {"kind": "approval", "ref": aid}
+    seen = ok(c.get(A, headers=H("author"), params=q))
+    assert seen["current"] is None and {"m45p-approver", "m45p-editor"} <= {x["actor_id"] for x in seen["people"]}
+    due = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    body = {**q, "assignee": "m45p-approver", "due_at": due, "note": "please before Friday", "replaces": None}
+    assert c.post(A, headers=H("viewer"), json=body).status_code == 403
+    assert c.post(A, headers=H("other"), json=body).status_code == 404
+    refused(c.post(A, headers=H("author"), json={**body, "assignee": "m45p-second"}), 409, "PERSON_NOT_AVAILABLE")
+    refused(c.post(A, headers=H("author"), json={**body, "due_at": "2020-01-01T00:00:00Z"}), 422, "VALIDATION_FAILED")
+    cur = ok(c.post(A, headers=H("author"), json=body))["current"]
+    assert cur["assignee_name"] == "Dev" and cur["accepted_at"] is None and cur["due_at"]
+    refused(c.post(A, headers=H("editor"), json=body), 409, "ASSIGNMENT_CHANGED")  # an old page
+    assert [x["ref"] for x in ok(c.get(f"{A}/mine", headers=H("approver")))["items"]] == [aid]
+    ans = {**q, "assignment_id": cur["assignment_id"], "answer": "accept"}
+    refused(c.post(f"{A}/answer", headers=H("author"), json=ans), 403, "NOT_YOURS")
+    assert ok(c.post(f"{A}/answer", headers=H("approver"), json=ans))["current"]["accepted_at"]
+    refused(c.post(f"{A}/answer", headers=H("approver"), json=ans), 409, "ALREADY_ACCEPTED")
+    refused(c.post(f"{A}/answer", headers=H("approver"), json={**ans, "answer": "return"}), 422, "VALIDATION_FAILED")
+    out = ok(c.post(f"{A}/answer", headers=H("approver"), json={**ans, "answer": "return", "reason": "I am away"}))
+    assert out["current"] is None and out["history"][0]["outcome"] == "returned"
+
+
+def test_a_task_belongs_to_a_named_person(c, admin_engine):
+    """T03: a stored task of the brand is given to a person of its team, never seen or given by another client."""
+    task, h = str(uuid.uuid4()), "a" * 64
+    with admin_engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO context_handoffs (task_id, tenant_id, brand_id, receiver_role_id, receiver_capability_id, origin_workflow_id,"
+            " target_workflow_id, subject_kind, subject_id, execution_id, originating_owner, passport_sha256, envelope_sha256,"
+            " record_sha256, receipt_sha256, context_version, policy_version, passport, record, receipt, feedback, approval_id, created_by)"
+            " VALUES (:i, :t, :b, 'A01', 'C001', 'W20', 'W12', 'calendar_entry', 'x', :i, 'm45p-author', :h, :h, :h, :h, '1', 1,"
+            " '{}', '{}', '{}', '{}', :i, 'm45p-author')"), {"i": uuid.UUID(task), "t": T1, "b": BA, "h": h})
+    q = {"kind": "task", "ref": task}
+    assert ok(c.get(A, headers=H("author"), params=q))["current"] is None
+    assert c.get(A, headers=H("other"), params=q).status_code == 404
+    body = {**q, "assignee": "m45p-editor", "due_at": None, "note": None, "replaces": None}
+    assert c.post(A, headers=H("other"), json=body).status_code == 404 and c.post(A, headers=H("viewer"), json=body).status_code == 403
+    first = ok(c.post(A, headers=H("author"), json=body))["current"]
+    assert first["assignee"] == "m45p-editor" and first["brand_id"] == BA
+    again = ok(c.post(A, headers=H("author"), json={**body, "assignee": "m45p-approver", "replaces": first["assignment_id"]}))
+    assert again["current"]["assignee"] == "m45p-approver" and again["history"][0]["outcome"] == "reassigned"
+
+
+def test_the_check_of_the_words():
+    a = {"financial": False, "language": "en", "platform": "whatsapp", "limit": 80, "rules": []}
+    assert check("A calm plan.", "A plan.", **a) == ([], [])
+    assert "too long" in check("word " * 40, "", **a)[0][0]
+    assert "password" in " ".join(check("key sk-proj-" + "a1B2" * 12, "", **{**a, "limit": 500})[0])
+    assert "English" in check("पहले योजना लिखें", "", **a)[0][0]
+    assert check("Buy now, 12 percent.", "", **a)[0] or check("Buy now, 12 percent.", "", **a)[1]
+    assert "12" in check("It was 12 percent.", "It was 5 percent.", **a)[1][0]
+    stops, _ = check("Try our secret trick.", "", **{**a, "rules": [{"rule_id": "x", "rule": "prohibited_phrase", "value": "secret trick"}]})
+    assert "prohibits" in stops[0]
+
+
+def test_the_database_keeps_the_fence(c, db, admin_engine):
+    cid = make(c, 406, "A fence is never lowered")
+    ok(take(c, cid))
+    for sql in ("UPDATE piece_takeovers SET holder='somebody' WHERE content_id=:c", "UPDATE piece_takeovers SET fence=0 WHERE content_id=:c",
+                "DELETE FROM piece_takeovers WHERE content_id=:c", "UPDATE piece_control_events SET actor='x' WHERE content_id=:c"):
+        with pytest.raises(DBAPIError), db.scoped(T1, BA) as conn:
+            conn.execute(text(sql), {"c": cid})
+    with db.scoped(T2) as conn:
+        assert conn.execute(text("SELECT count(*) FROM piece_takeovers")).scalar_one() == 0
+
+
+# ---- the decision card --------------------------------------------------------------------------------------------------
+D = "/sandbox/v1/work/decisions"
+
+
+def test_the_card_of_a_decision(c, db):
+    cid = make(c, 407, "Why a trade journal helps")
+    it = item(c, cid)
+    url = f"{D}/{it['approval_id']}"
+    d = ok(c.get(url, headers=H("approver")))
+    assert d["state"] == "open" and d["content_id"] == cid and d["bound_to"]["asset_hash"] == it["approval"]["asset_hash"]
+    assert d["bound_to"]["version"] == it["approval"]["content_version"] and d["bound_to"]["files"] == it["asset_count"]
+    o = {x["key"]: x for x in d["options"]}
+    assert set(o) == {"approve", "approve_for_publication", "request_revision", "reject", "wait"} and o["approve"]["allowed"]
+    assert not o["approve_for_publication"]["allowed"] and all(x["effect"] and x["undo"] for x in d["options"])
+    assert d["recommendation"]["option"] != "approve"  # test material: a person has to look
+    assert any("not reported" in x for x in d["uncertainty"]) and d["owner"]["assignment"] is None
+    assert "m45p-author" not in [x["actor_id"] for x in d["owner"]["people"]]  # whoever asked for it is not offered
+    assert item(c, cid)["approval_decision"] == "PENDING"  # looking decided nothing
+    mine = {x["key"]: x for x in ok(c.get(url, headers=H("author")))["options"]}
+    assert not mine["approve"]["allowed"]
+    assert c.get(url, headers=H("other")).status_code == 404 and c.get(url, headers=H("viewer")).status_code == 403
+    assert c.get(f"{D}/{uuid.uuid4()}", headers=H("approver")).status_code == 404
+    away = ok(c.get(url, headers=H("padmin"), params={"tenant_id": T1}))
+    assert not any(x["allowed"] for x in away["options"] if x["key"] != "wait")
+    # taken over: nobody decides now; edited: this request is withdrawn and the new version has its own card
+    ok(take(c, cid, who="second"))
+    d = ok(c.get(url, headers=H("approver")))
+    assert d["recommendation"]["option"] == "wait" and "Meera" in d["recommendation"]["because"][0]
+    ok(edit(c, cid, who="second", body="Write one line after every trade. Read them on Sunday."))
+    d = ok(c.get(url, headers=H("approver")))
+    assert d["state"] == "superseded" and d["options"] == [] and d["recommendation"]["option"] is None
+    ok(back(c, cid, who="second"))
+    new = ok(c.get(f"{D}/{item(c, cid)['approval_id']}", headers=H("approver")))
+    assert new["state"] == "open" and new["bound_to"]["piece_version"] == 2
+    assert "m45p-second" not in [x["actor_id"] for x in new["owner"]["people"]]
+    # what people decided before is shown with the version it was for, and no longer as valid once the piece changed
+    ok(approve(c, item(c, cid)))
+    past = ok(c.get(f"{D}/{item(c, cid)['approval_id']}", headers=H("approver")))
+    first = past["earlier"][0]
+    assert past["state"] == "approved" and past["now"]["label"] == item(c, cid)["status_label"]
+    assert (first["same_piece"], first["approved"], first["counts"], first["by"]) == (True, True, True, "Dev"), first
+    ok(take(c, cid, who="second", version=2))
+    again = ok(c.get(f"{D}/{past['approval_id']}", headers=H("approver")))["earlier"][0]
+    assert again["approval_id"] == first["approval_id"] and again["counts"] is False
+    ok(back(c, cid, who="second", fence=2))
+
+
+def test_the_recommendation_never_says_approve_when_something_is_wrong_or_unknown():
+    from brain_nexus.core.decision_card import recommend
+
+    def say(*states, wait=(), open_=True):
+        pts = [{"key": s, "label": s, "state": s, "detail": "d", "link": None} for s in states]
+        return recommend(open_=open_, wait=list(wait), points=pts, piece=True)["option"]
+
+    assert say("ok", "ok") == "approve" and say("ok", "warn") == "look" and say("warn", "unknown") == "wait"
+    assert say("unknown", "bad") == "request_revision" and say("ok", wait=["stopped"]) == "wait"
+    assert say() == "wait" and say("ok", open_=False) is None

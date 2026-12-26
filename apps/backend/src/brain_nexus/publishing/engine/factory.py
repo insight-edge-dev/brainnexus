@@ -95,4 +95,12 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
                               ManualRelease(engine, wa))
 
 
-__all__ = ["build_services", "PublishingServices", "default_transport", "default_whatsapp_transport"]
+def services_of(app: Any, db: Database, settings: Settings) -> PublishingServices:
+    """The one set of services of a running application (its tests put their own there)."""
+    s = getattr(app.state, "publishing_services", None)
+    if s is None:
+        s = app.state.publishing_services = build_services(db, settings)
+    return s
+
+
+__all__ = ["build_services", "services_of", "PublishingServices", "default_transport", "default_whatsapp_transport"]

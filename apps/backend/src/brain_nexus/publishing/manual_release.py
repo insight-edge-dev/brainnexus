@@ -38,6 +38,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import destinations
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -128,6 +129,7 @@ class ManualRelease:
         return dp, PublishRequest(
             route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"], format=job["format"]),
             asset_sha256=job["asset_sha256"], idempotency_key=f"release:{release_id}", config_generation=1,
+            destinations=tuple(destinations.links(job["content"])),
             mode=PublishMode.live, author_id=job["created_by"], approval_id=job["approval_id"])
 
     def _check_item(self, conn: Connection, p: Principal, job: dict[str, Any], release_id: Any) -> tuple[list[str], list[str]]:
@@ -143,7 +145,8 @@ class ManualRelease:
             refuse("DEVELOPMENT_TEST_OUTPUT", "this is an internal test client; its material is never published")
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
-            refuse(why, "the publish gate refuses this publication")
+            refuse(why, "a link of this piece leads to a page that is not registered" if why == destinations.NOT_REGISTERED
+                   else "the publish gate refuses this publication")
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
         if status in ("suspended", "disabled", "archived"):

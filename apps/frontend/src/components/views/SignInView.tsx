@@ -48,7 +48,7 @@ export function SignInView({ mode, operator }: { mode: ApiMode; operator: string
       askedFor(a.client, a.brand);
       const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: a.client, brand_id: a.brand });
       const url = safeIdpUrl(r.authorization_url);
-      if (!url) throw new Error("The backend returned an identity provider address this console does not open.");
+      if (!url) throw new Error("The address of the sign-in service is not a safe one and was not opened.");
       const to = new URL(url);
       if (!LOOPBACK.has(to.hostname) && !pressed) return setReady(to.href);
       if (a.as && LOOPBACK.has(to.hostname)) to.searchParams.set("login_hint", a.as);

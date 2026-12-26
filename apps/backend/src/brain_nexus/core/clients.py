@@ -83,6 +83,12 @@ def is_platform_admin(p: Principal) -> bool:
             and p.scope.tenant_id == operator_tenant() and p.scope.brand_id is None)
 
 
+def is_client_person(p: Principal) -> bool:
+    """Mission 45: somebody signed in for a client organization (a browser session outside the operator tenant). Which
+    AI services the platform uses, and what they cost it, is not for them. Development tokens are not people."""
+    return p.session_id is not None and p.scope.tenant_id != operator_tenant()
+
+
 def require_platform_admin(p: Principal) -> None:
     if PLATFORM_ADMIN_ROLE not in p.roles:
         raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required")
@@ -240,10 +246,14 @@ class ClientStore:
 
     def ensure_operator(self) -> None:
         with self.db.scoped(operator_tenant()) as conn:
-            conn.execute(text("INSERT INTO tenants (tenant_id, name, status, display_name, settings)"
-                              " VALUES (:t, 'Platform operator', 'active', 'Platform operator',"
-                              " '{\"kind\": \"platform_operator\"}'::jsonb) ON CONFLICT (tenant_id) DO NOTHING"),
-                         {"t": operator_tenant()})
+            self.ensure_operator_in(conn)
+
+    @staticmethod
+    def ensure_operator_in(conn: Connection) -> None:
+        conn.execute(text("INSERT INTO tenants (tenant_id, name, status, display_name, settings)"
+                          " VALUES (:t, 'Platform operator', 'active', 'Platform operator',"
+                          " '{\"kind\": \"platform_operator\"}'::jsonb) ON CONFLICT (tenant_id) DO NOTHING"),
+                     {"t": operator_tenant()})
 
     # ---- reads -----------------------------------------------------------------------------------------------
     def _tenant(self, conn: Connection, tenant_id: str) -> dict[str, Any]:
@@ -273,9 +283,12 @@ class ClientStore:
     def tenant_ids(self) -> list[str]:
         """Internal: ids of all client organizations (Mission 38: only via the 0029 directory function)."""
         with self.db.scoped(operator_tenant()) as conn:
-            claim(conn, operator_tenant(), platform=True)
-            return [r[0] for r in conn.execute(text("SELECT * FROM platform_client_ids(:op)"),
-                                               {"op": operator_tenant()})]
+            return self.tenant_ids_in(conn)
+
+    @staticmethod
+    def tenant_ids_in(conn: Connection) -> list[str]:
+        claim(conn, operator_tenant(), platform=True)
+        return [r[0] for r in conn.execute(text("SELECT * FROM platform_client_ids(:op)"), {"op": operator_tenant()})]
 
     def _audit_platform_read(self, p: Principal, event_type: str, detail: dict[str, Any]) -> None:
         """Mission 38: every platform-administrator read of client data is recorded in the operator chain."""
@@ -780,11 +793,15 @@ class ClientStore:
 
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod
-    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False) -> None:
+    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False,
+                           brand: str | None = None) -> None:
         st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
         if st is None:
             raise ClientError(404, "NOT_FOUND", "client not found")
         if st == "active" or (st == "onboarding" and synthetic_test):
+            from brain_nexus.core import work_control
+
+            work_control.require_running(conn, tenant_id, brand)  # Mission 45: a person stopped all, this client or brand
             return
         raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: new execution is refused")
 

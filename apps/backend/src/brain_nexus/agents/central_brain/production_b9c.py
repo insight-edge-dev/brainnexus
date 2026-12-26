@@ -55,7 +55,7 @@ from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, Mod
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
-from brain_nexus.core import content_strategy
+from brain_nexus.core import content_strategy, work_control
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -744,6 +744,9 @@ class ProductionCoordinator:
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
         if body.topic_source == "requested":  # Mission 43: likewise unchanged for a run with a requested topic
             drop |= {"topic_source", "on_no_topic", "min_topic_score"}
+        with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
+            if (no := work_control.stop(conn, p.scope.tenant_id, body.brand_id)) is not None:  # Mission 45
+                raise ProductionError(409, no["code"], no["message"])
         objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
                      **({"test": test} if test else {})}
         if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
@@ -914,7 +917,8 @@ class ProductionCoordinator:
         waiting = self._run_stages(row, res, stages, st, ai, ctx, reuse_hold,
                                    stage_waits(req.get("topic_source") == "knowledge"))
         final = waiting is None
-        st["pass"] = {**this, "open": False}
+        # Mission 45: a stopped pass is not over; it goes on under its own number, so nothing is ordered twice
+        st["pass"] = {**this, "open": bool(waiting and waiting["stage"] in work_control.STOP_STAGES)}
         res.update(self._result(stages, st, ai, waiting, ctx, final=final))
         if not final:
             self._save(row, res)
@@ -955,9 +959,15 @@ class ProductionCoordinator:
             res.update(self._result(stages, st, ai, waiting, ctx))
             self._save(row, res)
 
+        def stopped() -> dict[str, Any] | None:
+            with self.svc.db.scoped(row["tenant_id"], row["brand_id"]) as conn:
+                return work_control.run_stop(conn, row["tenant_id"], row["brand_id"], str(row["execution_id"]))
+
         with ThreadPoolExecutor(limit, thread_name_prefix="production-stage") as pool, ExitStack() as held:
             while True:
                 fresh = False
+                if waiting is None and len(done) < len(stages):
+                    waiting = stopped()  # Mission 45: no new stage starts; what runs now is finished
                 for s in stages if waiting is None else ():
                     if s.key in done or any(r.key == s.key for r, _ in running.values()) \
                             or not set(waits[s.key]) <= done or len(running) >= limit:
@@ -987,6 +997,13 @@ class ProductionCoordinator:
                         setattr(s, k, getattr(got, k))
                     if s.status == "WAITING":
                         waiting = w
+                    elif s.status in ("FAILED", "HELD", "BLOCKED") and (no := stopped()) and no["stage"] == "paused":
+                        # the stop reached into this stage (every order is refused meanwhile): it runs again afterwards
+                        waiting = no
+                        for k, v in dataclasses.asdict(_Stage(s.index, s.key, s.name)).items():
+                            setattr(s, k, v)
+                        save()
+                        continue
                     else:
                         done.add(s.key)
                     self._event(row, s)
@@ -1164,7 +1181,9 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     """Final mission fm-3-brain: the run's current activity for the UI, derived only from the stored record."""
     waiting = res.get("waiting_for") or None
     by_key = {s["key"]: s for s in stages}
-    cur = by_key.get(waiting["stage"]) if waiting else next((s for s in stages if s["status"] == "PENDING"), None)
+    stop = waiting if waiting and waiting["stage"] in work_control.STOP_STAGES else None  # Mission 45
+    cur = by_key.get(waiting["stage"]) if waiting and not stop else \
+        next((s for s in stages if s["status"] == "PENDING"), None)
     finished = res.get("run_status") not in (None, "RUNNING") and not waiting and cur is None
     if waiting and waiting.get("kind") == "presenter_pipeline":
         phase = "running"  # Mission 38 lane F: presenter segments still rendering; no human action required
@@ -1176,7 +1195,7 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     last = done[-1] if done else None
     roles = ((by_key.get("agent_delegation") or {}).get("evidence") or {}).get("plan_steps") or []
     action = None
-    if waiting and waiting.get("kind") != "presenter_pipeline":
+    if waiting and not stop and waiting.get("kind") != "presenter_pipeline":
         aid = waiting.get("approval_id")
         if aid:
             action = {"kind": "independent_approval", "stage_key": waiting["stage"], "approval_id": aid,
@@ -1219,6 +1238,8 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     elif waiting and action:
         headline = (f"Waiting for {action['kind'].replace('_', ' ')} at stage {cur['index']} ({cur['name']})"
                     if cur else "Waiting")
+    elif stop:
+        headline = str(stop.get("message") or "Stopped")
     elif cur is not None:
         headline = f"Stage {cur['index']} of {len(STAGES)}: {cur['name']}"
     else:

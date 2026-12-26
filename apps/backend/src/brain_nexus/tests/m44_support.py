@@ -9,12 +9,33 @@ STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_col
           "studio_collections")
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 
+GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
+            "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
+            "guardian_alert_events", "guardian_alerts")  # Mission 45
+RELEASES = ("release_events", "release_decisions", "release_records")
+
+
+def drop_m45_conversions(engine) -> None:
+    """Journeys, sources and events: append-only, and the 0071 downgrade refuses while one exists."""
+    with engine.begin() as c:
+        if c.execute(text("SELECT to_regclass('conversion_events')")).scalar() is None:
+            return
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("conversion_events", "callback_accounts"):
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
+        c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
+
 
 def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
+    drop_m45_conversions(engine)
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
+        if c.execute(text("SELECT to_regclass('piece_takeovers')")).scalar() is not None:  # 0068
+            c.execute(text("DELETE FROM content_revisions WHERE kind = 'manual_edit'"))
+        for t in ("work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
+                  *RELEASES, *GUARDIAN, "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

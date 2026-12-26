@@ -175,12 +175,22 @@ def finalize_w22(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                  "pinned registry and the sandbox execution policy are unchanged.")
     lines.append(f"Approval: {rec['approval']['production_level']}.")
     lines.append(f"Capacity report {rep['report_id']}: {NOT_A_CLAIM}")
-    lines.append("Approve to accept this as a reviewed proposal; reject to discard it. Approval does not activate "
-                 "anything.")
+    own = cand["kind"] == "worker_pool_change" and ((row.get("objective") or {}).get("agent_factory") or {}).get(
+        "measured") == "stored_runs"  # Mission 45: counted by this server, so the approval takes effect (core/brand_places.py)
+    if own:
+        n = m["pool"]["to_workers"]
+        lines = [f"This brand makes at most {n} pieces at the same time from the approval on (now: {m['pool']['from_workers']}).",
+                 "The figures were counted from the stored runs of this brand.", *(x for x in lines if not x.startswith("Lifecycle")),
+                 f"Approve: the number {n} is in force for the next piece that starts. Reject: nothing changes. A person can end it"
+                 " again at any time."]
+    else:
+        lines.append("Approve to accept this as a reviewed proposal; reject to discard it. Approval does not activate "
+                     "anything.")
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{eid}:{psha}")
-    title = (f"Agent Factory: {target} {m['pool']['from_workers']} -> {m['pool']['to_workers']} workers"
+    title = f"Pieces of this brand at the same time: {m['pool']['from_workers']} to {m['pool']['to_workers']}" if own else (
+        f"Agent Factory: {target} {m['pool']['from_workers']} -> {m['pool']['to_workers']} workers"
              if cand["kind"] == "worker_pool_change" else f"Agent Factory: candidate role {m['name']}")
     with brain.db.scoped(tenant, brand) as conn:
         conn.execute(text(
@@ -211,6 +221,11 @@ def finalize_w22(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
         "approval_id": str(approval_id), "asset_sha256": psha, "candidate_id": cand["candidate_id"]}
 
 
+def takes_effect(row: dict[str, Any]) -> bool:
+    return (row["result"].get("proposal_kind") == "worker_pool_change"
+            and ((row.get("objective") or {}).get("agent_factory") or {}).get("measured") == "stored_runs")
+
+
 def on_factory_decision(row: dict[str, Any], decision: str) -> dict[str, Any]:
     """Recorded on the execution only: an approved proposal is still not registered or activated."""
     res = row["result"]
@@ -220,4 +235,4 @@ def on_factory_decision(row: dict[str, Any], decision: str) -> dict[str, Any]:
                     "the T47 gate and a T50 named human GO"}
 
 
-__all__ = ["factory_context", "w22_inputs", "finalize_w22", "on_factory_decision"]
+__all__ = ["factory_context", "w22_inputs", "finalize_w22", "on_factory_decision", "takes_effect"]

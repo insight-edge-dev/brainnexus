@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import type { TestModeOut } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
+import { useClientAudience } from "../../lib/use-audience";
 import { languageText, priceText, providerName, studioApi, usdText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
@@ -69,6 +70,7 @@ const PART: Record<string, string> = { narration: "Speech", presenter: "Presente
 const ACCOUNT: Record<string, string> = { LISTED: "in the account", NOT_LISTED: "not in the account", NEEDS_ACCESS: "the account needs access", NOT_READ: "account not read" };
 
 export function EnginesSection({ desk }: { desk: Desk }) {
+  const client = useClientAudience();
   const le = useCallback(() => studioApi.engines(), []);
   const engines = useSandbox(desk.mode, le);
   const lm = useCallback(() => studioApi.speechModels(), []);
@@ -76,6 +78,7 @@ export function EnginesSection({ desk }: { desk: Desk }) {
   return (
     <div className="stack">
       {!desk.viewer && (desk.at.tenant || !desk.admin) ? <Budget desk={desk} /> : null}
+      {client ? null : <>
       <section className="card" aria-label="Speech models">
         <div className="card-head"><h2>Speech models</h2></div>
         <div className="card-body stack">
@@ -117,6 +120,7 @@ export function EnginesSection({ desk }: { desk: Desk }) {
           </SectionGate>
         </div>
       </section>
+      </>}
     </div>
   );
 }

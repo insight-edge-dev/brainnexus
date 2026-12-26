@@ -61,7 +61,7 @@ export const platformsApi = {
 
 /** Always shown next to Dispatch: the backend refuses it (live publishing OFF; production HOLD; T47/T50/T51 gates). */
 export const DISPATCH_BLOCKER =
-  "Dispatch is always refused (HTTP 409): live publishing is OFF and production is on HOLD; no request is ever sent. Publish manually and record a receipt instead.";
+  "Nothing is sent from here. Publish by hand and record a receipt.";
 export const OAUTH_CALLBACK_BLOCKER =
   "OAuth code exchange is disabled: a callback only records the attempt outcome (no token is requested or stored, connected stays false) until a human authorizes the real YouTube client.";
 
@@ -69,10 +69,10 @@ export const OAUTH_CALLBACK_BLOCKER =
 export function parseObject(raw: string, label: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   try {
     const v: unknown = JSON.parse(raw || "{}");
-    if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: `${label} must be a JSON object` };
+    if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: `${label} is not in the expected form` };
     return { ok: true, value: v as Record<string, unknown> };
   } catch {
-    return { ok: false, error: `${label} must be valid JSON` };
+    return { ok: false, error: `${label} is not readable` };
   }
 }
 
