@@ -48,6 +48,8 @@ Paths above are proposals; wire them in the page once the real contract lands an
 intended expected-list change). Offline only; connected-mode rendering against a live backend is not exercised here.
 
 ## Limits
+- Since Mission 45 the check form sends `from_records` and the backend reads the stored records of the brand; typed observations stay
+  possible for technicians.
 - Guardian check form takes observations as raw JSON (validated for keys/array/limits client-side; backend re-validates).
 - No connected-mode e2e for the new pages (the e2e server is Offline Demo Mode by design).
 - Media preview relies on the BFF passing the content-type through; non-raster mimes are never rendered inline.

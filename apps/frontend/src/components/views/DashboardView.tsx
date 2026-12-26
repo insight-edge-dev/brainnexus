@@ -92,7 +92,7 @@ function OfflineDashboard() {
                 <dt>Website / builder</dt>
                 <dd>Pending owner decision (not built)</dd>
                 <dt>System health</dt>
-                <dd>ok · backend-prototype (simulated) · API mode offline-demo</dd>
+                <dd>Offline demonstration with sample data</dd>
                 <dt>Client Studio</dt>
                 <dd>Separate product; not part of this console</dd>
               </dl>

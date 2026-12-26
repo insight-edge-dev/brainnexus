@@ -25,7 +25,7 @@ import { CreateContent } from "../m44/CreateContent";
 import { CreditsInput } from "../m44/CreditsInput";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useState } from "react";
 import type { UsageOut } from "../../contracts/generated";
 import type { AccountCreate, AccountTransition, AccountUpdate, BrandOut, ClientOut, LifecycleList, PlatformConnectorList, PlatformConnectorView } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
@@ -50,6 +50,7 @@ import { countText, flagText, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
+import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
@@ -58,12 +59,16 @@ import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
 import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
+/** Signed in for a client organization: its own words, and no second copy of what has a page of its own in the menu. */
+const useOwn = () => useShellStatus().portal.data?.portal === "client";
+
 function Header() {
+  const own = useOwn();
   return (
     <PageHeader
-      eyebrow="Workspace"
-      title="Workspace"
-      subtitle="One organization and its brands: settings, connected channels, people, knowledge, activity and use."
+      eyebrow={own ? "Your organization" : "Workspace"}
+      title={own ? "Brand & account" : "Workspace"}
+      subtitle={own ? "Your brands and how they speak, your channels, your team and what was changed." : "One organization and its brands: settings, connected channels, people, knowledge, activity and use."}
     />
   );
 }
@@ -95,6 +100,8 @@ const TABS = [
   ["billing", "Usage & Credits"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+/** The sections of a client's own page. The others stand in its menu: Performance, Content, Knowledge and Updates. */
+const OWN_TABS: Partial<Record<Tab, string>> = { overview: "Account", brand: "Brand", connections: "Channels", accounts: "Accounts for publishing", team: "Team", notifications: "Notifications", publishing: "Publishing history", audit: "Changes", billing: "Use and credits" };
 
 /**
  * The tab named by ?tab=. Mission 42: read from the router, not window.location: during an in-app navigation the first
@@ -106,6 +113,7 @@ function tabOf(t: string | null): Tab {
 
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
+  const own = useOwn();
   const params = useSearchParams();
   const [tab, setTab] = useState<Tab>(() => tabOf(params.get("tab")));
   const unread = useUnreadCount(scope.ctx.state.status === "ok" ? mode : "offline-demo", scope.tenantId);
@@ -124,7 +132,7 @@ function Connected({ mode }: { mode: ApiMode }) {
       <>
         <Header />
         <EmptyState title="No client membership" testId="workspace-no-membership">
-          This principal holds no client membership.
+          Your account belongs to no organization yet. An administrator of the platform or of the organization adds you.
         </EmptyState>
       </>
     );
@@ -143,7 +151,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             </section>
             {scope.brandId ? <CreateContent scope={scope} /> : null}
             <div className="tabs mt-2" role="tablist" aria-label="Workspace sections" style={{ flexWrap: "wrap" }}>
-              {TABS.map(([k, label]) => (
+              {TABS.filter(([k]) => !own || OWN_TABS[k] || k === tab).map(([k, name]) => [k, (own && OWN_TABS[k]) || name] as const).map(([k, label]) => (
                 <button key={k} type="button" role="tab" id={`ws-tab-${k}`} aria-controls={`ws-panel-${k}`} className="tab" aria-selected={tab === k} data-testid={`ws-tab-${k}`} onClick={() => setTab(k)}>
                   {label}
                   {k === "notifications" && unread.count !== null && unread.count > 0 ? (
@@ -155,7 +163,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               ))}
             </div>
             <div role="tabpanel" id={`ws-panel-${tab}`} aria-labelledby={`ws-tab-${tab}`} className="mt-2">
-              {tab === "overview" && <Overview c={c} />}
+              {tab === "overview" && (own ? <OwnAccount c={c} /> : <Overview c={c} />)}
               {tab === "brand" && (scope.brandId ? <BrandSettings key={`${scope.tenantId}-${scope.brandId}`} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
@@ -184,8 +192,35 @@ function Connected({ mode }: { mode: ApiMode }) {
 function NoBrand() {
   return (
     <EmptyState title="No brand in scope" testId="workspace-no-brand">
-      This client has no brand this principal may address.
+      There is no brand yet that your account may work on.
     </EmptyState>
+  );
+}
+
+function OwnAccount({ c }: { c: ClientOut }) {
+  const e = c.entitlements;
+  const rows: [string, React.ReactNode, string?][] = [
+    ["Organization", c.display_name ?? c.name],
+    ["State", <StatusBadge key="s" value={c.status} />, c.status_reason ?? undefined],
+    ["Brands", e ? `${c.brands.length} of ${e.max_brands}` : String(c.brands.length), c.brands.map((b) => b.name).join(", ") || undefined],
+    ["Real AI content", <Link key="r" href="/spending">See what is allowed and used</Link>],
+    ["Publishing", flagText(c.publishing_enabled), c.publishing_enabled ? undefined : "Approved pieces wait; nothing goes out."],
+    ["Credits per month", e ? (e.credit_allocation_microcredits ? microcredits(e.credit_allocation_microcredits) : "No limit set") : "not reported"],
+    ["Room", e ? `${e.max_accounts} channel accounts · ${e.max_automations} automations · ${e.max_concurrent_runs} runs at the same time` : "not reported"],
+  ];
+  return (
+    <section className="card" data-testid="ws-own" aria-label="Your organization">
+      <div className="card-body">
+        <dl className="kv">
+          {rows.map(([k, v, note]) => (
+            <Fragment key={k}>
+              <dt>{k}</dt>
+              <dd>{v}{note ? <div className="small muted">{note}</div> : null}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      </div>
+    </section>
   );
 }
 
@@ -261,6 +296,7 @@ function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: Workspa
 
 function BrandForm({ tid, b, roles, a, onSaved }: { tid: string; b: BrandOut; roles: string[] | null; a: Action; onSaved: () => void }) {
   const id = useId();
+  const own = useOwn();
   const [name, setName] = useState(b.name);
   const [status, setStatus] = useState(b.status);
   const [settings, setSettings] = useState<Record<string, string>>(() => Object.fromEntries(SETTING_KEYS.map((k) => [k, typeof b.settings[k] === "string" ? (b.settings[k] as string) : ""])));
@@ -294,7 +330,7 @@ function BrandForm({ tid, b, roles, a, onSaved }: { tid: string; b: BrandOut; ro
       }}
     >
       <h2 id={`${id}-h`}>
-        Brand <code>{b.brand_id}</code> <span className="small muted">version {b.version}</span>
+        Brand {own ? b.name : <code>{b.brand_id}</code>} <span className="small muted">version {b.version}</span>
       </h2>
       <div className="form-grid">
         <div className="field">

@@ -656,7 +656,7 @@ export function parseTopicMix(text: string): { mix: Record<string, number>; erro
     }
     const key = m[1].trim();
     const share = Number(m[2].trim());
-    if (!TOPIC_KEY_RE.test(key) || key.length > 40) errors.push(`Line ${i + 1}: "${key}" must be snake_case (a-z, 0-9, single underscores; max 40).`);
+    if (!TOPIC_KEY_RE.test(key) || key.length > 40) errors.push(`Line ${i + 1}: "${key}" may only have small letters, numbers and single underscores, for example starter_care (at most 40).`);
     else if (key in mix) errors.push(`Line ${i + 1}: "${key}" appears twice.`);
     if (!Number.isFinite(share)) errors.push(`Line ${i + 1}: the share must be a number.`);
     else mix[key] = share;

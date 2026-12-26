@@ -176,7 +176,7 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
     <section className="card" data-testid="w29-run-form">
       <div className="card-head">
         <div>
-          <h2>Run usage metering and cost DNA (W29)</h2>
+          <h2>Count the use and what it cost</h2>
           <p>Captures the lines of the window, applies supplied rate-card versions and FX, allocates shared usage and reconciles invoices. Nothing is reserved, paid or committed; the run waits for a named human.</p>
         </div>
       </div>

@@ -4,6 +4,7 @@ Real runs of the Central Brain on shared, client and brand knowledge. All text i
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -84,13 +85,14 @@ def _err(r, status, code):
     assert (r.status_code, r.json().get("error_code")) == (status, code), r.text
 
 
-PEOPLE = {f"m45wd-{n}": {"actor_id": f"m45wd-{n}", "tenant_id": t, "brand_id": b, "roles": roles, "human": True}
+SALT = secrets.token_urlsafe(24)  # the authenticator refuses short tokens
+PEOPLE = {f"m45wd-{n}-{SALT}": {"actor_id": f"m45wd-{n}", "tenant_id": t, "brand_id": b, "roles": roles, "human": True}
           for n, t, b, roles in (("ann", A, ONE, ["brand_editor"]), ("ben", A, ONE, ["brand_editor"]), ("cem", A, ONE, ["brand_editor"]),
                                  ("dia", A, ONE, ["publisher"]), ("eve", B, OTHER, ["brand_editor"]))}
 
 
 def _h(name):
-    return {"Authorization": f"Bearer m45wd-{name}"}
+    return {"Authorization": f"Bearer m45wd-{name}-{SALT}"}
 
 
 @pytest.fixture(scope="module")

@@ -323,7 +323,7 @@ test.describe("Learning Center", () => {
 
   test("topic mix: snake_case keys, 1-12 topics, shares should sum to 1", () => {
     expect(parseTopicMix("starter_care: 0.4\nother=0.6")).toEqual({ mix: { starter_care: 0.4, other: 0.6 }, errors: [], warnings: [] });
-    expect(parseTopicMix("Starter Care: 1").errors.join(" ")).toContain("snake_case");
+    expect(parseTopicMix("Starter Care: 1").errors.join(" ")).toContain("small letters");
     expect(parseTopicMix("a: 0.5\na: 0.5").errors.join(" ")).toContain("twice");
     expect(parseTopicMix("a: 0.3\nb: 0.3").warnings.join(" ")).toContain("sum to 1");
     expect(parseTopicMix("a: 1.5").warnings.join(" ")).toContain("between 0 and 1");
@@ -348,7 +348,7 @@ test.describe("navigation (delimited Lane D group)", () => {
   test("one Category Intelligence group; longest prefix stays correct", () => {
     const g = NAV_GROUPS.filter((x) => x.label === "Category Intelligence");
     expect(g).toHaveLength(1);
-    expect(g[0].items.map((i) => i.href)).toEqual(["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/workspace/niches", "/workspace/strategy", "/platform/strategies", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/brain", "/learning"]);
+    expect(g[0].items.map((i) => i.href)).toEqual(["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/feed", "/platform/library", "/platform/knowledge", "/workspace/niches", "/workspace/strategy", "/platform/strategies", "/intelligence/feed", "/intelligence/library", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/brain", "/learning"]);
     expect(findNav("/platform/taxonomy/authorizations")?.entry.href).toBe("/platform/taxonomy/authorizations");
     expect(findNav("/platform/taxonomy")?.entry.href).toBe("/platform/taxonomy");
     expect(findNav("/platform")?.entry.href).toBe("/platform");

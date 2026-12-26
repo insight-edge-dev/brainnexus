@@ -243,6 +243,8 @@ with milliseconds (`…000Z`), including the Temporal times in the state endpoin
 
 ## Approvals and rights that end (Mission 45)
 
+- Every pass of the Guardian also looks at the imports of knowledge: one that nobody has worked on for 30 minutes warns as critical,
+  because the core worker then stands still; one that failed for good warns its own client until it was tried again and arrived.
 - The schedule `bn-guardian-endings` runs every minute. A post that has not started waits when its approval ended or when the
   right to a file in it ended. A pass that did not run is made up for by the next one; doing it twice changes nothing.
 - The gate asks the same two questions right before a post is sent, so a stopped schedule lets nothing through.

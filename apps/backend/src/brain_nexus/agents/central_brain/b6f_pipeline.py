@@ -540,7 +540,7 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: 
 
 # Pre-existing defect on base 4c9027e: DECISIONS.md gained ADR-0041..0044 (PROPOSED) but the pinned id list did not,
 # so W34 would report them as orphans (test_b7e_w25::test_pinned_task_and_adr_ids_match_the_sources failed on base).
-ADR_IDS = tuple(f"ADR-{i:04d}" for i in (*range(1, 56), 59, 60, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75))  # home session: + ADR-0059..0062, 0065..0068; Mission 38: + ADR-0069..0071; Mission 44: + ADR-0072..0075 (PROPOSED; 0056..0058, 0063, 0064 unused)
+ADR_IDS = tuple(f"ADR-{i:04d}" for i in (*range(1, 56), 59, 60, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76))  # home session: + ADR-0059..0062, 0065..0068; Mission 38: + ADR-0069..0071; Mission 44: + ADR-0072..0076 (PROPOSED; 0056..0058, 0063, 0064 unused)
 # end Batch 9 lane 2
 
 # Mission 40 recovery S6B: W15 format variants ``cta_copy_placement`` (A35 C044, step 3), ``conversion_ingestion``

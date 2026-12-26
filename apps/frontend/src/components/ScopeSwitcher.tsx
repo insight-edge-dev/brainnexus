@@ -64,7 +64,7 @@ export function ScopeSwitcher() {
       </div>
       </div>
       <p aria-live="polite" data-testid="scope-output" className="scope-out">
-        Current scope (snake_case wire): <code>{JSON.stringify(scope)}</code>
+        Chosen now: <code>{JSON.stringify(scope)}</code>
         {validity.ok ? " — valid" : ` — invalid: ${validity.errors.join("; ")}`}
       </p>
     </form>

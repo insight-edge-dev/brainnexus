@@ -7,6 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 
+from brain_nexus.core.build_info import running_build
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
@@ -43,6 +44,7 @@ def _idem_key(request: Request) -> str:
 
 def build_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1")
+    running_build()  # read when the server starts, not when somebody asks later
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

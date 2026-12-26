@@ -9,13 +9,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { ExecutionPage } from "../../contracts/generated";
 import { FLOW_STATES, flowState } from "../../lib/flow-graph";
-import { KIND_LABEL, durationText, executionHref, executionsApi, type ExecutionKind, type HistoryQuery } from "../../lib/executions-client";
-import { formatUtc, shortId } from "../../lib/format";
+import { KIND_LABEL, STARTED, durationText, executionHref, executionsApi, type ExecutionKind, type HistoryQuery } from "../../lib/executions-client";
+import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectionError } from "../ConnectionError";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
+import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 
 const NONE = { kind: "", state: "", workflow: "", role_id: "", since: "", until: "", q: "", include_children: false };
@@ -30,11 +31,13 @@ export function StateChip({ state }: { state: string }) {
 }
 
 export function ExecutionHistoryView({ mode }: { mode: ApiMode }) {
+  const { portal } = useShellStatus();
+  const own = portal.data?.portal === "client"; // a client's people: no codes of workflows and agents, words instead
   const header = (
     <PageHeader
       eyebrow="Automation"
-      title="Executions"
-      subtitle="Every stored run, live and past. Open one to see its steps, agents, sources, media and decisions on the workflow canvas."
+      title={own ? "Runs" : "Executions"}
+      subtitle={own ? "Every run of your automations and pieces, live and past. Open one to see its steps, sources and decisions." : "Every stored run, live and past. Open one to see its steps, agents, sources, media and decisions on the workflow canvas."}
     />
   );
   if (mode === "offline-demo")
@@ -47,14 +50,16 @@ export function ExecutionHistoryView({ mode }: { mode: ApiMode }) {
   return (
     <>
       {header}
-      <Connected mode={mode} />
+      <Connected mode={mode} own={own} />
     </>
   );
 }
 
-function Connected({ mode }: { mode: ApiMode }) {
+function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
   const scope = useWorkspaceScope(mode);
-  const client = !!scope.roles?.includes("client_viewer");
+  const viewer = !!scope.roles?.includes("client_viewer");
+  const plain = own || viewer;
+  const brandName = (b: string | null) => (b ? (scope.brands.find((x) => x.brand_id === b)?.name ?? b) : "not reported");
   const id = useId();
   const [f, setF] = useState(NONE);
   const [text, setText] = useState("");
@@ -91,13 +96,13 @@ function Connected({ mode }: { mode: ApiMode }) {
         <ScopeBar scope={scope} />
         <div className="toolbar ex-filters" role="search" aria-label="Filter executions">
           {field("Search", "q", (i) => (
-            <input id={i} className="input" type="search" placeholder="Title, id or correlation id" value={text} onChange={(e) => setText(e.target.value)} data-testid="ex-q" maxLength={120} />
+            <input id={i} className="input" type="search" placeholder={plain ? "Title" : "Title, id or correlation id"} value={text} onChange={(e) => setText(e.target.value)} data-testid="ex-q" maxLength={120} />
           ))}
           {field("Kind", "kind", (i) => (
             <select id={i} className="select" value={f.kind} onChange={(e) => set({ kind: e.target.value })} data-testid="ex-kind">
               <option value="">Every kind</option>
               {(Object.keys(KIND_LABEL) as ExecutionKind[])
-                .filter((k) => !client || k !== "workflow")
+                .filter((k) => !plain || k !== "workflow")
                 .map((k) => (
                   <option key={k} value={k}>
                     {KIND_LABEL[k]}
@@ -117,12 +122,12 @@ function Connected({ mode }: { mode: ApiMode }) {
                 ))}
             </select>
           ))}
-          {client
+          {plain
             ? null
             : field("Workflow", "wf", (i) => (
                 <input id={i} className="input" style={{ width: 120 }} placeholder="W06" value={f.workflow} onChange={(e) => set({ workflow: e.target.value.trim() })} data-testid="ex-workflow" maxLength={80} />
               ))}
-          {client
+          {plain
             ? null
             : field("Agent", "role", (i) => (
                 <input id={i} className="input" style={{ width: 120 }} placeholder="Role id" value={f.role_id} onChange={(e) => set({ role_id: e.target.value.trim() })} data-testid="ex-role" maxLength={80} />
@@ -133,10 +138,10 @@ function Connected({ mode }: { mode: ApiMode }) {
           {field("To", "until", (i) => (
             <input id={i} className="input" type="date" value={f.until} onChange={(e) => set({ until: e.target.value })} data-testid="ex-until" />
           ))}
-          <label className="ex-check">
+          {own && scope.brands.length < 2 ? null : <label className="ex-check">
             <input type="checkbox" checked={!allBrands} onChange={(e) => setAllBrands(!e.target.checked)} data-testid="ex-brand-only" /> Selected brand only
-          </label>
-          {client ? null : (
+          </label>}
+          {plain ? null : (
             <label className="ex-check">
               <input type="checkbox" checked={f.include_children} onChange={(e) => set({ include_children: e.target.checked })} data-testid="ex-children" /> Include sub-workflows
             </label>
@@ -171,7 +176,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           ) : (
             <section className="card">
               <div className="table-wrap">
-                <table data-testid="ex-table">
+                <table className="data-table" data-testid="ex-table">
                   <caption>Executions, newest first (times in UTC)</caption>
                   <thead>
                     <tr>
@@ -186,14 +191,15 @@ function Connected({ mode }: { mode: ApiMode }) {
                   <tbody>
                     {data.items.map((r) => (
                       <tr key={`${r.kind}-${r.id}`} data-testid="ex-row" data-id={r.id}>
-                        <td>
+                        <th scope="row">
                           <Link href={executionHref(r.kind, r.id, scope.tenantParam)} className="ex-title">
                             {r.title}
                           </Link>
                           <div className="small muted">
                             {KIND_LABEL[r.kind]}
-                            {r.workflow && r.kind !== "automation" ? ` · ${r.workflow}` : ""} · {shortId(r.id)}
-                            {r.trigger ? ` · ${r.trigger}` : ""}
+                            {!plain && r.workflow && r.kind !== "automation" ? ` · ${r.workflow}` : ""}
+                            {plain ? "" : ` · ${shortId(r.id)}`}
+                            {r.trigger ? ` · ${STARTED[r.trigger] ?? humanize(r.trigger)}` : ""}
                             {r.attempt > 1 ? ` · attempt ${r.attempt}` : ""}
                             {r.test_run ? " · test run" : ""}
                             {r.parent ? (
@@ -203,16 +209,16 @@ function Connected({ mode }: { mode: ApiMode }) {
                               </>
                             ) : null}
                           </div>
-                        </td>
-                        <td>
+                        </th>
+                        <td data-label="State"><div>
                           <StateChip state={r.state} />
                           {r.stalled ? <div className="small muted">stands still: open it to continue or end it</div> : null}
-                          {r.error_code ? <div className="small muted">{r.error_code}</div> : null}
-                        </td>
-                        <td>{r.brand_id}</td>
-                        <td>{formatUtc(r.created_at)}</td>
-                        <td>{r.duration_ms === null ? "in progress" : durationText(r.duration_ms)}</td>
-                        <td>
+                          {r.error_code ? <div className="small muted">{plain ? "open it to see what stopped it" : r.error_code}</div> : null}
+                        </div></td>
+                        <td data-label="Brand">{brandName(r.brand_id)}</td>
+                        <td data-label="Started">{formatUtc(r.created_at)}</td>
+                        <td data-label="Duration">{r.duration_ms === null ? "in progress" : durationText(r.duration_ms)}</td>
+                        <td data-label="Result comes from">
                           {r.origin === "real_provider" ? "Real provider" : "Simulated"}
                           {r.published_externally ? <strong> · published</strong> : ""}
                         </td>

@@ -333,7 +333,7 @@ test.describe("Lane D · brand scope", () => {
       await expect(page.getByTestId("loading-state").first()).toBeVisible();
       await expect(page.getByTestId(`${area}-no-brand`)).toHaveCount(0);
       release();
-      await expect(page.getByTestId(`${area}-scope-brand`)).toHaveValue(BR);
+      await expect(page.getByTestId(`${area}-scope`)).toHaveText("Brand Fixture Brand A"); // one brand: nothing to choose
       await expect(page.getByTestId(`${area}-no-brand`)).toHaveCount(0);
     });
   }

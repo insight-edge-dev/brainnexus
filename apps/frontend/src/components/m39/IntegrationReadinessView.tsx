@@ -110,6 +110,7 @@ function ElevenLabs({ mode }: { mode: ApiMode }) {
                     .join(" · ")
                 : NOT_REPORTED}
             </p>
+            <div className="table-wrap">
             <table className="table small" data-testid="ir-el-checks">
               <caption className="sr-only">ElevenLabs readiness checks</caption>
               <thead>
@@ -137,6 +138,7 @@ function ElevenLabs({ mode }: { mode: ApiMode }) {
                 ))}
               </tbody>
             </table>
+            </div>
             {r.missing.length ? (
               <ul className="small" data-testid="ir-el-missing">
                 {r.missing.map((m) => (
@@ -369,7 +371,7 @@ function Infrastructure({ mode }: { mode: ApiMode }) {
               <dd>
                 <StatusBadge value={x.status} />
               </dd>
-              <dt>Database · Temporal · object store</dt>
+              <dt>Database · work queue · file store</dt>
               <dd>
                 {x.database} · {x.temporal} · {x.objectstore}
               </dd>

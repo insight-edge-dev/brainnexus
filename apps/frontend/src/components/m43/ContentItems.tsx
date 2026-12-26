@@ -79,9 +79,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                 <span className="muted" title={formatUtc(it.updated_at)}>
                   {it.format_label ?? "format not reported"} · v{it.version} · {relativeTime(it.updated_at)}
                 </span>
-                <span>
-                  <MediaBadge of={it} />
-                </span>
+                <MediaBadge of={it} second />
               </div>
             </li>
           );
@@ -91,7 +89,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
   }
   return (
     <div className="table-wrap">
-      <table data-testid="content-table">
+      <table className="data-table" data-testid="content-table">
         <thead>
           <tr>
             <th scope="col">Content</th>
@@ -107,7 +105,7 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
             const t = admin ? it.tenant_id : null;
             return (
               <tr key={it.content_id} data-testid="content-row" data-content-id={it.content_id} data-status={it.status}>
-                <td>
+                <th scope="row">
                   <div className="row" style={{ gap: "0.6rem", alignItems: "flex-start", flexWrap: "nowrap" }}>
                     <button type="button" className="media-thumb thumb-button" onClick={() => onQuick(it)} aria-label={`Quick view of ${it.title}`} data-testid="content-quick">
                       <Thumb it={it} tenant={t} />
@@ -124,18 +122,18 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                       </div>
                     </div>
                   </div>
-                </td>
+                </th>
                 {admin ? (
-                  <td>
+                  <td data-label="Client"><div>
                     <div className="cell-title">{it.client_name ?? it.tenant_id}</div>
                     <div className="cell-sub mono">{it.tenant_id}</div>
-                  </td>
+                </div></td>
                 ) : null}
-                <td>
+                <td data-label="Brand"><div>
                   <div className="cell-title">{it.brand_name ?? it.brand_id ?? "not reported"}</div>
                   <div className="cell-sub">{it.destination ? `${it.destination.label ?? it.destination.id} (${it.destination.platform ?? "platform not reported"})` : "destination not reported"}</div>
-                </td>
-                <td style={{ maxWidth: 340 }}>
+                </div></td>
+                <td data-label="Status" style={{ maxWidth: 340 }}><div>
                   <Status it={it} />
                   <div className="cell-sub">{it.status_reason}</div>
                   {it.required_action ? (
@@ -143,12 +141,12 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                       <Icon name="arrow" size={12} /> {it.required_action}
                     </div>
                   ) : null}
-                </td>
-                <td className="nowrap">
+                </div></td>
+                <td className="nowrap" data-label="Version" data-wide><div>
                   v{it.version}
                   {it.versions_count > 1 ? <div className="cell-sub">{it.versions_count} versions</div> : null}
-                </td>
-                <td className="nowrap" title={formatUtc(it.updated_at)}>
+                </div></td>
+                <td className="nowrap" data-label="Updated" title={formatUtc(it.updated_at)}>
                   {relativeTime(it.updated_at)}
                 </td>
               </tr>

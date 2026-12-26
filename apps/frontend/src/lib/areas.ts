@@ -24,13 +24,13 @@ export interface Area {
 type Rule = { id: string; label: string; icon: IconName; pages: string[] };
 
 const INTERNAL: Rule[] = [
-  { id: "overview", label: "Overview", icon: "overview", pages: ["/", "/platform"] },
+  { id: "overview", label: "Overview", icon: "overview", pages: ["/", "/universe", "/platform"] },
   { id: "brands", label: "Brands", icon: "brand", pages: ["/platform/clients", "/content", "/calendar", "/media", "/workspace", "/analytics", "/platforms", "/studio", "/avatar-studio", "/settings/content", "/creative", "/onboarding", "/production", "/quality", "/search-figures", "/studio-selections"] },
-  { id: "live", label: "Live Ops", icon: "activity", pages: ["/operations", "/automations", "/executions", "/recovery", "/runs", "/handoffs", "/pipeline", "/workspace/watch", "/demo"] },
+  { id: "live", label: "Live Ops", icon: "activity", pages: ["/operations", "/automations", "/executions", "/recovery", "/runs", "/handoffs", "/factory", "/pipeline", "/workspace/watch", "/demo"] },
   { id: "decisions", label: "Decisions", icon: "approvals", pages: ["/approvals", "/platform/decisions", "/cockpit", "/spending", "/think-tank", "/policy", "/evidence"] },
   { id: "activity", label: "Activity", icon: "clock", pages: ["/activity"] },
   { id: "incidents", label: "Incidents", icon: "alert", pages: ["/platform/guardian", "/health", "/continuity", "/lifecycle", "/security"] },
-  { id: "intelligence", label: "Intelligence", icon: "cpu", pages: ["/intelligence", "/learning", "/memory", "/research", "/articles", "/prompts", "/benchmark", "/factory", "/platform/taxonomy", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy"] },
+  { id: "intelligence", label: "Intelligence", icon: "cpu", pages: ["/platform/feed", "/platform/library", "/intelligence", "/learning", "/memory", "/research", "/articles", "/prompts", "/benchmark", "/platform/taxonomy", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy"] },
   { id: "settings", label: "Settings", icon: "settings", pages: ["/session", "/admin", "/platform/plans", "/platform/commercial", "/platform/readiness", "/platform/provider-selection", "/platform/release"] },
 ];
 const TEAM_ORDER = ["overview", "live", "decisions", "incidents", "brands", "activity", "intelligence", "settings"];
@@ -39,8 +39,8 @@ const CLIENT: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/"] },
   { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/creative", "/quality", "/studio-selections", "/policy", "/evidence", "/think-tank"] },
   { id: "performance", label: "Performance", icon: "analytics", pages: ["/analytics", "/cockpit", "/search-figures"] },
-  { id: "universe", label: "Universe", icon: "globe", pages: ["/workspace", "/platforms", "/settings/content", "/avatar-studio", "/onboarding", "/intelligence", "/learning", "/memory", "/research", "/articles"] },
-  { id: "updates", label: "Updates", icon: "clock", pages: ["/activity", "/workspace/watch"] },
+  { id: "universe", label: "Universe", icon: "globe", pages: ["/universe", "/workspace", "/platforms", "/settings/content", "/avatar-studio", "/onboarding", "/intelligence", "/learning", "/memory", "/research", "/articles"] },
+  { id: "updates", label: "Updates", icon: "clock", pages: ["/activity"] },
   { id: "settings", label: "Settings", icon: "settings", pages: [] },
 ];
 

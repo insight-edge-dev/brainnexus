@@ -14,6 +14,8 @@ export const KIND_LABEL: Record<ExecutionKind, string> = {
   production: "Content production",
   workflow: "Central Brain workflow",
 };
+/** What started a run, in words. */
+export const STARTED: Record<string, string> = { manual: "Started by hand", schedule: "Started by its schedule", interval: "Started by its schedule", event: "Started by an event" };
 
 export interface HistoryQuery {
   tenant_id: string | null;

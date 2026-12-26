@@ -287,7 +287,7 @@ function RunsCard({ list, current, onSelect }: { list: BenchmarkRunList; current
   if (!list.items.length)
     return (
       <EmptyState icon="activity" title="No benchmark runs yet" testId="benchmark-runs-empty">
-        No benchmark run exists in your scope. Start a simulated run above, or run <code>./dev.sh benchmark run --tenant T --brand B</code>.
+        Nothing was compared yet. Start a simulated comparison above.
       </EmptyState>
     );
   return (
