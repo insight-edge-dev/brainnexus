@@ -18,6 +18,9 @@ export interface NavGroup {
   items: NavEntry[];
 }
 
+/** Pages for somebody who is not signed in: they have a name, and beside them no menu of the console. */
+export const OUTSIDE_PAGES: Record<string, string> = { "/sign-in": "Sign in", "/sign-up": "Become a client" };
+
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Workspace",
@@ -76,6 +79,21 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/executions", label: "Executions", icon: "activity" },
     ],
   },
+  // Mission 45 (T29 to T43): works completely, commercially switched off.
+  {
+    label: "Commercial",
+    items: [
+      { href: "/platform/commercial", label: "Clients & Credits", icon: "users" },
+      { href: "/platform/commercial/prices", label: "Prices & Plans", icon: "receipt" },
+      { href: "/platform/commercial/costs", label: "Supplier Costs", icon: "spend" },
+      { href: "/platform/commercial/rates", label: "Supplier Rates", icon: "database" },
+      { href: "/platform/commercial/supplier-bills", label: "Supplier Bills", icon: "file" },
+      { href: "/platform/commercial/applications", label: "Applications", icon: "inbox" },
+      { href: "/platform/commercial/data", label: "Clients' Data", icon: "shield" },
+      { href: "/plan", label: "Plan & Credits", icon: "receipt" },
+      { href: "/my-data", label: "Your Data", icon: "shield" },
+    ],
+  },
   // ---- Mission 41 Lane D (operator-approved beyond RC4): category intelligence. Begin. ----
   {
     label: "Category Intelligence",
@@ -84,12 +102,17 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/taxonomy/authorizations", label: "Subject Areas per Client", icon: "lock" },
       { href: "/platform/feed", label: "Feed Knowledge", icon: "inbox" },
       { href: "/platform/library", label: "Knowledge Library", icon: "database" },
+      { href: "/platform/sources", label: "Knowledge Sources", icon: "refresh" },
+      { href: "/platform/guides", label: "Guides of Subject Areas", icon: "file" },
       { href: "/platform/knowledge", label: "Shared Knowledge Review", icon: "globe" },
       { href: "/workspace/niches", label: "Brand Niches", icon: "brand" },
       { href: "/workspace/strategy", label: "Content Strategy", icon: "file" },
       { href: "/platform/strategies", label: "All Content Strategies", icon: "users" },
       { href: "/intelligence/feed", label: "Feed Knowledge", icon: "inbox" },
       { href: "/intelligence/library", label: "Knowledge Library", icon: "database" },
+      { href: "/intelligence/sources", label: "Knowledge Sources", icon: "refresh" },
+      { href: "/intelligence/guides", label: "Guides of Subject Areas", icon: "file" },
+      { href: "/intelligence/competitors", label: "Competitors", icon: "users" },
       { href: "/intelligence/playground", label: "Ask the Knowledge", icon: "search" },
       { href: "/intelligence/knowledge", label: "Knowledge Levels", icon: "database" },
       { href: "/intelligence/claims", label: "Claims", icon: "approvals" },

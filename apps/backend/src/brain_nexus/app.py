@@ -294,6 +294,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
+    from brain_nexus.sandbox.competitor_book import build_competitor_book_router
+    app.include_router(build_competitor_book_router(sandbox))  # competitors of a brand: seen, concluded, own steps
     from brain_nexus.sandbox.learning_guard_router import build_learning_guard_router  # Mission 43 (T18)
     app.include_router(build_learning_guard_router(sandbox))  # shadow comparison, canary, drift alerts
     from brain_nexus.sandbox.automation_events_router import build_automation_events_router  # Mission 43
@@ -345,6 +347,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_release_router(sandbox))
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
+    from brain_nexus.sandbox.commercial_router import build_commercial_router
+    from brain_nexus.sandbox.my_plan_router import build_my_plan_router
+    _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
+    app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
+    app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
 
     @app.get("/healthz")
     def healthz() -> dict:
