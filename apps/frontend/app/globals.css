@@ -297,6 +297,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .field { display: grid; gap: 0.35rem; align-content: start; }
 .field label, .field-label { font-size: 0.87rem; font-weight: 600; color: var(--text-3); }
 .field-hint { font-size: 0.8rem; color: var(--text-3); }
+.field-error { font-size: 0.84rem; color: var(--danger-text); }
+.input[aria-invalid="true"], .select[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--danger-text); }
+.swatch { width: 2.4rem; flex: none; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
 .input, .select, .textarea { width: 100%; background: var(--surface-field); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0.68rem 0.75rem; font-size: 0.94rem; transition: border-color 0.15s, box-shadow 0.15s; }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(137, 223, 234, 0.2); outline: none; }
 .select:disabled, .input:disabled { opacity: 0.5; }
@@ -673,3 +676,9 @@ dialog.drawer::backdrop { background: rgba(3, 7, 13, 0.6); }
   .data-table td[data-label] { display: flex; justify-content: space-between; gap: 14px; } .data-table td[data-label]::before { content: attr(data-label); flex: none; color: var(--text-3); }
   .data-table td[data-wide] { display: none; } .data-table-open .btn { width: 100%; margin-top: 6px; }
 }
+
+/* ---------- feeding knowledge (Mission 45): the place for files and the steps of a job ---------- */
+.dropzone { display: grid; justify-items: center; gap: 8px; padding: 26px 18px; text-align: center; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-field); }
+.dropzone p { margin: 0; } .dropzone[data-over] { border-color: var(--cyan); background: var(--cyan-soft); }
+.step-dots { display: inline-flex; gap: 4px; } .step-dots i { width: 22px; height: 4px; border-radius: 4px; background: var(--border-strong); }
+.step-dots i[data-done] { background: var(--cyan); } .step-dots i[data-now] { background: var(--cyan-text); opacity: 0.55; }

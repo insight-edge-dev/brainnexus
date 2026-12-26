@@ -22,7 +22,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
-from brain_nexus.core.separation import is_self_decision
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
 
 Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey"]
@@ -181,7 +181,9 @@ class RegistryStore:
         e = self.entry(p.scope.tenant_id, brand_id, entry_id)
         if e is None:
             raise RegistryError(404, "NOT_FOUND", "registry entry not found")
-        if is_self_decision(e["author_id"], p.actor_id):
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            own = is_same_person(conn, p.scope.tenant_id, p, e["author_id"])
+        if own:
             raise RegistryError(409, "SELF_REVIEW", "the author of a registry entry can never review it (R16-02)")
         if e["action"] != "RECORD":
             raise RegistryError(409, "NOT_REVIEWABLE", "a revocation applies at once and is not reviewed")

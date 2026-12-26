@@ -29,7 +29,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin, row, target_tenant
-from brain_nexus.core.separation import is_self_decision
+from brain_nexus.core.separation import is_same_person, is_self_decision
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"tenant_admin", "sandbox_approver"})
@@ -277,7 +277,7 @@ class ContentStrategies:
               args: dict[str, Any] | None = None, *, deciding: bool = False) -> dict[str, Any]:
         with self.db.scoped(t, brand) as conn:
             r = self._locked(conn, brand, strategy_id)
-            if deciding and (is_self_decision(r["created_by"], p.actor_id) or is_self_decision(r["edited_by"], p.actor_id)):
+            if deciding and is_same_person(conn, t, p, r["created_by"], r["edited_by"]):
                 raise ClientError(403, "SELF_APPROVAL", "the author of a strategy cannot decide about it; another person must")
             if r["status"] not in allowed:
                 raise ClientError(409, "STRATEGY_STATE", f"version {r['version']} is {r['status'].lower()}")
@@ -330,8 +330,8 @@ class ContentStrategies:
         with self.db.scoped(t, brand) as conn:
             mem = conn.execute(text(
                 "SELECT item_id, kind, content FROM memory_items m WHERE brand_id = :b AND kind IN ('tone', 'audience') AND trust ="
-                " 'trusted' AND status IN ('active', 'approved') AND NOT EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes ="
-                " m.item_id) ORDER BY created_at DESC LIMIT 20"), {"b": brand}).mappings().all()
+                " 'trusted' AND status IN ('active', 'approved') AND (m.expires_at IS NULL OR m.expires_at > now()) AND NOT EXISTS"
+                " (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id) ORDER BY created_at DESC LIMIT 20"), {"b": brand}).mappings().all()
             accounts = conn.execute(text("SELECT account_id, platform, language, target_audience, approved_formats FROM social_accounts"
                                          " WHERE brand_id = :b ORDER BY account_id"), {"b": brand}).mappings().all()
             niches = conn.execute(text("SELECT s.node_id, n.name FROM brand_niche_selections s JOIN taxonomy_nodes n USING (node_id)"

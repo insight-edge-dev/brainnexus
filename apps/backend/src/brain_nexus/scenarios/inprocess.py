@@ -20,6 +20,7 @@ from brain_nexus.agents.central_brain import seed_knowledge as seed
 from brain_nexus.config.settings import SANDBOX_DB, Settings
 from brain_nexus.core.authz import DevTokenAuthenticator, Principal
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.property_gate import ALL_ON
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.scenarios.api import Identity
@@ -83,8 +84,9 @@ def seed_brand(settings: Settings, db: Database, *, tenant_id: str, brand_id: st
         with eng.begin() as c:
             c.execute(text("INSERT INTO brands VALUES (:b, :t, :n) ON CONFLICT DO NOTHING"),
                       {"b": brand_id, "t": tenant_id, "n": f"Scenario brand {brand_id} (synthetic)"})
-            c.execute(text("INSERT INTO properties VALUES (:p, :t, :b, :s, 'STANDARD') ON CONFLICT DO NOTHING"),
-                      {"p": property_id, "t": tenant_id, "b": brand_id, "s": f"{property_id}-standard"})
+            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class, status, switches)"
+                           " VALUES (:p, :t, :b, :s, 'STANDARD', 'active', CAST(:on AS jsonb)) ON CONFLICT DO NOTHING"),
+                      {"p": property_id, "t": tenant_id, "b": brand_id, "s": f"{property_id}-standard", "on": ALL_ON})
             have = c.execute(text("SELECT count(*) FROM memory_items WHERE brand_id=:b AND kind='knowledge'"),
                              {"b": brand_id}).scalar_one()
     finally:

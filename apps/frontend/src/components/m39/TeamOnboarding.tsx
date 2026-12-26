@@ -241,6 +241,9 @@ function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Invitation
   );
 }
 
+/** The person starts without any brand; an administrator then chooses them under Access. */
+const CHOOSE = "*choose";
+
 function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; onSubmit: (b: InvitationIn) => void }) {
   const id = useId();
   const [actor, setActor] = useState("");
@@ -265,7 +268,8 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           actor_id: actor.trim(),
           display_name: name.trim(),
           roles,
-          brand_id: brand || null,
+          brand_id: brand === CHOOSE ? null : brand || null,
+          ...(brand === CHOOSE ? { choose_access: true } : {}),
           ...(acc ? { account_ids: acc } : {}),
           ...(email.trim() ? { email: email.trim() } : {}),
           ...(subject.trim() ? { subject: subject.trim() } : {}),
@@ -296,6 +300,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           <label htmlFor={`${id}-b`}>Brand scope</label>
           <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">All brands (tenant-wide)</option>
+            <option value={CHOOSE}>None yet: I choose the brands afterwards</option>
             {brands.map((b) => (
               <option key={b.brand_id} value={b.brand_id}>
                 {b.name} ({b.brand_id})

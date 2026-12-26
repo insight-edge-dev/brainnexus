@@ -95,6 +95,7 @@ class BrainActivities:
     @activity.defn(name="cb_execute_step")
     def cb_execute_step(self, inp: BrainRunInput, step_id: str, plan_sha256: str,
                         prior: dict[str, dict[str, Any]], bounded: bool = False) -> StepOutcome:
+        self.brain.lease_step(inp.execution_id, inp.tenant_id, inp.brand_id, step_id, activity.info().attempt)
         if bounded:
             with self.brain.step_slots.acquire(inp.tenant_id) as free:
                 return self._step(inp, step_id, plan_sha256, prior) if free else StepOutcome(BUSY, {}, [], "")

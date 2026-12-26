@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import Any, Literal
 
+from brain_nexus.agents.central_brain import prompt_release
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, run_brain_task
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
@@ -146,11 +147,19 @@ def default_real_gate(ai: "StageAI") -> list[dict[str, str]]:
 
 
 def _development(ai: "StageAI", model_ids: list[Any]) -> tuple[int, list[dict[str, str]]] | None:
-    """The limit of the owner's development authorization (PROPOSED ADR-0072) and what it still misses; ``None``: there is
-    none and the staging records decide, as for every media order (``benchmark.live``)."""
+    """The limit of the owner's development authorization (PROPOSED ADR-0072), or of a client's paid run (PROPOSED ADR-0076),
+    and what it still misses; ``None``: there is none and the staging records decide, as for every media order
+    (``benchmark.live``)."""
+    from brain_nexus.connectors import client_spend as cs
     from brain_nexus.connectors import development_mode as dev
 
     t, gw = ai.scope.tenant_id, ai.gateway
+    if getattr(gw, "paid_run", None) is not None:  # the amount of each order is checked when it is placed
+        with gw.db.scoped(t, ai.scope.brand_id) as conn:
+            no = [{"code": c.split(":")[0], "detail": cs.details([c])} for c in cs.order_problems(conn, gw, ai.principal, "openai", 0)]
+        if not gw.real_execution_enabled():
+            no = [{"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"}, *no]
+        return int(cs.limit_of("openai")["max_microcredits"]), no
     with gw.db.scoped(t) as conn:
         a = gw.development(conn, t, "openai")
         if a is None:
@@ -261,7 +270,8 @@ class StageAI:
             binding=TaskBinding(tenant_id=self.scope.tenant_id, brand_id=self.scope.brand_id,
                                 workflow_id=att["workflow_id"], step_id=f"production-{stage_key}", run_id=self.run_id,
                                 correlation_id=self.run_id, provider_id=provider_id,
-                                mode="provider" if rec is not None else "deterministic"),
+                                mode="provider" if rec is not None else "deterministic",
+                                prompts=prompt_release.of_gateway(self.gateway, self.registry)),
             handle=rec, step=SimpleNamespace(role_id=att["role_id"], capability_id=att["capability_id"]))
         try:
             res = run_brain_task(spec, inp, rt, registry=self.registry)
@@ -277,7 +287,7 @@ class StageAI:
         else:
             kind = "mock"
         prov = {
-            "kind": kind, "task_kind": spec.task_kind,
+            "kind": kind, "task_kind": spec.task_kind, **({"prompt_version": v} if (v := res.record.prompt_version) else {}),
             "template": f"{p.template_id}@{p.template_version}", "template_sha256": p.template_sha256,
             "provider_id": p.provider_id if kind != "deterministic" else "none",
             "model_id": p.model_route if kind == "real" else ("mock" if kind == "mock" else "deterministic"),

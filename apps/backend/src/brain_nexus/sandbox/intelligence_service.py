@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
-from brain_nexus.core import audit
+from brain_nexus.core import audit, property_gate
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand
 from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError
@@ -98,6 +98,14 @@ def _require_active_client(conn: Connection, tenant_id: str, what: str) -> None:
     st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
     if st in ("suspended", "archived"):
         raise SandboxError(403, f"CLIENT_{st.upper()}", f"client is {st}: new {what} is refused")
+
+
+def _require_research(conn: Connection, tenant_id: str, brand_id: str) -> None:
+    """Mission 45: analysis and briefs are research work and obey the switch of the brand's properties."""
+    try:
+        property_gate.require(conn, tenant_id, brand_id, "research")
+    except property_gate.PropertyRefused as e:
+        raise SandboxError(e.status, e.code, e.message) from None
 
 
 class IntelligenceService:
@@ -660,6 +668,7 @@ class IntelligenceService:
         t = p.scope.tenant_id
         with self._scoped(p, brand_id) as conn:
             _require_active_client(conn, t, "brief generation")
+            _require_research(conn, t, brand_id)
             sections, summary, ids, synthetic = A.brief_sections(conn, t, brand_id, now, body.brief_type)
             conn.execute(text(
                 "INSERT INTO intelligence_briefs (brief_id, tenant_id, brand_id, brief_type, title, summary, "
@@ -737,6 +746,7 @@ class IntelligenceService:
         t = p.scope.tenant_id
         with self._scoped(p, brand_id) as conn:
             _require_active_client(conn, t, "analysis")  # Mission 41 Lane G (finding 9): nothing is written
+            _require_research(conn, t, brand_id)
             rows = A.load_rows(conn, t, brand_id, now - timedelta(days=2 * window_days))
             tr = A.trends(rows, now, window_days, A.earliest(conn, t, brand_id))
             opp = A.opportunities(rows, now, window_days, A.own_source_count(conn, t, brand_id))

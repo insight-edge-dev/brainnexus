@@ -251,7 +251,7 @@ function ProviderCard({ mode, tenant }: { mode: ApiMode; tenant: string }) {
             <Kv label="Month" value={u.month} />
             <Kv label="Reserved" value={microcredits(u.reserved_ceiling_microcredits)} />
             <Kv label="Monthly limit" value={u.spend_limit_microcredits === null ? null : microcredits(u.spend_limit_microcredits)} />
-            <Kv label="Real spend" value={u.real_spend_authorized === false ? "not authorized" : null} />
+            <Kv label="Real AI content" value={<Link href="/spending">{u.real_spend_authorized ? "money is allowed" : "no money is allowed"}</Link>} />
           </dl>
         )}
       </SectionGate>

@@ -47,6 +47,7 @@ import type {
   RunList,
   RunOut,
   ScheduleIn,
+  ScheduleProposalOut,
   ScheduleOut,
   TakeoverOut,
   TickOut,
@@ -283,6 +284,7 @@ export type AccountRow = AccountOut & {
   language?: string | null;
   timezone?: string | null;
   target_audience?: string | null;
+  posting_frequency?: { per_day?: number };
   content_categories?: string[];
   approved_formats?: string[];
   instructions?: string | null;
@@ -490,6 +492,10 @@ export interface TeamMember {
   /** Mission 39 lane H: account scope (null/absent = every account in the brand scope). */
   account_ids?: string[] | null;
   status_reason?: string | null;
+  /** Mission 45: chosen brands ("selected") or all of the scope above. */
+  access_mode?: "all" | "selected" | null;
+  include_new_brands?: boolean | null;
+  access_expires_at?: string | null;
 }
 export interface TeamList {
   items: TeamMember[];
@@ -574,6 +580,12 @@ export interface KnowledgeItem {
   trust?: string;
   source_ref?: string;
   created_at?: string;
+  /** Mission 45: what the person who added it stated, and whether it is used now. */
+  preview?: string;
+  confidence?: "low" | "medium" | "high" | null;
+  confidence_reason?: string | null;
+  expires_at?: string | null;
+  state?: "in_use" | "expired" | "replaced" | "withdrawn";
 }
 export interface KnowledgeChunk {
   chunk_id: string;
@@ -641,6 +653,7 @@ export const knowledgeApi = {
   ingest: (body: DocumentIn) => sandboxPost<IngestOut>("knowledge/documents", body, intentKey("kb-doc")),
   review: (chunkId: string, body: ReviewIn) => sandboxPost<ReviewOut>(`knowledge/chunks/${seg(chunkId)}/review`, body, intentKey("kb-review")),
   addItem: (body: ItemIn) => sandboxPost<ItemOut>("knowledge/items", body, intentKey("kb-item")),
+  withdrawItem: (itemId: string, body: { brand_id: string; reason: string }) => sandboxPost<ItemOut>(`knowledge/items/${seg(itemId)}/withdraw`, body, intentKey("kb-withdraw")),
 };
 
 export const automationsApi = {
@@ -668,6 +681,7 @@ export const automationsApi = {
   setStatus: (tenantId: string | null, id: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
     sandboxPost<AutomationDetail>(`automations/${seg(id)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("automation-status")),
   clone: (tenantId: string | null, id: string, name: string) => sandboxPost<AutomationDetail>(`automations/${seg(id)}/clone${qs(T(tenantId))}`, { name }, intentKey("clone")),
+  scheduleProposal: (tenantId: string | null, brandId: string, accountId?: string) => sandboxGet<ScheduleProposalOut>(`automations/schedule-proposal${qs({ ...T(tenantId), brand_id: brandId, account_id: accountId })}`),
   addSchedule: (tenantId: string | null, id: string, body: ScheduleIn) => sandboxPost<ScheduleOut>(`automations/${seg(id)}/schedules${qs(T(tenantId))}`, body, intentKey("schedule")),
   setScheduleStatus: (tenantId: string | null, scheduleId: string, status: "active" | "paused" | "archived", expectedVersion: number) =>
     sandboxPost<ScheduleOut>(`automations/schedules/${seg(scheduleId)}/status${qs(T(tenantId))}`, { status, expected_version: expectedVersion }, intentKey("schedule-status")),
@@ -758,6 +772,35 @@ export const ERROR_TEXT: Record<string, string> = {
   HUMAN_REQUIRED: "This is a human action.",
   VALIDATION_FAILED: "The system rejected the input.",
   // Mission 38 (lanes A and E)
+  // Mission 45: properties, routes and access per person
+  PROPERTY_SWITCH_OFF: "This function is switched off for the property. An administrator can switch it on under Launch a client.",
+  PROPERTY_NOT_ACTIVE: "The property is not active yet. Finish its steps under Launch a client and ask for activation.",
+  PROPERTY_NOT_FOUND: "This brand has no property that can do this. Add one under Launch a client.",
+  PROPERTY_ARCHIVED: "This property is archived: it can only be read.",
+  PROPERTY_EXISTS: "This brand has a property with this name already.",
+  NOT_READY: "Some points are still open. They are listed in the last step.",
+  REGULATED_STAYS: "A property with regulated topics keeps that mark once it has left the draft.",
+  DESTINATION_NOT_APPROVED: "This address is not approved for the property. Propose it in the step Addresses.",
+  DESTINATION_EXISTS: "This address is on the list already.",
+  DESTINATION_INVALID: "Use a full address that starts with https:// and has no password in it.",
+  ALREADY_DECIDED: "Somebody decided about this address already.",
+  ROUTE_NOT_REGISTERED: "This account is not set up for this kind of content. Add it in the step Accounts.",
+  ROUTE_OFF: "This way out is switched off in the step Accounts.",
+  ROUTE_MANUAL_ONLY: "Here a person has to start each publication; it does not run by itself.",
+  ROUTE_NOT_VERIFIED: "The permission for this account is not confirmed yet.",
+  ROUTE_COLLISION: "This account does this for another property already.",
+  ACCOUNT_OF_OTHER_PROPERTY: "This account belongs to another property.",
+  ACCOUNT_NOT_CONNECTED: "Connect the account first, in the workspace under Connected accounts.",
+  APPROVER_UNKNOWN: "One of the approvers is not in the team of this client, or cannot approve.",
+  BRAND_REQUIRED: "Choose the brand first: this is done for one brand at a time.",
+  ANALYST_REQUIRED: "Your access here is to look only. Figures and downloads need the right to analyse.",
+  ACCESS_WITHDRAWN: "The access to this brand was withdrawn, so the work was stopped.",
+  ROLE_NOT_HELD: "The person's team role does not cover this. Change the team role first.",
+  PROPERTY_ROLE_NOT_ALLOWED: "For a single property a person can look, analyse or approve. Give the whole brand for more.",
+  ADMIN_SEES_EVERYTHING: "An administrator works for the whole client. Change the team role first.",
+  END_IN_THE_PAST: "The end date is in the past. To end access now, take it off the list.",
+  ALREADY_WITHDRAWN: "This access was withdrawn already.",
+  TOO_MUCH_FOR_ONE_FILE: "This is too much for one file. Choose one brand or another month.",
   // Mission 45: platform administrators and seen incidents
   LAST_PLATFORM_ADMIN: "This is the last platform administrator who can act. Add another one first.",
   SELF_ADMINISTRATION: "Nobody changes their own access: another administrator has to do this.",

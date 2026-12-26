@@ -55,6 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core import property_gate
 from brain_nexus.core import takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
@@ -170,7 +171,7 @@ class CentralBrain:
             if req.article is not None:  # W11: approved knowledge, existing content, the request
                 extra = extra + article_pipeline.article_context(self, p, req)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
-                                               extra_items=extra, knowledge=knowledge)
+                                               extra_items=extra, knowledge=knowledge, correlation_id=row.get("correlation_id"))
             plan = self.planner.plan(obj, ctx)
         except ContextScopeError as e:
             row = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.DENIED, reason=e.message,
@@ -521,6 +522,18 @@ class CentralBrain:
                                      "qa_sha256": qa.get("qa_sha256", "")}}
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
 
+    def lease_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, attempt: int) -> None:
+        """Mission 45 (K06): this worker holds the step from now on. Recorded once per attempt and worker, also when the
+        step then has to wait for a free slot, so a worker that dies between taking and starting it leaves a trace."""
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            last = conn.execute(text(
+                "SELECT payload->>'attempt' AS attempt, payload->>'worker_id' AS worker FROM brain_execution_events WHERE"
+                " execution_id = CAST(:e AS uuid) AND step_id = :s AND kind = 'step_leased' ORDER BY seq DESC LIMIT 1"),
+                {"e": execution_id, "s": step_id}).mappings().first()
+        if last is None or (last["attempt"], last["worker"]) != (str(attempt), self.worker_id):
+            self.store.record(tenant_id, brand_id, execution_id, "step_leased",
+                              {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}, step_id=step_id)
+
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
         row = self._row(tenant_id, brand_id, execution_id)
@@ -554,7 +567,8 @@ class CentralBrain:
         step = next((s for s in plan.steps if s.step_id == step_id), None)
         if step is None:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
-        self.store.record(tenant_id, brand_id, execution_id, "step_started", {"attempt": attempt, "at": started_at},
+        self.store.record(tenant_id, brand_id, execution_id, "step_started",
+                          {"attempt": attempt, "at": started_at, "worker_id": self.worker_id},
                           step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
         inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
@@ -881,6 +895,10 @@ class CentralBrain:
             return
         if row.get("spec_workflow_id") == "W01":
             out = onboarding_pipeline.on_onboarding_decision(row, p.actor_id, decision)
+            if decision == "GO":  # Mission 45: the approved proposal becomes a draft property with regions and rights
+                from brain_nexus.core import onboarding_records
+
+                out["records"] = onboarding_records.create(self.db, self.settings, row, p.actor_id)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "onboarding": out},
                               audit_type="brain.approval.recorded")
@@ -1212,6 +1230,12 @@ class CentralBrain:
         the same key with a different request raises ``IdempotencyConflict``. Scope is checked before
         anything is stored (``ContextScopeError``)."""
         self.context_engine.resolve_scope(p, req)
+        if (function := property_gate.function_of(req)) is not None:  # Mission 45: the switches of the property
+            with self.db.scoped(p.scope.tenant_id, req.brand_id) as conn:
+                a = property_gate.check(conn, p.scope.tenant_id, req.brand_id, function, req.property_id,
+                                        rehearsal=bool(req.test_run))
+            if not a.allowed:
+                raise ContextScopeError(str(a.code), str(a.message), 409)
         row, created = self.store.create(
             tenant_id=p.scope.tenant_id, brand_id=req.brand_id, property_id=req.property_id, actor_id=p.actor_id,
             correlation_id=correlation_id, idempotency_key=idempotency_key,

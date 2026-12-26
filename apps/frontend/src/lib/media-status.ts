@@ -35,7 +35,12 @@ export const RELEASE_OPTIONS: readonly [string, string][] = [
 export interface HasStatus {
   media_status?: MediaStatus | null;
   synthetic?: boolean | null;
+  /** How many files a piece has; 0: there is nothing yet that could have an origin. */
+  asset_count?: number | null;
 }
+
+/** A piece of a real run without any file: neither a test fixture nor of unknown origin. */
+export const hasNoFile = (x: HasStatus): boolean => !x.media_status && x.asset_count === 0 && x.synthetic === false;
 
 const plain = (origin: MediaOrigin): MediaStatus => ({
   origin, release: "NOT_APPROVED", reason: ORIGIN[origin].title, code: null, rehearsed: false, development_test: false, approved_by: null, approved_at: null,

@@ -1,11 +1,13 @@
-"""Real provider orders on a worker of their own (Mission 44; PROPOSED ADR-0073, beyond RC4; development only, pre-T00).
+"""Real provider orders on a worker of their own (Mission 44; PROPOSED ADR-0073 and ADR-0076, beyond RC4; pre-T00). A server
+starts this worker only with a signed gate record (``config.generation_gate``).
 
-A production run that a person started in ``real`` mode is stored first and handed to the ``generation`` worker. It is the
+A production run in ``real`` mode is stored first and handed to the ``generation`` worker. It is the
 only worker that holds provider keys; core, media and publisher keep refusing them. ``GenerationRunWorkflow`` has one
 activity, ``generation_execute_run``: ``production_b9c_handover.execute`` with ``generation=True``, which refuses
 
-* a run that is not in real mode, or that no named person started,
-* a run that starts while the client has no live development authorization (PROPOSED ADR-0072).
+* a run that is not in real mode,
+* a run that is neither a client's confirmed paid run (PROPOSED ADR-0076) nor started by a named person while the client has a
+  live development authorization (PROPOSED ADR-0072).
 
 It carries nothing else and decides nothing: every order still passes the sole provider gateway with all its checks.
 

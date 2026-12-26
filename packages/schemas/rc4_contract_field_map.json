@@ -33,21 +33,17 @@
     "K03": {
       "closed": true,
       "counts": {
-        "MAPPED": 8,
+        "MAPPED": 11,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 3,
+        "NO_SOURCE": 0,
         "PROJECTED": 3,
         "rc4_fields": 14
       },
       "mirror_of": "table memory_items",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K03MemoryRecord",
-      "no_source": [
-        "confidence",
-        "expires_at",
-        "retention_rule"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.memory.brand_memory.BrandMemory.add_knowledge",
       "projected": [
@@ -60,19 +56,17 @@
     "K04": {
       "closed": true,
       "counts": {
-        "MAPPED": 5,
+        "MAPPED": 6,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 1,
+        "NO_SOURCE": 0,
         "PROJECTED": 8,
         "rc4_fields": 14
       },
       "implementing_model": "brain_nexus.agents.central_brain.skills_research.Opportunity",
       "missing": [],
       "model": "brain_nexus.agents.central_brain.skills_research.Opportunity",
-      "no_source": [
-        "stream"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.agents.central_brain.skills_research.score_opportunities",
       "projected": [
@@ -123,16 +117,14 @@
         "MAPPED": 10,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 1,
-        "PROJECTED": 15,
+        "NO_SOURCE": 0,
+        "PROJECTED": 16,
         "rc4_fields": 26
       },
       "implementing_model": "brain_nexus.agents.central_brain.contracts.AgentResult",
       "missing": [],
       "model": "brain_nexus.agents.central_brain.contracts.AgentResult",
-      "no_source": [
-        "state:leased"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.agents.central_brain.engine.StepEngine.execute",
       "projected": [
@@ -146,6 +138,7 @@
         "output_refs",
         "error_code",
         "state:queued",
+        "state:leased",
         "state:running",
         "state:awaiting_evidence",
         "state:retry_wait",
@@ -183,20 +176,17 @@
     "K08": {
       "closed": true,
       "counts": {
-        "MAPPED": 10,
+        "MAPPED": 12,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 2,
+        "NO_SOURCE": 0,
         "PROJECTED": 4,
         "rc4_fields": 16
       },
       "implementing_model": "brain_nexus.agents.central_brain.skills_analytics.MetricFact",
       "missing": [],
       "model": "brain_nexus.agents.central_brain.skills_analytics.MetricFact",
-      "no_source": [
-        "numerator_denominator",
-        "confidence"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.agents.central_brain.skills_analytics.metric_facts",
       "projected": [
@@ -210,19 +200,17 @@
     "K09": {
       "closed": true,
       "counts": {
-        "MAPPED": 10,
+        "MAPPED": 11,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 1,
+        "NO_SOURCE": 0,
         "PROJECTED": 2,
         "rc4_fields": 13
       },
       "mirror_of": "brain_nexus.agents.central_brain.skills_prompt.ReleaseOutput",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K09PromptRelease",
-      "no_source": [
-        "memory_scope"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.agents.central_brain.skills_prompt.versioned_release",
       "projected": [
@@ -258,19 +246,17 @@
     "K11": {
       "closed": true,
       "counts": {
-        "MAPPED": 5,
+        "MAPPED": 6,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 1,
+        "NO_SOURCE": 0,
         "PROJECTED": 4,
         "rc4_fields": 10
       },
       "mirror_of": "brain_nexus.agents.central_brain.skills_security.AccessOutput",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K11AccessGrant",
-      "no_source": [
-        "retention_rule"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.agents.central_brain.skills_security.security_access (grant stage)",
       "projected": [
@@ -349,23 +335,22 @@
         "MAPPED": 8,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 3,
-        "PROJECTED": 7,
+        "NO_SOURCE": 0,
+        "PROJECTED": 10,
         "rc4_fields": 18
       },
       "mirror_of": "table incidents (watchdog SQLite state)",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K17Incident",
-      "no_source": [
-        "brand_id",
-        "property_id",
-        "task_id"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "brain_nexus.analytics.watchdog.detector.evaluate",
       "projected": [
         "event_id",
         "tenant_id",
+        "brand_id",
+        "property_id",
+        "task_id",
         "version",
         "evidence_refs",
         "status",
@@ -408,19 +393,17 @@
     "K19": {
       "closed": true,
       "counts": {
-        "MAPPED": 15,
+        "MAPPED": 16,
         "MISSING": 0,
         "NOT_APPLICABLE": 0,
-        "NO_SOURCE": 1,
+        "NO_SOURCE": 0,
         "PROJECTED": 13,
         "rc4_fields": 29
       },
       "mirror_of": "table usage_records",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K19UsageRecord",
-      "no_source": [
-        "payload:provider_account_ref"
-      ],
+      "no_source": [],
       "not_applicable": [],
       "producer": "POST /sandbox/v1/usage/records (brain_nexus.sandbox.usage_router)",
       "projected": [
@@ -990,10 +973,22 @@
     {
       "contract": "K03",
       "field": "confidence",
-      "reason": "nobody rates how sure a memory entry is, and the system does not invent a rating",
+      "implemented_by": [
+        "table memory_items.confidence",
+        "table memory_items.confidence_reason"
+      ],
+      "note": "stated by the person who added the entry",
+      "schema_paths": [
+        "confidence",
+        "confidence_reason"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/confidence",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K03",
@@ -1015,18 +1010,38 @@
     {
       "contract": "K03",
       "field": "expires_at",
-      "reason": "a memory entry has no end date: it counts until it is replaced or retracted",
+      "implemented_by": [
+        "table memory_items.expires_at"
+      ],
+      "note": "null: the entry has no end date",
+      "schema_paths": [
+        "expires_at"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/expires_at",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K03",
       "field": "retention_rule",
-      "reason": "the owner has not decided how long brand memory is kept",
+      "implemented_by": [
+        "table memory_items.retention_rule"
+      ],
+      "note": "until_replaced or until_end_date",
+      "schema_paths": [
+        "retention_rule"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/2/fields/retention_rule",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K03",
@@ -1073,10 +1088,22 @@
     {
       "contract": "K04",
       "field": "stream",
-      "reason": "no step assigns one of the traffic streams",
+      "implemented_by": [
+        "brain_nexus.agents.central_brain.skills_research.Opportunity.stream",
+        "brain_nexus.agents.central_brain.skills_research.Opportunity.stream_reason"
+      ],
+      "note": "from the kind and the lifetime of the signal",
+      "schema_paths": [
+        "stream",
+        "stream_reason"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/3/fields/stream",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K04",
@@ -1434,7 +1461,7 @@
       "contract": "K06",
       "field": "lease_until",
       "note": "the lease is the Temporal activity timeout; no lease expiry on the record",
-      "projected_from": "steps.started_at plus the plan's timeout, while the step runs",
+      "projected_from": "the time the step was taken plus the plan's timeout, while a worker holds it",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/fields/lease_until",
       "status": "PROJECTED",
       "tier": "field"
@@ -1553,9 +1580,9 @@
     {
       "contract": "K06",
       "field": "leased",
-      "reason": "taking and starting a step is one moment here; no state lies between them",
+      "projected_from": "brain_execution_events step_leased without a later step_started",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/5/states/1",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "state"
     },
     {
@@ -1950,10 +1977,22 @@
     {
       "contract": "K08",
       "field": "numerator_denominator",
-      "reason": "the platforms' exports give the finished figure, never its two parts",
+      "implemented_by": [
+        "brain_nexus.agents.central_brain.skills_analytics.MetricFact.numerator",
+        "brain_nexus.agents.central_brain.skills_analytics.MetricFact.denominator"
+      ],
+      "note": "of a rate, when its source gives them",
+      "schema_paths": [
+        "numerator",
+        "denominator"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/numerator_denominator",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "number",
+        "null"
+      ]
     },
     {
       "contract": "K08",
@@ -2085,10 +2124,22 @@
     {
       "contract": "K08",
       "field": "confidence",
-      "reason": "a recorded number is not an estimate; no confidence is made up",
+      "implemented_by": [
+        "brain_nexus.agents.central_brain.skills_analytics.MetricFact.confidence",
+        "brain_nexus.agents.central_brain.skills_analytics.MetricFact.confidence_reason"
+      ],
+      "note": "of an estimate only",
+      "schema_paths": [
+        "confidence",
+        "confidence_reason"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/7/fields/confidence",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K08",
@@ -2203,11 +2254,19 @@
     {
       "contract": "K09",
       "field": "memory_scope",
-      "note": "the prompt's scope section is text; no typed memory read/write policy",
-      "reason": "a prompt release has no memory rule of its own; row security limits every step to its brand",
+      "implemented_by": [
+        "brain_nexus.agents.central_brain.skills_prompt.ReleaseOutput.links.memory_scope"
+      ],
+      "note": "the engine's rule for every step",
+      "schema_paths": [
+        "links.memory_scope"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/8/fields/memory_scope",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "object"
+      ]
     },
     {
       "contract": "K09",
@@ -2617,10 +2676,20 @@
     {
       "contract": "K11",
       "field": "retention_rule",
-      "reason": "no retention rule is stored per connector grant",
+      "implemented_by": [
+        "brain_nexus.agents.central_brain.skills_security.AccessOutput.grant.retention_rule"
+      ],
+      "note": "stated in the request, covered by its approval",
+      "schema_paths": [
+        "grant.retention_rule"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/10/fields/retention_rule",
-      "status": "NO_SOURCE",
-      "tier": "field"
+      "status": "MAPPED",
+      "tier": "field",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K11",
@@ -2745,7 +2814,7 @@
       "contract": "K17",
       "field": "event_id",
       "note": "the watchdog journal (events.seq) records incident.opened; the incident row has no event id",
-      "projected_from": "watchdog events.seq",
+      "projected_from": "watchdog events.seq, else automation_schedule_fires",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/event_id",
       "status": "PROJECTED",
       "tier": "field"
@@ -2754,7 +2823,7 @@
       "contract": "K17",
       "field": "tenant_id",
       "note": "the watchdog scope is a service scope string, not a tenant",
-      "projected_from": "the platform operator (services are platform-wide)",
+      "projected_from": "the platform operator, or the client whose automation stopped",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/tenant_id",
       "status": "PROJECTED",
       "tier": "field"
@@ -2762,25 +2831,25 @@
     {
       "contract": "K17",
       "field": "brand_id",
-      "reason": "the watchdog watches services of the whole platform, not of one client's work",
+      "projected_from": "automation_schedule_fires.brand_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/brand_id",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "property_id",
-      "reason": "the watchdog watches services of the whole platform, not of one client's work",
+      "projected_from": "brain_executions.property_id of the failed run",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/property_id",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
       "contract": "K17",
       "field": "task_id",
-      "reason": "the watchdog watches services of the whole platform, not of one client's work",
+      "projected_from": "automation_runs.production_run_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/16/fields/task_id",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "field"
     },
     {
@@ -3522,10 +3591,20 @@
     {
       "contract": "K19",
       "field": "provider_account_ref",
-      "reason": "usage lines do not name the account at the provider",
+      "implemented_by": [
+        "table usage_records.provider_account_ref"
+      ],
+      "note": "a reference to the account, never a key",
+      "schema_paths": [
+        "provider_account_ref"
+      ],
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/provider_account_ref",
-      "status": "NO_SOURCE",
-      "tier": "payload"
+      "status": "MAPPED",
+      "tier": "payload",
+      "types": [
+        "string",
+        "null"
+      ]
     },
     {
       "contract": "K20",

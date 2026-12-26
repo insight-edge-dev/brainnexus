@@ -13,6 +13,7 @@ from contextlib import contextmanager
 
 from sqlalchemy import Connection, create_engine, text
 
+from brain_nexus.core.access_scope import READING
 
 CONNECT_TIMEOUT_S = 15  # the driver's own default is 130 s: a wrong port looked like a hanging program (D-55)
 
@@ -31,6 +32,9 @@ class Database:
                 text("SELECT set_config('app.tenant_id', :t, true), set_config('app.brand_id', :b, true)"),
                 {"t": tenant_id, "b": brand_id or ""},
             )
+            if (reading := READING.get()) is not None:  # Mission 45: a person with chosen brands reads only those
+                conn.execute(text("SELECT set_config(k, v, true) FROM unnest(CAST(:k AS text[]), CAST(:v AS text[])) AS s(k, v)"),
+                             {"k": list(reading.settings()), "v": list(reading.settings().values())})
             yield conn
 
     def dispose(self) -> None:

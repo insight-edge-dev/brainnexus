@@ -86,6 +86,7 @@ import type {
   PromptRegistryOut,
   PromptRollbackCreate,
   PromptRollbackResult,
+  PromptTargetList,
   ReceiptList,
   ReconcileReport,
   RecoveryControlsOut,
@@ -118,6 +119,7 @@ import type {
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { clientPath } from "./client-read";
+import { openBrandHeader } from "./open-brand";
 
 export class SandboxApiError extends Error {
   constructor(
@@ -150,7 +152,7 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
       method: "GET",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...openBrandHeader() },
       cache: "no-store",
     });
   } catch {
@@ -256,7 +258,7 @@ export async function sandboxPatch<T>(path: string, body: unknown, fetchImpl: ty
 
 async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   let res: Response;
-  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json", ...openBrandHeader() };
   if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
@@ -386,6 +388,7 @@ export const sandboxApi = {
   // W21 prompt optimization (a release pending a human; never promoted automatically)
   promptOptimizations: (brandId: string) =>
     sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
+  promptTargets: (brandId: string) => sandboxGet<PromptTargetList>(`prompts/targets?${new URLSearchParams({ brand_id: brandId })}`),
   promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
     sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
   rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>

@@ -31,6 +31,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.embeddings import (
     Embedder,
@@ -210,6 +211,11 @@ class MemoryIntelligence:
     # ---- review / revocation ------------------------------------------------------------------------------------
     def review(self, p: Principal, brand_id: str, chunk_id: uuid.UUID, decision: str, note: str = "") -> uuid.UUID:
         """Independent human approval/rejection (append-only). Self-approval and non-human reviewers refused."""
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            return self.review_in(conn, p, brand_id, chunk_id, decision, note)
+
+    def review_in(self, conn: Connection, p: Principal, brand_id: str, chunk_id: uuid.UUID, decision: str, note: str = "") -> uuid.UUID:
+        """``review`` inside the caller's (tenant and brand scoped) transaction."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         require_role(p, EDITOR_ROLE)
         if not p.human:
@@ -217,50 +223,55 @@ class MemoryIntelligence:
         if decision not in {"APPROVED", "REJECTED"}:
             raise ValueError("decision must be APPROVED or REJECTED")
         rid = uuid.uuid4()
-        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            row = conn.execute(text("SELECT actor_id FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
-                               {"c": chunk_id, "b": brand_id}).first()
-            if row is None:
-                raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
-            if row[0] == p.actor_id:
-                raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the author cannot review their own memory")
-            conn.execute(text(
-                "INSERT INTO memory_chunk_reviews (review_id, tenant_id, brand_id, chunk_id, decision, reviewer_id,"
-                " reviewer_human, note) VALUES (:r, :t, :b, :c, :d, :a, true, :n)"),
-                {"r": rid, "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "d": decision, "a": p.actor_id,
-                 "n": note or None})
-            self._audit(conn, p, "memory.reviewed", str(chunk_id), {"decision": decision})
+        row = conn.execute(text("SELECT actor_id FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
+                           {"c": chunk_id, "b": brand_id}).first()
+        if row is None:
+            raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
+        if is_same_person(conn, p.scope.tenant_id, p, row[0]):
+            raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the author cannot review their own memory")
+        conn.execute(text(
+            "INSERT INTO memory_chunk_reviews (review_id, tenant_id, brand_id, chunk_id, decision, reviewer_id,"
+            " reviewer_human, note) VALUES (:r, :t, :b, :c, :d, :a, true, :n)"),
+            {"r": rid, "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "d": decision, "a": p.actor_id,
+             "n": note or None})
+        self._audit(conn, p, "memory.reviewed", str(chunk_id), {"decision": decision})
         return rid
 
     def revoke(self, p: Principal, brand_id: str, chunk_id: uuid.UUID, reason: str) -> bool:
         """Excludes the chunk from every retrieval path from now on. Audited. Idempotent (False if already)."""
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            done, entries = self.revoke_in(conn, p, brand_id, chunk_id, reason)
+        revocation.publish(revocation.TombstoneLedger.from_settings(self.settings), entries)
+        return done
+
+    def revoke_in(self, conn: Connection, p: Principal, brand_id: str, chunk_id: uuid.UUID,
+                  reason: str) -> tuple[bool, list[dict[str, Any]]]:
+        """``revoke`` inside the caller's (tenant and brand scoped) transaction; the caller publishes the ledger entries."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         require_role(p, EDITOR_ROLE)
         if not reason or not reason.strip():
             raise ValueError("revocation reason is required")
-        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            if conn.execute(text("SELECT 1 FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
-                            {"c": chunk_id, "b": brand_id}).first() is None:
-                raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
-            done = conn.execute(text(
-                "INSERT INTO memory_revocations (revocation_id, tenant_id, brand_id, chunk_id, reason, actor_id)"
-                " VALUES (:r, :t, :b, :c, :why, :a) ON CONFLICT (chunk_id) DO NOTHING RETURNING revocation_id"),
-                {"r": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "why": reason[:500],
-                 "a": p.actor_id}).first() is not None
-            entries, held = [], []
-            if done:  # M38 lane I: tombstone (survives restore/replay/re-ingest) + hold derived artefacts
-                nh = conn.execute(text("SELECT normalized_sha256 FROM memory_chunks WHERE chunk_id=:c"),
-                                  {"c": chunk_id}).scalar_one()
-                entries.append(revocation.record(
-                    conn, tenant_id=p.scope.tenant_id, brand_id=brand_id, kind="memory_chunk", subject_id=str(chunk_id),
-                    content_sha256=nh, source_event="memory.revoked", reason=reason, actor_id=p.actor_id))
-                held = revocation.sweep_conn(conn, p.scope.tenant_id, brand_id, entries)
-            self._audit(conn, p, "memory.revoked", str(chunk_id),
-                        {"reason": reason[:200], "new": done, "holds": len(held),
-                         "tombstone_id": entries[0]["tombstone_id"] if entries else None},
-                        EventStatus.accepted if done else EventStatus.duplicate)
-        revocation.publish(revocation.TombstoneLedger.from_settings(self.settings), entries)
-        return done
+        if conn.execute(text("SELECT 1 FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
+                        {"c": chunk_id, "b": brand_id}).first() is None:
+            raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
+        done = conn.execute(text(
+            "INSERT INTO memory_revocations (revocation_id, tenant_id, brand_id, chunk_id, reason, actor_id)"
+            " VALUES (:r, :t, :b, :c, :why, :a) ON CONFLICT (chunk_id) DO NOTHING RETURNING revocation_id"),
+            {"r": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "why": reason[:500],
+             "a": p.actor_id}).first() is not None
+        entries, held = [], []
+        if done:  # M38 lane I: tombstone (survives restore/replay/re-ingest) + hold derived artefacts
+            nh = conn.execute(text("SELECT normalized_sha256 FROM memory_chunks WHERE chunk_id=:c"),
+                              {"c": chunk_id}).scalar_one()
+            entries.append(revocation.record(
+                conn, tenant_id=p.scope.tenant_id, brand_id=brand_id, kind="memory_chunk", subject_id=str(chunk_id),
+                content_sha256=nh, source_event="memory.revoked", reason=reason, actor_id=p.actor_id))
+            held = revocation.sweep_conn(conn, p.scope.tenant_id, brand_id, entries)
+        self._audit(conn, p, "memory.revoked", str(chunk_id),
+                    {"reason": reason[:200], "new": done, "holds": len(held),
+                     "tombstone_id": entries[0]["tombstone_id"] if entries else None},
+                    EventStatus.accepted if done else EventStatus.duplicate)
+        return done, entries
 
     # ---- retrieval ----------------------------------------------------------------------------------------------
     def _candidates(self, conn: Connection, p: Principal, brand_id: str, qvec: list[float], limit: int,
