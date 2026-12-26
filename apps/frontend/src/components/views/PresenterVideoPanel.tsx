@@ -87,7 +87,7 @@ function Readiness({ r }: { r: PresenterReadiness }) {
         {r.heygen_rate_configured ? "configured" : "PENDING_OWNER"} · renderer {r.renderer_available ? "available" : "unavailable"} · consent registry {r.consent_registry}
       </span>
       {r.consents.length === 0 ? (
-        <span className="small muted" data-testid="presenter-no-consent">No avatar consent is recorded. HeyGen requests are held; mock needs none.</span>
+        <span className="small muted" data-testid="presenter-no-consent">No avatar consent is recorded. A real presenter video waits for it; a simulated one needs none.</span>
       ) : (
         <ul className="small" data-testid="presenter-consents">
           {r.consents.map((c) => (
@@ -186,9 +186,9 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
     <section className="card" data-testid="presenter-panel">
       <div className="card-head">
         <div>
-          <h2>Presenter video segment (W08 long-form · W09 Shorts)</h2>
+          <h2>Presenter video</h2>
           <p>
-            One avatar presenter clip through the provider gateway. Mock renders a <SyntheticLabel /> placeholder; HeyGen needs recorded consent and every
+            One clip with the presenter. A simulated one is a <SyntheticLabel /> placeholder; HeyGen needs recorded consent and every
             human activation record (paid execution is OFF).
           </p>
         </div>
@@ -210,7 +210,7 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
               setDraft((d) => ({ ...d, provider, ...(provider === "mock" ? { avatarId: "mock-avatar", voiceId: "mock-voice" } : { avatarId: "", voiceId: "" }) }));
               setEstimate(null);
             }}>
-            <option value="mock">Mock (synthetic placeholder, no spend)</option>
+            <option value="mock">Simulated (test placeholder, no spend)</option>
             <option value="heygen">HeyGen (gated: consent + activation records)</option>
           </select>
         </div>
@@ -218,8 +218,8 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
           <label htmlFor={ids.workflow}>Format</label>
           <select id={ids.workflow} className="select" value={draft.workflow} disabled={busy} data-testid="presenter-workflow"
             onChange={(e) => { setDraft((d) => ({ ...d, workflow: e.target.value as "W08" | "W09" })); setEstimate(null); }}>
-            <option value="W08">W08 long-form · 16:9 · long_form_intro</option>
-            <option value="W09">W09 Shorts · 9:16 · short_presenter</option>
+            <option value="W08">Long video · 16:9 · introduction</option>
+            <option value="W09">Short · 9:16 · presenter</option>
           </select>
         </div>
         <div className="field span-2" data-testid="presenter-catalog" data-state={cat?.state ?? catalog.state.status}>
@@ -263,7 +263,7 @@ export function PresenterVideoPanel({ brandId }: { brandId: string }) {
         <div className="field span-2">
           <label htmlFor={ids.script}>Presenter script</label>
           <textarea id={ids.script} className="textarea" maxLength={MAX_SCRIPT_CHARS} value={draft.script} disabled={busy} data-testid="presenter-script"
-            placeholder="Short educational intro. Synthetic content only: no client data." onChange={(e) => setDraft((d) => ({ ...d, script: e.target.value }))} />
+            placeholder="Short educational intro. Test content only: no client data." onChange={(e) => setDraft((d) => ({ ...d, script: e.target.value }))} />
           <span className="field-hint">{draft.script.length} / {MAX_SCRIPT_CHARS} characters. The same script, avatar, voice and settings return the first result (no second billable render).</span>
         </div>
         <div className="field">

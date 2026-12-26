@@ -446,16 +446,14 @@
         "MAPPED": 11,
         "MISSING": 0,
         "NOT_APPLICABLE": 1,
-        "NO_SOURCE": 1,
-        "PROJECTED": 6,
+        "NO_SOURCE": 0,
+        "PROJECTED": 7,
         "rc4_fields": 19
       },
       "mirror_of": "table credit_ledger_entries",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K20CreditLedgerEntry",
-      "no_source": [
-        "payload:price_version"
-      ],
+      "no_source": [],
       "not_applicable": [
         "property_id"
       ],
@@ -464,6 +462,7 @@
         "version",
         "evidence_refs",
         "status",
+        "payload:price_version",
         "payload:policy_version",
         "payload:approval_ref",
         "payload:reservation_microcredits"
@@ -476,17 +475,14 @@
         "MAPPED": 7,
         "MISSING": 0,
         "NOT_APPLICABLE": 3,
-        "NO_SOURCE": 2,
-        "PROJECTED": 8,
+        "NO_SOURCE": 0,
+        "PROJECTED": 10,
         "rc4_fields": 20
       },
       "mirror_of": "table client_entitlements",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K21ClientEntitlement",
-      "no_source": [
-        "payload:valid_until",
-        "payload:payment_verification_ref"
-      ],
+      "no_source": [],
       "not_applicable": [
         "brand_id",
         "property_id",
@@ -501,6 +497,8 @@
         "payload:state",
         "payload:feature_ids",
         "payload:valid_from",
+        "payload:valid_until",
+        "payload:payment_verification_ref",
         "payload:checkout_enabled"
       ],
       "schema": "packages/schemas/k21_entitlement.schema.json"
@@ -3455,7 +3453,7 @@
       "contract": "K19",
       "field": "native_currency",
       "note": "the currency is on the rate card; a line is priced at read time",
-      "projected_from": "usage_rate_cards",
+      "projected_from": "usage_rate_cards or provider_requests",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/native_currency",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3464,7 +3462,7 @@
       "contract": "K19",
       "field": "native_cost_microunits",
       "note": "computed by usage_meter.price_line at read time, not stored",
-      "projected_from": "usage_meter.price_line",
+      "projected_from": "commercial.orders.cost, else usage_meter.price_line",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/native_cost_microunits",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3473,7 +3471,7 @@
       "contract": "K19",
       "field": "inr_cost_micropaisa",
       "note": "computed from FX evidence at read time, not stored",
-      "projected_from": "usage_meter.price_line with usage_fx_records",
+      "projected_from": "usage_price_locks, else usage_meter.price_line with usage_fx_records",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/inr_cost_micropaisa",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3481,7 +3479,7 @@
     {
       "contract": "K19",
       "field": "rate_version",
-      "projected_from": "usage_rate_cards.version",
+      "projected_from": "usage_price_locks or usage_rate_cards.version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/rate_version",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3489,7 +3487,7 @@
     {
       "contract": "K19",
       "field": "fx_ref",
-      "projected_from": "usage_fx_records.fx_id",
+      "projected_from": "usage_price_locks or usage_fx_records.fx_id",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K19-usage.schema.json#/properties/fx_ref",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3566,6 +3564,7 @@
       "implemented_by": [
         "table credit_ledger_entries.brand_id"
       ],
+      "note": "null = the client's own wallet",
       "schema_paths": [
         "brand_id"
       ],
@@ -3573,13 +3572,14 @@
       "status": "MAPPED",
       "tier": "field",
       "types": [
-        "string"
+        "string",
+        "null"
       ]
     },
     {
       "contract": "K20",
       "field": "property_id",
-      "note": "credit wallets are brand-level by design; an entry is never property-scoped",
+      "note": "credit wallets belong to a client or a brand by design; an entry is never property-scoped",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/19/fields/property_id",
       "status": "NOT_APPLICABLE",
       "tier": "field"
@@ -3698,7 +3698,7 @@
       "implemented_by": [
         "table credit_ledger_entries.kind"
       ],
-      "note": "grant/reserve/settle/release; adjustment and expiry entries do not exist",
+      "note": "grant/reserve/settle/release/adjustment/expiry",
       "schema_paths": [
         "kind"
       ],
@@ -3735,10 +3735,10 @@
     {
       "contract": "K20",
       "field": "price_version",
-      "note": "price book entries are versioned; an entry does not reference the version used",
-      "reason": "an entry states an amount, not the unit price it came from",
+      "note": "on the reservation row (credit_reservations.price_version)",
+      "projected_from": "credit_reservations.price_version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K20-credit-ledger.schema.json#/properties/price_version",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
@@ -3867,7 +3867,7 @@
     {
       "contract": "K21",
       "field": "evidence_refs",
-      "projected_from": "tenant_lifecycle_events",
+      "projected_from": "tenant_lifecycle_events, client_subscription_events",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/20/fields/evidence_refs",
       "status": "PROJECTED",
       "tier": "field"
@@ -3918,7 +3918,7 @@
       "contract": "K21",
       "field": "plan_version",
       "note": "the plan row has a version; the entitlement references plan_id only",
-      "projected_from": "subscription_plans.version",
+      "projected_from": "client_subscriptions.plan_version, else subscription_plans.version",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/plan_version",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3927,7 +3927,7 @@
       "contract": "K21",
       "field": "state",
       "note": "the client lifecycle (onboarding/active/suspended/archived) is on the tenant row",
-      "projected_from": "tenants.status",
+      "projected_from": "client_subscriptions.state, else tenants.status",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/state",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3976,7 +3976,7 @@
     {
       "contract": "K21",
       "field": "valid_from",
-      "projected_from": "the first activation in tenant_lifecycle_events",
+      "projected_from": "client_subscriptions.period_start, else the first activation in tenant_lifecycle_events",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/valid_from",
       "status": "PROJECTED",
       "tier": "payload"
@@ -3984,18 +3984,18 @@
     {
       "contract": "K21",
       "field": "valid_until",
-      "reason": "no end date is agreed with any client",
+      "projected_from": "client_subscriptions.period_end",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/valid_until",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K21",
       "field": "payment_verification_ref",
-      "note": "no payment gateway exists (commercial inputs PENDING_OWNER)",
-      "reason": "no payment is ever taken",
+      "note": "payments are simulated only (commercial inputs PENDING_OWNER)",
+      "projected_from": "payment_events of the subscription's documents (simulated)",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K21-entitlement.schema.json#/properties/payment_verification_ref",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {

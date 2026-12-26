@@ -108,6 +108,18 @@
       "title": "Recorded By",
       "type": "string"
     },
+    "replaces": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Replaces"
+    },
     "request_id": {
       "title": "Request Id",
       "type": "string"
@@ -138,7 +150,8 @@
       "enum": [
         "MOCK_GATEWAY",
         "RECORDED_EXPORT",
-        "SYNTHETIC"
+        "SYNTHETIC",
+        "PROVIDER_GATEWAY"
       ],
       "title": "Source",
       "type": "string"

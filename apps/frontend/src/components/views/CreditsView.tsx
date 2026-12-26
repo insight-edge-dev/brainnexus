@@ -26,6 +26,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { RealFigures } from "../m45/commercial/RealFigures";
 import { CreditRunForm } from "./UsageForms";
 import { Opt } from "./UsageView";
 
@@ -44,9 +45,9 @@ function Delta({ value }: { value: number }) {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · W30"
+      eyebrow="Insights"
       title="Credit Ledger"
-      subtitle="Synthetic test credits only: the sandbox wallet, its append-only ledger, reservations, settlements and releases, the reconciliation of entries against the balance, and the price book (synthetic or pending-owner rates, never commercial). Nothing here bills, collects a payment, issues an invoice or buys a top-up; credits have no monetary value."
+      subtitle="The test credits of a brand: balance, what was reserved and used, and the price list behind it. Test credits are not money, and nothing is billed here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -430,6 +431,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
     <>
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
+        {offline ? null : <RealFigures what="credits" />}
         {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and W30 runs" />}
         <Notice tone="info">
           Synthetic test credits are a sandbox unit with no monetary value. Usage evidence is on <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}

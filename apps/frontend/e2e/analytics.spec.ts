@@ -127,8 +127,8 @@ test("W18 form offline: visible, cannot submit, states that self-approval is ref
   await page.goto("/analytics");
   const form = page.getByTestId("w18-form");
   await expect(form).toBeVisible();
-  await expect(form).toContainText("Offline Demo Mode: submitting is disabled");
-  await expect(form.getByTestId("requester-notice")).toContainText("SELF_APPROVAL");
+  await expect(form).toContainText("not possible in the offline demonstration");
+  await expect(form.getByTestId("requester-notice")).toContainText("refuses a decision by the requester");
   await expect(page.getByTestId("w18-submit")).toBeDisabled();
   await expect(page.getByTestId("w18-sources")).toBeDisabled();
   expect(calls).toEqual([]);

@@ -13,15 +13,15 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, numOrNull, useActor } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W01"
+      eyebrow="Operations"
       title="Brand Onboarding"
-      subtitle="A02 proposes the universe and measurable objectives (no commercial destination assumed), A46 the deny-by-default namespace and access manifest with an isolation test, A41 the versioned policy manifest, A45 the operational environment (vault references only; connection tests not run), A48 the memory namespaces and A01 the launch preparation plan with a readiness checklist. Everything is a proposal: a named human other than the requester decides in Approvals. Nothing is written to memory, activated or published."
+      subtitle="Prepares a new brand: goals, access, rules, connections, memory and a launch checklist. Everything is a proposal until a second person approves it. Nothing is switched on or published."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -48,7 +48,7 @@ function RunDetail({ r }: { r: OnboardingResult }) {
       title={<>{r.mode === "new_brand_proposal" ? `New brand proposal: ${r.proposed_brand_name ?? "unnamed"}` : `Onboarding ${r.brand_id ?? "brand"}`} <SyntheticLabel /></>}
       approvalWhat="whether these onboarding manifests are accepted (approval writes no memory and activates nothing)"
       extraKinds={["NOT_ACTIVE"]}
-      stepsFallback={<p className="muted">The W01 summary carries the six manifests below, not a per-step trace. See the step gates above.</p>}
+      stepsFallback={<p className="muted">Below are the six parts of the plan.</p>}
     >
       <dl className="kv">
         <dt>Readiness</dt>
@@ -187,7 +187,7 @@ function OnboardingForm({ brandId, offline, actorId, onDone }: { brandId: string
   }
   if (connector || vaultRef) {
     if (!PATTERNS.connector.test(connector)) errors.push("Connector ID: letters, digits, _ . - only");
-    if (!PATTERNS.vaultRef.test(vaultRef)) errors.push("Credential: a sandbox vault reference (sandbox/<tenant>/<brand>/<connector>/<name> under the vault scheme), never a secret");
+    if (!PATTERNS.vaultRef.test(vaultRef)) errors.push("Credential: where it is kept, never the secret itself");
   }
   const ready = !offline && errors.length === 0;
 
@@ -230,12 +230,11 @@ function OnboardingForm({ brandId, offline, actorId, onDone }: { brandId: string
       <div className="card-head">
         <div>
           <h2>Request onboarding</h2>
-          <p>Runs W01 once in the sandbox. Credentials are vault references only (a secret-looking value is refused). Preferences and policy rules can be sent through the API; W26 applies policy changes.</p>
+          <p>Prepares the plan once. Enter where a credential is kept, never the secret itself: it is refused.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-mode`}>Mode</label>
@@ -300,7 +299,7 @@ function OnboardingForm({ brandId, offline, actorId, onDone }: { brandId: string
         {!offline && <FormErrors errors={errors} testId="w01-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w01-submit">
-            <Icon name="brand" size={14} /> {busy ? "Running onboarding…" : "Run onboarding (W01)"}
+            <Icon name="brand" size={14} /> {busy ? "Running onboarding…" : "Prepare the plan"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

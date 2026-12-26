@@ -83,6 +83,12 @@ def is_platform_admin(p: Principal) -> bool:
             and p.scope.tenant_id == operator_tenant() and p.scope.brand_id is None)
 
 
+def is_client_person(p: Principal) -> bool:
+    """Mission 45: somebody signed in for a client organization (a browser session outside the operator tenant). Which
+    AI services the platform uses, and what they cost it, is not for them. Development tokens are not people."""
+    return p.session_id is not None and p.scope.tenant_id != operator_tenant()
+
+
 def require_platform_admin(p: Principal) -> None:
     if PLATFORM_ADMIN_ROLE not in p.roles:
         raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required")
@@ -489,6 +495,9 @@ class ClientStore:
         require_platform_admin(p)
         with self.db.scoped(tenant_id) as conn:
             ch, ent = self._plan_change(conn, tenant_id, body["plan_id"])
+            if conn.execute(text("SELECT 1 FROM client_subscriptions WHERE tenant_id=:t AND state <> 'expired'"), {"t": tenant_id}).first():
+                raise ClientError(409, "SUBSCRIPTION_DECIDES_PLAN", "this client has a subscription; change the plan there, so that the"
+                                  " price, the credits and the limits stay together")
             if (ch["client_version"], ch["limits_version"]) != (body["expected_client_version"], body["expected_limits_version"]):
                 raise ClientError(409, "VERSION_CONFLICT", "the client or its limits changed since they were read",
                                   {"client_version": ch["client_version"], "limits_version": ch["limits_version"]})
@@ -752,7 +761,7 @@ class ClientStore:
                 "automation_id")
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
-                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND {bf} ORDER BY brand_id"),
+                f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT NULL AND {bf} ORDER BY brand_id"),
                 args).mappings()]
             supplier = None
             if internal:
@@ -780,11 +789,17 @@ class ClientStore:
 
     # ---- execution guard -------------------------------------------------------------------------------------
     @staticmethod
-    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False) -> None:
+    def require_executable(conn: Connection, tenant_id: str, *, synthetic_test: bool = False, new_work: bool = True) -> None:
+        """``new_work``: nothing new starts under a subscription that is over, suspended or not started (Mission 45); work that
+        was accepted before is finished. A test run is free and needs none."""
         st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tenant_id}).scalar()
         if st is None:
             raise ClientError(404, "NOT_FOUND", "client not found")
         if st == "active" or (st == "onboarding" and synthetic_test):
+            if new_work and not synthetic_test:
+                from brain_nexus.core.commercial import subscriptions
+
+                subscriptions.allowed(conn, tenant_id)
             return
         raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: new execution is refused")
 
