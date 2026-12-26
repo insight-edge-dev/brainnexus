@@ -30,7 +30,6 @@ import {
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { RowEditor, type Row } from "../forms/RowEditor";
 import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { FormErrors, RequesterNotice, SubmissionOutcome, errText, newKey } from "../forms/shared";
@@ -104,16 +103,15 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
     <section className="card" data-testid="w02-form">
       <div className="card-head">
         <div>
-          <h2>Submit a historical backfill (W02)</h2>
-          <p>Manual export or synthetic fixture sources with their historical records. Nothing is fetched; a blank value stays Missing with its reason, never 0.</p>
+          <h2>Submit a historical backfill</h2>
+          <p>Manual export or test data sources with their historical records. Nothing is fetched; an empty value stays missing and never becomes 0.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked.</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration. The fields stay editable so the validation can be checked.</Notice>}
         <div className="form-grid">
           <div className="field">
-            <label htmlFor={`${id}-trigger`}>W02 trigger</label>
+            <label htmlFor={`${id}-trigger`}>Why now</label>
             <select id={`${id}-trigger`} className="select" value={trigger} onChange={(e) => setTrigger(e.target.value)}>
               {W02_TRIGGERS.map((t) => (
                 <option key={t} value={t}>
@@ -128,14 +126,14 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
           <TextField id={`${id}-cs`} label="Content window start (UTC, optional)" value={contentStart} onChange={setContentStart} />
           <TextField id={`${id}-ce`} label="Content window end (UTC, optional)" value={contentEnd} onChange={setContentEnd} />
         </div>
-        <RowEditor title="Sources (manual export or synthetic fixture only)" noun="Source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w02-sources" />
+        <RowEditor title="Sources (manual export or test data only)" noun="Source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w02-sources" />
         <RowEditor title="Historical records" noun="Record" fields={RECORD_FIELDS} rows={records} onChange={setRecords} makeRow={recordRow} max={300} testId="w02-records" />
         <TextField id={`${id}-note`} label="Note (optional; treated as data)" value={note} onChange={setNote} maxLength={500} />
         <FormErrors errors={errors} testId="w02-form-errors" />
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(backfillBody(draft))} data-testid="w02-submit">
-            <Icon name="database" size={14} /> {s.busy ? "Submitting…" : "Submit backfill (W02)"}
+            <Icon name="database" size={14} /> {s.busy ? "Submitting…" : "Submit backfill"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
@@ -150,7 +148,7 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
   const [trigger, setTrigger] = useState<string>("manual_observation");
   const variant = useVariant(W03_VARIANTS);
   const [sources, setSources] = useState<Row[]>([sourceRow(0)]);
-  const [signals, setSignals] = useState<Row[]>([{ ...signalRow(0), topic: "synthetic sample topic", claim: "synthetic sample claim" }]);
+  const [signals, setSignals] = useState<Row[]>([{ ...signalRow(0), topic: "test sample topic", claim: "test sample claim" }]);
   const [note, setNote] = useState("");
   const s = useSubmit(researchApi.submitSignals, onDone);
   const draft = { brandId, trigger, variant: variant.value, sources, signals, note };
@@ -159,19 +157,18 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
     <section className="card" data-testid="w03-form">
       <div className="card-head">
         <div>
-          <h2>Submit observed signals (W03)</h2>
+          <h2>Submit observed signals</h2>
           <p>
-            Candidate signals from manual or synthetic sources. A claim is untrusted until verified; conflicting evidence is held and unverified signals stay pending evidence.
+            Candidate signals from manual or test sources. A claim is untrusted until verified; conflicting evidence is held and unverified signals stay pending evidence.
             Nothing is dispatched.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked.</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration. The fields stay editable so the validation can be checked.</Notice>}
         <div className="form-grid">
           <div className="field">
-            <label htmlFor={`${id}-trigger`}>W03 trigger</label>
+            <label htmlFor={`${id}-trigger`}>Why now</label>
             <select id={`${id}-trigger`} className="select" value={trigger} onChange={(e) => setTrigger(e.target.value)}>
               {W03_TRIGGERS.map((t) => (
                 <option key={t} value={t}>
@@ -182,14 +179,14 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
           </div>
           <VariantField id={`${id}-variant`} options={W03_VARIANTS} choice={variant} testId="w03-variant" />
         </div>
-        <RowEditor title="Sources (manual export or synthetic fixture only)" noun="Signal source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w03-sources" />
+        <RowEditor title="Sources (manual export or test data only)" noun="Signal source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w03-sources" />
         <RowEditor title="Candidate signals (one evidence item each in this editor)" noun="Signal" fields={SIGNAL_FIELDS} rows={signals} onChange={setSignals} makeRow={signalRow} max={50} testId="w03-signals" />
         <TextField id={`${id}-note`} label="Signals note (optional; treated as data)" value={note} onChange={setNote} maxLength={500} />
         <FormErrors errors={errors} testId="w03-form-errors" />
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(signalsBody(draft))} data-testid="w03-submit">
-            <Icon name="search" size={14} /> {s.busy ? "Submitting…" : "Submit signals (W03)"}
+            <Icon name="search" size={14} /> {s.busy ? "Submitting…" : "Submit signals"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}

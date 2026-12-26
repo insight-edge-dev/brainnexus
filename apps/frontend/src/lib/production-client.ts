@@ -20,9 +20,12 @@ function rid(id: string): string {
   return encodeURIComponent(id);
 }
 
+/** The newest runs this page lists; all of them are on /executions. */
+export const RUNS_SHOWN = 50;
+
 export const productionApi = {
   stages: (): Promise<Optional<ProductionStageModel>> => optionalGet<ProductionStageModel>("production/stages", "production stage model"),
-  list: (): Promise<Optional<ProductionRunList>> => optionalGet<ProductionRunList>("production/runs?limit=50", "production run"),
+  list: (): Promise<Optional<ProductionRunList>> => optionalGet<ProductionRunList>(`production/runs?limit=${RUNS_SHOWN}`, "production run"),
   get: (runId: string) => sandboxGet<ProductionRunOut>(`production/runs/${rid(runId)}`),
   start: (body: ProductionRunCreate, key: string) => {
     if (body.ai_mode === "real") return Promise.reject(new SandboxApiError(`Real AI mode ${REAL_MODE_REASON}.`, 400, "REAL_MODE_NOT_OFFERED", null, false));
@@ -44,8 +47,8 @@ export const RECOVERY_ACTIONS: NonNullable<ProductionRecoveryRequest["requested_
 
 /** Why the Recovery action is unavailable (null = the backend may accept it). Mirrors production_b9c.recover. */
 export function recoveryBlock(run: Pick<ProductionRunOut, "status" | "requested_by" | "activity">, actorId: string | null, offline: boolean): string | null {
-  if (offline) return "Offline Demo Mode: recovery needs the backend";
-  if (run.status !== "FAILED" && run.status !== "HELD") return `Only a FAILED or HELD run is assessed by W24 (this run is ${run.status}; RUN_NOT_RECOVERABLE)`;
+  if (offline) return "Offline Demo Mode: recovery needs the system";
+  if (run.status !== "FAILED" && run.status !== "HELD") return `Only a FAILED or HELD run can be repaired (this run is ${run.status})`;
   if (actorId && actorId !== run.requested_by) return `Only the requester (${run.requested_by}) can ask for recovery (NOT_RUN_REQUESTER)`;
   if (!run.activity?.recovery_endpoint) return "The run has no generation execution to recover (NO_RECOVERY_SUBJECT: it stopped before stage 5)";
   return null;
@@ -61,7 +64,7 @@ export function provenanceKind(s: Pick<StageOut, "provenance">): "deterministic"
 
 export function provenanceText(kind: ReturnType<typeof provenanceKind>): string {
   if (kind === "real") return "AI-generated (real provider)";
-  if (kind === "mock") return "mock output (synthetic, not AI-generated)";
+  if (kind === "mock") return "simulated output (test data, not AI-generated)";
   if (kind === "deterministic") return "deterministic code (not AI-generated)";
   return "not reported";
 }

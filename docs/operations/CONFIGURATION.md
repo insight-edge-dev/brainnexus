@@ -141,6 +141,7 @@ whose real execution is enabled must have its credential; production refuses rea
 | `OPENAI_API_KEY` | S | when approved | OpenAI key. Read only by the adapter, at construction, after every gateway gate passes. |
 | `HEYGEN_API_KEY` | S | when approved | HeyGen API key (P06 SCOPE_AFTER_APPROVAL). Read only by the HeyGen adapter by reference (`SecretRef`), after every gateway gate passes; the human-only free catalog reads also use it. Never sent to the frontend. |
 | `HEYGEN_WEBHOOK_SECRET` | S | when a public HTTPS ingress exists | HeyGen webhook signing secret (HMAC-SHA256 of the raw body). Read only by the webhook verifier. |
+| `BN_CALLBACK_KEY_<NAME>` | S | API only | Key of one reporting source (a website or shop that reports clicks and results; PROPOSED, Mission 45), at least 32 characters. The page records only its name. Absent means every report of that source is refused. Every worker refuses to start with one, so never put it into `app.env` or `backend.config.env`. The proxy publishes no webhook path today. |
 | `GOOGLE_CLIENT_ID` | S | when approved | Google OAuth Web client id (YouTube). Read on demand by the YouTube connection store; never returned by any route. See `docs/sandbox/YOUTUBE_INTEGRATION.md`. |
 | `GOOGLE_CLIENT_SECRET` | S | when approved | Google OAuth Web client secret. Read only for the token exchange/refresh. Absent means YouTube readiness `NOT_READY`. |
 | `YOUTUBE_API_KEY` | S | when approved | YouTube Data API key (public read calls only). Presence is reported by readiness; uploads always use OAuth. |

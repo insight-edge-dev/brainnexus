@@ -24,7 +24,7 @@ function Header() {
     <PageHeader
       eyebrow="Connected accounts · YouTube"
       title="Finishing the YouTube connection"
-      subtitle="The backend checks the single-use state, exchanges the code and stores the grant encrypted. Tokens never reach this browser. Live uploads stay OFF."
+      subtitle="YouTube has answered. The connection is checked and stored encrypted; uploads stay switched off."
     />
   );
 }
@@ -70,7 +70,7 @@ function Connected() {
 
   const mockBadge =
     phase.kind !== "reading" && phase.kind !== "missing" && phase.mock ? (
-      <span className="badge badge-warn" data-testid="yt-cb-mock">SANDBOX MOCK consent</span>
+      <span className="badge badge-warn" data-testid="yt-cb-mock">SIMULATED consent</span>
     ) : null;
 
   return (
@@ -84,20 +84,20 @@ function Connected() {
         <div className="card-body stack">
           {phase.kind === "reading" || phase.kind === "posting" ? (
             <p className="muted" role="status" data-testid="yt-cb-posting">
-              <span className="spinner" aria-hidden="true" /> Sending the result to the backend…
+              <span className="spinner" aria-hidden="true" /> Sending the result to the system…
             </p>
           ) : null}
           {phase.kind === "missing" ? (
             <div role="alert" data-testid="yt-cb-missing">
               <Notice tone="bad">
-                This page was opened without an OAuth <code>state</code>. Nothing was sent to the backend. Start the connection again from the client workspace.
+                This page was opened without an OAuth <code>state</code>. Nothing was sent to the system. Start the connection again from the client workspace.
               </Notice>
             </div>
           ) : null}
           {phase.kind === "failed" ? (
             <>
               {phase.denied ? (
-                <Notice tone="warn">Consent was declined or failed on the provider&apos;s screen. The backend recorded the refusal; nothing was connected.</Notice>
+                <Notice tone="warn">Consent was declined or failed on the provider&apos;s screen. The system recorded the refusal; nothing was connected.</Notice>
               ) : null}
               <ActionError error={phase.error} testId="yt-cb-error" />
             </>
@@ -132,7 +132,7 @@ function Result({ c }: { c: YouTubeConnectionView }) {
         <dt>Transport</dt>
         <dd data-testid="yt-cb-transport">
           {c.transport}
-          {c.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
+          {c.synthetic ? <span className="badge badge-warn"> test data</span> : null}
         </dd>
         <dt>Live publishing</dt>
         <dd>

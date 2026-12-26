@@ -1,5 +1,6 @@
 /** Lightweight inline SVG icon set (stroke icons, 24px grid). Decorative: aria-hidden. */
 const PATHS: Record<string, string> = {
+  menu: "M4 6h16M4 12h16M4 18h16",
   overview: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z",
   studio: "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   platforms: "M4.9 19.1a10 10 0 010-14.2M19.1 4.9a10 10 0 010 14.2M7.8 16.2a6 6 0 010-8.4M16.2 7.8a6 6 0 010 8.4M12 13a1 1 0 100-2 1 1 0 000 2z",
@@ -45,12 +46,8 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
   if (name === "logo") {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false" className={className}>
-        <circle cx="12" cy="12" r="2.6" fill="#fff" />
-        <circle cx="5" cy="6" r="1.7" fill="#c7d2fe" />
-        <circle cx="19" cy="6" r="1.7" fill="#c7d2fe" />
-        <circle cx="5" cy="18" r="1.7" fill="#a5f3fc" />
-        <circle cx="19" cy="18" r="1.7" fill="#a5f3fc" />
-        <path d="M6.4 7l3.6 3.4M17.6 7L14 10.4M6.4 17l3.6-3.4M17.6 17L14 13.6" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+        <circle cx="12" cy="12" r="8.6" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="4.6" fill="currentColor" />
       </svg>
     );
   }
