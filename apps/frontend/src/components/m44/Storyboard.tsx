@@ -7,9 +7,8 @@
 import { useCallback, type ReactNode } from "react";
 import type { ContentStoryboard, PieceStoryboard, StoryboardScene } from "../../contracts/generated";
 import { contentApi } from "../../lib/content-client";
-import { humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
-import { clock, presenterText, sceneAt, summary, timeText, transitionText, treatmentText } from "../../lib/storyboard";
+import { clock, presenterText, sceneAt, shotText, summary, timeText, transitionText, treatmentText } from "../../lib/storyboard";
 import { useSandbox } from "../../lib/use-sandbox";
 import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
@@ -57,7 +56,7 @@ export function Board({ b, onSeek, now }: { b: PieceStoryboard; onSeek: ((second
           </p>
         </div>
         {s.fit ? (
-          <span className={`badge ${s.unfit ? "badge-bad" : "badge-ok"}`} data-testid="storyboard-fit">
+          <span className={`badge sb-sum ${s.unfit ? "badge-bad" : "badge-ok"}`} data-testid="storyboard-fit">
             {s.fit}
           </span>
         ) : null}
@@ -99,7 +98,7 @@ function Scene({ s, n, current, onSeek }: { s: StoryboardScene; n: number; curre
     <>
       <strong>Scene {n}</strong>
       <span className="sb-at">
-        {onSeek && start !== null ? <Icon name="play" size={11} /> : null} {timeText(s)}
+        {onSeek && start !== null ? <Icon name="play" size={11} /> : null} {start === null && !onSeek ? "" : timeText(s)}
       </span>
     </>
   );
@@ -115,10 +114,11 @@ function Scene({ s, n, current, onSeek }: { s: StoryboardScene; n: number; curre
       <div className="stack" style={{ gap: "0.65rem", minWidth: 0 }}>
         <p className="sb-said">{s.narration ? <>“{s.narration}”</> : <span className="muted">Nothing is said.</span>}</p>
         <dl className="sb-facts">
-          <div>
+          <div className="sb-wide">
             <dt>What is shown</dt>
             <dd>
               {shown || "Not recorded"}
+              {s.words ? <div className="muted">Words on screen: “{s.words}”</div> : null}
               {s.background ? <div className="muted">Behind it: {s.background}</div> : null}
               {s.foreground ? <div className="muted">In front: {s.foreground}</div> : null}
               {s.shots.length ? (
@@ -126,7 +126,7 @@ function Scene({ s, n, current, onSeek }: { s: StoryboardScene; n: number; curre
                   {s.shots.map((x, i) => (
                     <li key={i}>
                       <span className="sb-at">{x.start_s === null ? `Shot ${i + 1}` : `${x.start_s.toFixed(1)}${x.end_s === null ? "" : `–${x.end_s.toFixed(1)}`} s`}</span>
-                      <span>{[x.kind ? humanize(x.kind) : null, x.words ? `on screen “${x.words}”` : null, x.motion ? humanize(x.motion).toLowerCase() : null].filter(Boolean).join(", ") || "Not described"}</span>
+                      <span>{[shotText(x.kind), x.words ? `on screen “${x.words}”` : null, x.motion].filter(Boolean).join(", ") || "Not described"}</span>
                     </li>
                   ))}
                 </ul>
@@ -137,16 +137,18 @@ function Scene({ s, n, current, onSeek }: { s: StoryboardScene; n: number; curre
             <dt>Presenter</dt>
             <dd data-testid="storyboard-presenter">{presenterText(s.presenter)}</dd>
           </div>
-          <div>
-            <dt>Change to the next scene</dt>
-            <dd>{transitionText(s.transition) ?? "Not recorded"}</dd>
-          </div>
+          {s.transition ? (
+            <div>
+              <dt>How the scene begins</dt>
+              <dd>{transitionText(s.transition)}</dd>
+            </div>
+          ) : null}
         </dl>
         <p className="sb-fit" data-testid="storyboard-relevance">
           {s.relevance ? (
             <>
-              <span className={`badge ${s.relevance.ok ? "badge-ok" : "badge-bad"}`}>{s.relevance.ok ? "Fits the topic" : "Does not fit the topic"}</span>
-              <span className={s.relevance.ok ? "muted" : undefined}>{s.relevance.reasons.join(" · ") || (s.relevance.ok ? "" : "No reason was recorded.")}</span>
+              <span className={`badge ${s.relevance.ok ? "badge-ok" : "badge-bad"}`}>{s.relevance.ok ? "Fits the topic" : "Picture does not fit the topic"}</span>
+              <span className={s.relevance.ok ? "muted" : undefined}>{[...s.relevance.reasons, s.relevance.note].filter(Boolean).join(" · ") || (s.relevance.ok ? "" : "No reason was recorded.")}</span>
             </>
           ) : (
             <span className="muted">Not checked against the topic.</span>

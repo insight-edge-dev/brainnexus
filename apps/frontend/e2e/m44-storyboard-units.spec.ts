@@ -1,7 +1,7 @@
 /** Mission 44: the words of the storyboard (pure functions, no page). The storyboard is synthetic. */
 import { expect, test } from "@playwright/test";
 import type { PieceStoryboard } from "../src/contracts/generated";
-import { clock, presenterText, sceneAt, summary, timeText, transitionText, treatmentText } from "../src/lib/storyboard";
+import { clock, presenterText, sceneAt, shotText, summary, timeText, transitionText, treatmentText } from "../src/lib/storyboard";
 import { STORYBOARD } from "./fixtures/storyboard";
 
 const B = STORYBOARD.storyboard as PieceStoryboard;
@@ -10,7 +10,8 @@ test("times, treatments and transitions are words; what nobody recorded stays un
   expect([clock(0), clock(75.4), clock(null), clock(-1)]).toEqual(["0:00", "1:15", "–", "–"]);
   expect([timeText({ start_s: 4.2, end_s: 11.8 }), timeText({ start_s: null, end_s: 3 })]).toEqual(["0:04 to 0:11", "Time not recorded"]);
   expect([treatmentText("diagram"), treatmentText("hand_drawing"), treatmentText(null)]).toEqual(["Drawn diagram", "Hand drawing", null]);
-  expect([transitionText("CUT"), transitionText("crossfade"), transitionText(null)]).toEqual(["Straight cut", "Fade into the next scene", null]);
+  expect([transitionText("CUT"), transitionText("dissolve"), transitionText(null)]).toEqual(["Straight cut", "Fades in from the scene before", null]);
+  expect([shotText("wide"), shotText("detail"), shotText("new_kind"), shotText(null)]).toEqual(["Presenter", "Picture, closer", "New kind", null]);
 });
 
 test("the presenter's seconds: seen, not seen and not recorded are three things", () => {
@@ -22,7 +23,7 @@ test("the presenter's seconds: seen, not seen and not recorded are three things"
 });
 
 test("the summary never counts an unchecked scene as fitting, nor an unrecorded presenter as seconds", () => {
-  expect(summary(B)).toEqual({ presenter: "Presenter on screen 12 of 22 seconds", fit: "1 of 4 checked scenes does not fit the topic", unfit: 1 });
+  expect(summary(B)).toEqual({ presenter: "Presenter on screen 12 of 22 seconds", fit: "Picture does not fit the topic in 1 of 4 scenes", unfit: 1 });
   const some: PieceStoryboard = { ...B, scenes: [B.scenes[0], { ...B.scenes[1], relevance: null, presenter: null }] };
   expect(summary(some)).toEqual({ presenter: null, fit: "Every checked scene fits the topic; 1 not checked", unfit: 0 });
   expect(summary({ ...B, scenes: [B.scenes[0], B.scenes[3]] }).fit).toBe("All scenes fit the topic");

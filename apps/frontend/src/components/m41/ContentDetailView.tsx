@@ -324,7 +324,7 @@ export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMo
     setSlide(Math.max(0, Math.min(deck.length - 1, i)));
   };
   const swipe = useSwipe((by) => toSlide(slide + by));
-  const player = usePlayer();
+  const { box, second, seek: moveTo } = usePlayer();
   if (assets.length === 0) {
     return (
       <div className="card">
@@ -354,11 +354,10 @@ export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMo
     const url = video ? items.get(video.sha256)?.url : null;
     if (!video || !url) return;
     setCurrent(video.sha256);
-    player.seek(url, s);
+    moveTo(url, s);
   };
-  return (
-    <div className="stack">
-    <div className="card" data-testid="content-preview" ref={player.box}>
+  const files = (
+    <div className="card" data-testid="content-preview" ref={box}>
       <div className="card-head">
         <h2>{carousel ? "Carousel" : "Preview"}</h2>
         <span className="small muted">
@@ -461,7 +460,12 @@ export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMo
         </div>
       </div>
     </div>
-      {mode ? <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} video={!!video} second={shown.sha256 === video?.sha256 ? player.second : null} onSeek={seek} /> : null}
+  );
+  if (!mode) return files;
+  return (
+    <div className="stack">
+      {files}
+      <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} video={!!video} second={shown.sha256 === video?.sha256 ? second : null} onSeek={seek} />
     </div>
   );
 }

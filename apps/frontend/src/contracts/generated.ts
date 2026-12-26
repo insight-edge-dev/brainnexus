@@ -10347,6 +10347,7 @@ export interface StoryboardPresenter {
 }
 
 export interface StoryboardRelevance {
+  "note": string | null;
   "ok": boolean;
   "reasons": string[];
   "score": number | null;
@@ -10366,6 +10367,7 @@ export interface StoryboardScene {
   "start_s": number | null;
   "subject": string | null;
   "transition": string | null;
+  "words": string | null;
 }
 
 export interface StoryboardShot {

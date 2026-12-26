@@ -18,7 +18,10 @@ const secondsText = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} se
 const TREATMENT: Record<string, string> = { presenter: "Presenter", diagram: "Drawn diagram", place: "Place" };
 export const treatmentText = (v: string | null): string | null => (v ? (TREATMENT[v] ?? humanize(v)) : null);
 
-const TRANSITION: Record<string, string> = { cut: "Straight cut", none: "None", fade: "Fade", crossfade: "Fade into the next scene", dissolve: "Fade into the next scene", slide: "Slide", push: "Slide", wipe: "Wipe" };
+const TRANSITION: Record<string, string> = { cut: "Straight cut", none: "None", fade: "Fades in", crossfade: "Fades in from the scene before", dissolve: "Fades in from the scene before", slideleft: "Slides in", wipeleft: "Wipes in" };
+/** The kinds of shot the video engine cuts between. */
+const SHOT: Record<string, string> = { wide: "Presenter", close: "Presenter, close", diagram: "Diagram", picture: "Picture", detail: "Picture, closer", clip: "Filmed clip", type: "Words", motion: "Moving graphic" };
+export const shotText = (v: string | null): string | null => (v ? (SHOT[v] ?? humanize(v)) : null);
 export const transitionText = (v: string | null): string | null => (v ? (TRANSITION[v.toLowerCase()] ?? humanize(v)) : null);
 
 export function presenterText(p: StoryboardScene["presenter"]): string {
@@ -28,7 +31,7 @@ export function presenterText(p: StoryboardScene["presenter"]): string {
   return [p.seconds !== null ? `${secondsText(p.seconds)} on screen` : "On screen", ...how].join(", ");
 }
 
-/** The two things a reviewer wants to know first: how long the presenter is seen, and whether every scene fits the topic. */
+/** The two things a reviewer wants to know first: how long the presenter is seen, and whether every picture fits the topic. */
 export function summary(b: PieceStoryboard): { presenter: string | null; fit: string | null; unfit: number } {
   const seen = b.scenes.map((s) => (s.presenter?.visible === false ? 0 : (s.presenter?.seconds ?? null)));
   const end = Math.max(0, ...b.scenes.map((s) => s.end_s ?? 0));
@@ -38,7 +41,7 @@ export function summary(b: PieceStoryboard): { presenter: string | null; fit: st
   const rest = checked.length && open ? `; ${open} not checked` : "";
   return {
     presenter: seen.some((x) => x === null) || !end ? null : seen.every((x) => x === 0) ? "No presenter on screen" : `Presenter on screen ${Math.round(seen.reduce<number>((a, x) => a + (x ?? 0), 0))} of ${Math.round(end)} seconds`,
-    fit: !checked.length ? null : `${unfit ? `${unfit} of ${checked.length} checked scenes ${unfit === 1 ? "does" : "do"} not fit the topic` : `${open ? "Every checked scene fits" : "All scenes fit"} the topic`}${rest}`,
+    fit: !checked.length ? null : `${unfit ? `Picture does not fit the topic in ${unfit} of ${checked.length} scenes` : `${open ? "Every checked scene fits" : "All scenes fit"} the topic`}${rest}`,
     unfit,
   };
 }
