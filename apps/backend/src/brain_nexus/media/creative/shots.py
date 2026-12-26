@@ -204,12 +204,12 @@ def quiet(s: PageSpec, a: Area, ink: str) -> str:
 def _brand(s: PageSpec, a: Area, ink: str) -> str:
     """The brand's own name, small, at the same place on every page: where the captions begin, on the other side of the
     fine print."""
-    u, w = _u(s), a.w * 0.36
-    px = min(30.0, w / u / (0.6 * max(8, len(s.brand_name))))
+    u, w, px = _u(s), a.w * 0.42, 30.0  # as large as the line that names the AI voice
+
     return (f'<div data-layer="furniture" style="{_box(a.x + a.w - w, a.quiet_y, w, 44 * u)}position:absolute;display:flex;justify-content:flex-end;'
             f'align-items:center;gap:{_px(12 * u)};color:{ink}"><span style="width:{_px(9 * u)};height:{_px(30 * u)};background:var(--accent);'
-            f'border-radius:{_px(3 * u)}"></span>' + _t("brand", "small", s.brand_name, layer="furniture", max_lines=1,
-                                                        style=f"font-size:{_px(px * u)};font-weight:720;letter-spacing:0;line-height:1.2;white-space:nowrap") + "</div>")
+            f'border-radius:{_px(3 * u)}"></span>' + _t("brand", "small", s.brand_name, layer="furniture", max_lines=2,
+                                                        style=f"font-size:{_px(px * u)};font-weight:720;letter-spacing:0;line-height:1.2;text-align:left") + "</div>")
 
 
 # ---- photographs --------------------------------------------------------------------------------------------------
