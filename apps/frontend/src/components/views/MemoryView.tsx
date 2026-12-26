@@ -56,9 +56,9 @@ const NONE: Optional<never> = { available: false, reason: "no brand in scope" };
 function Header() {
   return (
     <PageHeader
-      eyebrow="Operations · Knowledge"
+      eyebrow="Brand"
       title="Brand Memory"
-      subtitle="Per-brand memory with provenance and verification, as the backend reports it. Memory is isolated per brand (cross-brand sharing disabled), untrusted input stays quarantined, and model output stays UNVERIFIED until an independent human approves it."
+      subtitle="What Brain Nexus remembers about this brand and where each item comes from. Nothing is shared with other brands, and what an AI wrote counts as unchecked until a person approves it."
     />
   );
 }
@@ -136,11 +136,11 @@ function Search({ brand, offline }: { brand: string; offline: boolean }) {
           <h2>
             Search brand memory <SyntheticLabel />
           </h2>
-          <p>Ranked by the backend under the authenticated brand scope. The query is embedded locally by a synthetic embedder; no provider is called.</p>
+          <p>The best matches of this brand come first. No AI service is used.</p>
         </div>
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: search is disabled; the results below are bundled synthetic samples.</Notice>}
+        {offline && <Notice tone="warn">Offline Demo Mode: there is no search; the results below are samples (test data).</Notice>}
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-q`}>Query</label>
@@ -273,7 +273,7 @@ export function MemoryView({ mode }: { mode: ApiMode }) {
                     <h2>
                       Brands in scope <SyntheticLabel />
                     </h2>
-                    <p>Memory item count and voice summary from GET /sandbox/v1/brands.</p>
+                    <p>Memory item count and voice summary.</p>
                   </div>
                 </div>
                 <div className="card-body">
@@ -323,7 +323,7 @@ export function MemoryView({ mode }: { mode: ApiMode }) {
                       }
                     </SectionState>
                   </Card>
-                  <Card title="Embedding jobs" sub="Local synthetic embedding jobs per memory chunk." testId="memory-jobs">
+                  <Card title="Embedding jobs" sub="How far each piece of knowledge is prepared for the search." testId="memory-jobs">
                     <SectionState state={jb.state} retry={jb.retry} what="Memory embedding jobs" contract={C.jobs} testId="memory-jobs-state">
                       {(l) =>
                         l.items.length === 0 ? none("embedding jobs") : <Table caption="Embedding jobs" testId="memory-jobs-table" heads={["Job", "Chunk", "Embedder", "State", "Reason"]} rows={l.items.map((x) => [<code key="j">{shortId(x.job_id)}</code>, <code key="c">{shortId(x.chunk_id)}</code>, x.embedder_id, humanize(x.state), x.reason ?? "None"])} />

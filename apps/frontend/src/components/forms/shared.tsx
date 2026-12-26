@@ -63,7 +63,7 @@ export function useActor(mode: ApiMode): string | null {
 export function RequesterNotice({ actorId }: { actorId: string | null }) {
   return (
     <p className="muted" data-testid="requester-notice">
-      Submitted as {actorId ? <code>{actorId}</code> : "the signed-in sandbox actor"}. The backend refuses a decision by the requester (SELF_APPROVAL): a different named
+      Submitted as {actorId ? <code>{actorId}</code> : "the signed-in person"}. The system refuses a decision by the requester: a different named
       human decides in Approvals. This console has no approve, publish or activate action.
     </p>
   );
@@ -129,7 +129,7 @@ export function BrandSelect({ id, brands, value, onChange }: { id: string; brand
     // Batch 9 lane 5: say which brand is in scope (the backend lists only brands this principal is authorized for).
     return (
       <p className="small muted" data-testid="brand-scope-single" style={{ margin: 0 }}>
-        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>: the only brand this principal is authorized for.
+        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>.
       </p>
     );
   return (

@@ -18,6 +18,14 @@ publishing stays off until section 6 is fulfilled.** Setting names: `PRODUCTION_
 | Unofficial WhatsApp gateway | **Experimental, development only** | refused on every server, can get a number blocked. **Never production-ready** |
 | Instagram, Facebook, Telegram, X, website | **Unavailable** | refused by the program |
 
+**Links.** Every page a publication links to must be recorded under Policy, **Destination verification**, and approved by another person. Without
+that, planning is refused (`DESTINATION_NOT_REGISTERED`); if the entry is revoked later, the release and the gate refuse too.
+
+**Results of a link (PROPOSED).** Under Policy a person registers a **journey**: one published piece, the page it links to, the consent to measure and
+the last day. Clicks and results are recorded by hand with proof, or reported by a registered **reporting source** with a signed message. Each counts
+once. The Analytics page shows reported, by hand and practice figures apart; no forecast is made. Reports from outside cannot arrive on a server yet:
+the proxy publishes no webhook path, and the source's key must be given to the API alone (`BN_CALLBACK_KEY_…`, `docs/operations/CONFIGURATION.md`).
+
 On a server, a job that was typed by hand and has no human publication approval is delivered to the stand-in and gets a receipt marked
 **synthetic**. Such a receipt is no proof of a post. Approved real pieces never go that way; they wait for a release.
 

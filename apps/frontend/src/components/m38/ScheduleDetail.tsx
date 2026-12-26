@@ -336,7 +336,7 @@ function ScheduleEditForm({ tp, s, onSaved }: { tp: string | null; s: ScheduleDe
         </button>
         {!changed ? <span className="small muted">No changes yet.</span> : null}
       </div>
-      <p className="small muted">Saved with expected version {s.version}: if someone changed the schedule first, the backend refuses with VERSION_CONFLICT and nothing changes.</p>
+      <p className="small muted">Saved with expected version {s.version}: if someone changed the schedule first, the system refuses and nothing changes.</p>
       {act.error ? <ActionError error={act.error} testId="sched-edit-error" /> : null}
     </form>
   );

@@ -24,7 +24,7 @@ export const mediaCatalogApi = {
 function Section<T>({ title, testId, mode, load, children }: { title: string; testId: string; mode: ApiMode; load: () => Promise<Optional<T>>; children: (d: T) => React.ReactNode }) {
   const s = useSandbox<Optional<T>>(mode, load);
   let body: React.ReactNode;
-  if (mode === "offline-demo") body = <p className="muted">Read from the local backend; not available in Offline Demo Mode.</p>;
+  if (mode === "offline-demo") body = <p className="muted">Read from the system; not available in Offline Demo Mode.</p>;
   else if (s.state.status === "error" && s.state.error) body = <ConnectionError error={s.state.error} onRetry={s.retry} />;
   else if (!s.state.data) body = <LoadingState label={`Loading ${title.toLowerCase()}…`} rows={1} />;
   else if (!s.state.data.available) body = <Notice tone="warn">Not available: {s.state.data.reason}.</Notice>;
@@ -81,7 +81,7 @@ function Retention({ r }: { r: RetentionPolicyResponse }) {
     <div className="stack">
       {r.policy_errors.length > 0 && <Notice tone="warn">Policy problems: {r.policy_errors.join("; ")}</Notice>}
       <p className="small" data-testid="media-retention">
-        Synthetic {d(p.synthetic_days)} · provider-generated {d(p.provider_generated_days)} · other {d(p.other_days)} · source {p.source ?? "not reported"} · physical delete{" "}
+        Test {d(p.synthetic_days)} · provider-generated {d(p.provider_generated_days)} · other {d(p.other_days)} · source {p.source ?? "not reported"} · physical delete{" "}
         {r.physical_delete === "NEVER_BY_CODE" ? "never by code (a human purges)" : "not reported"}
       </p>
     </div>
@@ -93,7 +93,7 @@ function Capabilities({ c }: { c: RendererCapabilitiesResponse }) {
   return (
     <p className="small" data-testid="media-renderer-caps" data-status={k.status}>
       <StatusBadge value={k.status} /> {k.reason} · source {k.path_source} · version {k.version ?? "not reported"} · H.264 {k.selected_h264_encoder ?? "none"} · licence class {k.licence_class ?? "UNKNOWN"}
-      {c.owner_decision === "PENDING_OWNER" ? " · licence decision PENDING_OWNER" : ""}
+      {c.owner_decision === "PENDING_OWNER" ? " · licence not decided yet" : ""}
       {c.production_image_ffmpeg === "NOT_INCLUDED" ? " · not included in the production image" : ""}
     </p>
   );
@@ -107,7 +107,7 @@ export function MediaCatalog({ mode, brand }: { mode: ApiMode; brand: string }) 
       <div className="card-head">
         <div>
           <h2>Templates, retention &amp; renderer</h2>
-          <p>What the local renderer may use and keep. Read-only governance state from the backend.</p>
+          <p>What the program that draws pictures and videos may use and keep. This list can only be read.</p>
         </div>
       </div>
       <div className="card-body stack">

@@ -34,7 +34,7 @@ function Header({ admin }: { admin: boolean }) {
     <PageHeader
       eyebrow={admin ? "Super Admin · every client" : "Client portal"}
       title="Content Command Center"
-      subtitle="Every piece of content from research to publication: its lifecycle, versions, previews, approvals and schedule. Live publishing is OFF, so nothing here is published; scheduled content stays scheduled until a verified platform receipt exists."
+      subtitle="Every piece of content from research to publication, with its versions, previews, approvals and planned time. Publishing is switched off: planned pieces stay planned."
       actions={
         <Link className="btn" href="/content/published" data-testid="content-published-link">
           <Icon name="check" size={15} /> Published library
@@ -192,7 +192,7 @@ function ConnectedCenter({ mode, initialStatuses, initialClient }: { mode: ApiMo
       <section className="card" aria-labelledby="content-list-h">
         <div className="card-head">
           <h2 id="content-list-h">Content</h2>
-          <span className="small muted">Status, reason and next action are derived by the backend from the run, approval, schedule and publication records.</span>
+          <span className="small muted">Every piece shows its status, the reason and what comes next.</span>
           <ViewSwitch view={view} onChange={setView} />
         </div>
         <div className="toolbar" data-testid="content-filters" style={{ flexWrap: "wrap" }}>

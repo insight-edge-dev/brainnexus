@@ -45,7 +45,7 @@ export function Pronunciations({ desk }: { desk: Desk }) {
         <h2 id={`${id}-h`}>Pronunciation</h2>
       </div>
       <div className="card-body stack">
-        <p className="small muted">How this brand&rsquo;s names and abbreviations are said by ElevenLabs voices. Script, captions and approval keep the written word; numbers are always read as they are written.</p>
+        <p className="small muted">How this brand&rsquo;s names and abbreviations are spoken. Script, captions and approval keep the written word; numbers are always read as they are written.</p>
         <SectionGate state={res.state} retry={res.retry} what="Pronunciations" testId="pronunciations-gate">
           {(p) => (
             <>

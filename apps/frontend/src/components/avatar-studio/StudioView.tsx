@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type { StudioPerson } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
+import { useClientAudience } from "../../lib/audience";
 import { SECTIONS, type SectionKey } from "../../lib/studio-client";
 import { ConnectionError } from "../ConnectionError";
 import { ActionStatus, ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
@@ -48,6 +49,7 @@ const LEVELS: readonly string[] = ["platform", "client", "brand", "channel", "au
 export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: SectionKey }) {
   const scope = useWorkspaceScope(mode);
   const q = useSearchParams();
+  const client = useClientAudience();
   const head = <PageHeader eyebrow={scope.admin ? "Super Admin" : "Content"} title="Avatar & Voice Studio" subtitle="Who appears and speaks in your content: look, listen, choose, and see the cost before anything is made." />;
   if (mode === "offline-demo")
     return (
@@ -58,7 +60,7 @@ export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: Se
     );
   const ctx = scope.ctx.state;
   const desk = deskOf(mode, scope);
-  const tabs = SECTIONS.filter((s) => !("admin" in s && s.admin) || desk.admin);
+  const tabs = SECTIONS.filter((s) => (!("admin" in s && s.admin) || desk.admin) && !(s.key === "engines" && desk.viewer));
   const now = tabs.some((s) => s.key === section);
   const query = scope.admin && scope.tenantId ? `?tenant=${encodeURIComponent(scope.tenantId)}${scope.brandId ? `&brand=${encodeURIComponent(scope.brandId)}` : ""}` : "";
   // Once the brands are known; a client without brands still sees its people, collections and rights.
@@ -74,7 +76,7 @@ export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: Se
       <nav className="tabs as-tabs" aria-label="Studio sections" data-testid="studio-tabs">
         {tabs.map((s) => (
           <Link key={s.key} className="tab" href={`/avatar-studio/${s.key}${query}`} aria-current={s.key === section ? "page" : undefined}>
-            {s.label}
+            {client && s.key === "engines" ? "Budget" : s.label}
           </Link>
         ))}
       </nav>

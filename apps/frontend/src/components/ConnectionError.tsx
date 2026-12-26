@@ -3,6 +3,7 @@ import { missingScope } from "../lib/scope-required";
 import type { SandboxErrorInfo } from "../lib/use-sandbox";
 import { ScopeRequired } from "./ScopeRequired";
 import { Icon } from "./ui/Icon";
+import { SupportDetails } from "./ui/SupportDetails";
 
 /** Goes to the sign-in page and comes back to this page afterwards. */
 function SignInButton() {
@@ -22,16 +23,7 @@ function SignInButton() {
  * backend" hint and no Retry, because retrying cannot change an authorization decision. Nothing is shown in its place.
  */
 export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; onRetry: () => void }) {
-  const code = (
-    <p className="small">
-      Error code: <code>{error.error_code}</code>
-      {error.correlation_id ? (
-        <>
-          {" "}· Correlation ID: <code data-testid="error-correlation-id">{error.correlation_id}</code>
-        </>
-      ) : null}
-    </p>
-  );
+  const code = <SupportDetails error={error} />;
   // Nobody is signed in (or the session ended): the way in, not a hint about the backend.
   if (error.status === 401) {
     return (
@@ -50,13 +42,13 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
     return (
       <section role="alert" data-testid="access-denied" data-state="FORBIDDEN" className="connection-error">
         <h2>
-          <Icon name="lock" size={18} /> Not permitted
+          <Icon name="lock" size={18} /> You cannot open this
         </h2>
         <p>
-          The backend refused this request for the current principal. <strong>{error.message}</strong>
+          Your account does not have the right for it. <strong>{error.message}</strong>
         </p>
+        <p className="small">Ask an administrator of your organization if you need it.</p>
         {code}
-        <p className="small">The backend decides access; no data is shown in its place. Sign in with a principal that holds the required role.</p>
       </section>
     );
   }
@@ -72,12 +64,12 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
         </h2>
         <p>
           {routeAbsent
-            ? "The backend has no such resource or endpoint in this build."
-            : "The backend reports that this record does not exist, or it is outside this principal's scope."}{" "}
+            ? "This version of Brain Nexus does not have it."
+            : "It does not exist, or it belongs to another organization or brand."}{" "}
           <strong>{error.message}</strong>
         </p>
+        <p className="small">Check the link, or choose another organization or brand.</p>
         {code}
-        <p className="small">Nothing is shown in its place. Check the link, or choose another organization or brand.</p>
       </section>
     );
   }
@@ -90,13 +82,13 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
     return (
       <section role="alert" data-testid="request-rejected" data-state="REJECTED" className="connection-error">
         <h2>
-          <Icon name="alert" size={18} /> Request rejected
+          <Icon name="alert" size={18} /> This could not be loaded
         </h2>
         <p>
-          The backend answered and rejected this request as invalid. <strong>{error.message}</strong>
+          The server could not work with this request. <strong>{error.message}</strong>
         </p>
+        <p className="small">If it happens again, give the details below to your administrator.</p>
         {code}
-        <p className="small">Nothing is shown in its place. If it happens again, report the code above.</p>
         <div>
           <button type="button" className="btn" onClick={onRetry} data-testid="request-rejected-retry">
             <Icon name="refresh" size={15} /> Load again
@@ -108,18 +100,18 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
   return (
     <section role="alert" data-testid="connection-error" className="connection-error">
       <h2>
-        <Icon name="alert" size={18} /> Connection error
+        <Icon name="alert" size={18} /> No connection to the service
       </h2>
       <p>
-        The frontend cannot load data from the local sandbox backend. <strong>{error.message}</strong>
+        Brain Nexus cannot be reached at the moment. <strong>{error.message}</strong>
       </p>
-      {code}
-      <p className="small">No mock data is shown in Connected Sandbox Mode. Start the backend, then retry.</p>
+      <p className="small">Wait a moment and try again. On a development computer: start the services first.</p>
       <div>
         <button type="button" className="btn btn-primary" onClick={onRetry} data-testid="retry-button">
-          <Icon name="refresh" size={15} /> Retry connection
+          <Icon name="refresh" size={15} /> Try again
         </button>
       </div>
+      {code}
     </section>
   );
 }
