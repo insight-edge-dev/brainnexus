@@ -178,9 +178,10 @@ def _join(names: list[str]) -> str:
 
 
 def order(key: str, topic: str, execution: dict[str, Any], titles: dict[str, str], *, financial: bool,
-          run_id: str, language: str | None = None) -> dict[str, Any]:
-    """One Creative Lab item from the run's own sentences; ``Declined`` when the script has too little to design with."""
-    fmt, platform, aspect = FORMAT[key]
+          run_id: str, language: str | None = None, form: tuple[str, str, str] | None = None) -> dict[str, Any]:
+    """One Creative Lab item from the run's own sentences; ``Declined`` when the script has too little to design with.
+    ``form``: what the run asks for (``format_of``); without it the usual format of the pipeline."""
+    fmt, platform, aspect = form or FORMAT[key]
     sents = sentences(execution)
     hi = language == "hi"
     if hi:
@@ -498,7 +499,7 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     lang = ctx.req.get("language")
     try:
         item = _known_fields(_real_item(ctx, run_id, financial=is_financial(full))) if must else _known_fields(order(ctx.spec.key, str(ctx.req["topic"]), full, _titles(ctx, full),
-                                   financial=is_financial(full), run_id=run_id, language=lang))
+                                   financial=is_financial(full), run_id=run_id, language=lang, form=format_of(ctx)))
     except Declined as e:
         if e.code != "WORDING_MISSING":
             raise

@@ -103,7 +103,7 @@ export function AvatarStudioView({ mode, section }: { mode: ApiMode; section: Se
           {section === "presenters" ? <People desk={desk} kind="avatar" /> : null}
           {section === "voices" ? <People desk={desk} kind="voice" /> : null}
           {section === "preferences" ? <PreferencesSection desk={desk} tenantName={scope.client.state.data?.display_name || scope.tenantId} start={scope.admin && !scope.tenantParam ? { level: "platform", id: null } : LEVELS.includes(level) ? { level: level as PrefLevel, id: q?.get("id") ?? null } : undefined} /> : null}
-          {section === "plan" ? <PlanSection desk={desk} /> : null}
+          {section === "plan" ? <PlanSection desk={desk} start={{ topic: (q?.get("topic") ?? "").slice(0, 200), piece: q?.get("make") ?? "" }} /> : null}
           {section === "rights" ? <RightsSection desk={desk} brands={scope.brands.map((b) => ({ brand_id: b.brand_id, name: b.name }))} /> : null}
           {section === "collections" ? <CollectionsSection desk={desk} /> : null}
           {section === "engines" ? <EnginesSection desk={desk} /> : null}

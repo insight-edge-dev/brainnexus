@@ -20,6 +20,7 @@
  * reconcile/resolve/cancel) and YouTube channel analytics under Analytics; brand settings gain the approval policy
  * (single / dual independent, enforced by the backend's single decision function) and the brand voice.
  */
+import { CreateContent } from "../m44/CreateContent";
 import { CreditsInput } from "../m44/CreditsInput";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -138,6 +139,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                 <DevPrincipalSwitch mode={mode} />
               </div>
             </section>
+            {scope.brandId ? <CreateContent scope={scope} /> : null}
             <div className="tabs mt-2" role="tablist" aria-label="Workspace sections" style={{ flexWrap: "wrap" }}>
               {TABS.map(([k, label]) => (
                 <button key={k} type="button" role="tab" id={`ws-tab-${k}`} aria-controls={`ws-panel-${k}`} className="tab" aria-selected={tab === k} data-testid={`ws-tab-${k}`} onClick={() => setTab(k)}>
