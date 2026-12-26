@@ -132,7 +132,16 @@ def ai_disclosure(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> di
             "platform_flag": "altered_or_synthetic_content"}
 
 
-def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) -> dict[str, int]:
+def presenter_framing(unit: ContentUnit, n: int) -> str:
+    """How a presenter without a real clip stands in a tall frame. ``lead``: large and edge to edge, for the opening and
+    the last word; ``aside``: small, beside the headline, so that the content gets the frame; ``card``: the window above
+    the content. Two scenes next to each other never have the same one."""
+    if unit.index == 0 or unit.index == n - 1:
+        return "lead"
+    return "aside" if unit.index % 2 else "card"
+
+
+def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int], framing: str = "card") -> dict[str, int]:
     w, h = frame
     if aspect == "16:9":
         pw = int(w * 0.34)
@@ -140,6 +149,11 @@ def presenter_window(aspect: str, frame: tuple[int, int], safe: dict[str, int]) 
                 "h": int((h - safe["top_px"] - safe["bottom_px"]) * 0.86)}
     # a vertical frame: the presenter is the subject (head and shoulders, name tag below the face). The window may start
     # above the platform's text-safe top: it holds a picture, and its name tag sits at its lower edge
+    if framing == "lead":
+        return {"x": 0, "y": 0, "w": w, "h": 2 * int(h * 0.215)}
+    if framing == "aside":
+        pw = int(w * 0.42)
+        return {"x": w - safe["right_px"] - pw, "y": int(h * 0.07), "w": pw, "h": int(h * 0.255)}
     pw = int(w * 0.86)
     return {"x": (w - pw) // 2, "y": int(h * 0.045), "w": pw, "h": int(h * 0.325)}
 
@@ -198,7 +212,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     w, h = frame
     safe = _safe(brief, aspect, (w, h), thumbnail=thumbnail)
     safe["bottom_px"] += reserve_bottom_px
-    window = None
+    window, framing = None, ""
     tongue = brief.audience.language
     real_clip = media is not None and unit.unit_id in media.of("presenter")
     tall = video and unit.presenter and real_clip and aspect != "16:9"
@@ -214,7 +228,8 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         window = {"x": 0, "y": 0, "w": w, "h": 2 * round(h * PH.FRAMED_TOP / 2)}
         safe = {**safe, "top_px": window["h"] + round(0.018 * h)}
     elif video and unit.presenter:
-        window = presenter_window(aspect, (w, h), safe)
+        framing = presenter_framing(unit, len(brief.units))
+        window = presenter_window(aspect, (w, h), safe, framing)
         if aspect == "16:9":
             safe = {**safe, "right_px": w - window["x"] + int(0.03 * w)}
         else:
@@ -285,7 +300,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
     spec = H.PageSpec(
         unit_id=unit.unit_id, width=w, height=h, safe=safe, palette=pal, scale=scale,
         fonts=fnt.resolve(brief.brand_id), family=unit.layout_family, composition=unit.composition,
-        brand_name=media.brand_name if media is not None else "",
+        brand_name=media.brand_name if media is not None else "", logos=media.logos if media is not None else (),
         kicker="" if pres_v else unit.kicker, headline=headline, highlight=highlight, body=body,
         points=[] if thin else points, cells=cells,
         figure=unit.figure, figure_label=unit.figure_label,
@@ -308,7 +323,7 @@ def page_spec(brief: StructuredCreativeBrief, unit: ContentUnit, aspect: str, fr
         badge_px=H.FINE_COVER_PX if thumbnail and aspect == "16:9" else BADGE_SPOKEN_PX if spoken or video or (
             thumbnail and aspect == "9:16") else 17.0, disclaimer=finance_d,
         source_line=disclosure,
-        counter=counter, video=video, presenter=window,
+        counter=counter, video=video, presenter=window, framing=framing if window is not None and aspect != "16:9" else "",
         lower_third=(who["name"], who["role"]) if window and not tall else None,  # the AI line above the fine print says it
         max_lines=dict(ov.get("max_lines") or {}), thumb=thumbnail)
     return spec, chart, window
@@ -513,6 +528,7 @@ def _metrics_summary(m: dict[str, Any], chart: ch.ChartRender | None, safe: dict
                    "box": e.get("box"), "text": (e.get("text") or "")[:400]} for e in text_els],
         "svg_text": (svg or {}).get("text", ""), "svg_fallback": (svg or {}).get("fallback", []),
         "fit_boxes": m.get("fit_boxes", []), "collisions": m.get("collisions", []), "chart_collisions": m.get("chart_collisions", []),
+        "moving_collisions": m.get("moving_collisions", []),
         "charts": m.get("charts", []), "outside_frame":
             m.get("outside", []), "clipped": m.get("clipped", []), "outside_safe": outside_safe,
         "presenter_overlap": over, "picture": {"scene": pics[0]["scene"] if pics else None, "text_over": on_pic},
@@ -568,7 +584,8 @@ def render_statics(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect
                 ov = overrides.get(unit.unit_id) or {}
                 scene = direction.of(unit.unit_id) if direction is not None else None
                 spec = ST.direct(spec, brief, unit, presenter=person, category=direction.category_key if direction is not None else "",
-                                 params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)))
+                                 params=(scene.params or None) if scene is not None else None, art_seed=int(ov.get("art_seed", 0)),
+                                 diagram=scene.diagram if scene is not None else "")
             html = H.page_html(spec)
             if (still := ST.of(spec)) is not None and still.diagram:  # setting the page may change or drop the diagram
                 chart = ch.ChartRender("", f"diagram:{still.diagram}", [still.diagram], params=still.params)
@@ -647,12 +664,28 @@ def _section_kind(unit: ContentUnit, i: int, n: int) -> str:
 
 
 def is_directed(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
-    """Every picture, voice and presenter the video needs is there: it is cut shot by shot (``edit``). A draft with
-    stand-ins keeps the plain scene pages."""
+    """Every picture, voice and presenter the video needs is there: it is cut shot by shot (``edit``). So is the silent
+    draft of a script that nobody has to present: it shows what the finished piece will look like. A draft with a
+    stand-in presenter, or with a voice for some scenes only, keeps the plain scene pages."""
     pres, narr = media.of("presenter"), media.of("narration")
+    if brief.format_kind == "video" and DR.is_real(brief) and not pres and not narr and not any(u.presenter for u in brief.units):
+        return True
     return brief.format_kind == "video" and (bool(media.of("artwork")) or DR.is_real(brief)) and (
         not VIDEO_KINDS[brief.format_key]["voice"]
         or all(u.unit_id in pres if u.presenter else u.unit_id in narr for u in brief.units))
+
+
+CLOSING_MS = 1900  # what the last scene of a Short gets on top: with its own rest 2.2 s to read the closing card, never 2.5 s of silence
+
+
+def _closing_ms(brief: StructuredCreativeBrief, voice: dict[int, Voice] | None) -> int:
+    from brain_nexus.media.composer.storyboard import LEAD_IN_MS, TAIL_MS
+
+    most = brief.restrictions.platform.max_duration_ms
+    if not voice or brief.format_key == "longform_education":
+        return 0
+    long = sum(v.duration_ms + LEAD_IN_MS + TAIL_MS for v in voice.values())
+    return CLOSING_MS if most is None else max(0, min(CLOSING_MS, most - long - 300))
 
 
 def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, int], fps: int, *,
@@ -681,7 +714,8 @@ def storyboard_for(brief: StructuredCreativeBrief, spec: Any, frame: tuple[int, 
                               source_refs=(brief.brief_id,))
     try:
         return build_storyboard(script, spec, frame=frame, fps=fps, intro=False, outro=False, cuts=cuts,
-                                narration_ms={i: v.duration_ms for i, v in voice.items()} if voice else None)
+                                narration_ms={i: v.duration_ms for i, v in voice.items()} if voice else None,
+                                closing_ms=_closing_ms(brief, voice) if cuts else 0)
     except StoryboardError as e:
         raise CreativeProductionError(e.code, e.message, e.details) from e
 
@@ -1182,7 +1216,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
             next(iter(real_clips))].provider_id})
     if any(u.presenter and u.unit_id not in real_clips for u in brief.units):
         route = presenter_route_for({"presenter_audio": "assembly", "presenter": "mock"})
-        pw = presenter_window(aspect, fr, page_safe)
+        pw = max((m[2] for m in meta.values() if m[2] is not None), key=lambda b: b["w"] * b["h"])
         clip = presenter_video.synthetic_clip(ctx, _even(pw["w"] / 2), _even(pw["h"] / 2), 4)
         presenter_clip = work / "presenter_mock.mp4"
         presenter_clip.write_bytes(clip)
@@ -1260,7 +1294,7 @@ def render_video(ctx: Any, out: Any, brief: StructuredCreativeBrief, *, aspect: 
                       "(composed scene)", kind="png", extra={"unit_id": unit.unit_id})
         units_out.append({"unit_id": unit.unit_id, "scene_id": sc.scene_id, "role": unit.role,
                           "layout_family": unit.layout_family, "composition": unit.composition,
-                          "rendered_layout": "presenter_card" if (unit.presenter and aspect != "16:9")
+                          "rendered_layout": f"presenter_{spec_p.framing or 'card'}" if (unit.presenter and aspect != "16:9")
                           else unit.layout_family,
                           "presenter": unit.presenter, "start_ms": sc.start_ms, "duration_ms": sc.duration_ms,
                           "transition_in": sc.transition_in, "keyframe_sha256": key["asset_sha256"],
@@ -1610,13 +1644,26 @@ def _says_why(make: Any) -> Any:
     return run
 
 
+def _logo_mark(ctx: Any, x: dict[str, Any]) -> Any:
+    """One approved version of the brand's logo, read from this brand's own files."""
+    from brain_nexus.media.creative import logo as LG
+    from brain_nexus.media.store import AssetCorrupted, AssetNotFound
+
+    try:
+        return LG.Mark.of(ctx.store.get(ctx.tenant_id, ctx.brand_id, x["asset_sha256"]), x.get("variant") or "any", x.get("ground") or "")
+    except (AssetNotFound, AssetCorrupted) as e:
+        raise CreativeProductionError("INPUT_ASSET_NOT_FOUND", "the brand's logo cannot be read: upload it again or archive it") from e
+
+
 @_says_why
 def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[str, ...] | None = None,
                   scale: int = 1, artwork_results: dict[str, Any] | None = None, burn_in: bool = True,
                   overrides: dict[str, dict[str, Any]] | None = None, reuse: dict[str, dict[str, str]] | None = None,
                   only_layers: dict[str, list[str]] | None = None, video_repair: dict[str, Any] | None = None,
-                  provider_inputs: list[Any] | None = None, require_real: bool = False, brand_name: str = "") -> dict[str, Any]:
-    """``brand_name``: the brand's own name, shown small on a directed piece. ``require_real``: a real production. A missing or stand-in picture, voice or presenter clip refuses the piece
+                  provider_inputs: list[Any] | None = None, require_real: bool = False, brand_name: str = "",
+                  brand_logo: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """``brand_name``: the brand's own name, shown small on a directed piece; ``brand_logo``: the approved versions of its logo
+    (``references.logo_for``), which then stand in its place. ``require_real``: a real production. A missing or stand-in picture, voice or presenter clip refuses the piece
     (``REAL_ASSET_MISSING``) before anything is rendered or stored; there is no fallback."""
     from brain_nexus.media.composer.produce import _Out, rights_manifest
     from brain_nexus.media.rights import DRAFT_WORDING_MARK
@@ -1627,6 +1674,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     left_out = _off_subject(brief, direction, media) if direction is not None else []
     media.drawn = require_real and direction is not None and not media.fixture
     media.brand_name = " ".join(brand_name.split())[:40] if direction is not None else ""
+    logos = list(brand_logo or []) if direction is not None else []
+    media.logos = tuple(_logo_mark(ctx, x) for x in logos)
     if not R.available():
         raise CreativeProductionError("RENDERER_UNAVAILABLE", "Node.js with Playwright/Chromium is not available")
     if brief.calculation is not None:
@@ -1643,6 +1692,9 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
             continue  # recorded in ``pictures_left_out``; it is no part of the piece
         out.add_input(f"provider_{i.role}", i.asset_sha256, media.records[i.asset_sha256],
                       {"status": "TEST_FIXTURE" if media.fixture else "CHECKED_AT_GENERATION_BY_GATEWAY", "receipt": i.receipt})
+    for x in logos:
+        out.add_input("brand_logo", x["asset_sha256"], ctx.store.head(ctx.tenant_id, ctx.brand_id, x["asset_sha256"]),
+                      {"status": "APPROVED_BRAND_LOGO", "reference": x["reference_id"], "rights": x["rights"]})
     arts = media.of("artwork")
     art_in = arts.get(None) or next(iter(arts.values()), None)
     if art_in is not None:
@@ -1655,6 +1707,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                               "format_key": brief.format_key, "format_kind": brief.format_kind,
                               "platform": brief.platform, "aspects": list(asp), "scale": scale, "synthetic": synthetic,
                               "fixture": media.fixture, "require_real": require_real, "brand_name": media.brand_name, "draft_wording": unapproved,
+                              **({"brand_logo": logos} if logos else {}),
                               "publish_status": "BLOCKED", "approval_effect": "NONE",
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
                               "artwork": {"stand_in": None if art_in is not None or media.drawn else art.STAND_IN,
@@ -1724,7 +1777,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
 def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[str, Any] | None = None,
              idempotency_key: str | None = None, repair_of: str | None = None,
              provider_inputs: list[Any] | None = None, require_real: bool = False, brand_name: str = "",
-             **kw: Any) -> dict[str, Any]:
+             brand_logo: list[dict[str, Any]] | None = None, **kw: Any) -> dict[str, Any]:
     """``queue`` mode: one ``creative_render`` media job on a media worker (the artwork gateway answer travels in the
     job's server-side ``internal`` inputs, never in client parameters); ``inprocess``: run here. ``require_real``: as in
     ``produce_brief``; checked here before a job is queued, on the worker again, and in the result."""
@@ -1733,7 +1786,7 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
     draft_wording(brief)  # refused here already, before a job is queued
     if not remote.should_dispatch(ctx):
         res = produce_brief(ctx, brief, artwork_results=artwork_results, provider_inputs=provider_inputs,
-                            require_real=require_real, brand_name=brand_name, **kw)
+                            require_real=require_real, brand_name=brand_name, brand_logo=brand_logo, **kw)
         return {**res, "repair_of": repair_of} if repair_of else res
     vr = kw.get("video_repair")
     if require_real:
@@ -1758,6 +1811,12 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
         internal["provider_inputs"] = [i.model_dump(mode="json") for i in provider_inputs]
     if brand_name:
         internal["brand_name"] = brand_name
+    if brand_logo:  # no client parameter, so it is part of the job's key: with another logo the same brief is another job
+        internal["brand_logo"] = brand_logo
+        shas += [x["asset_sha256"] for x in brand_logo]
+        idempotency_key = idempotency_key and f"{idempotency_key}-logo-{_sha(json.dumps(brand_logo, sort_keys=True).encode())[:12]}"
+        idempotency_key = idempotency_key or ("real-" if require_real else "auto-") + "creative_render-" + _sha(json.dumps(
+            [params, brand_logo], sort_keys=True, default=str).encode())[:48]
     if require_real:
         internal["require_real"] = True
         # the mode is no client parameter, so it is part of the job's key: a draft of the same brief is another job

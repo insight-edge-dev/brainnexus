@@ -1,0 +1,254 @@
+"""Mission 45: what the owner of the first real pieces found cheap, as rules a machine can see. Pure unit tests with
+invented words: no provider, no renderer, no database."""
+
+from __future__ import annotations
+
+import itertools
+import re
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from brain_nexus.media.composer import captions as CAP
+from brain_nexus.media.creative import brief as B
+from brain_nexus.media.creative import diagrams as DIA
+from brain_nexus.media.creative import direct as D
+from brain_nexus.media.creative import director as DR
+from brain_nexus.media.creative import edit as ED
+from brain_nexus.media.creative import head as HD
+from brain_nexus.media.creative import html as H
+from brain_nexus.media.creative import produce as P
+from brain_nexus.media.creative import provider_media as PM
+from brain_nexus.media.creative import qc_media as QM
+from brain_nexus.media.creative import series as SE
+from brain_nexus.media.creative import shots as SH
+from brain_nexus.media.creative import stills as ST
+from brain_nexus.media.creative.palette import derive_palette, luminance
+from brain_nexus.tests.test_m44_category_look import SCRIPT, brief, directed
+
+DARK, LIGHT = derive_palette(None, "brand_dark"), derive_palette(None, "brand_light")
+
+
+def _words(svg: str) -> str:
+    return " ".join(x for x in re.findall(r">([^<]+)<", svg) if x.strip())
+
+
+def _svg(kind: str, dark: bool = True, w: int = 936, h: int = 900, **params) -> str:
+    return DIA.render(kind, DARK if dark else LIGHT, w, h, unit_px=1.0, dark=dark, params=params or None, language="en").svg
+
+
+# ---- what a picture says -----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("dark", [True, False])
+def test_a_stop_shows_the_last_low_it_rests_on_in_colours_that_never_change(dark):
+    svg = _svg("candles_stop", dark)
+    assert "Last low" in _words(svg) and DIA.RISING in svg and DIA.FALLING in svg
+
+
+def test_the_planned_loss_carries_the_amount_of_the_example_only_when_it_is_given():
+    assert "Planned loss: 20" in _words(_svg("candles_stop", amount=20))
+    assert "Planned loss: 20" not in _words(_svg("candles_stop"))
+
+
+# ---- one light, one line, one last page ---------------------------------------------------------------------------
+def test_both_fields_of_a_piece_lie_on_the_same_side_of_the_light_but_are_not_the_same():
+    s = H.PageSpec(unit_id="u", width=1080, height=1920, safe={}, palette=LIGHT, scale=P.TYPE_SCALES["standard"] if "standard" in P.TYPE_SCALES else next(iter(P.TYPE_SCALES.values())),
+                   fonts=P.fnt.resolve("b"), family="editorial_split", composition="a")
+    for mood, side in (("dark", lambda c: luminance(c) < 0.2), ("light", lambda c: luminance(c) > 0.35)):
+        s.mood = mood
+        fields = [SH._colours(s, SH._field_no(s, n))[0] for n in (0, 1)]
+        assert all(side(c) for c in fields), (mood, fields)
+        a, b = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in fields)
+        assert max(abs(x - y) for x, y in zip(a, b, strict=True)) > 26  # a viewer, and ``watch``, sees another picture
+    s.mood = ""
+    assert luminance(SH._colours(s, 0)[0]) < 0.2 < luminance(SH._colours(s, 1)[0])
+
+
+def test_a_market_or_a_presenter_plays_in_the_dark_and_everything_else_in_the_light_of_its_palette():
+    b = brief(fmt="faceless_short")
+    light = b.model_copy(update={"visual": b.visual.model_copy(update={"palette": LIGHT})})
+    none = PM.ProviderMedia()
+    assert ED.mood_of(light, none) == "light"
+    assert ED.mood_of(light, none, SimpleNamespace(category_key="forex")) == "dark"
+    assert ED.mood_of(light, none, SimpleNamespace(category_key="health")) == "light"
+    dark = ED._in_mood(light, "dark")
+    assert luminance(dark.visual.palette.background) < 0.2 and dark.units == light.units and ED._in_mood(light, "light") is light
+
+
+def test_captions_of_an_upright_video_are_one_line_and_short():
+    safe = {"top_px": 100, "bottom_px": 380, "left_px": 60, "right_px": 120}
+    one, two = CAP.band((1080, 1920), safe, lines=1, most_ms=2200), CAP.band((1080, 1920), safe)
+    assert one.h < two.h and one.most_ms == 2200
+
+
+def test_the_closing_card_is_a_page_of_its_own_with_what_to_do_next():
+    u = brief().units[-1]
+    got = (D.Shot("a", "wide", start_s=0.0, end_s=3.0, head="The stop is part of the plan"),)
+    a, b = ED.with_card(got, u, 5.4, "Save this for later.")
+    assert (b.kind, b.start_s, b.end_s) == ("type", 3.0, 5.4) and "Save this" in b.head
+    page = replace(b, start_s=1.0, end_s=3.0)
+    assert ED.with_card((page,), u, 5.4, "Save this for later.")[-1].end_s == 5.4  # its own last page simply stays
+
+
+# ---- the presenter ------------------------------------------------------------------------------------------------
+def _eyes(monkeypatch, first, later=(4.0,) * 8):
+    monkeypatch.setattr("brain_nexus.media.render.engine.probe", lambda _v: SimpleNamespace(width=1080, height=1920))
+    monkeypatch.setattr(HD, "small_frames", lambda *_a, start_s=0.0, **_k: list(later if start_s else first))
+    monkeypatch.setattr(HD, "_eye_white", lambda f, *_a: f)
+    return HD.shut_for(None, (0, 0, 1, 1), HD.Head(0.4, 0.1, 0.2, 0.3, "motion"), None)
+
+
+def test_a_clip_that_opens_with_shut_eyes_is_noticed_and_one_that_cannot_be_measured_says_so(monkeypatch):
+    assert _eyes(monkeypatch, [4.0] * 20) == 0
+    late = _eyes(monkeypatch, [0.1] * 10 + [4.0] * 20)
+    assert late == round(1000 * 10 / HD.EYES_FPS)
+    assert _eyes(monkeypatch, [None] * 20) is None and _eyes(monkeypatch, [4.0] * 20, later=(0.4,) * 8) is None
+
+
+def test_a_simulated_presenter_never_stands_the_same_way_in_two_scenes_in_a_row():
+    for n in range(3, 9):
+        b = brief(units=5)
+        units = [b.units[0].model_copy(update={"index": i}) for i in range(n)]
+        how = [P.presenter_framing(u, n) for u in units]
+        assert how[0] == how[-1] == "lead" and all(x != y for x, y in itertools.pairwise(how)), how
+    safe = {"top_px": 100, "bottom_px": 380, "left_px": 60, "right_px": 120}
+    boxes = [P.presenter_window("9:16", (1080, 1920), safe, k) for k in ("lead", "aside", "card")]
+    assert boxes[0]["w"] == 1080 and boxes[1]["w"] < 0.5 * 1080 < boxes[2]["w"] < 1080
+
+
+@pytest.mark.parametrize("role", ["cover", "point", "figure", "comparison", "timeline", "framework", "checklist", "takeaway"])
+def test_a_scene_is_always_cut_into_a_few_shots_whatever_there_is_to_show(role):
+    """Without a picture and a presenter the cut looked for a filler of another kind for ever, until the memory was full."""
+    u = brief(units=5).units[1].model_copy(update={"role": role, "body": "Save a small amount every month before you spend.", "highlight": "", "figure": "", "cells": (),
+                                                   "points": ("Set a goal", "Pay yourself first", "Check it monthly") if role in ("framework", "checklist") else ()})
+    for has in itertools.product((False, True), repeat=2):
+        for length in (1.5, 6.0, 14.0, 40.0):
+            r = D.rhythm_for(False, "")
+            got = D._sequence(u, D.Has(picture=has[0], presenter=has[1]), max(1, round(length / r.aim_s)), int(length / r.least_s), (), r)
+            assert 1 <= len(got) <= max(1, round(length / r.aim_s)) + 6, (role, has, length)
+
+
+# ---- the fine print -------------------------------------------------------------------------------------------------
+def _page(name: str, badge: str = "AI-generated presenter and voice") -> H.PageSpec:
+    return H.PageSpec(unit_id="u", width=1080, height=1920, safe={}, palette=LIGHT, scale=next(iter(P.TYPE_SCALES.values())), fonts=P.fnt.resolve("b"),
+                      family="editorial_split", composition="a", brand_name=name, badge=badge,
+                      disclaimer="Educational content only. Not financial advice. Trading involves risk of loss.")
+
+
+def test_the_brand_and_the_notice_stand_in_one_flow_and_a_long_name_gets_a_row_of_its_own():
+    short, long = _page("Northlight"), _page("Northlight Foreign Exchange School 24")
+    w = 940.0
+    assert SH._brand_beside(short, w) and not SH._brand_beside(long, w)
+    assert SH.quiet_h(long, w) >= SH.quiet_h(short, w) + SH.BRAND
+    a = SH.Area(60, 100, w, 1300, 1400, SH.quiet_h(long, w))
+    for s in (short, long):
+        out = SH.quiet(s, a, "#FFFFFF")
+        assert out.count("\"left:") == 1 and "position:absolute" not in out and "Northlight" in out  # only the block is placed, nothing in it
+
+
+def test_lines_are_planned_with_the_air_another_text_engine_needs():
+    s = _page("Northlight")
+    text = "The stop belongs where the trade idea no longer holds."
+    real = ST._em(s, text, 780, -0.025) * 80
+    assert SH.set_w(s, text, 80, 780, -0.025) == pytest.approx(real * SH.SLACK) and SH.SLACK >= 1.03
+    assert SH.set_rows(s, text, 80, real * 1.01, 780, -0.025) == 2 and SH.set_rows(s, text, 80, real * 1.06, 780, -0.025) == 1
+
+
+# ---- covers and graphics ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("head,word", [("Does the planned loss fit?", "Planned loss"), ("What is your risk?", "Planned loss"),
+                                       ("How big should a trade be?", "Trade size"), ("Size before risk", "Trade size")])
+def test_the_block_of_a_cover_is_what_its_headline_asks_about(head, word):
+    assert ST.block_word(head) == word and ST.answers(head, word)
+    assert not ST.answers(head, "Trade size" if word == "Planned loss" else "Planned loss")
+
+
+def test_a_question_never_stands_below_the_picture_that_answers_it():
+    assert "summit" not in ST.compositions("What does one trade risk?") and "summit" in ST.compositions("What one trade risks")
+    assert ST._tag_line("Risk per trade for forex") == "Risk per trade" and ST._tag_line("Risk per trade") == "Risk per trade"
+
+
+# ---- the checks see each fault ----------------------------------------------------------------------------------------
+def _checked(**shots) -> dict[str, tuple[bool, str]]:
+    """The checks of a finished video whose two shots carry these measurements."""
+    b = directed(brief(units=5), ("diagram", "candles_stop"), ("diagram", "candles_stop"), ("diagram", "candles_stop"), ("diagram", "candles_stop"), ("text", ""))
+    two = [{"key": k, "kind": "type" if k == "b" else "diagram", "drawn": True, "start_ms": i * 3000, "end_ms": 3000 + i * 3000, "luma": 0.2, "stands_ms": 900,
+            **{n: v[i] for n, v in shots.items()}} for i, k in enumerate("ab")]
+    vid = {"scenes": [{"unit_id": b.units[0].unit_id, "scene_id": "s01", "shots": two}]}
+    out: dict[str, tuple[bool, str]] = {}
+    QM.piece_checks(lambda cid, _d, ok, sev, _c, detail, **_k: out.__setitem__(cid, (ok, sev)), b, {"video": vid, "provider_inputs": [{"role": "narration"}]},
+                    allowed=set(), percents=set())
+    return out
+
+
+def test_every_new_check_passes_a_sound_piece_and_names_a_broken_one():
+    names = ("V-MOOD", "V-STANDS", "S-CLOSING")
+    good = _checked()
+    assert all(good[n][0] for n in names)
+    assert not _checked(luma=(0.15, 0.9))["V-MOOD"][0]
+    assert not _checked(stands_ms=(2600, 900))["V-STANDS"][0] and _checked(stands_ms=(900, 2600))["V-STANDS"][0]  # the closing card is there to be read
+    assert not _checked(end_ms=(3000, 4000))["S-CLOSING"][0]
+    assert "P-EYES" not in good
+    assert _checked(eyes_shut_ms=(0, None))["P-EYES"][0] and _checked(eyes_shut_ms=(600, None), eyes_covered=(True, None))["P-EYES"][0]
+    assert _checked(eyes_shut_ms=(1500, None), eyes_covered=(False, None))["P-EYES"] == (False, "blocker")
+
+
+# ---- a carousel is one series -------------------------------------------------------------------------------------------
+def _set(topic="Placing a stop-loss for forex beginners"):
+    return B.build_batch(tenant_id="t", brand_id="b", seed="s", requests=[B.BriefRequest(topic=topic, format_key="carousel", platform="whatsapp", units=5, copy_override=SCRIPT)]).briefs[0]
+
+
+def _slides(topic="Placing a stop-loss for forex beginners", **kw) -> tuple[list[H.PageSpec], list[str]]:
+    b = _set(topic=topic, **kw)
+    way = DR.direction_for(b)
+    media = PM.ProviderMedia()
+    media.drawn, media.brand_name = True, "Sample School"
+    specs = []
+    for u in b.units:
+        s, _c, _w = P.page_spec(b, u, "1:1", P.frame_for(b, "1:1"), media=media, counter=f"{u.index + 1}/{len(b.units)}")
+        scene = way.of(u.unit_id)
+        assert ST.wanted(b, u)
+        specs.append(ST.direct(s, b, u, category=way.category_key, params=scene.params or None, diagram=scene.diagram))
+    return specs, [H.page_html(s) for s in specs]
+
+
+def test_a_directed_carousel_is_one_series_with_a_cover_one_idea_a_slide_and_an_action():
+    specs, pages = _slides()
+    kinds = [s.still.composition for s in specs]
+    assert kinds[0] == "cover" and kinds[-1] == "action" and set(kinds[1:-1]) <= {"number", "diagram"} and "diagram" in kinds
+    titles = [s.headline.rstrip(".") for s in specs[1:-1]]
+    for i, (s, html) in enumerate(zip(specs, pages, strict=True)):
+        assert html.count('data-el="part_') == len(specs) and html.count('data-el="artwork"') == 1
+        assert f"left:{-i * 1080}px" in html.replace(".0px", "px")  # its own part of the one place behind the set
+        assert 'data-el="next"' in html and s.disclaimer.split(".")[0] in html
+        assert s.body[:1] == s.body[:1].upper()
+    assert all(t in pages[0] and t in pages[-1] for t in titles) and specs[-1].still.cta in pages[-1]
+    assert len({s.still.seed for s in specs}) == 1
+
+
+def test_a_set_with_photographs_or_with_figures_keeps_the_pages_made_for_them():
+    b = _set()
+    u = b.units[1]
+    assert SE.suits(b)
+    two = b.model_copy(update={"units": (b.units[0], u.model_copy(update={"myth": "More size, more gain.", "fact": "More size, more loss."}), *b.units[2:])})
+    assert not SE.suits(two) and not ST.wanted(two, u)
+    s = _page("Sample")
+    s.image = object()
+    assert SE.direct(s, b, u, category="forex") is s and ST.of(s) is None
+
+
+@pytest.mark.parametrize("category,place", [("insurance", "shelter"), ("food", "table"), ("fitness", "lanes"), ("education", "shelves"), ("travel", "hills"),
+                                            ("retail", "goods"), ("healthcare", "care"), ("real_estate", "city"), ("technology", "grid"), ("forex", "markets")])
+def test_every_category_has_a_place_of_its_own_and_only_a_market_shows_a_market(category, place):
+    assert ST.kin(category) == place
+    drawn = {ST.environment(k, DARK, 400, 400, True, "s").split('data-env="')[1].split('"')[0] for k in (category, "forex")}
+    assert drawn == {place, "markets"}
+
+
+def test_a_silent_draft_of_a_script_is_cut_like_the_finished_piece_but_never_one_with_half_a_voice():
+    b = brief(fmt="faceless_short")
+    none = PM.ProviderMedia()
+    assert P.is_directed(b, none)
+    face = b.model_copy(update={"units": (b.units[0].model_copy(update={"presenter": True}), *b.units[1:])})
+    assert not P.is_directed(face, none)  # its presenter is still missing
+    half = SimpleNamespace(of=lambda role: {b.units[0].unit_id: 1} if role == "narration" else {})
+    assert not P.is_directed(b, half)

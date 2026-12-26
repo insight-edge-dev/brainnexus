@@ -392,6 +392,11 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         if m.get("chart"):
             add(f"V-CHARTTEXT:{tid}", "visual_design", not cc, "major", "chart",
                 "every chart label readable" if not cc else f"chart labels on top of each other: {cc[:3]}", target=tid)
+            mv = m.get("moving_collisions") or []
+            if str(m["chart"].get("kind") or "").startswith("diagram:"):
+                add(f"V-CHARTMOVE:{tid}", "visual_design", not mv, "major", "chart",
+                    "names and figures keep clear of each other while the diagram builds up" if not mv else
+                    f"on top of each other, or outside their block, while the diagram builds up: {mv[:3]}", target=tid)
         clip = m.get("clipped") or []
         add(f"V-CLIP:{tid}", "visual_design", not clip, "major", "typography",
             "no clipped text" if not clip else f"clipped: {clip[:6]}", target=tid, repairable=True)

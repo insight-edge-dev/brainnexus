@@ -257,7 +257,7 @@ test("prompts (W21): held-out comparison, rollback target, release pending a hum
   const pending = runs.nth(0);
   await expect(pending.getByTestId("w21-recommendation")).toContainText("PROMOTE");
   await expect(pending.getByTestId("w21-scorecard")).toContainText("held_out (same fixtures for both)");
-  await expect(pending.getByTestId("w21-scorecard")).toContainText("never gate evidence");
+  await expect(pending.getByTestId("w21-scorecard")).toContainText("no evidence");
   await expect(pending.getByTestId("w21-rollback-target")).toHaveText("A14/C018@2.0.0+registry.sample");
   await expect(pending).toContainText("not changed by this run");
   await expect(pending.getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");

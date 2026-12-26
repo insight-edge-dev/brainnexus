@@ -175,6 +175,64 @@ def find(video: Path, work: Path) -> Head:
     return measure(small_frames(video, cols, rows, work, fps=min(12.0, SAMPLES / length)), cols, rows)
 
 
+EYES_FPS = 25
+OPENING_S = 1.6  # so much of a clip's beginning is looked at picture by picture
+SHUT = 0.25  # of the clip's usual share of white in the eyes: less, and the eyes are shut
+
+
+def _face_skin(r: int, g: int, b: int) -> bool:
+    return r > 70 and r > g * 1.12 and g >= b * 0.95 and r - b > 28
+
+
+def _eye_white(frame: bytes, cols: int, rows: int) -> float | None:
+    """How much of the upper face is white instead of skin (per thousand of its square): the white of open eyes; None
+    without a face. Teeth are lower, hair is darker, and both sides of an eye are skin."""
+    px = [(frame[i], frame[i + 1], frame[i + 2]) for i in range(0, len(frame), 3)]
+    g = max(_groups([_face_skin(*q) for q in px], cols, rows), key=len, default=[])
+    if len(g) < 0.02 * cols * rows:
+        return None
+    by: dict[int, list[int]] = {}
+    for i in g:
+        by.setdefault(i // cols, []).append(i % cols)
+    span = {y: (min(x), max(x)) for y, x in by.items()}
+    widest = max(b - a for a, b in span.values())
+    top = next((y for y in sorted(span) if len(by[y]) > widest * 0.35), None)
+    if top is None or widest < 12:
+        return None
+    face = sorted(b - a for y, (a, b) in span.items() if top <= y <= top + widest)
+    w = face[len(face) // 2]
+    white = 0
+    for y in range(top + round(0.25 * w), min(rows, top + round(0.85 * w))):
+        a, z = span.get(y, (0, 0))
+        for r, gr, b in px[y * cols + a + 3:y * cols + max(a + 3, z - 2)]:
+            white += b >= r * 0.86 and max(r, gr, b) > 62
+    return 1000 * white / max(1, w * w)
+
+
+def shut_for(video: Path, part: tuple[float, float, float, float], head: Head, work: Path) -> int | None:
+    """For how many ms the eyes are shut when the clip begins (0: they are open); None where it cannot be told. Measured
+    against the same face later in the clip, so that light, make-up and the size of the picture do not matter."""
+    from brain_nexus.media.render import engine
+
+    p = engine.probe(video)
+    v = inside(part, (max(0.0, head.x + head.w * 0.1), max(0.0, head.y - 0.02), min(1.0, head.w * 0.8), min(1.0, head.h * 0.62)))
+    wide, high = (p.width or 1080) * v[2], (p.height or 1920) * v[3]
+    cols = 120
+    rows = max(24, min(200, round(cols * high / max(1.0, wide))))
+    first = [_eye_white(f, cols, rows) for f in small_frames(video, cols, rows, work, fps=EYES_FPS, length_s=OPENING_S, crop=v)]
+    rest = [x for f in small_frames(video, cols, rows, work, fps=4, start_s=OPENING_S, crop=v) if (x := _eye_white(f, cols, rows)) is not None]
+    if len(rest) < 5 or sum(x is not None for x in first) < 0.8 * len(first):
+        return None
+    usual = sorted(rest)[len(rest) // 2]
+    if usual < 1.5:  # too small or too dark a face: the white of the eyes is not seen at all
+        return None
+    seen = [x if x is not None else 0.0 for x in first]
+    if seen[0] >= SHUT * usual and sum(x >= SHUT * usual for x in seen[:4]) >= 3:
+        return 0
+    k = next((i for i in range(len(seen) - 2) if all(x >= SHUT * usual for x in seen[i:i + 3])), len(seen))
+    return round(1000 * k / EYES_FPS)
+
+
 TOP = 0.075  # room above the hair, as a share of the shown frame
 CHIN = 0.42  # words start below: the chin stays above this line of a tall frame
 CLOSE_HEAD = 0.34  # how much of the height a head fills in the close framing
@@ -248,4 +306,4 @@ def on_page(head: Head, v: tuple[float, float, float, float], box: tuple[float, 
             "h": round(max(0.0, y1 - y0) * box[3])}
 
 
-__all__ = ["Head", "find", "measure", "inside", "on_page", "picture_box", "small_frames", "view"]
+__all__ = ["Head", "find", "measure", "inside", "on_page", "picture_box", "shut_for", "small_frames", "view"]

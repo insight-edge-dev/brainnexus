@@ -1,0 +1,22 @@
+"""Migration 0081 (creative references; throwaway database): down and up again."""
+
+from __future__ import annotations
+
+from sqlalchemy import text
+
+from brain_nexus.infra import bootstrap
+from brain_nexus.tests.test_m40r_migration_0040 import _alembic
+
+HAS = "SELECT count(*) FROM pg_class WHERE relname IN ('creative_references', 'creative_reference_events') AND relkind = 'r'"
+
+
+def test_round_trip(settings, admin_engine):
+    try:
+        _alembic("downgrade", "0081_creative_references-1")
+        with admin_engine.connect() as c:
+            assert c.execute(text(HAS)).scalar() == 0
+        _alembic("upgrade", "0081_creative_references")
+        with admin_engine.connect() as c:
+            assert c.execute(text(HAS)).scalar() == 2
+    finally:
+        bootstrap.migrate(settings)

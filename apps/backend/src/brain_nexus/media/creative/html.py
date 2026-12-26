@@ -85,8 +85,10 @@ class PageSpec:
     badge: str = "Synthetic sandbox render"
     badge_px: float = 17.0  # at the 1080 reference; larger where a voice or presenter has to be disclosed
     brand_name: str = ""
+    logos: tuple[Any, ...] = ()  # ``logo.Mark``: the approved versions of the brand's logo; they stand in place of the written name
     video: bool = False
     presenter: dict[str, int] | None = None  # {x,y,w,h}: a reserved window (video presenter scenes)
+    framing: str = ""  # how that window stands in a tall frame: "lead", "aside" or "card"
     lower_third: tuple[str, str] | None = None
     max_lines: dict[str, int] = field(default_factory=dict)
     thumb: bool = False  # thumbnail: one big message, display sizes boosted
@@ -116,6 +118,8 @@ class PageSpec:
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
     environ: Any = None  # ``(w, h, dark, tone) -> markup``: the category's own drawn environment behind the words (directed pieces)
     still: Any = None  # ``stills``: how a directed still page was composed
+    sense: str = ""  # what the scene says, for the place it stands in (``stills.SENSES``)
+    mood: str = ""  # "dark" or "light": every drawn page of the piece plays in this light; "": the page's own tone decides
     brand_card: bool = False  # the closing page of a video: the brand signs it
     share: float = 0.0  # of a tall frame that a framed presenter fills; 0: the usual share
 
@@ -203,6 +207,18 @@ window.__bn={
    if(Math.min(p.right,q.right)-Math.max(p.left,q.left)>2&&Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>h*0.3)cc.push([ct[i].t,ct[j].t]);}
   document.querySelectorAll('[data-layer="chart"] svg').forEach(v=>{const b=v.getBoundingClientRect();v.querySelectorAll('text').forEach(n=>{const r=n.getBoundingClientRect();
    if(r.width&&(r.right>b.right+3||r.left<b.left-3||r.bottom>b.bottom+3||r.top<b.top-3))cc.push([n.textContent,'the edge of the chart']);});});
+  // the same while the diagram builds up: names that cross each other on their way, words outside the block they stand in
+  const mv=[],dg=document.querySelectorAll('[data-layer="chart"] svg[data-diagram]');
+  if(dg.length){const seen=new Set();const shown=n=>{let o=1,a=n;while(a&&a.tagName!=='svg'){o*=parseFloat(getComputedStyle(a).opacity);a=a.parentElement;}return o;};
+   const all=Array.from(dg).flatMap(v=>Array.from(v.querySelectorAll('text')));
+   for(let k=0;k<=24;k++){progress(k/24);const vs=all.filter(n=>shown(n)>0.3).map(n=>({n:n,r:n.getBoundingClientRect()})).filter(x=>x.r.width>1&&x.r.height>1);
+    for(let i=0;i<vs.length;i++){const p=vs[i].r;
+     const home=vs[i].n.dataset.in;if(home){const b=vs[i].n.ownerSVGElement.querySelector('[data-block="'+home+'"]').getBoundingClientRect();
+      if(p.left<b.left-3||p.right>b.right+3||p.top<b.top-3||p.bottom>b.bottom+3){const key='b'+all.indexOf(vs[i].n);if(!seen.has(key)){seen.add(key);mv.push([vs[i].n.textContent,'outside its block',k/24]);}}}
+     for(let j=i+1;j<vs.length;j++){const q=vs[j].r,h=Math.min(p.height,q.height);
+      if(Math.min(p.right,q.right)-Math.max(p.left,q.left)>3&&Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>h*0.34){const key=all.indexOf(vs[i].n)+'-'+all.indexOf(vs[j].n);
+       if(!seen.has(key)){seen.add(key);mv.push([vs[i].n.textContent,vs[j].n.textContent,k/24]);}}}}}
+   progress(1);}
   const clipped=tn.filter(n=>{const r=n.getBoundingClientRect();let a=n.parentElement;
    while(a&&a!==document.body){const cs=getComputedStyle(a);if(cs.overflow!=='visible'||cs.overflowY!=='visible'){const q=a.getBoundingClientRect();
     return r.bottom>q.bottom+1||r.top<q.top-1||r.right>q.right+1||r.left<q.left-1;}a=a.parentElement;}return false;}).map(n=>n.dataset.el);
@@ -212,7 +228,7 @@ window.__bn={
    v.querySelectorAll('[data-anim="rise"]').forEach((n,i)=>{if(i===0)return;const r=(n.closest('[clip-path]')?v.querySelector('[data-anim="rise"]'):n).getBoundingClientRect();const x=Math.max(r.x,f.x),y=Math.max(r.y,f.y);
     pics.push({scene:v.dataset.scene,x:x,y:y,w:Math.min(r.right,f.right)-x,h:Math.min(r.bottom,f.bottom)-y});});});
   const charts=Array.from(document.querySelectorAll('[data-layer="chart"] svg')).map(v=>{const r=v.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};}).filter(r=>r.w&&r.h);
-  return {elements:out,charts:charts,pictures:pics,fit_boxes:boxes,collisions:coll,chart_collisions:cc,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
+  return {elements:out,charts:charts,pictures:pics,fit_boxes:boxes,collisions:coll,chart_collisions:cc,moving_collisions:mv,outside:outside,clipped:clipped,artwork:art,viewport:{w:innerWidth,h:innerHeight},fonts_ready:document.fonts.status};},
  show(shot){const root=document.documentElement;root.classList.toggle('transparent',!!shot.transparent);
   const nodes=Array.from(document.querySelectorAll('[data-layer]'));
   if(shot.element){const t=document.querySelector('[data-el="'+shot.element+'"]');nodes.forEach(n=>{n.style.visibility='hidden';});
@@ -506,8 +522,15 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
     speaks the explanation)."""
     u = _u(s)
     fy = _foot_top(s, z, z["w"])
-    parts = [_kicker(s), _t("headline", "headline", s.headline, max_lines=s.max_lines.get("headline", 3),
-                            inner=_headline_html(s.headline, s.highlight))]
+    head = _t("headline", "display" if s.framing == "lead" else "headline", s.headline,
+              max_lines=s.max_lines.get("headline", 5 if s.framing == "aside" else 3), inner=_headline_html(s.headline, s.highlight))
+    parts = [_kicker(s), head]
+    beside = ""
+    if s.framing == "aside" and s.presenter:  # the headline has the place beside the presenter, the content all below
+        p = s.presenter
+        beside = (f'<div class="col" data-fit-box="text" style="{_box(z["x0"], p["y"], p["x"] - z["x0"] - 32 * u, p["h"])}'
+                  f'justify-content:center">{head}</div>')
+        parts = [_kicker(s)]
     if s.figure:
         parts.append(f'<div class="figwrap">{_t("figure", "figure", s.figure, max_lines=1)}'
                      f'{_t("figure_label", "body", s.figure_label, max_lines=2)}</div>')
@@ -543,7 +566,7 @@ def _presenter_content(s: PageSpec, z: dict[str, float]) -> str:
         parts.append(_t("body", "body", s.body, cls="muted", max_lines=3))
     col = (f'<div class="col" data-fit-box="text" style="{_box(z["x0"], z["y0"], z["w"], fy - z["y0"])}'
            f'justify-content:flex-start;gap:{_px(26 * u)}">{"".join(parts)}</div>')
-    return col + _foot(s, z, z["x0"], z["w"])
+    return beside + col + _foot(s, z, z["x0"], z["w"])
 
 
 def _video_extras(s: PageSpec) -> str:

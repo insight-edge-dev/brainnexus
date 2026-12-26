@@ -44,6 +44,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/creative/briefs", label: "Creative Briefs", icon: "file" },
       { href: "/creative/qc", label: "Creative QC & Output", icon: "check" },
+      { href: "/creative/references", label: "References", icon: "file" },
       { href: "/creative/dna", label: "Creative DNA", icon: "layers" },
     ],
   },

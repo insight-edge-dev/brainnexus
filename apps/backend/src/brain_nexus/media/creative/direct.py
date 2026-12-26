@@ -44,6 +44,12 @@ class Rhythm:
 
 
 SHORT, LONG = Rhythm(3.0, 1.5, 4.4), Rhythm(6.0, 2.6, 8.5)
+PACE = {"fast": 0.8, "slow": 1.2}  # an approved reference may quicken or calm the cut; the limits of ``watch`` still hold
+
+
+def rhythm_for(long: bool, pace: str = "") -> Rhythm:
+    r, k = LONG if long else SHORT, PACE.get(pace, 1.0)
+    return r if k == 1.0 else Rhythm(round(r.aim_s * k, 2), max(1.3, round(r.least_s * min(k, 1.0), 2)), round(r.most_s * k, 2))
 
 
 @dataclass(frozen=True)
@@ -209,13 +215,15 @@ def _sequence(u: ContentUnit, has: Has, count: int, room: int, say: tuple[Say, .
     k = 0
     while len(out) < count or cards:
         last = out[-1].kind
-        if cards and (last != cards[0].kind or cards[0].kind == "item"):
+        between = _next_filler(fill, k, last, len(out))
+        # nothing else to show between two pages of one kind (no picture, no presenter): the next one follows at once
+        if cards and (last != cards[0].kind or cards[0].kind == "item" or between.kind == last):
             c = cards.pop(0)
             if c.kind == "fact" and not has.picture:
                 c = replace(c, kind="type")
             out.append(c)
             continue
-        out.append(_next_filler(fill, k, last, len(out)))
+        out.append(between)
         k += 1
     if has.clip and not any(s.kind == "clip" for s in out):  # what was filmed for the scene is shown
         i = next((i for i, s in enumerate(out) if s.kind in ("detail", "picture", "fact")), None)
@@ -315,7 +323,7 @@ def _staged_cuts(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has
     return [*at, length_s]
 
 
-STARTS_AT = 0.1  # a diagram is never an empty field: its first parts stand there with the first frame
+STARTS_AT = 0.16  # a diagram is never an empty field: its first parts stand there with the first frame
 BUILT_AT = 1.0  # a diagram is complete at about three quarters of its time; to the end it breathes, it never stands frozen
 
 
