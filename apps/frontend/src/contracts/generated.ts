@@ -1613,6 +1613,85 @@ export interface ChunkView {
   "sha256": string;
 }
 
+export interface ClaimCalculationIn {
+  "expression": string;
+  "result": number | string;
+}
+
+export interface ClaimCalculationOut {
+  "expression": string;
+  "result": string;
+}
+
+export interface ClaimDecisionIn {
+  "brand_id": string;
+  "checked"?: ("sources_opened" | "words_support_it" | "figures_correct")[];
+  "decision": "supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn";
+  "note": string;
+}
+
+export interface ClaimDecisionOut {
+  "actor_id": string;
+  "checked": string[];
+  "decided_at": string;
+  "decision": "supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn";
+  "note": string;
+}
+
+export interface ClaimIn {
+  "brand_id": string;
+  "calculation"?: ClaimCalculationIn | null;
+  "expires_at"?: UtcTimestamp | null;
+  "jurisdiction"?: string | null;
+  "kind": "fact" | "number" | "regulated";
+  "sources": ClaimSourceIn[];
+  "statement": string;
+  "topic"?: string | null;
+}
+
+export interface ClaimList {
+  "brand_id": string;
+  "items": ClaimOut[];
+}
+
+export interface ClaimOut {
+  "brand_id": string;
+  "calculation"?: ClaimCalculationOut | null;
+  "chunk_id": string;
+  "claim_id": string;
+  "decisions": ClaimDecisionOut[];
+  "expires_at"?: string | null;
+  "jurisdiction"?: string | null;
+  "kind": "fact" | "number" | "regulated";
+  /** what the person asking may do with it now */
+  "options": ("supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn")[];
+  "sources": ClaimSourceOut[];
+  "state": "waiting_for_review" | "waiting_for_second_review" | "in_use" | "challenged" | "expired" | "rejected" | "withdrawn";
+  "statement": string;
+  "submitted_at": string;
+  "submitted_by": string;
+  "topic"?: string | null;
+  /** runs that were given or cited it */
+  "used_by": number;
+  /** runs that wait because of it */
+  "waiting": number;
+}
+
+export interface ClaimSourceIn {
+  "published_on"?: string | null;
+  /** the words of the source that support the statement */
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
+export interface ClaimSourceOut {
+  "published_on"?: string | null;
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
 export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
@@ -1727,6 +1806,9 @@ export interface ClientIntelItem {
   "published_at"?: string | null;
   "review_state": string;
   "reviewed_at"?: string | null;
+  "revoke_reason"?: string | null;
+  "revoked_at"?: string | null;
+  "revoked_by"?: string | null;
   "source_label": string;
   "status": string;
   "synthetic": boolean;
@@ -2098,6 +2180,14 @@ export interface CommercialGate {
   "status": "VERIFIED" | "PENDING" | "HELD" | "FAILED";
 }
 
+export interface CompetitorAddresses {
+  "instagram"?: string | null;
+  "telegram"?: string | null;
+  "website"?: string | null;
+  "whatsapp"?: string | null;
+  "youtube"?: string | null;
+}
+
 export interface CompetitorAnalysis {
   "by_type": TypeCount[];
   "by_week": WeekCount[];
@@ -2115,6 +2205,15 @@ export interface CompetitorAnalysis {
   "top_topics": TopicCount[];
   "usage": string;
   "window_days": number;
+}
+
+export interface CompetitorBook {
+  "aspects": Record<string, string>;
+  "brand_id": string;
+  "competitors": Rival[];
+  "may_change": boolean;
+  "notes": RivalNote[];
+  "study": RivalStudy;
 }
 
 export interface CompetitorCreate {
@@ -2179,9 +2278,11 @@ export interface ComposeOut {
 }
 
 export interface ComposedItem {
+  "brand_only"?: boolean;
   "claim_support": boolean;
   "content": string;
   "distance"?: number | null;
+  "entry_id"?: string | null;
   "found_by"?: string[];
   "item_id": string;
   "item_ref": string;
@@ -2192,7 +2293,9 @@ export interface ComposedItem {
   "score": number;
   "synthetic": boolean;
   "title"?: string | null;
+  "trust"?: string;
   "usage": string;
+  "version"?: number | null;
 }
 
 export interface ComposedProvenance {
@@ -3525,6 +3628,7 @@ export interface CredentialEventCreate {
   "grantee_role_id": string;
   "issued_at"?: string | null;
   "operations"?: ("read_metadata" | "read_insights" | "prepare_drafts" | "prepare_schedule" | "publish" | "account_admin")[];
+  "retention_days"?: number | null;
   "rotation_method"?: "provider_console" | "oauth_reauthorization" | "manual_vault_update" | null;
   "tools"?: string[];
 }
@@ -4346,6 +4450,22 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FigureDifference {
+  "format": string;
+  "group": string;
+  "jobs": string[];
+  "key": string;
+  "median_group": number;
+  "median_others": number;
+  "metric": string;
+  "others": string;
+  "pieces_group": number;
+  "pieces_others": number;
+  "question": string;
+  "trait": "time" | "day" | "length" | "language";
+  "trait_label": string;
+}
+
 export interface FireList {
   "items": (Record<string, unknown>)[];
   "limit": number;
@@ -4654,6 +4774,44 @@ export interface GuardianRunResult {
   "workflow"?: string | null;
 }
 
+export interface GuideIn {
+  "audience"?: string | null;
+  "brand_id"?: string | null;
+  "formats"?: string[];
+  "fresh_days"?: number | null;
+  "newest"?: number | null;
+  "node_id": string;
+  "note"?: string | null;
+  "restrictions"?: string[];
+  "strategy"?: string | null;
+  "terms"?: GuideTerm[];
+  "visual"?: string | null;
+}
+
+export interface GuideParts {
+  "audience"?: string | null;
+  "formats"?: string[];
+  "fresh_days"?: number | null;
+  "restrictions"?: string[];
+  "strategy"?: string | null;
+  "terms"?: GuideTerm[];
+  "visual"?: string | null;
+}
+
+export interface GuideTerm {
+  "meaning": string;
+  "term": string;
+}
+
+export interface GuideVersion {
+  "created_at"?: string | null;
+  "created_by": string;
+  "note"?: string | null;
+  "parts": GuideParts;
+  "reviewed_by"?: string | null;
+  "version": number;
+}
+
 export interface HTTPValidationError {
   "detail"?: ValidationError[];
 }
@@ -4709,6 +4867,13 @@ export interface HealthResponse {
   "temporal": string;
   "watchdog_last_seen": string | null;
   "worker_heartbeat": string;
+}
+
+export interface HeldPieceOut {
+  "created_at": string;
+  "execution_id": string;
+  "status": string;
+  "title"?: string | null;
 }
 
 export interface IdpReadiness {
@@ -4914,8 +5079,12 @@ export interface InvoiceChange {
 
 export interface ItemIn {
   "brand_id": string;
+  "confidence"?: "low" | "medium" | "high" | null;
+  "confidence_reason"?: string | null;
   "content": string;
+  "expires_at"?: UtcTimestamp | null;
   "kind": "knowledge" | "guideline" | "tone" | "audience";
+  "replaces"?: string | null;
   "source_ref": string;
   "tags"?: string[];
   "title": string;
@@ -5196,6 +5365,13 @@ export interface KnowledgeScheduleOut {
   "temporal_schedule_id": string;
 }
 
+export interface KnowledgeSourceChange {
+  "fetch_interval_minutes"?: number | null;
+  "fresh_for_days"?: number | null;
+  "name"?: string | null;
+  "trust"?: "high" | "normal" | "low" | null;
+}
+
 export interface KnowledgeSourceIn {
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
@@ -5204,6 +5380,7 @@ export interface KnowledgeSourceIn {
   "competitor_label"?: string | null;
   "compliance_notes"?: string | null;
   "fetch_interval_minutes"?: number;
+  "fresh_for_days"?: number | null;
   "max_items_per_run"?: number;
   "min_interval_minutes"?: number;
   "name": string;
@@ -5216,12 +5393,14 @@ export interface KnowledgeSourceIn {
   "source_type"?: "website" | "rss_feed" | "api" | "dataset" | "publication" | "manual_entry" | "fixture" | "youtube_channel" | "competitor" | "social" | "licensed_data" | "document" | "client_knowledge" | null;
   "terms_reviewed"?: boolean;
   "terms_url"?: string | null;
+  "trust"?: "high" | "normal" | "low";
   "url"?: string | null;
 }
 
 export interface KnowledgeSourceList {
   "label": string;
   "level": string;
+  "may_change"?: boolean;
   "network_access": boolean;
   "sources": KnowledgeSourceOut[];
   "tenant_id": string;
@@ -5232,11 +5411,13 @@ export interface KnowledgeSourceOut {
   "collector": string;
   "collector_enabled": boolean;
   "competitor_label"?: string | null;
+  "compliance_notes"?: string | null;
   "consecutive_failures"?: number;
   "created_at"?: string | null;
   "created_by": string;
   "cursor"?: Record<string, unknown>;
   "fetch_interval_minutes": number;
+  "fresh_for_days"?: number | null;
   "freshness": string;
   "last_collected_at"?: string | null;
   "last_error_code"?: string | null;
@@ -5246,6 +5427,7 @@ export interface KnowledgeSourceOut {
   "min_interval_minutes": number;
   "name": string;
   "network_access": boolean;
+  "next_collection_at"?: string | null;
   "next_retry_at"?: string | null;
   "node_id": string;
   "node_path"?: string | null;
@@ -5265,6 +5447,7 @@ export interface KnowledgeSourceOut {
   "tenant_id": string;
   "terms_reviewed_at"?: string | null;
   "terms_url"?: string | null;
+  "trust"?: "high" | "normal" | "low";
   "updated_at"?: string | null;
   "url"?: string | null;
 }
@@ -5274,6 +5457,7 @@ export interface KnowledgeSourceStatusIn {
 }
 
 export interface KnowledgeStatusOut {
+  "held"?: number | null;
   "status": string;
 }
 
@@ -5508,6 +5692,12 @@ export interface LearningTransitionIn {
   "tenant_id"?: string | null;
 }
 
+export interface LibraryAgent {
+  "department": string;
+  "name": string;
+  "role_id": string;
+}
+
 export interface LibraryAsset {
   "asset_id": string;
   "asset_role": string | null;
@@ -5601,6 +5791,23 @@ export interface LibraryBrandUsage {
   "working": LibrarySize;
 }
 
+export interface LibraryBrandWithout {
+  "brand_id": string;
+  "name": string;
+  "partly": boolean;
+}
+
+export interface LibraryConsequence {
+  "brands": number;
+  "bytes": number;
+  "clients": number;
+  "entry_id": string;
+  "pieces": number;
+  "text": string;
+  "title": string;
+  "versions": number;
+}
+
 export interface LibraryContent {
   "content_id": string | null;
   "production_run_id": string;
@@ -5615,6 +5822,31 @@ export interface LibraryCopy {
   "created_at": string | null;
   "kind": "image" | "video" | "audio" | "document";
   "label": string;
+}
+
+export interface LibraryDecisionIn {
+  "decision": "approve" | "reject";
+  "note"?: string | null;
+}
+
+export interface LibraryDeleted {
+  "entry_id": string;
+  "held": number;
+  "status": string;
+}
+
+export interface LibraryDetails {
+  "agents"?: string[] | null;
+  "brand_id"?: string | null;
+  "description"?: string | null;
+  "node_id"?: string | null;
+  "owner"?: string | null;
+  "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license" | null;
+  "tags"?: string[] | null;
+  "title"?: string | null;
+  "trust"?: "high" | "normal" | "low" | null;
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
 }
 
 export interface LibraryDuplicate {
@@ -5632,6 +5864,148 @@ export interface LibraryDuplicates {
   "limit": number;
   "offset": number;
   "total": number;
+}
+
+export interface LibraryEntries {
+  "brands_without_access"?: LibraryBrandWithout[];
+  "counts": Record<string, number>;
+  "entries": LibraryEntry[];
+  "may_feed": LibraryMayFeed;
+  "total": number;
+}
+
+export interface LibraryEntry {
+  "agents": string[];
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by": string;
+  "current"?: LibraryEntryVersion | null;
+  "current_version"?: number | null;
+  "description"?: string | null;
+  "end_reason"?: string | null;
+  "ended_at"?: string | null;
+  "ended_by"?: string | null;
+  "entry_id": string;
+  "kind": "file" | "text" | "address" | "image" | "transcript";
+  "last_job"?: LibraryJobState | null;
+  "level": "shared" | "client";
+  "node_id"?: string | null;
+  "node_path"?: string | null;
+  "owner": string;
+  "permission_basis": "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license";
+  "purpose"?: "facts" | "guide" | "competitors";
+  "scope": "platform" | "category" | "client" | "brand";
+  "source_url"?: string | null;
+  "state": "working" | "waits_for_review" | "failed" | "stopped" | "in_use" | "not_yet_valid" | "expired" | "archived" | "deleted";
+  "synthetic": boolean;
+  "tags": string[];
+  "title": string;
+  "trust": "high" | "normal" | "low";
+  "updated_at"?: string | null;
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
+  "versions": number;
+}
+
+export interface LibraryEntryDetail {
+  "agents": string[];
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by": string;
+  "current"?: LibraryEntryVersion | null;
+  "current_version"?: number | null;
+  "description"?: string | null;
+  "end_reason"?: string | null;
+  "ended_at"?: string | null;
+  "ended_by"?: string | null;
+  "entry_id": string;
+  "history": LibraryEntryVersion[];
+  "jobs": LibraryJob[];
+  "kind": "file" | "text" | "address" | "image" | "transcript";
+  "language"?: string | null;
+  "last_job"?: LibraryJobState | null;
+  "level": "shared" | "client";
+  "may": LibraryMay;
+  "may_belong_to"?: LibraryMayBelong[];
+  "node_id"?: string | null;
+  "node_path"?: string | null;
+  "owner": string;
+  "permission_basis": "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license";
+  "purpose"?: "facts" | "guide" | "competitors";
+  "scope": "platform" | "category" | "client" | "brand";
+  "sections": LibrarySection[];
+  "shown_version": number;
+  "source_url"?: string | null;
+  "state": "working" | "waits_for_review" | "failed" | "stopped" | "in_use" | "not_yet_valid" | "expired" | "archived" | "deleted";
+  "synthetic": boolean;
+  "tags": string[];
+  "title": string;
+  "trust": "high" | "normal" | "low";
+  "updated_at"?: string | null;
+  "used_by": LibraryEntryUse[];
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
+  "versions": number;
+}
+
+export interface LibraryEntryUse {
+  "brand_id": string;
+  "cited": boolean;
+  "execution_id"?: string | null;
+  "status": string;
+  "tenant_id": string;
+  "title"?: string | null;
+  "used_at"?: string | null;
+  "version"?: number | null;
+}
+
+export interface LibraryEntryVersion {
+  "byte_size": number;
+  "char_count": number;
+  "created_at"?: string | null;
+  "created_by": string;
+  "extractor"?: string | null;
+  "filename"?: string | null;
+  "has_original": boolean;
+  "measured"?: Record<string, unknown>;
+  "media_type": string;
+  "note"?: string | null;
+  "review_note"?: string | null;
+  "review_state": "unreviewed" | "approved" | "rejected";
+  "reviewed_at"?: string | null;
+  "reviewed_by"?: string | null;
+  "section_count": number;
+  "sha256": string;
+  "status": "preparing" | "review" | "current" | "old" | "failed" | "erased";
+  "truncated": boolean;
+  "version": number;
+}
+
+export interface LibraryFed {
+  "already_there": boolean;
+  "entry": LibraryEntry;
+  "job"?: LibraryJobState | null;
+}
+
+export interface LibraryFeedIn {
+  "agents"?: string[] | null;
+  "batch_id"?: string | null;
+  "brand_id"?: string | null;
+  "content_base64"?: string | null;
+  "description"?: string | null;
+  "filename"?: string | null;
+  "node_id"?: string | null;
+  "owner"?: string | null;
+  "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license" | null;
+  "synthetic"?: boolean;
+  "tags"?: string[] | null;
+  "text"?: string | null;
+  "text_kind"?: "text" | "transcript";
+  "title"?: string | null;
+  "trust"?: "high" | "normal" | "low" | null;
+  "url"?: string | null;
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
 }
 
 export interface LibraryFile {
@@ -5652,6 +6026,53 @@ export interface LibraryHoldIn {
   "reason": string;
 }
 
+export interface LibraryJob {
+  "action": "add" | "new_version" | "again" | "refresh";
+  "attempts": number;
+  "batch_id": string;
+  "brand_id"?: string | null;
+  "byte_size": number;
+  "can_retry": boolean;
+  "created_at"?: string | null;
+  "created_by": string;
+  "entry_id": string;
+  "error_code"?: string | null;
+  "error_text"?: string | null;
+  "filename"?: string | null;
+  "finished_at"?: string | null;
+  "history"?: LibraryStage[];
+  "job_id": string;
+  "kind": "file" | "text" | "address" | "image" | "transcript";
+  "stage": "uploaded" | "queued" | "extracting" | "checking" | "indexing" | "ready" | "review" | "failed" | "stopped";
+  "title": string;
+  "updated_at"?: string | null;
+  "version": number;
+  "what_to_do"?: string | null;
+}
+
+export interface LibraryJobState {
+  "action": "add" | "new_version" | "again" | "refresh";
+  "attempts": number;
+  "batch_id": string;
+  "created_at"?: string | null;
+  "created_by": string;
+  "entry_id": string;
+  "error_code"?: string | null;
+  "error_text"?: string | null;
+  "finished_at"?: string | null;
+  "history"?: LibraryStage[];
+  "job_id": string;
+  "stage": "uploaded" | "queued" | "extracting" | "checking" | "indexing" | "ready" | "review" | "failed" | "stopped";
+  "updated_at"?: string | null;
+  "version": number;
+  "what_to_do"?: string | null;
+}
+
+export interface LibraryJobs {
+  "jobs": LibraryJob[];
+  "waiting": number;
+}
+
 export interface LibraryKindSize {
   "bytes": number | null;
   "files": number;
@@ -5670,10 +6091,38 @@ export interface LibraryMadeBy {
   "kind": "production";
 }
 
+export interface LibraryMay {
+  "edit": boolean;
+  "review": boolean;
+}
+
+export interface LibraryMayBelong {
+  "node_id": string;
+  "path": string;
+  "words": string[];
+}
+
+export interface LibraryMayFeed {
+  "all": boolean;
+  "brand_id"?: string | null;
+}
+
+export interface LibraryOptions {
+  "agents": LibraryAgent[];
+  "file_types": string[];
+  "largest_by_type": Record<string, number>;
+  "largest_file": number;
+  "reads_web_pages"?: boolean;
+}
+
 export interface LibraryPurgeIn {
   "brand_id"?: string | null;
   /** The first 12 or more characters of the file's hash */
   "confirm": string;
+  "reason": string;
+}
+
+export interface LibraryReasonIn {
   "reason": string;
 }
 
@@ -5707,9 +6156,24 @@ export interface LibraryRights {
   "uses": string[];
 }
 
+export interface LibrarySection {
+  "content": string;
+  "item_id": string;
+  "quarantine_reason"?: string | null;
+  "section": number;
+  "status": string;
+  "title": string;
+  "topics"?: string[];
+}
+
 export interface LibrarySize {
   "bytes": number | null;
   "files": number;
+}
+
+export interface LibraryStage {
+  "at": string;
+  "stage": string;
 }
 
 export interface LibraryStateSize {
@@ -5793,6 +6257,15 @@ export interface LibraryVersion {
   "production_run_id": string;
   "sha256": string;
   "version": number;
+}
+
+export interface LibraryVersionIn {
+  "content_base64"?: string | null;
+  "description"?: string | null;
+  "filename"?: string | null;
+  "note"?: string | null;
+  "text"?: string | null;
+  "text_kind"?: "text" | "transcript";
 }
 
 export interface LifecycleBody {
@@ -7008,9 +7481,60 @@ export interface PersonConsent {
   "status": string;
 }
 
+export interface PieceContext {
+  "median": number | null;
+  "metric": string;
+  /** how many measured videos are missing before a place is given */
+  "missing": number;
+  /** measured videos of the same channel and format that report this figure */
+  "of": number;
+  /** 1 is the highest; null while there are too few videos to compare with */
+  "place": number | null;
+  "value": number | null;
+}
+
+export interface PiecePerformanceItem {
+  "age": "current" | "old" | "ended" | null;
+  "approval_id": string | null;
+  "context": PieceContext[];
+  "fetched_at": string | null;
+  "format": string;
+  "job_id": string;
+  "language": string | null;
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "published_at": string;
+  "seconds": number | null;
+  "state": "measured" | "running" | "not_fetched" | "private";
+  "state_text": string;
+  "synthetic": boolean;
+  "title": string | null;
+  "video_id": string;
+}
+
+export interface PiecePerformanceView {
+  "account_id": string;
+  "days": number;
+  "differences": FigureDifference[];
+  "enough": number;
+  "fetched"?: number | null;
+  "pieces": PiecePerformanceItem[];
+  "synthetic": boolean;
+  "timezone": string;
+  "timezone_set": boolean;
+  /** videos whose days are over and whose figures nobody has fetched */
+  "waiting": number;
+}
+
 export interface PieceStoryboard {
   "direction": StoryboardDirection;
   "scenes": StoryboardScene[];
+}
+
+export interface PieceWindowBody {
+  /** days after the publication of each video: 7 or 28 */
+  "days": number;
 }
 
 export interface Pillar {
@@ -7617,6 +8141,116 @@ export interface PlatformWorkOrderView {
   "work_order_id": string;
 }
 
+export interface PlaygroundAnswer {
+  "asked_at": string;
+  "asked_by": string;
+  "brand_id": string;
+  "brief"?: PlaygroundBrief | null;
+  "items": PlaygroundHit[];
+  "left_out": Record<string, number>;
+  "question": string;
+  "screened": number;
+  "search": SearchStateOut;
+  "try_id": string;
+  "uncertainty": "nothing_found" | "context_only" | "supported";
+  "with_instruction"?: PlaygroundBrief | null;
+}
+
+export interface PlaygroundAsk {
+  "agent_role"?: string | null;
+  "brand_id": string;
+  "brief_for"?: "whatsapp" | "instagram" | "youtube" | "facebook" | "linkedin" | "x" | null;
+  "instruction"?: string | null;
+  "k"?: number;
+  "max_age_days"?: number | null;
+  "min_trust"?: "high" | "normal" | "low" | null;
+  "node_id"?: string | null;
+  "question": string;
+  "tenant_id"?: string | null;
+}
+
+export interface PlaygroundBrief {
+  "audience"?: string | null;
+  "avoid": string[];
+  "brief": string;
+  "emphasis": string[];
+  "enough": boolean;
+  "followed": string[];
+  "ideas": PlaygroundIdea[];
+  "instead": string[];
+  "made_by"?: "fixed_rules";
+  "manner": string;
+  "not_followed": PlaygroundLeft[];
+  "points": PlaygroundPoint[];
+  "reason"?: string | null;
+  "remarks": string[];
+  "title": string;
+}
+
+export interface PlaygroundHit {
+  "age_days"?: number | null;
+  "brand_only"?: boolean;
+  "claim_support": boolean;
+  "content": string;
+  "distance"?: number | null;
+  "entry_id"?: string | null;
+  "found_by"?: string[];
+  "item_id": string;
+  "item_ref": string;
+  "level": string;
+  "meaning"?: boolean;
+  "provenance": ComposedProvenance;
+  "relevance": number;
+  "retrieved_at"?: string | null;
+  "score": number;
+  "synthetic": boolean;
+  "title"?: string | null;
+  "trust"?: string;
+  "usage": string;
+  "valid_until"?: string | null;
+  "version"?: number | null;
+  "why": string;
+}
+
+export interface PlaygroundIdea {
+  "angle": string;
+  "chosen": boolean;
+  "score": number;
+  "title": string;
+}
+
+export interface PlaygroundLeft {
+  "source": string;
+  "text": string;
+  "why": string;
+}
+
+export interface PlaygroundPoint {
+  "item_ref": string;
+  "text": string;
+}
+
+export interface PlaygroundTries {
+  "tries": PlaygroundTry[];
+}
+
+export interface PlaygroundTry {
+  "created_at": string;
+  "created_by": string;
+  "filters": Record<string, unknown>;
+  "hits": PlaygroundTryHit[];
+  "question": string;
+  "search_mode": "words" | "meaning";
+  "try_id": string;
+}
+
+export interface PlaygroundTryHit {
+  "entry_id"?: string | null;
+  "title"?: string | null;
+  "usage": string;
+  "version"?: number | null;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -8220,6 +8854,7 @@ export interface ProductionRunCreate {
   "studio"?: StudioRun | null;
   "topic"?: string;
   "topic_source"?: "requested" | "knowledge";
+  "wishes"?: string | null;
 }
 
 export interface ProductionRunList {
@@ -8452,6 +9087,7 @@ export interface PromptRegistryOut {
   "releases": PromptReleaseOut[];
   "role_id": string;
   "synthetic"?: true;
+  "used_for"?: string[];
 }
 
 export interface PromptReleaseOut {
@@ -8466,6 +9102,7 @@ export interface PromptReleaseOut {
   "rollback_target_version_id"?: string | null;
   "state": "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ROLLED_BACK" | "NOT_RELEASED";
   "status": string;
+  "used_by_runs"?: number;
   "version_id"?: string | null;
 }
 
@@ -8483,6 +9120,19 @@ export interface PromptRollbackResult {
   "rolled_back_to": string;
   "rolled_back_to_sha256": string;
   "synthetic"?: true;
+}
+
+export interface PromptTargetList {
+  "items": PromptTargetOut[];
+  "synthetic"?: true;
+}
+
+export interface PromptTargetOut {
+  "active_version_id"?: string | null;
+  "capability_id": string;
+  "role_id": string;
+  "role_name": string;
+  "used_for": string[];
 }
 
 export interface PromptVersionOut {
@@ -9736,6 +10386,94 @@ export interface RightsSource {
   "uses": string[];
 }
 
+export interface Rival {
+  "addresses": CompetitorAddresses;
+  "competitor_id": string;
+  "concluded": number;
+  "created_at"?: string | null;
+  "description"?: string | null;
+  "last_observed_on"?: string | null;
+  "name": string;
+  "observed": number;
+  "status": "active" | "monitoring" | "archived";
+  "updated_at"?: string | null;
+}
+
+export interface RivalIn {
+  "addresses"?: CompetitorAddresses;
+  "description"?: string | null;
+  "name": string;
+  "status"?: "active" | "monitoring" | "archived";
+}
+
+export interface RivalNote {
+  "aspect": "themes" | "formats" | "frequency" | "hooks" | "titles" | "thumbnails" | "composition" | "structure" | "education" | "positioning" | "calls_to_action" | "engagement" | "gaps" | "differentiation";
+  "based_on"?: string[];
+  "body": string;
+  "certainty"?: "low" | "medium" | "high" | null;
+  "competitor_id": string;
+  "created_at"?: string | null;
+  "created_by": string;
+  "entry_id"?: string | null;
+  "entry_title"?: string | null;
+  "evidence_url"?: string | null;
+  "holds": boolean;
+  "kind": "observed" | "concluded";
+  "metric"?: string | null;
+  "metric_value"?: number | null;
+  "note_id": string;
+  "observed_on"?: string | null;
+  "status": "active" | "withdrawn";
+  "synthetic": boolean;
+  "withdrawn_at"?: string | null;
+  "withdrawn_by"?: string | null;
+  "withdrawn_reason"?: string | null;
+}
+
+export interface RivalNoteIn {
+  "aspect": "themes" | "formats" | "frequency" | "hooks" | "titles" | "thumbnails" | "composition" | "structure" | "education" | "positioning" | "calls_to_action" | "engagement" | "gaps" | "differentiation";
+  "based_on"?: string[];
+  "body": string;
+  "certainty"?: "low" | "medium" | "high" | null;
+  "competitor_id": string;
+  "entry_id"?: string | null;
+  "evidence_url"?: string | null;
+  "kind": "observed" | "concluded";
+  "metric"?: string | null;
+  "metric_value"?: number | null;
+  "observed_on"?: string | null;
+  "synthetic"?: boolean;
+}
+
+export interface RivalPattern {
+  "aspect": "themes" | "formats" | "frequency" | "hooks" | "titles" | "thumbnails" | "composition" | "structure" | "education" | "positioning" | "calls_to_action" | "engagement" | "gaps" | "differentiation";
+  "competitors": string[];
+  "note_ids": string[];
+  "observations": number;
+}
+
+export interface RivalReason {
+  "reason": string;
+}
+
+export interface RivalStep {
+  "certainty": "low" | "medium" | "high";
+  "evidence": string[];
+  "text": string;
+  "why": string;
+}
+
+export interface RivalStudy {
+  "enough": boolean;
+  "entry_id"?: string | null;
+  "entry_state"?: string | null;
+  "made_by"?: "fixed_rules";
+  "not_seen": string[];
+  "patterns": RivalPattern[];
+  "reason"?: string | null;
+  "steps": RivalStep[];
+}
+
 export interface RoleProposalCreate {
   "acceptance": string[];
   "authority_level"?: "L1" | "L2" | "L3" | "L4";
@@ -9872,7 +10610,7 @@ export interface ScheduleIn {
   "missed_policy"?: "skip" | "run_once";
   "overlap_policy"?: "skip" | "buffer_one" | "cancel_other";
   "spec": Record<string, unknown>;
-  "timezone": string;
+  "timezone"?: string | null;
 }
 
 export interface ScheduleIntentList {
@@ -9924,6 +10662,17 @@ export interface SchedulePatch {
   "overlap_policy"?: "skip" | "buffer_one" | "cancel_other" | null;
   "spec"?: Record<string, unknown> | null;
   "timezone"?: string | null;
+}
+
+export interface ScheduleProposalOut {
+  "account_id"?: string | null;
+  "brand_id": string;
+  "kind": "daily" | "interval";
+  "per_day"?: number | null;
+  "reason": string;
+  "spec"?: Record<string, unknown> | null;
+  "timezone": string;
+  "timezone_from": "account" | "brand" | "client" | "default";
 }
 
 export interface ScheduleStateOut {
@@ -10170,11 +10919,14 @@ export interface SharedKnowledgeItem {
   "created_at"?: string | null;
   "expires_at"?: string | null;
   "item_id": string;
-  "node_id": string;
+  "node_id"?: string | null;
   "node_path"?: string | null;
   "permission_basis": string;
   "published_at"?: string | null;
   "review_state": string;
+  "revoke_reason"?: string | null;
+  "revoked_at"?: string | null;
+  "revoked_by"?: string | null;
   "source_kind": string;
   "source_label": string;
   "status": string;
@@ -11504,6 +12256,19 @@ export interface StudioVoiceFacts {
   "verified_languages": (Record<string, string>)[];
 }
 
+export interface SubjectGuide {
+  "entry": LibraryEntry;
+  "in_force"?: GuideVersion | null;
+  "newest": number;
+  "waiting"?: GuideVersion | null;
+}
+
+export interface SubjectGuides {
+  "guides": SubjectGuide[];
+  "may_change": LibraryMayFeed;
+  "parts": Record<string, string>;
+}
+
 export interface SubmitBody {
   "brand_id"?: string | null;
   "job_type": "video_render" | "audio_voiceover" | "subtitles" | "image_static" | "carousel" | "presenter_timeline" | "presenter_clip" | "media_validation" | "content_package" | "production_render" | "voiced_video" | "delivery_transcode";
@@ -12426,6 +13191,7 @@ export interface UsageRecordCreate {
   "meter": string;
   "occurred_at": string;
   "outcome": "SUCCEEDED" | "FAILED" | "INCOMPLETE";
+  "provider_account_ref"?: string | null;
   "provider_id": string;
   "quantity"?: string | null;
   "request_id": string;
@@ -12455,6 +13221,7 @@ export interface UsageRecordOut {
   "meter": string;
   "occurred_at": string | null;
   "outcome": string;
+  "provider_account_ref"?: string | null;
   "provider_id": string;
   "quantity": string;
   "record_sha256": string;
@@ -12760,6 +13527,12 @@ export interface WhatsAppSwitchBody {
   "reason": string;
 }
 
+export interface WhyClientVoiceOut {
+  "not_followed": WhySaidOut[];
+  "settings": WhySaidOut[];
+  "wishes": WhySaidOut[];
+}
+
 export interface WhyInfluenceOut {
   "changed": string[];
   "effect"?: Record<string, unknown> | null;
@@ -12778,8 +13551,16 @@ export interface WhyLearningOut {
   "uses"?: string[] | null;
 }
 
+export interface WhySaidOut {
+  "name"?: string | null;
+  "source": string;
+  "text": string;
+  "why"?: string | null;
+}
+
 export interface WhyThisTopic {
   "brand_id": string;
+  "client_voice"?: WhyClientVoiceOut | null;
   "counts": Record<string, number>;
   "execution_id": string;
   "influence"?: WhyInfluenceOut | null;
@@ -12793,6 +13574,51 @@ export interface WhyThisTopic {
   "tenant_id": string;
   "topic"?: string | null;
   "workflow_id"?: string | null;
+}
+
+export interface WithdrawIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface WithdrawalList {
+  "brand_id": string;
+  "items": WithdrawalOut[];
+}
+
+export interface WithdrawalOut {
+  "actor_id": string;
+  "approvals_waiting": number;
+  "can_release": boolean;
+  "created_at": string;
+  "pieces": HeldPieceOut[];
+  "released_at"?: string | null;
+  "released_by"?: string | null;
+  "subject_kind": string;
+  "title"?: string | null;
+  "tombstone_id": string;
+  "what": string;
+}
+
+export interface WithdrawalReleaseIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface WithdrawalReleaseOut {
+  "released_by": string;
+  "tombstone_id": string;
+}
+
+export interface WithdrawalRestoreIn {
+  "reason": string;
+}
+
+export interface WithdrawalRestoreOut {
+  "brands_released": number;
+  "item_id": string;
+  "review_state": string;
+  "status": string;
 }
 
 export interface WorkflowExecutionItem {

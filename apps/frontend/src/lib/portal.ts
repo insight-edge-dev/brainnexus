@@ -45,7 +45,7 @@ const SUPER_ADMIN: Layout = [
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
   { label: "Installation", folded: true, items: ["/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
-  { label: "Subjects & knowledge", folded: true, items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   { label: "Tools of a brand's team", folded: true, items: ["/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
@@ -56,7 +56,7 @@ const CLIENT: Layout = [
   { label: "Automation", items: ["/automations", "/executions"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
-  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
   { label: "More tools", folded: true, items: ["/studio", "/production", "/creative/briefs", "/creative/qc", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/credits"] },
 ];

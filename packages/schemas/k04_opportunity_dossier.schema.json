@@ -51,6 +51,44 @@
       "title": "Status",
       "type": "string"
     },
+    "stream": {
+      "anyOf": [
+        {
+          "enum": [
+            "evergreen",
+            "seasonal",
+            "monthly_trends",
+            "weekly_trends",
+            "breaking_trends",
+            "predictive",
+            "adjacent_audiences",
+            "general_mass",
+            "underserved_questions",
+            "community_led",
+            "commercial_intent",
+            "original_resources"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stream"
+    },
+    "stream_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stream Reason"
+    },
     "synthetic": {
       "title": "Synthetic",
       "type": "boolean"

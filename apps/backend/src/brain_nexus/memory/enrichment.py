@@ -88,6 +88,21 @@ def vocabulary(index: Mapping[str, Mapping[str, Any]], node_id: str | None) -> d
     return out
 
 
+def suggest(index: Mapping[str, Mapping[str, Any]], allowed: Iterable[str], body: str, limit: int = 3) -> list[dict[str, Any]]:
+    """Subject areas a text speaks about, by their names and keywords: at least two different ones, or the name itself twice. The
+    nearest (deepest) area first when they are equal. A proposal for a person; nothing is assigned by it."""
+    hay, out = normalize(body), []
+    for nid in allowed:
+        n = index.get(nid)
+        if n is None or n.get("status") != "active":
+            continue
+        words = {normalize(str(w)) for w in [n["name"], *(n.get("keywords") or [])]}
+        hits = sorted(w for w in words if len(w) >= 3 and w not in _STOP and _found(w, hay))
+        if len(hits) > 1 or (hits and hits == [normalize(n["name"])] and hay.count(hits[0]) > 1):
+            out.append((len(hits), len(lineage(dict(index), nid)), nid, hits))
+    return [{"node_id": nid, "words": hits[:6]} for _, _, nid, hits in sorted(out, key=lambda x: (-x[0], -x[1], x[2]))[:limit]]
+
+
 def _found(phrase: str, hay: str) -> bool:
     return bool(phrase) and re.search(rf"(?<![\w{_HI}]){re.escape(phrase)}(?:s|es)?(?![\w{_HI}])", hay) is not None
 
