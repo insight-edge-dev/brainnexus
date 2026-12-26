@@ -76,6 +76,7 @@ class DeliveryContext:
     # Mission 44: the approval, asset hash, channel, kill switch, owner toggle and live flag, read again from the
     # database. An adapter calls ``check`` before every request that could make the publication exist.
     guard: Callable[[], None] | None = field(default=None, repr=False, compare=False)
+    receipt: dict[str, Any] | None = field(default=None, repr=False, compare=False)  # what the last attempt recorded
 
     def check(self) -> None:
         if self.guard is not None:

@@ -59,7 +59,7 @@ CFG = {"GOOGLE_CLIENT_ID": "m39-test-client.apps.googleusercontent.com", "GOOGLE
 U = "https://www.googleapis.com/auth/"
 VIDEO = os.urandom(CHUNK_QUANTUM * 2 + 777)
 VIDEO_SHA = hashlib.sha256(VIDEO).hexdigest()
-THUMB = os.urandom(5000)
+THUMB = b"\xff\xd8\xff\xc0\x00\x11\x08\x02\xd0\x05\x00" + os.urandom(5000)  # JPEG frame header: 1280x720
 THUMB_SHA = hashlib.sha256(THUMB).hexdigest()
 
 

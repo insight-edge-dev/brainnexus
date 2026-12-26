@@ -12,6 +12,7 @@ import hashlib
 import json
 from typing import Any
 
+MADE_WITH_AI = {"en": "Made with AI.", "hi": "AI की मदद से बनाया गया।"}  # the last line under every real piece
 HOLD = "real_hold"  # state: why this real run stopped; every later stage is BLOCKED with it
 
 
@@ -42,9 +43,11 @@ def copy_of(s: dict[str, Any], run_id: str) -> dict[str, Any]:
 
 
 def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
-    """The text under the piece: its message, its chapters or steps, and the notice."""
+    """The text under the piece: its message, its chapters or steps, the notice and the line that it was made with AI. The
+    reviewer reads it in the package before the approval; a publication job makes it again from the approved script."""
     rows = [f"{a // 60}:{a % 60:02d} {t}" for a, t in chapters] if len(chapters) >= 3 else [f"• {p['heading']}" for p in s["points"]]
-    return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice")) if x)
+    ai = MADE_WITH_AI.get(str(s.get("language") or "en"), MADE_WITH_AI["en"])
+    return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice"), ai) if x)
 
 
 def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) -> dict[str, Any]:
@@ -101,4 +104,4 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
     return prov
 
 
-__all__ = ["HOLD", "copy_of", "description", "overlay", "piece_sha", "text_of", "write"]
+__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "overlay", "piece_sha", "text_of", "write"]

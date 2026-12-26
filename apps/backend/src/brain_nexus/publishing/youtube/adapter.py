@@ -16,6 +16,9 @@ Mission 44, one job makes at most one video:
 * the session URI is stored before the first byte; a later attempt, on any worker, continues that session. A resumable
   session yields one video, so two senders of one session cannot make two;
 * ``DeliveryContext.check`` runs before the session is opened and before every chunk;
+* the video, its cover and its caption track are checked alike (``material``), and their facts are measured (``files``);
+* a Short gets its cover only after YouTube finished processing it (Google: earlier it may be lost). Until then the job is
+  not published but waits (``VIDEO_PROCESSING``); the lookup that finds the video processed sets the cover;
 * the session is marked ``UNCERTAIN`` before the final chunk leaves. From then on a video may exist: if the session can
   no longer be queried the outcome stays unknown (reconciliation, then a person) and nothing is uploaded again.
 """
@@ -34,10 +37,10 @@ from sqlalchemy import text
 
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, AccountCheck, Capabilities, DeliveryContext,
-                                                     DeliveryResult, Issue, ReconcileResult)
+                                                     DeliveryResult, Issue, ReconcileResult, SendRefused)
 from brain_nexus.publishing.platforms import formats
 from brain_nexus.publishing.platforms.limits import PT, quota_day
-from brain_nexus.publishing.youtube import quota
+from brain_nexus.publishing.youtube import files, quota
 from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore, YouTubeError
 from brain_nexus.publishing.youtube.google_api import GoogleApiError
 from brain_nexus.publishing.youtube.upload import ResumableUploader, UploadInterrupted, UploadState
@@ -54,6 +57,8 @@ MAX_THUMBNAIL_BYTES = 50 * 1024 * 1024   # thumbnails.set, documented limit sinc
 MAX_CAPTION_BYTES = 100 * 1024 * 1024    # captions.insert, documented limit
 CAPTION_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 OPENNESS = {"private": 0, "unlisted": 1, "public": 2}
+PROCESSING = "VIDEO_PROCESSING"          # the video exists, YouTube is not finished with it (workflows.publication waits)
+WAITING = "WAITING_FOR_PROCESSING"       # receipt: the cover is set as soon as it is
 BAD_UPLOAD = frozenset({"failed", "rejected", "deleted"})
 RETRYABLE = frozenset({"RATE_LIMITED", "TEMPORARY_UNAVAILABLE", "QUOTA_EXCEEDED"})
 
@@ -165,7 +170,26 @@ class YouTubeAdapter:
         out = [Issue(i.code, i.field, i.severity, i.message) for i in formats.validate_youtube(m, now=now).issues]
         if m.format != fmt:
             out.append(Issue("FORMAT_MISMATCH", "format", "error", f"content format {m.format} != job format {fmt}"))
+        if m.width is None or m.height is None:
+            out.append(Issue("FILE_NOT_MEASURED", "width", "error" if m.format == "short_video" else "warning",
+                             "the size of the picture could not be read from the stored file"))
         return out
+
+    def measured(self, tenant_id: str, brand_id: str, content: dict[str, Any], asset_sha256: str) -> dict[str, Any]:
+        """The content with the facts of the stored files; typed ones are dropped (Mission 44)."""
+        def facts(sha: Any, keys: tuple[str, ...]) -> dict[str, Any] | None:
+            return files.only(files.of_stored(self.db, self.assets, tenant_id, brand_id, sha), keys) if sha else None
+
+        return files.fill(content, facts(content.get("media_sha256") or asset_sha256, files.VIDEO),
+                          facts(content.get("thumbnail_sha256"), files.COVER))
+
+    @staticmethod
+    def material(conn: Any, job: dict[str, Any]) -> tuple[str, str] | None:
+        """Why one of the files or words of this job may not be sent (test material, approval, rights)."""
+        from brain_nexus.publishing.youtube import from_approved
+
+        return from_approved.refusal(conn, job["tenant_id"], job["brand_id"], job["approval_id"], job["asset_sha256"],
+                                     job["content"])
 
     def policy(self, content: dict[str, Any], fmt: str) -> list[Issue]:
         m = self._meta(content)
@@ -251,7 +275,8 @@ class YouTubeAdapter:
                 "channel_id": channel_id, "upload_status": st.get("uploadStatus"),
                 "privacy_status": st.get("privacyStatus"), "publish_at": st.get("publishAt"),
                 "processing_status": (video.get("processingDetails") or {}).get("processingStatus"),
-                "bytes_uploaded": total, "asset_sha256": ctx.asset_sha256, "thumbnail": thumbnail,
+                "bytes_uploaded": total, "asset_sha256": ctx.asset_sha256,
+                "file_sha256": ctx.content.get("media_sha256") or ctx.asset_sha256, "thumbnail": thumbnail,
                 "captions": captions, "requested_privacy": ctx.content.get("privacy_status") or "private",
                 "url": f"https://www.youtube.com/watch?v={video.get('id')}",
                 "transport": self.connections.transport.name, "synthetic": self.connections.transport.synthetic,
@@ -268,6 +293,47 @@ class YouTubeAdapter:
                 break
         return last
 
+    @staticmethod
+    def _processing(video: dict[str, Any]) -> str:
+        """``processing`` | ``succeeded`` | ``failed`` as YouTube reports it; without a report the upload status counts."""
+        st = (video.get("processingDetails") or {}).get("processingStatus")
+        if st in ("failed", "terminated"):
+            return "failed"
+        up = (video.get("status") or {}).get("uploadStatus")
+        return "succeeded" if st == "succeeded" or (st is None and up == "processed") else "processing"
+
+    def _set_cover(self, ctx: DeliveryContext, token: str, vid: str, m: formats.YouTubeMetadata, image: bytes) -> str:
+        """The video exists: whatever happens here is written on the receipt and never fails the publication."""
+        try:
+            ctx.check()  # an approval withdrawn during a long upload also stops the cover
+            self._reserve(ctx, "thumbnails.set")
+            self.connections.api().set_thumbnail(token, vid, image, m.thumbnail_mime or "image/jpeg")
+            return "SET"
+        except (quota.QuotaExceeded, GoogleApiError, SendRefused) as e:
+            return f"NOT_SET:{getattr(e, 'code', 'QUOTA_EXCEEDED')}"
+
+    def _late_cover(self, ctx: DeliveryContext, token: str, vid: str, video: dict[str, Any], ours: bool) -> str | None:
+        """The cover of a video a lookup found: set once, and for a Short only when its processing is finished. ``ours``:
+        this job's own upload made the video; one a person merely named never gets a cover from here."""
+        had = (ctx.receipt or {}).get("thumbnail")
+        if had not in (None, WAITING):
+            return had
+        m = self._meta(ctx.content)
+        if not m.thumbnail_sha256:
+            return None
+        done = self._processing(video)
+        if done == "failed" or not ours:
+            return "NOT_SET:PROCESSING_FAILED" if ours else "NOT_SET:NOT_THE_UPLOAD_OF_THIS_JOB"
+        if ctx.guard is None or self.connections.transport.synthetic is not True or (formats.is_short(m) and done != "succeeded"):
+            return WAITING
+        try:
+            image = self.assets.get(ctx.tenant_id, ctx.brand_id, m.thumbnail_sha256)
+        except Exception:  # noqa: BLE001
+            return "NOT_SET:THUMBNAIL_UNAVAILABLE"
+        if hashlib.sha256(image).hexdigest() != m.thumbnail_sha256:
+            return "NOT_SET:THUMBNAIL_HASH_MISMATCH"
+        return self._set_cover(ctx, token, vid, m, image)
+
     # ---- delivery --------------------------------------------------------------------------------------------
     def deliver(self, ctx: DeliveryContext) -> DeliveryResult:
         try:
@@ -280,13 +346,18 @@ class YouTubeAdapter:
     def _deliver(self, ctx: DeliveryContext) -> DeliveryResult:
         if self.connections.transport.synthetic is not True:  # before any side effect: an upload cannot be undone
             return DeliveryResult("FAILED_TERMINAL", REAL_SEND_REFUSED)
-        m = self._meta(ctx.content)
+        # the video: of a piece, the finished file its approval covers (``material`` proves that); else the job's own hash
+        file_sha = ctx.content.get("media_sha256") or ctx.asset_sha256
         try:
-            data = self.assets.get(ctx.tenant_id, ctx.brand_id, ctx.asset_sha256)
+            data = self.assets.get(ctx.tenant_id, ctx.brand_id, file_sha)
         except Exception:  # noqa: BLE001 - absent / corrupt asset: never upload anything else
             return DeliveryResult("FAILED_TERMINAL", "ASSET_UNAVAILABLE")
-        if hashlib.sha256(data).hexdigest() != ctx.asset_sha256:
+        if hashlib.sha256(data).hexdigest() != file_sha:
             return DeliveryResult("FAILED_TERMINAL", "ASSET_HASH_MISMATCH")
+        cover = {k: v for k, v in ctx.content.items() if k in files.COVER}
+        m = self._meta(files.fill(ctx.content, files.only(files.of_bytes(data), files.VIDEO), cover))
+        if (bad := next((i for i in formats.youtube_file_issues(m) if i.severity == "error"), None)):
+            return DeliveryResult("FAILED_TERMINAL", f"FILE_{bad.code}"[:64])  # the bytes are not what the job was made for
         thumb = None
         if m.thumbnail_sha256:
             try:
@@ -297,6 +368,9 @@ class YouTubeAdapter:
                 return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_HASH_MISMATCH")
             if not 0 < len(thumb) <= MAX_THUMBNAIL_BYTES:
                 return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_TOO_LARGE")
+            if (seen := files.only(files.of_bytes(thumb), files.COVER)) is None:
+                return DeliveryResult("FAILED_TERMINAL", "THUMBNAIL_NOT_AN_IMAGE")
+            m = m.model_copy(update=seen)
         track = None
         if m.captions_sha256:  # checked before the upload: a wrong subtitle file never leaves a half-finished video
             try:
@@ -407,30 +481,27 @@ class YouTubeAdapter:
         if not vid:
             return DeliveryResult("AMBIGUOUS", "UPLOAD_COMPLETE_WITHOUT_ID")
         self._save_session(row, total=total, state="COMPLETE", confirmed=total, video_id=vid)
-        thumb_state = None
-        if thumb is not None:
-            try:
-                self._reserve(ctx, "thumbnails.set")
-                self.connections.api().set_thumbnail(token, vid, thumb, m.thumbnail_mime or "image/jpeg")
-                thumb_state = "SET"
-            except (quota.QuotaExceeded, GoogleApiError) as e:  # the video exists: never fail the publication
-                thumb_state = f"NOT_SET:{getattr(e, 'code', 'QUOTA_EXCEEDED')}"
+        short = formats.is_short(m)
+        thumb_state = None if thumb is None else WAITING if short else self._set_cover(ctx, token, vid, m, thumb)
         cap_state = None
         if track is not None:
             if CAPTION_SCOPE not in (conn_row.get("granted_scopes") or []):
                 cap_state = "NOT_SET:SCOPE_NOT_GRANTED"  # the owner reconnects with the caption permission
             else:
                 try:
+                    ctx.check()
                     self._reserve(ctx, "captions.insert")
                     self.connections.api().insert_caption(token, vid, m.captions_language or "", m.captions_name, track)
                     cap_state = "SET"
-                except (quota.QuotaExceeded, GoogleApiError) as e:
+                except (quota.QuotaExceeded, GoogleApiError, SendRefused) as e:
                     cap_state = f"NOT_SET:{getattr(e, 'code', 'QUOTA_EXCEEDED')}"
         try:
             self._reserve(ctx, "videos.list")
             polled = self._poll(token, vid) or video
         except (quota.QuotaExceeded, GoogleApiError):
             polled = video
+        if thumb is not None and short and (done := self._processing(polled)) != "processing":
+            thumb_state = self._set_cover(ctx, token, vid, m, thumb) if done == "succeeded" else "NOT_SET:PROCESSING_FAILED"
         return DeliveryResult("SUCCEEDED", "OK", platform_ref=vid,
                               receipt=self._receipt(ctx, polled, channel_id, total, thumb_state, cap_state))
 
@@ -458,7 +529,24 @@ class YouTubeAdapter:
         got = (v.get("status") or {}).get("privacyStatus")
         if not due and OPENNESS.get(got, 2) > OPENNESS.get(want, 0):
             return False, "PRIVACY_MORE_OPEN_THAN_APPROVED"
+        # Mission 44: a video YouTube is still working on is not published yet, nor is a Short whose cover still waits
+        done = self._processing(v)
+        if done == "failed":
+            return False, "PROCESSING_FAILED"
+        if done == "processing" or receipt.get("thumbnail") == WAITING:
+            return False, PROCESSING
         return True, "VERIFIED"
+
+    def _found(self, ctx: DeliveryContext, token: str, video: dict[str, Any], c: dict[str, Any],
+               s: dict[str, Any] | None) -> dict[str, Any]:
+        """The receipt of a video a lookup found. What an attempt recorded stays; a caption track of which nothing is
+        recorded is not claimed and not sent a second time: a person looks in YouTube Studio."""
+        had = ctx.receipt or {}
+        vid = str(video.get("id"))
+        ours = s is not None and s["video_id"] in (None, vid)  # None: found through the upload session itself
+        cap = had.get("captions") or ("NOT_CONFIRMED" if ctx.content.get("captions_sha256") else None)
+        return self._receipt(ctx, video, c["youtube_channel_id"], had.get("bytes_uploaded") or (s or {}).get("total_bytes") or 0,
+                             self._late_cover(ctx, token, vid, video, ours), cap)
 
     def reconcile(self, ctx: DeliveryContext, *, platform_ref: str | None = None) -> ReconcileResult:
         """Provider lookup before any new attempt: never a blind retry."""
@@ -471,15 +559,16 @@ class YouTubeAdapter:
         if platform_ref:
             try:
                 self._reserve(ctx, "videos.list")
-                items = api.videos(token, [platform_ref])
+                video = next(iter(api.videos(token, [platform_ref])), None)
             except (GoogleApiError, quota.QuotaExceeded):
                 return ReconcileResult(None, code="LOOKUP_FAILED")
-            ok = bool(items) and (items[0].get("snippet") or {}).get("channelId") == c["youtube_channel_id"]
+            ok = video is not None and (video.get("snippet") or {}).get("channelId") == c["youtube_channel_id"]
             if not ok and s is not None and s["video_id"] == platform_ref:
                 # Mission 44: this upload did make the video. Not listed (yet) is never a reason to upload it again.
                 return ReconcileResult(None, code="VIDEO_NOT_LISTED")
-            return ReconcileResult(True, platform_ref, self._receipt(ctx, items[0], c["youtube_channel_id"], 0, None),
-                                   "FOUND_BY_ID") if ok else ReconcileResult(False, code="NOT_FOUND_BY_ID")
+            if not ok:
+                return ReconcileResult(False, code="NOT_FOUND_BY_ID")
+            return ReconcileResult(True, platform_ref, self._found(ctx, token, video, c, s), "FOUND_BY_ID")
         if s is None:
             return ReconcileResult(False, code="NO_UPLOAD_SESSION")  # nothing was ever sent
         if s["video_id"]:
@@ -495,8 +584,12 @@ class YouTubeAdapter:
             vid = st.video["id"]
             self._save_session(DeliveryContext(**{**ctx.__dict__, "attempt": s["attempt"]}), total=s["total_bytes"],
                                state="COMPLETE", confirmed=s["total_bytes"], video_id=vid)
-            return ReconcileResult(True, vid, self._receipt(ctx, st.video, c["youtube_channel_id"], s["total_bytes"],
-                                                            None), "FOUND_BY_SESSION")
+            try:
+                self._reserve(ctx, "videos.list")
+                video = next(iter(api.videos(token, [vid])), st.video)
+            except (GoogleApiError, quota.QuotaExceeded):
+                video = st.video
+            return ReconcileResult(True, vid, self._found(ctx, token, video, c, s), "FOUND_BY_SESSION")
         if st.status == "INCOMPLETE":
             return ReconcileResult(False, code="SESSION_INCOMPLETE")  # not all bytes arrived: no video exists
         return ReconcileResult(None if s["state"] == "UNCERTAIN" else False, code="SESSION_EXPIRED")

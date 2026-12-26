@@ -176,3 +176,18 @@ Then revert the lane commits. The gate change is backward compatible: `delivery=
 Start it: `BN_PUBLISHER_WORKER_ENABLED=1 BN_YOUTUBE_TOKEN_KEY=... ./dev.sh workers start publisher` (the key comes from
 your shell only; `./dev.sh workers start all` never starts this worker). Deployment template:
 `infra/deploy/topology/compose.publisher.yml`.
+
+## From an approved piece to a YouTube job (Mission 44; PROPOSED, beyond RC4; publishing stays OFF)
+
+- **Make the job:** `POST /sandbox/v1/publishing/jobs` by a signed-in publisher, with the approval, its hash as `asset_sha256`,
+  the format and, as `content`, only the decisions: made for kids, altered or synthetic content, optionally visibility, time,
+  category, `thumbnail_sha256`, `captions_sha256`. No title: words and files come from the approved piece
+  (`publishing/youtube/from_approved.py`). The job then waits (`WAITS_FOR_RELEASE`); the mock never uses it.
+- **Proof:** the job's hash is the hash of the approval (script and finished video); the video is `media_sha256`. The engine
+  compares words and files when the job is made and before each request. Cover and captions are **not part of that hash**: they
+  must be files of an approved run, stored before the decision, cleared for YouTube and no test material.
+- **Cover of a Short:** set only after `processingStatus` is `succeeded`. Until then the job shows `VIDEO_PROCESSING` and is not
+  published; the workflow asks again for about four hours, a person can use "Reconcile".
+- **Facts:** length, size, type and picture size are read from the stored file; typed values are dropped. A wide or longer
+  file is refused as a Short.
+- **Rollback:** revert the commit; no migration, no contract change. Jobs made from a piece must be cancelled first.
