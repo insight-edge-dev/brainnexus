@@ -336,7 +336,7 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | Image build stops at `uv` | `ghcr.io` cannot be reached | the `UV_IMAGE` argument in C |
 | Invitation or sign-in: provider accepts, app refuses | group not in `BN_OIDC_ROLE_MAP`, no `mfa` in `amr`, address not in `BN_OIDC_REDIRECT_ALLOWLIST`, or no membership | check these four; `GET ~/admin/login-denials` shows reasons |
 | `PLATFORM_ADMIN_EXISTS` | the first administrator was already made | sign in as that person; there is no second bootstrap |
-| Invitation by e-mail is refused | the provider sends no `email` | `BN_OIDC_SCOPES` must include `email` |
+| Invitation by e-mail is refused | the provider sends no `email` | `BN_OIDC_SCOPES=["openid","email"]` |
 | Run stays queued | worker is down or does not poll | `bn ps`; `/status` on 8091 must say `polling`. The run goes on by itself |
 | Run is HELD | a check or missing input | the reason is at the top of its page. A daily automation with one fixed topic is held once the topic is used |
 | Upload between 50 and 64 MB fails | proxy limit 50 MB, app limit 64 MB | raise `max_size` in the Caddyfile after review |
@@ -366,7 +366,7 @@ More cases with causes and tests: `docs/sandbox/DEFECT_REGISTER_M44.md`; inciden
 | weekly | restore test on another computer; free disk space; failed sign-ins on `/admin` |
 | monthly | system and Docker updates, first on staging; image scan `tools/ci/image_scan.sh`; people and roles still right |
 | each release | staging first; backup; same digests in production; `releases.tsv` |
-| when due | internal certificates (note their end date when you make them); client secret; metrics token |
+| when due | internal certificates: valid 365 days unless `internal_certs.example.sh` gets another number, so note the end date; client secret; metrics token |
 
 **Changing code:** branch `feat/<ID>-<slug>`, tests with `./dev.sh test …` on a development computer (never against a server database), pull request, human
 review. A database change is a new migration after `0061`; existing ones are never edited. After an API change run `apps/backend/scripts/export_openapi.py`, then
