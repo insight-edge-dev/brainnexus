@@ -33,6 +33,7 @@ from brain_nexus.core.clients import ClientError, ClientStore, _json, claim, ope
 from brain_nexus.core.commercial import invoices, subscriptions
 from brain_nexus.core.commercial.common import audit_both, client_of, known_client, now_utc, sees_documents, words
 from brain_nexus.core.notifications import notify
+from brain_nexus.core.separation import is_same_person
 
 MIN_WAIT_DAYS, MAX_WAIT_DAYS = 7, 90
 MAX_FILES_BYTES = 500 * 1024 * 1024
@@ -245,7 +246,7 @@ class Privacy:
             raise ClientError(404, "NOT_FOUND", "there is no such request")
         if r["state"] not in states:
             raise ClientError(409, "INVALID_TRANSITION", f"this request is {r['state']} already")
-        if new.get("state") in ("approved", "refused") and r["requested_by"] == p.actor_id:
+        if new.get("state") in ("approved", "refused") and is_same_person(conn, tenant, p, r["requested_by"]):
             raise ClientError(403, "SELF_APPROVAL", "somebody else than the person who asked must decide")
         conn.execute(text(f"UPDATE privacy_requests SET {', '.join(f'{k}=:{k}' for k in new)} WHERE request_id=:_r"), {**new, "_r": r["request_id"]})
         audit_both(conn, self.settings, tenant, p.actor_id, f"privacy.{event}", f"privacy:{request_id}", detail)

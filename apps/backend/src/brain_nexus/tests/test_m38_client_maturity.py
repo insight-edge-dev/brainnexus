@@ -180,7 +180,7 @@ def test_team_list_shape_and_scope(c, world):
     m = next(x for x in body["items"] if x["actor_id"] == "m38-alpha-one-bauthor")
     # Mission 39 lane H widened the roster shape (account scope + lifecycle reason); still no user_id or secrets
     assert set(m) == {"actor_id", "display_name", "roles", "brand_id", "status", "version", "created_at",
-                      "updated_at", "account_ids", "status_reason"}
+                      "updated_at", "account_ids", "status_reason", "access_mode", "include_new_brands", "access_expires_at"}  # Mission 45
     assert m["account_ids"] is None and m["status_reason"] is None  # None = not account-restricted
     assert m["roles"] == ["brand_editor", "publisher"] and m["brand_id"] == "m38-alpha-one" and m["status"] == "active"
     two = c.get(U("m38-alpha", "/team"), headers=H("m38-alpha-two:bviewer")).json()

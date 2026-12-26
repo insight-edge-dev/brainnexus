@@ -18,7 +18,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.clients import ClientStore, operator_tenant
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import backups, connections, feed
+from brain_nexus.core.guardian import access_records, backups, connections, feed
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.capacity import Capacity
 from brain_nexus.core.guardian.destinations import Destinations
@@ -31,7 +31,7 @@ from brain_nexus.core.guardian.runway import Runway
 EVERY_ENV = "BN_GUARDIAN_CHECK_MINUTES"
 SOURCE = "check"
 LOG = logging.getLogger("brain_nexus.guardian")
-NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "missed_runs": "Automations that did not run",
+NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "missed_runs": "Automations that did not run",
          "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "runway": "Balances of the providers", "provider_errors": "Errors of the providers",
          "backups": "Backups", "capacity": "Server and workers", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
@@ -111,6 +111,7 @@ class Checks:
         for t in tenants:
             self._one("links", t, lambda t=t: [self.links.check_due(t, b, at) for b in self._brands(t)], failed)
             self._one("connections", t, lambda t=t: connections.check(self.db, t), failed)
+            self._one("access_keys", t, lambda t=t: access_records.check(self.db, t, at), failed)
             self._one("missed_runs", t, lambda t=t: self.capacity.check_missed(t, at), failed)
             self._one("waiting_runs", t, lambda t=t: relaunch_waiting(self.db, t, at, self.start_run), failed)
         self._one("runway", op, lambda: self.runway.check(at), failed)

@@ -7,6 +7,8 @@
   sandbox_db.py status [--json]    revision, per-table counts + content digests, audit chain verification
   sandbox_db.py guard-check        prove destructive test setup is refused on this cluster (exit 0 = refused)
   sandbox_db.py reset --confirm bn_sandbox_dev     DESTRUCTIVE; ./dev.sh sandbox reset asks first and backs up
+  sandbox_db.py set-aside          rename the sandbox DB (keeps every row) so that a backup can be put back; prints the new name
+  sandbox_db.py put-back NAME      undo: the DB of that name is the sandbox DB again; the one in its place is kept as well
   sandbox_db.py rotate-audit-key --tenant T --expect-head H --attestation FILE
                                    one-off: pin rows signed by a retired audit key (see core/audit.py)
   sandbox_db.py import-state --export FILE --tenant T
@@ -95,6 +97,45 @@ def cmd_create(_a) -> int:
         raise SystemExit(f"{s.db.name} already exists; refusing (restore targets must be new)")
     created = bootstrap.init_database(s, os.environ.get("BN_PROTO_APP_PASSWORD"))
     print(json.dumps({"database": s.db.name, "created": created}))
+    return 0
+
+
+def _rename(s, old: str, new: str) -> None:
+    """Refused by PostgreSQL itself while anybody is connected to ``old``; nothing is ever disconnected or dropped here."""
+    from psycopg import sql
+
+    with _conn(s, s.pg_admin_db or "postgres") as c, c.cursor() as cur:
+        cur.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(old), sql.Identifier(new)))
+
+
+def _kept_name(s) -> str:
+    from datetime import datetime, timezone
+
+    return f"{s.db.name}_kept_{datetime.now(timezone.utc):%Y%m%dt%H%M%S}"
+
+
+def cmd_set_aside(_a) -> int:
+    s = _settings()
+    name = _kept_name(s)
+    _rename(s, s.db.name, name)
+    print(name)
+    return 0
+
+
+def cmd_put_back(a) -> int:
+    s = _settings()
+    if not a.name.startswith(f"{s.db.name}_kept_"):
+        raise SystemExit("only a database that set-aside named can be put back")
+    with _conn(s, s.pg_admin_db or "postgres") as c, c.cursor() as cur:  # first: nothing moves for a name nobody has
+        cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (a.name,))
+        if cur.fetchone() is None:
+            raise SystemExit(f"there is no database {a.name}; nothing changed")
+    if bootstrap.database_exists(s):
+        other = _kept_name(s)
+        _rename(s, s.db.name, other)
+        print(f"the database in its place is kept as {other}")
+    _rename(s, a.name, s.db.name)
+    print(f"{s.db.name} is {a.name} again")
     return 0
 
 
@@ -271,6 +312,10 @@ def main() -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init").set_defaults(fn=cmd_init)
     sub.add_parser("create").set_defaults(fn=cmd_create)
+    sub.add_parser("set-aside").set_defaults(fn=cmd_set_aside)
+    pb = sub.add_parser("put-back")
+    pb.add_argument("name")
+    pb.set_defaults(fn=cmd_put_back)
     sub.add_parser("harden").set_defaults(fn=cmd_harden)
     sub.add_parser("migrate").set_defaults(fn=cmd_migrate)
     sub.add_parser("require").set_defaults(fn=cmd_require)
