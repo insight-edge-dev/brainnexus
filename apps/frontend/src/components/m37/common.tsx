@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import type { ContextResponse } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi, explainError, platformApi, type ClientOut } from "../../lib/multiclient-client";
+import { setOpenBrand } from "../../lib/open-brand";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
@@ -20,8 +21,7 @@ export function ConnectedOnly({ what }: { what: string }) {
     <div className="notice warn" data-testid="connected-only" data-state="OFFLINE">
       <Icon name="ban" size={16} />
       <div>
-        <strong>{what} needs Connected Sandbox Mode.</strong> Every action on this page calls the local sandbox backend through the
-        same-origin proxy. Offline Demo Mode has no sample data for it, and nothing is shown in its place.
+        <strong>{what} needs connected mode.</strong> This page works with stored records. The offline demonstration has none, and nothing is shown in their place.
       </div>
     </div>
   );
@@ -34,7 +34,7 @@ export function ActionError({ error, testId = "action-error" }: { error: unknown
     <div className="notice bad" role="alert" data-testid={testId} data-code={e.code}>
       <Icon name="alert" size={16} />
       <div>
-        <strong>{e.hint ?? "The backend refused the request."}</strong> {e.message} (<code>{e.code}</code>)
+        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
         {e.correlationId ? (
           <span className="small muted">
             {" "}· correlation <code>{e.correlationId}</code>
@@ -270,13 +270,13 @@ export function useWorkspaceScope(mode: ApiMode) {
       const k = `${s.tenant_id}|${s.brand_id ?? ""}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ tenant_id: s.tenant_id, brand_id: s.brand_id, label: s.brand_id ? `${s.tenant_id} · ${s.brand_id}` : `${s.tenant_id} (all brands)` });
+      out.push({ tenant_id: s.tenant_id, brand_id: s.brand_id, label: s.brand_id ? `${s.tenant_id} · ${s.brand_id}` : s.tenant_id });
     }
     for (const c of adminClients.state.data?.items ?? []) {
       const k = `${c.tenant_id}|`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ tenant_id: c.tenant_id, brand_id: null, label: `${clientLabel(c)} (platform admin)` });
+      out.push({ tenant_id: c.tenant_id, brand_id: null, label: clientLabel(c) });
     }
     return out;
   }, [ctx.state.data, adminClients.state.data]);
@@ -290,6 +290,8 @@ export function useWorkspaceScope(mode: ApiMode) {
     return pinned.includes(null) || pinned.includes(b.brand_id);
   });
   const brandId = allowedBrands.find((b) => b.brand_id === chosen?.brand_id)?.brand_id ?? allowedBrands[0]?.brand_id ?? null;
+  // Mission 45: requests that name no brand say which one is open here (a person may hold different roles per brand)
+  useEffect(() => setOpenBrand(brandId), [brandId]);
   /** Only a platform administrator addressing another client names it; everyone else is pinned by the backend. */
   const tenantParam = admin && tenantId && !(ctx.state.data?.scopes ?? []).some((s) => s.tenant_id === tenantId) ? tenantId : null;
 
@@ -336,11 +338,13 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
   const ctxStatus = scope.ctx.state.status;
   const noTenant = ctxStatus === "ok" ? "No membership" : ctxStatus === "error" ? "Not available" : "Loading…";
   const clientStatus = scope.client.state.status;
+  // The operator's own organization has no brands: for an administrator it stands for "no client chosen yet".
+  const own = (o: ScopeOption) => scope.admin && scope.options.length > 1 && scope.ctx.state.data?.scopes.some((s) => s.tenant_id === o.tenant_id);
   const noBrand = ctxStatus === "ok" && !scope.tenantId ? "No brand" : clientStatus === "error" ? "Not available" : scope.client.state.data ? "No brand" : "Loading…";
   return (
     <div className="toolbar" data-testid={testId} role="group" aria-label="Organization and brand">
       <div className="field">
-        <label htmlFor={ids.t}>Organization</label>
+        <label htmlFor={ids.t}>{scope.admin ? "Client" : "Organization"}</label>
         <select
           id={ids.t}
           className="select"
@@ -352,7 +356,7 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           {scope.options.length === 0 ? <option value="">{noTenant}</option> : null}
           {scope.options.map((o) => (
             <option key={`${o.tenant_id}|${o.brand_id ?? ""}`} value={o.tenant_id}>
-              {o.label}
+              {own(o) ? "Choose a client…" : o.label}
             </option>
           ))}
         </select>
@@ -370,14 +374,16 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           {scope.brands.length === 0 ? <option value="">{noBrand}</option> : null}
           {scope.brands.map((b) => (
             <option key={b.brand_id} value={b.brand_id}>
-              {b.name} ({b.brand_id})
+              {b.name}
             </option>
           ))}
         </select>
       </div>
-      <p className="small muted" style={{ alignSelf: "end", margin: 0 }}>
-        You see the organizations and brands you belong to.
-      </p>
+      {scope.admin ? (
+        <p className="small muted" style={{ alignSelf: "end", margin: 0 }}>
+          Each look into a client is recorded.
+        </p>
+      ) : null}
     </div>
   );
 }

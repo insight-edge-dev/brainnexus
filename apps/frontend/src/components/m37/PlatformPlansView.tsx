@@ -23,7 +23,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Plans"
       title="Plans and entitlements"
-      subtitle="Plan limits applied to clients on onboarding. Prices are pending the owner and are never shown or entered here."
+      subtitle="What each plan allows. A client gets the limits of its plan; prices still need the owner's decision and are not shown."
       actions={<PlatformTabs current="/platform/plans" />}
     />
   );
@@ -208,7 +208,7 @@ function PlanForm({ plan, a, onDone, onCancel }: { plan: PlanOut | null; a: Acti
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (offered on onboarding)
         </label>
       </div>
-      <p className="small muted">There is no price field: pricing is pending the owner (price_status PENDING_OWNER).</p>
+      <p className="small muted">There is no price field: pricing is pending the owner.</p>
       {errs.length ? (
         <ul className="muted" data-testid="plan-errors">
           {errs.map((x) => (

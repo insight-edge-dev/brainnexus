@@ -7,7 +7,8 @@
  * - Any client principal on a Super Admin page: an explanation above the page, and the page itself still renders, so
  *   it shows the backend's own refusal (403: PLATFORM_ADMIN_REQUIRED for the team, FORBIDDEN for a read-only account)
  *   rather than a frontend claim.
- * - A read-only client account on a team page: the page is replaced by the explanation (its endpoints refuse a
+ * - Anybody of a client on a page about the installation (lib/portal.isInstallationPage, Mission 45), and
+ *   a read-only client account on a team page: the page is replaced by the explanation (its endpoints refuse a
  *   client principal outright, so rendering its controls would offer actions that cannot work).
  *
  * Unknown portal (offline, loading, an older backend) renders every page as before.
@@ -15,23 +16,26 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { PORTAL_LABEL, isPlatformRoute, portalKind, routeBlock } from "../../lib/portal";
+import { PORTAL_LABEL, isInstallationPage, isPlatformRoute, portalKind, routeBlock } from "../../lib/portal";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
+import { LoadingState } from "../ui/primitives";
 
 export function PortalGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
-  const { portal } = useShellStatus();
+  const { mode, portal } = useShellStatus();
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
   const reason = routeBlock(kind, pathname);
-  if (!reason || !kind || kind !== "client_viewer" || isPlatformRoute(pathname)) {
+  // Such a page asks for nothing until it is known whose portal this is.
+  if (mode === "connected-sandbox" && (portal.status === "loading" || portal.status === "idle") && isInstallationPage(pathname)) return <LoadingState label="Loading…" />;
+  if (!reason || !kind || isPlatformRoute(pathname)) {
     // One tree shape whether or not the explanation shows, so the page is never remounted when the portal loads.
     const banner =
       reason && kind ? (
         <div className="notice warn" role="status" data-testid="portal-guard" data-portal={kind} data-mode="explain" style={{ marginBottom: "1rem" }}>
           <Icon name="lock" size={16} />
           <div>
-            <strong>Not part of the {PORTAL_LABEL[kind].toLowerCase()}.</strong> {reason} The page below shows the backend&apos;s answer.{" "}
+            <strong>Not part of the {PORTAL_LABEL[kind].toLowerCase()}.</strong> {reason}{" "}
             <Link href="/">Back to the overview</Link>
           </div>
         </div>
@@ -54,7 +58,7 @@ export function PortalGuard({ children }: { children: ReactNode }) {
       <div className="notice warn" role="status">
         <Icon name="lock" size={16} />
         <div>
-          <strong>{reason}</strong> The navigation only reflects this; the backend authorizes every request.{" "}
+          <strong>{reason}</strong>{" "}
           <Link href="/">Back to the overview</Link>
         </div>
       </div>

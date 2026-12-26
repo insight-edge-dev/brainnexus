@@ -33,6 +33,29 @@ export interface AccessBody {
   "ttl_s"?: number;
 }
 
+export interface AccessGrant {
+  "brand_id": string;
+  "brand_name": string;
+  "created_at": string;
+  "created_by": string;
+  "expires_at": string | null;
+  "grant_id": string;
+  "property_id": string | null;
+  "revoked_at": string | null;
+  "revoked_by": string | null;
+  "revoked_reason": string | null;
+  "role": "viewer" | "analyst" | "approver" | "editor" | "publisher" | "full";
+  "source": "person" | "new_brand";
+  "state": "active" | "ended" | "withdrawn";
+}
+
+export interface AccessGrantIn {
+  "brand_id": string;
+  "expires_at"?: UtcTimestamp | null;
+  "property_id"?: string | null;
+  "role": "viewer" | "analyst" | "approver" | "editor" | "publisher" | "full";
+}
+
 export interface AccessOut {
   "asset_sha256": string;
   "content_path": string;
@@ -50,6 +73,10 @@ export interface AccessProbe {
   "surface": "api" | "export" | "sse";
   "synthetic"?: boolean;
   "target_tenant": string;
+}
+
+export interface AccessWithdrawIn {
+  "reason": string;
 }
 
 export interface AccountCreate {
@@ -139,6 +166,24 @@ export interface ActivationPhaseIn {
   "feature": string;
   "owner"?: string | null;
   "phase": "P0" | "P1" | "P2" | "P3";
+}
+
+export interface ActivityEntry {
+  "action": string;
+  "actor_id": string | null;
+  "at": string;
+  "brand_id": string | null;
+  "client_name": string;
+  "seq": number;
+  "subject": string | null;
+  "tenant_id": string;
+}
+
+export interface ActivityList {
+  "days": number;
+  "items": ActivityEntry[];
+  "people": string[];
+  "total": number;
 }
 
 export interface AdminAccess {
@@ -1067,6 +1112,13 @@ export interface BrandAnalytics {
   "runs": RunCounts;
 }
 
+export interface BrandBasicsOut {
+  "brand_id": string;
+  "items": BrandPoint[];
+  "name": string;
+  "ready": number;
+}
+
 export interface BrandIn {
   "brand_id": string;
   "name": string;
@@ -1105,12 +1157,35 @@ export interface BrandNichesIn {
   "primary_node_id"?: string | null;
 }
 
+export interface BrandNow {
+  "brand_id": string;
+  "brand_name": string;
+  "client_name": string | null;
+  "ended": number;
+  "health": number | null;
+  "last_change_at": string | null;
+  "made": number;
+  "manual_by": string | null;
+  "running": number;
+  "stuck": number;
+  "tenant_id": string;
+  "waiting": number;
+}
+
 export interface BrandOut {
   "brand_id": string;
   "name": string;
+  "properties"?: BrandProperty[];
   "settings": Record<string, unknown>;
   "status": string;
   "version": number;
+}
+
+export interface BrandPoint {
+  "detail": string;
+  "key": "audience" | "voice" | "niche" | "pillars" | "look" | "strategy" | "approval" | "workflows" | "schedule" | "presenter";
+  "label": string;
+  "state": "set" | "standard" | "open";
 }
 
 export interface BrandPolicies {
@@ -1121,6 +1196,15 @@ export interface BrandPolicies {
   "source": Record<string, string>;
   "timezone": string;
   "tone": string | null;
+}
+
+export interface BrandProperty {
+  "kind": string;
+  "name": string;
+  "property_id": string;
+  "risk_class": string;
+  "slug": string;
+  "status": string;
 }
 
 export interface BrandUpdate {
@@ -1538,6 +1622,14 @@ export interface ChannelList {
   "synthetic"?: true;
 }
 
+export interface ChannelNow {
+  "accounts": number;
+  "active": number;
+  "made": number;
+  "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
+  "stuck": number;
+}
+
 export interface Check {
   "name": string;
   "ok": boolean;
@@ -1686,6 +1778,16 @@ export interface ClientIntelList {
   "items": ClientIntelItem[];
   "tenant_id": string;
   "visibility": string;
+}
+
+export interface ClientLaunch {
+  "brands": LaunchBrand[];
+  "client_name": string;
+  "client_status": string;
+  "max_brands": number | null;
+  "may_edit": boolean;
+  "properties": LaunchProperty[];
+  "tenant_id": string;
 }
 
 export interface ClientLimits {
@@ -2007,6 +2109,25 @@ export interface CollectionRun {
   "trigger": string | null;
   "window_end": UtcTimestamp | null;
   "window_start": UtcTimestamp | null;
+}
+
+export interface CommandOverviewOut {
+  "brands": BrandNow[];
+  "brands_total": number;
+  "bucket": "hour" | "day";
+  "buckets": string[];
+  "channels": ChannelNow[];
+  "clients": number;
+  "days": number;
+  "decisions": WaitingDecision[];
+  "decisions_total": number;
+  "from": string;
+  "health": HealthFigure;
+  "made": MadeFigure;
+  "now": RightNow;
+  "reach": ReachFigure;
+  "to": string;
+  "truncated": boolean;
 }
 
 export interface CommercialGate {
@@ -3711,6 +3832,32 @@ export interface DesignVersion {
   "version_id": string;
 }
 
+export interface DestinationDecision {
+  "decision": "approve" | "refuse" | "withdraw";
+  "expected_version": number;
+  "note"?: string | null;
+}
+
+export interface DestinationIn {
+  "label": string;
+  "purpose": "website" | "article" | "contact_form" | "community" | "shop" | "booking" | "other";
+  "url": string;
+}
+
+export interface DestinationOut {
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "destination_id": string;
+  "label": string;
+  "note": string | null;
+  "proposed_at": string;
+  "proposed_by": string;
+  "purpose": "website" | "article" | "contact_form" | "community" | "shop" | "booking" | "other";
+  "state": "proposed" | "approved" | "refused" | "withdrawn";
+  "url": string;
+  "version": number;
+}
+
 export interface Direction {
   "delivery"?: "steady" | "natural" | "expressive";
   "pace"?: "slower" | "normal" | "faster";
@@ -3811,6 +3958,24 @@ export interface DrillIn {
   "real_side_effect"?: boolean;
   "ref"?: string | null;
   "result": "PASS" | "FAIL" | "NOT_RUN";
+}
+
+export interface DryRunFunction {
+  "function": "research" | "content" | "publishing" | "analytics" | "seo" | "website" | "cta";
+  "label": string;
+  "result": string;
+  "wanted": boolean;
+  "would_run": boolean;
+}
+
+export interface DryRunRoute {
+  "account": string | null;
+  "action": "publish" | "read_analytics" | "reply";
+  "format": string;
+  "mode": "off" | "manual" | "automatic";
+  "platform": string;
+  "result": string;
+  "route_id": string;
 }
 
 export interface EffectiveRights {
@@ -4531,6 +4696,13 @@ export interface HandoffRefOut {
   "version": number;
 }
 
+export interface HealthFigure {
+  "before": number | null;
+  "ended": number;
+  "good": number;
+  "value": number | null;
+}
+
 export interface HealthResponse {
   "checked_at": UtcTimestamp;
   "database": string;
@@ -4690,6 +4862,7 @@ export interface InvitationIn {
   "account_ids"?: string[] | null;
   "actor_id": string;
   "brand_id"?: string | null;
+  "choose_access"?: boolean;
   "display_name": string;
   "email"?: string | null;
   "expires_in_hours"?: number | null;
@@ -5113,6 +5286,12 @@ export interface LatestItem {
   "title": string;
 }
 
+export interface LaunchBrand {
+  "brand_id": string;
+  "name": string;
+  "status": string;
+}
+
 export interface LaunchMetricIn {
   "fallback"?: string | null;
   "metric_id": string;
@@ -5120,6 +5299,19 @@ export interface LaunchMetricIn {
   "shown_as_verified"?: boolean;
   "source": "native" | "first_party" | "estimated" | "manual" | "synthetic" | "none";
   "value"?: number | null;
+}
+
+export interface LaunchProperty {
+  "brand_id": string;
+  "brand_name": string | null;
+  "from_form"?: string | null;
+  "kind": "branded" | "generic";
+  "missing": string[];
+  "name": string;
+  "property_id": string;
+  "requested_by": string | null;
+  "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "version": number;
 }
 
 export interface LaunchReadinessRunCreate {
@@ -5742,6 +5934,14 @@ export interface LogoutResponse {
   "revoked_sessions"?: number;
 }
 
+export interface MadeFigure {
+  "before": number;
+  "series": number[];
+  "series_before": number[];
+  "test_fixture": number;
+  "value": number;
+}
+
 export interface ManualEntry {
   "content"?: string;
   "format"?: string | null;
@@ -6015,6 +6215,32 @@ export interface MediaWorkersOut {
   "media_queue": string;
   "note": string;
   "synthetic"?: true;
+}
+
+export interface MemberAccess {
+  "access_expires_at": string | null;
+  "access_mode": "all" | "selected";
+  "actor_id": string;
+  "brand_id": string | null;
+  "display_name": string;
+  "ended": boolean;
+  "grants": AccessGrant[];
+  "include_new_brands": boolean;
+  "include_role": "viewer" | "analyst" | "approver" | "editor" | "publisher" | "full" | null;
+  "possible_roles": ("viewer" | "analyst" | "approver" | "editor" | "publisher" | "full")[];
+  "roles": string[];
+  "status": string;
+  "version": number;
+  "whole_client": boolean;
+}
+
+export interface MemberAccessIn {
+  "access_expires_at"?: UtcTimestamp | null;
+  "expected_version": number;
+  "grants": AccessGrantIn[];
+  "include_new_brands"?: boolean;
+  "include_role"?: "viewer" | "analyst" | "approver" | "editor" | "publisher" | "full" | null;
+  "reason": string;
 }
 
 export interface MemberEffects {
@@ -8301,6 +8527,196 @@ export interface PromptVersionOut {
   "version_id": string;
 }
 
+export interface PropertyCheck {
+  "detail": string;
+  "key": string;
+  "label": string;
+  "ok": boolean;
+}
+
+export interface PropertyDryRun {
+  "changed_anything": false;
+  "checks": PropertyCheck[];
+  "client_active": boolean;
+  "functions": DryRunFunction[];
+  "property_id": string;
+  "ready": boolean;
+  "routes": DryRunRoute[];
+  "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "version": number;
+}
+
+export interface PropertyEvent {
+  "actor_id": string;
+  "created_at": string;
+  "detail": Record<string, unknown>;
+  "event": string;
+  "version": number;
+}
+
+export interface PropertyGoal {
+  "days": number;
+  "metric": string;
+  "target": number;
+  "unit": string;
+}
+
+export interface PropertyIdentity {
+  "audience"?: string | null;
+  "description"?: string | null;
+  "disclosure"?: string | null;
+  "niche"?: string | null;
+  "tone"?: string | null;
+}
+
+export interface PropertyIn {
+  "approvers"?: string[] | null;
+  "copy_from"?: string | null;
+  "goals"?: PropertyGoal[] | null;
+  "identity"?: PropertyIdentity | null;
+  "kind"?: "branded" | "generic" | null;
+  "languages"?: string[] | null;
+  "name": string;
+  "presence"?: "website" | "social_only" | "independent_media" | null;
+  "regions"?: string[] | null;
+  "regulated"?: boolean | null;
+  "rights"?: PropertyRights | null;
+}
+
+export interface PropertyItem {
+  "activated_at": string | null;
+  "activated_by": string | null;
+  "approved_destinations": number;
+  "approvers": string[];
+  "brand_id": string;
+  "brand_name": string | null;
+  "carried_over": boolean;
+  "created_at": string;
+  "created_by": string | null;
+  "goals": PropertyGoal[];
+  "identity": PropertyIdentity;
+  "kind": "branded" | "generic";
+  "languages": string[];
+  "name": string;
+  "open_destinations": number;
+  "presence": "website" | "social_only" | "independent_media";
+  "property_id": string;
+  "regions": string[];
+  "requested_at": string | null;
+  "requested_by": string | null;
+  "rights": PropertyRights;
+  "risk_class": string;
+  "slug": string;
+  "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switches": Record<string, boolean>;
+  "updated_at": string;
+  "updated_by": string | null;
+  "version": number;
+  "working_routes": number;
+}
+
+export interface PropertyList {
+  "items": PropertyItem[];
+  "total": number;
+}
+
+export interface PropertyMay {
+  "activate": boolean;
+  "decide_destination": boolean;
+  "edit": boolean;
+  "propose_destination": boolean;
+  "request": boolean;
+}
+
+export interface PropertyOut {
+  "activated_at": string | null;
+  "activated_by": string | null;
+  "approvers": string[];
+  "brand_id": string;
+  "brand_name": string | null;
+  "carried_over": boolean;
+  "created_at": string;
+  "created_by": string | null;
+  "destinations": DestinationOut[];
+  "goals": PropertyGoal[];
+  "history": PropertyEvent[];
+  "identity": PropertyIdentity;
+  "kind": "branded" | "generic";
+  "languages": string[];
+  "may": PropertyMay;
+  "name": string;
+  "presence": "website" | "social_only" | "independent_media";
+  "property_id": string;
+  "regions": string[];
+  "requested_at": string | null;
+  "requested_by": string | null;
+  "rights": PropertyRights;
+  "risk_class": string;
+  "routes": PropertyRoute[];
+  "slug": string;
+  "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switches": Record<string, boolean>;
+  "updated_at": string;
+  "updated_by": string | null;
+  "version": number;
+}
+
+export interface PropertyPatch {
+  "approvers"?: string[] | null;
+  "expected_version": number;
+  "goals"?: PropertyGoal[] | null;
+  "identity"?: PropertyIdentity | null;
+  "kind"?: "branded" | "generic" | null;
+  "languages"?: string[] | null;
+  "name"?: string | null;
+  "presence"?: "website" | "social_only" | "independent_media" | null;
+  "regions"?: string[] | null;
+  "regulated"?: boolean | null;
+  "rights"?: PropertyRights | null;
+}
+
+export interface PropertyRights {
+  "basis"?: "owned" | "licensed" | "mixed" | "unknown";
+  "holder"?: string | null;
+  "note"?: string | null;
+  "reference"?: string | null;
+}
+
+export interface PropertyRoute {
+  "account_connected": boolean;
+  "account_id": string | null;
+  "account_name": string | null;
+  "account_status": string | null;
+  "action": "publish" | "read_analytics" | "reply";
+  "created_by": string;
+  "evidence_at": string | null;
+  "evidence_by": string | null;
+  "evidence_ref": string | null;
+  "evidence_state": "none" | "declared" | "verified";
+  "format": string;
+  "mode": "off" | "manual" | "automatic";
+  "platform": string;
+  "route_id": string;
+  "updated_at": string;
+  "updated_by": string;
+  "version": number;
+}
+
+export interface PropertyRouteIn {
+  "account_id": string;
+  "action": "publish" | "read_analytics" | "reply";
+  "expected_version"?: number | null;
+  "format": string;
+  "mode"?: "off" | "manual" | "automatic";
+  "platform": string;
+}
+
+export interface PropertyStep {
+  "expected_version": number;
+  "reason": string;
+  "step": "request" | "activate" | "return" | "pause" | "archive";
+}
+
 export interface ProposedAnnex {
   "capability_id": string;
   "enabled": boolean;
@@ -8814,6 +9230,12 @@ export interface RawEvidenceView {
   "received_at": UtcTimestamp;
   "source_id": string;
   "synthetic": boolean;
+}
+
+export interface ReachFigure {
+  "before": number | null;
+  "reason": string;
+  "value": number | null;
 }
 
 export interface ReadinessCheck {
@@ -9473,6 +9895,15 @@ export interface Rhythm {
   "posts_per_week": number;
 }
 
+export interface RightNow {
+  "manual": number;
+  "running": number;
+  "scheduled": number;
+  "silent": number;
+  "stuck": number;
+  "waiting": number;
+}
+
 export interface RightsBody {
   "as_of": string;
   "assets": RightsItem[];
@@ -9548,6 +9979,12 @@ export interface RoleProposalCreate {
 
 export interface RolesUpdate {
   "roles": string[];
+}
+
+export interface RouteEvidenceIn {
+  "expected_version": number;
+  "reference"?: string | null;
+  "step": "declare" | "verify" | "reset";
 }
 
 export interface RunCounts {
@@ -11409,6 +11846,12 @@ export interface SweepOut {
   "synthetic"?: boolean;
 }
 
+export interface SwitchesIn {
+  "expected_version": number;
+  "reason": string;
+  "switches": Record<string, boolean>;
+}
+
 export interface TagRequest {
   "cta_id": string;
   "params": string[];
@@ -11620,11 +12063,14 @@ export interface TeamList {
 }
 
 export interface TeamMember {
+  "access_expires_at": string | null;
+  "access_mode": "all" | "selected";
   "account_ids"?: string[] | null;
   "actor_id": string;
   "brand_id": string | null;
   "created_at": string;
   "display_name": string;
+  "include_new_brands": boolean;
   "roles": string[];
   "status": "invited" | "active" | "suspended" | "removed" | "disabled";
   "status_reason"?: string | null;
@@ -11636,6 +12082,7 @@ export interface TeamMemberIn {
   "account_ids"?: string[] | null;
   "actor_id": string;
   "brand_id"?: string | null;
+  "choose_access"?: boolean;
   "display_name": string;
   "roles": string[];
 }
@@ -12398,6 +12845,19 @@ export interface VoiceoverBody {
   "task_id": string;
   "voice_id"?: string | null;
   "workflow_id"?: "W06" | "W08" | "W09" | "W10" | "W12" | null;
+}
+
+export interface WaitingDecision {
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "content_id": string;
+  "level": "high" | "normal";
+  "since": string | null;
+  "status": string;
+  "tenant_id": string;
+  "test_fixture": boolean;
+  "title": string;
 }
 
 export interface WatchdogFreezeOut {

@@ -117,6 +117,7 @@ import type {
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { clientPath } from "./client-read";
+import { openBrandHeader } from "./open-brand";
 
 export class SandboxApiError extends Error {
   constructor(
@@ -149,11 +150,11 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
       method: "GET",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...openBrandHeader() },
       cache: "no-store",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -255,7 +256,7 @@ export async function sandboxPatch<T>(path: string, body: unknown, fetchImpl: ty
 
 async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   let res: Response;
-  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json", ...openBrandHeader() };
   if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
@@ -266,7 +267,7 @@ async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, bo
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {

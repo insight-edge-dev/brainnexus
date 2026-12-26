@@ -28,6 +28,7 @@ os.environ["BN_PROTO_AUDIT_HMAC_KEY"] = secrets.token_hex(32)
 os.environ["BN_PROTO_APP_PASSWORD"] = secrets.token_urlsafe(24)
 
 from brain_nexus.config.settings import TEST_DB_NAME, load_settings  # noqa: E402
+from brain_nexus.core import properties, property_gate  # noqa: E402
 from brain_nexus.core.authz import Principal  # noqa: E402
 from brain_nexus.core.contracts import Scope  # noqa: E402
 from brain_nexus.infra import bootstrap  # noqa: E402
@@ -63,6 +64,65 @@ def settings():
     return load_settings()
 
 
+# Mission 45: in the product a new property is a draft with every switch off. The suites are about brands that already work,
+# so what they set up is ready like a brand that existed before migration 0067. The tests of the drafts, switches and routes
+# themselves (test_m45_properties*.py, ``as_in_production``) take this away again.
+READY = {"status": "active", "switches": {f: True for f in property_gate.FUNCTIONS}, "carried_over": True}
+
+
+def ready_properties(c) -> None:
+    """Only this throwaway database: properties that a test inserts by SQL are ready too."""
+    c.execute(text("ALTER TABLE properties ALTER COLUMN status SET DEFAULT 'active', ALTER COLUMN carried_over SET DEFAULT true,"
+                   f" ALTER COLUMN switches SET DEFAULT '{json.dumps(READY['switches'])}'::jsonb"))
+
+
+_check, _require = property_gate.check, property_gate.require
+
+
+def _as_before_for_brands_without_any(conn, tenant_id, brand_id, function, property_id=None, **kw):
+    """Many suites insert a brand by SQL and no property; in the product every brand has one (created with it or by 0067)."""
+    a = _check(conn, tenant_id, brand_id, function, property_id, **kw)
+    return property_gate.Answer(True) if a.code == property_gate.NO_PROPERTY and property_id is None else a
+
+
+def _require_as_before(conn, tenant_id, brand_id, function, property_id=None, **kw):
+    a = _as_before_for_brands_without_any(conn, tenant_id, brand_id, function, property_id, **kw)
+    if not a.allowed:
+        raise property_gate.PropertyRefused(a)
+    return a.property_id
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ready_properties():
+    mp = pytest.MonkeyPatch()
+    mp.setattr(properties, "STARTS_AS", READY)
+    mp.setattr(property_gate, "check", _as_before_for_brands_without_any)
+    mp.setattr(property_gate, "require", _require_as_before)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _ready_after_a_migration_round_trip(request):
+    """A module that ran before may have taken 0067 down and up again; the defaults of this database went with it."""
+    mine = (i for i in request.session.items if getattr(i, "module", None) is request.module)
+    if any({"db", "admin_engine"} & set(i.fixturenames) for i in mine):
+        with request.getfixturevalue("admin_engine").begin() as c:
+            if "active" not in str(c.execute(text("SELECT column_default FROM information_schema.columns WHERE table_name ="
+                                                  " 'properties' AND column_name = 'status'")).scalar()):
+                ready_properties(c)
+
+
+@pytest.fixture(scope="module")
+def as_in_production():
+    mp = pytest.MonkeyPatch()
+    mp.setattr(properties, "STARTS_AS", {"status": "draft", "switches": {}, "carried_over": False})
+    mp.setattr(property_gate, "check", _check)
+    mp.setattr(property_gate, "require", _require)
+    yield
+    mp.undo()
+
+
 @pytest.fixture(scope="session")
 def admin_engine(settings):
     try:
@@ -72,13 +132,15 @@ def admin_engine(settings):
     bootstrap.migrate(settings)
     eng = create_engine(settings.admin_dsn(TEST_DB_NAME))
     with eng.begin() as c:
+        ready_properties(c)
         c.execute(text("INSERT INTO tenants VALUES (:a,'Tenant A'),(:b,'Tenant B')"), {"a": T1, "b": T2})
         c.execute(text("INSERT INTO brands VALUES (:b1,:t1,'Brand A1'),(:b2,:t1,'Brand A2'),(:b3,:t2,'Brand B1')"),
                   {"b1": B1, "b2": B2, "b3": B3, "t1": T1, "t2": T2})
         c.execute(text(
             "INSERT INTO properties VALUES (:p1,:t1,:b1,'standard-demo','STANDARD'),"
-            " (:p2,:t1,:b1,'generic-trading','REGULATED'), (:p3,:t1,:b2,'standard-demo-2','STANDARD')"),
-            {"p1": P_STD, "p2": P_REG, "p3": P_B2, "t1": T1, "b1": B1, "b2": B2})
+            " (:p2,:t1,:b1,'generic-trading','REGULATED'), (:p3,:t1,:b2,'standard-demo-2','STANDARD'),"
+            " (:p4,:t2,:b3,'standard-demo-3','STANDARD')"),
+            {"p1": P_STD, "p2": P_REG, "p3": P_B2, "p4": "prop-b1-std", "t1": T1, "t2": T2, "b1": B1, "b2": B2, "b3": B3})
     yield eng
     eng.dispose()
 
@@ -127,7 +189,7 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
 
 # Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
 # Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
-_GUARDED = ("platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+_GUARDED = ("member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
             "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
             "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
             "provider_request_links", "client_provider_choices")
