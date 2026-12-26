@@ -730,7 +730,7 @@ def _risk_budget(s: _Stage) -> None:
         y1 = gy + gh
         fs = min((H - y1 - 14 * u) / 1.16, 210 * u)
         yn = H - fs * 0.60
-        nw = text_width(f"{_num(risk)}%", fs)
+        nw = text_width(f"{_num(risk)}%", fs) * 1.06
         room = mx - 60 * u - nw - s.pad - 34 * u
         got, px = s.fit(s.word("at_risk"), room, L * 1.15, 2)
         xt = s.pad + nw + 30 * u + max(text_width(g_, px) for g_ in got)

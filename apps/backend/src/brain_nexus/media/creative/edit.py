@@ -542,7 +542,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                          "box": [round(seen_at[1][0] / fr[0], 4), round(seen_at[1][1] / fr[1], 4),
                                  round(seen_at[1][2] / fr[0], 4), round(seen_at[1][3] / fr[1], 4)],
                          "face": _face_seen(seen_at[2], fr)} if i is not None and seen_at is not None else None,
-                "words_on_presenter_ms": (round(t.shot.seconds * 1000) if t.shot.head else 0) if face else None,
+                "words_on_presenter_ms": (round(t.shot.seconds * 1000) if t.shot.head and not spec.presenter_framed else 0) if face else None,
                 "metrics": {**_metrics_summary(pr.metrics, chart, safe, fr, seen_at[2] if seen_at is not None else None,
                                                under=[(_ground(pr, spec, fr, m, seen, len(_progress(t, fps)) if has_chart else 0), None)], placed=spec.placed),
                             "fills_frame": True, "empty_share": 0.0}})

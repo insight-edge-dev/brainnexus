@@ -268,22 +268,24 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         plan = plan[:max(2, min(n, 4))] if length_s >= 2 * r.least_s else plan[:1]
     else:
         whole, closer = Shot("", "diagram", graphic=True, head=u.headline, highlight=u.highlight), Shot(
-            "", "diagram", graphic=True, look=1, tone=2)  # one light for the whole scene: the place does not change with the view
+            "", "diagram", graphic=True, look=1)
         photo = Shot("", "clip" if has.clip else "picture") if has.clip or has.picture else None
         plan = [whole, closer]
         if photo is not None and n >= 3:
             plan = [replace(photo, head=u.headline, highlight=u.highlight), replace(whole, head=""), closer]
         if n >= 4 or length_s / len(plan) > r.most_s + 1:
             plan.append(replace(photo, kind="detail", look=1) if photo is not None and has.picture else Shot(
-                "", "diagram", graphic=True, look=2, tone=4))
+                "", "diagram", graphic=True, look=2))
         if length_s < 2 * r.least_s + 0.6:
             plan = plan[:1]
+    # every second scene plays in a light room; inside a scene the light only comes closer, it never flips
+    plan = [replace(s, tone=u.index % 2 + 2 * (s.look % 2)) if s.kind == "diagram" else s for s in plan]
     points, k = _cut_points(say, length_s), len(plan)
     at = [0.0]
-    line = _spoken_at(say, u.headline) if has.presenter and k > 1 else None
-    if line is not None and line[0] == 0 and line[1] + 1 < len(say) and r.least_s <= say[line[1] + 1].start_s <= min(
-            r.most_s + 1.4, length_s - r.least_s * (k - 1)):
-        at.append(round(say[line[1] + 1].start_s, 3))  # the presenter says the opening line: it stands there exactly as long
+    line = said(say, u.headline) if has.presenter and k > 1 and say else None
+    after = next((w.start_s for w in say if w.start_s >= line[1] - 0.01), None) if line is not None and line[0] == say[0].start_s else None
+    if after is not None and r.least_s <= after <= min(r.most_s + 1.4, length_s - r.least_s * (k - 1)):
+        at.append(round(after, 3))  # the presenter says the opening line: it stands there exactly as long
     for i in range(len(at), k):
         want = at[-1] + (length_s - at[-1]) / (k - i + 1) * (1.12 if plan[i - 1].graphic else 0.94)
         at.append(round(_snap(points, want, at[-1] + r.least_s, length_s - r.least_s * (k - i)), 3))

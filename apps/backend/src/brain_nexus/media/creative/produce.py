@@ -1638,7 +1638,8 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
                               "fixture": media.fixture, "require_real": require_real, "draft_wording": unapproved,
                               "publish_status": "BLOCKED", "approval_effect": "NONE",
                               "provider_inputs": [i.model_dump(mode="json") for i in media.inputs],
-                              "artwork": {"stand_in": None if art_in is not None else art.STAND_IN,
+                              "artwork": {"stand_in": None if art_in is not None or media.drawn else art.STAND_IN,
+                                          "designed": media.drawn,  # every scene is carried by its presenter, diagram or words
                                           "style": brief.visual.artwork.style,
                                           "scenes": [] if arts else unit_scenes(brief),
                                           "gateway": artwork_results or {"decision": "NOT_SENT",
