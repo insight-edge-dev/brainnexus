@@ -129,6 +129,40 @@ def test_the_platform_administrator_reads_all_or_one_and_the_read_is_recorded(ov
     assert n >= 3
 
 
+def test_the_universe_goes_down_one_level_at_a_time(overview):
+    boss = who(operator_tenant(), None, "platform_admin")
+    top = overview.universe(boss)
+    assert top["level"] == "client" and [x["kind"] for x in top["path"]] == ["all"]
+    assert {A, B} <= {x["id"] for x in top["parts"]}
+    brands = overview.universe(boss, tenant_id=A)
+    assert brands["level"] == "brand" and {x["id"] for x in brands["parts"]} == {A1, A2} and brands["parts"][0]["id"] == A1
+    one = overview.universe(who(A), brand_id=A1)  # a client's people start at their own organization
+    assert [x["kind"] for x in one["path"]] == ["client", "brand"] and one["level"] == "channel"
+    ch = {x["id"]: x for x in one["parts"]}
+    assert ch["instagram"]["accounts"] == 1 and ch["telegram"]["made"] == 0 and "other" not in ch
+    assert (ch["whatsapp"]["stuck"], ch["whatsapp"]["running"], ch["whatsapp"]["made"]) == (2, 1, 2)
+    pieces = overview.universe(who(A), brand_id=A1, channel="whatsapp")
+    assert pieces["level"] == "piece" and pieces["total"] == 3 == len(pieces["parts"])
+    assert {x["status"] for x in pieces["parts"]} >= {"failed"} and all(x["id"].startswith("pr-") for x in pieces["parts"])
+    for o in (top, brands, one, pieces):
+        assert all(re.fullmatch(RFC3339_PATTERN, x["at"]) for x in o["parts"] if x["at"])
+
+
+def test_the_universe_never_leaves_the_own_organization(overview):
+    assert {x["tenant_id"] for x in overview.universe(who(B))["parts"]} == {B}
+    for q in ({"tenant_id": A}, {"brand_id": A1}, {"brand_id": A1, "channel": "whatsapp"}):
+        with pytest.raises(ClientError) as e:
+            overview.universe(who(B), **q)
+        assert e.value.status in (403, 404)
+    with pytest.raises(ClientError) as e:
+        overview.universe(who(A, A1), brand_id=A2)
+    assert e.value.status == 404
+    for q in ({"channel": "whatsapp"}, {"brand_id": A1, "channel": "fax"}, {"days": 3}):
+        with pytest.raises(ClientError) as e:
+            overview.universe(who(A), **q)
+        assert e.value.status == 422
+
+
 @pytest.mark.parametrize("days", [0, 2, 90])
 def test_only_the_three_periods(overview, days):
     with pytest.raises(ClientError) as e:

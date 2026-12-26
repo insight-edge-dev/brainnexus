@@ -210,6 +210,9 @@ def forbidden_keys(conn: Connection, row: dict[str, Any], run: dict[str, Any] | 
     ids |= {str(a) for a in conn.execute(text(
         "SELECT actor_id FROM brain_executions WHERE tenant_id=:t AND objective->>'kind'='production_run_b9c'"
         " AND result->'state'->>'approval_id'=:a"), {"t": tid, "a": str(row["approval_id"])}).scalars() if a}
+    from brain_nexus.core import piece_control  # Mission 45: whoever held or edited the piece never decides about it
+
+    ids |= piece_control.makers(conn, tid, str(row["approval_id"]))
     keys = {k for k in (human_key(conn, tid, a) for a in ids) if k}
     return keys | {f"actor:{a}" for a in ids}
 
@@ -430,6 +433,10 @@ def publish_authorization(conn: Connection, row: dict[str, Any] | None, asset_ha
 
         if TK.is_stale(conn, tid, run["brand_id"], run):
             return "APPROVAL_FENCED"
+    from brain_nexus.core import piece_control
+
+    if piece_control.held_by(conn, tid, approval_id=aid) is not None:
+        return "PIECE_TAKEN_OVER"  # Mission 45
     # Sign-off expiry bounds the time to reach GO; once GO, evaluate as of the completing sign-off.
     version = int(row.get("content_version") or 1)
     times = [s["created_at"] for s in _signoffs(conn, row) if s["decision"] == "approve"

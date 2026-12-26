@@ -467,7 +467,8 @@ class YouTubeConnectionStore:
             acct = self._account(conn, tenant, account_id, p)
             killed = conn.execute(text(
                 "SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*') OR"
-                " (level='tenant' AND key=:t) OR (level='platform' AND key='youtube'))"), {"t": tenant}).first()
+                " (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='platform' AND key='youtube'))"),
+                {"t": tenant, "b": acct["brand_id"]}).first()
             tk = conn.execute(text("SELECT active FROM brand_takeovers WHERE tenant_id=:t AND brand_id=:b"),
                               {"t": tenant, "b": acct["brand_id"]}).scalar()
         c = self.connection(tenant, account_id)

@@ -25,6 +25,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.publishing.conversions import current
 from brain_nexus.publishing.youtube.analytics import ANALYTICS_METRICS, LIVE, SNAKE, YouTubeAnalytics, state_of
 from brain_nexus.publishing.youtube.connections import YouTubeError
 
@@ -182,8 +183,9 @@ class PiecePerformance:
         brand = self.connections.health(p, account_id)["brand_id"]  # scope first: another client's channel is not found
         with self.connections.db.scoped(p.scope.tenant_id, brand) as conn:
             pieces, zone = self._pieces(conn, p.scope.tenant_id, account_id, days)
+            meant = {k.partition(":")[2]: e["value"] for k, e in current(conn, p.scope.tenant_id, brand, "metric").items() if k.startswith("youtube:")}
         return {"account_id": account_id, "days": days, "enough": ENOUGH, "timezone": zone or "UTC", "timezone_set": zone is not None,
-                "synthetic": any(x["synthetic"] for x in pieces), "pieces": [{k: v for k, v in x.items() if k != "local"} for x in pieces],
+                "synthetic": any(x["synthetic"] for x in pieces), "definitions": meant, "pieces": [{k: v for k, v in x.items() if k != "local"} for x in pieces],
                 "differences": differences(pieces), "waiting": sum(x["state"] == "not_fetched" for x in pieces)}
 
     def fetch(self, p: Principal, account_id: str, days: int) -> dict[str, Any]:

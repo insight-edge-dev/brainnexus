@@ -27,6 +27,11 @@ function Header() {
       eyebrow="Automation Studio"
       title="Automations"
       subtitle="Automations make content by a schedule or a trigger. In each one, claims and quality are checked and a second person approves the result. Publishing is switched off."
+      actions={
+        <Link className="btn" href="/factory">
+          Pieces at the same time
+        </Link>
+      }
     />
   );
 }

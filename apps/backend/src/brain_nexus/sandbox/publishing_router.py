@@ -51,6 +51,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing import progress
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.format_settings import FormatSettings
 from brain_nexus.publishing.platforms.limits import quota_day
 from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.publishing.release_platforms import ReleaseError
@@ -467,6 +468,15 @@ class FigureDifference(_M):
     question: str
 
 
+class FigureDefinition(_M):
+    """What a figure counts, recorded by a person and approved by another one."""
+    label: str
+    unit: str
+    counts: str
+    window: str | None
+    source_url: str
+
+
 class PiecePerformanceView(_M):
     account_id: str
     days: int
@@ -478,6 +488,52 @@ class PiecePerformanceView(_M):
     pieces: list[PiecePerformanceItem]
     differences: list[FigureDifference]
     fetched: int | None = None
+    definitions: dict[str, FigureDefinition] = Field(default_factory=dict, description="the figures whose meaning is recorded and approved")
+
+
+class FormatDay(_M):
+    day: str
+    published: int
+    released: int = Field(description="a person holds the work order and may have posted it")
+    planned: int
+    full: bool
+    over: bool = Field(description="more is planned than may go out")
+
+
+class FormatSettingView(_M):
+    account_id: str
+    account_name: str
+    platform: str
+    format: str
+    timezone: str
+    level: Literal["main", "regular", "occasional"] | None
+    weekly_target: int | None
+    per_day: int | None = Field(description="how many may go out on one day of the channel; null: no limit of its own")
+    version: int
+    reason: str | None
+    changed_by: str | None
+    changed_at: str | None
+    days: list[FormatDay]
+    published: int
+    planned: int
+
+
+class FormatSettingsView(_M):
+    start: str
+    end: str
+    items: list[FormatSettingView]
+
+
+class FormatSettingSaved(_M):
+    version: int
+
+
+class FormatSettingBody(_M):
+    level: Literal["main", "regular", "occasional"]
+    weekly_target: int | None = Field(default=None, ge=0, le=200)
+    per_day: int | None = Field(default=None, ge=0, le=100)
+    reason: str = Field(min_length=3, max_length=500)
+    expected_version: int = Field(ge=0)
 
 
 class PieceWindowBody(_M):
@@ -602,6 +658,21 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return {"items": S(request).engine.capabilities(),
                 "disabled_platforms": sorted(p for p, d in DESCRIPTORS.items() if d.state != "ENABLED_PLANNING")}
 
+    @pub.get("/format-settings", response_model=FormatSettingsView)
+    def format_settings(request: Request, start: date, end: date, brand_id: str | None = None,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Targets and limits per channel and format, with what is planned and went out on the days asked for."""
+        p = svc.principal(authorization)
+        brand = p.scope.brand_id or brand_ok(p, brand_id)
+        if not brand:
+            raise SandboxError(422, "BRAND_REQUIRED", "brand_id is required for a multi-brand principal")
+        return call(FormatSettings(S(request).engine).view, p, brand, start, end)
+
+    @pub.put("/format-settings/{account_id}/{fmt}", response_model=FormatSettingSaved)
+    def set_format_settings(account_id: str, fmt: str, body: FormatSettingBody, request: Request,
+                            authorization: str | None = Header(default=None)) -> dict[str, int]:
+        return {"version": call(FormatSettings(S(request).engine).save, svc.principal(authorization), account_id, fmt, **body.model_dump())}
+
     @pub.post("/jobs", status_code=201, response_model=PublicationJobView)
     def submit(body: PublicationJobCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
@@ -654,6 +725,11 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     def reconcile(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return call(S(request).engine.reconcile, p, job_id)
+
+    @pub.post("/jobs/{job_id}/hold", response_model=PublicationJobView)
+    def mark_unknown(job_id: str, body: PublicationReasonBody, request: Request, authorization: str | None = Header(default=None)):
+        """A person says that a running send does not come back: its result is unknown until it is checked."""
+        return call(S(request).engine.mark_unknown, svc.principal(authorization), job_id, body.reason)
 
     @pub.post("/jobs/{job_id}/resolve", response_model=PublicationJobView)
     def resolve(job_id: str, body: PublicationResolveBody, request: Request,
