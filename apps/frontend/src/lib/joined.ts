@@ -27,6 +27,11 @@ export const JOINED: JoinedPages[] = [
   set("Media Library", "database", { "/media/library": "Library", "/media": "File checks" }),
   set("Runs", "activity", { "/executions": "All runs", "/workspace/watch": "Queue and connections", "/factory": "Pieces at the same time", "/recovery": "Repair a failed run", "/runs": "Start by hand", "/handoffs": "Handovers" }),
   set("Costs", "spend", { "/spending": "What is allowed", "/spend": "Spending", "/budget": "Limits", "/usage": "Usage", "/credits": "Credits" }),
+  set("Commercial", "receipt", {
+    "/platform/commercial": "Clients", "/platform/commercial/prices": "Prices and plans", "/platform/commercial/costs": "Supplier costs", "/platform/commercial/rates": "Supplier rates",
+    "/platform/commercial/supplier-bills": "Supplier bills", "/platform/commercial/applications": "Applications", "/platform/commercial/data": "Clients' data",
+  }),
+  set("Plan & Credits", "receipt", { "/plan": "Plan and credits", "/spending": "What is allowed", "/my-data": "Your data" }),
   set("System Health", "health", { "/health": "Now", "/platform/guardian": "Watch and alerts", "/continuity": "Continuity", "/lifecycle": "Renewals", "/security": "Credentials" }),
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
   set("Subjects & Strategy", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand" }),
