@@ -8,6 +8,7 @@
 
 | ``POST /sandbox/v1/executions/workflow/{id}/continue`` | goes on with a run whose program stopped (D-19) | client team, platform administrator |
 | ``POST /sandbox/v1/executions/workflow/{id}/end`` | ends an unfinished run, with a reason | as above |
+| ``POST /sandbox/v1/executions/production/{id}/provider-choice`` | wait for a provider that is away, or go on with another approved engine (M45, T23); orders nothing | as above |
 
 The reads are polled by the pages while a run moves (``revision`` changes only when something changed). States come from
 stored rows, never from a guess; see ``workflows/execution_graph.py``.
@@ -22,7 +23,9 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, Field
 
 from brain_nexus.core.clients import ClientError
+from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.sandbox.client_spending_router import PaidPiece
 from brain_nexus.sandbox.media_views import StepRequest
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.executions import Executions
@@ -55,6 +58,58 @@ class RunDecisionOut(BaseModel):
     status: str
     scheduler: str
     approval_id: str | None
+
+
+class HeldPart(BaseModel):
+    part: str
+    unit_id: str | None
+    provider_id: str | None
+    because: Literal["unavailable", "not_ordered"] = Field(description="the provider did not answer, or the part was not ordered any more")
+
+
+class KeptPart(BaseModel):
+    part: str
+    count: int
+
+
+class EngineCheck(BaseModel):
+    check: Literal["engine", "right", "account", "price", "money"]
+    ok: bool
+    detail: str
+
+
+class OtherEngine(BaseModel):
+    engine: str
+    label: str
+    provider_id: str
+
+
+class ProviderDecision(BaseModel):
+    choice: Literal["wait", "other_engine"]
+    engine: str | None
+    by: str
+    at: AnswerTimestamp
+    checks: list[EngineCheck] = Field(description="what was checked for the other engine when it was chosen")
+
+
+class ProviderHoldOut(BaseModel):
+    """A real piece that stopped because a provider did not answer (Mission 45, T23)."""
+    provider_id: str
+    provider: str
+    code: str
+    since: AnswerTimestamp
+    answered_since: AnswerTimestamp | None = Field(description="the provider answered another order of this client after that")
+    held: list[HeldPart]
+    kept: list[KeptPart] = Field(description="made and stored; a new try does not pay for it again")
+    others: list[OtherEngine] = Field(description="other engines that can make the part; each is checked when it is chosen")
+    may_decide: bool
+    decision: ProviderDecision | None
+    piece: PaidPiece | None = Field(description="after a decision: the body of a new paid start")
+
+
+class ProviderChoiceIn(BaseModel):
+    choice: Literal["wait", "other_engine"]
+    engine: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,40}$")
 
 
 class ExecutionRow(BaseModel):
@@ -167,6 +222,7 @@ class ExecutionHead(BaseModel):
     test_run: bool = False  # Mission 44
     client_view: bool
     unfinished: Unfinished | None = None
+    provider_hold: ProviderHoldOut | None = None  # Mission 45; never in the client's own view
 
 
 class StepAsset(BaseModel):
@@ -353,5 +409,12 @@ def build_executions_router(svc: Any) -> APIRouter:
     @r.post("/workflow/{run_id}/end", response_model=RunDecisionOut)
     def end_run(run_id: str, body: EndRunIn, tenant_id: str | None = None, authorization: str | None = Header(default=None)):
         return call(recovery().end, svc.principal(authorization), tenant_id, run_id, body.reason)
+
+    @r.post("/production/{run_id}/provider-choice", response_model=ProviderHoldOut)
+    def provider_choice(run_id: str, body: ProviderChoiceIn, tenant_id: str | None = None,
+                        authorization: str | None = Header(default=None)):
+        from brain_nexus.media.provider_hold import ProviderHold
+
+        return call(ProviderHold(svc).decide, svc.principal(authorization), tenant_id, run_id, body.choice, body.engine)
 
     return r

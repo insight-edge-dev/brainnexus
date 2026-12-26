@@ -8,6 +8,33 @@
       "title": "Brand Id",
       "type": "string"
     },
+    "confidence": {
+      "anyOf": [
+        {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Confidence"
+    },
+    "confidence_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Confidence Reason"
+    },
     "content": {
       "title": "Content",
       "type": "string"
@@ -38,6 +65,17 @@
       ],
       "title": "Created By"
     },
+    "expires_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expires At"
+    },
     "item_id": {
       "title": "Item Id",
       "type": "string"
@@ -65,6 +103,21 @@
         }
       ],
       "title": "Property Id"
+    },
+    "retention_rule": {
+      "anyOf": [
+        {
+          "enum": [
+            "until_replaced",
+            "until_end_date"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Retention Rule"
     },
     "source_ref": {
       "title": "Source Ref",
@@ -144,7 +197,11 @@
     "status",
     "tags",
     "content_sha256",
-    "created_by"
+    "created_by",
+    "confidence",
+    "confidence_reason",
+    "expires_at",
+    "retention_rule"
   ],
   "title": "K03MemoryRecord",
   "type": "object"

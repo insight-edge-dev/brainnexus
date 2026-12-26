@@ -57,6 +57,7 @@ from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube import from_approved, quota
 from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
+from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.sandbox.release_routes import release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
@@ -419,6 +420,70 @@ class YouTubeSnapshotList(_M):
     items: list[YouTubeSnapshotView]
 
 
+class PieceContext(_M):
+    metric: str
+    value: float | None
+    of: int = Field(description="measured videos of the same channel and format that report this figure")
+    median: float | None
+    place: int | None = Field(description="1 is the highest; null while there are too few videos to compare with")
+    missing: int = Field(description="how many measured videos are missing before a place is given")
+
+
+class PiecePerformanceItem(_M):
+    job_id: str
+    approval_id: str | None
+    video_id: str
+    title: str | None
+    format: str
+    language: str | None
+    seconds: float | None
+    synthetic: bool
+    published_at: str
+    period_start: str
+    period_end: str
+    state: Literal["measured", "running", "not_fetched", "private"]
+    state_text: str
+    metrics: dict[str, float | None]
+    fetched_at: str | None
+    age: FigureState | None
+    context: list[PieceContext]
+
+
+class FigureDifference(_M):
+    """Two groups of videos whose figures differ. A reason for a question, never a cause and never a change."""
+
+    key: str
+    format: str
+    trait: Literal["time", "day", "length", "language"]
+    trait_label: str
+    metric: str
+    group: str
+    others: str
+    median_group: float
+    median_others: float
+    pieces_group: int
+    pieces_others: int
+    jobs: list[str]
+    question: str
+
+
+class PiecePerformanceView(_M):
+    account_id: str
+    days: int
+    enough: int
+    timezone: str
+    timezone_set: bool
+    synthetic: bool
+    waiting: int = Field(description="videos whose days are over and whose figures nobody has fetched")
+    pieces: list[PiecePerformanceItem]
+    differences: list[FigureDifference]
+    fetched: int | None = None
+
+
+class PieceWindowBody(_M):
+    days: int = Field(description="days after the publication of each video: 7 or 28")
+
+
 class YouTubeReachView(_M):
     job_created: bool
     reports: int
@@ -779,6 +844,18 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         p = svc.principal(authorization)
         return call(S(request).youtube_analytics.proposals, p, account_id, (current_start, current_end),
                     (previous_start, previous_end))
+
+    @yt.get("/accounts/{account_id}/analytics/pieces", response_model=PiecePerformanceView)
+    def analytics_pieces(account_id: str, request: Request, days: int = 7, authorization: str | None = Header(default=None)):
+        """Every published video over the same number of days after its publication, beside comparable ones."""
+        p = svc.principal(authorization)
+        return call(PiecePerformance(S(request).youtube_analytics).view, p, account_id, days)
+
+    @yt.post("/accounts/{account_id}/analytics/pieces", response_model=PiecePerformanceView)
+    def analytics_pieces_fetch(account_id: str, body: PieceWindowBody, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        _analyst(p)
+        return call(PiecePerformance(S(request).youtube_analytics).fetch, p, account_id, body.days)
 
     @yt.get("/accounts/{account_id}/analytics/w16-observations", response_model=YouTubeObservationList)
     def analytics_w16(account_id: str, request: Request, authorization: str | None = Header(default=None)):

@@ -33,7 +33,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import (
     FINANCE_DISCLAIMER,
     brand_policy_findings,
@@ -116,6 +116,7 @@ class ScriptInput(SkillModel):
     words_per_second: float = Field(default_factory=lambda: pace(), ge=1.5, le=4.0)
     max_points: int = Field(default=5, ge=1, le=10)
     hook_style: Literal["lesson", "question", "key_fact"] = "lesson"  # Mission 44: the brand's approved learning
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class ScriptOutput(SkillModel):
@@ -260,12 +261,14 @@ def short_script(rt: StepRuntime, inp: ScriptInput) -> HandlerResult:
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
-    closing = wording.line("Save this short and revisit it before your next session.", wording.closing(inp.topic))
+    closing = wording.line(brand_voice.say(inp.voice, "short_closing", "Save this short and revisit it before your next session."),
+                           wording.closing(inp.topic))
     every, wps = list(inp.key_points), inp.words_per_second
     rest = _secs(closing, wps) + (_secs(FINANCE_DISCLAIMER, wps) if inp.financial else 0.0)
     held: tuple[str, ...] = ()
     for style in dict.fromkeys((inp.hook_style, "lesson")):  # an opening with a long fact may leave no room: plain one then
-        hook, hook_support, used = opening(style, inp.topic, f"Quick lesson: {inp.topic}.", every)
+        hook, hook_support, used = opening(
+            style, inp.topic, brand_voice.say(inp.voice, "short_hook", f"Quick lesson: {inp.topic}.", inp.topic), every)
         room = inp.max_duration_s - rest - _secs(hook, wps)
         points, left = fit_points(every[used:], room, wps, inp.max_points - used if inp.max_points > used else 1)
         if points:
@@ -670,6 +673,7 @@ class MetadataInput(SkillModel):
     # Batch 5 lane C: the W08/W09 media package specification the candidate's assets must satisfy (W06 YouTube
     # attaches it; informational: the handler's asset checks are unchanged and no hash is ever filled in from it)
     media_spec: dict[str, Any] | None = None
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class MetadataOutput(SkillModel):
@@ -708,8 +712,7 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
         if f"#{w}" not in tags and len(tags) < HASHTAG_MAX:
             tags.append(f"#{w}")
     points = [b for b in inp.beats if b.kind == "point"]
-    intro = wording.line(f"A learning video on {inp.topic}." if inp.long_form else f"A short learning note on {inp.topic}.",
-                         inp.topic)
+    intro = wording.line(brand_voice.intro(inp.voice, inp.topic, inp.long_form), inp.topic)
     heading = wording.line("Chapters:")
     chapter_lines = [f"{clock(float(c['start_s']))} {c['title']}" for c in inp.chapters]
     disclosure = "AI-assisted synthetic sandbox draft."

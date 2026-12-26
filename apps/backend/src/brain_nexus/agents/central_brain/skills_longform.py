@@ -27,7 +27,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
@@ -102,6 +102,7 @@ class LongScriptInput(SkillModel):
     chapter_rules: dict[str, int]
     words_per_second: float = Field(default_factory=pace, ge=1.5, le=4.0)
     hook_style: Literal["lesson", "question", "key_fact"] = "lesson"  # Mission 44: the brand's approved learning
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class LongScriptOutput(SkillModel):
@@ -130,9 +131,10 @@ def longform_script(rt: StepRuntime, inp: LongScriptInput) -> HandlerResult:
     rt.use_tool("native format templates")
     pr, rules = inp.profile, inp.chapter_rules
     # the first point stays a chapter: a long video may open with what it explains later
-    hook, hook_support, _ = opening(inp.hook_style, inp.topic, f"In this video: {inp.topic}, explained step by step.",
-                                    list(inp.points))
-    closing = wording.line("That is the recap. Revisit each chapter before your next session.", wording.closing(inp.topic))
+    hook, hook_support, _ = opening(inp.hook_style, inp.topic, brand_voice.say(
+        inp.voice, "long_hook", f"In this video: {inp.topic}, explained step by step.", inp.topic), list(inp.points))
+    closing = wording.line(brand_voice.say(inp.voice, "long_closing", "That is the recap. Revisit each chapter before your next session."),
+                           wording.closing(inp.topic))
     # Mission 44: a Hindi video names its first and last chapter with the engine's own labels, else with the topic
     first, last = wording.line("Introduction", wording.label("intro") or inp.topic), wording.line("Recap", wording.label("summary") or inp.topic)
     joined = wording.line(" and ", " · ")

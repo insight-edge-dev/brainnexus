@@ -22,6 +22,7 @@ import { ClientActivity } from "../m43/ClientActivity";
 import { PageHeader } from "../ui/primitives";
 import { Headline, PulseStrip, TrendChart, UniverseMap } from "../ui/surface";
 import { MAKING, STUCK, channelsOf, listHref } from "./CommandHome";
+import { ContentMode } from "./ContentMode";
 import { ScopeBar } from "./ScopeBar";
 
 const LIVE = "connected-sandbox" as const;
@@ -62,11 +63,28 @@ export function ClientHome({ me }: { me: PortalMe }) {
   const span = days === 1 ? "24 hours" : `${days} days`;
   const out = content.state.data?.published_verified;
   const only = r.state.data?.brands.length === 1 ? r.state.data.brands[0].brand_name : null;
+  const trend = (d: CommandOverviewOut) => (
+    <section className="card" aria-labelledby="trend-h" data-testid="made-trend">
+      <div className="card-head"><div><h2 id="trend-h">Delivery over time</h2><p>Pieces made in the last {span}, beside the {span} before</p></div></div>
+      <div className="card-body"><TrendChart label="Pieces made" unit="pieces" now={d.made.series} before={d.made.series_before} days={d.buckets.map((b) => bucketLabel(b, d.bucket))} /></div>
+    </section>
+  );
+  const finished = (d: CommandOverviewOut) => {
+    const change = shareChange(d.health.value, d.health.before);
+    return (
+      <section className="card card-pad" data-testid="client-quality">
+        <h2>Finished without a problem</h2>
+        <p style={{ margin: "6px 0 0" }}><strong className="figure">{d.health.value === null ? "—" : `${d.health.value} %`}</strong> <span className="muted">{d.health.value === null ? "no piece has ended in this period" : `${d.health.good} of ${d.health.ended}${change ? ` · ${change.text}` : ""}`}</span></p>
+        {d.now.stuck ? <Link className="btn btn-sm" href={href(STUCK)} style={{ marginTop: 10 }}>See what stopped</Link> : null}
+      </section>
+    );
+  };
   return (
     <div className="stack" data-testid="client-home" data-read-only={readOnly}>
       <PageHeader eyebrow={(brand ? chosen.brandName : null) ?? only ?? "Your brands"} title="Your content at a glance"
         subtitle={readOnly ? "What is being made, what is planned and what is out. You can read everything here; decisions are made by your team." : "What is being made, what needs your decision, what is planned and what is out."}
         actions={<ScopeBar mode={LIVE} admin={false} />} />
+      {readOnly ? null : <ContentMode tenant={null} />}
       <SectionGate state={r.state} retry={r.retry} what="Overview" testId="command-state" rows={3}>
         {(d) => (
           <>
@@ -81,26 +99,20 @@ export function ClientHome({ me }: { me: PortalMe }) {
           </>
         )}
       </SectionGate>
-      <ClientActivity />
-      {r.state.data ? ((d) => (
-        <>
-          <div className="grid grid-main">
-            <section className="card" aria-labelledby="trend-h" data-testid="made-trend">
-              <div className="card-head"><div><h2 id="trend-h">Delivery over time</h2><p>Pieces made in the last {span}, beside the {span} before</p></div></div>
-              <div className="card-body"><TrendChart label="Pieces made" unit="pieces" now={d.made.series} before={d.made.series_before} days={d.buckets.map((b) => bucketLabel(b, d.bucket))} /></div>
-            </section>
-            <div className="stack">
-              <Credits tenant={me.tenant_id} />
-              <section className="card card-pad" data-testid="client-quality">
-                <h2>Finished without a problem</h2>
-                <p style={{ margin: "6px 0 0" }}><strong className="figure">{d.health.value === null ? "—" : `${d.health.value} %`}</strong> <span className="muted">{d.health.value === null ? "no piece has ended in this period" : `${d.health.good} of ${d.health.ended}${((c) => (c ? ` · ${c.text}` : ""))(shareChange(d.health.value, d.health.before))}`}</span></p>
-                {d.now.stuck ? <Link className="btn btn-sm" href={href(STUCK)} style={{ marginTop: 10 }}>See what stopped</Link> : null}
-              </section>
-            </div>
-          </div>
-          <UniverseMap title="Your channels" subtitle="A light moves where something is being made" center="You" channels={channelsOf(d.channels)} onOpen={(id) => router.push(href([], id))} />
-        </>
-      ))(r.state.data) : null}
+      <ClientActivity readOnly={readOnly}>
+        {(a) => {
+          const d = r.state.data;
+          return (
+            <>
+              <div className="grid grid-main">
+                <div className="stack">{a.review}{d ? trend(d) : null}{a.runs}{a.requests}</div>
+                <div className="stack">{a.scheduled}{a.published}<Credits tenant={me.tenant_id} />{d ? finished(d) : null}</div>
+              </div>
+              {d ? <UniverseMap title="Your channels" subtitle="A light moves where something is being made" center="You" channels={channelsOf(d.channels)} onOpen={(id) => router.push(href([], id))} /> : null}
+            </>
+          );
+        }}
+      </ClientActivity>
     </div>
   );
 }

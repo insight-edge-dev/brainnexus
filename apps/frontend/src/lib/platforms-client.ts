@@ -72,7 +72,7 @@ export function parseObject(raw: string, label: string): { ok: true; value: Reco
     if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, error: `${label} is not in the expected form` };
     return { ok: true, value: v as Record<string, unknown> };
   } catch {
-    return { ok: false, error: `${label} is not readable` };
+    return { ok: false, error: `${label} is not readable: check the brackets and quotation marks` };
   }
 }
 

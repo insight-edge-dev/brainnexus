@@ -142,6 +142,8 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-row").first().getByTestId("media-badge").first()).toHaveAttribute("data-origin", "TEST_FIXTURE");
     await expect(page.getByTestId("content-row-link").first()).toHaveAttribute("href", `/content/${CID}`);
 
+    await expect(page.getByTestId("content-status-failed")).toHaveCount(0); // no piece is in this state
+    await page.getByTestId("content-status-all").click();
     await page.getByTestId("content-status-failed").click();
     await expect(page.getByTestId("content-empty")).toContainText("Nothing matches these filters");
     expect(listQs(log.calls).at(-1)?.getAll("status")).toEqual(["failed"]);
@@ -153,6 +155,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await page.getByTestId("content-filter-q").fill("budget");
     await page.getByTestId("content-filter-search").click();
     await expect.poll(() => listQs(log.calls).at(-1)?.get("q")).toBe("budget");
+    await page.getByTestId("content-more-filters").locator("summary").click();
     await page.getByTestId("content-filter-from").fill("2026-12-01");
     await expect.poll(() => listQs(log.calls).at(-1)?.get("created_from")).toBe("2026-12-01");
     await page.getByTestId("content-pager-next").click();

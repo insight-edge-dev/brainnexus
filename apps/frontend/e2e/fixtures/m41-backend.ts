@@ -142,6 +142,15 @@ const PHASES = [
   ["approved", "Approved"], ["scheduled", "Scheduled"], ["publishing", "Publishing"], ["published", "Published"], ["performance", "Performance"], ["learning", "Learning"],
 ] as const;
 
+/** The board answer (core/content_items.py board): `at` puts pieces on their steps. */
+export function board(at: Record<string, unknown[]>, over: Record<string, unknown> = {}) {
+  const n = Object.values(at).reduce((a, v) => a + v.length, 0);
+  return {
+    archived_count: 0, columns: PHASES.map(([phase, label]) => ({ count: at[phase]?.length ?? 0, items: at[phase] ?? [], label, phase })), facets: list([]).facets,
+    ideas: [], ideas_count: 0, live_publishing: "OFF", synthetic: true, total: n, truncated: false, ...over,
+  };
+}
+
 /** The backend's lifecycle answer (core/content_lifecycle.py) with everything before `current` done. */
 export function lifecycle(current = "awaiting_approval", over: Record<string, unknown> = {}) {
   const at = PHASES.findIndex(([k]) => k === current);
@@ -181,9 +190,22 @@ export function command(admin: boolean, over: Record<string, unknown> = {}) {
     clients: admin ? 2 : 1, days: 7, decisions: [wait(CID2, "failed", "Holiday opening hours (fixture)"), wait(CID, "awaiting_approval", "Budgeting basics (fixture)", { test_fixture: true })], decisions_total: 2,
     from: "2026-12-15T00:00:00.000Z", health: { before: 75, ended: 5, good: 4, value: 80 },
     made: { before: 4, series: [1, 0, 2, 0, 1, 1, 1], series_before: [0, 1, 0, 1, 0, 1, 1], test_fixture: 1, value: 6 },
-    now: { manual: admin ? 1 : 0, running: 1, scheduled: 1, silent: 0, stuck: 1, waiting: 1 }, reach: { before: null, reason: "No channel is connected that reports its figures; publishing is off.", value: null },
+    oldest_waiting_at: T, now: { manual: admin ? 1 : 0, running: 1, scheduled: 1, silent: 0, stuck: 1, waiting: 1 }, reach: { before: null, reason: "No channel is connected that reports its figures; publishing is off.", value: null },
     to: "2026-12-21T12:00:00.000Z", truncated: false, ...over,
   };
+}
+
+/** One level of the universe as the backend answers it: the place decides the level. */
+export function universe(admin: boolean, search: string) {
+  const q = new URLSearchParams(search), client = q.get("tenant_id"), brand = q.get("brand_id"), channel = q.get("channel");
+  const part = (kind: string, id: string, name: string | null, o: Record<string, unknown> = {}) => ({ accounts: kind === "channel" ? 0 : null, at: T2, id, kind, made: 0, name, running: 0, status: null, status_label: null, stuck: 0, tenant_id: "fx-client-a", test_fixture: false, waiting: 0, ...o });
+  const all = { id: null, kind: "all", name: null }, c = { id: "fx-client-a", kind: "client", name: "Fixture Client A" }, b = { id: "fx-brand-a", kind: "brand", name: "Fixture Brand A" };
+  const above = admin ? [all, c] : [c];
+  const answer = (level: string, path: unknown[], parts: unknown[]) => ({ days: Number(q.get("days") ?? 7), level, parts, path, total: parts.length, truncated: false });
+  if (admin && !client) return answer("client", [all], [part("client", "fx-client-a", "Fixture Client A", { made: 6, running: 1, stuck: 1, waiting: 1 }), part("client", "fx-client-b", "Fixture Client B", { tenant_id: "fx-client-b" })]);
+  if (!brand) return answer("brand", above, [part("brand", "fx-brand-a", "Fixture Brand A", { made: 6, running: 1, stuck: 1, waiting: 1 }), part("brand", "fx-brand-2", "Fixture Brand Two")]);
+  if (!channel) return answer("channel", [...above, b], [part("channel", "youtube", null, { made: 2, running: 1 }), part("channel", "instagram", null, { accounts: 1, made: 3, stuck: 1, waiting: 1 }), part("channel", "telegram", null)]);
+  return answer("piece", [...above, b, { id: channel, kind: "channel", name: null }], [part("piece", CID, "Budgeting basics (fixture)", { status: "awaiting_approval", status_label: "Awaiting approval", test_fixture: true, waiting: 1 })]);
 }
 
 export function activity(over: Record<string, unknown> = {}) {
@@ -213,10 +235,12 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
     activity: activity(),
     "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
     "content/items": list([summary()]),
+    "content/board": board({ awaiting_approval: [summary()] }),
     [`content/items/${CID}`]: detail(),
     [`content/lifecycle/${CID}`]: lifecycle(),
     "content/requests": { can_accept_with_automation: false, can_submit: kind !== "viewer" && kind !== "admin", items: [], limit: 5, offset: 0, state_counts: [], total: 0 },
     "content/published": published(),
+    "client-spending": { tenant_id: "fx-client-a", open: false, closed_because: { code: "CLIENT_SPENDING_OFF", provider_id: null, detail: "real AI content for clients is switched off on this installation", who: "the operator" }, may_approve: false, code_needed: true, command: null, budgets: [], standing: [], runs: [], automations: [], owner_limits: { provider_microcredits: 0, total_microcredits: 0, note: "" } },
     ...over,
   };
 }
