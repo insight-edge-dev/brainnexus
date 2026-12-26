@@ -32,6 +32,7 @@ class Look:
     diagram_tags: tuple[str, ...] = ()
     thumbnail_ideas: tuple[str, ...] = ()
     foreign: tuple[str, ...] = ()  # the worlds ``unrelated`` comes from
+    near: tuple[str, ...] = ()  # the worlds that are at home here as well
     own_words: tuple[str, ...] = ()  # stems of a derived look: the category's and the topic's own words
 
     @property
@@ -117,7 +118,7 @@ _LOOKS: dict[str, _Def] = {
         "price candles?|support and resistance|moving averages?|stock market|share market|stocks|share prices?|intraday|technical analysis|"
         "risk per trade|futures and options|crypto\\w*|bitcoin|nifty|sensex|price action|swing trad\\w*|lot size|pips?|derivatives?|commodit\\w*",
         "trades?|leverage|margin|currency|currencies|volatility|breakout|trend lines?|risk[- /]?(?:and|to)?[- ]?reward|equit(?:y|ies)|"
-        "liquidity|resistance|economic calendar|markets?",
+        "liquidity|resistance|economic calendar|markets?|loss(?:es)?|drawdown",
         ("फॉरेक्स", "फारेक्स", "ट्रेड", "शेयर बाजार", "शेयर बाज़ार", "शेयर मार्केट", "स्टॉप", "लीवरेज", "कैंडल", "करेंसी", "मुद्रा जोड़", "पोजीशन", "क्रिप्टो"),
         ("trading",),
         {"settings": (
@@ -153,7 +154,7 @@ _LOOKS: dict[str, _Def] = {
         "personal finance and investing", "invest\\w*|mutual funds?|sips?|savings?|budget\\w*|retire\\w*|portfolio|diversif\\w*|asset "
         "allocation|compound\\w*|expense ratio|emergency fund|personal finance|wealth|income tax|tax\\w*|financial health|dividends?|net worth|inflation|"
         "bonds?|financial plan\\w*|index funds?|debt|pension",
-        "finance|financial|money|returns?|goals?|fees|gold|salary|expenses|loss(?:es)?|profits?", ("निवेश", "एसआईपी", "म्यूचुअल", "बचत", "बजट", "महंगाई", "रिटायर", "पैसे", "पैसा"),
+        "finance|financial|money|returns?|goals?|fees|gold|salary|expenses|profits?", ("निवेश", "एसआईपी", "म्यूचुअल", "बचत", "बजट", "महंगाई", "रिटायर", "पैसे", "पैसा"),
         ("trading",),
         {"settings": (
             "A bright living-room table in a modern Indian apartment, a laptop with a soft, unreadable portfolio view, a planner and a "
@@ -520,7 +521,7 @@ def look_for(category: str, topic: str = "") -> Look:
         extra = tuple(w for n, (hard, _s, right) in _WORLDS.items() if n not in d.at_home
                       for w in (*_found(right, said, stem=True), *_found(hard, said)))
         return Look(key=best, label=d.label, settings=d.look["settings"], subjects=d.look["subjects"],
-                    vocabulary=(*d.look["vocabulary"], *extra), usual=d.look["usual"], unrelated=_named(strong, soft), foreign=tuple(strong),
+                    vocabulary=(*d.look["vocabulary"], *extra), usual=d.look["usual"], unrelated=_named(strong, soft), foreign=tuple(strong), near=d.at_home,
                     diagram_tags=d.look["tags"], thumbnail_ideas=d.look["thumbs"])
     return _derived(cat, top, said)
 
@@ -575,6 +576,8 @@ def relevance(look: Look, description: str, text: str = "") -> Relevance:
     if look.derived:
         core += _found("|".join(map(re.escape, look.own_words)), seen, stem=True)
     usual = [w for w in _found(_escaped(look.usual), seen) if w not in core]
+    # a related world supports a picture; it never makes one alone (a boat is no picture of food)
+    usual += [w for w in _found("|".join(_WORLDS[w][0] for w in look.near), seen) if w not in core and w not in usual][:1]
     wrong = _found(hard, seen)
     odd = _found(lies, seen)
     told = [w for w in _said_too(seen, _plain(text)) if w not in wrong and w not in odd]

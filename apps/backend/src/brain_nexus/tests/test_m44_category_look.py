@@ -73,7 +73,7 @@ def pictures(b, n=9, **kw):
 
 # ---- the look -----------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("category,topic,key", [
-    ("finance.forex", "", "forex"), ("finance", "Placing a stop-loss for beginners", "forex"), ("finance", "Leverage in practice", "forex"),
+    ("finance.forex", "", "forex"), ("finance", "Placing a stop-loss for beginners", "forex"), ("finance", "Leverage in practice", "forex"), ("", "Keeping losses small", "forex"),
     ("finance", "Portfolio rebalancing", "investing"), ("finance", "Inflation and your savings", "investing"), ("finance", "", "investing"),
     ("finance", "Do not put all eggs in one basket: diversification", "investing"), ("finance", "Financial health check-up", "investing"),
     ("general", "Health insurance explained", "insurance"), ("banking", "", "insurance"), ("healthcare", "Better sleep", "health"),
@@ -130,6 +130,7 @@ def test_pictures_of_the_trade_itself_are_welcome(idea):
     ("education", "", "A trader before candlestick charts at a trading desk", False), ("insurance", "", "A family with a folder on a sofa", True),
     ("technology", "", "An aisle of a dark server room", True), ("finance", "Diversification: eggs in one basket", "Three woven baskets of fruit", False),
     ("finance.forex", "", "An empty chair by an open window at dusk", False), ("finance.forex", "", "A calm street in a small town", False),
+    ("finance", "Long-term investing", "A trader seen from behind before a candlestick chart on a laptop", True), ("food", "", "A small sailing boat", False),
     ("finance.forex", "", "पुराने घर की खिड़की", False), ("finance.forex", "", "", False)])
 def test_the_same_picture_is_right_for_one_category_and_wrong_for_another(category, topic, idea, ok):
     assert C.relevance(C.look_for(category, topic), idea).ok is ok
@@ -185,6 +186,8 @@ def test_a_presenter_needs_no_picture_and_diagrams_share_one_calm_view():
     assert not plate.required and "a diagram will be placed there" in plate.text and FITTING[1] not in plate.text and "no person" in plate.text
     assert set(pictures(b, 1)) == {None} or set(pictures(b, 1)) == {"u04"}  # the scene itself comes before the background
     assert {n.unit_id for n in A.plan_assets(b, max_images=9, max_clips=3) if n.role == "b_roll"} == {"u04"}
+    roll = next(n.text for n in A.plan_assets(b, max_images=9, max_clips=3) if n.role == "b_roll")
+    assert len(roll) <= 2000 and "As a film clip" in roll and roll.endswith("no visual metaphor.") and C.relevance(A.look_of(b), roll).ok
     # a diagram nobody could name, or a presenter without a clip, still needs a picture
     odd = directed(brief(FITTING[:5]), ("presenter", ""), ("diagram", ""), ("presenter", ""), ("place", ""), ("presenter", ""))
     assert {"u02", "u03", "u04"} <= set(pictures(odd))

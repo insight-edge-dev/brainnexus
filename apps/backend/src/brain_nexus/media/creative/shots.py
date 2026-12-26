@@ -389,7 +389,7 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     tw = min(a.w, s.width * 0.42) if wide else a.w
     top = s.height * (share if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
     room = (a.low - a.y) * 0.8 if wide else a.low - 26 * u - top
-    px = _largest(s, sh.head, tw, room, most=112 if s.presenter_framed else 96, least=58, lines=4, tight=1.0)
+    px = _largest(s, sh.head, tw, room, most=(124 if s.share else 112) if s.presenter_framed else 96, least=58, lines=4, tight=1.0)
     need = _est_lines(sh.head, px * u, tw, em=0.55) * px * u * _lead(s, 1.0) * 1.04
     y = a.y + (a.low - a.y - need) / 2 if wide else a.low - 26 * u - need if not s.presenter_framed else top
     words = _col(a.x, y - 10 * u, tw, max(need, room if s.presenter_framed else 0) + 16 * u, _display(
