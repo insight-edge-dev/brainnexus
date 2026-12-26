@@ -65,7 +65,7 @@ function BrainExecutions({ offline, data, brand }: { offline: boolean; data: Bra
           <h2>
             Central Brain executions <SyntheticLabel />
           </h2>
-          <p>From GET /sandbox/v1/brain/executions (most recent 50 for your scope), filtered to the selected brand.</p>
+          <p>The newest 50 you may see, of the chosen brand.</p>
         </div>
       </div>
       {items.length === 0 ? (
@@ -229,7 +229,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
         </div>
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: starting a run is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">Offline demonstration: no run can be started.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-input`}>

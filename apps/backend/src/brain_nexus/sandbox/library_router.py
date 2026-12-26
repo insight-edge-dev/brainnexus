@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import inspect
-from functools import partial
+from functools import partial, update_wrapper
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Header, Query, Response
@@ -295,7 +295,7 @@ def build_library_router(svc: Any) -> APIRouter:
         def add(path: str, fn: Any, method: str, model: Any, name: str, status: int = 200) -> None:
             call = fn
             if level == "shared":  # the same function without the client in its address
-                call = partial(fn, tenant_id=None)
+                call = update_wrapper(partial(fn, tenant_id=None), fn)  # what reads the routes finds this file
                 sig = inspect.signature(fn, eval_str=True)
                 call.__signature__ = sig.replace(parameters=[p for n, p in sig.parameters.items() if n != "tenant_id"])  # type: ignore[attr-defined]
             r.add_api_route(base + path, call, methods=[method], response_model=model, status_code=status, name=f"{side}_library_{name}",

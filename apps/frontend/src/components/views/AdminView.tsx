@@ -11,6 +11,7 @@ import { useCallback, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
+import { roleText, rolesText } from "../../lib/role-names";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, useActorRoles } from "../forms/shared";
 import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
@@ -115,19 +116,17 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
       </div>
       {access && (
         <dl className="kv">
-          <dt>Acting as</dt>
+          <dt>Signed in as</dt>
           <dd data-testid="admin-actor">{access.actor_id}</dd>
-          <dt>Tenant</dt>
-          <dd>
-            <code>{access.tenant_id}</code>
-          </dd>
+          <dt>Organization</dt>
+          <dd>{access.tenant_id}</dd>
           <dt>Sign-in</dt>
-          <dd>{access.auth_method === "oidc" ? "Identity provider session" : "Development account (cannot administer)"}</dd>
-          <dt>MFA</dt>
+          <dd>{access.auth_method === "oidc" ? "Through the sign-in service" : "Development account (cannot administer)"}</dd>
+          <dt>Second step</dt>
           <dd>{access.mfa ? "Verified for this session" : "Not verified"}</dd>
         </dl>
       )}
-      {platform ? null : reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may administer this tenant. Changes to your own access are refused.</Notice>}
+      {platform ? null : reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may manage the people of this organization. Your own access can only be changed by somebody else.</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}
       <div className="row">
         {!signedInOidc && (
@@ -136,10 +135,10 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
             className="btn btn-primary"
             data-testid="admin-signin"
             disabled={busy || !loginAvailable || !tenant}
-            title={loginAvailable ? "" : "Sign-in unavailable: no identity provider configured"}
+            title={loginAvailable ? "" : "No sign-in service is set up"}
             onClick={signIn}
           >
-            {platform ? "Sign in" : "Sign in as tenant admin (tenant-wide)"}
+            {platform ? "Sign in" : "Sign in as an administrator of the organization"}
           </button>
         )}
         {signedInOidc && (
@@ -165,7 +164,7 @@ function RolePicker({ roles, value, onChange, disabled, testId }: { roles: strin
             onChange={(e) => onChange(e.target.checked ? [...value, r] : value.filter((x) => x !== r))}
             data-role={r}
           />{" "}
-          {r}
+          {roleText(r)}{roles.some((x) => x !== r && roleText(x) === roleText(r)) ? ` (${r.replaceAll("_", " ")})` : ""}
         </label>
       ))}
     </span>
@@ -193,7 +192,7 @@ function MembershipsCard({ offline, access, can, reason }: { offline: boolean; a
   return (
     <section className="card" data-testid="admin-memberships">
       <div className="card-head">
-        <h2>Memberships &amp; roles</h2>
+        <h2>People and roles</h2>
       </div>
       {!can && <Notice tone="warn">{reason}</Notice>}
       {msg && (
@@ -202,14 +201,14 @@ function MembershipsCard({ offline, access, can, reason }: { offline: boolean; a
         </Notice>
       )}
       {can && list.state.status === "error" && <Notice tone="bad">{list.state.error?.message}</Notice>}
-      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No memberships in this tenant" />}
+      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="Nobody has access yet" />}
       {can && items.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Actor</th>
-                <th>Scope</th>
+                <th>Person</th>
+                <th>For</th>
                 <th>Roles</th>
                 <th>Account</th>
                 <th>Actions</th>
@@ -233,19 +232,19 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
   const [status, setStatus] = useState(m.account_status);
   const [why, setWhy] = useState("");
   const locked = !m.active || self || busy;
-  const lockReason = self ? "You cannot change your own access." : !m.active ? "Removed memberships are immutable." : "";
+  const lockReason = self ? "You cannot change your own access." : !m.active ? "An access that was taken away stays as a record." : "";
   return (
     <tr data-testid="admin-membership-row" data-actor={m.actor_id} data-active={m.active ? "yes" : "no"} data-status={m.account_status}>
       <td>
         <strong>{m.actor_id}</strong>
         <div className="muted">
-          subject <code>{m.subject}</code> · last sign-in {when(m.last_login_at)}
+          last sign-in {when(m.last_login_at)}
         </div>
       </td>
-      <td>{m.brand_id ? <code>{m.brand_id}</code> : "Tenant-wide"}</td>
+      <td>{m.brand_id ?? "Every brand"}</td>
       <td>
         <RolePicker roles={Array.from(new Set([...assignable, ...m.roles]))} value={roles} onChange={setRoles} disabled={locked} testId="admin-role-picker" />
-        {m.mfa_required_roles.length > 0 && <div className="muted">MFA required for: {m.mfa_required_roles.join(", ")}</div>}
+        {m.mfa_required_roles.length > 0 && <div className="muted">A second step at sign-in is needed for: {rolesText(m.mfa_required_roles)}</div>}
         <button
           type="button"
           className="btn btn-sm"
@@ -254,7 +253,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
           title={lockReason}
           onClick={() => act(async () => {
             const r = await adminApi.updateRoles(m.membership_id, roles);
-            return `Roles of ${m.actor_id} set to ${r.roles.join(", ")}; ${r.revoked_sessions ?? 0} session(s) revoked.`;
+            return `Roles of ${m.actor_id}: ${rolesText(r.roles)}. Signed out on ${r.revoked_sessions ?? 0} device(s).`;
           })}
         >
           Save roles
@@ -277,7 +276,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
               className="btn btn-sm"
               data-testid="admin-status-apply"
               disabled={self || busy || !why.trim() || status === m.account_status || m.account_status === "disabled"}
-              title={self ? "You cannot change your own access." : m.account_status === "disabled" ? "Disabled is terminal." : ""}
+              title={self ? "You cannot change your own access." : m.account_status === "disabled" ? "A closed account stays closed." : ""}
               onClick={() => act(async () => {
                 if (!isAccountStatus(status)) throw new Error(`Unknown account status ${status}.`);
                 const r = await adminApi.setStatus(m.user_id, status, why.trim());
@@ -328,23 +327,24 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
         e.preventDefault();
         act(async () => {
           const r = await adminApi.grant({ subject: subject.trim(), actor_id: actor, brand_id: brand.trim() || null, roles, kind: client ? "client" : "internal" });
-          return `Granted ${r.roles.join(", ")} to ${r.actor_id}.`;
+          return `${r.actor_id} has access now: ${rolesText(r.roles)}.`;
         });
       }}
     >
-      <h3>Grant a membership</h3>
+      <h3>Give a person access</h3>
+      <p className="small muted">For somebody the sign-in service knows already. Everybody else is invited under Brand &amp; account, Team.</p>
       <label>
-        IdP subject <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
+        Identifier from the sign-in service <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
       </label>
       <label>
-        Actor id <input data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} />
+        Name in the records (letters and numbers) <input data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} />
       </label>
       <label>
-        Brand (empty = tenant-wide) <input data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} />
+        Only this brand (empty: every brand) <input data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} />
       </label>
       <RolePicker roles={assignable} value={roles} onChange={setRoles} disabled={off} testId="admin-grant-roles" />
       <button type="submit" className="btn btn-primary" data-testid="admin-grant-submit" disabled={off || !subject.trim() || !actorOk || roles.length === 0}>
-        Grant
+        Give access
       </button>
     </form>
   );
@@ -366,7 +366,7 @@ function SessionsCard({ offline, can, reason }: { offline: boolean; can: boolean
   return (
     <section className="card" data-testid="admin-sessions">
       <div className="card-head">
-        <h2>Active sessions</h2>
+        <h2>Who is signed in now</h2>
       </div>
       {!can && <Notice tone="warn">{reason}</Notice>}
       {msg && (
@@ -374,15 +374,15 @@ function SessionsCard({ offline, can, reason }: { offline: boolean; can: boolean
           <span data-testid="admin-session-result">{msg.text}</span>
         </Notice>
       )}
-      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No active sessions" />}
+      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="Nobody is signed in" />}
       {can && items.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Actor</th>
+                <th>Person</th>
                 <th>Roles</th>
-                <th>MFA</th>
+                <th>Second step</th>
                 <th>Last seen</th>
                 <th>Expires</th>
                 <th>Actions</th>
@@ -392,18 +392,18 @@ function SessionsCard({ offline, can, reason }: { offline: boolean; can: boolean
               {items.map((s) => (
                 <tr key={s.session_id} data-testid="admin-session-row" data-actor={s.actor_id}>
                   <td>
-                    {s.actor_id} <span className="muted">{s.brand_id ?? "tenant-wide"}</span>
+                    {s.actor_id} <span className="muted">{s.brand_id ?? "every brand"}</span>
                   </td>
-                  <td>{s.roles.join(", ")}</td>
+                  <td>{rolesText(s.roles)}</td>
                   <td>{s.mfa ? "Yes" : "No"}</td>
                   <td>{when(s.last_seen_at)}</td>
                   <td>{when(s.absolute_expires_at)}</td>
                   <td className="row">
                     <button type="button" className="btn btn-sm" data-testid="admin-revoke-session" onClick={() => act(async () => (await adminApi.revokeSession(s.session_id)).revoked_sessions, `Session of ${s.actor_id}`)}>
-                      Revoke
+                      Sign out
                     </button>
                     <button type="button" className="btn btn-sm btn-danger" data-testid="admin-revoke-actor" onClick={() => act(async () => (await adminApi.revokeActor(s.actor_id)).revoked_sessions, `All sessions of ${s.actor_id}`)}>
-                      Revoke all for user
+                      Sign out everywhere
                     </button>
                   </td>
                 </tr>
@@ -422,11 +422,11 @@ function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean;
   return (
     <section className="card" data-testid="admin-denials">
       <div className="card-head">
-        <h2>Denied sign-ins</h2>
+        <h2>Refused sign-ins</h2>
       </div>
-      <p className="muted">From the tenant&apos;s tamper-evident audit chain: reason and a keyed subject hash only (never token contents).</p>
+      <p className="muted">From the protected record of your organization: when and why. Who it was stays hidden behind a code.</p>
       {!can && <Notice tone="warn">{reason}</Notice>}
-      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No denied sign-ins recorded" />}
+      {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No sign-in was refused" />}
       {can && items.length > 0 && (
         <div className="table-wrap">
           <table>
@@ -434,7 +434,7 @@ function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean;
               <tr>
                 <th>When</th>
                 <th>Reason</th>
-                <th>Subject hash</th>
+                <th>Code of the person</th>
                 <th>Requested brand</th>
               </tr>
             </thead>
@@ -448,7 +448,7 @@ function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean;
                   <td>
                     <code>{d.subject_hash ?? "—"}</code>
                   </td>
-                  <td>{d.brand_id ?? "tenant-wide"}</td>
+                  <td>{d.brand_id ?? "every brand"}</td>
                 </tr>
               ))}
             </tbody>

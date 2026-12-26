@@ -194,7 +194,8 @@ class _UnitRateDB:
 
     @contextmanager
     def scoped(self, *a):
-        yield SimpleNamespace(execute=lambda *q, **k: SimpleNamespace(scalar_one_or_none=lambda: "mock"))
+        yield SimpleNamespace(execute=lambda *q, **k: SimpleNamespace(scalar_one_or_none=lambda: "mock",
+                                                                      mappings=list))  # no released instruction
 
 
 class MockGateway:

@@ -24,7 +24,7 @@ test.describe("seed from an approved analytics report", () => {
     const bad = fromExecutionForm({ executionId: "not-an-id", mix: "Squat Basics: 0.5", cadence: "30", note: "no" });
     expect(bad.body).toBeNull();
     expect(bad.errors.some((e) => e.startsWith("The number of a performance report"))).toBe(true);
-    expect(bad.errors.some((e) => e.includes("snake_case"))).toBe(true);
+    expect(bad.errors.some((e) => e.includes("small letters"))).toBe(true);
     expect(bad.errors).toContain("Cadence: 1–21 per week.");
     expect(bad.errors).toContain("Note: 3–500 characters, or leave it empty.");
     expect(fromExecutionForm({ executionId: EID, mix: "", cadence: "", note: "" }).errors).toContain("The topic mix needs 1–12 topics.");

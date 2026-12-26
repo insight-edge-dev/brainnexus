@@ -521,7 +521,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
   test("brand switching re-scopes the media request; other clients are never offered", async ({ page }) => {
     const log = await installM37(page, { ...m38Gets(CTX_EDITOR), "platform/clients": { items: [summary(9)], total: 1, limit: 100, offset: 0 } });
     await page.goto("/workspace?tab=media");
-    await expect(page.getByTestId("scope-bar-tenant").locator("option")).toHaveCount(1);
+    await expect(page.getByTestId("scope-bar-tenant")).toHaveCount(0);
     await page.getByTestId("scope-bar-brand").selectOption("fx-brand-b");
     await expect.poll(() => log.calls.some((c) => c.path === "clients/fx-client-a/media" && new URLSearchParams(c.search).get("brand_id") === "fx-brand-b")).toBe(true);
     expect(log.calls.some((c) => c.path.startsWith("clients/fx-client-9"))).toBe(false);

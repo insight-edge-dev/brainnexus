@@ -32,7 +32,7 @@ from brain_nexus.tests.conftest import T1, T2, TOKEN_TABLE
 B, B_T2 = "brand-m39wa", "brand-b1"
 P_STD = "prop-m39wa-std"
 CH = "120363000000000001@newsletter"
-ADMIN, PUB, BOT, ED, CLIENT, ADMIN_BOT, T2ADMIN, PUBADMIN = (secrets.token_urlsafe(32) for _ in range(8))
+ADMIN, PUB, BOT, ED, CLIENT, ADMIN_BOT, T2ADMIN, PUBADMIN, PUB2 = (secrets.token_urlsafe(32) for _ in range(9))
 TABLE = {
     **TOKEN_TABLE,
     ADMIN: {"actor_id": "actor-wa-admin", "roles": ["tenant_admin"], "tenant_id": T1, "brand_id": B, "human": True},
@@ -46,9 +46,10 @@ TABLE = {
               "human": True},
     PUBADMIN: {"actor_id": "actor-wa-tenant-admin", "roles": ["tenant_admin"], "tenant_id": T1, "brand_id": None,
                "human": True},
+    PUB2: {"actor_id": "actor-wa-publisher-2", "roles": ["publisher"], "tenant_id": T1, "brand_id": B, "human": True},
 }
-H, H_PUB, H_BOT, H_ED, H_CL, H_ABOT, H_T2, H_TADMIN = ({"Authorization": f"Bearer {t}"} for t in
-                                                      (ADMIN, PUB, BOT, ED, CLIENT, ADMIN_BOT, T2ADMIN, PUBADMIN))
+H, H_PUB, H_BOT, H_ED, H_CL, H_ABOT, H_T2, H_TADMIN, H_PUB2 = ({"Authorization": f"Bearer {t}"} for t in
+                                                      (ADMIN, PUB, BOT, ED, CLIENT, ADMIN_BOT, T2ADMIN, PUBADMIN, PUB2))
 W = "/sandbox/v1/whatsapp"
 
 
@@ -290,8 +291,10 @@ def test_human_resolution_supersedes_explicitly_then_switch_moves_the_fence(env,
     job = _submit(c, aid, sha=env["assets"].add(os.urandom(64))).json()
     mock.next_send.append({"outcome": "AMBIGUOUS", "code": "ENGINE_ERROR_TypeError"})
     _exec(c, job["job_id"])
-    r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/resolve", headers=H_PUB,
-               json={"published": False, "reason": "checked the test channel: the update is not there"})
+    said = {"published": False, "reason": "checked the test channel: the update is not there"}
+    r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/resolve", headers=H_PUB, json=said)
+    assert r.status_code == 409 and r.json()["error_code"] == "SAME_PERSON", r.text  # this person started the send
+    r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/resolve", headers=H_PUB2, json=said)
     assert r.status_code == 200 and r.json()["state"] == "FAILED_RETRYABLE", r.text
     assert c.get(f"{W}/accounts/{aid}/lease", headers=H).json()["unresolved_ambiguous"] == []
     again = _exec(c, job["job_id"]).json()

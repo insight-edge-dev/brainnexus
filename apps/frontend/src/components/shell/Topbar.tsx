@@ -68,7 +68,7 @@ export function Topbar() {
     <header className="topbar">
       {/* the browser tab and a screen reader name the open page */}
       <title>{`${title} · Brain Nexus`}</title>
-      <Link href="/" className="brand" aria-label="BRAIN NEXUS — Overview">
+      <Link href="/" className="brand" aria-label="BRAIN NEXUS Synapse OS, to the overview">
         <span className="brand-mark">
           <Icon name="logo" size={21} />
         </span>

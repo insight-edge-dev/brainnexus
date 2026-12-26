@@ -16,6 +16,7 @@ import { providerName } from "../../lib/studio-client";
 import { ActionStatus, useAction } from "../m37/common";
 import { WideDialog } from "../avatar-studio/parts";
 import { CodeField, MissingList } from "./parts";
+import "../avatar-studio/studio.css";
 
 registerErrorText(SPENDING_ERROR_TEXT);
 

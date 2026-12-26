@@ -1,4 +1,4 @@
-"""``GET /sandbox/v1/command-overview`` and ``GET /sandbox/v1/activity`` (Mission 45; PROPOSED beyond RC4; reads only)."""
+"""``GET /sandbox/v1/command-overview``, ``GET /sandbox/v1/universe`` and ``GET /sandbox/v1/activity`` (Mission 45; PROPOSED beyond RC4; reads only)."""
 
 from __future__ import annotations
 
@@ -93,6 +93,7 @@ class CommandOverviewOut(_Out):
     health: HealthFigure
     reach: ReachFigure
     now: RightNow
+    oldest_waiting_at: str | None
     channels: list[ChannelNow]
     brands: list[BrandNow]
     brands_total: int
@@ -100,6 +101,39 @@ class CommandOverviewOut(_Out):
     decisions_total: int
     truncated: bool
     clients: int
+
+
+class Place(_Out):
+    """Where the view stands: everything, a client, a brand or a channel. A channel's name is the page's own word."""
+
+    kind: Literal["all", "client", "brand", "channel"]
+    id: str | None
+    name: str | None
+
+
+class UniversePart(_Out):
+    kind: Literal["client", "brand", "channel", "piece"]
+    id: str
+    tenant_id: str
+    name: str | None
+    status: str | None
+    status_label: str | None
+    at: str | None
+    test_fixture: bool
+    made: int
+    running: int
+    stuck: int
+    waiting: int
+    accounts: int | None = Field(description="connected or prepared accounts of a channel; null where it has no meaning")
+
+
+class UniverseOut(_Out):
+    level: Literal["client", "brand", "channel", "piece"]
+    days: int
+    path: list[Place]
+    parts: list[UniversePart]
+    total: int
+    truncated: bool
 
 
 class ActivityEntry(_Out):
@@ -135,6 +169,13 @@ def build_overview_router(svc: Any) -> APIRouter:
                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return guarded(service().read, svc.principal(authorization, client_ok=True), days=days, tenant_id=tenant_id,
                        brand_id=brand_id)
+
+    @r.get("/universe", response_model=UniverseOut)
+    def universe(days: int = Query(default=7), tenant_id: str | None = Query(default=None, max_length=63),
+                 brand_id: str | None = Query(default=None, max_length=128), channel: str | None = Query(default=None, max_length=32),
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return guarded(service().universe, svc.principal(authorization, client_ok=True), days=days, tenant_id=tenant_id,
+                       brand_id=brand_id, channel=channel)
 
     @r.get("/activity", response_model=ActivityList)
     def activity(tenant_id: str | None = Query(default=None, max_length=63), actor: str | None = Query(default=None, max_length=128),

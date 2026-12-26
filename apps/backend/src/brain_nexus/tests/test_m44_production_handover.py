@@ -248,7 +248,7 @@ def test_a_client_suspended_in_between_starts_nothing(env, monkeypatch):
 
     rid = _queued(env, monkeypatch, "m44h-susp", topic="The client was suspended in between")
 
-    def refuse(_tenant):
+    def refuse(_tenant, _brand):
         raise SandboxError(409, "CLIENT_SUSPENDED", "suspended")
 
     with monkeypatch.context() as m:

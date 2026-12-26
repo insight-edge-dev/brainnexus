@@ -38,7 +38,9 @@ _RANGE = f"start={_DAY.isoformat()}&end={(_DAY + timedelta(days=7)).isoformat()}
 
 # The read-only client portal (apps/frontend/src/lib/portal.ts VIEWER) and the endpoints each page reads.
 VIEWER_PAGES: dict[str, list[str]] = {
-    "/": ["/portal/me", "/context", "/content/overview", "/content/items?limit=5"],
+    "/": ["/portal/me", "/context", "/content/overview", "/content/items?limit=5", "/command-overview?days=7"],
+    "/activity": ["/activity"],
+    "/universe": ["/universe?days=7", "/universe?days=7&brand_id=" + BA],
     "/content": ["/content/items?limit=25&offset=0", "/content/overview"],
     "/content/published": ["/content/published"],
     "/workspace": [f"/clients/{T1}", f"/clients/{T1}/usage", f"/clients/{T1}/brands/{BA}", "/accounts",

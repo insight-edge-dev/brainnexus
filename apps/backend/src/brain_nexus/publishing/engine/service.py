@@ -53,6 +53,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit, takeover
+from brain_nexus.core.approval_decision import human_key
 from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, PublishRequest, Route, Scope,
                                         format_utc)
@@ -707,6 +708,36 @@ class PublishingEngine:
                     hook(conn, out)
         return job_view({k: v for k, v in out.items() if k != "tenant_id"})
 
+    def mark_unknown(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
+        """A person sees that a running send does not come back and says so (official operation hold): its result counts as
+        unknown from now on. Nothing is sent again, and a result that still arrives is recorded and settles nothing."""
+        self._internal(p)
+        if not p.human or "publisher" not in p.roles:
+            raise EngineError(403, "HUMAN_PUBLISHER_REQUIRED", "only a human publisher can say that a result is unknown")
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            job = self._job(conn, p.scope.tenant_id, job_id)
+            self._visible(p, job)
+        with self.db.scoped(p.scope.tenant_id, job["brand_id"]) as conn:
+            job = self._job(conn, p.scope.tenant_id, job_id, lock=True)
+            if job["state"] != "DELIVERING":
+                raise EngineError(409, "NOT_SENDING", "nothing of this publication is being sent right now")
+            out = self._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MARKED_UNKNOWN", "marked_unknown", detail={"reason": reason[:500]})
+        return job_view({k: v for k, v in out.items() if k != "tenant_id"})
+
+    def _not_sent(self, conn: Connection, p: Principal, job: dict[str, Any]) -> None:
+        """What stands against "it was not published": the answer of the send itself, and the person who started it."""
+        rows = conn.execute(text(
+            "SELECT event, actor_id, detail FROM publication_job_events WHERE tenant_id=:t AND job_id=:j AND event IN"
+            " ('attempt_started', 'late_result') AND detail->>'attempt' = :n ORDER BY seq"),
+            {"t": job["tenant_id"], "j": job["job_id"], "n": str(job["attempts"])}).mappings().all()
+        if any(r["event"] == "late_result" and (r["detail"] or {}).get("platform_ref") for r in rows):
+            raise EngineError(409, "LATE_RESULT_SAYS_SENT", "the send came back later and named a published item: check that"
+                              " reference on the channel")
+        me = human_key(conn, job["tenant_id"], p.actor_id, p.user_id)
+        if any(r["event"] == "attempt_started" and (r["actor_id"] == p.actor_id or human_key(conn, job["tenant_id"], r["actor_id"]) == me)
+               for r in rows):
+            raise EngineError(409, "SAME_PERSON", "another person must confirm that nothing was published: you started this send")
+
     def resolve(self, p: Principal, job_id: str, *, published: bool, platform_ref: str | None,
                 reason: str) -> dict[str, Any]:
         """A human publisher resolves an unresolved reconciliation after checking the channel. ``published=True``
@@ -736,6 +767,9 @@ class PublishingEngine:
             state, code, event = "PUBLISHED", None, "resolved_published"
             extra = {"platform_ref": platform_ref, "receipt": {**(r.receipt or {}), "resolved_by": p.actor_id}}
         else:
+            with self._alone(job_id) as alone:  # the send this is about may still be running: then nobody can say that
+                if not alone:
+                    raise EngineError(409, "DELIVERY_IN_PROGRESS", "another worker is still sending or checking this job")
             state = "FAILED_RETRYABLE" if job["attempts"] < job["max_attempts"] else "FAILED_TERMINAL"
             code, event = "HUMAN_CONFIRMED_NOT_PUBLISHED", "resolved_not_published"
             extra = {"next_attempt_at": self.clock()} if state == "FAILED_RETRYABLE" else {}
@@ -743,6 +777,8 @@ class PublishingEngine:
             cur = self._job(conn, tenant, job_id, lock=True)
             if cur["state"] != "RECONCILE_REQUIRED":
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
+            if not published:
+                self._not_sent(conn, p, cur)
             if not published and (absent := getattr(ad, "confirm_absent", None)) is not None:
                 absent(conn, ctx)  # a person looked: the earlier upload no longer blocks a new one
             out = self._set(conn, cur, p.actor_id, state, code, event, detail={"reason": reason[:500]}, **extra)
