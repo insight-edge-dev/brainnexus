@@ -155,6 +155,7 @@ def pages(tmp_path_factory):
         a, k = (("4:5", "forex"), ("9:16", "hindi"), ("4:5", "health"))[i]
         jobs[f"{c}_square"] = ("educational_graphic", "forex", "1:1", {"composition": c, "dark": i % 2 == 0})
         jobs[f"{c}_{k}"] = ("educational_graphic", k, a, {"composition": c, "dark": i % 2 == 1})
+    jobs["photo_presenter"] = ("educational_graphic", "forex", "4:5", {"presenter": _frame()})
     out, meta = [], {}
     for name, (fmt, key, a, kw) in jobs.items():
         b = _brief(fmt, key)
@@ -178,7 +179,8 @@ def test_words_fit_stay_apart_and_can_be_read(pages):
         want = next(d.text for d in b.disclaimers if d.kind in ("finance", "category"))
         assert t["disclaimer"]["text"].strip() == P.lang.shown(s.language, want), name  # in full, never shortened
         fine = min(t[i]["font_px"] * 1080 / min(fr) for i in ("disclaimer", "badge") if i in t)
-        assert fine >= (H.FINE_COVER_PX if s.thumb and fr[0] > fr[1] else H.FINE_VIDEO_PX if s.thumb else 26) - 0.1, (name, fine)
+        assert fine >= (H.FINE_COVER_PX if s.thumb and fr[0] > fr[1] else H.NOTICE_MIN_PX) - 0.1, (name, fine)
+        assert t["disclaimer"]["font_px"] * 1080 / fr[0] >= H.NOTICE_MIN_PX - 0.05, (name, t["disclaimer"]["font_px"])
 
 
 @needs_browser
@@ -188,11 +190,15 @@ def test_a_cover_is_a_poster_and_the_words_leave_the_face_free(pages):
         e = next(x for x in r.metrics["elements"] if x["id"] == "headline")
         assert 0.12 <= e["box"]["h"] / e["lines"] / fr[1] <= (0.25 if s.language == "hi" else 0.22) and e["lines"] <= 4, (name, e["box"], e["lines"])
         assert r.metrics["elements"] and next(x for x in r.metrics["elements"] if x["id"] == "disclaimer")["lines"] <= 3
-    for name in ("cover_presenter", "cover_tall"):
+    for name in ("cover_presenter", "cover_tall", "photo_presenter"):
         _b, s, fr, r = pages[name]
         (q,) = [x for x in s.placed if x["el"] == "presenter"]
         assert not [x["id"] for x in r.metrics["elements"] if x.get("ink") and P._overlaps(x["ink"], q["face"], 12)], name
+        sheet = next((x["box"] for x in r.metrics["elements"] if x["id"] == "sheet"), None)
+        assert sheet is None or not P._overlaps(sheet, q["face"])
         assert q["box"]["x"] + q["box"]["w"] >= fr[0] - 1  # it runs out of the frame
+    st = ST.of(pages["cover_tall"][1])
+    assert not st.diagram and st.params is None  # no picture across the face, and none in the record
 
 
 @needs_browser
