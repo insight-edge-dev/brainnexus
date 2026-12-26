@@ -55,17 +55,26 @@ def _later_versions(conn: Any, tenant: str, runs: dict[str, Any]) -> dict[str, s
     return out
 
 
-def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
-    """Adds ``group``, ``display_title`` and ``about`` to approval items. ``conn`` is in the scope of the caller."""
+def _pieces(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, dict[str, Any]]:
     from brain_nexus.core.content_items import AUTOMATION_PREFIX
 
+    runs = {r["approval_id"]: r for r in conn.execute(text(_RUNS), {
+        "t": tenant, "a": approval_ids, "prefix": AUTOMATION_PREFIX}).mappings()} if approval_ids else {}
+    later = _later_versions(conn, tenant, runs) if runs else {}
+    return {a: {**r, "content_id": later.get(str(r["execution_id"]), r["content_id"])} for a, r in runs.items()}
+
+
+def content_ids(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, str]:
+    """``{approval_id: content_id}`` of the approvals that belong to a content item."""
+    return {a: r["content_id"] for a, r in _pieces(conn, tenant, approval_ids).items() if r["content_id"]}
+
+
+def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
+    """Adds ``group``, ``display_title`` and ``about`` to approval items. ``conn`` is in the scope of the caller."""
     ids = [i["approval_id"] for i in items]
     if not ids:
         return
-    runs = {r["approval_id"]: r for r in conn.execute(text(_RUNS), {
-        "t": tenant, "a": ids, "prefix": AUTOMATION_PREFIX}).mappings()}
-    later = _later_versions(conn, tenant, runs) if runs else {}
-    runs = {a: {**r, "content_id": later.get(str(r["execution_id"]), r["content_id"])} for a, r in runs.items()}
+    runs = _pieces(conn, tenant, ids)
     brain = {str(r["approval_id"]): r for r in conn.execute(text(
         "SELECT approval_id, execution_id, plan->>'workflow_id' AS wf, plan->>'workflow_name' AS name,"
         " result->>'title' AS title, left(result->>'payload', 900) AS words FROM brain_executions"

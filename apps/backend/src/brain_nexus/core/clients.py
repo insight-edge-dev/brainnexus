@@ -837,6 +837,8 @@ class ClientStore:
         totals: dict[str, int] = {}
         provider = {"mock": 0, "real": 0, "cost_microcredits_real": 0}
         credits = {"allocated_microcredits": 0, "spend_limit_microcredits": 0}
+        from brain_nexus.core.command_overview import READS
+
         recent: list[dict[str, Any]] = []
         for tid in self.tenant_ids():
             for k, v in self._counts(tid).items():
@@ -855,8 +857,9 @@ class ClientStore:
                     credits["spend_limit_microcredits"] += int(e[1])
                 for r in conn.execute(text("SELECT event->'envelope'->>'event_type' AS event_type,"
                                            " event->'envelope'->>'actor_id' AS actor_id, created_at FROM audit_log"
-                                           " WHERE tenant_id=:t ORDER BY chain_index DESC LIMIT 5"),
-                                      {"t": tid}).mappings():
+                                           " WHERE tenant_id=:t AND event->'envelope'->>'event_type' !~ :reads"
+                                           " ORDER BY chain_index DESC LIMIT 5"),
+                                      {"t": tid, "reads": READS}).mappings():
                     recent.append({"tenant_id": tid, **row(r)})
         recent.sort(key=lambda r: r["created_at"], reverse=True)
         return {"clients": {"total": sum(by_status.values()), **by_status}, "active_plans": plans,

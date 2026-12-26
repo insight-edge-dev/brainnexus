@@ -33594,6 +33594,48 @@
         "title": "FamilyMember",
         "type": "object"
       },
+      "FigureDefinition": {
+        "additionalProperties": false,
+        "description": "What a figure counts, recorded by a person and approved by another one.",
+        "properties": {
+          "counts": {
+            "title": "Counts",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window"
+          }
+        },
+        "required": [
+          "label",
+          "unit",
+          "counts",
+          "window",
+          "source_url"
+        ],
+        "title": "FigureDefinition",
+        "type": "object"
+      },
       "FigureDifference": {
         "additionalProperties": false,
         "description": "Two groups of videos whose figures differ. A reason for a question, never a cause and never a change.",
@@ -33845,6 +33887,281 @@
           "share"
         ],
         "title": "FormatCount",
+        "type": "object"
+      },
+      "FormatDay": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "full": {
+            "title": "Full",
+            "type": "boolean"
+          },
+          "over": {
+            "description": "more is planned than may go out",
+            "title": "Over",
+            "type": "boolean"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
+          "released": {
+            "description": "a person holds the work order and may have posted it",
+            "title": "Released",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "published",
+          "released",
+          "planned",
+          "full",
+          "over"
+        ],
+        "title": "FormatDay",
+        "type": "object"
+      },
+      "FormatSettingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "level": {
+            "enum": [
+              "main",
+              "regular",
+              "occasional"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Day"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "weekly_target": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Target"
+          }
+        },
+        "required": [
+          "level",
+          "reason",
+          "expected_version"
+        ],
+        "title": "FormatSettingBody",
+        "type": "object"
+      },
+      "FormatSettingSaved": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "FormatSettingSaved",
+        "type": "object"
+      },
+      "FormatSettingView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/FormatDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "main",
+                  "regular",
+                  "occasional"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how many may go out on one day of the channel; null: no limit of its own",
+            "title": "Per Day"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weekly_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Target"
+          }
+        },
+        "required": [
+          "account_id",
+          "account_name",
+          "platform",
+          "format",
+          "timezone",
+          "level",
+          "weekly_target",
+          "per_day",
+          "version",
+          "reason",
+          "changed_by",
+          "changed_at",
+          "days",
+          "published",
+          "planned"
+        ],
+        "title": "FormatSettingView",
+        "type": "object"
+      },
+      "FormatSettingsView": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FormatSettingView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "items"
+        ],
+        "title": "FormatSettingsView",
         "type": "object"
       },
       "FormatsOut": {
@@ -36244,6 +36561,18 @@
             "title": "Scope Level",
             "type": "string"
           },
+          "scope_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of the client or brand; null: read the key",
+            "title": "Scope Name"
+          },
           "severity": {
             "enum": [
               "warning",
@@ -36463,6 +36792,18 @@
           "scope_level": {
             "title": "Scope Level",
             "type": "string"
+          },
+          "scope_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "name of the client or brand; null: read the key",
+            "title": "Scope Name"
           },
           "severity": {
             "enum": [
@@ -49691,6 +50032,22 @@
             "title": "Level",
             "type": "string"
           },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a client that takes no part now: nothing starts for it and it is not counted above",
+            "title": "Standing"
+          },
           "state": {
             "enum": [
               "stopped",
@@ -50017,6 +50374,22 @@
             ],
             "title": "Level",
             "type": "string"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a client that takes no part now: nothing starts for it and it is not counted above",
+            "title": "Standing"
           },
           "state": {
             "enum": [
@@ -53947,6 +54320,10 @@
             ],
             "title": "Monthly Credit Limit Microcredits"
           },
+          "own_brands_only": {
+            "title": "Own Brands Only",
+            "type": "boolean"
+          },
           "payments_on": {
             "title": "Payments On",
             "type": "boolean"
@@ -53972,6 +54349,7 @@
           "limits",
           "credits",
           "sees_documents",
+          "own_brands_only",
           "monthly_credit_limit_microcredits",
           "credit_price",
           "payments_on"
@@ -58493,6 +58871,14 @@
           "days": {
             "title": "Days",
             "type": "integer"
+          },
+          "definitions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FigureDefinition"
+            },
+            "description": "the figures whose meaning is recorded and approved",
+            "title": "Definitions",
+            "type": "object"
           },
           "differences": {
             "items": {
@@ -72581,6 +72967,18 @@
             "title": "Content",
             "type": "object"
           },
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the piece this job publishes; read with GET",
+            "title": "Content Id"
+          },
           "content_version": {
             "title": "Content Version",
             "type": "integer"
@@ -76452,7 +76850,8 @@
               "destination",
               "link_rule",
               "callback_source",
-              "journey"
+              "journey",
+              "metric"
             ],
             "title": "Registry",
             "type": "string"
@@ -185704,6 +186103,163 @@
         "summary": "Capabilities"
       }
     },
+    "/sandbox/v1/publishing/format-settings": {
+      "get": {
+        "description": "Targets and limits per channel and format, with what is planned and went out on the days asked for.",
+        "operationId": "format_settings_sandbox_v1_publishing_format_settings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormatSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Format Settings"
+      }
+    },
+    "/sandbox/v1/publishing/format-settings/{account_id}/{fmt}": {
+      "put": {
+        "operationId": "set_format_settings_sandbox_v1_publishing_format_settings__account_id___fmt__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fmt",
+            "required": true,
+            "schema": {
+              "title": "Fmt",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormatSettingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormatSettingSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Format Settings"
+      }
+    },
     "/sandbox/v1/publishing/jobs": {
       "get": {
         "operationId": "jobs_sandbox_v1_publishing_jobs_get",
@@ -186810,7 +187366,8 @@
                 "destination",
                 "link_rule",
                 "callback_source",
-                "journey"
+                "journey",
+                "metric"
               ],
               "title": "Registry",
               "type": "string"
@@ -186912,7 +187469,8 @@
                 "destination",
                 "link_rule",
                 "callback_source",
-                "journey"
+                "journey",
+                "metric"
               ],
               "title": "Registry",
               "type": "string"
@@ -186984,7 +187542,8 @@
                 "destination",
                 "link_rule",
                 "callback_source",
-                "journey"
+                "journey",
+                "metric"
               ],
               "title": "Registry",
               "type": "string"

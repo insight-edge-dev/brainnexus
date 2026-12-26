@@ -9,6 +9,7 @@
  * An ambiguous outcome (RECONCILE_REQUIRED) is shown as "outcome unknown", never as published or failed; the
  * human "resolve" action is offered only where the backend allows it. Every receipt in this build is synthetic.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { ERROR_TEXT } from "../../lib/multiclient-client";
@@ -205,6 +206,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                 <p className="small" data-testid="pub-state-text">
                   {j.progress ? `${j.progress.text} ` : ""}
                   {STATE_TEXT[j.state] ?? j.state}
+                  {j.content_id ? <> <Link href={`/content/${j.content_id}`} data-testid="pub-piece">Open the piece</Link></> : null}
                 </p>
                 {j.state === "RECONCILE_REQUIRED" ? (
                   <div role="note" data-testid="pub-ambiguous">

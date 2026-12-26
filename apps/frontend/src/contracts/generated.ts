@@ -5177,6 +5177,14 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FigureDefinition {
+  "counts": string;
+  "label": string;
+  "source_url": string;
+  "unit": string;
+  "window": string | null;
+}
+
 export interface FigureDifference {
   "format": string;
   "group": string;
@@ -5224,6 +5232,54 @@ export interface FormatCount {
   "count": number;
   "format": string;
   "share": number;
+}
+
+export interface FormatDay {
+  "day": string;
+  "full": boolean;
+  /** more is planned than may go out */
+  "over": boolean;
+  "planned": number;
+  "published": number;
+  /** a person holds the work order and may have posted it */
+  "released": number;
+}
+
+export interface FormatSettingBody {
+  "expected_version": number;
+  "level": "main" | "regular" | "occasional";
+  "per_day"?: number | null;
+  "reason": string;
+  "weekly_target"?: number | null;
+}
+
+export interface FormatSettingSaved {
+  "version": number;
+}
+
+export interface FormatSettingView {
+  "account_id": string;
+  "account_name": string;
+  "changed_at": string | null;
+  "changed_by": string | null;
+  "days": FormatDay[];
+  "format": string;
+  "level": "main" | "regular" | "occasional" | null;
+  /** how many may go out on one day of the channel; null: no limit of its own */
+  "per_day": number | null;
+  "planned": number;
+  "platform": string;
+  "published": number;
+  "reason": string | null;
+  "timezone": string;
+  "version": number;
+  "weekly_target": number | null;
+}
+
+export interface FormatSettingsView {
+  "end": string;
+  "items": FormatSettingView[];
+  "start": string;
 }
 
 export interface FormatsOut {
@@ -5596,6 +5652,8 @@ export interface GuardianIncident {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -5622,6 +5680,8 @@ export interface GuardianIncidentDetail {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -7644,6 +7704,8 @@ export interface MapNode {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -7700,6 +7762,8 @@ export interface MapPlatform {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -8292,6 +8356,7 @@ export interface MyPlan {
   "history": SubscriptionEvent[];
   "limits": LimitUse[];
   "monthly_credit_limit_microcredits": number | null;
+  "own_brands_only": boolean;
   "payments_on": boolean;
   "sees_documents": boolean;
   "subscription": SubscriptionOut | null;
@@ -8977,6 +9042,8 @@ export interface PiecePerformanceItem {
 export interface PiecePerformanceView {
   "account_id": string;
   "days": number;
+  /** the figures whose meaning is recorded and approved */
+  "definitions"?: Record<string, FigureDefinition>;
   "differences": FigureDifference[];
   "enough": number;
   "fetched"?: number | null;
@@ -11182,6 +11249,8 @@ export interface PublicationJobView {
   "billable_key": string;
   "brand_id": string;
   "content": Record<string, unknown>;
+  /** the piece this job publishes; read with GET */
+  "content_id"?: string | null;
   "content_version": number;
   "created_at": string;
   "created_by": string;
@@ -11811,7 +11880,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;

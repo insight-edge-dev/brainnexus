@@ -47,10 +47,12 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from brain_nexus.core import approval_subjects
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing import progress
 from brain_nexus.publishing.engine.service import EngineError
+from brain_nexus.publishing.format_settings import FormatSettings
 from brain_nexus.publishing.platforms.limits import quota_day
 from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.publishing.release_platforms import ReleaseError
@@ -136,6 +138,7 @@ class PublicationJobView(_M):
     created_at: str
     updated_at: str
     progress: JobProgress | None = None  # in plain words; read with GET (Mission 45)
+    content_id: str | None = Field(default=None, description="the piece this job publishes; read with GET")
 
 
 class PublicationJobList(_M):
@@ -467,6 +470,15 @@ class FigureDifference(_M):
     question: str
 
 
+class FigureDefinition(_M):
+    """What a figure counts, recorded by a person and approved by another one."""
+    label: str
+    unit: str
+    counts: str
+    window: str | None
+    source_url: str
+
+
 class PiecePerformanceView(_M):
     account_id: str
     days: int
@@ -478,6 +490,52 @@ class PiecePerformanceView(_M):
     pieces: list[PiecePerformanceItem]
     differences: list[FigureDifference]
     fetched: int | None = None
+    definitions: dict[str, FigureDefinition] = Field(default_factory=dict, description="the figures whose meaning is recorded and approved")
+
+
+class FormatDay(_M):
+    day: str
+    published: int
+    released: int = Field(description="a person holds the work order and may have posted it")
+    planned: int
+    full: bool
+    over: bool = Field(description="more is planned than may go out")
+
+
+class FormatSettingView(_M):
+    account_id: str
+    account_name: str
+    platform: str
+    format: str
+    timezone: str
+    level: Literal["main", "regular", "occasional"] | None
+    weekly_target: int | None
+    per_day: int | None = Field(description="how many may go out on one day of the channel; null: no limit of its own")
+    version: int
+    reason: str | None
+    changed_by: str | None
+    changed_at: str | None
+    days: list[FormatDay]
+    published: int
+    planned: int
+
+
+class FormatSettingsView(_M):
+    start: str
+    end: str
+    items: list[FormatSettingView]
+
+
+class FormatSettingSaved(_M):
+    version: int
+
+
+class FormatSettingBody(_M):
+    level: Literal["main", "regular", "occasional"]
+    weekly_target: int | None = Field(default=None, ge=0, le=200)
+    per_day: int | None = Field(default=None, ge=0, le=100)
+    reason: str = Field(min_length=3, max_length=500)
+    expected_version: int = Field(ge=0)
 
 
 class PieceWindowBody(_M):
@@ -602,6 +660,21 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return {"items": S(request).engine.capabilities(),
                 "disabled_platforms": sorted(p for p, d in DESCRIPTORS.items() if d.state != "ENABLED_PLANNING")}
 
+    @pub.get("/format-settings", response_model=FormatSettingsView)
+    def format_settings(request: Request, start: date, end: date, brand_id: str | None = None,
+                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Targets and limits per channel and format, with what is planned and went out on the days asked for."""
+        p = svc.principal(authorization)
+        brand = p.scope.brand_id or brand_ok(p, brand_id)
+        if not brand:
+            raise SandboxError(422, "BRAND_REQUIRED", "brand_id is required for a multi-brand principal")
+        return call(FormatSettings(S(request).engine).view, p, brand, start, end)
+
+    @pub.put("/format-settings/{account_id}/{fmt}", response_model=FormatSettingSaved)
+    def set_format_settings(account_id: str, fmt: str, body: FormatSettingBody, request: Request,
+                            authorization: str | None = Header(default=None)) -> dict[str, int]:
+        return {"version": call(FormatSettings(S(request).engine).save, svc.principal(authorization), account_id, fmt, **body.model_dump())}
+
     @pub.post("/jobs", status_code=201, response_model=PublicationJobView)
     def submit(body: PublicationJobCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
@@ -620,10 +693,11 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
                             content=PublicationJobView.model_validate(view).model_dump(mode="json"))
 
     def told(p: Principal, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Each job with where it stands in plain words."""
+        """Each job with where it stands in plain words and the piece it belongs to."""
         with svc.db.scoped(p.scope.tenant_id) as conn:
             found = progress.of_jobs(conn, p.scope.tenant_id, [r["job_id"] for r in rows])
-        return [{**r, "progress": found.get(str(r["job_id"]))} for r in rows]
+            pieces = approval_subjects.content_ids(conn, p.scope.tenant_id, sorted({str(r["approval_id"]) for r in rows if r["approval_id"]}))
+        return [{**r, "progress": found.get(str(r["job_id"])), "content_id": pieces.get(str(r["approval_id"]))} for r in rows]
 
     @pub.get("/jobs", response_model=PublicationJobList)
     def jobs(request: Request, brand_id: str | None = None, account_id: str | None = None,
