@@ -46,7 +46,7 @@ function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | 
     <PageHeader
       eyebrow="Automation Studio · Workflow editor"
       title={a ? `Edit ${a.name}` : "Workflow editor"}
-      subtitle="Compose a workflow from the approved node catalogue. Saving creates a new draft version; it runs only after backend validation, an independent approval and activation. The editor itself executes nothing."
+      subtitle="Put a workflow together from ready building blocks. Saving makes a new draft; it runs only after the automatic check, the approval of a second person and activation."
       actions={
         a ? (
           <Link href={automationHref(a.automation_id, tenant, a.brand_id)} className="btn">
@@ -98,7 +98,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
             {a.latest_definition ? (
               <Editor key={`${a.automation_id}-${a.latest_version}`} mode={mode} scope={scope} a={a} catalog={catalog.state.data as Catalog} save={save} onSaved={auto.refresh} />
             ) : (
-              <Notice tone="warn">The backend did not report the latest definition of this automation; nothing can be edited.</Notice>
+              <Notice tone="warn">The system did not report the latest definition of this automation; nothing can be edited.</Notice>
             )}
           </>
         );
@@ -220,7 +220,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
           const edit = afterEdit.current;
           if (edit?.of !== d) return;
           afterEdit.current = null;
-          setMessage({ tone: "warn", text: `${edit.text} The backend could not validate the new draft (see the validation error).` });
+          setMessage({ tone: "warn", text: `${edit.text} The system could not validate the new draft (see the validation error).` });
         },
       );
     }, 450);
@@ -284,7 +284,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
           id: n.id,
           label: s?.label ?? n.type,
           kind: n.type === "error_handling" ? "error" : n.type === "brand_memory_storage" ? "storage" : n.type === "human_approval" ? "approval" : (s?.category ?? "unknown"),
-          sub: rules !== null ? `${rules} rule${rules === 1 ? "" : "s"}: the first that fits decides` : typeof n.config.provider === "string" && n.config.provider !== "mock" ? `${n.config.provider} (held, runs on mock)` : humanize(s?.when ? WHEN_TEXT[s.when] ?? s.when : (s?.category ?? "")),
+          sub: rules !== null ? `${rules} rule${rules === 1 ? "" : "s"}: the first that fits decides` : typeof n.config.provider === "string" && n.config.provider !== "mock" ? `${n.config.provider} (not switched on: a simulated result is used)` : humanize(s?.when ? WHEN_TEXT[s.when] ?? s.when : (s?.category ?? "")),
           tags: [n.type],
           issues: byNode.get(n.id)?.length,
           problem: byNode.get(n.id)?.map((i) => issueText(catalog, i)).join("\n"),

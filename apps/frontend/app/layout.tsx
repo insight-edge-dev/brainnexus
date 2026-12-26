@@ -4,6 +4,9 @@ import "./globals.css";
 import { SafetyBanner } from "../src/components/SafetyBanner";
 import { SyntheticLabel } from "../src/components/SyntheticLabel";
 import { PortalGuard } from "../src/components/m41/PortalGuard";
+import { OldBanner } from "../src/components/m45/OldBanner";
+import { StopBanner } from "../src/components/m45/WorkStops";
+import { PageTabs } from "../src/components/shell/PageTabs";
 import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
 import { Sidebar } from "../src/components/shell/Sidebar";
 import { Topbar } from "../src/components/shell/Topbar";
@@ -17,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B1120",
+  themeColor: "#0a111c",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -33,23 +36,24 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Topbar />
               <SafetyBanner mode={mode} />
               <main id="main" tabIndex={-1}>
+                <PageTabs />
+                <OldBanner />
+                <StopBanner />
                 <PortalGuard>{children}</PortalGuard>
               </main>
               <footer className="app-footer">
-                <p>
-                  PROTOTYPE — not the official baseline; not evidence for any task/gate.{" "}
-                  {mode === "offline-demo" ? (
-                    <>
-                      All data is <SyntheticLabel />.
-                    </>
-                  ) : (
-                    "Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED."
-                  )}
-                </p>
-                <p>
-                  BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only ·{" "}
-                  {mode === "offline-demo" ? "No real provider calls." : "Real providers are used only with a recorded approval."}
-                </p>
+                {mode === "offline-demo" ? (
+                  <>
+                    <p>
+                      PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is <SyntheticLabel />.
+                    </p>
+                    <p>
+                      BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only · No real provider calls.
+                    </p>
+                  </>
+                ) : (
+                  <p>Brain Nexus {PROTOTYPE_VERSION} · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
+                )}
               </footer>
             </div>
           </div>

@@ -36,6 +36,7 @@ from brain_nexus.agents.central_brain.skills_factory import (
     W22_GATES,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.sandbox import brand_places_router
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 from brain_nexus.sandbox.step_summary import execution_steps
@@ -43,7 +44,7 @@ from brain_nexus.sandbox.step_summary import execution_steps
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
 
-def factory_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, Any]:
+def factory_summary(view: dict[str, Any], decision: str | None = None, in_force: bool = False) -> dict[str, Any]:
     res, fail = view.get("result") or {}, view.get("failure") or {}
     outs = {s.get("capability_id"): s.get("output") or {} for s in view.get("steps") or []}
     diag, prop, cand, ev, rec, rep = (outs.get(c) or {} for c in ("O63", "O61", "O62", "O64", "O65", "C045"))
@@ -70,7 +71,8 @@ def factory_summary(view: dict[str, Any], decision: str | None = None) -> dict[s
                                   for t in ev.get("tests") or []],
             "lifecycle_state": rec.get("lifecycle_state"), "holds": list(rec.get("holds") or []),
             "approval_requirement": (rec.get("approval") or {}).get("production_level"),
-            "capacity_label": rep.get("label"), "created_at": view.get("created_at"), "activated": False,
+            "capacity_label": rep.get("label"), "created_at": view.get("created_at"), "activated": in_force,
+            "measured_here": obj.get("measured") == "stored_runs",
             "registry_changed": False, "published": False, "synthetic": True}
 
 
@@ -125,10 +127,14 @@ def build_factory_router(svc: SandboxService) -> APIRouter:
                 decisions = {str(a): d for a, d in conn.execute(
                     text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"),
                     {"ids": ids}).all()}
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 45: an approved number of this brand that is in force
+            on = {str(e) for e in conn.execute(text("SELECT execution_id FROM brand_places WHERE tenant_id=:t AND brand_id=:b AND"
+                                                    " ended_at IS NULL"), {"t": p.scope.tenant_id, "b": b}).scalars()}
         items = []
         for x in rows:
             v = svc.brain.view(x, include_events=False)
-            items.append(factory_summary(v, decisions.get(v["approval_id"] or "")))
+            items.append(factory_summary(v, decisions.get(v["approval_id"] or ""),
+                                         str(v["execution_id"]) in on))
         return {"items": items, "next_cursor": None, "synthetic": True}
 
     @r.post("/proposals", status_code=202, response_model=m.AgentFactoryResult)
@@ -162,6 +168,7 @@ def build_factory_router(svc: SandboxService) -> APIRouter:
             svc._save_idem(p, op, key, h, 202, result)
             return JSONResponse(status_code=202, content=result)
 
+    brand_places_router.add(r, svc, brand_of, WRITE_ROLES, factory_summary)
     return r
 
 

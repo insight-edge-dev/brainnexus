@@ -45,13 +45,16 @@ import { ScopeRequired } from "../ScopeRequired";
 import { MediaBadge } from "../m44/MediaBadge";
 import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
-import { YT_METRIC_LABEL } from "../../lib/publishing-client";
+import { YT_METRIC_LABEL, figureAge } from "../../lib/publishing-client";
 import { PlanYouTube } from "../m44/PlanYouTube";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { StoryboardPanel } from "../m44/Storyboard";
 import { LifecycleStrip } from "../m43/Lifecycle";
+import { decisionHref } from "../../lib/work-client";
+import { PieceControl } from "../m45/PieceControl";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
+import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -114,6 +117,7 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
   }, []);
 
   const router = useRouter();
+  const readOnly = useShellStatus().portal.data?.client_role === "client_viewer";
   usePoll(detail.poll, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
   if (missingScope(detail.state.error) === "client") {
@@ -170,7 +174,8 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
             </div>
             <div className="stack">
               <ActionsCard d={d} tenant={tenant} onDone={detail.refresh} onVersion={choose} />
-              <ApprovalCard d={d} />
+              {readOnly ? null : <PieceControl mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}/${d.status}/${d.approval_id ?? ""}`} onChange={() => (choose(null), detail.refresh())} />}
+              <ApprovalCard d={d} tenant={tenant} />
               <ScheduleCard d={d} own={!tenant} onDone={detail.refresh} />
               <DetailsCard d={d} tenant={tenant} />
               <AboutCard d={d} />
@@ -492,7 +497,7 @@ function ScriptPanel({ d }: { d: ContentItemDetail }) {
       <div className="card-head">
         <h2>{s.title ?? "Script"}</h2>
         <span className="small muted">
-          {s.chars} characters{s.truncated ? " (shown truncated)" : ""} · {s.synthetic ? "synthetic sandbox output" : "generated"}
+          {s.chars} characters{s.truncated ? " (shown truncated)" : ""} · {s.synthetic ? "test output" : "generated"}
         </span>
       </div>
       <div className="card-body stack">
@@ -506,7 +511,7 @@ function ScriptPanel({ d }: { d: ContentItemDetail }) {
           <Kv label="Tags" value={s.tags.length ? s.tags.join(", ") : null} />
           <Kv label="Alt text" value={s.alt_texts.length ? s.alt_texts.join(" · ") : null} />
           <Kv label="Workflow" value={s.workflow_id} mono />
-          <Kv label="Payload hash" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
+          <Kv label="Checksum" value={s.payload_sha256 ? shortId(s.payload_sha256, 16) : null} mono />
         </dl>
       </div>
     </div>
@@ -844,7 +849,7 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
   return (
     <div className="card-body stack">
       <Notice tone="info">
-        {sameScript ? "The two versions carry the same script (identical payload hash)." : "The scripts differ (different or missing payload hashes)."}
+        {sameScript ? "The two versions carry the same script (identical)." : "The scripts differ."}
         {same ? " This file is identical in both versions." : ""}
       </Notice>
       {choices.length > 1 ? (
@@ -902,12 +907,17 @@ function HistoryPanel({ d }: { d: ContentItemDetail }) {
 }
 
 // ---- side cards ---------------------------------------------------------------------------------------------------
-function ApprovalCard({ d }: { d: ContentItemDetail }) {
+function ApprovalCard({ d, tenant }: { d: ContentItemDetail; tenant: string | null }) {
   const a = d.approval;
   return (
     <section className="card" data-testid="content-approval" aria-labelledby="content-approval-h">
       <div className="card-head">
         <h2 id="content-approval-h">Approval</h2>
+        {d.approval_id ? (
+          <Link className="btn btn-sm" href={decisionHref(d.approval_id, tenant)} data-testid="content-open-decision">
+            Evidence and options
+          </Link>
+        ) : null}
       </div>
       <div className="card-body">
         {!a ? (
@@ -1010,7 +1020,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
           ) : (
             <Notice tone="info">
               <strong>Not published.</strong> {p.note}
-              {p.synthetic_deliveries ? ` ${p.synthetic_deliveries} synthetic delivery record(s) exist; they are never a publication.` : ""}
+              {p.synthetic_deliveries ? ` ${p.synthetic_deliveries} test delivery record(s) exist; they are never a publication.` : ""}
             </Notice>
           )}
         </div>
@@ -1024,7 +1034,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
           </p>
           {d.performance.figures.map((f) => (
             <div key={`${f.job_id}-${f.source}`} className="small" data-testid="content-figures">
-              {platformLabel(f.platform)}, {f.period_start} to {f.period_end} {f.synthetic ? <span className="badge badge-warn">practice figures, not real</span> : null}
+              {platformLabel(f.platform)}, {f.period_start} to {f.period_end}, {figureAge(f)} {f.synthetic ? <span className="badge badge-warn">practice figures, not real</span> : null}
               <ul style={{ margin: 0, paddingLeft: "1rem" }}>
                 {f.metrics.map((m) => (
                   <li key={m.metric}>
@@ -1038,7 +1048,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
             <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
               {d.performance.observations.map((o) => (
                 <li key={o.metric}>
-                  {humanize(o.metric)}: {o.value ?? "not reported"} {d.performance.synthetic ? "(synthetic observation)" : ""}
+                  {humanize(o.metric)}: {o.value ?? "not reported"} {d.performance.synthetic ? "(test data)" : ""}
                 </li>
               ))}
             </ul>
@@ -1091,7 +1101,7 @@ function DetailsCard({ d, tenant }: { d: ContentItemDetail; tenant: string | nul
             <strong className="small">Supplier usage (internal)</strong>
             <dl className="kv">
               <Kv label="Provider requests" value={c.provider_requests} />
-              <Kv label="Mock requests" value={c.mock_requests} />
+              <Kv label="Simulated requests" value={c.mock_requests} />
               <Kv label="Real requests" value={c.real_requests} />
               <Kv label="Real spend" value={c.real_spent_microcredits === null ? null : usdText(c.real_spent_microcredits)} />
               <Kv label="Automation estimate" value={c.automation_estimated_microcredits === null ? null : microcredits(c.automation_estimated_microcredits)} />
@@ -1143,7 +1153,7 @@ function AboutCard({ d }: { d: ContentItemDetail }) {
                     <span className="muted">
                       {" "}
                       · {r.source ?? "source not reported"} · {humanize(r.usage)} · {r.freshness ? humanize(r.freshness) : "freshness not reported"}
-                      {r.synthetic ? " · synthetic" : ""}
+                      {r.synthetic ? " · test data" : ""}
                     </span>
                   </li>
                 ))}
@@ -1256,7 +1266,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           }
         >
           <p className="small">
-            You approve exactly the reviewed bytes (asset hash <code>{shortId(acts.asset_hash, 12)}</code>, content version {acts.content_version ?? "not reported"}). The backend refuses
+            You approve exactly the reviewed bytes (asset hash <code>{shortId(acts.asset_hash, 12)}</code>, content version {acts.content_version ?? "not reported"}). The system refuses
             self-approval and a changed item. Approval never publishes anything.
           </p>
           <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: "0.35rem" }} data-testid="content-approve-kind">
@@ -1334,7 +1344,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           }
         >
           <p className="small">
-            A new production run starts with the same brand, property, format and topic (mock or deterministic AI mode as before; no paid call). The superseded version&apos;s calendar entry is released
+            A new production run starts with the same brand, property, format and topic (simulated as before; nothing is paid). The superseded version&apos;s calendar entry is released
             first. The new version needs its own independent approval.
           </p>
           <div className="field">

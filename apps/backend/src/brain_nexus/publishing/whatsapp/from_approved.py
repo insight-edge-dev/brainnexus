@@ -135,7 +135,8 @@ def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
         try:
             ClientStore.require_executable(conn, t)
         except ClientError as e:
-            raise EngineError(e.status, e.code, "This client is not active, so nothing new can be planned.") from None
+            raise EngineError(e.status, e.code, e.message if e.code == "WORK_PAUSED" else
+                              "This client is not active, so nothing new can be planned.") from None
         row = AD.load(conn, approval_id)
         if row is None or row["tenant_id"] != t or p.scope.brand_id not in (None, row["brand_id"]):
             raise EngineError(404, "APPROVAL_NOT_FOUND", "This piece was not found.")

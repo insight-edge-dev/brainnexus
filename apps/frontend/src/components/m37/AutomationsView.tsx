@@ -26,7 +26,12 @@ function Header() {
     <PageHeader
       eyebrow="Automation Studio"
       title="Automations"
-      subtitle="Versioned content automations built from an approved node catalogue. Financial claim validation, quality assurance and independent human approval are mandatory in every workflow. Runs are synthetic (mock providers); live publishing is OFF and every publication is held."
+      subtitle="Automations make content by a schedule or a trigger. In each one, claims and quality are checked and a second person approves the result. Publishing is switched off."
+      actions={
+        <Link className="btn" href="/factory">
+          Pieces at the same time
+        </Link>
+      }
     />
   );
 }

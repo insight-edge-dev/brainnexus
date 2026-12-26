@@ -18,7 +18,7 @@ export function ApproverMfaNotice() {
     return (
       <Notice tone="warn" icon="lock">
         <span data-testid="approver-mfa-notice" data-state={r.state}>
-          No signed-in browser session: decisions here are made by the sandbox dev principal and stay synthetic. A named
+          No signed-in browser session: decisions here are made by the development account and count as tests. A named
           human approver must <Link href="/session">sign in</Link> with multi-factor authentication for approver actions.
         </span>
       </Notice>
@@ -38,7 +38,7 @@ export function ApproverMfaNotice() {
       <span data-testid="approver-mfa-notice" data-state={r.session.mfa}>
         MFA required for approver actions: this session reports multi-factor authentication as{" "}
         <strong>{r.session.mfa === "NOT_VERIFIED" ? "not verified" : "not reported"}</strong>
-        {r.session.mfa_required_roles.length ? ` (roles requiring MFA: ${r.session.mfa_required_roles.join(", ")})` : ""}. The backend refuses decisions that need it.
+        {r.session.mfa_required_roles.length ? ` (roles requiring MFA: ${r.session.mfa_required_roles.join(", ")})` : ""}. The system refuses decisions that need it.
       </span>
     </Notice>
   );

@@ -27,21 +27,21 @@ export function SafetyBackendCheck() {
   if (mode === "offline-demo") {
     return (
       <li className="safety-pill is-info" data-testid="safety-backend-check" data-state="POLICY_ONLY">
-        Policy values · backend not connected
+        Policy values · system not connected
       </li>
     );
   }
   if (health.status === "error") {
     return (
       <li className="safety-pill is-hold" data-testid="safety-backend-check" data-state="UNVERIFIED">
-        Backend unreachable · policy not verified
+        The services do not answer, so this is not checked
       </li>
     );
   }
   if (!health.data) {
     return (
       <li className="safety-pill is-info" data-testid="safety-backend-check" data-state="CHECKING">
-        Checking backend…
+        Checking…
       </li>
     );
   }
@@ -49,20 +49,20 @@ export function SafetyBackendCheck() {
   if (mismatched.length > 0) {
     return (
       <li className="safety-pill is-hold" data-testid="safety-backend-check" data-state="MISMATCH" role="alert">
-        Backend reports {mismatched.map((m) => `${m.name} ${m.reported}`).join(", ")} (policy differs)
+        The system reports something else: {mismatched.map((m) => `${m.name} ${m.reported}`).join(", ")}
       </li>
     );
   }
   if (missing.length > 0) {
     return (
       <li className="safety-pill is-hold" data-testid="safety-backend-check" data-state="PARTIAL">
-        Backend confirms some flags; {missing.map((m) => m.name).join(", ")} not reported
+        {missing.map((m) => m.name).join(", ")} not reported by the system
       </li>
     );
   }
   return (
-    <li className="safety-pill is-info" data-testid="safety-backend-check" data-state="CONFIRMED">
-      Backend confirms all four
+    <li className="muted" data-testid="safety-backend-check" data-state="CONFIRMED">
+      Checked with the system
     </li>
   );
 }
