@@ -1,0 +1,42 @@
+# BRAIN NEXUS route from the workers to the managed media store (Cloudinary, OP-12): OVERLAY directly after
+# compose.workers.yml, before compose.workers-mtls.yml (in another order the empty key names below are not removed).
+# PREPARED, NOT DEPLOYED, IN NO DEFAULT COMMAND. PROPOSED: it relaxes rule P3 (the media worker has no secret and no way
+# out) and therefore needs a named security review first. Without it media stays on the `media` volume.
+#
+# What it changes, and nothing else (rule P14 of tools/ci/topology_check.py):
+#   - both workers join `media-egress`, a network of their own with a way out. Docker cannot limit it to Cloudinary: the
+#     host or provider firewall must (443 to api.cloudinary.com and res.cloudinary.com);
+#   - BN_MEDIA_SECRETS_FILE (secrets/media.env.example) gives the API and the workers the three Cloudinary keys only. Take
+#     them out of app.env;
+#   - the store is Cloudinary. It still refuses every call without the recorded human activation (media/cloudinary_store.py).
+x-media-store: &media-store
+  BN_MEDIA_STORE_BACKEND: cloudinary
+  BN_MEDIA_ARTIFACT_STORE_SCOPE: media-artifacts
+  BN_MEDIA_CLOUDINARY_CONFIG: /run/brain-nexus/cloudinary_store.json
+  BN_MEDIA_CLOUDINARY_INDEX_DIR: /var/lib/brainnexus/media/_cloudinary
+
+services:
+  backend:
+    environment: *media-store
+    env_file:
+      - ${BN_MEDIA_SECRETS_FILE:?path to the Cloudinary keys env file (outside the repo)}
+  worker-core:
+    environment:
+      <<: *media-store
+      CLOUDINARY_CLOUD_NAME: !reset null
+      CLOUDINARY_API_KEY: !reset null
+      CLOUDINARY_API_SECRET: !reset null
+    env_file:
+      - ${BN_MEDIA_SECRETS_FILE}
+    networks: [db, temporal-rpc, media-egress]
+  worker-media:
+    environment: *media-store
+    env_file:
+      - ${BN_MEDIA_SECRETS_FILE}
+    volumes:
+      - ${BN_MEDIA_CLOUDINARY_CONFIG_FILE:?owner-verified Cloudinary settings (no secret)}:/run/brain-nexus/cloudinary_store.json:ro
+    networks: [temporal-rpc, media-egress]
+
+networks:
+  media-egress:
+    name: brain-nexus-${BN_DEPLOY_ENV}-media-egress

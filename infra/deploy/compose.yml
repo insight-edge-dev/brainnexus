@@ -112,7 +112,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 40s
+      start_period: 90s
     deploy:
       resources:
         limits: { cpus: "2.0", memory: 2g, pids: 512 }
@@ -196,11 +196,38 @@ services:
     profiles: [bundled-temporal]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
-    # Image and its digest are an operator decision (T13 topology, T01 image lock): no default on purpose.
+    # Proposed version: 1.32.4 (deploy.env.example); the decision stays with the operator (T13, T01 image lock).
     image: ${BN_TEMPORAL_SERVER_IMAGE:?set a digest-pinned Temporal server image (T13)}
+    user: "1000:1000"
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
     env_file:
       - ${BN_TEMPORAL_SECRETS_FILE:?path to the Temporal persistence settings (outside the repo)}
+    environment:
+      # Every network of the container: the API is on `data`, the workers on `temporal-rpc`. No port is published.
+      BIND_ON_IP: 0.0.0.0
+      # No token authorizer: the internal networks and, in production, client certificates (compose.workers-mtls.yml)
+      # decide who connects. Newer servers want this said explicitly.
+      TEMPORAL_ALLOW_NO_AUTH: "true"
+      # Written into the database at the first start; it can never be changed afterwards (the image default is 4).
+      NUM_HISTORY_SHARDS: ${BN_TEMPORAL_HISTORY_SHARDS:-512}
+      # Database pools of EACH of its four services (image default 20 + 10): together at most 60 connections.
+      SQL_MAX_CONNS: "10"
+      SQL_MAX_IDLE_CONNS: "10"
+      SQL_VIS_MAX_CONNS: "5"
+      SQL_VIS_MAX_IDLE_CONNS: "5"
+      DYNAMIC_CONFIG_FILE_PATH: /etc/brain-nexus/temporal-dynamic.yaml
+    volumes:
+      - ./topology/temporal-dynamic.yaml:/etc/brain-nexus/temporal-dynamic.yaml:ro
     networks: [data]
+    # The image has no Temporal CLI; an open port means the frontend service runs.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     stop_grace_period: 60s
     logging:
       driver: local
@@ -209,7 +236,7 @@ services:
   # One-time (and per Temporal upgrade) setup of the bundled Temporal; steps in topology/temporal-setup.sh:
   #   run --rm temporal-schema      before the first start: tables of the two EXISTING databases
   #   run --rm temporal-namespace   after the first start: the namespace BN_TEMPORAL_NAMESPACE
-  # The admin-tools image must have the same version as the server (T13, not chosen yet: no default on purpose).
+  # The admin-tools image must have the same version as the server.
   temporal-schema: &temporal-setup
     <<: *app
     profiles: [temporal-setup]
@@ -257,7 +284,7 @@ volumes:
   # Mission 39 lane I: local tombstone ledger (never in the DB backup set; copied off-host on every write).
   tombstones:
     name: brain-nexus-${BN_DEPLOY_ENV}-tombstones
-  # Client media and production-run artifacts. NOT in the nightly backup yet (backup/backup.example.sh).
+  # Client media and production-run artifacts. In the nightly backup by BN_BACKUP_VOLUMES (backup.env).
   media:
     name: brain-nexus-${BN_DEPLOY_ENV}-media
   production-runs:

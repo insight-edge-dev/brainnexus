@@ -67,7 +67,7 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
    docker compose ... --profile migrate run --rm migrate
    ```
    `backup.example.sh` puts a copy the migration job can read at `<backup root>/premigrate/CURRENT`.
-7. **Bundled Temporal only** (once; not tried yet, the version is an open decision, T13). A database administrator makes the role and its two databases first (`secrets/temporal.env.example`). Then:
+7. **Bundled Temporal only** (once; tried locally with the proposed version 1.32.4, T13). A database administrator makes the role and its two databases first (`secrets/temporal.env.example`). Then:
    ```bash
    docker compose ... run --rm temporal-schema
    docker compose ... --profile bundled-temporal up -d temporal

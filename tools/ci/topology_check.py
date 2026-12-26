@@ -26,6 +26,8 @@ staging and production templates, then checks statically:
   P9  production workers on another host (media host) carry Temporal mTLS settings
   P11 the publisher worker (Mission 44; compose.publisher.yml): only with the profile, off unless switched on, no egress,
       no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
+  P14 the media-store overlay (compose.media-egress.yml, in no default command): only the two workers get the way out,
+      and the media worker gets the Cloudinary keys and nothing else; without the overlay P3 holds unchanged
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -61,14 +63,10 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
         "cap_drop": "entrypoint needs CHOWN/SETUID/SETGID/DAC_OVERRIDE/FOWNER to drop to the postgres user (gosu)",
         "non_root": "entrypoint starts as root and drops to uid 999 (postgres) before the server starts",
     },
-    "temporal": {
-        "healthcheck": "PENDING D-8/T13: probe command depends on the chosen digest-pinned temporalio/server image",
-        "read_only": "PENDING D-8/T13: writable paths depend on the chosen Temporal image",
-        "cap_drop": "PENDING D-8/T13: verify with the chosen Temporal image",
-        "non_root": "PENDING D-8/T13: verify the image user of the chosen Temporal image",
-    },
 }
-OWN_IMAGES = re.compile(r"^brain-nexus-(backend|frontend)@sha256:")
+# with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
+OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend)@sha256:")
+MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -100,7 +98,7 @@ def _exc(name: str, check: str) -> bool:
 
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
-                  env_name: str = "staging") -> list[str]:
+                  env_name: str = "staging", media_egress: bool = False) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -164,7 +162,7 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             if SECRET_NAME.search(k) and not SECRET_NAME_OK.search(k) and (val or "") != "":
                 v.append(f"P6 {name} sets secret-like {k} inline (use an env_file written by the secret manager)")
         # P7 provider flag + digests
-        if image.startswith("brain-nexus-backend@") or name.startswith("worker"):
+        if (own and own.group(1) == "backend") or name.startswith("worker"):
             if env.get("BN_PROVIDER_REAL_ENABLED") != "0":
                 v.append(f"P7 {name} does not pin BN_PROVIDER_REAL_ENABLED=0")
         if image and "@sha256:" not in image:
@@ -189,9 +187,10 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for other in ("postgres", "backend", "frontend", "proxy", "watchdog", "migrate"):
             if other in services and mnets & _nets(services[other]):
                 v.append(f"P3 worker-media shares network(s) {sorted(mnets & _nets(services[other]))} with {other}")
-        if kind == "app" and mnets - internal:
+        egress = media_egress and kind == "app"
+        if kind == "app" and mnets - internal - ({MEDIA_EGRESS} if egress else set()):
             v.append(f"P3 worker-media is on non-internal network(s) {sorted(mnets - internal)} (egress)")
-        if m.get("env_file"):
+        if m.get("env_file") and not egress:
             v.append("P3 worker-media loads an env_file (it must hold no secret)")
         for g in worker_main.guard("media", {k: str(x) for k, x in (m.get("environment") or {}).items()}):
             v.append(f"P3 worker-media guard: {g}")
@@ -200,6 +199,16 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             missing = [k for k in worker_main.TLS_FILES if not (m.get("environment") or {}).get(k)]
             if missing:
                 v.append(f"P9 worker-media (media host, production) lacks {missing}")
+    # P14 the media-store overlay: the way out belongs to the two workers and carries only the media keys
+    if media_egress:
+        on = sorted(n for n, s in services.items() if MEDIA_EGRESS in _nets(s))
+        if on != ["worker-core", "worker-media"]:
+            v.append(f"P14 {MEDIA_EGRESS} must hold exactly the two workers, found {on}")
+        held = {k for k, x in ((m or {}).get("environment") or {}).items() if SECRET_NAME.search(k) and x}
+        if held - set(worker_main.MEDIA_CLOUDINARY_CREDENTIALS):
+            v.append(f"P14 worker-media holds more than the media keys: {sorted(held)}")
+    elif MEDIA_EGRESS in networks:
+        v.append(f"P14 {MEDIA_EGRESS} exists outside its overlay")
     # P4 core worker
     c = services.get("worker-core")
     if c is not None:
@@ -381,6 +390,23 @@ def run_all() -> dict[str, Any]:
                 found.append("P11 worker-publisher is not in the rendered project")
             found += filled_secrets_violations([base, workers, *mtls, TOPO / "compose.publisher.yml"], env,
                                                [*profiles, "publisher"], tmp)
+            report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                           "violations": found})
+            report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # the managed media store (opt-in overlay), with its three keys filled in (fake values)
+            label = "app: compose + workers + media egress (opt-in)"
+            menv, keys = tmp / f"media-{env_name}.env", tmp / "BN_MEDIA_SECRETS_FILE.placeholder"
+            keys.write_text("".join(f"{n}={'x' * 40}\n" for n in worker_main.MEDIA_CLOUDINARY_CREDENTIALS), encoding="utf-8")
+            menv.write_text(env.read_text(encoding="utf-8") + f"BN_MEDIA_SECRETS_FILE={keys.as_posix()}\n"
+                            f"BN_MEDIA_CLOUDINARY_CONFIG_FILE={keys.as_posix()}\n", encoding="utf-8")
+            cfg = compose_config([base, workers, TOPO / "compose.media-egress.yml", *mtls], menv, profiles)
+            names = worker_main.MEDIA_CLOUDINARY_CREDENTIALS
+            # P6 looks for values written into the compose files; these three come from their own file
+            found = [x for x in check_project(cfg, kind="app", env_name=env_name, media_egress=True)
+                     if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
+            for name in ("backend", "worker-core", "worker-media"):
+                got = cfg["services"][name].get("environment") or {}
+                found += [f"P14 {name} does not receive {n}" for n in names if not got.get(n)]
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]

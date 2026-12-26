@@ -3,7 +3,24 @@
 2026-12-26, based on `41a6b0b`. AI review by reading and light checks. Nothing was built, started or deployed. **Production stays HOLD**
 (T19, T47, T50, T51). This page claims no readiness. Every proposed change is **PROPOSED** and needs a developer and a human review.
 
-**Answer first:** the templates are valid, but the installation would not work if you bought the server today. `./dev.sh deploy check`
+**Update 2026-12-26 (branch `feat/M44-deploy-gaps`, human review pending).** The steps to install are in
+[M44_DEPLOY_RUNBOOK.md](M44_DEPLOY_RUNBOOK.md). The tables below keep the original finding.
+
+| Gap | State now |
+|---|---|
+| A1, A2, A3, A4, A6, A7, A9, B1 | Closed in code and templates (commits `f25fb02`, `956c188`) |
+| A5 | Prepared: `topology/compose.media-egress.yml`, in no default command. It gives the workers a way out and the Cloudinary keys, so it needs a named security review (rule P14). Until then media stays on the volume |
+| A8 | Closed for one server: Temporal 1.32.4 (proposed, T13), its two setup jobs, health check, database pools and client certificates; `host/internal_certs.example.sh` makes the certificates |
+| A10 | Prepared: `.github/workflows/release-images.yml` pushes both images and prints the digests; started by hand, off until the owner sets a variable. Never run |
+| B3, B4 | Restore test accepts the Temporal databases; `age`, `rclone` and the volumes are in the backup. Never run against real storage |
+| B5 | Closed: six CI jobs |
+| B2, B6 to B11 | Open. B2 (no FFmpeg in the image) and B10 (no alert receiver) matter most |
+
+New faults found by starting the images: the backend image did not build with the current Docker (a folder copied onto the link
+`/lib`); 50 database connections were too few for the bundled Temporal, so the API never became ready (now 150, and smaller Temporal
+pools); Temporal 1.32 needs a settings file that its image does not contain. All three are fixed.
+
+**Answer first (original text):** the templates are valid, but the installation would not work if you bought the server today. `./dev.sh deploy check`
 passes because it checks the shape of the files, not whether the services can do their job together. Fix group A before T19 starts.
 
 How it was checked: **[R]** read in the code. **[S]** also reproduced on this computer without network or containers.

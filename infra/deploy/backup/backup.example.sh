@@ -7,7 +7,7 @@
 #   1. pg_dump -Fc of the application DB and of each Temporal DB, each into its OWN directory with SHA256SUMS, i.e. the
 #      exact layout that `scripts/deploy_db.py migrate --backup-dir DIR` and `scripts/restore_verify.py --backup DIR`
 #      verify (exactly one *.dump + SHA256SUMS per directory);
-#   2. verify the checksums locally;
+#   2. verify the checksums locally; copy the volumes of BN_BACKUP_VOLUMES (media, production runs);
 #   3. tar + encrypt the run with `age` to the owner-held PUBLIC recipient(s) (the private key stays offline);
 #   4. copy the encrypted archive off-host with `rclone` (remote configured on the host, credentials outside Git) and
 #      verify it (rclone check --one-way);
@@ -55,7 +55,7 @@ ts="$(date -u +%Y%m%dT%H%M%SZ)"
 run="$BN_BACKUP_ROOT/$BN_DEPLOY_ENV/$ts"
 
 if [ "$BN_BACKUP_DRY_RUN" != "0" ]; then
-  echo "backup (DRY RUN): would dump [$BN_BACKUP_DATABASES] via $BN_BACKUP_PG_MODE into $run/<db>/{<db>.dump,SHA256SUMS},"
+  echo "backup (DRY RUN): would dump [$BN_BACKUP_DATABASES] and volumes [${BN_BACKUP_VOLUMES:-none}] via $BN_BACKUP_PG_MODE into $run/<db>/{<db>.dump,SHA256SUMS},"
   echo "  encrypt to $(wc -l 2>/dev/null <"$BN_BACKUP_AGE_RECIPIENTS_FILE" || echo '?') age recipient(s), copy to $BN_BACKUP_RCLONE_REMOTE,"
   echo "  mirror ${BN_BACKUP_OBJECTSTORE_SOURCE:-<no object store configured>} -> ${BN_BACKUP_OBJECTSTORE_TARGET:-<none>}."
   echo "  Set BN_BACKUP_DRY_RUN=0 in $ENV_FILE only after the owner approved the backup storage (D-6)."
@@ -89,6 +89,18 @@ for db in $BN_BACKUP_DATABASES; do
   dump_db "$db" "$d/$db.dump"
   [ -s "$d/$db.dump" ] || { echo "backup: empty dump for $db" >&2; exit 1; }
   (cd "$d" && sha256sum "$db.dump" >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
+done
+
+# Volumes (media, production runs): read only, by a throwaway container without a network. The databases
+# were dumped first, so every file a dump names is in the copy or newer.
+for v in ${BN_BACKUP_VOLUMES:-}; do
+  case "$v" in brain-nexus-"$BN_DEPLOY_ENV"-*[!A-Za-z0-9_-]*|"") echo "backup: invalid volume name $v" >&2; exit 2 ;;
+    brain-nexus-"$BN_DEPLOY_ENV"-*) ;; *) echo "backup: volume $v is not of $BN_DEPLOY_ENV" >&2; exit 2 ;; esac
+  docker volume inspect "$v" >/dev/null
+  mkdir -p "$run/volumes"
+  docker run --rm --network none --read-only --user 0:0 -v "$v:/v:ro" --entrypoint tar \
+    "$(docker inspect -f '{{.Config.Image}}' "${BN_BACKUP_PG_CONTAINER:?an image with tar: the bundled postgres container}")" \
+    -C /v -cf - . >"$run/volumes/$v.tar"
 done
 
 archive="$BN_BACKUP_ROOT/$BN_DEPLOY_ENV/brain-nexus-$BN_DEPLOY_ENV-$ts.tar.age"

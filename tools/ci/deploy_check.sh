@@ -137,8 +137,7 @@ echo "rollback template: dry run valid (staging, production with approval ref, C
 BK="$ROOT/infra/deploy/backup"
 sh -n "$ROOT/infra/deploy/topology/temporal-setup.sh"
 bash -n "$BK/backup.example.sh"; bash -n "$BK/restore_drill.example.sh"
-{ tr -d '\r' <"$BK/backup.env.example"
-  printf 'BN_RESTORE_DRILL_ROOT=/var/backups/brain-nexus-drill\nBN_RESTORE_DRILL_REPO=/srv/brain-nexus/release\n'; } >"$tmp/backup.env"
+tr -d '\r' <"$BK/backup.env.example" >"$tmp/backup.env"
 bash "$BK/backup.example.sh" "$tmp/backup.env" >/dev/null
 bash "$BK/restore_drill.example.sh" "$tmp/backup.env" >/dev/null
 printf 'BN_DEPLOY_ENV=staging\nBN_BACKUP_ROOT=$(touch %s/ran)\n' "$w" >"$tmp/code.env"

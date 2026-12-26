@@ -21,6 +21,9 @@
 **/__pycache__
 **/*.pyc
 apps/backend/src/brain_nexus/tests
+# Development sign-in (loopback identity provider, its people and their memberships): never on a server
+apps/backend/scripts/dev_*.py
+apps/backend/scripts/demo_clients.py
 apps/frontend/node_modules
 apps/frontend/.next*
 apps/frontend/test-results

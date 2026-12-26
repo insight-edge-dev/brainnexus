@@ -1,4 +1,5 @@
-"""Mission 44, deployment gaps (docs/operations/M44_DEPLOYMENT_GAPS.md A1, A2, A6, B1): PREPARED, nothing deployed."""
+"""Mission 44, deployment gaps (docs/operations/M44_DEPLOYMENT_GAPS.md A1, A2, A6, B1; the
+development sign-in never works on a server): PREPARED, nothing deployed."""
 
 from __future__ import annotations
 
@@ -118,3 +119,42 @@ def test_no_audit_key_means_no_administrator(db, settings, monkeypatch):
         identity_admin.bootstrap_platform_admin(db, replace(settings, audit_hmac_key=None), issuer=ISSUER,
                                                 subject="sub-x", actor_id="x-admin")
     assert DbMembershipStore(db).memberships_for(ISSUER, "sub-x", tenant_id="platform-operator-m44b") == []
+
+
+# ---- the development one-click sign-in (/sign-in?as=..., scripts/dev_oidc_provider.py) never works on a server --------
+def _dev_idp():
+    spec = importlib.util.spec_from_file_location("bn_dev_idp_m44", BACKEND / "scripts" / "dev_oidc_provider.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_a_server_refuses_the_development_identity_provider(env):
+    dev = _dev_idp()
+    settings_ = dev.backend_env("http://127.0.0.1:8189")
+    disc = {k: f"http://127.0.0.1:8189/{k}" for k in ("authorization_endpoint", "token_endpoint", "jwks_uri")}
+    assert oidc.load_oidc_config(ConfigSources(env="development", layers=(Layer("t", settings_),)), discovered=disc)
+    server = ConfigSources(env=env, layers=(Layer("t", settings_),))
+    with pytest.raises(ConfigError, match="https"):
+        oidc.load_oidc_config(server, discovered=disc)
+    with pytest.raises(ConfigError, match="https"):  # nor as one address behind a real issuer
+        oidc.load_oidc_config(ConfigSources(env=env, layers=(Layer("t", {
+            **OIDC, "BN_OIDC_AUTHORIZATION_ENDPOINT": "http://127.0.0.1:8189/authorize"}),)),
+            discovered={"token_endpoint": f"{ISSUER}/token", "jwks_uri": f"{ISSUER}/jwks"})
+    with pytest.raises(dev.RefusedToStart):
+        dev.check_allowed("127.0.0.1", {"BN_ENV": env})
+    with pytest.raises(dev.RefusedToStart):
+        dev.check_allowed("0.0.0.0", {"BN_ENV": "dev"})
+
+
+def test_the_development_sign_in_is_not_in_the_server_image():
+    lines = [x.strip() for x in (BACKEND.parents[1] / ".dockerignore").read_text(encoding="utf-8").splitlines()]
+    allowed = lines.index("!apps/backend/scripts/**")
+    for pattern in ("apps/backend/scripts/dev_*.py", "apps/backend/scripts/demo_clients.py"):
+        assert lines.index(pattern) > allowed  # the last matching line decides
+    users = [p.name for p in (BACKEND / "scripts").glob("*.py") if "dev_oidc_provider" in p.read_text(encoding="utf-8")]
+    assert set(users) <= {"dev_oidc_provider.py", "dev_identity_seed.py", "demo_clients.py"}
+    # the browser passes `as` on to a loopback address only
+    view = (BACKEND.parent / "frontend/src/components/views/SignInView.tsx").read_text(encoding="utf-8")
+    assert view.index("if (!LOOPBACK.has(to.hostname)) return setReady(to.href);") < view.index('"login_hint"')

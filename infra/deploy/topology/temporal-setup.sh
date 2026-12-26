@@ -1,6 +1,6 @@
 #!/bin/sh
-# One-time setup of the BUNDLED Temporal (compose.yml: temporal-schema, temporal-namespace). PREPARED, NOT DEPLOYED and
-# not tried against a real image: check tool names, flags and schema paths with the version chosen under T13.
+# One-time setup of the BUNDLED Temporal (compose.yml: temporal-schema, temporal-namespace). PREPARED, NOT DEPLOYED;
+# tried locally with temporalio/admin-tools 1.32.4 (tools/ci/rc_up_check.sh). Check it again for another version.
 #   schema      tables of the two existing databases, then the versioned updates (repeat it at every Temporal upgrade)
 #   namespace   creates BN_TEMPORAL_NAMESPACE if it is missing; never changes or deletes one
 # Prints no secret. It creates no database and no role, and it never drops anything.

@@ -24,12 +24,14 @@ RUN uv sync --frozen --no-dev --no-install-project
 RUN rm -rf /usr/local/lib/python3.12/site-packages/pip /usr/local/lib/python3.12/site-packages/pip-* /usr/local/bin/pip* /usr/local/bin/uv \
  && rm -f /usr/local/lib/python3.12/lib-dynload/readline.*.so /usr/local/lib/python3.12/lib-dynload/_curses*.so
 # shared-library closure of the interpreter, its extension modules and every native module in the venv
+# (under the resolved directory: /lib is a link to usr/lib in the runtime base, and a folder cannot be copied onto a link)
 RUN set -e; mkdir -p /out; \
     find /usr/local/bin/python3.12 /usr/local/lib -name '*.so*' -o -name python3.12 -type f | sort -u > /tmp/objs; \
     find /app/.venv -name '*.so*' -type f >> /tmp/objs; \
     xargs -a /tmp/objs ldd 2>/dev/null | awk '/=> \//{print $3}' | sort -u > /tmp/libs; \
     for l in $(cat /tmp/libs); do case "$l" in /usr/local/*|/app/*) continue;; esac; \
-      r="$(readlink -f "$l")"; mkdir -p "/out$(dirname "$l")" "/out$(dirname "$r")"; cp -an "$r" "/out$r"; [ "$r" = "$l" ] || ln -sf "$r" "/out$l"; done; \
+      r="$(readlink -f "$l")"; t="$(readlink -f "$(dirname "$l")")/$(basename "$l")"; \
+      mkdir -p "/out$(dirname "$t")" "/out$(dirname "$r")"; cp -an "$r" "/out$r"; [ "$r" = "$t" ] || ln -sf "$r" "/out$t"; done; \
     cat /tmp/libs > /out/LIBS.txt; \
     mkdir -p /out/var/lib/dpkg/status.d; \
     for l in $(cat /tmp/libs); do case "$l" in /usr/local/*|/app/*) continue;; esac; \
@@ -40,6 +42,10 @@ RUN mkdir -p /out/etc/brain-nexus /out/var/lib/brainnexus/tombstones /out/var/li
     /out/var/lib/brainnexus/media /out/var/lib/brainnexus/production-runs && printf 'production\n' > /out/etc/brain-nexus/image-profile \
  && chmod 0444 /out/etc/brain-nexus/image-profile && chown -R 10001:10001 /out/var/lib/brainnexus && chmod 0700 /out/var/lib/brainnexus/tombstones \
     /out/var/lib/brainnexus/media /out/var/lib/brainnexus/production-runs
+# Bytecode of the application: the server's filesystem is read-only, so without it every start compiles everything again.
+COPY apps/backend/src ./src
+COPY apps/backend/scripts ./scripts
+RUN python -m compileall -q --invalidation-mode unchecked-hash src scripts
 FROM ${RUNTIME_IMAGE} AS runtime
 COPY --from=build /usr/local /usr/local
 COPY --from=build /out/ /
@@ -50,8 +56,8 @@ WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY apps/backend/alembic.ini ./alembic.ini
 COPY apps/backend/migrations ./migrations
-COPY apps/backend/src ./src
-COPY apps/backend/scripts ./scripts
+COPY --from=build /app/src ./src
+COPY --from=build /app/scripts ./scripts
 COPY infra/watchdog ./infra/watchdog
 USER 10001:10001
 EXPOSE 8000
