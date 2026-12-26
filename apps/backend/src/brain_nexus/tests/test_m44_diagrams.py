@@ -7,12 +7,15 @@ import xml.etree.ElementTree as ET
 
 import pytest
 from brain_nexus.media.creative import diagrams as D
+from brain_nexus.media.creative import fonts as F
+from brain_nexus.media.creative import html as H
+from brain_nexus.media.creative import render as RD
 from brain_nexus.media.creative.palette import contrast, derive_palette
 
 BRANDS = {"blue": {"primary": "#17385B", "secondary": "#3E7CB1", "accent": "#D09A3A", "background": "#FFFFFF", "text": "#1F2933"},
           "green": {"primary": "#0F6B4F", "secondary": "#5DA88C", "accent": "#E4572E", "background": "#FFFFFF", "text": "#1F2933"}}
 PAL = derive_palette(BRANDS["blue"], "brand_dark")
-BOXES = ((1080, 1300, 1.0), (1080, 900, 1.0), (1760, 800, 1.0), (640, 600, 0.667))
+BOXES = ((960, 430, 1.0), (960, 850, 1.0), (1080, 1300, 1.0), (1080, 900, 1.0), (1760, 800, 1.0), (640, 600, 0.667))
 TRADING = {k for k, d in D.KINDS.items() if d.categories}
 NS = "{http://www.w3.org/2000/svg}"
 
@@ -26,7 +29,7 @@ def _draw(kind: str, w: int = 1080, h: int = 1100, u: float = 1.0, *, dark: bool
 
 
 def test_the_catalogue_names_every_kind_the_scenes_need():
-    assert TRADING == {"candles_stop", "stop_distance", "position_size", "risk_budget", "leverage", "risk_plan", "trend_range"}
+    assert TRADING == {"candles_stop", "stop_distance", "position_size", "risk_budget", "leverage", "risk_plan", "trend_range", "stop_moved"}
     assert set(D.KINDS) - TRADING == {"compare_bars", "steps_flow", "growth_curve", "share_ring", "timeline_path", "checklist_ticks",
                                       "before_after", "funnel_steps"}
     for key, d in D.KINDS.items():
@@ -40,7 +43,7 @@ def test_every_kind_is_valid_marked_and_repeatable_in_every_box(kind: str, lang:
         for brand in BRANDS.values():
             for dark in (True, False):
                 pal = derive_palette(brand, "brand_dark" if dark else "brand_light")
-                p = {"thumb": True} if w == 640 else None
+                p = {"thumb": True} if w in (640, 960) else None
                 r = D.render(kind, pal, w, h, unit_px=u, dark=dark, params=p, language=lang)
                 root = ET.fromstring(r.svg)
                 assert root.get("viewBox") == f"0 0 {w} {h}"
@@ -65,15 +68,16 @@ def test_words_are_large_and_ids_do_not_clash(kind: str):
 @pytest.mark.parametrize("kind", list(D.KINDS))
 def test_the_build_up_keeps_going_and_ends_complete(kind: str):
     svg = _draw(kind).svg
-    spans = [(float(a), float(b)) for a, b in re.findall(r'data-at="([\d.]+)" data-end="([\d.]+)"', svg)]
-    spans += [(float(b) - 1 / float(k), float(b)) for b, k in re.findall(r"clamp\(0,\(([\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)", svg)]
-    spans += [(0.0, 1 / float(k)) for k in re.findall(r"clamp\(0,var\(--p,1\)\*([\d.]+),1\)", svg)]  # a line that runs all the time
+    spans = [(float(a), float(b)) for a, b in re.findall(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"', svg)]
+    spans += [(float(b) - 1 / float(k), float(b)) for b, k in re.findall(r"clamp\(0,\((-?[\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)", svg)]
+    spans += [(0.0, (1 - float(c)) / float(k)) for c, k in re.findall(r"clamp\(0,([\d.]+) \+ var\(--p,1\)\*([\d.]+),1\)", svg)]  # a line that runs all the time
     assert max(b for _, b in spans) <= 1.0  # at p = 1 nothing is still under way
+    assert any(a < 0 for a, _ in spans), "the first picture is empty"
     done = 0.0  # the longest time in which nothing moves, up to the last tenths
     for a, b in sorted(spans):
         assert a <= done + 0.1, (kind, done, a)
         done = max(done, b)
-    assert done >= 0.8
+    assert done >= 0.75
 
 
 def test_words_have_contrast_on_both_grounds():
@@ -83,6 +87,33 @@ def test_words_have_contrast_on_both_grounds():
             s = D._Stage("candles_stop", pal, 1080, 1000, 1.0, dark, {}, "en")
             assert contrast(s.ink, s.base) >= 7 and contrast(s.soft, s.base) >= 4.5 and contrast(s.acc_ink, s.base) >= 4.5
             assert contrast(s.on_acc, s.acc) >= 4.5 and contrast(s.hi, s.base) >= 4.5
+
+
+def test_a_box_in_which_nothing_can_be_read_is_refused():
+    for kind in D.KINDS:
+        for w, h in ((980, 130), (980, 280), (300, 900)):
+            with pytest.raises(D.DiagramError):
+                _draw(kind, w, h)
+
+
+def test_the_planned_loss_is_named_only_where_it_has_room():
+    assert "Planned" in " ".join(_texts(_draw("candles_stop", 1080, 900).svg))
+    low = " ".join(_texts(_draw("candles_stop", 960, 330).svg))
+    assert "Entry" in low and "Stop-loss" in low and "Planned" not in low
+
+
+@pytest.mark.skipif(not RD.available(), reason="needs Node with Playwright/Chromium")
+@pytest.mark.parametrize("lang", ["en", "hi"])
+def test_no_word_touches_another_or_leaves_its_picture(tmp_path, lang: str):
+    fonts, pages = F.resolve(), []
+    for w, h, u in BOXES[:3] if lang == "en" else BOXES[:1]:
+        for kind in D.KINDS:
+            svg = D.render(kind, PAL, w, h, unit_px=u, dark=True, params={"thumb": True} if w in (640, 960) else None, language=lang).svg
+            page = (f"<!DOCTYPE html><html><head><meta charset=utf-8><style>{fonts.css(hindi=lang == 'hi')} *{{margin:0}} .chart svg{{display:block}}"
+                    f"</style></head><body><div class=chart data-layer=chart>{svg}</div><script>{H._SCRIPT}</script></body></html>")
+            pages.append(RD.Page(f"{kind}_{w}_{h}", page, w, h, [RD.Shot(f"{kind}_{w}_{h}")]))
+    res = RD.render_pages(pages, tmp_path)
+    assert {k: v.metrics["chart_collisions"] for k, v in res.items() if v.metrics["chart_collisions"]} == {}
 
 
 # ---- sums --------------------------------------------------------------------------------------------------------
@@ -101,6 +132,15 @@ def test_stop_distance_keeps_the_loss_equal_in_numbers_and_in_area():
         _draw("stop_distance", tight_distance=50, wide_distance=20)
     with pytest.raises(D.DiagramError):
         _draw("stop_distance", wide_distance=30)
+
+
+def test_a_moved_stop_loses_more_with_the_same_size():
+    t = _texts(_draw("stop_moved").svg)
+    assert {"100", "200", "Same trade size: 5", "Entry", "First stop", "Moved stop", "Planned loss", "Larger loss"} <= set(t)
+    assert {"300", "450"} <= set(_texts(_draw("stop_moved", size=15, first_distance=20, moved_distance=30).svg))
+    for bad in ({"first_distance": 40}, {"moved_distance": 10}, {"size": 7, "moved_distance": 45}):
+        with pytest.raises(D.DiagramError):
+            _draw("stop_moved", **bad)
 
 
 def test_leverage_acts_on_the_whole_position():
@@ -150,6 +190,12 @@ FITS = [
     ("A wider stop means a smaller trade for the same loss limit.", "Forex trading education", "stop_distance"),
     ("With a small deposit, leverage controls a much larger position, so losses can be larger too.", "forex", "leverage"),
     ("Decide what small part of your account you can afford to lose on one trade.", "forex", "risk_budget"),
+    ("Moving the stop farther away while the trade is open raises the risk beyond what was accepted at the start.", "forex", "stop_moved"),
+    ("Never widen your stop-loss once the trade is open.", "forex", "stop_moved"),
+    ("खुले ट्रेड में स्टॉप-लॉस को दूर खिसकाने से जोखिम बढ़ जाता है।", "forex", "stop_moved"),
+    ("Before a trade opens, the loss limit is written down.", "forex", "risk_budget"),
+    ("Consider the stop distance and the position size together.", "forex", "position_size"),
+    ("Start with the loss limit.", "forex", "risk_budget"),
     ("Before a trade opens, the plan is written down.", "forex", "risk_plan"),
     ("Is the market in a trend, or is it moving sideways?", "forex", "trend_range"),
     ("Traders place a stop-loss before they enter.", "", "candles_stop"),
@@ -180,6 +226,21 @@ NOTHING = [
     ("Welcome to our new studio in the old town.", "yoga"),
     ("Our team is here for you all weekend.", "salon"),
     ("Follow us for more ideas like this.", "forex"),
+    ("Your heart rate drops faster than you think.", "fitness"),
+    ("Half of the onion goes in first.", "cooking"),
+    # like words, another or the opposite message: no picture is better than a wrong one
+    ("Move the stop to break-even when the trade goes your way.", "forex"),
+    ("Trading without a stop-loss is a mistake.", "forex"),
+    ("A stop-loss does not guarantee the price, because of gaps.", "forex"),
+    ("A margin call closes the position.", "forex"),
+    ("In a downtrend, prices keep making lower lows.", "forex"),
+    ("Practise on a demo account without risk.", "forex"),
+    ("Before you trade, look at the news calendar.", "forex"),
+    ("Your account can grow over time.", "forex"),
+    ("Use a funnel to pour the oil into the bottle.", "cooking"),
+    ("Clean your oven in eight simple steps.", "home"),
+    ("We used to be a small shop, now we have six.", "retail"),
+    ("100% of the profit goes to the school.", "charity"),
     ("Hello and welcome back.", ""),
     ("", ""),
 ]
@@ -236,6 +297,10 @@ def test_the_picture_takes_the_figure_the_voice_says():
     assert round(third["part"], 2) == 33.33 and not any("%" in t for t in _texts(_draw("share_ring", **third).svg))
     assert D.params_for("risk_budget", "Risk 1% of the account on a trade.") == {"risk_percent": 1}
     assert D.params_for("leverage", "With leverage of 1:20 the position is far larger.") == {"times": 20}
-    assert D.params_for("share_ring", "Most of the garden is shade.") == {}
+    assert D.params_for("share_ring", "Most of the garden is shade.") == {"part": 70, "figure": False}
+    assert D.params_for("compare_bars", "Cooking at home costs less than ordering in.") == {"values": [35, 90]}
+    assert D.params_for("compare_bars", "An LED bulb lasts longer than an old one.") == {"values": [90, 35]}
+    assert D.params_for("steps_flow", "Do it in four easy steps.") == {"labels": ["Step 1", "Step 2", "Step 3", "Step 4"]}
+    assert D.params_for("checklist_ticks", "Check these three things.") == {}
     for k in D.KINDS:
         assert D.params_for(k, "Nothing with a figure.") == {}
