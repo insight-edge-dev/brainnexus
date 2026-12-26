@@ -372,6 +372,8 @@ class ContentFigures(_Out):
     period_start: str
     period_end: str
     synthetic: bool
+    fetched_at: str
+    state: Literal["current", "old", "ended"]
     metrics: list[ContentObservation]
 
 

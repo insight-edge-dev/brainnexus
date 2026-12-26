@@ -27,7 +27,7 @@ function adminGets(over: Record<string, unknown> = {}): Record<string, unknown> 
 
 async function noOutage(page: Page) {
   await expect(page.getByTestId("connection-error")).toHaveCount(0);
-  await expect(page.locator("main")).not.toContainText(/start the backend/i);
+  await expect(page.locator("main")).not.toContainText(/start the services/i);
 }
 
 test.describe("client and brand must be selected", () => {
@@ -138,7 +138,7 @@ test.describe("client and brand must be selected", () => {
     await noOutage(page);
     reply = err(503, "BACKEND_UNREACHABLE", "sandbox backend unreachable");
     await r.getByTestId("request-rejected-retry").click();
-    await expect(page.getByTestId("connection-error")).toContainText("Start the backend");
+    await expect(page.getByTestId("connection-error")).toContainText("start the services");
   });
 });
 
@@ -260,10 +260,11 @@ test.describe("a save confirmation survives the reload it causes", () => {
 });
 
 test.describe("overview pages say what is known", () => {
-  test("Super Admin home: its own organization's numbers are labelled, with the way to all clients", async ({ page }) => {
+  test("Super Admin home: the clients' numbers, never the empty ones of its own organization, and the way to the platform", async ({ page }) => {
     await installM37(page, { ...m41Gets("admin"), brands: NO_BRANDS });
     await page.goto("/");
-    await expect(page.getByTestId("home-scope-note")).toContainText("not your clients");
+    await expect(page.getByTestId("content-kpi-items")).toBeVisible();
+    await expect(page.getByTestId("kpi-grid")).toHaveCount(0);
     await page.getByTestId("home-scope-note").getByRole("link").click();
     await expect(page).toHaveURL(/\/platform$/);
   });
