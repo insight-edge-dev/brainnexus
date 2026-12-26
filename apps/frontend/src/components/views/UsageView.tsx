@@ -17,6 +17,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { RealFigures } from "../m45/commercial/RealFigures";
 import { UsageRecordForm, UsageRunForm } from "./UsageForms";
 import { UsageEvidenceForms } from "./UsageEvidenceForms";
 
@@ -382,6 +383,7 @@ export function UsageView({ mode }: { mode: ApiMode }) {
     <>
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
+        {offline ? null : <RealFigures what="usage" />}
         {offline && <OfflineSampleNotice what="usage lines, rate cards and W29 runs" />}
         <p className="muted">
           The zero-spend cap and gateway denials are on <Link href="/spend">Spend &amp; Usage</Link>; synthetic test credits are on <Link href="/credits">Credit Ledger</Link>.

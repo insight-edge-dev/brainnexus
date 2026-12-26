@@ -25,7 +25,7 @@ from brain_nexus.core.clients import (
     require_platform_admin,
     row,
 )
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.memory import revocation
 
@@ -107,7 +107,7 @@ def restore_item(db: Any, settings: Any, p: Principal, level: str, tenant_id: st
             raise ClientError(409, "INVALID_STATE", "only a withdrawn entry can be put back")
         if cur["revoked_by"] is None:
             raise ClientError(409, "WITHDRAWER_UNKNOWN", "it was not recorded who withdrew this entry; add it again instead")
-        if is_self_decision(cur["revoked_by"], p.actor_id):
+        if is_same_person(conn, tenant_id, p, cur["revoked_by"]):
             raise ClientError(403, SELF_APPROVAL, "the person who withdrew an entry cannot put it back")
         if cur.get("promotion_id") is not None:
             raise ClientError(409, "CONSENT_NEEDED", "a client shared this entry; it can only come back with a new consent of that client")

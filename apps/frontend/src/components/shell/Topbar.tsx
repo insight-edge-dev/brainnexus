@@ -4,8 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { authApi, safeIdpUrl } from "../../lib/auth-client";
+import { forgetAll } from "../../lib/kept";
 import { rolesText } from "../../lib/role-names";
 import { sessionDisplayName } from "../../lib/session-reader";
+import { OUTSIDE_PAGES } from "../../lib/nav";
 import { findPortalNav, portalKind } from "../../lib/portal";
 import { ModeIndicator } from "../ModeIndicator";
 import { Icon } from "../ui/Icon";
@@ -23,7 +25,7 @@ export function Topbar() {
   const { mode, context, auth, refreshAuth, portal } = useShellStatus();
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
   const found = findPortalNav(kind, pathname);
-  const title = found?.entry.label ?? "Not found";
+  const title = found?.entry.label ?? OUTSIDE_PAGES[pathname] ?? "Not found";
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const session = auth.status === "ok" && auth.data?.state === "SIGNED_IN" ? auth.data.session : null;
@@ -34,6 +36,7 @@ export function Topbar() {
     setSignOutError(null);
     try {
       const r = await authApi.logout();
+      forgetAll();
       refreshAuth();
       const url = safeIdpUrl(r.logout_url);
       if (url) window.location.assign(url);
@@ -77,7 +80,7 @@ export function Topbar() {
           <span className="brand-sub">Synapse OS</span>
         </span>
       </Link>
-      <QuickFind />
+      {!kind && OUTSIDE_PAGES[pathname] ? null : <QuickFind />}
       <div className="topbar-right">
         <ModeIndicator mode={mode} />
         <StateBox />
