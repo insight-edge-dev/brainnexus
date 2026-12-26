@@ -185,6 +185,17 @@ if len(sys.argv) > 3 and sys.argv[3]:
 print(json.dumps(t))' "$@"
 }
 
+# Git Bash translates a path in the environment (/c/Users/...) only for a Windows program it starts itself. `winpty`, which
+# gives a person's questions their terminal, passes it on untranslated: Windows Python then does not find the file. Mission
+# 44, D-55: the compose file was "missing", port 5432 was used instead of the configured one, and the connection timed out.
+# So every path is a Windows path before anything starts. No-op outside Git Bash.
+native_env_paths() {
+  command -v cygpath >/dev/null 2>&1 || return 0
+  local k
+  for k in PYTHONPATH $(compgen -e | grep '^BN_'); do
+    case "${!k:-}" in *$'\n'*) ;; /[A-Za-z]/*|/tmp/*) export "$k=$(cygpath -m "${!k}")" ;; esac
+  done
+}
 # Runs a backend python command with the persistent-sandbox configuration (in a subshell).
 with_backend_env() {
   ( load_sandbox_env
@@ -192,6 +203,7 @@ with_backend_env() {
       BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_COMPOSE_ENV_FILE="$(compose_env)" \
       BN_SANDBOX_STATE_FILE="$STATE_FILE" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" PYTHONPATH="$BACKEND/src"
     unset BN_TEST_PG_DISPOSABLE
+    native_env_paths
     cd "$BACKEND" && "$@" )
 }
 sandbox_db() { local p; p="$(py)"; with_backend_env "$p" scripts/sandbox_db.py "$@"; }
@@ -975,6 +987,11 @@ cmd_selftest() {
   case " $cc " in *" CLOUDINARY_"*) bad "Cloudinary key pair reached the core worker" ;; *" BN_MEDIA_STORE_BACKEND "*) ok "core worker: Cloudinary selection only (credential-free index view), never the key pair" ;; *) bad "core worker lacks the Cloudinary selection" ;; esac
   cm="$(CLOUDINARY_CLOUD_NAME= CLOUDINARY_API_KEY= CLOUDINARY_API_SECRET= BN_MEDIA_STORE_BACKEND=cloudinary BN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts SANDBOX_ENV="$t/sandbox.env" worker_env_lines media | cut -d= -f1 | tr '\n' ' ')"
   case " $cm " in *" CLOUDINARY_"*) bad "Cloudinary key pair taken from outside the shell environment" ;; *) ok "the Cloudinary key pair is never read from the root .env (shell environment only)" ;; esac
+  # Mission 44 (D-55): what a program started through winpty really receives. env.exe of Git Bash translates nothing either.
+  if command -v cygpath >/dev/null 2>&1; then
+    out="$(SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" BN_MEDIA_STORE_DIR="$t" with_backend_env env | grep -E '^(PYTHONPATH|BN_[A-Z_]+)=/' | cut -d= -f1 | tr '\n' ' ' || true)"
+    [ -z "$out" ] && ok "interactive commands get Windows paths (settings file, media, runs)" || bad "untranslated paths reach an interactive command: $out"
+  fi
   # 5. port check sees non-HTTP listeners as busy only when something listens: a closed high port is free
   port_busy 1 && bad "port 1 reported busy" || ok "closed port reported free"
   [ "$fails" -eq 0 ] || die "selftest: $fails failure(s)"
@@ -1263,7 +1280,7 @@ cmd_activate_benchmark() {
     *" --read-accounts "*)  # a real terminal: a person runs it; with the database the lists go into the studio at once
       case " $* " in *" --root "*) ;; *) if sandbox_db require >/dev/null 2>&1; then
         with_backend_env person_python "$p" scripts/activate_benchmark.py "$@"; return; fi ;; esac
-      ( export PYTHONPATH="$BACKEND/src"; cd "$BACKEND" && person_python "$p" scripts/activate_benchmark.py "$@" ); return ;;
+      ( export PYTHONPATH="$BACKEND/src"; native_env_paths; cd "$BACKEND" && person_python "$p" scripts/activate_benchmark.py "$@" ); return ;;
     *) sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)" ;;
   esac
   with_backend_env person_python "$p" scripts/activate_benchmark.py "$@"

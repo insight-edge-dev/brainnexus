@@ -7,7 +7,7 @@
 > - The app runs locally: frontend 3100, backend 8000, workers, development sign-in, simulated WhatsApp gateway. Three synthetic
 >   demo clients produce on their own Temporal schedules.
 > - **No real provider order was ever placed, USD 0 spent, nothing published or uploaded.** The small real test waits for the owner:
->   `.\dev.ps1 activate-benchmark --guided --stage smoke` (at most USD 5.02). An AI session cannot give or type that permission.
+>   `.\dev.ps1 activate-benchmark --stage smoke` (at most USD 5.02; the answers are stored, D-55 is fixed). An AI session cannot give or type that permission.
 > - The full real test (18 pieces) passes its checks with stand-ins (D-54 fixed); it follows only after the owner has accepted the small stage.
 > - Production HOLD: no server (T19), no independent review (T47), no named GO (T50), no canary (T51).
 > - Defects: `docs/sandbox/DEFECT_REGISTER_M44.md`. Features: `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv`. Tests: section B of the handoff.

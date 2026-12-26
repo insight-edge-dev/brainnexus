@@ -11,8 +11,10 @@ import io
 import json
 import sys
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
@@ -30,6 +32,13 @@ from brain_nexus.tests.m44_support import drop_m44_rows  # noqa: E402
 
 TODAY = datetime.now(timezone.utc).date()
 KEYS = {k: "test-" + "x7" * 12 for ks in cmd.KEYS.values() for k in ks}
+
+
+class _Answers:
+    """A database that answers."""
+    @contextmanager
+    def scoped(self, _tenant):
+        yield None
 
 
 class _Tty(io.StringIO):
@@ -390,7 +399,7 @@ def test_the_guided_way_asks_only_what_the_owner_alone_can_say(desk, monkeypatch
     def go(replies, environ=None):
         left, out = iter(replies), _Tty()
         rc = cmd.main(["--guided"], io={"stdin": _Tty(), "stdout": out, "input_fn": lambda _p: next(left), "environ": environ or {
-            **desk.env, "BN_ELEVENLABS_VOICE_ID_EN": "v_en"}, "db_factory": lambda: (None, None)})
+            **desk.env, "BN_ELEVENLABS_VOICE_ID_EN": "v_en"}, "db_factory": lambda: (_Answers(), None)})
         return rc, out.getvalue(), list(left)
 
     assert go([], {**desk.env, "CLAUDECODE": "1"})[0] == 2 and not path.exists()
@@ -406,3 +415,25 @@ def test_the_guided_way_asks_only_what_the_owner_alone_can_say(desk, monkeypatch
     rc, out, left = go(["yes", "yes", "yes", "", ""])
     assert rc == 0 and left == [] and len(went) == 1 and went[0]["people"]["operator"]["full_name"] == "Olga Owner", out
     assert went[0]["prices"]["checked_on"] == datetime.now(timezone.utc).date().isoformat() and cmd.problems(went[0], desk.env) == []
+
+
+@pytest.mark.parametrize("argv", [["--guided"], []])
+def test_a_database_that_does_not_answer_is_said_before_the_first_question(desk, monkeypatch, capsys, argv):
+    """D-55: the owner answered everything, and only then the command found out that it could not reach the database."""
+    import socket
+
+    from brain_nexus.infra import db as D
+
+    monkeypatch.setattr(D, "CONNECT_TIMEOUT_S", 2)
+    monkeypatch.setattr(cmd, "read_accounts", lambda *_a: pytest.fail("nothing is read before the database answers"))
+    with socket.socket() as s:  # a port on which nobody listens
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    db = D.Database(f"postgresql+psycopg://nobody:not-a-password@127.0.0.1:{port}/none")
+    (desk.dir / "approval.json").write_text(json.dumps(answers(mode="development")), encoding="utf-8")
+    before = (desk.dir / "approval.json").read_bytes()
+    rc = cmd.main(argv, io={"stdin": _Tty(), "stdout": _Tty(), "environ": desk.env, "input_fn": lambda _p: pytest.fail("asked"),
+                            "db_factory": lambda: (db, SimpleNamespace(pg_host="127.0.0.1", pg_port=port))})
+    said = capsys.readouterr().out
+    assert rc == 2 and "DATABASE_NOT_REACHABLE" in said and f"127.0.0.1:{port}" in said and "not-a-password" not in said
+    assert (desk.dir / "approval.json").read_bytes() == before

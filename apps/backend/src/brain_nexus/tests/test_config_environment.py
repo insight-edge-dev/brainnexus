@@ -111,6 +111,14 @@ def test_a_local_file_cannot_switch_to_production(tmp_path):
         E.resolve_sources({"BN_ENV": "development"}, tmp_path)
 
 
+@pytest.mark.parametrize("env", ["development", "test"])
+def test_a_named_compose_file_that_is_missing_is_an_error_not_another_port(tmp_path, env):
+    """D-55: an untranslated Git Bash path was "missing", the default port was used, and the connection timed out."""
+    with pytest.raises(E.ConfigError, match="BN_COMPOSE_ENV_FILE"):
+        E.resolve_sources({"BN_ENV": env, "BN_COMPOSE_ENV_FILE": "/c/Users/nobody/infra/compose/.env"}, tmp_path)
+    assert E.resolve_sources({"BN_ENV": env}, tmp_path).get("POSTGRES_PORT") is None  # none named: the defaults, as before
+
+
 def test_config_files_switch_disables_repository_files():
     src = E.resolve_sources({"BN_ENV": "development", "BN_CONFIG_FILES": "0"})
     assert ".env" not in src.files_read and ".local/provider.env" not in src.files_read

@@ -20,7 +20,8 @@ You type this in Windows PowerShell, in the project folder. An AI session is ref
 
    The command reads your accounts (free, it orders nothing). Then it asks for your name, whether you accept the prices below, and
    whether you hold the rights to the voices and the presenter. It shows the highest cost and the facts for the scripts. At the
-   end you type one sentence. The answers are kept, so you can stop and continue later.
+   end you type one sentence. The answers are kept, so you can stop and continue later. **Once every question is answered, leave
+   `--guided` out:** `.\dev.ps1 activate-benchmark --stage smoke` goes straight to the sentence.
 
 2. **Start it.** Copy the start command it prints. You see each piece and the money spent while it works.
 3. **Look at the results** at `http://127.0.0.1:3100/benchmark`.

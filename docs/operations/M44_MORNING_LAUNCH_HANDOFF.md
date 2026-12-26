@@ -75,13 +75,15 @@ More: [operator guide](../guides/OPERATOR_GUIDE.md), [showing it to a client](..
 
 ## F. What only you can do, in this order
 
-**1. Allow and start the small real test** (about ten questions, at most USD 5.02). Open **Windows PowerShell** in the project folder:
+**1. Allow and start the small real test** (at most USD 5.02). Your answers of 26 December are stored and complete, so no question is
+asked again. Open **Windows PowerShell** in the project folder:
 
 ```powershell
-.\dev.ps1 activate-benchmark --guided --stage smoke
+.\dev.ps1 activate-benchmark --stage smoke
 ```
 
-It asks about ten questions, shows the highest cost and lets you type one sentence. Then copy the start command it prints. What it
+It shows the highest cost and lets you type one sentence. (The first attempt stopped here with a connection timeout; that is
+repaired, defect D-55.) Then copy the start command it prints. What it
 asks and why: [approval request](../approvals/M44_OWNER_APPROVAL_REQUEST.md). To stop at any time:
 `.\dev.ps1 activate-benchmark --stop`.
 

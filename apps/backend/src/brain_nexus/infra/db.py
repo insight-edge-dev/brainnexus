@@ -14,9 +14,13 @@ from contextlib import contextmanager
 from sqlalchemy import Connection, create_engine, text
 
 
+CONNECT_TIMEOUT_S = 15  # the driver's own default is 130 s: a wrong port looked like a hanging program (D-55)
+
+
 class Database:
     def __init__(self, dsn: str):
-        self.engine = create_engine(dsn, pool_pre_ping=True, pool_size=5, max_overflow=5)
+        self.engine = create_engine(dsn, pool_pre_ping=True, pool_size=5, max_overflow=5,
+                                    connect_args={"connect_timeout": CONNECT_TIMEOUT_S})
 
     @contextmanager
     def scoped(self, tenant_id: str, brand_id: str | None = None) -> Iterator[Connection]:

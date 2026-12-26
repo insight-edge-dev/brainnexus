@@ -933,8 +933,9 @@ def read_accounts(io: dict[str, Any], a: dict[str, Any] | None) -> int:
         take_in_lists(io, ((a or {}).get("people") or {}).get("owner", {}).get("actor_id") or "operator-cli", *io["db_factory"]())
         say("The presenters and voices can now be chosen in the Avatar & Voice Studio.")
     except Exception as e:  # noqa: BLE001 - the reading itself is saved; the database may be off or not migrated yet
-        say(f"The lists are saved. They are not in the Avatar & Voice Studio yet ({type(e).__name__}): the services may be off or not "
-            "up to date.\nThe activation command takes them in by itself; so does the import in the studio.")
+        say(f"The lists are saved. They are not in the Avatar & Voice Studio yet ({type(e).__name__}: "
+            f"{(str(e).splitlines() or [''])[0][:200]}).\nThe services may be off or not up to date. "
+            "The activation command takes them in by itself; so does the import in the studio.")
     cli.emit({"event": "accounts-read", "avatars": len(avatars), "not_read": sorted(facts.not_read), "cost": 0})
     return EXIT_OK if avatars and not facts.not_read else EXIT_REFUSED
 
@@ -996,6 +997,25 @@ def presenter_lines(best: dict[str, Any]) -> list[str]:
     if best["items"]:
         out.append("Put the chosen avatar_id into .local/benchmark_approval.json (rights.avatar_id).")
     return out
+
+
+def database_problem(io: dict[str, Any], tenant: str) -> str | None:
+    """Asked before the first question, so that nobody answers everything and then learns that nothing can be recorded."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from brain_nexus.config.environment import ConfigError
+    from brain_nexus.config.settings import SettingsError
+
+    where = ""
+    try:
+        db, settings = io["db_factory"]()
+        where = f" at {getattr(settings, 'pg_host', '?')}:{getattr(settings, 'pg_port', '?')}"
+        with db.scoped(tenant):
+            return None
+    except (ConfigError, SettingsError) as e:
+        return f"the settings cannot be used: {e}"
+    except SQLAlchemyError as e:
+        return f"the database{where} does not answer ({str(getattr(e, 'orig', None) or e).splitlines()[0]})"
 
 
 def preview_page(environ: Any) -> Path:
@@ -1163,6 +1183,11 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
         return show_presenters(io, page=args.previews)
     import activation_questions as ask
 
+    def no_database(why: str) -> int:
+        cli.emit({"event": "refused", "codes": ["DATABASE_NOT_REACHABLE"], "reasons": [why], "network_calls": 0,
+                  "next": "start the services (./dev.sh up), then the same command again; saved answers are kept"})
+        return EXIT_REFUSED
+
     path = approval_path(io["environ"])
     if args.new:
         if path.exists():
@@ -1184,6 +1209,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     if args.guided:
         if (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
             return cli._refused(why)
+        if (why := database_problem(io, (a or {}).get("client_id") or ask.TEST_CLIENT["client_id"])) is not None:
+            return no_database(why)
         a = guided(a, io, path, args.stage)
         if a is None:
             return EXIT_REFUSED
@@ -1218,6 +1245,8 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     if missing:
         cli.emit({"event": "refused", "codes": ["APPROVAL_FILE_INCOMPLETE"], "missing": missing, "network_calls": 0})
         return EXIT_REFUSED
+    if not args.guided and (why := database_problem(io, a["client_id"])) is not None:
+        return no_database(why)
     from brain_nexus.connectors.activation_b91 import ActivationError
     from brain_nexus.connectors.staging_usage import StagingUsageError
 

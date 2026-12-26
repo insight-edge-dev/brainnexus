@@ -189,6 +189,9 @@ def resolve_sources(environ: Mapping[str, str] | None = None, root: Path | None 
             compose = None  # tests read only an explicitly named throwaway cluster file
         else:
             compose = Path(explicit) if explicit else root / LEGACY_COMPOSE_ENV_FILE
+        if explicit and not compose.is_file():
+            # Never carry on with the built-in default port: that ends in a connection timeout that explains nothing (D-55).
+            raise ConfigError(f"BN_COMPOSE_ENV_FILE names a file that does not exist: {explicit}")
         if compose is not None:
             cvalues = {k: v for k, v in parse_env_file(compose).items() if k in COMPOSE_KEYS}
             if cvalues:
