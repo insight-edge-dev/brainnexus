@@ -95,7 +95,8 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
         treatment = "presenter" if u.presenter else u.treatment if u.treatment in ("diagram", "place") else "diagram" if kind else "place"
         if treatment == "diagram" and not kind:
             treatment = "place"
-        scenes[u.unit_id] = Scene(u.unit_id, treatment, kind if treatment != "place" else "", {}, u.setting or home,
+        scenes[u.unit_id] = Scene(u.unit_id, treatment, kind if treatment != "place" else "",
+                                  dia.params_for(kind, says) if kind else {}, u.setting or home,
                                   OBJECTIVE.get(u.role, "explain one step"), subject=_subject(u, kind, dia, treatment, home),
                                   picture_ok=fits is None or bool(fits.ok), picture_reasons=tuple(fits.reasons) if fits is not None and not fits.ok else ())
         if kind and treatment != "place":

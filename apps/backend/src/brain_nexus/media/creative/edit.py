@@ -181,7 +181,8 @@ def _diagram(brief: StructuredCreativeBrief, scene: Any, shot: D.Shot, spec: H.P
     params = {**scene.params, **({"thumb": True} if shot.kind in D.FACE else {})} or None
 
     def draw(w: int, h: int) -> str:
-        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=params,
+        low = {**(params or {}), "thumb": True} if h < 0.62 * w else params  # under a headline: fewer words, set larger
+        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=low,
                           language=brief.audience.language).svg
     got = DIA.render(scene.diagram, brief.visual.palette, round(936 * u), round(900 * u), unit_px=u, dark=dark,
                      params=params, language=brief.audience.language)

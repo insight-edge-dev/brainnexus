@@ -268,14 +268,14 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         plan = plan[:max(2, min(n, 4))] if length_s >= 2 * r.least_s else plan[:1]
     else:
         whole, closer = Shot("", "diagram", graphic=True, head=u.headline, highlight=u.highlight), Shot(
-            "", "diagram", graphic=True, look=1, tone=1)
+            "", "diagram", graphic=True, look=1, tone=2)  # one light for the whole scene: the place does not change with the view
         photo = Shot("", "clip" if has.clip else "picture") if has.clip or has.picture else None
         plan = [whole, closer]
         if photo is not None and n >= 3:
             plan = [replace(photo, head=u.headline, highlight=u.highlight), replace(whole, head=""), closer]
         if n >= 4 or length_s / len(plan) > r.most_s + 1:
             plan.append(replace(photo, kind="detail", look=1) if photo is not None and has.picture else Shot(
-                "", "diagram", graphic=True, look=2, tone=2))
+                "", "diagram", graphic=True, look=2, tone=4))
         if length_s < 2 * r.least_s + 0.6:
             plan = plan[:1]
     points, k = _cut_points(say, length_s), len(plan)

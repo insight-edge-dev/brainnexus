@@ -207,9 +207,10 @@ def diagram_problem(brief: StructuredCreativeBrief, m: dict[str, Any]) -> tuple[
     if dia.KINDS[key].invented and not any(x in shown for x in marks):
         return False, f"the diagram {key} shows invented figures without its 'Illustrative' mark"
     want: set[str] = set()
-    for w, h in ((936, 900), (960, 430), (900, 600)):  # a low box leaves labels out, it never adds a number
+    for w, h, few in ((936, 900, False), (960, 430, True), (900, 600, True)):  # the drawing for a full and for a low box
         try:
-            again = dia.render(key, brief.visual.palette, w, h, unit_px=1.0, dark=True, params=params, language=brief.audience.language)
+            again = dia.render(key, brief.visual.palette, w, h, unit_px=1.0, dark=True, language=brief.audience.language,
+                               params={**(params or {}), **({"thumb": True} if few else {})})
         except (dia.DiagramError, ValueError):
             continue
         want |= set(_NUM.findall(" ".join(re.findall(r">([^<>]+)</t", again.svg))))
