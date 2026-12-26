@@ -83,6 +83,7 @@ class Shot:
     lines: tuple[str, ...] = ()  # of a list
     line_at: tuple[float, ...] = ()  # when each of them is said, on the scene's clock
     from_s: float = 0.0  # of a clip: where in it this shot begins
+    beside: bool = False  # a line without a quiet place on its photograph stands next to it, not on a page of type
     spoken_head: bool = False  # the voice says the line while it stands there: no caption is needed on top
 
     @property

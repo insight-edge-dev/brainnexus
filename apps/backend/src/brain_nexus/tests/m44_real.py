@@ -26,13 +26,23 @@ SCENES = (
     "A woman watering young plants on a rooftop, from behind, hazy evening",
     "A row of closed umbrellas drying in a school corridor, soft side light",
     "An empty wicker chair on a balcony with potted plants at dusk, seen from inside the room")
-HINDI = {
+HINDI: dict[str, Any] = {
     "title": "लीवरेज को पहले समझें", "hook": "क्या छोटी सी चाल भी बड़ा असर कर सकती है?",
     "key": "लीवरेज फ़ायदे और नुकसान दोनों को बड़ा कर देता है, इसलिए पहले पूरी पोजीशन को देखें।",
     "points": (("पूरी पोजीशन देखें", "सिर्फ़ जमा की गई रकम नहीं, पूरी पोजीशन का आकार समझें, क्योंकि असर उसी पर पड़ता है और वही आपका असली जोखिम है।"),
                ("नुकसान भी बढ़ता है", "जब बाज़ार उल्टी दिशा में जाता है, तो लीवरेज के कारण नुकसान भी उतनी ही तेज़ी से बढ़ता है जितनी तेज़ी से फ़ायदा।"),
                ("पहले सीमा तय करें", "ट्रेड खोलने से पहले लिख लें कि आप कितना नुकसान सह सकते हैं, और फिर उसी सीमा के अंदर शांति से बने रहें।")),
     "closing": "शांत मन से सोचें, सीमा लिखें और जल्दबाज़ी में कोई फ़ैसला न लें।"}
+
+HINDI_STOP: dict[str, Any] = {
+    "title": "स्टॉप-लॉस पहले तय करें", "hook": "क्या आप जानते हैं कि कहाँ रुकना है?",
+    "key": "स्टॉप-लॉस ट्रेड से पहले तय होता है, ताकि नुकसान की एक साफ़ सीमा बनी रहे।",
+    "points": (("पहले जगह चुनें", "स्टॉप-लॉस वहाँ लगाएँ जहाँ आपका विचार गलत साबित हो जाए, न कि वहाँ जहाँ नुकसान देखने में छोटा लगे।"),
+               ("फिर आकार तय करें", "पहले स्टॉप-लॉस की दूरी देखें, उसके बाद पोजीशन का आकार तय करें, ताकि नुकसान आपकी लिखी हुई सीमा में रहे।"),
+               ("तेज़ बाज़ार याद रखें", "बहुत तेज़ बाज़ार में स्टॉप-लॉस तय भाव से थोड़ा अलग भाव पर भी पूरा हो सकता है, इसलिए थोड़ी जगह रखें।")),
+    "closing": "जगह लिखें, आकार तय करें और फिर शांति से फ़ैसला लें।",
+    "short": ("स्टॉप-लॉस नुकसान की एक साफ़ सीमा तय करता है।", "जगह लिखें और फिर शांति से फ़ैसला लें।")}
+HINDI["short"] = ("लीवरेज फ़ायदे और नुकसान दोनों को बड़ा कर देता है।", "शांत मन से सोचें और सीमा लिखें।")
 
 
 LONGER = (
@@ -61,9 +71,9 @@ def script(request: Any) -> dict[str, Any]:
     n, per, spoken = int(want("points_min")), int(want("words_per_point")), want("spoken").lower() == "true"
     pics = {"opening": SCENES[0], "points": list(SCENES[1:n + 1]), "closing": SCENES[-1]}
     if want("language") == "hi":
-        x, ids = HINDI, [ev[0][0]]
+        x, ids = HINDI_STOP if "स्टॉप" in said else HINDI, [ev[0][0]]  # a writer writes about the topic of the order
         if re.search(r"\bwords_opening_max=\W*\d", said):  # what a presenter says is short
-            x = {**x, "key": "लीवरेज फ़ायदे और नुकसान दोनों को बड़ा कर देता है।", "closing": "शांत मन से सोचें और सीमा लिखें।"}
+            x = {**x, "key": x["short"][0], "closing": x["short"][1]}
         return {"title": x["title"], "hook": x["hook"], "key_message": {"text": x["key"], "evidence_ids": ids},
                 "points": [{"heading": h, "text": t, "evidence_ids": ids} for h, t in x["points"][:n]],
                 "closing": x["closing"], "pictures": pics}

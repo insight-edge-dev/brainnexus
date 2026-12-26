@@ -222,6 +222,64 @@ def test_a_low_chart_keeps_its_labels_apart_and_a_page_is_complete_with_all_its_
         assert sum(diff.histogram()[64:]) < 200, "nothing is lost between the parts"
 
 
+@needs_renderer
+@pytest.mark.parametrize(("aspect", "n"), [("16:9", 3), ("16:9", 6), ("9:16", 4)])
+def test_a_page_with_every_point_of_a_video_stays_readable(tmp_path, aspect, n):
+    """D-54: six points of a long video ran out of the wide frame and got too small for a phone."""
+    from types import SimpleNamespace
+
+    from brain_nexus.media.creative import direct as D
+    from brain_nexus.media.creative import edit as ED
+    from brain_nexus.media.creative import qc_media
+
+    said = ("Decide the most you may lose", "Keep the risk in writing", "Look at the distance to the stop", "Take the size from it",
+            "Compare it with your last trades", "Close the loop every week")[:n]
+    br = _brief("diversification", "longform_education" if aspect == "16:9" else "faceless_short")
+    fr = P.frame_for(br, aspect)
+    spec, _c, _w = P.page_spec(br, br.units[1], aspect, fr, video=True)
+    spec.shot = D.Shot("", "list", lines=said, line_at=tuple(float(k) for k in range(n)))
+    spec.area = ED.area_for(br, [spec], fr, spec.safe, SimpleNamespace(y=round(fr[1] * 0.8)))
+    res = R.render_pages([R.Page(id="p", html=H.page_html(spec), width=fr[0], height=fr[1], shots=[R.Shot(id="full")])], tmp_path)
+    m = P._metrics_summary(res["p"].metrics, None, spec.safe, fr, None)
+    assert [b["id"] for b in m["fit_boxes"] if not b["fit_ok"]] == [] == m["clipped"] == m["outside_safe"] == m["collisions"]
+    words = [t for t in m["texts"] if t["id"].startswith("item_")]
+    assert len(words) == n
+    assert min(t["font_px"] for t in words) * qc_media.PHONE_W / min(fr) >= qc_media.PHONE_TEXT_PX
+
+
+
+
+@needs_renderer
+@pytest.mark.parametrize("aspect", ["16:9", "9:16"])
+def test_a_line_without_a_quiet_place_can_stand_next_to_its_photograph(tmp_path, aspect):
+    """D-54: a third page of type in a row looked like one page; the photograph stays and the words stand beside it."""
+    from brain_nexus.media.creative import direct as D
+    from brain_nexus.media.creative import edit as ED
+    from brain_nexus.media.creative import provider_media as PM
+    from brain_nexus.media.creative import qc_media
+    from brain_nexus.tests import m44_media as M
+
+    br = _brief("diversification", "longform_education" if aspect == "16:9" else "faceless_short")
+    fr = P.frame_for(br, aspect)
+    pages, specs = [], {}
+    for name, beside in (("alone", False), ("beside", True)):
+        spec, _c, _w = P.page_spec(br, br.units[1], aspect, fr, video=True)
+        spec.image = PM.Artwork.load(M.photo(5, (1536, 1024) if aspect == "16:9" else (1024, 1536), subject="plant"))
+        spec.words_off = True  # no quiet place on it
+        spec.shot = D.Shot("a", "picture", head="Decide the most you may lose before you open the trade", beside=beside)
+        spec.area = ED.area_for(br, [spec], fr, spec.safe, None)
+        pages.append(R.Page(id=name, html=H.page_html(spec), width=fr[0], height=fr[1], shots=[R.Shot(id="full")]))
+        specs[name] = spec
+    res = R.render_pages(pages, tmp_path)
+    assert not specs["alone"].placed and len(specs["beside"].placed) == 1
+    m = P._metrics_summary(res["beside"].metrics, None, specs["beside"].safe, fr, None)
+    assert [b["id"] for b in m["fit_boxes"] if not b["fit_ok"]] == [] == m["clipped"] == m["outside_safe"] == m["collisions"]
+    art = specs["beside"].placed[0]["box"]
+    for w in (t for t in m["texts"] if t["id"] == "headline"):
+        assert w["font_px"] * qc_media.PHONE_W / min(fr) >= qc_media.PHONE_TEXT_PX
+    assert 0.35 <= art["w"] * art["h"] / (fr[0] * fr[1]) <= 0.5
+
+
 # ---- a client's finished script -----------------------------------------------------------------------------------
 _OWN = {"script_ref": "run-1", "headline": "Risk per trade", "exact": True,
         "key_message": "Decide the most you accept to lose before the trade.",

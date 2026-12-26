@@ -158,8 +158,11 @@ def _one_sentence(p: str) -> str:
     return f"{head}: {split_sentences(body)[0]}"
 
 
-_FILLER = frozenset("about after basics before beginners beginner between every from guide into lesson simple that their "
-                    "this tips what when with your".split())
+_FILLER = frozenset("about after basics before beginners beginner between does every from guide into lesson simple that their "
+                    "this tips what when with your "
+                    # the same small words in Hindi: what, how, where, why, how much, does, do, is, one's own, for beginners
+                    "क्या कैसे कहाँ कहां क्यों कितना कितनी करता करती करते करना करें होता होती होते "
+                    "अपना अपनी अपने आपका आपकी आपके शुरुआती लोगों".split())
 
 
 def _covers(topic: str, pts: list[str]) -> bool:

@@ -249,13 +249,39 @@ SMALLER = 0.76  # words that have no free place get one size smaller before they
 GREY = ("#101010", "#8A8A8A", "#E8E8E8")  # what a clip shows when nobody has looked at it
 
 
+def _apart(s: PageSpec, a: Area, sh: Shot) -> str:
+    """A line that finds no quiet place on its photograph: alone on the light field (what stands next to it is dark), or,
+    where that would be one more page of type in a row, next to the photograph."""
+    if not sh.beside:
+        return type_(s, a, replace(sh, tone=1))
+    assert s.image is not None
+    u, W, H_ = _u(s), float(s.width), float(s.height)
+    wide = _aspect(s) == "16:9"
+    left = W * 0.54 - 60 * u - a.x
+    more = max(0.0, quiet_h(s, left) - a.quiet_h) if wide else 0.0  # beside the photograph the fine print takes another line
+    own = wide and (more <= 1 or a.low >= a.quiet_y - 40 * u)  # there is no caption above it: the photograph fills the height
+    if own:
+        a = replace(a, w=left, quiet_y=a.quiet_y - more, quiet_h=a.quiet_h + more, low=min(a.low, a.quiet_y - more - 22 * u))
+    bx = (W * 0.54, 0.0, W * 0.46, H_ if own else a.quiet_y - 18 * u) if wide else (0.0, 0.0, W, H_ * H_FRAMED)
+    crop = s.image.crop(bx[2], bx[3], at=(0.5, 0.5), variant=s.variant + sh.look).box
+    art, _c = PH.place(s, *bx, crop=crop, el="artwork" if sh.look == 0 else "closeup")
+    colour, ink = _colours(s, 1)
+    x, y = a.x, a.y + 20 * u if wide else bx[3] + 34 * u
+    w, h = (left if wide else a.w), a.low - 24 * u - y
+    tag = lang.label(s.language, sh.kind) if sh.kind == "fact" else ""
+    px = _largest(s, sh.head, w, h * 0.9 - (90 * u if tag else 0), most=124 if wide else 118, least=62, lines=6 if wide else 5, tight=0.98)
+    words = _col(x, y, w, h, (_tag(s, "fact_label", tag) if tag else "") + _display(
+        s, "fact" if tag else "headline", sh.head, px, lines=6 if wide else 5, highlight=sh.highlight, tight=0.98), just="center", gap=26 * u)
+    return _field(s, colour, ink, art + words + quiet(s, a, ink))
+
+
 def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0) -> str:
     """A photograph (or a moving clip) over the whole frame, with or without its line."""
     u, W, H_ = _u(s), float(s.width), float(s.height)
     wide = _aspect(s) == "16:9"
     head = sh.head
     if s.words_off and head and s.image is not None and sh.kind != "clip":  # a repair: the line and the picture part
-        return type_(s, a, replace(sh, tone=1))
+        return _apart(s, a, sh)
     tight = 0.98
     clip = sh.kind == "clip" or s.image is None
     tw = min(a.w, W * 0.5) if wide else a.w
@@ -279,7 +305,7 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0)
         if got is None and size == 1.0 and px * SMALLER >= 58:
             return picture(s, a, sh, tag=tag, size=SMALLER)
         if got is None:
-            return type_(s, a, replace(sh, tone=1))  # on the light field: what stands next to it is dark
+            return _apart(s, a, sh)
         other = bool(got)
         x = a.x + a.w - tw if other else a.x
         art, crop = _photo(s, sh.look, at=places[other][0], text=places[other][1])
@@ -293,7 +319,7 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0)
         if got is None and size == 1.0 and px * SMALLER >= 58:
             return picture(s, a, sh, tag=tag, size=SMALLER)
         if got is None:
-            return type_(s, a, replace(sh, tone=1))  # on the light field: what stands next to it is dark
+            return _apart(s, a, sh)
         other = bool(got)
         art, crop = _photo(s, sh.look, at=places[other][0], text=places[other][1])
         if other:
@@ -322,7 +348,7 @@ def picture(s: PageSpec, a: Area, sh: Shot, *, tag: str = "", size: float = 1.0)
             just="center" if wide else "flex-start" if other else "flex-end", gap=24 * u)
     if ink != WHITE:
         return art + shade + _on_light(s, words, g, ink) + quiet(s, a, ink)
-    return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, "#F2F5F8")
+    return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, WHITE)
 
 
 def _on_light(s: PageSpec, inner: str, ground: str, ink: str) -> str:
@@ -347,7 +373,7 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     dark = _dark(s)
     tones = s.under_tones or GREY
     if not sh.head:
-        return _shade(s, a.low, _strength(tones, dark), fade=260 * u) + quiet(s, a, "#F2F5F8")
+        return _shade(s, a.low, _strength(tones, dark), fade=260 * u) + quiet(s, a, WHITE)
     tw = min(a.w, s.width * 0.42) if wide else a.w
     top = s.height * (H_FRAMED if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
     room = (a.low - a.y) * 0.8 if wide else a.low - 26 * u - top
@@ -362,13 +388,13 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     if s.presenter_framed:  # the clip fills the upper part, the brand's deep colour carries the words
         ground = (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:'
                   f'{_colours(s, 0)[0]}"></div>')
-    return ground + shade + _on_dark(s, words) + quiet(s, a, "#F2F5F8")
+    return ground + shade + _on_dark(s, words) + quiet(s, a, WHITE)
 
 
 def motion(s: PageSpec, a: Area) -> str:
     """A finished motion-graphics clip brings its own words: here only the line of fine print."""
     if s.whole:
-        return _shade(s, a.low, _strength(s.under_tones or GREY, _dark(s)), fade=200 * _u(s)) + quiet(s, a, "#F2F5F8")
+        return _shade(s, a.low, _strength(s.under_tones or GREY, _dark(s)), fade=200 * _u(s)) + quiet(s, a, WHITE)
     colour, ink = _colours(s, 0)
     return _field(s, colour, ink, quiet(s, a, ink), "")
 
@@ -439,7 +465,7 @@ def item(s: PageSpec, a: Area, sh: Shot) -> str:
         k = min(0.92, max(0.74, _strength(tones, _dark(s)) + 0.14))
         shade = (f'<div class="scrim" data-layer="surface" data-el="shade" style="{_box(0, 0, s.width, s.height)}'
                  f'background:{_rgb(_dark(s), k)}"></div>')
-        return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, "#F2F5F8")
+        return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, WHITE)
     colour, ink = _colours(s, sh.tone // 2)
     return _field(s, colour, ink, words + quiet(s, a, ink), _sweep(s, ink, sh.n))
 
@@ -452,18 +478,30 @@ def list_(s: PageSpec, a: Area, sh: Shot) -> str:
     n = len(sh.lines)
     gap, num = 30 * u, 110 * u
     room = a.low - a.y - 60 * u
+    # a wide frame is low: many points stand in two columns instead of getting small
+    cols = 2 if wide and n > 4 else 1
+    between = 70 * u
+    w = (a.w - between) / 2 if cols == 2 else a.w * (0.86 if wide else 1)
+    split = -(-n // cols)
     px = 92.0 if not wide else 76.0
-    while px > 46 and sum(_est_lines(t, px * u, a.w - num, em=0.55) for t in sh.lines) * px * u * _lead(s, 1.04) + (
-            2 * gap + 2 * u) * n > room:
-        px -= 3
-    rows = ""
+    least = 62.0 if cols == 2 else 46.0
+
+    def high(px: float) -> float:
+        rows = [_est_lines(t, px * u, w - num, em=0.55) * px * u * _lead(s, 1.04) + 2 * gap + 2 * u for t in sh.lines]
+        return max(sum(rows[:split]), sum(rows[split:]))
+    while px > least and high(px) > room:
+        px -= 2
+    if high(px) > room:  # the air between the rows gives way before the words do
+        gap = 16 * u
+    rows = []
     for i, t in enumerate(sh.lines):
-        rows += (f'<div class="shline" data-layer="surface" data-step="{i + 1}" style="padding:{_px(gap)} 0;border-top:{_px(3 * u)} solid '
-                 f'{_rgb(ink, 0.22)}"><div data-layer="typography" data-el="pnum_{i + 1}" data-text="1" style="flex:0 0 {_px(num)};'
-                 f'font-size:{_px(px * u)};line-height:1.04;font-weight:820;color:var(--accent)">{i + 1}</div>'
-                 + _t(f"item_{i + 1}", "display", t.rstrip("."), max_lines=3, style=f"font-size:{_px(px * u)};line-height:"
-                      f"{_lead(s, 1.04)};letter-spacing:{'0' if s.language == 'hi' else '-0.02em'};font-weight:760") + "</div>")
-    inner = _col(a.x, a.y + 20 * u, a.w * (0.86 if wide else 1), room, rows, just="center", gap=0)
+        rows.append(f'<div class="shline" data-layer="surface" data-step="{i + 1}" style="padding:{_px(gap)} 0;border-top:{_px(3 * u)} solid '
+                    f'{_rgb(ink, 0.22)}"><div data-layer="typography" data-el="pnum_{i + 1}" data-text="1" style="flex:0 0 {_px(num)};'
+                    f'font-size:{_px(px * u)};line-height:1.04;font-weight:820;color:var(--accent)">{i + 1}</div>'
+                    + _t(f"item_{i + 1}", "display", t.rstrip("."), max_lines=3, style=f"font-size:{_px(px * u)};line-height:"
+                         f"{_lead(s, 1.04)};letter-spacing:{'0' if s.language == 'hi' else '-0.02em'};font-weight:760") + "</div>")
+    inner = "".join(_col(a.x + c * (w + between), a.y + 20 * u, w, room, "".join(rows[c * split:(c + 1) * split]),
+                         just="flex-start" if cols == 2 else "center", gap=0, el="text" if c == 0 else "text_2") for c in range(cols))
     return _field(s, colour, ink, inner + quiet(s, a, ink), _sweep(s, ink, n))
 
 

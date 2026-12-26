@@ -206,3 +206,11 @@ def test_an_engine_without_languages_never_gets_a_hindi_order(monkeypatch):
     with pytest.raises(pd.Declined) as e:
         pd._known_fields({"language": "hi", "topic": "x"})
     assert e.value.code == "LANGUAGE_NOT_SUPPORTED"
+
+
+@pytest.mark.parametrize(("topic", "about", "other"), [
+    ("लीवरेज क्या करता है", "लीवरेज के कारण नुकसान भी उतनी ही तेज़ी से बढ़ता है।", "पहले स्टॉप-लॉस की दूरी देखें, यह काम क्या करता है।"),
+    ("स्टॉप-लॉस कहाँ लगाएँ", "पहले स्टॉप-लॉस की दूरी देखें।", "लीवरेज कहाँ मदद करता है, यह पहले समझें।"),
+    ("What leverage does", "Leverage makes gains and losses larger.", "What a trading journal does for you.")])
+def test_small_words_never_decide_whether_a_script_is_about_its_topic(topic, about, other):
+    assert pd._covers(topic, [about]) and not pd._covers(topic, [other])

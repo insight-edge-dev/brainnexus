@@ -303,7 +303,8 @@ def _ground(pr: Any, spec: H.PageSpec, fr: tuple[int, int], m: Moving | None, se
         return Image.open(io.BytesIO(pr.png(name))).convert("RGBA")
     base = rgba("plate")
     if m is not None and m.picture is not None and spec.image is not None:
-        base.paste(spec.image.part(tuple(spec.placed[0]["crop"]), fr), (0, 0))
+        b = spec.placed[0]["box"]
+        base.paste(spec.image.part(tuple(spec.placed[0]["crop"]), (round(b["w"]), round(b["h"]))), (round(b["x"]), round(b["y"])))
     elif m is not None and seen is not None:
         c = Image.open(io.BytesIO(seen)).convert("RGB")
         v = m.view
@@ -389,7 +390,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
     pages = []
     views: list[tuple[Box, tuple[int, int, int, int], dict[str, int]] | None] = []  # of the presenter: view, box, head on the page
     before: tuple[PM.Artwork, Any] | None = None  # the photograph of the shot before, and which part of it
-    for t, spec, _chart in specs:
+    typed = False  # the shot before was a page of type
+    for i, (t, spec, _chart) in enumerate(specs):
         views.append(None)
         # a line that the voice reads out needs no caption on top: it may use that room
         uid = t.unit.unit_id
@@ -405,6 +407,11 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             spec.under_tones, spec.whole, spec.words_up = c.tones, c.whole, c.words_up
         spec.area = replace(area, low=area.quiet_y - 26 * u) if voice and _line_only(t, fps) else area
         html = _new_framing(spec, before)
+        off = spec.image is not None and not spec.placed and t.shot.kind in ("picture", "fact")  # its line left the photograph
+        if off and (typed or (i + 1 < len(specs) and specs[i + 1][0].shot.kind == "type")):
+            spec.shot = replace(spec.shot, beside=True)  # no second page of type next to one: the photograph stays
+            html, off = _new_framing(spec, before), False
+        typed = off or t.shot.kind == "type"
         before = (spec.image, spec.placed[0]["crop"]) if spec.image is not None and spec.placed else None
         n = max((int(x) for x in _steps_in(html)), default=0)
         shots = [R.Shot(id="full"), R.Shot(id="plate", layers=["background"]),
@@ -463,7 +470,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             face = t.shot.kind in D.FACE
             i = media.of("presenter").get(unit.unit_id)
             shots_out.append({
-                "key": t.shot.key, "kind": t.shot.kind, "layout": "type" if t.shot.kind in ("picture", "fact") and m is None else
+                "key": t.shot.key, "kind": t.shot.kind, "layout": "beside" if spec.placed and spec.shot.beside else "type" if t.shot.kind in ("picture", "fact") and m is None else
                 t.shot.kind if t.shot.kind != "item" else
                 "item_on_picture" if spec.placed else "item_on_colour", "start_ms": sc.start_ms + round(t.first * 1000 / fps),
                 "end_ms": sc.start_ms + round(t.end * 1000 / fps), "captions_muted": bool(voice) and _line_only(t, fps),
