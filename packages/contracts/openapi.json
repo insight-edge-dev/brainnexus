@@ -67733,6 +67733,17 @@
       "StoryboardRelevance": {
         "additionalProperties": false,
         "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"
@@ -67759,7 +67770,8 @@
         "required": [
           "ok",
           "score",
-          "reasons"
+          "reasons",
+          "note"
         ],
         "title": "StoryboardRelevance",
         "type": "object"
@@ -67896,6 +67908,17 @@
               }
             ],
             "title": "Transition"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
           }
         },
         "required": [
@@ -67903,6 +67926,7 @@
           "start_s",
           "end_s",
           "narration",
+          "words",
           "objective",
           "carried_by",
           "subject",

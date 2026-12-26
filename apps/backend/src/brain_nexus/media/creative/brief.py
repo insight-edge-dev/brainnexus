@@ -110,6 +110,12 @@ class _M(BaseModel):
 
 
 # ---- request ----------------------------------------------------------------------------------------------------
+class SceneDirection(_M):
+    """How the script wants one scene told (``director``): what carries it, and in words what its diagram shows."""
+    treatment: Literal["", "presenter", "diagram", "place"] = ""
+    diagram: str = Field(default="", max_length=200)
+
+
 class CopyOverride(_M):
     """Caller copy (e.g. an approved script). Checked by the same compliance rules and claim ledger as the playbook."""
     script_ref: str = Field(min_length=1, max_length=120)
@@ -126,6 +132,8 @@ class CopyOverride(_M):
     pictures: tuple[Annotated[str, Field(min_length=3, max_length=300)], ...] = Field(
         default=(), max_length=10, description="what each scene's picture shows, in English: the opening, one per "
         "point, the closing; only with ``exact``")
+    place: str = Field(default="", max_length=300, description="the one place the piece plays in, in English")
+    scenes: tuple[SceneDirection, ...] = Field(default=(), max_length=10)  # like ``pictures``: opening, points, closing
 
 
 Category = Literal["finance", "education", "technology", "healthcare", "real_estate", "general"]
@@ -153,7 +161,7 @@ class BriefRequest(_M):
         for key, unset in (("artwork_led", False), ("category", "finance"), ("dataset", None), ("language", "en")):
             if doc[key] == unset:
                 del doc[key]
-        for key in ("sources", "pictures", "exact"):
+        for key in ("sources", "pictures", "exact", "place", "scenes"):
             if doc.get("copy_override") and not doc["copy_override"][key]:
                 del doc["copy_override"][key]
         return json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
@@ -370,7 +378,7 @@ class ContentUnit(_M):
     picture_idea: str = Field(default="", max_length=300)  # the script's own idea for the picture of this unit
     # Creative Director (``director``): how this scene is told. Empty: a piece without its direction (as before)
     treatment: Literal["", "presenter", "diagram", "place"] = ""  # what carries the scene
-    diagram: str = Field(default="", max_length=40)  # ``diagrams.KINDS``
+    diagram: str = Field(default="", max_length=200)  # ``diagrams.KINDS``
     setting: str = Field(default="", max_length=300)  # the place or background, in the category's own world
 
 
@@ -920,7 +928,8 @@ def _supplied(topic: Topic) -> bool:
 
 def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignChoice, roles: list[Role],
            presenter: list[bool], fmt_layouts: tuple[str, ...], hook: str, hook_pattern: HookPattern, angle: str,
-           slot: int, language: str = "en", pictures: tuple[str, ...] = ()) -> tuple[ContentUnit, ...]:
+           slot: int, language: str = "en", pictures: tuple[str, ...] = (),
+           scenes: tuple[SceneDirection, ...] = ()) -> tuple[ContentUnit, ...]:
     calc = calc if language == "en" else None
 
     def lab(key: str) -> str:
@@ -960,6 +969,9 @@ def _units(topic: Topic, calc: fin.VerifiedCalculation | None, design: DesignCho
         if pictures:  # a unit that tells several points shows the first one
             base["picture_idea"] = pictures[0] if i == 0 else pictures[-1] if role == "takeaway" else \
                 pictures[told + 1] if role in ("point", "checklist") else ""
+        if len(scenes) == len(topic.points) + 2 and (told_by := scenes[0] if i == 0 else scenes[-1] if role == "takeaway" else
+                                                     scenes[told + 1] if role in ("point", "checklist") else None) is not None:
+            base |= {"treatment": told_by.treatment, "diagram": told_by.diagram}
         if role == "cover":
             u = ContentUnit(**base, headline=head or topic.headline,
                             highlight=topic.highlight if (head or topic.headline) == topic.headline else "",
@@ -1317,7 +1329,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                                "ask for fewer units or supply more copy", {"units_available": len(roles)})
         n = len(roles)
         units = _units(topic, calc, design, roles, flags, fmt.layouts, hook, hook_pattern, angle, slot, req.language,
-                       _pictures(req))
+                       _pictures(req), req.copy_override.scenes if req.copy_override else ())
         try:
             units, timing = _fit_timing(units, fmt, spec, own_words=_supplied(topic))
             break
@@ -1325,6 +1337,10 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
             if req.units or e.code != "SCRIPT_TOO_LONG_FOR_FORMAT" or n <= lo:
                 raise
             n -= 1
+    if req.copy_override is not None and (req.copy_override.scenes or req.copy_override.place):
+        from brain_nexus.media.creative.director import plan_units
+
+        units = plan_units(units, category=req.category, topic=req.topic, place=req.copy_override.place)
     shows_figures = isinstance(calc, dset.SourcedDataset) or any(u.figure or u.milestones or u.chart or any(sd.figure for sd in u.sides) for u in units)
     copy_ref = (f"script:{req.copy_override.script_ref}" if req.copy_override
                 else f"knowledge:sandbox_playbook:{topic.key}")

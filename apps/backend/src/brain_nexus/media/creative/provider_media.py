@@ -475,6 +475,8 @@ class ProviderMedia:
     def rights(self, *, use: str, as_of: str) -> list[dict[str, Any]]:
         out = []
         for i in self.inputs:
+            if i.asset_sha256 in self.left_out:
+                continue  # not in the piece: its rights decide nothing here
             d = rights_decision(i.asset_sha256, self.records[i.asset_sha256].provenance, use=use, as_of=as_of)
             out.append({"role": i.role, "unit_id": i.unit_id, "asset_sha256": i.asset_sha256, "license_status":
                         self.records[i.asset_sha256].provenance.license_status, "cleared": d.publishable,

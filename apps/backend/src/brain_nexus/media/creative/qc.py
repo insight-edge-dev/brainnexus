@@ -195,6 +195,30 @@ def rendered_text(metrics: dict[str, Any], *, numbers: bool = False) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def diagram_problem(brief: StructuredCreativeBrief, m: dict[str, Any]) -> tuple[bool, str]:
+    """An illustrative diagram says so in the picture, and shows exactly the numbers of its own recomputation."""
+    from brain_nexus.media.creative import diagrams as dia
+
+    key, params = str(m["chart"]["kind"]).partition(":")[2], m["chart"].get("params") or None
+    if key not in dia.KINDS:
+        return False, f"unknown diagram {key!r}"
+    shown = str(m.get("svg_text") or "")
+    marks = ("Illustrative", "केवल उदाहरण")
+    if dia.KINDS[key].invented and not any(x in shown for x in marks):
+        return False, f"the diagram {key} shows invented figures without its 'Illustrative' mark"
+    want: set[str] = set()
+    for w, h, few in ((936, 900, False), (960, 430, True), (900, 600, True)):  # the drawing for a full and for a low box
+        try:
+            again = dia.render(key, brief.visual.palette, w, h, unit_px=1.0, dark=True, language=brief.audience.language,
+                               params={**(params or {}), **({"thumb": True} if few else {})})
+        except (dia.DiagramError, ValueError):
+            continue
+        want |= set(_NUM.findall(" ".join(re.findall(r">([^<>]+)</t", again.svg))))
+    extra = sorted(set(_NUM.findall(shown)) - want)
+    return (False, f"the diagram {key} shows numbers that its recomputation does not give: {extra[:6]}") if extra else (
+        True, f"the diagram {key} is marked as illustrative and equals its recomputation")
+
+
 def _even(v: float) -> int:  # the renderer's frame rounding (produce.frame_for)
     n = max(2, int(round(v)))
     return n - (n % 2)
@@ -423,6 +447,10 @@ def _checks(brief: StructuredCreativeBrief, production: dict[str, Any], *, tenan
         qm.surface_checks(add, brief, production, tid, m, rec if kind == "scene" else None)
         # financial accuracy (mandatory)
         chart = m.get("chart")
+        if chart and str(chart.get("kind") or "").startswith("diagram:"):  # an illustration, not a calculation of the piece
+            ok, why = diagram_problem(brief, m)
+            add(f"F-DIAGRAM:{tid}", "financial_accuracy", ok, "blocker", "chart", why, target=tid)
+            m, chart = {**m, "svg_text": ""}, None  # its own numbers were recomputed; every other number is still checked
         nums = numbers_outside(rendered_text(m, numbers=True), allowed | (axis_nums if chart else set()),
                                percents | (axis_nums if chart else set()))
         add(f"F-NUMBERS:{tid}", "financial_accuracy", not nums, "blocker", "copy",

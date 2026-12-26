@@ -232,7 +232,7 @@ def plan(brief: StructuredCreativeBrief, production: dict[str, Any], report: QcR
                       cost_units=sum(a.cost_units for a in actions), render=render)
 
 
-_NEEDS_ASSET = {"V-BLANK": "artwork", "V-DUPLICATE": "artwork", "V-SUBJECT": "artwork", "V-CONTRAST": "artwork",
+_NEEDS_ASSET = {"V-WORLD": "artwork", "V-BLANK": "artwork", "V-DUPLICATE": "artwork", "V-SUBJECT": "artwork", "V-CONTRAST": "artwork",
                 "P-NARRATION-GAPS": "narration", "P-SPEECH-PACE": "narration"}
 _AGAIN = {"V-BLANK": "The picture must clearly show its subject, not an empty field.",
           "V-DUPLICATE": "Choose a clearly different object, viewpoint and arrangement from the other pictures.",

@@ -52,7 +52,7 @@ def _relevance(v: Any) -> dict[str, Any] | None:
     r = _dict(v)
     if not isinstance(r.get("ok"), bool):
         return None
-    return {"ok": r["ok"], "score": _num(r.get("score")), "reasons": _texts(r.get("reasons") or [])}
+    return {"ok": r["ok"], "score": _num(r.get("score")), "reasons": _texts(r.get("reasons") or []), "note": _text(r.get("note"))}
 
 
 def _shot(v: dict[str, Any]) -> dict[str, Any]:
@@ -62,7 +62,7 @@ def _shot(v: dict[str, Any]) -> dict[str, Any]:
 
 def _scene(i: int, v: dict[str, Any]) -> dict[str, Any]:
     return {"scene_id": _text(v.get("scene_id"), 80) or f"scene-{i}", "start_s": _num(v.get("start_s")), "end_s": _num(v.get("end_s")),
-            "narration": _text(v.get("narration"), 1200), "objective": _text(v.get("objective")),
+            "narration": _text(v.get("narration"), 1200), "words": _text(v.get("words")), "objective": _text(v.get("objective")),
             "carried_by": _text(v.get("carried_by"), 60), "subject": _text(v.get("subject")),
             "background": _text(v.get("background")), "foreground": _text(v.get("foreground")),
             "presenter": _presenter(v.get("presenter")),

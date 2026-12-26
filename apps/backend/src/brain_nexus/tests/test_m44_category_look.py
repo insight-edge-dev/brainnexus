@@ -189,8 +189,9 @@ def test_a_presenter_needs_no_picture_and_diagrams_share_one_calm_view():
     roll = next(n.text for n in A.plan_assets(b, max_images=9, max_clips=3) if n.role == "b_roll")
     assert len(roll) <= 2000 and "As a film clip" in roll and roll.endswith("no visual metaphor.") and C.relevance(A.look_of(b), roll).ok
     # a diagram nobody could name, or a presenter without a clip, still needs a picture
-    odd = directed(brief(FITTING[:5]), ("presenter", ""), ("diagram", ""), ("presenter", ""), ("place", ""), ("presenter", ""))
-    assert {"u02", "u03", "u04"} <= set(pictures(odd))
+    # (the presenter is filmed for the opening, the middle and the closing unit)
+    odd = directed(brief(FITTING[:5]), ("presenter", ""), ("presenter", ""), ("presenter", ""), ("diagram", ""), ("presenter", ""))
+    assert {"u02", "u04"} <= set(pictures(odd)) and "u03" not in pictures(odd)
 
 
 def test_a_setting_from_another_world_is_not_used():

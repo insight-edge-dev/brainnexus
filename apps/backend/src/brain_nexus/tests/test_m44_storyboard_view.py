@@ -24,7 +24,7 @@ SB = {"schema": "bn.storyboard.v1",
            "transition": "cut", "asset_prompt": "SECRET PROMPT", "negative": ["SECRET NEGATIVE"],
            "relevance": {"score": 0.9, "ok": True, "reasons": ["a trading desk"]}},
           {"scene_id": "s2", "start_s": 4.25, "end_s": 9, "narration": "SYNTHETIC line two.", "carried_by": "place",
-           "relevance": {"score": 0.1, "ok": False, "reasons": ["a warehouse has nothing to do with trading"]}}]}
+           "relevance": {"score": 0.1, "ok": False, "reasons": ["a warehouse has nothing to do with trading"], "note": "the picture is not shown"}}]}
 
 
 def test_the_readable_storyboard_has_no_prompt_and_never_guesses():
@@ -35,7 +35,7 @@ def test_the_readable_storyboard_has_no_prompt_and_never_guesses():
     one, two = v["scenes"]
     assert one["presenter"] == {"visible": True, "seconds": 4.25, "framing": "close", "position": "left"}
     assert two["presenter"] is None and two["shots"] == [] and two["transition"] is None
-    assert two["relevance"] == {"ok": False, "score": 0.1, "reasons": ["a warehouse has nothing to do with trading"]}
+    assert two["relevance"] == {"ok": False, "score": 0.1, "reasons": ["a warehouse has nothing to do with trading"], "note": "the picture is not shown"}
 
 
 @pytest.mark.parametrize("raw", [None, "x", [], {}, {"schema": "other", "scenes": [{}]}, {**SB, "scenes": []}, {**SB, "scenes": "x"}])
@@ -94,12 +94,12 @@ def test_the_route_answers_from_the_report_the_run_names(env, db, admin_engine):
                             {"e": rid}).scalar() == "studio"
         conn.execute(text("UPDATE brain_executions SET result=jsonb_set(result, '{stages,13,evidence,design}', CAST(:d AS jsonb))"
                           " WHERE execution_id=:e"), {"e": rid, "d": json.dumps({
-                              "report_id": "qcr-m44sb-synthetic", "holds": ["V-RELEVANT:u2: SYNTHETIC finding text"], "notes": []})})
+                              "report_id": "qc-0123456789abcdef", "holds": ["V-RELEVANT:u2: SYNTHETIC finding text"], "notes": []})})
     with admin_engine.begin() as conn:  # a report needs a brief: neither is what this test is about
         conn.execute(text("SET LOCAL session_replication_role = replica"))
         conn.execute(text(
             "INSERT INTO creative_qc_reports (report_id, tenant_id, brand_id, brief_id, verdict, score, attempts, report, report_sha256,"
-            " synthetic, created_by) VALUES ('qcr-m44sb-synthetic', :t, :b, 'cb-m44sb-synthetic', 'HELD', 0, 0, CAST(:r AS jsonb), :s, true, 'test')"),
+            " synthetic, created_by) VALUES ('qc-0123456789abcdef', :t, :b, 'cb-m44sb-synthetic', 'HELD', 0, 0, CAST(:r AS jsonb), :s, true, 'test')"),
             {"t": T1, "b": BRAND, "s": "0" * 64, "r": json.dumps({"production": {"storyboard": SB}})})
     got = c.get(url, headers=H(tok))
     assert got.status_code == 200 and [s["scene_id"] for s in got.json()["storyboard"]["scenes"]] == ["s1", "s2"], got.text

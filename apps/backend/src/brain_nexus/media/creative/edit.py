@@ -181,11 +181,12 @@ def _diagram(brief: StructuredCreativeBrief, scene: Any, shot: D.Shot, spec: H.P
     params = {**scene.params, **({"thumb": True} if shot.kind in D.FACE else {})} or None
 
     def draw(w: int, h: int) -> str:
-        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=params,
+        low = {**(params or {}), "thumb": True} if h < 0.62 * w else params  # under a headline: fewer words, set larger
+        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=low,
                           language=brief.audience.language).svg
     got = DIA.render(scene.diagram, brief.visual.palette, round(936 * u), round(900 * u), unit_px=u, dark=dark,
                      params=params, language=brief.audience.language)
-    spec.chart_svg, spec.chart_draw = got.svg, draw
+    spec.chart_svg, spec.chart_draw, got.params = got.svg, draw, params
     return got
 
 
@@ -677,6 +678,9 @@ def muted(scenes: list[dict[str, Any]]) -> list[tuple[int, int]]:
 def _line_only(t: Take, fps: int) -> bool:
     """The voice says nothing but the shown line during the shot."""
     got = D.said(t.say, t.shot.head) if t.shot.head else None
+    if got is not None and t.shot.graphic is False and getattr(t.unit, "presenter", False) and got[0] <= t.first / fps + 0.5 and not any(
+            got[1] - 0.01 <= w.start_s < t.end / fps - 0.05 for w in t.say):
+        return True  # the line, then a breath: nothing else is said before the picture changes
     return got is not None and got[0] <= t.first / fps + 0.5 and got[1] >= t.end / fps - 0.35
 
 

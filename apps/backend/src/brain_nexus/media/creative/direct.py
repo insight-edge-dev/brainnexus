@@ -268,19 +268,23 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         plan = plan[:max(2, min(n, 4))] if length_s >= 2 * r.least_s else plan[:1]
     else:
         whole, closer = Shot("", "diagram", graphic=True, head=u.headline, highlight=u.highlight), Shot(
-            "", "diagram", graphic=True, look=1, tone=1)
+            "", "diagram", graphic=True, look=1, tone=2)  # one light for the whole scene: the place does not change with the view
         photo = Shot("", "clip" if has.clip else "picture") if has.clip or has.picture else None
         plan = [whole, closer]
         if photo is not None and n >= 3:
             plan = [replace(photo, head=u.headline, highlight=u.highlight), replace(whole, head=""), closer]
         if n >= 4 or length_s / len(plan) > r.most_s + 1:
             plan.append(replace(photo, kind="detail", look=1) if photo is not None and has.picture else Shot(
-                "", "diagram", graphic=True, look=2, tone=2))
+                "", "diagram", graphic=True, look=2, tone=4))
         if length_s < 2 * r.least_s + 0.6:
             plan = plan[:1]
     points, k = _cut_points(say, length_s), len(plan)
     at = [0.0]
-    for i in range(1, k):
+    line = _spoken_at(say, u.headline) if has.presenter and k > 1 else None
+    if line is not None and line[0] == 0 and line[1] + 1 < len(say) and r.least_s <= say[line[1] + 1].start_s <= min(
+            r.most_s + 1.4, length_s - r.least_s * (k - 1)):
+        at.append(round(say[line[1] + 1].start_s, 3))  # the presenter says the opening line: it stands there exactly as long
+    for i in range(len(at), k):
         want = at[-1] + (length_s - at[-1]) / (k - i + 1) * (1.12 if plan[i - 1].graphic else 0.94)
         at.append(round(_snap(points, want, at[-1] + r.least_s, length_s - r.least_s * (k - i)), 3))
     at.append(length_s)
