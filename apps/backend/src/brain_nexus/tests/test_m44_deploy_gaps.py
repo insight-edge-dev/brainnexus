@@ -158,3 +158,43 @@ def test_the_development_sign_in_is_not_in_the_server_image():
     # the browser passes `as` on to a loopback address only
     view = (BACKEND.parent / "frontend/src/components/views/SignInView.tsx").read_text(encoding="utf-8")
     assert view.index("if (!LOOPBACK.has(to.hostname)) return setReady(to.href);") < view.index('"login_hint"')
+
+
+# ---- B2: the media image renders with an FFmpeg build that has no GPL parts --------------------------------------------
+@pytest.mark.parametrize("kind", ["push_in", "pull_out", "drift_right", "drift_left", "rise"])
+def test_a_picture_moves_without_the_gpl_only_filter(kind, tmp_path, monkeypatch):
+    from PIL import Image, ImageChops, ImageStat
+
+    from brain_nexus.media.creative.motion import PictureMotion
+    from brain_nexus.media.render import engine
+    from brain_nexus.tests import m44_media
+
+    if engine.ffmpeg_path() is None:
+        pytest.skip("FFmpeg is needed")
+    (tmp_path / "p.png").write_bytes(m44_media.photo(1, (240, 400)))
+    m = PictureMotion(tmp_path / "p.png", 0, 0, 240, 400, None, kind)
+    caps = engine.capabilities()
+    seen = {}
+    for perspective in (True, False):
+        monkeypatch.setattr(engine, "capabilities", lambda p=perspective: caps.model_copy(
+            update={"filters": {**caps.filters, "perspective": p}}))
+        f = m.filter(50, 25)
+        assert ("perspective" in f) is perspective and ("zoompan" in f) is not perspective
+        engine.run_ffmpeg(["-y", "-loop", "1", "-framerate", "25", "-t", "2", "-i", "p.png", "-vf", f"{f},scale=240:400,format=rgb24",
+                           "-frames:v", "50", f"{perspective}_%02d.png"], cwd=tmp_path)
+        seen[perspective] = [Image.open(tmp_path / f"{perspective}_{i:02d}.png").convert("RGB") for i in (1, 25, 50)]
+    for a, b in zip(seen[True], seen[False], strict=True):  # the same picture at the same moment
+        assert max(ImageStat.Stat(ImageChops.difference(a, b)).mean) < 2
+    assert max(ImageStat.Stat(ImageChops.difference(seen[False][0], seen[False][2])).mean) > 4  # and it does move
+
+
+def test_the_media_image_is_built_from_checked_sources_for_the_media_worker_only():
+    text_ = (BACKEND / "Dockerfile").read_text(encoding="utf-8")
+    assert text_.rindex("\nFROM ") == text_.index("\nFROM ${RUNTIME_IMAGE} AS runtime")  # the API image stays the default
+    for add in re.findall(r"^ADD (.*)$", text_, re.M):
+        assert add.startswith("--checksum=sha256:")
+    assert "--enable-gpl" not in re.search(r"\./configure.*?make -j", text_, re.S).group(0)
+    lock = json.loads((BACKEND.parent / "frontend/package-lock.json").read_text(encoding="utf-8"))["packages"]
+    assert all(lock[f"node_modules/{p}"]["integrity"].startswith("sha512-") for p in ("playwright", "playwright-core", "next"))
+    workers = (BACKEND.parents[1] / "infra/deploy/topology/compose.workers.yml").read_text(encoding="utf-8")
+    assert "${BN_MEDIA_WORKER_IMAGE:?" in workers  # never silently the image that cannot render

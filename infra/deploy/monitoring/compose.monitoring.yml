@@ -15,7 +15,7 @@
 #   + app metrics:         ... --profile metrics-agent up -d     (application host: scrapes /metrics, remote-writes; M39 lane I)
 #   validate only:         ./dev.sh deploy check
 #
-# Alerting: Alertmanager's receiver is a null sink until B-13 picks a channel -> alerts are NOT delivered yet.
+# Alerting: alertmanager.yml sends to nobody until the owner picks a channel (B-13); webhook and e-mail are prepared in it.
 name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}-monitoring
 
 x-hardened: &hardened
@@ -112,6 +112,9 @@ services:
     cap_drop: [ALL]
     volumes:
       - ${BN_MONITORING_CONFIG_DIR}/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # Off by default (empty). Each file holds one value and is readable by uid 65534.
+      - ${BN_ALERT_WEBHOOK_URL_FILE:-/dev/null}:/run/secrets/alert-webhook-url:ro
+      - ${BN_ALERT_SMTP_PASSWORD_FILE:-/dev/null}:/run/secrets/alert-smtp-password:ro
       - alertmanager-data:/alertmanager
     networks: [monitoring]
     deploy:

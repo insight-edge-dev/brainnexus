@@ -221,7 +221,7 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
     cur = "[bg]"
     if moving is not None and moving.picture is not None:
         p = moving.picture
-        fg.append(f"[{still(p.path)}:v]{p.filter(nf)},scale={p.w}:{p.h},setsar=1,format=rgba[mv]")
+        fg.append(f"[{still(p.path)}:v]{p.filter(nf, fps)},scale={p.w}:{p.h},setsar=1,format=rgba[mv]")
         over("mv", p.x, p.y)
     elif moving is not None and moving.clip is not None:
         x, y, bw, bh = moving.box

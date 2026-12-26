@@ -910,7 +910,7 @@ def _scene_clip(sc: Any, nf: int, fps: int, frame: tuple[int, int], plate: Path,
         nonlocal k
         assert picture is not None
         args.extend(still(picture.path))
-        chain = f"[{k}:v]{picture.filter(nf)},scale={picture.w}:{picture.h},setsar=1"
+        chain = f"[{k}:v]{picture.filter(nf, fps)},scale={picture.w}:{picture.h},setsar=1"
         k += 1
         if picture.mask is not None:
             args.extend(still(picture.mask))

@@ -29,7 +29,8 @@ dig +short console.example.com        # must print the server address before sec
 
 ## 3. Images, settings, secrets
 
-GitHub → Actions → **Release images** → commit SHA of `main`. It prints two lines `BN_…_IMAGE=ghcr.io/…@sha256:…`.
+GitHub → Actions → **Release images** → commit SHA of `main`. It prints three lines `BN_…_IMAGE=ghcr.io/…@sha256:…`:
+API, website, and `BN_MEDIA_WORKER_IMAGE` for the worker that makes pictures and videos.
 
 ```bash
 E=/etc/brain-nexus; D=infra/deploy
@@ -76,8 +77,10 @@ bn run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin 
 
 Then the administrator signs in with two steps, creates one test client and checks that a second client cannot see it.
 **Monitoring:** fill `/etc/brain-nexus/monitoring.env` and `monitoring/` (`infra/deploy/monitoring/*.example`), start
-`compose.monitoring.yml` with the profiles `server app-local postgres workers metrics-agent`, set a real receiver in Alertmanager
-(the template sends to nobody), send one test alert and have the named person confirm it.
+`compose.monitoring.yml` with the profiles `server app-local postgres workers metrics-agent`. Alerts reach **nobody** until you write `webhook` or
+`email` in the two `receiver:` lines of `alertmanager.yml` and fill its secret file (steps at the top of the file). Then send a test alert,
+`docker exec <alertmanager> amtool alert add alertname=TEST severity=P0 --alertmanager.url=http://127.0.0.1:9093`, and have the named person confirm it.
+**Can it render?** `bn exec worker-media python -m brain_nexus.media.render.selfcheck` → `"ok": true`.
 
 ## 6. Backup, restore, stop, go back
 
@@ -110,12 +113,17 @@ with server settings; the image refuses `BN_ENV=dev` and development tokens. Tes
 
 ## 9. Tried and not tried
 
-`tools/ci/rc_up_check.sh <backend image> <frontend image>` starts these files, without the HTTPS proxy, with throwaway secrets and removes everything again.
+`tools/ci/rc_up_check.sh <backend image> <frontend image> <media image>` starts these files, without the HTTPS proxy, with throwaway secrets and removes everything again.
 
 - **Tried here, 2026-12-26, with staging and with production rules:** both images build and run; migrations to `0061`; refusal without a backup; Temporal set up; all
   seven services healthy; API ready; three work queues polled; TLS to the database, client certificates to Temporal; first
   administrator once; a stopped worker comes back. About 1 GB of memory at rest. `/readyz` also says `objectstore: unavailable`: no object store was set up; it does not decide readiness.
+- **The media image renders, tried without network:** `tools/ci/media_image_check.sh <media image> <folder>` made one still (1080×1080) and one clip
+  (1080×1920, 5.5 s, H.264 + AAC) from test fixtures, both marked TEST FIXTURE. Highest memory 811 MB, 59 s for the clip on this busy laptop. The limit is
+  4 GB with 1.5 GB of it for files, one job at a time; longer pieces and load were not measured. With real provider media: not tried here.
+- **Alerts:** a test alert reached a webhook on this computer with `webhook` set, and nobody with the template as it is. E-mail: settings checked only.
 - **Not tried:** a real Linux server, the HTTPS proxy, sections 2, 5 (address and certificate) and 6 with real storage, the release workflow, a real
-  sign-in, monitoring, alerts, rollback between two releases, load. The database restore was tried with small test data only.
-- **Known limits:** no FFmpeg in the image, so the server cannot render video; media stays on the server's disk until the Cloudinary route
+  sign-in, the rest of monitoring, rollback between two releases, load. The database restore was tried with small test data only.
+- **Known limits:** the FFmpeg build uses OpenH264; the owner must decide the H.264 licence question (D-9) before this image is used outside the project.
+  Media stays on the server's disk until the Cloudinary route
   (`compose.media-egress.yml`) is reviewed; Temporal 1.32.4 and the 150 database connections are proposals (T13). All of this needs a human review.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start a release candidate on this computer exactly as infra/deploy describes it, check it, remove it (Mission 44).
-#   tools/ci/rc_up_check.sh BACKEND_IMAGE FRONTEND_IMAGE        BN_RC_ENV=staging|production  BN_RC_PORT=3311  BN_RC_KEEP=1
+#   tools/ci/rc_up_check.sh BACKEND_IMAGE FRONTEND_IMAGE MEDIA_IMAGE    BN_RC_ENV=staging|production  BN_RC_PORT=3311  BN_RC_KEEP=1
 # The real compose files with the workers, the database TLS and the Temporal mTLS overlays, and the bundled PostgreSQL and
 # Temporal. Everything carries a throwaway project name (containers, networks, volumes); secrets and certificates are made
 # here and removed at the end (BN_RC_KEEP=1 leaves the project running and prints how to remove it). Only the frontend is
@@ -8,7 +8,7 @@
 # BN_RC_ENV=production uses production RULES on this computer; it is no deployment and releases nothing.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BE="${1:?usage: $0 BACKEND_IMAGE FRONTEND_IMAGE}"; FE="${2:?frontend image}"
+BE="${1:?usage: $0 BACKEND_IMAGE FRONTEND_IMAGE MEDIA_IMAGE}"; FE="${2:?frontend image}"; ME="${3:?media image}"
 ENVN="${BN_RC_ENV:-staging}"; PORT="${BN_RC_PORT:-3311}"
 case "$ENVN" in staging|production) ;; *) echo "rc: BN_RC_ENV must be staging|production" >&2; exit 2 ;; esac
 export MSYS_NO_PATHCONV=1
@@ -67,6 +67,7 @@ cat >"$tmp/deploy.env" <<EOF
 BN_DEPLOY_ENV=$ENVN
 BN_BACKEND_IMAGE=$BE
 BN_FRONTEND_IMAGE=$FE
+BN_MEDIA_WORKER_IMAGE=$ME
 BN_PG_HOST=postgres
 BN_DB_NAME=brain_nexus_$ENVN
 BN_DB_OWNER_ROLE=brain_nexus_owner
@@ -127,6 +128,8 @@ get() { dc exec -T "$1" python -c 'import sys,urllib.request as u; print(u.urlop
 step "backend /livez:  $(get backend http://127.0.0.1:8000/livez)"
 step "backend /readyz: $(get backend http://127.0.0.1:8000/readyz)"
 for r in core media; do get "worker-$r" http://127.0.0.1:8091/status | tee "$tmp/w.json"; grep -q '"polling"' "$tmp/w.json" || fail "worker-$r does not poll"; done
+dc exec -T worker-media python -m brain_nexus.media.render.selfcheck || fail "worker-media cannot render"
+step "worker-media can render: encoder, browser and fonts found in the running container"
 for q in proto-core proto-core-scheduler proto-media; do
   n="$(one --entrypoint sh temporal-namespace -c 'temporal task-queue describe --task-queue "$1" --address "$BN_TEMPORAL_TARGET" --namespace "$BN_TEMPORAL_NAMESPACE" \
     --tls-ca-path "$BN_TEMPORAL_TLS_CA_FILE" --tls-cert-path "$BN_TEMPORAL_TLS_CERT_FILE" --tls-key-path "$BN_TEMPORAL_TLS_KEY_FILE" \

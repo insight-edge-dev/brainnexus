@@ -1,5 +1,5 @@
-# Release images (deployment gap A10): build both images from one commit of main whose CI passed, check them, push them to
-# this repository's private GitHub registry and print the two digests for deploy.env and the release ledger.
+# Release images (deployment gap A10): build the three images from one commit of main whose CI passed, check them, push them to
+# this repository's private GitHub registry and print the three digests for deploy.env and the release ledger.
 # It deploys nothing and approves nothing: production stays on HOLD (T19 -> T47 -> T50 -> T51).
 # Off until the owner sets the repository variable BN_RELEASE_IMAGES_ENABLED=true; it only ever starts by hand.
 name: Release images
@@ -22,7 +22,7 @@ jobs:
   images:
     if: ${{ vars.BN_RELEASE_IMAGES_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read
@@ -43,21 +43,24 @@ jobs:
       - name: Build from the repository root (allowlist build context)
         run: |
           docker build -f apps/backend/Dockerfile -t brain-nexus-backend:rc .
+          docker build -f apps/backend/Dockerfile --target media --build-arg BUILD_JOBS=4 -t brain-nexus-media:rc .
           docker build -f apps/frontend/Dockerfile -t brain-nexus-frontend:rc .
       - name: Check the images that will be pushed (development sign-in impossible; vulnerabilities)
         run: |
           tools/ci/image_auth_check.sh brain-nexus-frontend:rc brain-nexus-backend:rc
-          tools/ci/image_scan.sh brain-nexus-backend:rc brain-nexus-frontend:rc
+          tools/ci/media_image_check.sh brain-nexus-media:rc
+          tools/ci/image_scan.sh brain-nexus-backend:rc brain-nexus-frontend:rc brain-nexus-media:rc
       - name: Push and print the digests
         shell: bash
         run: |
           set -euo pipefail
           base="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for app in backend frontend; do
+          for app in backend frontend media; do
             ref="$base/brain-nexus-$app:$GITHUB_SHA"
             docker tag "brain-nexus-$app:rc" "$ref"
             docker push --quiet "$ref"
-            echo "BN_${app^^}_IMAGE=$(docker image inspect -f '{{index .RepoDigests 0}}' "$ref")" | tee -a "$GITHUB_STEP_SUMMARY"
+            name="BN_${app^^}_IMAGE"; [ "$app" = media ] && name=BN_MEDIA_WORKER_IMAGE
+            echo "$name=$(docker image inspect -f '{{index .RepoDigests 0}}' "$ref")" | tee -a "$GITHUB_STEP_SUMMARY"
           done
           docker logout ghcr.io

@@ -65,7 +65,7 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
     },
 }
 # with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
-OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend)@sha256:")
+OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend|media)@sha256:")
 MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
@@ -254,11 +254,18 @@ def check_dockerfiles(root: Path = ROOT) -> list[str]:
         for m in re.finditer(r"^ARG (\w+_IMAGE)=(\S+)$", text, re.M):
             if "@sha256:" not in m.group(2):
                 v.append(f"D1 {rel}: {m.group(1)} not pinned by digest")
+        stages = set(re.findall(r"^FROM \S+ AS (\S+)$", text, re.M))  # another stage of the same file
         for m in re.finditer(r"^FROM (\S+)", text, re.M):
             ref = m.group(1)
-            if not ref.startswith("${") and "@sha256:" not in ref:
+            if ref != "scratch" and ref not in stages and not ref.startswith("${") and "@sha256:" not in ref:
                 v.append(f"D1 {rel}: FROM {ref} not pinned by digest")
         final = text[text.rfind("\nFROM "):]
+        # the second image of this file: what worker-media runs (deployment gap B2)
+        media = re.search(r"^FROM \S+ AS media\n.*?(?=^FROM )", text, re.M | re.S)
+        if rel.startswith("apps/backend/"):
+            m = media.group(0) if media else ""
+            if not re.search(r"^USER [1-9]\d*:[1-9]\d*$", m, re.M) or "HEALTHCHECK" not in m or "/usr/local/bin/pip*" not in m:
+                v.append(f"D1 {rel}: the media stage needs a non-root USER, a HEALTHCHECK and no pip")
         users = re.findall(r"^USER (\S+)", final, re.M)
         if not users or users[-1].split(":")[0] in ("root", "0"):
             v.append(f"D1 {rel}: final stage has no non-root USER")
