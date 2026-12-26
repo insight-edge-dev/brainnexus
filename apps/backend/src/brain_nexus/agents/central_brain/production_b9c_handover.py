@@ -16,8 +16,8 @@ Identity: a worker holds no person's credentials. The run is executed by the bra
 identity, limited to the content roles the person who accepted has (``delegation``, stored on the run). The person stays
 the requester (``actor_id``), so ``core.approval_decision`` still refuses their approval of this content.
 
-A run in ``ai_mode=real`` goes to the ``generation`` worker only (``workflows/generation``; PROPOSED ADR-0073; development,
-off by default), and only when a named person started it. The core worker refuses it: it holds no provider key. Without
+A run in ``ai_mode=real`` goes to the ``generation`` worker only (``workflows/generation``; PROPOSED ADR-0073; off by
+default), and only when a named person started it or its automation has a standing approval (PROPOSED ADR-0076). The core worker refuses it: it holds no provider key. Without
 that worker the request runs the stages itself, as before.
 """
 
@@ -93,6 +93,21 @@ def wanted(p: Principal, ai_mode: str) -> bool:
         return not real
 
 
+def generation_ready() -> bool:
+    """Is there a worker that makes real content: switched on here, or asking for work at this moment?"""
+    from brain_nexus.config.settings import load_worker_config
+    from brain_nexus.workflows.automation import temporal_schedules as TS
+
+    if not TS.scheduler_config().sync_enabled:
+        return False
+    if load_worker_config().generation_enabled:
+        return True
+    try:
+        return asyncio.run(_workers_polling(True))
+    except Exception:  # noqa: BLE001 - Temporal does not answer
+        return False
+
+
 def hand_over(row: dict[str, Any]) -> str | None:
     """The workflow id, or None when Temporal is unreachable (the relay takes the run later). Never raises."""
     from brain_nexus.workflows import generation
@@ -106,8 +121,12 @@ def hand_over(row: dict[str, Any]) -> str | None:
 def _real_problem(svc: Any, row: dict[str, Any], given: dict[str, Any]) -> tuple[str, str] | None:
     """Why the generation worker does not start this real run. One that is already under way is left to the checks of each
     order, so that a restart can still collect what was paid for."""
+    from brain_nexus.connectors import client_spend as cs
     from brain_nexus.connectors import development_mode as dev
 
+    with svc.db.scoped(row["tenant_id"], row["brand_id"]) as conn:
+        if cs.paid_run(conn, str(row["execution_id"])) is not None:  # confirmed, with its own money; asked again at each order
+            return None
     if given.get("human") is not True:
         return "HUMAN_OPERATOR_REQUIRED", "real media are made only for a run that a named person started"
     if row["status"] == "PLANNED" and not dev.live_providers(svc.db, svc.settings, row["tenant_id"]):
@@ -122,6 +141,8 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
     runs and nothing else; every other worker takes everything else."""
     from brain_nexus.agents.central_brain.contracts import ExecutionStatus
     from brain_nexus.agents.central_brain.production_b9c import KIND, ProductionCoordinator, ProductionError
+    from brain_nexus.connectors import client_spend
+    from brain_nexus.core.work_control import PAUSED
     from brain_nexus.workflows.automation.runner_identity import runner_actor_id, runner_session
 
     store = svc.brain.store
@@ -138,16 +159,19 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
     def held(code: str, why: str) -> dict[str, Any]:
         new = {**res, "run_status": "COMPLETED_WITH_HOLDS"}
         store.transition(tenant_id, brand_id, run_id, ExecutionStatus.HELD, reason=f"{code}: {why}", fields={"result": new})
+        client_spend.end_run(svc.db, tenant_id, brand_id, run_id)
         return {"status": "HELD", "run_status": new["run_status"], "error_code": code}
 
     p = Principal(actor_id=runner_actor_id(brand_id), roles=frozenset(given["roles"]), human=False,
                   scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=given.get("property_id")))
     try:
-        svc.require_client_executable(tenant_id)
+        svc.require_client_executable(tenant_id, brand_id)
     except Exception as e:  # noqa: BLE001 - a suspended client starts nothing; the run says so
         code = getattr(e, "error_code", None) or getattr(e, "code", None)
         if not code:
             raise
+        if code == PAUSED:  # Mission 45: it stays queued; the end of the stop hands it over again
+            return {"status": row["status"], "run_status": res.get("run_status"), "error_code": code}
         return held(str(code), "the client may not start work")
     if generation and (no := _real_problem(svc, row, given)) is not None:
         return held(*no)
@@ -194,5 +218,5 @@ def start_relay(db: Any, stop: threading.Event, get: Any = os.environ.get) -> th
     return t
 
 
-__all__ = ["DELEGABLE", "delegation", "execute", "hand_over", "relay_pending", "start_relay", "waits_for_worker",
+__all__ = ["DELEGABLE", "delegation", "execute", "generation_ready", "hand_over", "relay_pending", "start_relay", "waits_for_worker",
            "wanted"]

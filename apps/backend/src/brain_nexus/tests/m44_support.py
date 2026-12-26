@@ -7,7 +7,13 @@ from sqlalchemy import text
 
 STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_collection_clients", "studio_collection_items",
           "studio_collections")
+M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes")
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
+
+GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
+            "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
+            "guardian_alert_events", "guardian_alerts")  # Mission 45
+RELEASES = ("release_events", "release_decisions", "release_records")
 
 
 def drop_m45_conversions(engine) -> None:
@@ -27,7 +33,16 @@ def drop_m44_rows(engine) -> None:
     drop_m45_conversions(engine)
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
+        if c.execute(text("SELECT to_regclass('piece_takeovers')")).scalar() is not None:  # 0068
+            c.execute(text("DELETE FROM content_revisions WHERE kind = 'manual_edit'"))
+        if c.execute(text("SELECT to_regclass('knowledge_entries')")).scalar() is not None:  # Mission 45: the library (0079)
+            for t in ("client_intelligence_items", "shared_knowledge_items"):
+                c.execute(text(f"DELETE FROM knowledge_chunks WHERE item_id IN (SELECT item_id FROM {t} WHERE entry_id IS NOT NULL)"))
+                c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+            for t in ("knowledge_tries", "knowledge_feed_jobs", "knowledge_entry_versions", "knowledge_entries"):
+                c.execute(text(f"DELETE FROM {t}"))
+        for t in ("work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
+                  *RELEASES, *GUARDIAN, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

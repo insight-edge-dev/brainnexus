@@ -9,26 +9,33 @@
  * published: nothing is published until a verified platform receipt exists, and live publishing is OFF here.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import type { ContentFacet, ContentItemList, ContentItemSummary, ContentOverview } from "../../contracts/generated";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import type { ContentBoard, ContentFacet, ContentItemList, ContentItemSummary, ContentOverview } from "../../contracts/generated";
 import { CONTENT_STATUSES, contentApi, type ContentStatus } from "../../lib/content-client";
+import { CONTENT_VIEWS, EMPTY_VIEW, filtersOf, hasMore, isFiltered, viewQuery, type ContentView } from "../../lib/content-view";
+import { humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { ORIGIN_OPTIONS, RELEASE_OPTIONS } from "../../lib/media-status";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ConnectedOnly, Pager } from "../m37/common";
-import { ContentItems, ViewSwitch, type ItemsView } from "../m43/ContentItems";
-import { QuickView } from "../m43/QuickView";
-import { useShellStatus } from "../shell/ShellStatus";
 import { useChosen } from "../../lib/view-choice";
+import { ConnectedOnly, Pager } from "../m37/common";
+import { ContentItems } from "../m43/ContentItems";
+import { QuickView } from "../m43/QuickView";
+import { portalKind } from "../../lib/portal";
+import { ContentBoard as Board, stepName } from "../m45/ContentBoard";
+import { ContentMode } from "../m45/ContentMode";
+import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
 import { EmptyState, PageHeader } from "../ui/primitives";
+import { Segments } from "../ui/surface";
 import { SectionGate } from "./common";
 import { ContentOverviewPanel } from "./ContentOverviewPanel";
 import { ContentTruncated } from "./ContentTruncated";
 
 const LIMIT = 25;
 type FacetKey = keyof ContentItemList["facets"];
+type SelectKey = "brand" | "platform" | "format" | "destination" | "automation" | "language" | "provider" | "origin" | "release";
 
 function Header({ admin }: { admin: boolean }) {
   return (
@@ -45,12 +52,8 @@ function Header({ admin }: { admin: boolean }) {
   );
 }
 
-/** The initial values come from the URL (`?status=…&client=…&brand=…&platform=…`, links from the overview). */
-export function ContentCenterView({
-  mode,
-  initialStatuses = [],
-  ...initial
-}: { mode: ApiMode; initialStatuses?: readonly ContentStatus[] } & Start) {
+/** `initial` comes from the address, so a reload and a link show the same view and filters again. */
+export function ContentCenterView({ mode, initial = EMPTY_VIEW }: { mode: ApiMode; initial?: ContentView }) {
   if (mode !== "connected-sandbox") {
     return (
       <>
@@ -59,115 +62,84 @@ export function ContentCenterView({
       </>
     );
   }
-  return <ConnectedCenter mode={mode} initialStatuses={initialStatuses} {...initial} />;
+  return <ConnectedCenter mode={mode} initial={initial} />;
 }
 
-type Start = { initialClient?: string | null; initialBrand?: string | null; initialPlatform?: string | null };
+const nothing = () => Promise.resolve(null);
 
-function ConnectedCenter({ mode, initialStatuses, initialClient, initialBrand, initialPlatform }: { mode: ApiMode; initialStatuses: readonly ContentStatus[] } & Start) {
+function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentView }) {
   const { portal } = useShellStatus();
   const admin = portal.data?.platform_role === "platform_admin";
-  const ids = { client: useId(), brand: useId(), platform: useId(), format: useId(), dest: useId(), auto: useId(), from: useId(), to: useId(), q: useId(), origin: useId(), release: useId(), language: useId(), provider: useId() };
-  // The client filter is a platform administrator's choice; the backend pins anyone else to their own client.
-  // A link names what it shows; without one the list keeps the client and brand chosen on the page before.
+  const id = useId();
+  // A link names what it shows; without one the page keeps the client and brand chosen on the page before.
   const [chosen, choose] = useChosen();
-  const named = !!(initialClient || initialBrand);
-  const [picked, setPicked] = useState<{ client: string; brand: string } | null>(null);
-  const client = picked?.client ?? (named ? initialClient : chosen.tenant) ?? "";
-  const brand = picked?.brand ?? (named ? initialBrand : chosen.brand) ?? "";
-  const pick = (c: string, b: string) => {
-    setPicked({ client: c, brand: b });
-    choose({ tenant: c || null, client: known.clients.get(c) ?? null, brand: b || null, brandName: known.brands.get(b) ?? null });
-  };
-  const setBrand = (b: string) => pick(client, b);
-  const [platform, setPlatform] = useState(initialPlatform ?? "");
-  const [format, setFormat] = useState("");
-  const [destination, setDestination] = useState("");
-  const [automation, setAutomation] = useState("");
-  const [origin, setOrigin] = useState("");
-  const [release, setRelease] = useState("");
-  const [language, setLanguage] = useState("");
-  const [provider, setProvider] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [query, setQuery] = useState("");
-  const [draftQuery, setDraftQuery] = useState("");
-  const [statuses, setStatuses] = useState<ContentStatus[]>(() => [...initialStatuses]);
+  const [picked, setPicked] = useState(!!(initial.client || initial.brand));
+  const [own, setOwn] = useState<ContentView>(initial);
+  const v = useMemo<ContentView>(() => (picked ? own : { ...own, client: chosen.tenant ?? "", brand: chosen.brand ?? "" }), [picked, own, chosen.tenant, chosen.brand]);
+  const [draftQuery, setDraftQuery] = useState(initial.q);
   const [offset, setOffset] = useState(0);
   const [known, setKnown] = useState<Record<FacetKey, Map<string, string>>>(() => emptyFacets());
+  const [moreOpen, setMoreOpen] = useState(() => hasMore(initial));
+  const change = (part: Partial<ContentView>) => {
+    const next = { ...v, ...part };
+    setOffset(0);
+    setOwn(next);
+    if (next.client === v.client && next.brand === v.brand) return;
+    setPicked(true);
+    choose({
+      tenant: next.client || null,
+      client: known.clients.get(next.client) ?? (next.client === chosen.tenant ? chosen.client : null),
+      brand: next.brand || null,
+      brandName: known.brands.get(next.brand) ?? null,
+    });
+  };
+  useEffect(() => {
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${viewQuery(v)}`);
+  }, [v]);
 
-  const tenantParam = admin && client ? client : null;
-  const load = useCallback(
-    () =>
-      contentApi.list({
-        tenant_id: tenantParam, brand_id: brand || undefined, platform: platform || undefined, format: format || undefined,
-        destination: destination || undefined, automation_id: automation || undefined, origin: origin || undefined, release: release || undefined,
-        language: language || undefined, provider: provider || undefined, created_from: from || undefined,
-        created_to: to || undefined, q: query || undefined, status: statuses, limit: LIMIT, offset,
-      }),
-    [tenantParam, brand, platform, format, destination, automation, origin, release, language, provider, from, to, query, statuses, offset],
-  );
-  const list = useSandbox<ContentItemList>(mode, load);
+  // The client filter is a platform administrator's choice; the backend pins anyone else to their own client.
+  const tenantParam = admin && v.client ? v.client : null;
+  const steps = v.view === "steps";
+  const loadList = useCallback(() => (steps ? nothing() : contentApi.list({ ...filtersOf(v), tenant_id: tenantParam, limit: LIMIT, offset })), [steps, v, tenantParam, offset]);
+  const loadBoard = useCallback(() => (steps ? contentApi.board({ ...filtersOf(v), tenant_id: tenantParam }) : nothing()), [steps, v, tenantParam]);
+  const list = useSandbox<ContentItemList | null>(mode, loadList);
+  const board = useSandbox<ContentBoard | null>(mode, loadBoard);
   const loadOverview = useCallback(() => contentApi.overview(tenantParam), [tenantParam]);
   const overview = useSandbox<ContentOverview>(mode, loadOverview);
 
-  const [view, setView] = useState<ItemsView>("list");
   const [quick, setQuick] = useState<ContentItemSummary | null>(null);
   // New deliverables appear by themselves.
   usePoll(list.poll, pollMs(admin), !!list.state.data && !quick);
+  usePoll(board.poll, pollMs(admin), !!board.state.data && !quick);
   usePoll(overview.poll, pollMs(admin), !!overview.state.data && !quick);
 
   // Filter options stay available while a filter narrows the result (facets are unioned per client scope).
   const data = list.state.data;
-  useEffect(() => {
-    if (!data) return;
-    setKnown((prev) => {
-      const next = { ...prev };
-      for (const k of Object.keys(data.facets) as FacetKey[]) {
-        const m = new Map(prev[k]);
-        for (const f of data.facets[k] as ContentFacet[]) m.set(f.id, f.label);
-        next[k] = m;
-      }
-      return next;
-    });
-  }, [data]);
+  const now = steps ? board.state.data : data;
+  const [read, setRead] = useState<ContentItemList["facets"] | null>(null);
+  if (now && now.facets !== read) {
+    setRead(now.facets);
+    const next = { ...known };
+    for (const k of Object.keys(now.facets) as FacetKey[]) next[k] = new Map([...known[k], ...(now.facets[k] as ContentFacet[]).map((f) => [f.id, f.label] as const)]);
+    setKnown(next);
+  }
 
   const reset = () => {
-    setBrand("");
-    setPlatform("");
-    setFormat("");
-    setDestination("");
-    setAutomation("");
-    setOrigin("");
-    setRelease("");
-    setLanguage("");
-    setProvider("");
-    setFrom("");
-    setTo("");
-    setQuery("");
     setDraftQuery("");
-    setStatuses([]);
-    setOffset(0);
+    change({ ...EMPTY_VIEW, view: v.view, client: v.client });
   };
-  const filtered = !!(brand || platform || format || destination || automation || origin || release || language || provider || from || to || query || statuses.length);
-  const onSearch = (e: FormEvent) => {
-    e.preventDefault();
-    setOffset(0);
-    setQuery(draftQuery.trim());
-  };
-  const toggle = (s: ContentStatus) => {
-    setOffset(0);
-    setStatuses((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
-  };
+  const filtered = isFiltered(v);
+  const toggle = (s: ContentStatus) => change({ status: v.status.includes(s) ? v.status.filter((x) => x !== s) : [...v.status, s] });
   const counts = useMemo(() => new Map((data?.status_counts ?? []).map((c) => [c.status, c])), [data]);
+  const archivedCount = now?.archived_count ?? 0;
 
-  function fixed(id: string, label: string, value: string, set: (v: string) => void, opts: readonly [string, string][], testId: string) {
+  function choice(name: SelectKey, label: string, opts: readonly (readonly [string, string])[]) {
     return (
       <div className="field">
-        <label htmlFor={id}>{label}</label>
-        <select id={id} className="select" value={value} data-testid={testId} onChange={(e) => (setOffset(0), set(e.target.value))}>
-          {opts.map(([v, l]) => (
-            <option key={v} value={v}>
+        <label htmlFor={`${id}-${name}`}>{label}</label>
+        <select id={`${id}-${name}`} className="select" value={v[name]} data-testid={`content-filter-${name}`} onChange={(e) => change({ [name]: e.target.value })}>
+          {opts.map(([o, l]) => (
+            <option key={o} value={o}>
               {l}
             </option>
           ))}
@@ -175,129 +147,139 @@ function ConnectedCenter({ mode, initialStatuses, initialClient, initialBrand, i
       </div>
     );
   }
-
-  function select(id: string, label: string, value: string, set: (v: string) => void, key: FacetKey, testId: string) {
-    const opts = withChosen(known[key], value, key === "brands" ? chosen.brandName : null).sort((a, b) => a[1].localeCompare(b[1]));
-    return (
-      <div className="field">
-        <label htmlFor={id}>{label}</label>
-        <select id={id} className="select" value={value} data-testid={testId} onChange={(e) => (setOffset(0), set(e.target.value))}>
-          <option value="">All</option>
-          {opts.map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
-          ))}
-        </select>
-      </div>
-    );
-  }
+  const from = (name: SelectKey, label: string, key: FacetKey) =>
+    choice(name, label, [["", "All"], ...withChosen(known[key], v[name], name === "brand" ? chosen.brandName : null).sort((a, b) => a[1].localeCompare(b[1]))]);
+  const day = (name: "from" | "to", label: string) => (
+    <div className="field">
+      <label htmlFor={`${id}-${name}`}>{label}</label>
+      <input id={`${id}-${name}`} type="date" className="input" value={v[name]} data-testid={`content-filter-${name}`} onChange={(e) => change({ [name]: e.target.value })} />
+    </div>
+  );
 
   return (
     <div className="stack" data-testid="content-center" data-portal={admin ? "super_admin" : "client"}>
       <Header admin={admin} />
-      <ContentOverviewPanel state={overview.state} retry={overview.retry} admin={admin && !client} />
+      {portal.data && portalKind(portal.data) !== "client_viewer" && (!admin || v.client) ? <ContentMode tenant={tenantParam} /> : null}
+      <ContentOverviewPanel state={overview.state} retry={overview.retry} admin={admin && !v.client} />
       <section className="card" aria-labelledby="content-list-h">
         <div className="card-head">
-          <h2 id="content-list-h">Content</h2>
-          <span className="small muted">Every piece shows its status, the reason and what comes next.</span>
-          <ViewSwitch view={view} onChange={setView} />
+          <h2 id="content-list-h">{v.archived ? "Archived content" : "Content"}</h2>
+          <Segments label="View" value={v.view} options={CONTENT_VIEWS} onChange={(view) => change(view === "steps" ? { view, status: [], archived: false } : { view })} testId="view" />
         </div>
-        <div className="toolbar" data-testid="content-filters" style={{ flexWrap: "wrap" }}>
-          {admin ? (
-            <div className="field">
-              <label htmlFor={ids.client}>Client</label>
-              <select
-                id={ids.client}
-                className="select"
-                value={client}
-                data-testid="content-filter-client"
-                onChange={(e) => {
-                  setKnown((prev) => ({ ...emptyFacets(), clients: prev.clients }));
-                  reset();
-                  pick(e.target.value, "");
-                }}
-              >
-                <option value="">All clients</option>
-                {withChosen(known.clients, client, chosen.client).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l} ({v})
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {select(ids.brand, "Brand", brand, setBrand, "brands", "content-filter-brand")}
-          {select(ids.platform, "Platform", platform, setPlatform, "platforms", "content-filter-platform")}
-          {select(ids.format, "Format", format, setFormat, "formats", "content-filter-format")}
-          {select(ids.dest, "Destination", destination, setDestination, "destinations", "content-filter-destination")}
-          {select(ids.auto, "Automation", automation, setAutomation, "automations", "content-filter-automation")}
-          {select(ids.language, "Language", language, setLanguage, "languages", "content-filter-language")}
-          {known.providers.size ? select(ids.provider, "Made with", provider, setProvider, "providers", "content-filter-provider") : null}
-          {fixed(ids.origin, "Origin", origin, setOrigin, ORIGIN_OPTIONS, "content-filter-origin")}
-          {fixed(ids.release, "Release", release, setRelease, RELEASE_OPTIONS, "content-filter-release")}
-          <div className="field">
-            <label htmlFor={ids.from}>Created from</label>
-            <input id={ids.from} type="date" className="input" value={from} data-testid="content-filter-from" onChange={(e) => (setOffset(0), setFrom(e.target.value))} />
-          </div>
-          <div className="field">
-            <label htmlFor={ids.to}>Created before</label>
-            <input id={ids.to} type="date" className="input" value={to} data-testid="content-filter-to" onChange={(e) => (setOffset(0), setTo(e.target.value))} />
-          </div>
-          <form className="field" onSubmit={onSearch} role="search">
-            <label htmlFor={ids.q}>Title or topic</label>
+        <div className="toolbar" data-testid="content-filters">
+          <form className="field" onSubmit={(e) => (e.preventDefault(), change({ q: draftQuery.trim() }))} role="search">
+            <label htmlFor={`${id}-q`}>Title or topic</label>
             <span className="row" style={{ gap: "0.35rem" }}>
-              <input id={ids.q} className="input" maxLength={200} value={draftQuery} placeholder="Search" data-testid="content-filter-q" onChange={(e) => setDraftQuery(e.target.value)} />
+              <input id={`${id}-q`} className="input" maxLength={200} value={draftQuery} placeholder="Search" data-testid="content-filter-q" onChange={(e) => setDraftQuery(e.target.value)} />
               <button type="submit" className="btn btn-sm" data-testid="content-filter-search">
                 <Icon name="search" size={14} /> Search
               </button>
             </span>
           </form>
+          {admin ? (
+            <div className="field">
+              <label htmlFor={`${id}-client`}>Client</label>
+              <select
+                id={`${id}-client`}
+                className="select"
+                value={v.client}
+                data-testid="content-filter-client"
+                onChange={(e) => {
+                  setKnown((prev) => ({ ...emptyFacets(), clients: prev.clients }));
+                  setDraftQuery("");
+                  change({ ...EMPTY_VIEW, view: v.view, client: e.target.value });
+                }}
+              >
+                <option value="">All clients</option>
+                {withChosen(known.clients, v.client, chosen.client).map(([c, l]) => (
+                  <option key={c} value={c}>
+                    {l} ({c})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {from("brand", "Brand", "brands")}
+          {from("platform", "Platform", "platforms")}
+          {from("format", "Type", "formats")}
           {filtered ? (
             <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: "end" }} onClick={reset} data-testid="content-filter-reset">
               Clear filters
             </button>
           ) : null}
+          <details className="more-filters" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)} data-testid="content-more-filters">
+            <summary className="small">More filters</summary>
+            <div>
+              {from("destination", "Destination", "destinations")}
+              {from("automation", "Automation", "automations")}
+              {from("language", "Language", "languages")}
+              {known.providers.size || v.provider ? from("provider", "Made with", "providers") : null}
+              {choice("origin", "Origin", ORIGIN_OPTIONS)}
+              {choice("release", "Release", RELEASE_OPTIONS)}
+              {day("from", "Created from")}
+              {day("to", "Created before")}
+            </div>
+          </details>
         </div>
-        <div className="chip-row" role="group" aria-label="Lifecycle status" data-testid="content-status-chips" style={{ padding: "0.75rem 1.25rem" }}>
-          {CONTENT_STATUSES.map((s) => {
-            const c = counts.get(s);
-            const on = statuses.includes(s);
-            return (
-              <button key={s} type="button" className={`btn btn-sm ${on ? "btn-primary" : ""}`} aria-pressed={on} data-testid={`content-status-${s}`} onClick={() => toggle(s)}>
-                {c?.label ?? s} <span className="tab-count">{c ? c.count : "…"}</span>
+        {steps ? null : (
+          <div className="chip-row" role="group" aria-label="Lifecycle status" data-testid="content-status-chips" style={{ padding: "0.75rem 1.25rem" }}>
+            {CONTENT_STATUSES.map((s) => {
+              const c = counts.get(s);
+              const on = v.status.includes(s);
+              return (
+                <button key={s} type="button" className={`btn btn-sm ${on ? "btn-primary" : ""}`} aria-pressed={on} data-testid={`content-status-${s}`} onClick={() => toggle(s)}>
+                  {c?.label ?? humanize(s)} <span className="tab-count">{c ? c.count : "…"}</span>
+                </button>
+              );
+            })}
+            {v.step ? (
+              <button type="button" className="btn btn-sm btn-primary" aria-pressed onClick={() => change({ step: "" })} data-testid="content-step-chip">
+                Only the step: {stepName(v.step, humanize(v.step))} ✕
               </button>
-            );
-          })}
-        </div>
-        {data?.truncated ? <ContentTruncated testId="content-truncated" /> : null}
-        <SectionGate state={list.state} retry={list.retry} what="Content items" testId="content-list-state">
-          {(d) =>
-            d.items.length === 0 ? (
-              <EmptyState title={filtered ? "Nothing matches these filters" : "No content yet"} testId="content-empty">
-                {filtered ? (
-                  <>
-                    Clear the filters to see every item in scope.{" "}
-                    <button type="button" className="btn btn-sm" onClick={reset}>
-                      Clear filters
-                    </button>
-                  </>
-                ) : (
-                  "Content appears here as soon as a production run or an automation run starts (Content Studio, Production Runs or Automation Studio)."
-                )}
-              </EmptyState>
-            ) : (
-              <>
-                <ContentItems items={d.items} admin={admin} view={view} onQuick={setQuick} />
-                <div style={{ padding: "0.75rem 1.25rem" }}>
-                  <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="content-pager" />
-                </div>
-              </>
-            )
-          }
-        </SectionGate>
+            ) : null}
+          </div>
+        )}
+        {archivedCount > 0 || v.archived ? (
+          <div style={{ padding: "0 1.25rem 0.75rem" }}>
+            <button type="button" className="btn btn-sm" aria-pressed={v.archived} onClick={() => change(v.archived ? { archived: false } : { archived: true, view: steps ? "list" : v.view })} data-testid="content-archived-toggle">
+              {v.archived ? "Back to the current content" : `Archived (${archivedCount})`}
+            </button>
+          </div>
+        ) : null}
+        {now?.truncated ? <ContentTruncated testId="content-truncated" /> : null}
+        {steps ? (
+          <SectionGate state={board.state} retry={board.retry} what="Content" testId="content-board-state">
+            {(d) => (d ? <Board d={d} admin={admin} step={v.step} onStep={(step) => change({ step })} onQuick={setQuick} onAll={(step) => change({ step, view: "list" })} filtered={isFiltered({ ...v, step: "" })} onReset={reset} /> : null)}
+          </SectionGate>
+        ) : (
+          <SectionGate state={list.state} retry={list.retry} what="Content items" testId="content-list-state">
+            {(d) =>
+              !d ? null : d.items.length === 0 ? (
+                <EmptyState title={filtered ? "Nothing matches these filters" : "No content yet"} testId="content-empty">
+                  {filtered ? (
+                    <>
+                      Clear the filters to see every piece.{" "}
+                      <button type="button" className="btn btn-sm" onClick={reset}>
+                        Clear filters
+                      </button>
+                    </>
+                  ) : (
+                    "Content appears here as soon as somebody starts a piece or an automation runs."
+                  )}
+                </EmptyState>
+              ) : (
+                <>
+                  <ContentItems items={d.items} admin={admin} view={v.view === "grid" ? "grid" : "list"} onQuick={setQuick} />
+                  <div style={{ padding: "0.75rem 1.25rem" }}>
+                    <Pager total={d.total} limit={d.limit} offset={d.offset} onChange={setOffset} testId="content-pager" />
+                  </div>
+                </>
+              )
+            }
+          </SectionGate>
+        )}
       </section>
-      {quick ? <QuickView key={quick.content_id} contentId={quick.content_id} title={quick.title} tenant={admin ? quick.tenant_id : null} onClose={() => (setQuick(null), list.refresh(), overview.refresh())} /> : null}
+      {quick ? <QuickView key={quick.content_id} contentId={quick.content_id} title={quick.title} tenant={admin ? quick.tenant_id : null} onClose={() => (setQuick(null), list.refresh(), board.refresh(), overview.refresh())} /> : null}
     </div>
   );
 }

@@ -191,6 +191,25 @@ export interface AdminSessionOut {
   "user_id": string | null;
 }
 
+export interface AgencyFigure {
+  /** where the counted records are */
+  "href": string;
+  "key": string;
+  "label": string;
+  /** what exactly is counted */
+  "meaning": string;
+  "needs_somebody": boolean;
+  /** null: it could not be counted completely yet */
+  "value": number | null;
+}
+
+export interface AgencyFigures {
+  "clients": number;
+  "complete": boolean;
+  "figures": AgencyFigure[];
+  "read_at": string;
+}
+
 export interface AgentFactoryCreate {
   "brand_id": string;
   "limits": CapacityLimitsCreate;
@@ -210,7 +229,8 @@ export interface AgentFactoryList {
 
 export interface AgentFactoryResult {
   "action"?: string | null;
-  "activated"?: false;
+  /** the approved number is in force in the queue of the brand */
+  "activated"?: boolean;
   "alternatives"?: FactoryAlternativeOut[];
   "approval_decision"?: string | null;
   "approval_id": string | null;
@@ -230,6 +250,8 @@ export interface AgentFactoryResult {
   "lifecycle_state"?: string | null;
   "load_pattern"?: string | null;
   "measured"?: Record<string, unknown>;
+  /** this server counted the figures; an approval then takes effect */
+  "measured_here"?: boolean;
   "problems"?: string[];
   "proposal_decision"?: string | null;
   "proposal_kind"?: string | null;
@@ -260,6 +282,11 @@ export interface AgentList {
   "items": AgentItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface Allowed {
+  "allowed": boolean;
+  "reason": string | null;
 }
 
 export interface AnalysisRequest {
@@ -349,6 +376,14 @@ export interface AnalyticsRunResult {
   "workflow"?: string | null;
 }
 
+export interface AnswerIn {
+  "answer": "accept" | "done" | "return";
+  "assignment_id": string;
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "reason"?: string | null;
+  "ref": string;
+}
+
 export interface ApprovalAbout {
   "content_id": string | null;
   "execution": ApprovalAboutExecution | null;
@@ -391,6 +426,11 @@ export interface ApprovalDecisionResponse {
   "signoff_id"?: string | null;
   "signoffs"?: Record<string, unknown> | null;
   "synthetic"?: true;
+}
+
+export interface ApprovalEnd {
+  "reason": string;
+  "tenant_id"?: string | null;
 }
 
 export interface ApprovalItem {
@@ -585,6 +625,28 @@ export interface AssetValidateResponse {
   "synthetic": true;
 }
 
+export interface AssignIn {
+  "assignee": string;
+  "due_at"?: UtcTimestamp | null;
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "note"?: string | null;
+  "ref": string;
+  /** the open assignment this page showed; null: none */
+  "replaces"?: string | null;
+}
+
+export interface AssignmentList {
+  "items": WorkAssignment[];
+}
+
+export interface AssignmentView {
+  "current": WorkAssignment | null;
+  "history": WorkAssignment[];
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "people": WorkPerson[];
+  "ref": string;
+}
+
 export interface AudioClearanceBody {
   "assets"?: ClearanceItem[];
   "brand_id"?: string | null;
@@ -737,6 +799,46 @@ export interface B6FStepSummary {
   "holds"?: string[];
   "status": string;
   "step": number;
+}
+
+export interface BackupAnswer {
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "text": string;
+  "value": number | null;
+}
+
+export interface BackupHealth {
+  "answers": Record<string, BackupAnswer>;
+  "backup_at": string | null;
+  "backup_where": string | null;
+  "failed_at": string | null;
+  "restore_at": string | null;
+  "restore_problems": string[];
+}
+
+export interface BalanceIn {
+  /** millionths of a US dollar, or credits */
+  "amount": number;
+  "as_of": UtcTimestamp;
+  "person_name": string;
+  "proof": string;
+  "provider_id": string;
+  "unit": "usd_micro" | "credits";
+}
+
+export interface BalanceStatement {
+  "amount": number;
+  "as_of": string;
+  "person_name": string;
+  "proof": string;
+  "provider_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "unit": string;
+}
+
+export interface BalanceStatementList {
+  "items": BalanceStatement[];
 }
 
 export interface BenchmarkActivationPresence {
@@ -1146,6 +1248,21 @@ export interface BrandOut {
   "version": number;
 }
 
+export interface BrandPlaces {
+  "brand_id": string;
+  "client_limit": number;
+  /** the approved number in force; null: only the limit of the client counts */
+  "current": PlacesEntry | null;
+  "earlier": PlacesEntry[];
+  "hours": number;
+  "in_force": number;
+  /** pieces one place makes in an hour, from how long the finished runs took */
+  "per_place_hour": number | null;
+  "running": number;
+  "waiting": number;
+  "windows": PlacesWindow[];
+}
+
 export interface BrandPolicies {
   "approval_policy": string;
   "brand_id": string;
@@ -1187,6 +1304,24 @@ export interface BriefRequest {
 export interface BriefReviewRequest {
   "decision": "reviewed" | "rejected";
   "note"?: string;
+}
+
+export interface BudgetAllow {
+  /** absent: every brand of the client */
+  "brand_id"?: string | null;
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** after so many days it ends by itself */
+  "days": number;
+  "full_name": string;
+  "max_microcredits": number;
+  /** the most one piece may cost of it */
+  "per_run_max_microcredits": number;
+  "period": "day" | "week" | "month";
+  "provider_id": "openai" | "elevenlabs" | "heygen";
+  "reason": string;
+  /** the client; needed for a platform administrator only */
+  "tenant_id"?: string | null;
 }
 
 export interface BudgetCheckOut {
@@ -1613,6 +1748,85 @@ export interface ChunkView {
   "sha256": string;
 }
 
+export interface ClaimCalculationIn {
+  "expression": string;
+  "result": number | string;
+}
+
+export interface ClaimCalculationOut {
+  "expression": string;
+  "result": string;
+}
+
+export interface ClaimDecisionIn {
+  "brand_id": string;
+  "checked"?: ("sources_opened" | "words_support_it" | "figures_correct")[];
+  "decision": "supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn";
+  "note": string;
+}
+
+export interface ClaimDecisionOut {
+  "actor_id": string;
+  "checked": string[];
+  "decided_at": string;
+  "decision": "supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn";
+  "note": string;
+}
+
+export interface ClaimIn {
+  "brand_id": string;
+  "calculation"?: ClaimCalculationIn | null;
+  "expires_at"?: UtcTimestamp | null;
+  "jurisdiction"?: string | null;
+  "kind": "fact" | "number" | "regulated";
+  "sources": ClaimSourceIn[];
+  "statement": string;
+  "topic"?: string | null;
+}
+
+export interface ClaimList {
+  "brand_id": string;
+  "items": ClaimOut[];
+}
+
+export interface ClaimOut {
+  "brand_id": string;
+  "calculation"?: ClaimCalculationOut | null;
+  "chunk_id": string;
+  "claim_id": string;
+  "decisions": ClaimDecisionOut[];
+  "expires_at"?: string | null;
+  "jurisdiction"?: string | null;
+  "kind": "fact" | "number" | "regulated";
+  /** what the person asking may do with it now */
+  "options": ("supported" | "expert_confirmed" | "rejected" | "challenged" | "upheld" | "withdrawn")[];
+  "sources": ClaimSourceOut[];
+  "state": "waiting_for_review" | "waiting_for_second_review" | "in_use" | "challenged" | "expired" | "rejected" | "withdrawn";
+  "statement": string;
+  "submitted_at": string;
+  "submitted_by": string;
+  "topic"?: string | null;
+  /** runs that were given or cited it */
+  "used_by": number;
+  /** runs that wait because of it */
+  "waiting": number;
+}
+
+export interface ClaimSourceIn {
+  "published_on"?: string | null;
+  /** the words of the source that support the statement */
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
+export interface ClaimSourceOut {
+  "published_on"?: string | null;
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
 export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
@@ -1727,6 +1941,9 @@ export interface ClientIntelItem {
   "published_at"?: string | null;
   "review_state": string;
   "reviewed_at"?: string | null;
+  "revoke_reason"?: string | null;
+  "revoked_at"?: string | null;
+  "revoked_by"?: string | null;
   "source_label": string;
   "status": string;
   "synthetic": boolean;
@@ -1783,6 +2000,35 @@ export interface ClientOut {
   "status_reason": string | null;
   "tenant_id": string;
   "version": number;
+}
+
+export interface ClientPaidRun {
+  "brand_id": string;
+  "created_at": UtcTimestamp;
+  "ended_at": UtcTimestamp | null;
+  "execution_id": string;
+  "max_microcredits": number;
+  "origin": "PERSON" | "AUTOMATION";
+  "reserved_microcredits": number;
+  /** the person who answers for the orders of this run */
+  "started_by": string;
+  "topic": string | null;
+}
+
+export interface ClientSpendingOut {
+  "automations": SpendingAutomation[];
+  "budgets": SpendingApproval[];
+  "closed_because": SpendingMissing | null;
+  "code_needed": boolean;
+  /** where the person gets the code */
+  "command": string | null;
+  "may_approve": boolean;
+  /** real content for clients is switched on here */
+  "open": boolean;
+  "owner_limits": OwnerLimits;
+  "runs": ClientPaidRun[];
+  "standing": SpendingApproval[];
+  "tenant_id": string;
 }
 
 export interface ClientSummary {
@@ -2179,9 +2425,11 @@ export interface ComposeOut {
 }
 
 export interface ComposedItem {
+  "brand_only"?: boolean;
   "claim_support": boolean;
   "content": string;
   "distance"?: number | null;
+  "entry_id"?: string | null;
   "found_by"?: string[];
   "item_id": string;
   "item_ref": string;
@@ -2192,7 +2440,9 @@ export interface ComposedItem {
   "score": number;
   "synthetic": boolean;
   "title"?: string | null;
+  "trust"?: string;
   "usage": string;
+  "version"?: number | null;
 }
 
 export interface ComposedProvenance {
@@ -2268,7 +2518,7 @@ export interface ContentAbout {
 }
 
 export interface ContentActionOut {
-  "action": "approve" | "reject" | "request_revision" | "regenerate";
+  "action": "approve" | "reject" | "request_revision" | "regenerate" | "archive" | "restore";
   "approval_decision": string | null;
   "content_id": string;
   "item": ContentItemDetail;
@@ -2284,12 +2534,15 @@ export interface ContentActionState {
 
 export interface ContentActions {
   "approve": ContentActionState;
+  "archive"?: ContentActionState | null;
   "asset_hash": string | null;
+  "cancel_schedule"?: ContentScheduleAction | null;
   "content_version": number | null;
   "expected_version": number;
   "regenerate": ContentActionState;
   "reject": ContentActionState;
   "request_revision": ContentActionState;
+  "restore"?: ContentActionState | null;
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
 }
@@ -2315,6 +2568,11 @@ export interface ContentApproval {
   "signoffs": ContentSignoff[];
 }
 
+export interface ContentArchiveIn {
+  "expected_version": number;
+  "reason"?: string | null;
+}
+
 export interface ContentAsset {
   "duration_ms": number | null;
   "height": number | null;
@@ -2337,6 +2595,25 @@ export interface ContentAutomationRef {
   "name": string | null;
   "run_id": string;
   "trigger": string;
+}
+
+export interface ContentBoard {
+  "archived_count": number;
+  "columns": ContentBoardColumn[];
+  "facets": ContentFacets;
+  "ideas": ContentIdea[];
+  "ideas_count": number;
+  "live_publishing": "OFF";
+  "synthetic": true;
+  "total": number;
+  "truncated": boolean;
+}
+
+export interface ContentBoardColumn {
+  "count": number;
+  "items": ContentItemSummary[];
+  "label": string;
+  "phase": "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning";
 }
 
 export interface ContentByOrigin {
@@ -2370,7 +2647,7 @@ export interface ContentCosts {
   "mock_requests": number | null;
   "provider_requests": number | null;
   "real_requests": number | null;
-  "real_spend_authorized": false;
+  "real_spend_authorized": boolean;
   "real_spent_microcredits": number | null;
 }
 
@@ -2439,6 +2716,19 @@ export interface ContentHold {
   "status": string;
 }
 
+export interface ContentIdea {
+  "brand_id": string;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "created_at": string | null;
+  "format_label": string;
+  "request_id": string;
+  "requested_by": string;
+  "tenant_id": string;
+  "topic": string;
+  "wanted_by": string | null;
+}
+
 export interface ContentInternal {
   "agents": ContentAgent[] | null;
   "providers": ContentProvider[] | null;
@@ -2451,6 +2741,10 @@ export interface ContentItemDetail {
   "approval": ContentApproval | null;
   "approval_decision": string | null;
   "approval_id": string | null;
+  "archive_reason"?: string | null;
+  "archived"?: boolean;
+  "archived_at"?: string | null;
+  "archived_by"?: string | null;
   "asset_count": number;
   "assets": ContentAsset[];
   "automation": ContentAutomationRef | null;
@@ -2469,9 +2763,12 @@ export interface ContentItemDetail {
   "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
+  "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
-  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "performance": ContentPerformance;
+  "phase"?: "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning" | null;
+  "phase_label"?: string | null;
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
@@ -2497,6 +2794,7 @@ export interface ContentItemDetail {
   "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
   "status_label": string;
   "status_reason": string;
+  "stopped_label"?: string | null;
   "synthetic": boolean;
   "tenant_id": string;
   "thumbnail_sha256": string | null;
@@ -2510,6 +2808,7 @@ export interface ContentItemDetail {
 }
 
 export interface ContentItemList {
+  "archived_count"?: number;
   "facets": ContentFacets;
   "items": ContentItemSummary[];
   "limit": number;
@@ -2524,6 +2823,10 @@ export interface ContentItemList {
 export interface ContentItemSummary {
   "approval_decision": string | null;
   "approval_id": string | null;
+  "archive_reason"?: string | null;
+  "archived"?: boolean;
+  "archived_at"?: string | null;
+  "archived_by"?: string | null;
   "asset_count": number;
   "automation": ContentAutomationRef | null;
   "brand_id": string | null;
@@ -2536,8 +2839,11 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "language"?: string | null;
+  "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
-  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
+  "phase"?: "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning" | null;
+  "phase_label"?: string | null;
   "platform": string | null;
   "production_run_id": string | null;
   "property_id": string | null;
@@ -2551,6 +2857,7 @@ export interface ContentItemSummary {
   "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
   "status_label": string;
   "status_reason": string;
+  "stopped_label"?: string | null;
   "synthetic": boolean;
   "tenant_id": string;
   "thumbnail_sha256": string | null;
@@ -2614,6 +2921,19 @@ export interface ContentOverview {
   "status_counts": ContentStatusCount[];
   "synthetic": true;
   "truncated": boolean;
+}
+
+export interface ContentPaidOfferIn {
+  "expected_version": number;
+}
+
+export interface ContentPaidVersion {
+  /** the code of the person; not needed on a server */
+  "code"?: string | null;
+  /** the person has read the highest cost and wants the real version */
+  "confirm": boolean;
+  /** exactly the highest cost that was shown */
+  "max_microcredits": number;
 }
 
 export interface ContentPerformance {
@@ -2690,6 +3010,7 @@ export interface ContentQuality {
 export interface ContentRegenerateIn {
   "expected_version": number;
   "feedback"?: string | null;
+  "paid"?: ContentPaidVersion | null;
 }
 
 export interface ContentRequestCreate {
@@ -2745,12 +3066,17 @@ export interface ContentRequestOut {
 export interface ContentResearch {
   "category": string | null;
   "freshness": string | null;
+  "item_id"?: string | null;
   "level": string;
+  "permission"?: string | null;
   "source": string | null;
   "source_kind": string | null;
+  "supports_claims"?: boolean;
   "synthetic": boolean;
   "title": string;
   "usage": string;
+  "used_at"?: string | null;
+  "used_by"?: string[];
 }
 
 export interface ContentRetry {
@@ -2773,7 +3099,7 @@ export interface ContentRevisionIn {
 export interface ContentRevisionOut {
   "created_at": string | null;
   "feedback": string | null;
-  "kind": "revision_requested" | "regeneration";
+  "kind": "revision_requested" | "regeneration" | "manual_edit";
   "new_version": number | null;
   "requested_by": string;
   "requested_human": boolean;
@@ -2809,6 +3135,12 @@ export interface ContentSchedule {
   "scheduled_at": string | null;
   "state": string;
   "timezone": string;
+}
+
+export interface ContentScheduleAction {
+  "allowed": boolean;
+  "intent_id": string | null;
+  "reason": string | null;
 }
 
 export interface ContentScore {
@@ -2898,7 +3230,7 @@ export interface ContentVersion {
   "asset_count": number;
   "automation_run_id": string | null;
   "created_at": string | null;
-  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "package_complete": boolean | null;
   "payload_sha256": string | null;
   "production_run_id": string | null;
@@ -3525,6 +3857,7 @@ export interface CredentialEventCreate {
   "grantee_role_id": string;
   "issued_at"?: string | null;
   "operations"?: ("read_metadata" | "read_insights" | "prepare_drafts" | "prepare_schedule" | "publish" | "account_admin")[];
+  "retention_days"?: number | null;
   "rotation_method"?: "provider_console" | "oauth_reauthorization" | "manual_vault_update" | null;
   "tools"?: string[];
 }
@@ -3796,6 +4129,100 @@ export interface DataUseIn {
   "use_id": string;
 }
 
+export interface DecisionAdvice {
+  "because": string[];
+  "headline": string;
+  "option": "approve" | "look" | "wait" | "request_revision" | "reject" | null;
+}
+
+export interface DecisionBinding {
+  "asset_hash": string | null;
+  "brand": string | null;
+  /** when an earlier decision about it became invalid */
+  "changed_since": string | null;
+  "client": string | null;
+  "files": number | null;
+  "piece_version": number | null;
+  "property": string | null;
+  "version": number;
+}
+
+export interface DecisionCard {
+  "approval_id": string;
+  "bound_to": DecisionBinding;
+  "content_id": string | null;
+  "deadline": DecisionDeadline;
+  "decided_by": string | null;
+  /** about this piece first, then the last ones of the brand */
+  "earlier": EarlierDecision[];
+  "effect": string;
+  "evidence": DecisionPoint[];
+  "for_publication": boolean;
+  "group": "content" | "draft" | "working_step";
+  "note": string | null;
+  "nothing_happened": string;
+  /** what happens with the piece at this moment */
+  "now": DecisionNow | null;
+  "options": DecisionOption[];
+  "owner": DecisionOwner;
+  "recommendation": DecisionAdvice;
+  "requested_at": string;
+  "requested_by": string;
+  "risk": DecisionRisk;
+  "signatures": DecisionSignatures;
+  "state": "open" | "approved" | "rejected" | "withdrawn" | "expired" | "superseded";
+  "state_reason": string;
+  "tenant_id": string;
+  "title": string;
+  "uncertainty": string[];
+  "worst": "ok" | "warn" | "bad" | "unknown";
+}
+
+export interface DecisionDeadline {
+  "assigned": string | null;
+  "expires_at": string | null;
+  "planned_for": string | null;
+}
+
+export interface DecisionNow {
+  "detail": string;
+  "label": string;
+}
+
+export interface DecisionOption {
+  "allowed": boolean;
+  "effect": string;
+  "key": "approve" | "approve_for_publication" | "request_revision" | "reject" | "wait";
+  "label": string;
+  "reason": string | null;
+  "undo": string;
+}
+
+export interface DecisionOwner {
+  "assignment": WorkAssignment | null;
+  /** people who may decide this one */
+  "people": WorkPerson[];
+}
+
+export interface DecisionPoint {
+  "detail": string;
+  "key": string;
+  "label": string;
+  "link": string | null;
+  "state": "ok" | "warn" | "bad" | "unknown";
+}
+
+export interface DecisionRisk {
+  "because": string[];
+  "level": "low" | "medium" | "high";
+}
+
+export interface DecisionSignatures {
+  "have": number;
+  "missing": string[];
+  "needed": number;
+}
+
 export interface DecisionSummary {
   "approval_level": string | null;
   "approval_reasons": string[];
@@ -3970,6 +4397,28 @@ export interface DrillIn {
   "result": "PASS" | "FAIL" | "NOT_RUN";
 }
 
+export interface EarlierDecision {
+  "approval_id": string;
+  "approved": boolean;
+  "at": string;
+  "by": string;
+  /** this decision is still the one in force; false: replaced, withdrawn or for an earlier version */
+  "counts": boolean;
+  "note": string | null;
+  "same_piece": boolean;
+  "title": string;
+}
+
+export interface EditIn {
+  "call_to_action"?: string;
+  "expected_version": number;
+  "fence": number;
+  /** for the reviewer: what was changed and why */
+  "note"?: string | null;
+  "text": string;
+  "title": string;
+}
+
 export interface EffectiveRights {
   "expires_at": string | null;
   "reasons": string[];
@@ -4013,8 +4462,53 @@ export interface EncodingQABody {
   "workflow_id": "W08" | "W09";
 }
 
+export interface EndConfirmIn {
+  "tenant_id": string;
+}
+
+export interface EndItem {
+  "brand_id": string;
+  "created_at": string;
+  "ended_at"?: string | null;
+  "ending_id": string;
+  "item_id": string;
+  "job_id": string;
+  "observed_at": string | null;
+  "outcome": "taken_down" | "renewed" | "never_public" | null;
+  "platform": string;
+  "platform_ref": string | null;
+  "report_note": string | null;
+  "reported_by": string | null;
+  "settled_at": string | null;
+  "settled_by": string | null;
+  "state": "open" | "reported" | "settled";
+  "tenant_id": string;
+  "todo": "take_down_or_renew" | "find_out";
+  "why"?: "expired" | "revoked" | null;
+}
+
+export interface EndReportIn {
+  "note": string;
+  "observed_at": UtcTimestamp;
+  "outcome": "taken_down" | "renewed" | "never_public";
+  "tenant_id": string;
+}
+
 export interface EndRunIn {
   "reason": string;
+}
+
+export interface EndingList {
+  "items": EndItem[];
+  "sweep": GuardianPass;
+  /** posts that have not started and wait */
+  "waiting": WaitingPost[];
+}
+
+export interface EngineCheck {
+  "check": "engine" | "right" | "account" | "price" | "money";
+  "detail": string;
+  "ok": boolean;
 }
 
 export interface EntitlementsOut {
@@ -4204,6 +4698,7 @@ export interface ExecutionGraphOut {
   "origin": "simulated" | "real_provider";
   "parent": RunLink | null;
   "production_run_id"?: string | null;
+  "provider_hold"?: ProviderHoldOut | null;
   "revision": string;
   "stalled": boolean;
   "started_by": string | null;
@@ -4344,6 +4839,22 @@ export interface FamilyMember {
   "topic": string | null;
   "updated_at": string;
   "workflow_id": string | null;
+}
+
+export interface FigureDifference {
+  "format": string;
+  "group": string;
+  "jobs": string[];
+  "key": string;
+  "median_group": number;
+  "median_others": number;
+  "metric": string;
+  "others": string;
+  "pieces_group": number;
+  "pieces_others": number;
+  "question": string;
+  "trait": "time" | "day" | "length" | "language";
+  "trait_label": string;
 }
 
 export interface FireList {
@@ -4625,6 +5136,191 @@ export interface GscRow {
   "window": "before" | "after";
 }
 
+export interface GuardianAlert {
+  "action": string;
+  "alert_id": string;
+  "brand_id": string | null;
+  "detail": string;
+  "first_seen_at": string;
+  "kind": string;
+  "last_seen_at": string;
+  "level": string | null;
+  "link": string | null;
+  "notified_at": string | null;
+  "notify_count": number;
+  "occurrences": number;
+  "resolution": string | null;
+  "resolved_at": string | null;
+  "resolved_by": string | null;
+  "seen_at": string | null;
+  "seen_by": string | null;
+  "severity": "info" | "warning" | "critical";
+  "source": string;
+  "state": "open" | "resolved";
+  "subject_id": string | null;
+  "subject_type": string | null;
+  "tenant_id": string;
+  "title": string;
+}
+
+export interface GuardianAlertDetail {
+  "action": string;
+  "alert_id": string;
+  "brand_id": string | null;
+  "detail": string;
+  "events": GuardianAlertEvent[];
+  "first_seen_at": string;
+  "kind": string;
+  "last_seen_at": string;
+  "level": string | null;
+  "link": string | null;
+  "notified_at": string | null;
+  "notify_count": number;
+  "occurrences": number;
+  "resolution": string | null;
+  "resolved_at": string | null;
+  "resolved_by": string | null;
+  "seen_at": string | null;
+  "seen_by": string | null;
+  "severity": "info" | "warning" | "critical";
+  "source": string;
+  "state": "open" | "resolved";
+  "subject_id": string | null;
+  "subject_type": string | null;
+  "tenant_id": string;
+  "title": string;
+}
+
+export interface GuardianAlertEvent {
+  "actor": string;
+  "at": string;
+  "detail": Record<string, unknown>;
+  "event": string;
+}
+
+export interface GuardianAlertList {
+  "items": GuardianAlert[];
+}
+
+export interface GuardianConnection {
+  "account_id": string;
+  "brand_id": string;
+  "code": string | null;
+  /** null: the platform does not say when the permission ends */
+  "ends_at": string | null;
+  "name": string;
+  "platform": string;
+  "posts_wait": boolean;
+  "renewed_at": string | null;
+  "since": string;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "tenant_id": string;
+  "test_connection": boolean;
+  "text": string;
+}
+
+export interface GuardianConnectionList {
+  "items": GuardianConnection[];
+}
+
+export interface GuardianIncident {
+  "alert_id": string | null;
+  "brand_id": string | null;
+  "cause": "provider" | "connection" | "content" | "software" | "server" | "person" | "other" | null;
+  "close_note": string | null;
+  "closed_at": string | null;
+  "closed_by": string | null;
+  "incident_id": string;
+  "opened_at": string;
+  "opened_by": string;
+  "pause_ref": string | null;
+  "repair": string | null;
+  "repair_proof": string | null;
+  "repaired_at": string | null;
+  "repaired_by": string | null;
+  "scope_key": string;
+  "scope_level": string;
+  "severity": "warning" | "critical";
+  "state": "open" | "repaired" | "closed";
+  "tenant_id": string;
+  "title": string;
+  "what_happened": string;
+  "work_stopped": boolean;
+}
+
+export interface GuardianIncidentDetail {
+  "alert_id": string | null;
+  "brand_id": string | null;
+  "cause": "provider" | "connection" | "content" | "software" | "server" | "person" | "other" | null;
+  "close_note": string | null;
+  "closed_at": string | null;
+  "closed_by": string | null;
+  "events": GuardianAlertEvent[];
+  "incident_id": string;
+  "opened_at": string;
+  "opened_by": string;
+  "pause_ref": string | null;
+  "repair": string | null;
+  "repair_proof": string | null;
+  "repaired_at": string | null;
+  "repaired_by": string | null;
+  "scope_key": string;
+  "scope_level": string;
+  "severity": "warning" | "critical";
+  "state": "open" | "repaired" | "closed";
+  "tenant_id": string;
+  "title": string;
+  "what_happened": string;
+  "work_stopped": boolean;
+}
+
+export interface GuardianIncidentList {
+  "items": GuardianIncident[];
+}
+
+export interface GuardianLink {
+  "brand_id": string;
+  "last_check": LinkCheck | null;
+  "may_be_published": boolean;
+  "reason": string | null;
+  "state": "healthy" | "unhealthy" | "not_checked";
+  "tenant_id": string;
+  "url": string;
+}
+
+export interface GuardianLinkList {
+  "checks_enabled": boolean;
+  "items": GuardianLink[];
+}
+
+export interface GuardianMeasurement {
+  "detail": Record<string, unknown>;
+  "measure": string;
+  "measured_at": string;
+  /** measured too long ago; its state is then unknown */
+  "old": boolean;
+  "source": string;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "subject": string;
+  "unit": string;
+  /** null: nobody could read it. A zero was measured */
+  "value": number | null;
+}
+
+export interface GuardianOverview {
+  "checks": GuardianPass;
+  "measurements": GuardianMeasurement[];
+  "open_alerts": Record<string, number>;
+}
+
+export interface GuardianPass {
+  "at": string | null;
+  "every_minutes": number;
+  "failed": number | null;
+  /** false: the checks do not run, so nothing on the pages is current */
+  "running": boolean;
+}
+
 export interface GuardianRunList {
   "items": GuardianRunResult[];
   "next_cursor"?: string | null;
@@ -4656,6 +5352,19 @@ export interface GuardianRunResult {
 
 export interface HTTPValidationError {
   "detail"?: ValidationError[];
+}
+
+export interface HandBackIn {
+  "fence": number;
+  /** what the person saw */
+  "note": string;
+  "outcome": "go_on" | "stop";
+}
+
+export interface HandedBack {
+  "decided": number;
+  "productions": number;
+  "runs": number;
 }
 
 export interface HandoffConflictOut {
@@ -4709,6 +5418,43 @@ export interface HealthResponse {
   "temporal": string;
   "watchdog_last_seen": string | null;
   "worker_heartbeat": string;
+}
+
+export interface HeldPart {
+  /** the provider did not answer, or the part was not ordered any more */
+  "because": "unavailable" | "not_ordered";
+  "part": string;
+  "provider_id": string | null;
+  "unit_id": string | null;
+}
+
+export interface HeldPieceOut {
+  "created_at": string;
+  "execution_id": string;
+  "status": string;
+  "title"?: string | null;
+}
+
+export interface HoldList {
+  "complete": boolean;
+  "items": HoldOut[];
+  "total": number;
+}
+
+export interface HoldOut {
+  "assignment": WorkAssignment | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "content_id": string;
+  "hours": number;
+  "label": string;
+  "reason": string;
+  "required_action": string | null;
+  "since": string | null;
+  "status": string;
+  "tenant_id": string;
+  "title": string;
 }
 
 export interface IdpReadiness {
@@ -4793,6 +5539,31 @@ export interface IncidentAckOut {
   "service_id": string;
   /** whether the service was working again when it was acknowledged */
   "service_recovered": boolean;
+}
+
+export interface IncidentIn {
+  "alert_id"?: string | null;
+  /** the brand, platform or provider */
+  "scope_key"?: string | null;
+  "scope_level": "global" | "tenant" | "brand" | "platform" | "provider";
+  "severity": "warning" | "critical";
+  "tenant_id"?: string | null;
+  "title": string;
+  "what_happened": string;
+}
+
+export interface IncidentReasonIn {
+  "reason": string;
+  "tenant_id": string;
+}
+
+export interface IncidentRepairIn {
+  "cause": "provider" | "connection" | "content" | "software" | "server" | "person" | "other";
+  /** how one sees that it works again */
+  "proof": string;
+  /** what was repaired */
+  "repair": string;
+  "tenant_id": string;
 }
 
 export interface IngestOut {
@@ -4914,8 +5685,12 @@ export interface InvoiceChange {
 
 export interface ItemIn {
   "brand_id": string;
+  "confidence"?: "low" | "medium" | "high" | null;
+  "confidence_reason"?: string | null;
   "content": string;
+  "expires_at"?: UtcTimestamp | null;
   "kind": "knowledge" | "guideline" | "tone" | "audience";
+  "replaces"?: string | null;
   "source_ref": string;
   "tags"?: string[];
   "title": string;
@@ -5005,6 +5780,11 @@ export interface K01Envelope {
   "task_id": string;
   "tenant_id": string;
   "trace_id": string;
+}
+
+export interface KeptPart {
+  "count": number;
+  "part": string;
 }
 
 export interface KindCount {
@@ -5274,6 +6054,7 @@ export interface KnowledgeSourceStatusIn {
 }
 
 export interface KnowledgeStatusOut {
+  "held"?: number | null;
   "status": string;
 }
 
@@ -5508,6 +6289,12 @@ export interface LearningTransitionIn {
   "tenant_id"?: string | null;
 }
 
+export interface LibraryAgent {
+  "department": string;
+  "name": string;
+  "role_id": string;
+}
+
 export interface LibraryAsset {
   "asset_id": string;
   "asset_role": string | null;
@@ -5601,6 +6388,17 @@ export interface LibraryBrandUsage {
   "working": LibrarySize;
 }
 
+export interface LibraryConsequence {
+  "brands": number;
+  "bytes": number;
+  "clients": number;
+  "entry_id": string;
+  "pieces": number;
+  "text": string;
+  "title": string;
+  "versions": number;
+}
+
 export interface LibraryContent {
   "content_id": string | null;
   "production_run_id": string;
@@ -5615,6 +6413,31 @@ export interface LibraryCopy {
   "created_at": string | null;
   "kind": "image" | "video" | "audio" | "document";
   "label": string;
+}
+
+export interface LibraryDecisionIn {
+  "decision": "approve" | "reject";
+  "note"?: string | null;
+}
+
+export interface LibraryDeleted {
+  "entry_id": string;
+  "held": number;
+  "status": string;
+}
+
+export interface LibraryDetails {
+  "agents"?: string[] | null;
+  "brand_id"?: string | null;
+  "description"?: string | null;
+  "node_id"?: string | null;
+  "owner"?: string | null;
+  "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license" | null;
+  "tags"?: string[] | null;
+  "title"?: string | null;
+  "trust"?: "high" | "normal" | "low" | null;
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
 }
 
 export interface LibraryDuplicate {
@@ -5632,6 +6455,143 @@ export interface LibraryDuplicates {
   "limit": number;
   "offset": number;
   "total": number;
+}
+
+export interface LibraryEntries {
+  "counts": Record<string, number>;
+  "entries": LibraryEntry[];
+  "may_feed": LibraryMayFeed;
+  "total": number;
+}
+
+export interface LibraryEntry {
+  "agents": string[];
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by": string;
+  "current"?: LibraryEntryVersion | null;
+  "current_version"?: number | null;
+  "description"?: string | null;
+  "end_reason"?: string | null;
+  "ended_at"?: string | null;
+  "ended_by"?: string | null;
+  "entry_id": string;
+  "kind": "file" | "text" | "address" | "image" | "transcript";
+  "last_job"?: LibraryJobState | null;
+  "level": "shared" | "client";
+  "node_id"?: string | null;
+  "node_path"?: string | null;
+  "owner": string;
+  "permission_basis": "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license";
+  "scope": "platform" | "category" | "client" | "brand";
+  "source_url"?: string | null;
+  "state": "working" | "waits_for_review" | "failed" | "stopped" | "in_use" | "not_yet_valid" | "expired" | "archived" | "deleted";
+  "synthetic": boolean;
+  "tags": string[];
+  "title": string;
+  "trust": "high" | "normal" | "low";
+  "updated_at"?: string | null;
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
+  "versions": number;
+}
+
+export interface LibraryEntryDetail {
+  "agents": string[];
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by": string;
+  "current"?: LibraryEntryVersion | null;
+  "current_version"?: number | null;
+  "description"?: string | null;
+  "end_reason"?: string | null;
+  "ended_at"?: string | null;
+  "ended_by"?: string | null;
+  "entry_id": string;
+  "history": LibraryEntryVersion[];
+  "jobs": LibraryJob[];
+  "kind": "file" | "text" | "address" | "image" | "transcript";
+  "last_job"?: LibraryJobState | null;
+  "level": "shared" | "client";
+  "may": LibraryMay;
+  "node_id"?: string | null;
+  "node_path"?: string | null;
+  "owner": string;
+  "permission_basis": "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license";
+  "scope": "platform" | "category" | "client" | "brand";
+  "sections": LibrarySection[];
+  "shown_version": number;
+  "source_url"?: string | null;
+  "state": "working" | "waits_for_review" | "failed" | "stopped" | "in_use" | "not_yet_valid" | "expired" | "archived" | "deleted";
+  "synthetic": boolean;
+  "tags": string[];
+  "title": string;
+  "trust": "high" | "normal" | "low";
+  "updated_at"?: string | null;
+  "used_by": LibraryEntryUse[];
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
+  "versions": number;
+}
+
+export interface LibraryEntryUse {
+  "brand_id": string;
+  "cited": boolean;
+  "execution_id"?: string | null;
+  "status": string;
+  "tenant_id": string;
+  "title"?: string | null;
+  "used_at"?: string | null;
+  "version"?: number | null;
+}
+
+export interface LibraryEntryVersion {
+  "byte_size": number;
+  "char_count": number;
+  "created_at"?: string | null;
+  "created_by": string;
+  "extractor"?: string | null;
+  "filename"?: string | null;
+  "has_original": boolean;
+  "measured"?: Record<string, unknown>;
+  "media_type": string;
+  "note"?: string | null;
+  "review_note"?: string | null;
+  "review_state": "unreviewed" | "approved" | "rejected";
+  "reviewed_at"?: string | null;
+  "reviewed_by"?: string | null;
+  "section_count": number;
+  "sha256": string;
+  "status": "preparing" | "review" | "current" | "old" | "failed" | "erased";
+  "truncated": boolean;
+  "version": number;
+}
+
+export interface LibraryFed {
+  "already_there": boolean;
+  "entry": LibraryEntry;
+  "job"?: LibraryJobState | null;
+}
+
+export interface LibraryFeedIn {
+  "agents"?: string[] | null;
+  "batch_id"?: string | null;
+  "brand_id"?: string | null;
+  "content_base64"?: string | null;
+  "description"?: string | null;
+  "filename"?: string | null;
+  "node_id"?: string | null;
+  "owner"?: string | null;
+  "permission_basis"?: "own_property" | "public_api_terms" | "licensed" | "client_supplied" | "open_license" | null;
+  "synthetic"?: boolean;
+  "tags"?: string[] | null;
+  "text"?: string | null;
+  "text_kind"?: "text" | "transcript";
+  "title"?: string | null;
+  "trust"?: "high" | "normal" | "low" | null;
+  "url"?: string | null;
+  "valid_from"?: string | null;
+  "valid_until"?: string | null;
 }
 
 export interface LibraryFile {
@@ -5652,6 +6612,53 @@ export interface LibraryHoldIn {
   "reason": string;
 }
 
+export interface LibraryJob {
+  "action": "add" | "new_version" | "again" | "refresh";
+  "attempts": number;
+  "batch_id": string;
+  "brand_id"?: string | null;
+  "byte_size": number;
+  "can_retry": boolean;
+  "created_at"?: string | null;
+  "created_by": string;
+  "entry_id": string;
+  "error_code"?: string | null;
+  "error_text"?: string | null;
+  "filename"?: string | null;
+  "finished_at"?: string | null;
+  "history"?: LibraryStage[];
+  "job_id": string;
+  "kind": "file" | "text" | "address" | "image" | "transcript";
+  "stage": "uploaded" | "queued" | "extracting" | "checking" | "indexing" | "ready" | "review" | "failed" | "stopped";
+  "title": string;
+  "updated_at"?: string | null;
+  "version": number;
+  "what_to_do"?: string | null;
+}
+
+export interface LibraryJobState {
+  "action": "add" | "new_version" | "again" | "refresh";
+  "attempts": number;
+  "batch_id": string;
+  "created_at"?: string | null;
+  "created_by": string;
+  "entry_id": string;
+  "error_code"?: string | null;
+  "error_text"?: string | null;
+  "finished_at"?: string | null;
+  "history"?: LibraryStage[];
+  "job_id": string;
+  "stage": "uploaded" | "queued" | "extracting" | "checking" | "indexing" | "ready" | "review" | "failed" | "stopped";
+  "updated_at"?: string | null;
+  "version": number;
+  "what_to_do"?: string | null;
+}
+
+export interface LibraryJobs {
+  "jobs": LibraryJob[];
+  "waiting": number;
+}
+
 export interface LibraryKindSize {
   "bytes": number | null;
   "files": number;
@@ -5670,10 +6677,31 @@ export interface LibraryMadeBy {
   "kind": "production";
 }
 
+export interface LibraryMay {
+  "edit": boolean;
+  "review": boolean;
+}
+
+export interface LibraryMayFeed {
+  "all": boolean;
+  "brand_id"?: string | null;
+}
+
+export interface LibraryOptions {
+  "agents": LibraryAgent[];
+  "file_types": string[];
+  "largest_by_type": Record<string, number>;
+  "largest_file": number;
+}
+
 export interface LibraryPurgeIn {
   "brand_id"?: string | null;
   /** The first 12 or more characters of the file's hash */
   "confirm": string;
+  "reason": string;
+}
+
+export interface LibraryReasonIn {
   "reason": string;
 }
 
@@ -5707,9 +6735,24 @@ export interface LibraryRights {
   "uses": string[];
 }
 
+export interface LibrarySection {
+  "content": string;
+  "item_id": string;
+  "quarantine_reason"?: string | null;
+  "section": number;
+  "status": string;
+  "title": string;
+  "topics"?: string[];
+}
+
 export interface LibrarySize {
   "bytes": number | null;
   "files": number;
+}
+
+export interface LibraryStage {
+  "at": string;
+  "stage": string;
 }
 
 export interface LibraryStateSize {
@@ -5793,6 +6836,15 @@ export interface LibraryVersion {
   "production_run_id": string;
   "sha256": string;
   "version": number;
+}
+
+export interface LibraryVersionIn {
+  "content_base64"?: string | null;
+  "description"?: string | null;
+  "filename"?: string | null;
+  "note"?: string | null;
+  "text"?: string | null;
+  "text_kind"?: "text" | "transcript";
 }
 
 export interface LifecycleBody {
@@ -5882,6 +6934,26 @@ export interface LineageNode {
   "recorded": boolean;
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled" | null;
   "summary": string;
+}
+
+export interface LinkCheck {
+  "certificate_ends_at": string | null;
+  "checked_at": string;
+  "checked_by": string;
+  "code": string;
+  "duration_ms": number | null;
+  "final_host": string | null;
+  "http_status": number | null;
+  "mobile_ready": boolean | null;
+  "redirects": number | null;
+  "result": "healthy" | "unhealthy" | "not_checked";
+  "stand_in": boolean;
+}
+
+export interface LinkCheckIn {
+  "brand_id": string;
+  "tenant_id": string;
+  "url": string;
 }
 
 export interface LocalizeBody {
@@ -5999,6 +7071,152 @@ export interface ManualObservationCreate {
   "value"?: number | null;
   "window_end": string;
   "window_start": string;
+}
+
+export interface MapAdvice {
+  "headline": string;
+  "may_go_on": boolean;
+  "text": string;
+}
+
+export interface MapAlert {
+  "action": string;
+  "at": string;
+  /** null: it concerns the whole client */
+  "brand_id": string | null;
+  "client_name": string | null;
+  "detail": string;
+  "kind": "alert" | "incident";
+  "link": string | null;
+  "ref": string;
+  /** somebody has seen it; it is still open */
+  "seen": boolean;
+  "severity": "info" | "warning" | "critical";
+  /** repaired: a second person has not confirmed it yet */
+  "state": "open" | "repaired";
+  "tenant_id": string;
+  "title": string;
+}
+
+export interface MapAlerts {
+  /** the worst and newest first, not all */
+  "items": MapAlert[];
+  "serious": number;
+  "total": number;
+}
+
+export interface MapCounts {
+  "approved": number;
+  "decision": number;
+  "ended": number;
+  "person": number;
+  "published": number;
+  "scheduled": number;
+  /** in the making, but without news for 30 minutes */
+  "silent": number;
+  "working": number;
+  "wrong": number;
+}
+
+export interface MapMoney {
+  "estimated_microcredits": number | null;
+  "real_requests": number;
+  "requests_without_cost": number;
+  "runs": number;
+  "runs_without_estimate": number;
+  "used_microcredits": number | null;
+}
+
+export interface MapNode {
+  "counts": MapCounts;
+  "id": string;
+  "label": string;
+  "last_news": string | null;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
+  "status"?: string | null;
+}
+
+export interface MapPiece {
+  "approval_id": string | null;
+  /** the stored steps contradict each other; nothing about the piece is then taken as known */
+  "broken": string | null;
+  "content_id": string;
+  "costs_visible": boolean;
+  "execution": string | null;
+  "reason": string;
+  /** null: not shown to a client account */
+  "requests": MapRequest[] | null;
+  "required_action": string | null;
+  "status": string;
+  "status_label": string;
+  "steps": MapPieceStep[];
+  "version": number;
+}
+
+export interface MapPieceStep {
+  "at": string | null;
+  "key": string;
+  "label": string;
+  "reason": string;
+  "status": string;
+}
+
+export interface MapPlan {
+  "accepted": number;
+  "approved": number;
+  "brand_id": string;
+  "brand_name": string;
+  "live": number;
+  /** planned pieces this month; null: nothing is planned */
+  "planned": number | null;
+  "proposed": number;
+  "staged": number;
+}
+
+export interface MapPlatform {
+  /** connected or planned accounts; null: not counted on this level */
+  "accounts": number | null;
+  "counts": MapCounts;
+  "id": string;
+  "label": string;
+  "last_news": string | null;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
+  "status"?: string | null;
+}
+
+export interface MapRequest {
+  "at": string | null;
+  "cost_microcredits": number | null;
+  "model": string | null;
+  "note": string | null;
+  "provider": string;
+  "real": boolean;
+  "reserved_microcredits": number | null;
+  "state": string;
+  "what": string | null;
+}
+
+export interface MapStep {
+  /** '-' where nothing is recorded for this level */
+  "id": string;
+  "label": string;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+}
+
+export interface MapStop {
+  "level": string;
+  "message": string;
+}
+
+export interface MeasuredReviewIn {
+  "brand_id": string;
+  "hours"?: 6 | 24 | 72;
+  /** how long a piece may wait before the work on it begins */
+  "longest_wait_minutes": number;
+  /** what the accounts at the providers allow, from the contract; not known: the number is never raised */
+  "provider_pieces_per_hour"?: number | null;
 }
 
 export interface MediaAssetRecord {
@@ -6648,6 +7866,12 @@ export interface Observation {
   "window_start_at": string;
 }
 
+export interface OfferProvider {
+  "max_microcredits": number;
+  "max_usd": string;
+  "provider_id": string;
+}
+
 export interface OnboardingCheckOut {
   "check_id": string;
   "detail": string;
@@ -6823,6 +8047,12 @@ export interface OrchestrationSegment {
   "task_id": string;
 }
 
+export interface OtherEngine {
+  "engine": string;
+  "label": string;
+  "provider_id": string;
+}
+
 export interface OverviewClient {
   "awaiting_approval": number;
   "failed": number;
@@ -6896,6 +8126,12 @@ export interface OwnerDecisionRecord {
   "replaces": string | null;
   /** false: the text of the question changed after this decision */
   "same_wording": boolean;
+}
+
+export interface OwnerLimits {
+  "note": string;
+  "provider_microcredits": number;
+  "total_microcredits": number;
 }
 
 export interface OwnerToggleEvent {
@@ -6980,6 +8216,53 @@ export interface PageLinks {
   "video"?: VideoRef | null;
 }
 
+export interface PaidOffer {
+  "by_provider": OfferProvider[];
+  "code_needed": boolean;
+  "command": string | null;
+  "format": string;
+  "max_microcredits": number;
+  "max_usd": string;
+  "missing": SpendingMissing[];
+  "possible": boolean;
+}
+
+export interface PaidPiece {
+  "brand_id": string;
+  "design"?: DesignAsk | null;
+  "language"?: "en" | "hi" | null;
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "planned_date"?: string | null;
+  "property_id"?: string | null;
+  "slot_local"?: string | null;
+  "studio"?: StudioRun | null;
+  "topic"?: string | null;
+}
+
+export interface PaidStartBody {
+  "brand_id": string;
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** the person has read the highest cost and wants the piece */
+  "confirm": boolean;
+  "design"?: DesignAsk | null;
+  "language"?: "en" | "hi" | null;
+  /** exactly the highest cost that was shown */
+  "max_microcredits": number;
+  "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "planned_date"?: string | null;
+  "property_id"?: string | null;
+  "slot_local"?: string | null;
+  "studio"?: StudioRun | null;
+  "topic"?: string | null;
+}
+
+export interface PassOnIn {
+  "fence": number;
+  "reason": string;
+  "to": string;
+}
+
 export interface PassedOver {
   "engine": string;
   "reason": string;
@@ -7008,9 +8291,111 @@ export interface PersonConsent {
   "status": string;
 }
 
+export interface PieceActions {
+  "edit": Allowed;
+  "hand_back": Allowed;
+  "reassign": Allowed;
+  "take": Allowed;
+}
+
+export interface PieceContext {
+  "median": number | null;
+  "metric": string;
+  /** how many measured videos are missing before a place is given */
+  "missing": number;
+  /** measured videos of the same channel and format that report this figure */
+  "of": number;
+  /** 1 is the highest; null while there are too few videos to compare with */
+  "place": number | null;
+  "value": number | null;
+}
+
+export interface PieceControlOut {
+  "actions": PieceActions;
+  "active": boolean;
+  "brand_id": string;
+  "content_id": string;
+  "edited": boolean;
+  "events": PieceEvent[];
+  "fence": number;
+  "holder": string | null;
+  "holder_name": string | null;
+  "limits": PieceLimits;
+  "mine": boolean;
+  "people": WorkPerson[];
+  "reason": string | null;
+  "since": string | null;
+  "tenant_id": string;
+  "version": number;
+  "words": PieceWords | null;
+}
+
+export interface PieceEvent {
+  "actor": string;
+  "actor_name": string;
+  "at": string;
+  "detail": Record<string, unknown>;
+  "event": "taken" | "edited" | "reassigned" | "handed_back";
+  "fence": number;
+  "reason": string | null;
+  "to_actor": string | null;
+  "to_name": string | null;
+}
+
+export interface PieceLimits {
+  "call_to_action": number;
+  "text": number;
+  "title": number;
+}
+
+export interface PiecePerformanceItem {
+  "age": "current" | "old" | "ended" | null;
+  "approval_id": string | null;
+  "context": PieceContext[];
+  "fetched_at": string | null;
+  "format": string;
+  "job_id": string;
+  "language": string | null;
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "published_at": string;
+  "seconds": number | null;
+  "state": "measured" | "running" | "not_fetched" | "private";
+  "state_text": string;
+  "synthetic": boolean;
+  "title": string | null;
+  "video_id": string;
+}
+
+export interface PiecePerformanceView {
+  "account_id": string;
+  "days": number;
+  "differences": FigureDifference[];
+  "enough": number;
+  "fetched"?: number | null;
+  "pieces": PiecePerformanceItem[];
+  "synthetic": boolean;
+  "timezone": string;
+  "timezone_set": boolean;
+  /** videos whose days are over and whose figures nobody has fetched */
+  "waiting": number;
+}
+
 export interface PieceStoryboard {
   "direction": StoryboardDirection;
   "scenes": StoryboardScene[];
+}
+
+export interface PieceWindowBody {
+  /** days after the publication of each video: 7 or 28 */
+  "days": number;
+}
+
+export interface PieceWords {
+  "call_to_action": string;
+  "text": string;
+  "title": string;
 }
 
 export interface Pillar {
@@ -7122,6 +8507,36 @@ export interface PipelineStepOut {
   "role_id": string;
   "status": string;
   "step_id": string;
+}
+
+export interface PlacesEndIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface PlacesEntry {
+  "approval_id": string;
+  "decided_by": string;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "execution_id": string;
+  "places": number;
+  "places_before": number;
+  "places_id": string;
+  "since": string;
+}
+
+export interface PlacesWindow {
+  "arrivals": number;
+  "backlog_end": number;
+  "completed": number;
+  "failed": number;
+  "minutes": number;
+  /** work on them began more than two hours after they arrived */
+  "sla_misses": number;
+  "window_start": string;
+  "workers": number;
 }
 
 export interface PlanCatalogue {
@@ -7617,6 +9032,116 @@ export interface PlatformWorkOrderView {
   "work_order_id": string;
 }
 
+export interface PlaygroundAnswer {
+  "asked_at": string;
+  "asked_by": string;
+  "brand_id": string;
+  "brief"?: PlaygroundBrief | null;
+  "items": PlaygroundHit[];
+  "left_out": Record<string, number>;
+  "question": string;
+  "screened": number;
+  "search": SearchStateOut;
+  "try_id": string;
+  "uncertainty": "nothing_found" | "context_only" | "supported";
+  "with_instruction"?: PlaygroundBrief | null;
+}
+
+export interface PlaygroundAsk {
+  "agent_role"?: string | null;
+  "brand_id": string;
+  "brief_for"?: "whatsapp" | "instagram" | "youtube" | "facebook" | "linkedin" | "x" | null;
+  "instruction"?: string | null;
+  "k"?: number;
+  "max_age_days"?: number | null;
+  "min_trust"?: "high" | "normal" | "low" | null;
+  "node_id"?: string | null;
+  "question": string;
+  "tenant_id"?: string | null;
+}
+
+export interface PlaygroundBrief {
+  "audience"?: string | null;
+  "avoid": string[];
+  "brief": string;
+  "emphasis": string[];
+  "enough": boolean;
+  "followed": string[];
+  "ideas": PlaygroundIdea[];
+  "instead": string[];
+  "made_by"?: "fixed_rules";
+  "manner": string;
+  "not_followed": PlaygroundLeft[];
+  "points": PlaygroundPoint[];
+  "reason"?: string | null;
+  "remarks": string[];
+  "title": string;
+}
+
+export interface PlaygroundHit {
+  "age_days"?: number | null;
+  "brand_only"?: boolean;
+  "claim_support": boolean;
+  "content": string;
+  "distance"?: number | null;
+  "entry_id"?: string | null;
+  "found_by"?: string[];
+  "item_id": string;
+  "item_ref": string;
+  "level": string;
+  "meaning"?: boolean;
+  "provenance": ComposedProvenance;
+  "relevance": number;
+  "retrieved_at"?: string | null;
+  "score": number;
+  "synthetic": boolean;
+  "title"?: string | null;
+  "trust"?: string;
+  "usage": string;
+  "valid_until"?: string | null;
+  "version"?: number | null;
+  "why": string;
+}
+
+export interface PlaygroundIdea {
+  "angle": string;
+  "chosen": boolean;
+  "score": number;
+  "title": string;
+}
+
+export interface PlaygroundLeft {
+  "source": string;
+  "text": string;
+  "why": string;
+}
+
+export interface PlaygroundPoint {
+  "item_ref": string;
+  "text": string;
+}
+
+export interface PlaygroundTries {
+  "tries": PlaygroundTry[];
+}
+
+export interface PlaygroundTry {
+  "created_at": string;
+  "created_by": string;
+  "filters": Record<string, unknown>;
+  "hits": PlaygroundTryHit[];
+  "question": string;
+  "search_mode": "words" | "meaning";
+  "try_id": string;
+}
+
+export interface PlaygroundTryHit {
+  "entry_id"?: string | null;
+  "title"?: string | null;
+  "usage": string;
+  "version"?: number | null;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -8022,6 +9547,19 @@ export interface PresenterVideoResponse {
   "workflow_id"?: string | null;
 }
 
+export interface PriorityIn {
+  /** 0 urgent, 1 a person waits, 2 on schedule, 3 can wait */
+  "priority": number;
+  "reason": string;
+  "tenant_id": string;
+}
+
+export interface PriorityOut {
+  "priority": number;
+  "priority_name": string;
+  "run_id": string;
+}
+
 export interface ProductionActivityAction {
   "approval_id": string | null;
   "endpoint": string;
@@ -8036,7 +9574,7 @@ export interface ProductionActivityBudget {
   "mock_used_units": number;
   "provider_requests": number;
   "real_requests": number;
-  "real_spend_authorized"?: false;
+  "real_spend_authorized"?: boolean;
   "real_spent_microcredits": number;
   "run_ceiling_microcredits": number | null;
 }
@@ -8105,10 +9643,10 @@ export interface ProductionCostEstimate {
   "provider_requests": number;
   "real_rate_status": string;
   "real_requests": number;
-  "real_spend_authorized"?: false;
+  "real_spend_authorized"?: boolean;
   "real_spent_microcredits": number;
   "reserved_units": number;
-  "synthetic"?: true;
+  "synthetic"?: boolean;
 }
 
 export interface ProductionModelAuthority {
@@ -8152,7 +9690,7 @@ export interface ProductionPipelineStage {
   "source_stages": number[];
   "started_at": string | null;
   "status": "PENDING" | "PASS" | "HELD" | "BLOCKED" | "FAILED" | "WAITING" | "NOT_APPLICABLE";
-  "synthetic"?: true;
+  "synthetic"?: boolean;
 }
 
 export interface ProductionPresenterVideoBody {
@@ -8196,7 +9734,7 @@ export interface ProductionRunActivity {
   "recovery_endpoint"?: string | null;
   "required_action": ProductionActivityAction | null;
   "status_counts": ProductionStatusCount[];
-  "synthetic"?: true;
+  "synthetic"?: boolean;
   "workflow_execution_id": string | null;
   "workflow_id": string;
 }
@@ -8220,6 +9758,7 @@ export interface ProductionRunCreate {
   "studio"?: StudioRun | null;
   "topic"?: string;
   "topic_source"?: "requested" | "knowledge";
+  "wishes"?: string | null;
 }
 
 export interface ProductionRunList {
@@ -8244,14 +9783,14 @@ export interface ProductionRunOut {
   "pipeline_stages"?: ProductionPipelineStage[];
   "property_id": string | null;
   "published"?: false;
-  "real_spend_authorized"?: false;
+  "real_spend_authorized"?: boolean;
   "requested_by": string;
   "requested_topic"?: string | null;
   "run_id": string;
   "run_status": "QUEUED" | "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
   "stages": StageOut[];
   "status": string;
-  "synthetic"?: true;
+  "synthetic"?: boolean;
   "test"?: Record<string, unknown> | null;
   "test_run"?: boolean;
   "topic": string;
@@ -8272,7 +9811,7 @@ export interface ProductionRunSummary {
   "run_id": string;
   "run_status": "QUEUED" | "RUNNING" | "AWAITING_APPROVAL" | "AWAITING_EVIDENCE" | "AWAITING_REVIEW" | "COMPLETED" | "COMPLETED_WITH_HOLDS" | "REJECTED" | "FAILED";
   "status_counts"?: ProductionStatusCount[];
-  "synthetic"?: true;
+  "synthetic"?: boolean;
   "test_run"?: boolean;
   "topic": string;
 }
@@ -8452,6 +9991,7 @@ export interface PromptRegistryOut {
   "releases": PromptReleaseOut[];
   "role_id": string;
   "synthetic"?: true;
+  "used_for"?: string[];
 }
 
 export interface PromptReleaseOut {
@@ -8466,6 +10006,7 @@ export interface PromptReleaseOut {
   "rollback_target_version_id"?: string | null;
   "state": "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ROLLED_BACK" | "NOT_RELEASED";
   "status": string;
+  "used_by_runs"?: number;
   "version_id"?: string | null;
 }
 
@@ -8483,6 +10024,19 @@ export interface PromptRollbackResult {
   "rolled_back_to": string;
   "rolled_back_to_sha256": string;
   "synthetic"?: true;
+}
+
+export interface PromptTargetList {
+  "items": PromptTargetOut[];
+  "synthetic"?: true;
+}
+
+export interface PromptTargetOut {
+  "active_version_id"?: string | null;
+  "capability_id": string;
+  "role_id": string;
+  "role_name": string;
+  "used_for": string[];
 }
 
 export interface PromptVersionOut {
@@ -8599,9 +10153,57 @@ export interface ProviderChoice {
   "voices"?: Record<string, string>;
 }
 
+export interface ProviderChoiceIn {
+  "choice": "wait" | "other_engine";
+  "engine"?: string | null;
+}
+
 export interface ProviderCounts {
   "mock": number | null;
   "real": number | null;
+}
+
+export interface ProviderDecision {
+  "at": UtcTimestamp;
+  "by": string;
+  /** what was checked for the other engine when it was chosen */
+  "checks": EngineCheck[];
+  "choice": "wait" | "other_engine";
+  "engine": string | null;
+}
+
+export interface ProviderErrorCount {
+  "count": number;
+  "error_class": string;
+  "provider_id": string;
+}
+
+export interface ProviderErrorItem {
+  "at": string;
+  "attempts": number;
+  "brand_id": string | null;
+  "error_class": string;
+  "http_status": number | null;
+  "model_id": string | null;
+  "needs_settling": boolean;
+  "operation": string;
+  "provider_code": string | null;
+  "provider_id": string;
+  "request_id": string;
+  "retry_after_s": number | null;
+  "tenant_id": string;
+  "what_happened": string;
+}
+
+export interface ProviderErrorList {
+  "counts": ProviderErrorCount[];
+  "days": number;
+  "items": ProviderErrorItem[];
+  "total": number;
+}
+
+export interface ProviderHealth {
+  "runway": ProviderRunway[];
 }
 
 export interface ProviderHealthItem {
@@ -8623,6 +10225,24 @@ export interface ProviderHealthList {
   "items": ProviderHealthItem[];
   "real_execution": "DISABLED" | "ENABLED";
   "synthetic"?: true;
+}
+
+export interface ProviderHoldOut {
+  /** the provider answered another order of this client after that */
+  "answered_since": UtcTimestamp | null;
+  "code": string;
+  "decision": ProviderDecision | null;
+  "held": HeldPart[];
+  /** made and stored; a new try does not pay for it again */
+  "kept": KeptPart[];
+  "may_decide": boolean;
+  /** other engines that can make the part; each is checked when it is chosen */
+  "others": OtherEngine[];
+  /** after a decision: the body of a new paid start */
+  "piece": PaidPiece | null;
+  "provider": string;
+  "provider_id": string;
+  "since": UtcTimestamp;
 }
 
 export interface ProviderOption {
@@ -8666,6 +10286,26 @@ export interface ProviderOptionsUpdate {
 export interface ProviderRight {
   "asset_id": string;
   "export_allowed": boolean | null;
+}
+
+export interface ProviderRunway {
+  "as_of": string | null;
+  "balance": number | null;
+  "days_left": number | null;
+  "left": number | null;
+  "level": "7d" | "3d" | "24h" | "used_up" | null;
+  "orders_total": number;
+  "per_day": number | null;
+  "person_name": string | null;
+  "proof": string | null;
+  "provider_id": string;
+  "reason": string;
+  "source": "person" | "provider" | null;
+  "spike": number | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "unit": "usd_micro" | "credits";
+  "used_last_day": number;
+  "used_since": number | null;
 }
 
 export interface ProviderSelectionCreate {
@@ -8998,6 +10638,30 @@ export interface QueryRow {
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
 }
 
+export interface QueueItem {
+  "attempt": number;
+  "automation_id": string;
+  "brand_id": string;
+  "created_at": string;
+  "name": string;
+  "priority": number;
+  "priority_name": string;
+  "run_id": string;
+  "started_at": string | null;
+  "status": "running" | "queued";
+  "tenant_id": string;
+  "trigger": string;
+  "why": string | null;
+  "why_text": string | null;
+}
+
+export interface QueueView {
+  "items": QueueItem[];
+  "limits": Record<string, number> | null;
+  "running": number;
+  "waiting": number;
+}
+
 export interface RawEvidenceView {
   "collection_id": string;
   "collector": string;
@@ -9040,6 +10704,49 @@ export interface ReceiptList {
   "items": ReceiptItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface Receiver {
+  "enabled": boolean;
+  "kind": "telegram" | "webhook";
+  "last_delivery": ReceiverDelivery | null;
+  "min_severity": "warning" | "critical";
+  "name": string;
+  "receiver_id": string;
+  "secret_name": string;
+  "target_name": string | null;
+  "updated_at": string;
+  "updated_by": string;
+  "version": number;
+}
+
+export interface ReceiverChangeIn {
+  "enabled": boolean;
+  "min_severity": "warning" | "critical";
+  "version": number;
+}
+
+export interface ReceiverDelivery {
+  "at"?: string | null;
+  "code": string;
+  "receipt": string | null;
+  "result": "delivered" | "failed" | "not_sent";
+  "stand_in": boolean;
+}
+
+export interface ReceiverIn {
+  "kind": "telegram" | "webhook";
+  "min_severity"?: "warning" | "critical";
+  "name": string;
+  /** the name of the setting with the key or the address, never its value */
+  "secret_name": string;
+  /** Telegram: the name of the setting with the chat */
+  "target_name"?: string | null;
+}
+
+export interface ReceiverList {
+  "delivery_enabled": boolean;
+  "items": Receiver[];
 }
 
 export interface RecommendedPresenter {
@@ -9235,8 +10942,53 @@ export interface ReleaseDecision {
   "reason": string;
 }
 
+export interface ReleaseEvent {
+  "actor": string;
+  "at": string;
+  "detail": Record<string, unknown>;
+  "event": string;
+}
+
+export interface ReleaseFinishIn {
+  "reason": string;
+  "result": "passed" | "rolled_back" | "withdrawn";
+}
+
+export interface ReleaseGateDecision {
+  "decided_at": string;
+  "decided_by": string;
+  "decision": "GO" | "HOLD";
+  "evidence_name": string;
+  "evidence_sha256": string;
+  /** false: made for another build, it does not count here */
+  "for_this_build": boolean;
+  "gate": "T19" | "T47";
+  "intent": string;
+}
+
+export interface ReleaseGateDecisionIn {
+  "decision": "GO" | "HOLD";
+  /** where the evidence is kept */
+  "evidence_name": string;
+  "evidence_sha256": string;
+  "gate": "T19" | "T47";
+  /** what was checked and what follows */
+  "intent": string;
+}
+
 export interface ReleaseIn {
   "expected_fence": number;
+}
+
+export interface ReleaseMissing {
+  "code": string;
+  "text": string;
+}
+
+export interface ReleaseObservationIn {
+  /** where it can be seen: address, report, receipt */
+  "evidence": string;
+  "what": string;
 }
 
 export interface ReleasePlaceBody {
@@ -9254,12 +11006,59 @@ export interface ReleaseReasonBody {
   "reason": string;
 }
 
+export interface ReleaseReasonIn {
+  "reason": string;
+}
+
 export interface ReleaseReceiptBody {
   "asset_sha256": string;
   "note": string;
   "observed_at": UtcTimestamp;
   "placement_url": string;
   "visibility"?: "private" | "unlisted" | "public" | null;
+}
+
+export interface ReleaseRecord {
+  "builder": string;
+  "created_at": string;
+  "created_by": string;
+  "decisions": ReleaseGateDecision[];
+  "ended_at": string | null;
+  "events": ReleaseEvent[];
+  "expires_at": string;
+  "human": string;
+  "manifest_sha256": string | null;
+  /** what still stands between this release and its trial */
+  "missing": ReleaseMissing[];
+  "name": string;
+  "platform": string;
+  "qa": string;
+  "release_id": string;
+  "scope_brand": string;
+  "scope_property": string;
+  "scope_tenant": string;
+  "started_at": string | null;
+  "state": "open" | "canary" | "passed" | "rolled_back" | "withdrawn";
+}
+
+export interface ReleaseRecordIn {
+  /** sign-in name of who built it */
+  "builder": string;
+  "expires_at": UtcTimestamp;
+  /** sign-in name of the independent person */
+  "human": string;
+  "name": string;
+  "platform": "youtube" | "whatsapp" | "facebook" | "instagram" | "linkedin" | "x" | "telegram";
+  /** sign-in name of who checks it on the test server */
+  "qa": string;
+  "scope_brand": string;
+  "scope_property": string;
+  "scope_tenant": string;
+}
+
+export interface ReleaseRecordList {
+  "items": ReleaseRecord[];
+  "me": string;
 }
 
 export interface ReleaseRequestBody {
@@ -9429,6 +11228,121 @@ export interface RendererStatusResponse {
   "real_generation": "DISABLED_REAL_MOCK_ONLY";
   "synthetic": true;
   "video_renderer": "ffmpeg" | "RENDERER_UNAVAILABLE";
+}
+
+export interface Renewal {
+  "asset_id": string;
+  "auto_renew": string;
+  "blocks_key": string | null;
+  "blocks_level": string | null;
+  "blocks_now": boolean;
+  "brand_id": string | null;
+  "created_at": string;
+  "created_by": string;
+  "days_left": number | null;
+  "end_known": "date" | "no_end" | "unknown";
+  "ends_on": string | null;
+  "kind": "host" | "domain" | "certificate" | "dns_cdn" | "provider_subscription" | "credential" | "sign_in_grant" | "storage" | "backup" | "notification" | "other";
+  "name": string;
+  "owner_name": string;
+  "payment": string;
+  "proof": string;
+  "proof_on": string;
+  "retired_at": string | null;
+  "secret_name": string | null;
+  "status": "ok" | "no_end" | "unknown" | "ends_soon" | "ran_out" | "payment_failing" | "retired";
+  "tenant_id": string;
+  "updated_at": string;
+  "vendor": string | null;
+  "version": number;
+}
+
+export interface RenewalChangeIn {
+  "auto_renew": "yes" | "no" | "unknown";
+  "blocks_key"?: string | null;
+  "blocks_level"?: "global" | "tenant" | "brand" | "platform" | "provider" | "destination" | null;
+  "owner_name": string;
+  "payment": "ok" | "failing" | "not_needed" | "unknown";
+  "secret_name"?: string | null;
+  "vendor"?: string | null;
+  "version": number;
+}
+
+export interface RenewalDetail {
+  "asset_id": string;
+  "auto_renew": string;
+  "blocks_key": string | null;
+  "blocks_level": string | null;
+  "blocks_now": boolean;
+  "brand_id": string | null;
+  "created_at": string;
+  "created_by": string;
+  "days_left": number | null;
+  "end_known": "date" | "no_end" | "unknown";
+  "ends_on": string | null;
+  "events": GuardianAlertEvent[];
+  "kind": "host" | "domain" | "certificate" | "dns_cdn" | "provider_subscription" | "credential" | "sign_in_grant" | "storage" | "backup" | "notification" | "other";
+  "name": string;
+  "owner_name": string;
+  "payment": string;
+  "proof": string;
+  "proof_on": string;
+  "retired_at": string | null;
+  "secret_name": string | null;
+  "status": "ok" | "no_end" | "unknown" | "ends_soon" | "ran_out" | "payment_failing" | "retired";
+  "tenant_id": string;
+  "updated_at": string;
+  "vendor": string | null;
+  "version": number;
+}
+
+export interface RenewalIn {
+  "auto_renew"?: "yes" | "no" | "unknown";
+  "blocks_key"?: string | null;
+  "blocks_level"?: "global" | "tenant" | "brand" | "platform" | "provider" | "destination" | null;
+  "brand_id"?: string | null;
+  "end_known": "date" | "no_end" | "unknown";
+  /** the last day it works */
+  "ends_on"?: string | null;
+  "kind": "host" | "domain" | "certificate" | "dns_cdn" | "provider_subscription" | "credential" | "sign_in_grant" | "storage" | "backup" | "notification" | "other";
+  "name": string;
+  /** the person who takes care of it */
+  "owner_name": string;
+  "payment"?: "ok" | "failing" | "not_needed" | "unknown";
+  /** where the date was read: contract, invoice, page of the vendor */
+  "proof": string;
+  "proof_on": string;
+  /** the name of the setting, never the key itself */
+  "secret_name"?: string | null;
+  "vendor"?: string | null;
+}
+
+export interface RenewalList {
+  "items": Renewal[];
+  /** things this installation can depend on that nobody entered yet */
+  "not_listed": RenewalMissing[];
+  "steps": number[];
+}
+
+export interface RenewalMissing {
+  "blocks_key": string | null;
+  "blocks_level": string | null;
+  "kind": "host" | "domain" | "certificate" | "dns_cdn" | "provider_subscription" | "credential" | "sign_in_grant" | "storage" | "backup" | "notification" | "other";
+  "name": string;
+  "secret_name": string | null;
+}
+
+export interface RenewalProofIn {
+  "end_known": "date" | "no_end" | "unknown";
+  "ends_on"?: string | null;
+  "proof": string;
+  "proof_on": string;
+  "version": number;
+}
+
+export interface RenewalRetireIn {
+  "reason": string;
+  "version": number;
 }
 
 export interface RequestedAction {
@@ -9786,7 +11700,7 @@ export interface RunDetailOut {
   "run": Record<string, unknown>;
   "stages": (Record<string, unknown>)[];
   "status": string;
-  "synthetic": true;
+  "synthetic": boolean;
   "timing"?: Record<string, unknown> | null;
 }
 
@@ -9826,7 +11740,7 @@ export interface RunOut {
   "idempotency_key": string;
   "run_id": string;
   "status": string;
-  "synthetic": true;
+  "synthetic": boolean;
   "timing"?: Record<string, unknown> | null;
   "trigger": string;
 }
@@ -9872,7 +11786,7 @@ export interface ScheduleIn {
   "missed_policy"?: "skip" | "run_once";
   "overlap_policy"?: "skip" | "buffer_one" | "cancel_other";
   "spec": Record<string, unknown>;
-  "timezone": string;
+  "timezone"?: string | null;
 }
 
 export interface ScheduleIntentList {
@@ -9924,6 +11838,17 @@ export interface SchedulePatch {
   "overlap_policy"?: "skip" | "buffer_one" | "cancel_other" | null;
   "spec"?: Record<string, unknown> | null;
   "timezone"?: string | null;
+}
+
+export interface ScheduleProposalOut {
+  "account_id"?: string | null;
+  "brand_id": string;
+  "kind": "daily" | "interval";
+  "per_day"?: number | null;
+  "reason": string;
+  "spec"?: Record<string, unknown> | null;
+  "timezone": string;
+  "timezone_from": "account" | "brand" | "client" | "default";
 }
 
 export interface ScheduleStateOut {
@@ -10085,6 +12010,11 @@ export interface ServerRequest {
   "units": number;
 }
 
+export interface ServerStop {
+  "key": string;
+  "level": string;
+}
+
 export interface SessionMembership {
   "brand_id": string | null;
   "current": boolean;
@@ -10170,11 +12100,14 @@ export interface SharedKnowledgeItem {
   "created_at"?: string | null;
   "expires_at"?: string | null;
   "item_id": string;
-  "node_id": string;
+  "node_id"?: string | null;
   "node_path"?: string | null;
   "permission_basis": string;
   "published_at"?: string | null;
   "review_state": string;
+  "revoke_reason"?: string | null;
+  "revoked_at"?: string | null;
+  "revoked_by"?: string | null;
   "source_kind": string;
   "source_label": string;
   "status": string;
@@ -10400,6 +12333,44 @@ export interface SpendResponse {
   "synthetic"?: true;
 }
 
+export interface SpendingApproval {
+  "automation_id": string | null;
+  "automation_name"?: string | null;
+  "brand_id": string | null;
+  "created_at": UtcTimestamp;
+  "expires_at": UtcTimestamp | null;
+  /** set aside for pieces that are being made */
+  "held_microcredits": number;
+  "human_name": string;
+  "human_role": string;
+  "left_microcredits": number;
+  "max_microcredits": number | null;
+  "per_run_max_microcredits": number | null;
+  "period": "day" | "week" | "month" | "total" | null;
+  "provider_id": string | null;
+  "reason": string;
+  /** ordered, the bill is not in yet */
+  "reserved_microcredits": number;
+  "seq": number;
+  "spent_microcredits": number;
+  "state": "in_force" | "used_up" | "expired" | "prices_changed" | "ended";
+  /** may have been charged; nobody knows yet */
+  "unclear_microcredits": number;
+}
+
+export interface SpendingAutomation {
+  "automation_id": string;
+  "name": string;
+}
+
+export interface SpendingMissing {
+  "code": string;
+  "detail": string;
+  "provider_id": string | null;
+  /** who can give what is missing */
+  "who": string;
+}
+
 export interface Stage {
   "asset_active"?: boolean | null;
   "asset_ref": string;
@@ -10545,6 +12516,22 @@ export interface StagingUsageSummary {
   "window_start": string;
 }
 
+export interface StandingAllow {
+  "automation_id": string;
+  "brand_id": string;
+  /** the code from ./dev.sh paid-starts code; not needed on a server */
+  "code"?: string | null;
+  /** after so many days it ends by itself */
+  "days": number;
+  "full_name": string;
+  "max_microcredits": number;
+  /** the most one piece may cost of it */
+  "per_run_max_microcredits": number;
+  "reason": string;
+  /** the client; needed for a platform administrator only */
+  "tenant_id"?: string | null;
+}
+
 export interface StateCount {
   "count": number;
   "state": "not_started" | "queued" | "running" | "waiting_dependency" | "waiting_approval" | "completed" | "failed" | "retrying" | "held" | "skipped" | "cancelled";
@@ -10645,6 +12632,43 @@ export interface StepSource {
   "source": string | null;
   "status": string | null;
   "trust": string | null;
+}
+
+export interface StopAffected {
+  "publications": number;
+  /** runs in progress: they finish the step they are in, then wait */
+  "running": number;
+  /** active schedules: their slots are skipped during a stop */
+  "schedules": number;
+  "waiting": number;
+}
+
+export interface StopEndIn {
+  "reason": string;
+}
+
+export interface StopEnded {
+  "handed_back": HandedBack;
+  "pause_id": string;
+  "resumed_at": string;
+}
+
+export interface StopIn {
+  "brand_id"?: string | null;
+  /** what the client may read */
+  "client_message"?: string | null;
+  /** ALL, or the id of the client or brand that is stopped */
+  "confirm": string;
+  "level": "global" | "tenant" | "brand";
+  "reason": string;
+  "tenant_id"?: string | null;
+}
+
+export interface StopPreview {
+  "affected": StopAffected;
+  "brand_id": string | null;
+  "level": "global" | "tenant" | "brand";
+  "tenant_id": string | null;
 }
 
 export interface StoredAsset {
@@ -11625,6 +13649,11 @@ export interface TagRequest {
   "params": string[];
 }
 
+export interface TakeIn {
+  "expected_version": number;
+  "reason": string;
+}
+
 export interface TakeoverIn {
   "reason": string;
 }
@@ -12374,7 +14403,7 @@ export interface UsageOut {
   "credit_allocation_microcredits": number | null;
   "month": string | null;
   "prices": "PENDING_OWNER";
-  "real_spend_authorized": false;
+  "real_spend_authorized": boolean;
   "reserved_ceiling_microcredits": number;
   "spend_limit_microcredits": number | null;
   "supplier_costs": (Record<string, unknown>)[] | null;
@@ -12426,6 +14455,7 @@ export interface UsageRecordCreate {
   "meter": string;
   "occurred_at": string;
   "outcome": "SUCCEEDED" | "FAILED" | "INCOMPLETE";
+  "provider_account_ref"?: string | null;
   "provider_id": string;
   "quantity"?: string | null;
   "request_id": string;
@@ -12455,6 +14485,7 @@ export interface UsageRecordOut {
   "meter": string;
   "occurred_at": string | null;
   "outcome": string;
+  "provider_account_ref"?: string | null;
   "provider_id": string;
   "quantity": string;
   "record_sha256": string;
@@ -12624,6 +14655,15 @@ export interface WaitingDecision {
   "title": string;
 }
 
+export interface WaitingPost {
+  "brand_id": string;
+  "job_id": string;
+  "platform": string;
+  "since": string;
+  "tenant_id": string;
+  "why": "APPROVAL_EXPIRED" | "RIGHTS_ENDED";
+}
+
 export interface WatchdogFreezeOut {
   "actions": string[];
   "frozen_at": string;
@@ -12760,6 +14800,12 @@ export interface WhatsAppSwitchBody {
   "reason": string;
 }
 
+export interface WhyClientVoiceOut {
+  "not_followed": WhySaidOut[];
+  "settings": WhySaidOut[];
+  "wishes": WhySaidOut[];
+}
+
 export interface WhyInfluenceOut {
   "changed": string[];
   "effect"?: Record<string, unknown> | null;
@@ -12778,8 +14824,16 @@ export interface WhyLearningOut {
   "uses"?: string[] | null;
 }
 
+export interface WhySaidOut {
+  "name"?: string | null;
+  "source": string;
+  "text": string;
+  "why"?: string | null;
+}
+
 export interface WhyThisTopic {
   "brand_id": string;
+  "client_voice"?: WhyClientVoiceOut | null;
   "counts": Record<string, number>;
   "execution_id": string;
   "influence"?: WhyInfluenceOut | null;
@@ -12793,6 +14847,152 @@ export interface WhyThisTopic {
   "tenant_id": string;
   "topic"?: string | null;
   "workflow_id"?: string | null;
+}
+
+export interface WithdrawIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface WithdrawalList {
+  "brand_id": string;
+  "items": WithdrawalOut[];
+}
+
+export interface WithdrawalOut {
+  "actor_id": string;
+  "approvals_waiting": number;
+  "can_release": boolean;
+  "created_at": string;
+  "pieces": HeldPieceOut[];
+  "released_at"?: string | null;
+  "released_by"?: string | null;
+  "subject_kind": string;
+  "title"?: string | null;
+  "tombstone_id": string;
+  "what": string;
+}
+
+export interface WithdrawalReleaseIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface WithdrawalReleaseOut {
+  "released_by": string;
+  "tombstone_id": string;
+}
+
+export interface WithdrawalRestoreIn {
+  "reason": string;
+}
+
+export interface WithdrawalRestoreOut {
+  "brands_released": number;
+  "item_id": string;
+  "review_state": string;
+  "status": string;
+}
+
+export interface WorkAssignment {
+  "accepted_at": string | null;
+  "assigned_at": string;
+  "assigned_by": string;
+  "assignee": string;
+  "assignee_name"?: string | null;
+  "assignment_id": string;
+  "brand_id": string | null;
+  "due_at": string | null;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "note": string | null;
+  "outcome": "reassigned" | "done" | "returned" | null;
+  "ref": string;
+  "tenant_id": string;
+}
+
+export interface WorkEvent {
+  "actor": string;
+  "at": string;
+  "brand_id": string | null;
+  /** written by a program, not by a person */
+  "by_program": boolean;
+  "client_name": string | null;
+  "event": string;
+  "link": string | null;
+  "note": string;
+  "part": "alert" | "incident" | "stop" | "piece" | "given";
+  "ref": string;
+  "severity": "info" | "warning" | "critical";
+  "tenant_id": string;
+  "title": string;
+}
+
+export interface WorkMapOut {
+  "advice": MapAdvice;
+  /** open alerts and unfinished incidents of this place; null: not shown to a client account */
+  "alerts": MapAlerts | null;
+  "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
+  "children": MapNode[];
+  /** false: the list of a client is still being built */
+  "complete": boolean;
+  "counts": MapCounts;
+  "last_news": string | null;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "money": MapMoney | null;
+  "path": MapStep[];
+  "piece": MapPiece | null;
+  "plan": MapPlan[] | null;
+  "platforms": MapPlatform[];
+  "read_at": string;
+  "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
+  "stop": MapStop | null;
+}
+
+export interface WorkPerson {
+  "actor_id": string;
+  "name": string;
+  "roles"?: string[] | null;
+}
+
+export interface WorkStop {
+  "affected"?: StopAffected | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_message": string | null;
+  "client_name": string | null;
+  "key": string;
+  "level": "global" | "tenant" | "brand" | "platform" | "provider";
+  "may_end": boolean;
+  "pause_id": string;
+  "paused_at": string;
+  "paused_by": string | null;
+  /** only for the platform administrator */
+  "reason": string | null;
+  /** incident:<id> when an incident holds this stop */
+  "ref": string | null;
+  "resume_reason": string | null;
+  "resumed_at": string | null;
+  "resumed_by": string | null;
+  "tenant_id": string;
+}
+
+export interface WorkStopList {
+  "active": WorkStop[];
+  "may_stop": boolean;
+  /** stopped on the server; only the server starts these again */
+  "on_the_server": ServerStop[];
+  "recent": WorkStop[];
+}
+
+export interface WorkTimelineOut {
+  "days": number;
+  "items": WorkEvent[];
+  /** true: there are older entries in this period that are not listed */
+  "more": boolean;
+  "read_at": string;
 }
 
 export interface WorkflowExecutionItem {

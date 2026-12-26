@@ -34,8 +34,8 @@ W21 requirement tests R06-01, R06-02, R06-03, R14-03:
 * Nothing is promoted automatically or on score alone: the release ends HOLD_FOR_HUMAN_APPROVAL, and the
   active version pointer does not move until a human (not the requester) approves it.
 * Fixture results are recorded by the caller's sandbox harness: ``synthetic: true``, never gate evidence.
-  No model is called; the sandbox runtime does not compose prompts from this registry, so an approved
-  version has no runtime effect here (production HOLD).
+  No model is called here. An approved version is added to the rules of its model tasks from the next
+  call of the brand on (``prompt_release``, Mission 45).
 
 ``HIGH_RISK_DEPARTMENTS``, the limits and the pattern lists are sandbox configuration, not spec values.
 """
@@ -194,6 +194,13 @@ class EvalCase(SkillModel):
     challenger_pass: bool
     baseline_score: float = Field(ge=0, le=1)
     challenger_score: float = Field(ge=0, le=1)
+
+
+# Mission 45 (K09): what a step that runs with a released prompt may read and write. It is a rule of the engine, not a
+# choice of the prompt: the context is assembled for one brand under row security, and no step writes knowledge.
+MEMORY_SCOPE = {"policy": "per-brand-v1", "read": "the approved memory of the run's own brand, and the category knowledge "
+                "that brand is authorized to use", "write": "none; a run's draft is kept as history, never as knowledge",
+                "enforced_by": "row security on tenant and brand"}
 
 
 class TargetBinding(SkillModel):
@@ -700,7 +707,8 @@ def versioned_release(rt: StepRuntime, inp: ReleaseInput) -> HandlerResult:
              "registry_sha256": b.registry_sha256, "model_route": MODEL_ROUTE, "tools": tool_list(c.sections),
              "input_schema": t.input_schema, "output_schema": t.output_schema,
              "implementation_version": t.implementation_version, "evaluation_sha256": ev.evaluation_sha256,
-             "governance_receipt_sha256": g.receipt_sha256, "dossier_sha256": c.dossier_sha256}
+             "governance_receipt_sha256": g.receipt_sha256, "dossier_sha256": c.dossier_sha256,
+             "memory_scope": dict(MEMORY_SCOPE)}
     rollback = {"target_version_id": b.version_id, "target_prompt_sha256": b.prompt_sha256,
                 "triggers": list(ROLLBACK_TRIGGERS), "on_critical_regression": "immediate rollback to the target; "
                 "the candidate is quarantined", "who": "a human through the sandbox rollback action"}

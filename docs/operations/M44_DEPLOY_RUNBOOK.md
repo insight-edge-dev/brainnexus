@@ -113,6 +113,11 @@ for u in service timer; do sudo cp $D/backup/brain-nexus-backup.$u.example /etc/
 BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/backup/restore_drill.example.sh $E/backup.env   # on another computer; note the time
 ```
 
+- **The pages under Watch & Alerts** show the age of the backup and of the last restore check. Set `BN_BACKUP_METRICS_HOST_DIR` in
+  `deploy.env` to the folder `BN_NODE_TEXTFILE_DIR`, and after a drill on another computer copy its `brain_nexus_restore_drill.prom` there.
+- **Link checks and alerts to a person (PROPOSED, off):** they need a way out for the core worker. After a security review add
+  `topology/compose.guardian-egress.yml` after the workers file, fill in `secrets/guardian.env`, and set the two switches in
+  `deploy.env`. Until then every post that carries a link waits, and alerts are seen only in the application.
 - **Real restore:** into a **new** database; `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in.
 - **Stop everything for visitors:** `bn stop proxy`. **Stop all automation:** `bn stop worker-core worker-media`. **Stop all:** `bn stop`. Never `down -v`: it deletes the data.
   In the app: Owner switches, and the WhatsApp kill switch. A leaked provider key is revoked at the provider.
@@ -126,6 +131,10 @@ BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/back
 - The publishing worker is not in the command above, is off by its own switch and has no way out to the internet.
 - The production job in GitHub is locked (`if: false`). No setting in this runbook opens any of this.
 - **T19** staging test signed → **T47** independent review → **T50** named person's GO → **T51** one single post. In this order; each needs a signature, none can be replaced by a command.
+- These people and their decisions are recorded on the page Release Origin. Set `BN_RELEASE_MANIFEST` first: each decision
+  holds for the installed build only. Until both checks are passed for that build and its trial is started there, a server
+  refuses to open a post by hand (`RELEASE_NOT_CLEARED`). Taking a release back on the page shuts this way at once; the
+  earlier version is installed with the steps of this guide.
 
 ## 8. The development sign-in cannot exist here
 

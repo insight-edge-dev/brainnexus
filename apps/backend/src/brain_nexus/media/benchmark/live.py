@@ -12,7 +12,8 @@ registry decision, routing, an admissible owner-verified rate (the gateway's own
 kill switches and the staging shutdown, the consents, the media store selection, the Cloudinary GO's upload requests
 left against the objects the stage stores, and the stage maximum against the approved per-request, per-run, daily,
 total and GO limits (what is LEFT of each, from the authoritative ledgers). When the owner's development authorization
-decides (PROPOSED ADR-0072), its limits and its installation-wide ledger replace the activation records and the GO. Any
+decides (PROPOSED ADR-0072), its limits and its installation-wide ledger replace the activation records and the GO; for a
+client's paid run (PROPOSED ADR-0076) the client's budget, the confirmed maximum of the run and the owner's ceilings do. Any
 problem refuses the whole stage with
 every code and ``network_calls: 0``; nothing is reserved. When everything holds, the stage maximum is recorded as
 the stage reservation and each provider gets a ``RunExecuteHandle`` whose client-side ceiling is that provider's
@@ -246,9 +247,11 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
     """The request part of a live check: route, admissible rate, earlier outcome, every activation record and what is
     left of every approved limit. Returns (per provider items, new spend, handle ceilings, limits seen)."""
     from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.connectors import client_spend as cs
     from brain_nexus.connectors import development_mode as dev
     from brain_nexus.connectors.provider_gateway import APPROVED_DECISIONS, estimate_request
 
+    client = getattr(gw, "paid_run", None) is not None  # a client's own content (Mission 45)
     t, b = principal.scope.tenant_id, principal.scope.brand_id
     # (sample, estimate, routed request, replay): a replay = an earlier SUCCEEDED request with the same billable key
     # (the gateway answers it from its record: no provider call, no new spend, no GO request)
@@ -296,7 +299,7 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
     with gw.db.scoped(t) as conn:
         tests = {prov: a for prov in per_provider if (a := gw.development(conn, t, prov)) is not None}
     for prov, items in sorted(per_provider.items()):  # the gateway's own staging readiness (records, allow-lists)
-        for m in [] if prov in tests else gw.staging_readiness(t, prov, [r.model_id for _s, _e, r, _rp in items]):
+        for m in [] if prov in tests or client else gw.staging_readiness(t, prov, [r.model_id for _s, _e, r, _rp in items]):
             miss(m["code"], m["detail"], prov)
     with gw.db.scoped(t) as conn:
         for prov, items in sorted(per_provider.items()):
@@ -314,7 +317,11 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             known = None if any(e is None for _s, e, _r, _rp in items) else sum(int(e) for _s, e in new)
             models = [r.model_id for _s, _e, r, _rp in items]
             a = tests.get(prov)
-            if a is not None:  # the owner's development authorization decides; what is left of it is checked below
+            if client:
+                with gw.db.scoped(t, b) as of_brand:
+                    for code in cs.order_problems(of_brand, gw, principal, prov, known or 0):
+                        miss(code, cs.details([code]), prov)
+            elif a is not None:  # the owner's development authorization decides; what is left of it is checked below
                 for m in dev.problems(conn, a, config_sha256=gw.provider_config_sha256, model_ids=models,
                                       actor_id=principal.actor_id, human=bool(getattr(principal, "human", False)),
                                       facts=dev.facts_of(gw)):
@@ -330,8 +337,8 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             else:
                 miss("ACTIVATION_NOT_REQUIRED_BY_GATEWAY", "the gateway is not configured with the activation records "
                                                            "(no owner provider config): refused", prov)
-            lim = act.billing_limit(conn, t, prov) if a is None else dev.limit_of(a)
-            go = act.latest(conn, t, prov, "GO") if a is None else a
+            lim = cs.limit_of(prov) if client else act.billing_limit(conn, t, prov) if a is None else dev.limit_of(a)
+            go = None if client else act.latest(conn, t, prov, "GO") if a is None else a
             limits_seen[prov] = {"billing": lim, "go": None if go is None else {
                 "max_requests": int(go["max_requests"]), "max_microcredits": int(go["max_microcredits"])}}
             if known is None or lim is None:
@@ -363,8 +370,9 @@ def _check_requests(gw: Any, principal: Any, prepared: dict[str, PreparedSample]
             # the run handle counts a replayed answer at its recorded cost: its ceiling covers every request of the
             # provider in this stage (new spend stays bounded by the reservation above: a replay spends nothing)
             ceilings[prov] = sum(int(e) for _s, e, _r, _rp in items if e is not None)
-        if tests and (total := dev.committed(conn) + sum(v for k, v in reservation.items() if k in tests)) > dev.TOTAL_CAP:
-            miss("TOTAL_BUDGET_EXHAUSTED", f"development tests of all providers together would reach {total} of "
+        if (tests or client) and (total := dev.committed(conn) + sum(v for k, v in reservation.items() if client or k in tests)
+                                  ) > dev.TOTAL_CAP:
+            miss("TOTAL_BUDGET_EXHAUSTED", f"tests and client content of all providers together would reach {total} of "
                  f"{dev.TOTAL_CAP} microcredits")
     return per_provider, reservation, ceilings, limits_seen
 

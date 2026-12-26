@@ -1033,6 +1033,21 @@ class PromptReleaseOut(ResponseModel):
     approval_id: str | None = None
     reason: str | None = None
     created_at: str | None = None
+    used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
+
+
+class PromptTargetOut(ResponseModel):
+    """An instruction that model calls follow (Mission 45)."""
+    role_id: str
+    capability_id: str
+    role_name: str
+    used_for: list[str]
+    active_version_id: str | None = None  # None: the fixed rules alone
+
+
+class PromptTargetList(ResponseModel):
+    items: list[PromptTargetOut]
+    synthetic: Literal[True] = True
 
 
 class PromptRegistryOut(ResponseModel):
@@ -1043,6 +1058,7 @@ class PromptRegistryOut(ResponseModel):
     active: PromptVersionOut
     releases: list[PromptReleaseOut]
     implemented: bool
+    used_for: list[str] = []  # Mission 45: the model tasks that follow this instruction
     gates: list[str]
     note: str
     synthetic: Literal[True] = True
@@ -1127,6 +1143,7 @@ class CredentialEventCreate(RequestModel):
     rotation_method: Literal["provider_console", "oauth_reauthorization", "manual_vault_update"] | None = None
     exposure_surfaces: list[Literal["prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
                                     "outside_connector", "unknown"]] = Field(default_factory=list, max_length=8)
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
     description: str = Field(min_length=3, max_length=500)
     availability_overrides: list[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
                                          "disable_kill_switch", "reuse_exposed_credential"]] = Field(
@@ -1360,7 +1377,8 @@ class AgentFactoryResult(ResponseModel):
     approval_requirement: str | None = None
     capacity_label: str | None = None
     created_at: str | None = None
-    activated: Literal[False] = False
+    measured_here: bool = Field(default=False, description="this server counted the figures; an approval then takes effect")
+    activated: bool = Field(default=False, description="the approved number is in force in the queue of the brand")
     registry_changed: Literal[False] = False
     published: Literal[False] = False
     synthetic: Literal[True] = True
@@ -2133,6 +2151,8 @@ class UsageRecordCreate(RequestModel):
     reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")] | None = None
     source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
     synthetic: bool = True
+    # the account at the provider, as a name or reference; never a key
+    provider_account_ref: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$")] | None = None
     occurred_at: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
 
 
@@ -2155,6 +2175,7 @@ class UsageRecordOut(ResponseModel):
     reservation_id: str | None
     source: str
     occurred_at: str | None
+    provider_account_ref: str | None = None
     record_sha256: str
     created_at: str | None
     duplicate: bool = False

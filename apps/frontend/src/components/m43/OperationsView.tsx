@@ -23,6 +23,9 @@ import { ContentTruncated } from "../m41/ContentTruncated";
 import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
+import { HoldsList } from "../m45/HoldsList";
+import { MineList } from "../m45/MineList";
+import { TeamMap } from "../m45/WorkMap";
 import { ContentItems, ViewSwitch, type ItemsView } from "./ContentItems";
 import { QuickView } from "./QuickView";
 
@@ -78,10 +81,10 @@ export function OperationsView({ mode }: { mode: ApiMode }) {
   if (portal.status === "loading" || portal.status === "idle") return <LoadingState label="Loading your portal…" rows={2} />;
   const me = portal.data;
   const admin = me?.platform_role === "platform_admin";
-  return <Connected mode={mode} admin={admin} ownTenant={admin ? null : (me?.tenant_id ?? null)} mayChange={!admin && !!me?.human && me.roles.some((r) => AUTHORS.includes(r))} />;
+  return <Connected mode={mode} admin={admin} ownTenant={admin ? null : (me?.tenant_id ?? null)} readOnly={me?.client_role === "client_viewer"} mayChange={!admin && !!me?.human && me.roles.some((r) => AUTHORS.includes(r))} />;
 }
 
-function Connected({ mode, admin, ownTenant, mayChange }: { mode: ApiMode; admin: boolean; ownTenant: string | null; mayChange: boolean }) {
+function Connected({ mode, admin, ownTenant, readOnly, mayChange }: { mode: ApiMode; admin: boolean; ownTenant: string | null; readOnly: boolean; mayChange: boolean }) {
   const ids = { client: useId(), brand: useId(), account: useId() };
   const [client, setClient] = useState("");
   const [brand, setBrand] = useState("");
@@ -132,6 +135,8 @@ function Connected({ mode, admin, ownTenant, mayChange }: { mode: ApiMode; admin
   return (
     <div className="stack" data-testid="operations" data-portal={admin ? "super_admin" : "client"}>
       <Header admin={admin} />
+      {admin ? null : <MineList mode={mode} admin={false} />}
+      <TeamMap mode={mode} />
       <section className="card" aria-label="Work queues">
         <div className="toolbar" style={{ flexWrap: "wrap" }} data-testid="operations-pickers">
           {admin ? pick(ids.client, "Client", client, chooseClient, all.state.data?.facets.clients, "All clients", "operations-client") : null}
@@ -170,6 +175,7 @@ function Connected({ mode, admin, ownTenant, mayChange }: { mode: ApiMode; admin
           </SectionGate>
         </div>
       </section>
+      {readOnly ? null : <HoldsList mode={mode} tenant={tenant} brand={brand} admin={admin} />}
       <div className="grid grid-3">
         {admin && !tenant ? (
           <section className="card">
@@ -251,7 +257,7 @@ function ProviderCard({ mode, tenant }: { mode: ApiMode; tenant: string }) {
             <Kv label="Month" value={u.month} />
             <Kv label="Reserved" value={microcredits(u.reserved_ceiling_microcredits)} />
             <Kv label="Monthly limit" value={u.spend_limit_microcredits === null ? null : microcredits(u.spend_limit_microcredits)} />
-            <Kv label="Real spend" value={u.real_spend_authorized === false ? "not authorized" : null} />
+            <Kv label="Real AI content" value={<Link href="/spending">{u.real_spend_authorized ? "money is allowed" : "no money is allowed"}</Link>} />
           </dl>
         )}
       </SectionGate>

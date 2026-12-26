@@ -198,12 +198,28 @@ def test_validator_accepts_the_minimal_compliant_topology():
     (lambda c: c["services"]["backend"]["environment"].__setitem__("BN_PROVIDER_REAL_ENABLED", "1"), "P7"),
     (lambda c: c["services"]["backend"].__setitem__("image", "brain-nexus-backend:latest"), "P7"),
     (lambda c: c["services"]["backend"].__setitem__("volumes", [{"source": "/var/run/docker.sock"}]), "P8"),
+    (lambda c: c["services"]["worker-core"]["networks"].__setitem__("guardian-egress", None), "P17"),
+    (lambda c: c["services"]["worker-core"]["environment"].__setitem__("BN_ALERT_SENDER", "x" * 8), "P17"),
 ])
 def test_validator_rejects_each_invariant_violation(mutate, code):
     cfg = _minimal_app()
     mutate(cfg)
     found = _tc().check_project(cfg, kind="app")
     assert any(x.startswith(code) for x in found), found
+
+
+def test_the_way_out_of_the_guardian_checks_belongs_to_the_core_worker_and_is_off():
+    cfg = _minimal_app()
+    cfg["networks"]["guardian-egress"] = {}
+    cfg["services"]["worker-core"]["networks"]["guardian-egress"] = None
+    core = cfg["services"]["worker-core"]["environment"]
+    core.update({"BN_DESTINATION_CHECKS_ENABLED": "0", "BN_ALERT_DELIVERY_ENABLED": "0"})
+    assert _tc().check_project(cfg, kind="app", guardian=False) == []
+    core["BN_DESTINATION_CHECKS_ENABLED"] = "1"
+    assert any(x.startswith("P17") for x in _tc().check_project(cfg, kind="app", guardian=False))
+    assert _tc().check_project(cfg, kind="app", guardian=True) == []
+    cfg["services"]["worker-media"]["environment"]["BN_ALERT_SENDER"] = "x" * 8
+    assert any(x.startswith("P17") for x in _tc().check_project(cfg, kind="app", guardian=True))
 
 
 def test_validator_media_host_rules():

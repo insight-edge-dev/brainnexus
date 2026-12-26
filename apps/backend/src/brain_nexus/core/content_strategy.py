@@ -330,8 +330,8 @@ class ContentStrategies:
         with self.db.scoped(t, brand) as conn:
             mem = conn.execute(text(
                 "SELECT item_id, kind, content FROM memory_items m WHERE brand_id = :b AND kind IN ('tone', 'audience') AND trust ="
-                " 'trusted' AND status IN ('active', 'approved') AND NOT EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes ="
-                " m.item_id) ORDER BY created_at DESC LIMIT 20"), {"b": brand}).mappings().all()
+                " 'trusted' AND status IN ('active', 'approved') AND (m.expires_at IS NULL OR m.expires_at > now()) AND NOT EXISTS"
+                " (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id) ORDER BY created_at DESC LIMIT 20"), {"b": brand}).mappings().all()
             accounts = conn.execute(text("SELECT account_id, platform, language, target_audience, approved_formats FROM social_accounts"
                                          " WHERE brand_id = :b ORDER BY account_id"), {"b": brand}).mappings().all()
             niches = conn.execute(text("SELECT s.node_id, n.name FROM brand_niche_selections s JOIN taxonomy_nodes n USING (node_id)"

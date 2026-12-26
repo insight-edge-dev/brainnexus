@@ -18,7 +18,8 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
-import { countText, reported } from "../../lib/reported";
+import { countText } from "../../lib/reported";
+import { AssignPerson } from "../m45/AssignPerson";
 
 type Target = ContextHandoffCreate["target_workflow_id"];
 
@@ -35,6 +36,8 @@ const TARGETS: { value: Target; label: string }[] = [
   { value: "W10", label: "Image or carousel (plan only)" },
   { value: "W14", label: "Preparing a date (never publishes)" },
 ];
+/** What the receiving part does; its code stands in the title for whoever has to look it up. */
+const targetText = (id: string): string => TARGETS.find((t) => t.value === id)?.label ?? "Another part of the system";
 const STATUS_LABEL: Record<string, string> = {
   PENDING_ACCEPTANCE: "Pending acceptance",
   ACCEPTED: "Accepted",
@@ -116,7 +119,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
       <div className="card-head">
         <div>
           <h2>Prepare a context handoff</h2>
-          <p>The receiver is resolved from the registry (owner of the target workflow&apos;s first step). It is never chosen here.</p>
+          <p>The system knows which part receives it. A person is named afterwards, on the handover itself.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -171,7 +174,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
           <div role="status" data-testid="handoff-result" data-status={result.status}>
             {result.status === "AWAITING_APPROVAL" ? (
               <Notice tone="ok" icon="layers">
-                Passport ready for {reported(result.receiver_role_id)} / {reported(result.receiver_capability_id)}: {handoffPassportSummary(result)}. Nothing was published.{" "}
+                The handover is ready: {handoffPassportSummary(result)}. Nothing was published.{" "}
                 <Link href="/approvals">Accept or reject the handoff in Approvals</Link>.
               </Notice>
             ) : (
@@ -223,22 +226,26 @@ function HandoffDetail({ taskId }: { taskId: string }) {
   const load = useCallback(() => sandboxApi.contextHandoff(taskId), [taskId]);
   const h = useSandbox<ContextHandoffOut>("connected-sandbox", load);
   if (h.state.status === "error" && h.state.error) return <ConnectionError error={h.state.error} onRetry={h.retry} />;
-  if (!h.state.data) return <LoadingState label="Loading passport…" rows={3} />;
+  if (!h.state.data) return <LoadingState label="Loading the handover…" rows={3} />;
   const d = h.state.data;
   const failed = Object.entries(d.receipt_checks).filter(([, ok]) => !ok);
   return (
     <section className="card" data-testid="handoff-detail">
       <div className="card-head">
         <div>
-          <h2>Passport {d.passport_id} <SyntheticLabel /></h2>
+          <h2>One handover <SyntheticLabel /></h2>
           <p>
-            {humanize(d.subject_kind)} <code title={d.subject_id}>{shortId(d.subject_id)}</code> → {d.target_workflow_id} · receiver {d.receiver_role_id} / {d.receiver_capability_id} ·
-            policy v{d.policy_version} · {d.objective || "no purpose given"}
+            {humanize(d.subject_kind)} <code title={d.subject_id}>{shortId(d.subject_id)}</code> → <span title={`${d.target_workflow_id}, ${d.receiver_role_id}, ${d.receiver_capability_id}`}>{targetText(d.target_workflow_id)}</span> ·
+            rules version {d.policy_version} · {d.objective || "no purpose given"}
           </p>
         </div>
         <StatusBadge value={STATUS_TONE[d.status] ?? d.status} label={STATUS_LABEL[d.status] ?? d.status} />
       </div>
       <div className="card-body stack">
+        <div className="stack" style={{ gap: "0.4rem" }}>
+          <h3 style={{ margin: 0 }}>Who takes care of this task</h3>
+          <AssignPerson kind="task" refId={d.task_id} tenant={null} />
+        </div>
         <Notice tone={failed.length ? "bad" : "ok"} icon="check">
           Receipt {failed.length ? `failed: ${failed.map(([k]) => humanize(k)).join(", ")}` : `checks passed (${Object.keys(d.receipt_checks).length})`}. Seal{" "}
           <code title={d.receipt_sha256}>{shortId(d.receipt_sha256)}</code>: {d.seal_kind}.
@@ -360,7 +367,7 @@ function ConnectedHandoffs() {
                       <th scope="col">To</th>
                       <th scope="col">Context</th>
                       <th scope="col">Recorded</th>
-                      <th scope="col"><span className="sr-only">Passport</span></th>
+                      <th scope="col"><span className="sr-only">Open</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -371,7 +378,7 @@ function ConnectedHandoffs() {
                           {humanize(i.subject_kind)} <code title={i.subject_id}>{shortId(i.subject_id)}</code>
                         </td>
                         <td>
-                          {i.target_workflow_id} · {i.receiver_role_id} / {i.receiver_capability_id}
+                          <span title={`${i.target_workflow_id}, ${i.receiver_role_id}, ${i.receiver_capability_id}`}>{targetText(i.target_workflow_id)}</span>
                         </td>
                         <td className="muted">
                           {i.sources.length} sources · {i.hypotheses.length} hypotheses · {i.decisions.length} decisions · {i.excluded.length} excluded
@@ -379,7 +386,7 @@ function ConnectedHandoffs() {
                         <td className="nowrap"><time dateTime={i.created_at}>{formatUtc(i.created_at)}</time></td>
                         <td>
                           <button type="button" className="btn btn-sm" onClick={() => setShown(i.task_id)} aria-pressed={selected === i.task_id}>
-                            Passport
+                            Open
                           </button>
                         </td>
                       </tr>

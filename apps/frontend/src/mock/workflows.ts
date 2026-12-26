@@ -12,7 +12,7 @@ import type {
   ExecutionStepOut,
   FactoryRolesOut,
   PromptOptimizationList,
-  PromptRegistryOut,
+  PromptRegistryOut, PromptTargetList,
   SecurityControlsOut,
   ThinkTankList,
   ThinkTankPoolOut,
@@ -277,11 +277,21 @@ export const MOCK_PROMPT_REGISTRY: PromptRegistryOut = {
       approval_id: "00000000-0000-4000-8000-0000000021a1",
       reason: null,
       created_at: "2026-12-19T10:00:00.000Z",
+      used_by_runs: 0,
     },
   ],
   implemented: true,
   gates: ["held-out comparison on the same fixtures", "no regression or safety failure", "independent human approval", "rollback target recorded"],
-  note: "Sandbox prompt registry: an active version has no runtime effect (production HOLD). Fixture results are synthetic (sample).",
+  used_for: ["Editorial brief", "Topic ideas"],
+  note: "An approved version is used from the next model call of this brand on (sample).",
+  synthetic: true,
+};
+
+export const MOCK_PROMPT_TARGETS: PromptTargetList = {
+  items: [
+    { role_id: "A14", capability_id: "C018", role_name: "Chief Editorial Agent (sample)", used_for: ["Editorial brief", "Topic ideas"], active_version_id: null },
+    { role_id: "A15", capability_id: "C096", role_name: "Writer (sample)", used_for: ["Daily learning note", "Text of a piece"], active_version_id: null },
+  ],
   synthetic: true,
 };
 
