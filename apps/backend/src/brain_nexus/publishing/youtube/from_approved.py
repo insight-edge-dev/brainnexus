@@ -111,7 +111,7 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
 
 def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str,
            decisions: dict[str, Any], expect: tuple[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any], int]:
-    """``(content, approval, content version)`` of the job these decisions make; every refusal happens here."""
+    """``(content, approval, earlier jobs)`` of the job these decisions make; every refusal happens here."""
     try:
         d = Decisions.model_validate(decisions)
     except ValidationError as e:
@@ -122,7 +122,7 @@ def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_
     def check(conn: Connection, eng: PublishingEngine, tenant: str, brand: str, row: dict[str, Any]) -> dict[str, Any]:
         return piece_of.approved(conn, eng, tenant, brand, row, one_file="YouTube video")
 
-    got, row, version = piece_of.read(engine, p, approval_id=approval_id, account_id=account_id, platform="youtube",
+    got, row, again = piece_of.read(engine, p, approval_id=approval_id, account_id=account_id, platform="youtube",
                                       idempotency_key=idempotency_key, channel="YouTube", check=check)
     if expect and expect[0] != got["sha256"]:
         raise EngineError(409, "CONTENT_CHANGED", "This is not the version that was approved. Open the piece again.")
@@ -139,7 +139,7 @@ def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_
     if expect and expect[1] != content["format"]:
         raise EngineError(409, "WRONG_FORMAT", "YouTube shows this file as a Short." if content["format"] == "short_video"
                           else "This file is too long or too wide for a Short.")
-    return content, row, version
+    return content, row, again
 
 
 def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str,
@@ -147,13 +147,12 @@ def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
          seen: str | None = None) -> tuple[bool, dict[str, Any]]:
     """``(created, job)``. ``expect``: the approved hash and the format the caller believes in, when it names them. ``seen``:
     the fingerprint of the preview the person agreed to."""
-    content, row, version = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
+    content, row, again = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
                                    decisions=decisions, expect=expect)
     if seen is not None and seen != _sha(content):
         raise EngineError(409, "PREVIEW_CHANGED", "This is no longer what the preview showed. Look at the preview again.")
-    return engine.submit(p, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=row["asset_sha256"],
-                         fmt=content["format"], content=content, content_version=version, not_before=not_before,
-                         approval_id=str(row["approval_id"]))
+    return piece_of.submit(engine, p, row, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=row["asset_sha256"],
+                           fmt=content["format"], content=content, not_before=not_before, again=again)
 
 
 def preview(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, decisions: dict[str, Any],
@@ -161,7 +160,7 @@ def preview(engine: PublishingEngine, p: Principal, *, approval_id: str, account
     """Exactly what a job with these decisions would send, or the same refusal. Makes nothing."""
     from brain_nexus.publishing.youtube import package
 
-    content, row, version = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key="", decisions=decisions)
+    content, row, _ = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key="", decisions=decisions)
     checked = engine.prepare(p, account_id=account_id, asset_sha256=row["asset_sha256"], fmt=content["format"], content=content,
                              not_before=not_before, approval_id=str(row["approval_id"]))
     with engine.db.scoped(p.scope.tenant_id, row["brand_id"]) as conn:

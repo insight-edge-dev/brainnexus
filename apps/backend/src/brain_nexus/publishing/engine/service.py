@@ -60,7 +60,7 @@ from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, Publ
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations
+from brain_nexus.publishing import day_limit, destinations
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
@@ -92,8 +92,10 @@ def _sha(obj: Any) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
 
 
-def billable_key(platform: str, account_id: str, asset_sha256: str, content_version: int) -> str:
-    return _sha({"platform": platform, "account": account_id, "asset": asset_sha256, "version": content_version})
+def billable_key(platform: str, account_id: str, asset_sha256: str, content_version: int, again: int = 0) -> str:
+    """``again``: how many ended or outdated jobs this version already had here; without one the key is the old one."""
+    return _sha({"platform": platform, "account": account_id, "asset": asset_sha256, "version": content_version,
+                 **({"again": again} if again else {})})
 
 
 def _iso(v: Any) -> Any:
@@ -319,12 +321,13 @@ class PublishingEngine:
 
     def submit(self, p: Principal, *, idempotency_key: str, account_id: str, asset_sha256: str, fmt: str,
                content: dict[str, Any], content_version: int = 1, not_before: datetime | None = None,
-               approval_id: str | None = None) -> tuple[bool, dict[str, Any]]:
+               approval_id: str | None = None, again: int = 0) -> tuple[bool, dict[str, Any]]:
+        """``content_version``: the version people approved. ``again``: see ``billable_key``."""
         ready = self.prepare(p, account_id=account_id, asset_sha256=asset_sha256, fmt=fmt, content=content, not_before=not_before,
                              approval_id=approval_id)
         tenant, brand, platform, ad, aid = p.scope.tenant_id, ready.brand, ready.platform, ready.adapter, ready.approval_id
         content, not_before = ready.content, ready.not_before
-        bkey = billable_key(platform, account_id, asset_sha256, content_version)
+        bkey = billable_key(platform, account_id, asset_sha256, content_version, again)
         rsha = _sha({"account": account_id, "asset": asset_sha256, "format": fmt, "content": content,
                      "version": content_version, "not_before": not_before, "approval": approval_id})
         jid = uuid.uuid4()
@@ -586,6 +589,8 @@ class PublishingEngine:
             job = self._job(conn, tenant, job_id, lock=True)
             if job["state"] not in EXECUTABLE:
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
+            if blocked is None and day_limit.day_full(conn, self._request(dp, job, gate_key)):
+                blocked = day_limit.DAY_FULL  # said here without using up an attempt; the gate decides
             if blocked:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})

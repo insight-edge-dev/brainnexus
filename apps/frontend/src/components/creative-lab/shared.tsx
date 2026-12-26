@@ -22,6 +22,8 @@ import { PageHeader } from "../ui/primitives";
 export const LAB_TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/creative/briefs", label: "Creative briefs", icon: "file" },
   { href: "/creative/qc", label: "QC & output", icon: "check" },
+  { href: "/creative/references", label: "References", icon: "file" },
+  { href: "/creative/ratings", label: "Rate pieces", icon: "check" },
   { href: "/creative/dna", label: "Creative DNA", icon: "layers" },
 ];
 
