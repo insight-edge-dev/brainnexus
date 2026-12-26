@@ -263,6 +263,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
+    from brain_nexus.sandbox.work_control_router import build_work_control_router  # Mission 45
+    app.include_router(build_work_control_router(sandbox))  # /sandbox/v1/work/stops
+    from brain_nexus.sandbox.piece_control_router import build_piece_control_router
+
+    app.include_router(build_piece_control_router(sandbox))  # /sandbox/v1/work/pieces, runs and assignments
+    from brain_nexus.sandbox.work_map_router import build_work_map_router
+
+    app.include_router(build_work_map_router(sandbox))  # /sandbox/v1/work/map and /holds
     from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
 
     app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations
@@ -322,6 +330,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
         app.include_router(_r)
+    from brain_nexus.sandbox.guardian_ops_router import build_guardian_ops_router  # Mission 45 (T09, T20 to T28)
+    app.include_router(build_guardian_ops_router(sandbox))  # /sandbox/v1/guardian: measured, stored, enforced
+    from brain_nexus.sandbox.release_router import build_release_router  # Mission 45: named people, checks, one trial
+    app.include_router(build_release_router(sandbox))
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
 

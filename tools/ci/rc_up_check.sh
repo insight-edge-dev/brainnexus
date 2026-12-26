@@ -130,7 +130,7 @@ step "backend /readyz: $(get backend http://127.0.0.1:8000/readyz)"
 for r in core media; do get "worker-$r" http://127.0.0.1:8091/status | tee "$tmp/w.json"; grep -q '"polling"' "$tmp/w.json" || fail "worker-$r does not poll"; done
 dc exec -T worker-media python -m brain_nexus.media.render.selfcheck || fail "worker-media cannot render"
 step "worker-media can render: encoder, browser and fonts found in the running container"
-for q in proto-core proto-core-scheduler proto-media; do
+for q in proto-core proto-core-scheduler proto-core-approvals proto-media; do
   n="$(one --entrypoint sh temporal-namespace -c 'temporal task-queue describe --task-queue "$1" --address "$BN_TEMPORAL_TARGET" --namespace "$BN_TEMPORAL_NAMESPACE" \
     --tls-ca-path "$BN_TEMPORAL_TLS_CA_FILE" --tls-cert-path "$BN_TEMPORAL_TLS_CERT_FILE" --tls-key-path "$BN_TEMPORAL_TLS_KEY_FILE" \
     --tls-server-name "$BN_TEMPORAL_TLS_SERVER_NAME"' _ "$q" | grep -c '@' || true)"

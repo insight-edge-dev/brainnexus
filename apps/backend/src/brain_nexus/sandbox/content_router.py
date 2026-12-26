@@ -101,7 +101,7 @@ class ContentItemSummary(_Out):
     platform: str | None
     destination: ContentDestination | None
     automation: ContentAutomationRef | None
-    origin: Literal["automation", "retry", "manual", "regeneration"]
+    origin: Literal["automation", "retry", "manual", "regeneration", "manual_edit"]
     status: ContentStatus
     status_label: str
     status_reason: str
@@ -161,7 +161,7 @@ class ContentItemList(_Out):
 
 class ContentVersion(_Out):
     version: int
-    origin: Literal["automation", "retry", "manual", "regeneration"]
+    origin: Literal["automation", "retry", "manual", "regeneration", "manual_edit"]
     status: ContentStatus
     status_label: str
     status_reason: str
@@ -389,7 +389,7 @@ class ContentPerformance(_Out):
 
 class ContentRevisionOut(_Out):
     revision_id: str
-    kind: Literal["revision_requested", "regeneration"]
+    kind: Literal["revision_requested", "regeneration", "manual_edit"]
     source_version: int
     new_version: int | None
     feedback: str | None

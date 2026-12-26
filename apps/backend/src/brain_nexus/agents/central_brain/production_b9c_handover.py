@@ -122,6 +122,7 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
     runs and nothing else; every other worker takes everything else."""
     from brain_nexus.agents.central_brain.contracts import ExecutionStatus
     from brain_nexus.agents.central_brain.production_b9c import KIND, ProductionCoordinator, ProductionError
+    from brain_nexus.core.work_control import PAUSED
     from brain_nexus.workflows.automation.runner_identity import runner_actor_id, runner_session
 
     store = svc.brain.store
@@ -143,11 +144,13 @@ def execute(svc: Any, app: Any, tenant_id: str, brand_id: str, run_id: str, *, g
     p = Principal(actor_id=runner_actor_id(brand_id), roles=frozenset(given["roles"]), human=False,
                   scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=given.get("property_id")))
     try:
-        svc.require_client_executable(tenant_id)
+        svc.require_client_executable(tenant_id, brand_id)
     except Exception as e:  # noqa: BLE001 - a suspended client starts nothing; the run says so
         code = getattr(e, "error_code", None) or getattr(e, "code", None)
         if not code:
             raise
+        if code == PAUSED:  # Mission 45: it stays queued; the end of the stop hands it over again
+            return {"status": row["status"], "run_status": res.get("run_status"), "error_code": code}
         return held(str(code), "the client may not start work")
     if generation and (no := _real_problem(svc, row, given)) is not None:
         return held(*no)

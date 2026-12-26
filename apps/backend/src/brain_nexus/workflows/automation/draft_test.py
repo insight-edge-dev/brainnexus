@@ -99,7 +99,7 @@ def start(store: Any, coordinator: Any, p: Principal, tenant_id: str | None, bod
 
 def _prepare(store: Any, conn: Any, p: Principal, tid: str, brand: str, aid: str | None, body: dict[str, Any],
              topic: str | None, asked: str, run_create: Any) -> tuple[Any, dict[str, Any], list[dict[str, Any]]]:
-    ClientStore.require_executable(conn, tid, synthetic_test=True)
+    ClientStore.require_executable(conn, tid, synthetic_test=True, brand=brand)
     status = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": brand}).scalar()
     if status != "active":
         raise ClientError(409, "BRAND_NOT_ACTIVE", f"brand is {status}")

@@ -25,7 +25,7 @@ export const JOINED: JoinedPages[] = [
   set("Costs", "spend", { "/spend": "Spending", "/budget": "Limits", "/usage": "Usage", "/credits": "Credits" }),
   set("System Health", "health", { "/health": "Now", "/continuity": "Continuity", "/lifecycle": "Renewals", "/security": "Credentials" }),
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
-  set("AI Quality", "cpu", { "/benchmark": "Comparison", "/prompts": "Instructions", "/factory": "Proposals for agents" }),
+  set("AI Quality", "cpu", { "/benchmark": "Comparison", "/prompts": "Instructions", "/factory": "Pieces at the same time" }),
   set("Subject Areas", "layers", { "/platform/taxonomy": "Subject areas", "/platform/taxonomy/authorizations": "Per client", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }),
   set("Subjects & Strategy", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand" }),
   set("Knowledge", "globe", { "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),

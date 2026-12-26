@@ -40,7 +40,7 @@ function catalog(): Map<string, NavEntry> {
 // brand of the signed-in account's own organization ("Tools of a brand's team") have nothing to show to an administrator
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"] },
+  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"] },
   { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/calendar", "/media/library", "/content/published"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
@@ -53,7 +53,7 @@ const SUPER_ADMIN: Layout = [
 const CLIENT: Layout = [
   { label: "Workspace", items: ["/", "/content", "/operations", "/activity", "/content/requests", "/calendar", "/approvals", "/media/library", "/content/published"] },
   { label: "Brand", items: ["/workspace", "/settings/content", "/avatar-studio", "/platforms", "/memory"] },
-  { label: "Automation", items: ["/automations", "/executions"] },
+  { label: "Automation", items: ["/automations", "/executions", "/workspace/watch"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
@@ -64,9 +64,10 @@ const CLIENT: Layout = [
 /**
  * Mission 45: pages about the installation and its AI services (names, limits and costs of the platform). They are not
  * for a client's people: not in their menu, and the route guard explains it. The backend refuses the list of AI services
- * to anybody signed in for a client organization (``PLATFORM_ONLY``).
+ * to anybody signed in for a client organization (``PLATFORM_ONLY``). "/factory" (pieces at the same time) and "/handoffs"
+ * (tasks given to a person) work on the brand of the reader, so its team opens them from the automations and its own list.
  */
-const INSTALLATION_PAGES: readonly string[] = ["/providers", "/readiness", "/benchmark", "/health", "/security", "/factory", "/prompts", "/spend", "/usage", "/budget", "/recovery", "/continuity", "/lifecycle", "/handoffs", "/demo"];
+const INSTALLATION_PAGES: readonly string[] = ["/providers", "/readiness", "/benchmark", "/health", "/security", "/prompts", "/spend", "/usage", "/budget", "/recovery", "/continuity", "/lifecycle", "/demo"];
 export const isInstallationPage = (path: string): boolean => INSTALLATION_PAGES.some((h) => path === h || path.startsWith(`${h}/`));
 
 const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin"] }];
