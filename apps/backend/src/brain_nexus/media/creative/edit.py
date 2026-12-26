@@ -257,7 +257,7 @@ def _clip(out: Path, nf: int, fps: int, fr: tuple[int, int], d: Path, *, moving:
         fg.append(f"{cur}[{label}]overlay=x={x}:y={y}:format=auto:eof_action=repeat[o{n}]")
         cur = f"[o{n}]"
     # a drawn environment is never still: the camera drifts through it while the scene goes on
-    fg.append(f"[{still(d / 'plate.png')}:v]" + (f"{drift.filter(nf)},scale={w}:{h}," if drift is not None else "") + "setsar=1,format=rgba[bg]")
+    fg.append(f"[{still(d / 'plate.png')}:v]" + (f"{drift.filter(nf, fps)},scale={w}:{h}," if drift is not None else "") + "setsar=1,format=rgba[bg]")
     cur = "[bg]"
     if moving is not None and moving.picture is not None:
         p = moving.picture
