@@ -173,10 +173,11 @@ adm add bea@bn.test bn-client-admins; b by_link bea account; b invite bea client
 adm add ann@bn.test bn-client-viewers; b by_link ann account; b invite ann client-a client_viewer; b accept ann client-a; b portal ann client-a client-b
 b recover ann client-a; b recover owner platform-operator
 
-adm groups ann@bn.test bn-client-editors; adm list | grep -q '^ann@bn.test .*  bn-client-editors *$' || fail "groups"
-adm groups ann@bn.test bn-client-viewers; adm list | grep -q '^ann@bn.test .*  bn-client-viewers *$' || fail "groups"
-adm disable bea@bn.test; b disabled_only bea; b suspend bea client-b; b locked_out bea
-b guessing ann
+for g in bn-client-editors bn-client-viewers; do
+  adm groups ann@bn.test "$g"; adm list >"$tmp/list.txt"; grep -q "^ann@bn.test .*  $g *\$" "$tmp/list.txt" || fail "groups"
+done
+adm disable bea@bn.test; b disabled_only bea; b only_admin bea client-b; b locked_out bea
+adm disable ann@bn.test; b suspend ann client-a; b locked_out ann; adm enable ann@bn.test; b guessing ann
 adm reset-authenticator owner@bn.test; b by_link owner account; b owner_in; b owner_same_person
 adm list | sed 's/^/idp:   /'
 

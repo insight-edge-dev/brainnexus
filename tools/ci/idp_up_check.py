@@ -352,11 +352,20 @@ def disabled_only(name: str) -> None:
     check(r.status_code == 200, f"known limit: switched off at the provider alone, {name}'s open session still works until it ends")
 
 
-def suspend(name: str, tenant: str) -> None:
+def suspension(name: str, tenant: str):
     team = api("owner", "GET", f"sandbox/clients/{tenant}/team").json()["items"]
     v = next(m["version"] for m in team if m["actor_id"] == name)
-    r = api("owner", "POST", f"sandbox/clients/{tenant}/team/{name}/lifecycle", {"to": "suspended", "expected_version": v, "reason": "check"},
-            **{"Idempotency-Key": secrets.token_hex(12)})
+    return api("owner", "POST", f"sandbox/clients/{tenant}/team/{name}/lifecycle", {"to": "suspended", "expected_version": v, "reason": "check"},
+               **{"Idempotency-Key": secrets.token_hex(12)})
+
+
+def only_admin(name: str, tenant: str) -> None:
+    r = suspension(name, tenant)
+    check(r.status_code == 409 and r.json()["error_code"] == "LAST_ADMIN", f"known limit: the only administrator of a client cannot be suspended, a second one comes first ({r.status_code})")
+
+
+def suspend(name: str, tenant: str) -> None:
+    r = suspension(name, tenant)
     check(r.status_code == 200 and r.json()["effects"]["revoked_sessions"] >= 1, f"Super Admin suspended {name}: {r.json().get('effects')} {r.json().get('error_code', '')}")
     r = api(name, "GET", "auth/session")
     check(r.status_code == 401, f"{name}'s open session ended at once ({r.status_code})")
@@ -392,7 +401,8 @@ def recover(name: str, tenant: str) -> None:
     code, body, seen2, why = sign_in(name, tenant)
     check(code == 200 and seen2 == (["password", "authenticator code"] if "totp" in who else ["password"]),
           f"{name} recovered the password by e-mail and signed in with it (asked for {' and '.join(seen2)}): the authenticator stays as it was")
-    check(back is None or "authenticator code" in seen or "totp" not in who, "the recovery link itself signs nobody in past the authenticator")
+    if "totp" in who:
+        check(back is None or "authenticator code" in seen, "the recovery link itself signs nobody in past the authenticator")
     code, _b, _s, why = sign_in(name, tenant, password=old)
     check(code == 0, f"the old password no longer works ({why})")
 
