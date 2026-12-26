@@ -147,6 +147,10 @@ class K03MemoryRecord(_Contract):
     tags: tuple[str, ...]
     content_sha256: str | None
     created_by: str | None
+    confidence: Literal["low", "medium", "high"] | None
+    confidence_reason: str | None
+    expires_at: str | None
+    retention_rule: Literal["until_replaced", "until_end_date"] | None
 
 
 # ---- K07: a decision / approval record (approvals row) --------------------------------------------------------------
@@ -196,6 +200,7 @@ class K09Links(_Contract):
     evaluation_sha256: str
     governance_receipt_sha256: str
     dossier_sha256: str
+    memory_scope: dict[str, str]
 
 
 class K09ActivePointer(_Contract):
@@ -383,34 +388,40 @@ class K19UsageRecord(_Contract):
     capability_id: str | None
     asset_sha256: str | None
     reservation_id: str | None
-    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
+    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC", "PROVIDER_GATEWAY"]
     synthetic: bool
     occurred_at: str
     record_sha256: str
     recorded_by: str
+    replaces: str | None = None
+    provider_account_ref: str | None = None
     created_at: str
 
 
 # ---- K20: a credit ledger entry (credit_ledger_entries row) ---------------------------------------------------------
 class K20CreditLedgerEntry(_Contract):
-    """One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only."""
+    """One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only.
+    ``brand_id`` null: the client's own wallet."""
 
     transaction_id: str
     tenant_id: str
-    brand_id: str
+    brand_id: str | None
     wallet_id: str
     reservation_id: str | None
-    kind: Literal["grant", "reserve", "settle", "release"]
+    kind: Literal["grant", "reserve", "settle", "release", "adjustment", "expiry"]
     idempotency_key: str
     granted_delta: int
     available_delta: int
     reserved_delta: int
-    consumed_delta: int = Field(ge=0)
+    consumed_delta: int
     reason: str
     actor_id: str
     execution_id: str | None
     synthetic: Literal[True]
     created_at: str
+    grant_kind: str | None = None
+    expires_at: str | None = None
+    expires_grant: str | None = None
 
 
 # ---- K21: a client entitlement (client_entitlements row) ------------------------------------------------------------
@@ -614,16 +625,16 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _x("owner", "created_by records the author; there is no reviewer/owner field"),
         _m("version", "version", "integer"),
         _m("source_refs", "source_ref", "string", "one source reference per row"),
-        _x("confidence"),
+        _m("confidence", ("confidence", "confidence_reason"), "string|null", "stated by the person who added the entry"),
         _m("valid_from", "created_at", "string", "creation time; no separate validity start"),
-        _x("expires_at"),
-        _x("retention_rule"),
+        _m("expires_at", "expires_at", "string|null", "null: the entry has no end date"),
+        _m("retention_rule", "retention_rule", "string|null", "until_replaced or until_end_date"),
         _x("acl", "access is enforced server-side by forced RLS on tenant and brand, not by a per-record ACL"),
         _m("supersedes", "supersedes", "string|null"),
     ),
     "K04": (
         _m("opportunity_id", "opportunity_id", "string"),
-        _x("stream"),
+        _m("stream", ("stream", "stream_reason"), "string|null", "from the kind and the lifetime of the signal"),
         _x("keyword_cluster", "topic is a single verified topic, not a cluster of intents and phrases"),
         _x("demand_window"),
         _x("sources", "the opportunity references its verified dossier (dossier_id, signal_id), which holds the "
@@ -708,7 +719,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("platform", "platform", "string"),
         _x("metric_name", "the catalog key is the only name; no official definition name is carried"),
         _m("unit", "unit", "string"),
-        _x("numerator_denominator"),
+        _m("numerator_denominator", ("numerator", "denominator"), "number|null", "of a rate, when its source gives them"),
         _m("scope", ("channel_id", "window_start_at", "window_end_at"), "string",
            "channel (account) plus period; no property or asset scope"),
         _m("observation_time", ("window_start_at", "window_end_at"), "string", "bounds of the observed period"),
@@ -721,7 +732,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
            "fact does not"),
         _x("coverage", "missing_reason explains a missing value only"),
         _m("formula_version", "definition_version", "integer"),
-        _x("confidence"),
+        _m("confidence", ("confidence", "confidence_reason"), "string|null", "of an estimate only"),
         _m("source_ref", ("evidence_ref", "record_id"), "string"),
         _x("conversion_event_id"),
     ),
@@ -731,7 +742,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("prompt_version", ("version_id", "prompt_sha256"), "string"),
         _m("model_profile", "links.model_route", "string", "always the zero-spend mock route in the sandbox"),
         _m("tools_allowlist", "links.tools", "array"),
-        _x("memory_scope", "the prompt's scope section is text; no typed memory read/write policy"),
+        _m("memory_scope", "links.memory_scope", "object", "the engine's rule for every step"),
         _m("input_schema", "links.input_schema", "string|null"),
         _m("output_schema", "links.output_schema", "string|null"),
         _m("evaluation_suite", "links.evaluation_sha256", "string", "digest of the independent evaluation record"),
@@ -768,7 +779,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _x("ai_use_allowed"),
         _m("credential_ref", ("grant.credential_ref", "grant.ref_fingerprint"), "string|null",
            "a vault reference only; the secret value is never seen"),
-        _x("retention_rule"),
+        _m("retention_rule", "grant.retention_rule", "string|null", "stated in the request, covered by its approval"),
         _x("revocation_state", "the grant is PROPOSED or DENY; the current grant's ACTIVE/REVOKED status is an "
            "input, not on this record"),
     ),
@@ -853,13 +864,14 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _x("inr_cost_micropaisa", "computed from FX evidence at read time, not stored", tier=_P),
         _x("rate_version", tier=_P), _x("fx_ref", tier=_P),
         _m("outcome", "outcome", "string", "SUCCEEDED/FAILED/INCOMPLETE", tier=_P),
-        _x("valuation", tier=_P), _x("provider_account_ref", tier=_P),
+        _x("valuation", tier=_P), _m("provider_account_ref", "provider_account_ref", "string|null",
+                                              "a reference to the account, never a key", tier=_P),
     ),
     "K20": (
         _m("event_id", "transaction_id", "string", "the append-only entry is the event (same id as payload entry_id)"),
         _m("tenant_id", "tenant_id", "string"),
-        _m("brand_id", "brand_id", "string"),
-        _na("property_id", "credit wallets are brand-level by design; an entry is never property-scoped"),
+        _m("brand_id", "brand_id", "string|null", "null = the client's own wallet"),
+        _na("property_id", "credit wallets belong to a client or a brand by design; an entry is never property-scoped"),
         _m("task_id", "execution_id", "string|null", "the originating Central Brain execution (null for operator "
            "grants)"),
         _x("version"),
@@ -868,11 +880,11 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("payload", "$", "object", "the ledger entry is the typed domain record"),
         _m("entry_id", "transaction_id", "string", tier=_P),
         _m("reservation_id", "reservation_id", "string|null", tier=_P),
-        _m("kind", "kind", "string", "grant/reserve/settle/release; adjustment and expiry entries do not exist",
+        _m("kind", "kind", "string", "grant/reserve/settle/release/adjustment/expiry",
            tier=_P),
         _m("delta_microcredits", ("granted_delta", "available_delta", "reserved_delta", "consumed_delta"), "integer",
            "four balance deltas instead of one signed delta", tier=_P),
-        _x("price_version", "price book entries are versioned; an entry does not reference the version used",
+        _x("price_version", "on the reservation row (credit_reservations.price_version)",
            tier=_P),
         _m("idempotency_key", "idempotency_key", "string", tier=_P),
         _x("policy_version", tier=_P), _x("approval_ref", tier=_P),
@@ -895,7 +907,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("brand_limit", "max_brands", "integer", tier=_P),
         _m("included_microcredits", "credit_allocation_microcredits", "integer", tier=_P),
         _x("valid_from", tier=_P), _x("valid_until", tier=_P),
-        _x("payment_verification_ref", "no payment gateway exists (commercial inputs PENDING_OWNER)", tier=_P),
+        _x("payment_verification_ref", "payments are simulated only (commercial inputs PENDING_OWNER)", tier=_P),
         _x("checkout_enabled", "no checkout exists (commercial OFF)", tier=_P),
     ),
     "K22": (

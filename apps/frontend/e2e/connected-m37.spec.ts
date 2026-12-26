@@ -144,10 +144,10 @@ test.describe("client management", () => {
     expect(posts(log.calls, "platform/clients/fx-client-a/limits", "PUT")[0].body).toMatchObject({ expected_version: 4, max_accounts: 40 });
   });
 
-  test("plans: no price field anywhere; PENDING_OWNER badge; save uses expected_version", async ({ page }) => {
+  test("plans: limits only, the price is entered under Prices and plans; save uses expected_version", async ({ page }) => {
     const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => (c.method === "PUT" && c.path === "platform/plans" ? { body: { ...(c.body as object), price_status: "PENDING_OWNER", version: 3, entitlements: {}, description: null } } : undefined));
     await page.goto("/platform/plans");
-    await expect(page.getByTestId("plan-price-status")).toHaveText("Pending owner");
+    await expect(page.getByTestId("plan-price-status")).toHaveAttribute("href", "/platform/commercial/prices");
     await page.getByTestId("plan-edit").click();
     await expect(page.getByTestId("plan-form").locator("input")).not.toHaveCount(0);
     await expect(page.getByTestId("plan-form").getByLabel(/price/i)).toHaveCount(0);

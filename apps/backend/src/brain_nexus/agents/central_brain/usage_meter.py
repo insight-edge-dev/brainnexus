@@ -39,7 +39,7 @@ from typing import Any
 
 UNKNOWN = "UNKNOWN"
 OUTCOMES = ("SUCCEEDED", "FAILED", "INCOMPLETE")
-SOURCES = ("MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC")
+SOURCES = ("MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC")  # what a person can enter; PROVIDER_GATEWAY is the system's own
 RATE_SOURCES = ("RECORDED", "SYNTHETIC")
 QUANT = Decimal("0.000001")
 TARGET_CURRENCY = "INR"
@@ -77,6 +77,8 @@ def record_sha256(line: Mapping[str, Any]) -> str:
     q = dec(line.get("quantity"))
     body = {k: line.get(k) for k in IDENTITY + CONTENT}
     body["quantity"] = fmt(q)
+    if line.get("provider_account_ref"):  # Mission 45: lines without one keep the digest they were stored with
+        body["provider_account_ref"] = line["provider_account_ref"]
     return _sha(body)
 
 

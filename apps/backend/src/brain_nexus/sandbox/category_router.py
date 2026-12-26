@@ -264,6 +264,7 @@ class KnowledgeGrantList(_Out):
 
 class KnowledgeStatusOut(_Out):
     status: str
+    held: int | None = None  # Mission 45: how many runs and approvals now wait because of a withdrawal
 
 
 class KnowledgeReasonIn(_In):
@@ -318,6 +319,9 @@ class ClientIntelItem(_Out):
     collected_at: str | None = None
     expires_at: str | None = None
     reviewed_at: str | None = None
+    revoked_by: str | None = None
+    revoked_at: str | None = None
+    revoke_reason: str | None = None
 
 
 class ClientIntelList(_Out):
@@ -340,7 +344,7 @@ class SharedKnowledgeIn(_In):
 
 class SharedKnowledgeItem(_Out):
     item_id: str
-    node_id: str
+    node_id: str | None = None  # Mission 45: none = for the whole platform
     node_path: str | None = None
     title: str
     content: str
@@ -354,6 +358,9 @@ class SharedKnowledgeItem(_Out):
     published_at: str | None = None
     collected_at: str | None = None
     expires_at: str | None = None
+    revoked_by: str | None = None
+    revoked_at: str | None = None
+    revoke_reason: str | None = None
 
 
 class SharedKnowledgeList(_Out):
@@ -664,6 +671,10 @@ class ComposedItem(_Out):
     found_by: list[str] = []  # the words of the question this item answers
     meaning: bool = False     # found or placed by its meaning too
     claim_support: bool
+    entry_id: str | None = None  # Mission 45: the entry of the library and its version
+    version: int | None = None
+    trust: str = "normal"
+    brand_only: bool = False
     provenance: ComposedProvenance
     synthetic: bool
 
@@ -730,6 +741,20 @@ class WhyInfluenceOut(_Out):
     writing_guidance: list[str] = []
 
 
+class WhySaidOut(_Out):
+    """One thing the client said. ``why``: the reason it was not followed."""
+    name: str | None = None
+    text: str
+    source: str
+    why: str | None = None
+
+
+class WhyClientVoiceOut(_Out):
+    settings: list[WhySaidOut]
+    wishes: list[WhySaidOut]
+    not_followed: list[WhySaidOut]
+
+
 class WhyThisTopic(_Out):
     execution_id: str
     tenant_id: str
@@ -743,6 +768,7 @@ class WhyThisTopic(_Out):
     references: list[KnowledgeReference]
     counts: dict[str, int]
     influence: WhyInfluenceOut | None = None
+    client_voice: WhyClientVoiceOut | None = None  # Mission 45
     synthetic: bool | None = None
     label: str
 

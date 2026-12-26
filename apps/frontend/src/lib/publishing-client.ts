@@ -11,6 +11,7 @@
  * - The YouTube routes take no tenant_id: they act in the principal's own tenant.
  */
 import type {
+  PiecePerformanceView,
   PublicationEventList,
   PublicationJobList,
   PublicationJobView,
@@ -206,6 +207,9 @@ export const youtubeApi = {
   revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
   ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
     sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),
+  /** Every video over the same days after its publication, beside comparable ones; the second call asks YouTube for what is missing. */
+  pieces: (accountId: string, days: number) => sandboxGet<PiecePerformanceView>(`youtube/accounts/${seg(accountId)}/analytics/pieces${qs({ days })}`),
+  fetchPieces: (accountId: string, days: number) => sandboxPost<PiecePerformanceView>(`youtube/accounts/${seg(accountId)}/analytics/pieces`, { days }, intentKey("yt-pieces")),
   reach: (accountId: string) => sandboxPost<YouTubeReachView>(`youtube/accounts/${seg(accountId)}/analytics/reach`, {}, intentKey("yt-reach")),
   snapshots: (accountId: string, limit = 50) => sandboxGet<YouTubeSnapshotList>(`youtube/accounts/${seg(accountId)}/analytics/snapshots${qs({ limit })}`),
   compare: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeCompareView>(`youtube/accounts/${seg(accountId)}/analytics/compare${qs(p)}`),

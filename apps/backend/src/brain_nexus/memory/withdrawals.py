@@ -1,0 +1,177 @@
+"""Withdrawn knowledge: the pieces made from it wait, and an independent person can release them (Mission 45, UI 15).
+
+Sources and brand memory already did this (``memory.revocation``). The same rule now holds for an entry of the client or
+the shared level and for a brand's access to the client level: every brand whose work **used** the entry (a step was given
+it or cited it; an entry that was only looked at does not count) gets a tombstone, and ``revocation.sweep_conn`` holds the
+runs, their approvals and what was built on them. All of it happens in the transaction of the withdrawal.
+
+An entry can be put back by another administrator than the one who withdrew it: it is active again, waits for a new review
+and releases the pieces it held. Within one brand another editor can release the pieces alone (``revocation.reinstate``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import (
+    ClientError,
+    claim,
+    operator_tenant,
+    require_client_admin,
+    require_platform_admin,
+    row,
+)
+from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
+from brain_nexus.memory import revocation
+
+TABLE = {"client": "client_intelligence_items", "shared": "shared_knowledge_items"}
+EVENTS = {"memory.revoked": "A document or note of the brand", "approval.revoked": "An approval",
+          "presenter.consent_revoked": "The consent of a presenter", "client_knowledge.withdrawn": "Knowledge of the client",
+          "shared_knowledge.withdrawn": "Shared knowledge", "client_access.withdrawn": "Access to the client's knowledge",
+          "claim.challenged": "A claim somebody doubts"}
+
+
+def _tenants(conn: Connection, level: str, tenant: str) -> list[str]:
+    if level == "client":
+        return [tenant]
+    claim(conn, operator_tenant(), platform=True)
+    return [str(r[0]) for r in conn.execute(text("SELECT * FROM platform_client_ids(:o)"), {"o": operator_tenant()})]
+
+
+def hold_item(conn: Connection, settings: Any, *, level: str, item_id: str, tenant: str, actor_id: str,
+              reason: str) -> tuple[list[dict[str, Any]], int]:
+    """Tombstones and holds for one withdrawn entry, in every brand that used it. Returns the ledger entries (to publish
+    after the commit) and how many things now wait. The claim is left at the scope the caller started with."""
+    entries: list[dict[str, Any]] = []
+    held = 0
+    for t in _tenants(conn, level, tenant):
+        claim(conn, t)
+        for (b,) in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id = :t ORDER BY brand_id"), {"t": t}).all():
+            claim(conn, t, b)
+            if conn.execute(text("SELECT 1 FROM knowledge_references WHERE brand_id = :b AND item_id = :i AND level = :l LIMIT 1"),
+                            {"b": b, "i": item_id, "l": level}).first() is None:
+                continue
+            e = revocation.record(conn, tenant_id=t, brand_id=b, kind="knowledge_item", subject_id=item_id, content_sha256=None,
+                                  source_event=f"{level}_knowledge.withdrawn", reason=reason, actor_id=actor_id)
+            n = len(revocation.sweep_conn(conn, t, b, [e]))
+            audit_event(conn, settings, tenant=t, brand=b, actor=actor_id, event_type="knowledge.pieces_held", ref=item_id,
+                        detail={"item_id": item_id, "level": level, "holds": n, "tombstone_id": e["tombstone_id"]})
+            entries.append(e)
+            held += n
+    claim(conn, tenant, platform=level == "shared")
+    return entries, held
+
+
+def hold_grant(conn: Connection, settings: Any, *, tenant: str, brand: str, grant_id: str, actor_id: str,
+               reason: str) -> tuple[list[dict[str, Any]], int]:
+    """The same for a brand's access to the client level: what it made from entries it may no longer read."""
+    claim(conn, tenant, brand)
+    e = revocation.record(conn, tenant_id=tenant, brand_id=brand, kind="knowledge_grant", subject_id=grant_id,
+                          content_sha256=None, source_event="client_access.withdrawn", reason=reason, actor_id=actor_id)
+    n = len(revocation.sweep_conn(conn, tenant, brand, [e]))
+    audit_event(conn, settings, tenant=tenant, brand=brand, actor=actor_id, event_type="knowledge.pieces_held", ref=grant_id,
+                detail={"grant_id": grant_id, "holds": n, "tombstone_id": e["tombstone_id"]})
+    claim(conn, tenant)
+    return [e], n
+
+
+def publish(settings: Any, entries: Iterable[dict[str, Any]]) -> None:
+    revocation.publish(revocation.TombstoneLedger.from_settings(settings), entries)
+
+
+def restore_item(db: Any, settings: Any, p: Principal, level: str, tenant_id: str, item_id: str, reason: str) -> dict[str, Any]:
+    """Another administrator puts a withdrawn entry back. It must be reviewed again before it supports a statement."""
+    if level == "shared":
+        require_platform_admin(p)
+        tenant_id = operator_tenant()
+    else:
+        require_client_admin(p, tenant_id)
+    iid = uuid_or_422(item_id, "item_id")
+    if len(reason.strip()) < 3:
+        raise ClientError(422, "VALIDATION_FAILED", "a reason (3-500 characters) is required")
+    entries: list[dict[str, Any]] = []
+    with db.scoped(tenant_id) as conn:
+        claim(conn, tenant_id, platform=level == "shared")
+        cur = conn.execute(text(f"SELECT * FROM {TABLE[level]} WHERE item_id = :i AND tenant_id = :t FOR UPDATE"),
+                           {"i": iid, "t": tenant_id}).mappings().first()
+        if cur is None:
+            raise ClientError(404, "NOT_FOUND", "no withdrawn entry with this id")
+        if cur["entry_id"] is not None:
+            raise ClientError(409, "DELETED_FOR_GOOD", "the entry was deleted with its text; add the file again")
+        if cur["status"] != "revoked" or cur["quarantine_decision"] is not None:
+            raise ClientError(409, "INVALID_STATE", "only a withdrawn entry can be put back")
+        if cur["revoked_by"] is None:
+            raise ClientError(409, "WITHDRAWER_UNKNOWN", "it was not recorded who withdrew this entry; add it again instead")
+        if is_self_decision(cur["revoked_by"], p.actor_id):
+            raise ClientError(403, SELF_APPROVAL, "the person who withdrew an entry cannot put it back")
+        if cur.get("promotion_id") is not None:
+            raise ClientError(409, "CONSENT_NEEDED", "a client shared this entry; it can only come back with a new consent of that client")
+        conn.execute(text(f"UPDATE {TABLE[level]} SET status = 'active', review_state = 'unreviewed', reviewed_by = NULL,"
+                          " reviewed_at = NULL, revoked_by = NULL, revoked_at = NULL, revoke_reason = NULL WHERE item_id = :i"),
+                     {"i": iid})
+        for t in _tenants(conn, level, tenant_id):
+            claim(conn, t)
+            for (b,) in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id = :t"), {"t": t}).all():
+                claim(conn, t, b)
+                for x in revocation.active(conn, b, kind="knowledge_item", subject_id=iid):
+                    entries.append(revocation.lift(conn, settings, tenant_id=t, brand_id=b, tombstone=x, actor_id=p.actor_id, note=reason))
+        claim(conn, tenant_id, platform=level == "shared")
+        detail = {"item_id": iid, "reason": reason[:500], "brands_released": len(entries)}
+        if level == "shared":
+            audit_event(conn, settings, tenant=tenant_id, actor=p.actor_id, ref=iid,
+                        event_type="platform.knowledge.shared_restored", detail=detail)
+        else:
+            audit_both(conn, settings, p, tenant_id, "client.knowledge.item_restored", iid, detail)
+    publish(settings, entries)
+    return {"item_id": iid, "status": "active", "review_state": "unreviewed", "brands_released": len(entries)}
+
+
+# ---- what waits in one brand ------------------------------------------------------------------------------------------
+_NAME = {
+    "memory_chunk": "SELECT left(content, 160) FROM memory_chunks WHERE chunk_id::text = :s",
+    "claim_challenge": "SELECT left(content, 160) FROM memory_chunks WHERE chunk_id::text = :s",
+    "memory_item": "SELECT title FROM memory_items WHERE item_id::text = :s",
+    "knowledge_item": "SELECT title FROM knowledge_references WHERE brand_id = :b AND item_id = :s ORDER BY created_at DESC LIMIT 1",
+    "approval": "SELECT subject_ref FROM approvals WHERE approval_id::text = :s"}
+
+
+def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    """What was withdrawn in this brand, newest first, with the pieces that wait because of it."""
+    with db.scoped(p.scope.tenant_id, brand_id) as conn:
+        rows = [row(r) for r in conn.execute(text(
+            "SELECT t.tombstone_id, t.subject_kind, t.subject_id, t.source_event, t.actor_id, t.created_at,"
+            " r.reviewer_id AS released_by, r.created_at AS released_at FROM revocation_tombstones t"
+            " LEFT JOIN revocation_reinstatements r ON r.tombstone_id = t.tombstone_id WHERE t.brand_id = :b"
+            " ORDER BY t.created_at DESC, t.tombstone_id LIMIT :n"), {"b": brand_id, "n": max(1, min(limit, 200))}).mappings()]
+        for r in rows:
+            q = _NAME.get(r["subject_kind"])
+            r["title"] = conn.execute(text(q), {"b": brand_id, "s": r["subject_id"]} if ":b" in q
+                                      else {"s": r["subject_id"]}).scalar() if q else None
+            r["what"] = EVENTS.get(r["source_event"], "Knowledge of the brand")
+            r["pieces"] = [row(x) for x in conn.execute(text(
+                "SELECT e.execution_id, coalesce(e.objective ->> 'topic', e.objective ->> 'title', e.objective ->> 'goal') AS title,"
+                " e.status, e.created_at FROM derived_artifact_holds h JOIN brain_executions e ON e.execution_id::text = h.artifact_id"
+                " WHERE h.tombstone_id = CAST(:i AS uuid) AND h.artifact_kind = 'brain_execution' ORDER BY e.created_at DESC LIMIT 50"),
+                {"i": r["tombstone_id"]}).mappings()]
+            r["approvals_waiting"] = conn.execute(text(
+                "SELECT count(*) FROM derived_artifact_holds WHERE tombstone_id = CAST(:i AS uuid) AND artifact_kind = 'approval'"),
+                {"i": r["tombstone_id"]}).scalar_one()
+            r["can_release"] = (r["released_by"] is None and r["subject_kind"] in revocation.REINSTATABLE - {"claim_challenge"}
+                                and p.human and "brand_editor" in p.roles and r["actor_id"] != p.actor_id)
+    return rows
+
+
+def not_a_doubt(db: Any, p: Principal, brand_id: str, tombstone_id: Any) -> None:
+    """A doubt about a claim is answered at the claim itself, where the answer is recorded."""
+    with db.scoped(p.scope.tenant_id, brand_id) as conn:
+        if conn.execute(text("SELECT 1 FROM revocation_tombstones WHERE tombstone_id = :i AND brand_id = :b AND subject_kind ="
+                             " 'claim_challenge'"), {"i": tombstone_id, "b": brand_id}).first() is not None:
+            raise ClientError(409, "ANSWER_THE_CLAIM", "somebody doubts this claim; answer it on the page of the claims")
+
+
+__all__ = ["EVENTS", "hold_grant", "hold_item", "listing", "not_a_doubt", "publish", "restore_item"]

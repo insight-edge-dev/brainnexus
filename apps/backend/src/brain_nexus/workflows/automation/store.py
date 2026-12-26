@@ -35,12 +35,14 @@ from typing import Any, Callable
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
+from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
+from brain_nexus.core.commercial import subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
@@ -48,6 +50,7 @@ from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import events as EV
 from brain_nexus.workflows.automation import routing as R
 from brain_nexus.workflows.automation import schedule as S
+from brain_nexus.workflows.automation import schedule_proposal as SP
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"sandbox_approver", "tenant_admin"})
@@ -73,6 +76,12 @@ EXPLAIN = {
     "VALIDATION_FAILED": "the approved definition no longer validates (limits, accounts or providers changed)",
     "ACCOUNT_BUDGET_EXCEEDED": "the account's monthly budget would be exceeded",
     "CLIENT_CREDITS_USED_UP": "the client's credits for this month would not be enough",
+    "SUBSCRIPTION_NOT_STARTED": "the client's subscription waits for its first payment",
+    "SUBSCRIPTION_SUSPENDED": "the client's subscription is suspended; nothing new starts until it is paid or restored",
+    "SUBSCRIPTION_ENDED": "the client's subscription has ended; nothing new starts",
+    "PLAN_KIND_NOT_INCLUDED": "the client's plan does not include this kind of content",
+    "PLAN_PLATFORM_NOT_INCLUDED": "the client's plan does not include this platform",
+    "CREDIT_PRICE_UNKNOWN": "no credits are agreed for this kind of content",
     "CLIENT_SPEND_LIMIT_EXCEEDED": "the client's monthly spending limit would be exceeded",
     "AUTOMATION_MONTHLY_BUDGET_EXCEEDED": "the automation's monthly budget limit would be exceeded",
     "AUTOMATION_DAILY_RUN_LIMIT": "the automation reached its maximum runs per day",
@@ -672,10 +681,12 @@ class AutomationStore:
     # ---- schedules -------------------------------------------------------------------------------------------
     def add_schedule(self, p: Principal, tenant_id: str | None, aid: str, body: dict[str, Any]) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
-        spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
         with self.db.scoped(tid) as conn:
             a = self._automation(conn, tid, aid)
             self._author(p, tid, a["brand_id"])
+            if not body.get("timezone"):  # Mission 45: the local time of the account, else of the brand
+                body = {**body, "timezone": SP.local_timezone(conn, tid, a["brand_id"], body.get("account_id"))[0]}
+            spec = self._check_spec(body["kind"], body["spec"], body["timezone"])
             if a["status"] == "archived":
                 raise ClientError(409, "AUTOMATION_ARCHIVED", "an archived automation cannot be scheduled")
             acc = body.get("account_id")
@@ -1047,6 +1058,13 @@ class AutomationStore:
             out.append(money("brand", a["brand_id"], "BRAND_BUDGET_EXCEEDED", "the brand's monthly budget would be"
                              " exceeded", brand_budget, used, "limit"))
         credits = lim.get("credit_allocation_microcredits") or 0
+        sub = None if test else subscriptions.advance(conn, tid)
+        if sub is not None and sub["state"] != "expired":  # its wallet decides (``hold_piece``), not the monthly allocation
+            credits, free = 0, wallet.available(conn, tid)
+            need = int(sub["charges"].get(D.FORMAT_PIPELINE.get((defn.get("settings") or {}).get("content_format") or "")) or 0)
+            out.append({"scope": "client_credits", "ref": tid, "code": "CLIENT_CREDITS_USED_UP", "status": 402,
+                        "message": "the client's credits are not enough for this piece", "limit": free, "reserved": 0, "ceiling": need,
+                        "remaining": free, "fits": need <= free, "details": {"needed": need, "available": free}})
         if lim["spend_limit_microcredits"] or credits:
             used = conn.execute(text(
                 "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"
@@ -1172,6 +1190,7 @@ class AutomationStore:
                               {"max_concurrent_runs": lim["max_concurrent_runs"]})
         rid = uuid.uuid4()
         plan = D.compile_plan(v["definition"], res)
+        house_language(conn, tid, a["brand_id"], v["definition"], plan)
         if plan.get("narration"):  # Mission 39 lane J: voice consent recorded per run (re-checked before any request)
             nar = plan["narration"]
             if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
@@ -1200,6 +1219,11 @@ class AutomationStore:
             plan["topic_hint"] = rot[int(n) % len(rot)]
             plan["pipeline_inputs"]["topic"] = plan["topic_hint"]
             plan["topic_rotation_index"] = int(n) % len(rot)
+        if not test:  # Mission 45: the client's credits for this piece are held in the same transaction
+            platform = self._accounts(conn, tid, a["brand_id"])[account_id]["platform"] if account_id is not None else None
+            routed = ((plan.get("routing") or {}).get("then") or {}).get("content_format")
+            subscriptions.hold_piece(conn, tid, a["brand_id"], idem, D.FORMAT_PIPELINE.get(routed or "", plan["pipeline"]), p.actor_id,
+                                     work_kind="automation_run", platform=platform)
         conn.execute(text(
             "INSERT INTO automation_runs (run_id, tenant_id, brand_id, automation_id, automation_version, schedule_id,"
             " account_id, trigger, scheduled_for, idempotency_key, status, estimated_cost_microcredits, attempt,"
@@ -1380,7 +1404,7 @@ class AutomationStore:
             if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
             try:
-                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
+                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test", new_work=False)
             except ClientError as e:
                 if not resumed:
                     raise
@@ -1449,7 +1473,7 @@ class AutomationStore:
                          {"o": _fire_outcome(status), "s": status, "e": err, "t": tid, "r": uuid.UUID(run_id)})
             escalation = None
             if run.get("schedule_id") and run["trigger"] == "schedule" and not (
-                    durable and status == "failed" and EV.retry_delay(run) is not None):
+                    durable and status == "failed" and EV.retry_delay({**run, "detail": {**run["detail"], "result": result}}) is not None):
                 escalation = self._failure_bookkeeping(conn, tid, run, status, err, p.actor_id)
             out = row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                    {"r": uuid.UUID(run_id)}).mappings().one())
@@ -1852,19 +1876,22 @@ class AutomationStore:
                 prod_id = conn.execute(text("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND"
                                             " idempotency_key=:k"),
                                        {"t": tid, "k": f"production-b9c:automation:{run['run_id']}"}).scalar()
+        simulated = not result.get("paid")
         progress: dict[str, Any] = {"production_run_id": prod_id, "stages": [], "counts": {}, "run_status": None,
                                     "waiting_for": result.get("waiting_for")}
         if prod_id:
             try:
                 from brain_nexus.agents.central_brain.production_b9c import KIND, ProductionCoordinator
+                from brain_nexus.agents.central_brain.production_b9c import simulated as is_simulated
                 from brain_nexus.agents.central_brain.service import CentralBrain
 
                 prow = CentralBrain(self.db, self.settings).store.get(tid, run["brand_id"], prod_id)
                 if prow is not None and (prow.get("objective") or {}).get("kind") == KIND:
+                    simulated = is_simulated(prow)
                     view = ProductionCoordinator.view(prow)
                     client = is_client(p)
                     progress["run_status"] = view.get("run_status")
-                    finished = view.get("run_status") not in (None, "RUNNING")
+                    finished = view.get("run_status") not in (None, "PLANNED", "QUEUED", "RUNNING")
                     progress["stages"] = [_stage_view(st, finished, client) for st in view.get("stages") or []]
                     for st in progress["stages"]:
                         progress["counts"][st["status"]] = progress["counts"].get(st["status"], 0) + 1
@@ -1889,6 +1916,7 @@ class AutomationStore:
                       "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/retry"},
             "cancel": {"allowed": run["status"] not in TERMINAL and human_author,
                        "endpoint": f"POST /sandbox/v1/automations/runs/{run_id}/cancel"}}
+        run["synthetic"] = simulated
         if is_client(p):
             run["detail"] = {"result": {"published": result.get("published", False)}}
         fire_view = wire_times(row(fire)) if fire else None
@@ -1898,7 +1926,7 @@ class AutomationStore:
                                     for h in (fire_view.get("history") or []) if isinstance(h, dict)]
         return {"run": run, "status": run["status"], "production_run_id": prod_id, "stages": progress["stages"],
                 "progress": progress, "failure": failure, "controls": controls,
-                "fire": fire_view, "timing": run_timing(run), "synthetic": True, "published": False}
+                "fire": fire_view, "timing": run_timing(run), "synthetic": simulated, "published": False}
 
     def version(self, p: Principal, tenant_id: str | None, aid: str, version: int) -> dict[str, Any]:
         """One version row with its full definition (Studio version diff)."""

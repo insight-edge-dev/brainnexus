@@ -62,7 +62,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-label")).toHaveText("Client · read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.locator("a").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/session"]);
+    expect(await nav.locator("a").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/plan", "/session"]);
     await expect(page.getByTestId("pulse-strip")).toContainText("with your team");
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
     await page.goto("/approvals");
@@ -153,6 +153,7 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await page.getByTestId("content-filter-q").fill("budget");
     await page.getByTestId("content-filter-search").click();
     await expect.poll(() => listQs(log.calls).at(-1)?.get("q")).toBe("budget");
+    await page.getByTestId("content-more-filters").locator("summary").click();
     await page.getByTestId("content-filter-from").fill("2026-12-01");
     await expect.poll(() => listQs(log.calls).at(-1)?.get("created_from")).toBe("2026-12-01");
     await page.getByTestId("content-pager-next").click();
