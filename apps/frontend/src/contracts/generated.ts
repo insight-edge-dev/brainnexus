@@ -141,6 +141,24 @@ export interface ActivationPhaseIn {
   "phase": "P0" | "P1" | "P2" | "P3";
 }
 
+export interface ActivityEntry {
+  "action": string;
+  "actor_id": string | null;
+  "at": string;
+  "brand_id": string | null;
+  "client_name": string;
+  "seq": number;
+  "subject": string | null;
+  "tenant_id": string;
+}
+
+export interface ActivityList {
+  "days": number;
+  "items": ActivityEntry[];
+  "people": string[];
+  "total": number;
+}
+
 export interface AdminAccess {
   "actor_id": string;
   "assignable_roles": string[];
@@ -1105,6 +1123,21 @@ export interface BrandNichesIn {
   "primary_node_id"?: string | null;
 }
 
+export interface BrandNow {
+  "brand_id": string;
+  "brand_name": string;
+  "client_name": string | null;
+  "ended": number;
+  "health": number | null;
+  "last_change_at": string | null;
+  "made": number;
+  "manual_by": string | null;
+  "running": number;
+  "stuck": number;
+  "tenant_id": string;
+  "waiting": number;
+}
+
 export interface BrandOut {
   "brand_id": string;
   "name": string;
@@ -1230,6 +1263,7 @@ export interface CalendarEntryOut {
   "brand_id": string;
   "category": string;
   "channel_id": string;
+  "conflicts"?: string[];
   "content_execution_id": string | null;
   "created_at": UtcTimestamp;
   "created_by": string;
@@ -1246,6 +1280,7 @@ export interface CalendarEntryOut {
   "platform": string;
   "priority": number;
   "property_id": string | null;
+  "publication_planned_for"?: UtcTimestamp | null;
   "publication_progress"?: JobProgress | null;
   "schedule_execution_id": string | null;
   "scheduled_at_utc": string | null;
@@ -1255,6 +1290,7 @@ export interface CalendarEntryOut {
   "status": string;
   "synthetic"?: true;
   "test_run"?: boolean;
+  "time_passed"?: boolean;
   "timezone": string;
   "topic": string;
   "topic_key": string;
@@ -1298,6 +1334,15 @@ export interface CalendarList {
   "synthetic"?: true;
 }
 
+export interface CalendarNeighbour {
+  "entry_id": string;
+  "minutes": number;
+  "planned_date": string;
+  "slot_local": string;
+  "timezone": string;
+  "topic": string;
+}
+
 export interface CalendarPlanCreate {
   "brand_id": string;
   "channel_ids"?: string[];
@@ -1322,6 +1367,17 @@ export interface CalendarSlot {
   "slot_id": string;
   "status"?: "PLANNED_SYNTHETIC";
   "synthetic"?: true;
+}
+
+export interface CalendarSlotCheck {
+  "channel_id": string;
+  "conflicts": CalendarNeighbour[];
+  "min_gap_minutes": number;
+  "notes": string[];
+  "past": boolean;
+  "scheduled_at_utc": UtcTimestamp;
+  "taken": boolean;
+  "timezone": string;
 }
 
 export interface CallbackRequest {
@@ -1536,6 +1592,14 @@ export interface ChannelList {
   "items": ChannelItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface ChannelNow {
+  "accounts": number;
+  "active": number;
+  "made": number;
+  "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
+  "stuck": number;
 }
 
 export interface Check {
@@ -2009,6 +2073,25 @@ export interface CollectionRun {
   "window_start": UtcTimestamp | null;
 }
 
+export interface CommandOverviewOut {
+  "brands": BrandNow[];
+  "brands_total": number;
+  "bucket": "hour" | "day";
+  "buckets": string[];
+  "channels": ChannelNow[];
+  "clients": number;
+  "days": number;
+  "decisions": WaitingDecision[];
+  "decisions_total": number;
+  "from": string;
+  "health": HealthFigure;
+  "made": MadeFigure;
+  "now": RightNow;
+  "reach": ReachFigure;
+  "to": string;
+  "truncated": boolean;
+}
+
 export interface CommercialGate {
   "evidence_synthetic": boolean;
   "gate_id": string;
@@ -2331,12 +2414,14 @@ export interface ContentFacets {
 }
 
 export interface ContentFigures {
+  "fetched_at": string;
   "job_id": string;
   "metrics": ContentObservation[];
   "period_end": string;
   "period_start": string;
   "platform": string;
   "source": "analytics_api" | "reporting_api";
+  "state": "current" | "old" | "ended";
   "synthetic": boolean;
   "video_id": string;
 }
@@ -2933,6 +3018,78 @@ export interface ContractRecords {
   "review"?: "PROPOSED: the L00 contract review is open";
   "sources": Record<string, string>;
   "version": string;
+}
+
+export interface ConversionAck {
+  "counted": boolean;
+  "duplicate": boolean;
+  "event_id": string;
+  "kind": "click" | "conversion" | "reversal";
+  "practice": boolean;
+}
+
+export interface ConversionEventBody {
+  "brand_id"?: string | null;
+  "evidence_ref": string;
+  "journey": string;
+  "kind": "click" | "conversion" | "reversal";
+  "occurred_at": UtcTimestamp;
+  "reverses"?: string | null;
+  "visit": string;
+}
+
+export interface ConversionEventRow {
+  "event_id": string;
+  "evidence_ref": string | null;
+  "journey": string;
+  "kind": "click" | "conversion" | "reversal";
+  "occurred_at": string;
+  "practice": boolean;
+  "recorded_via": "callback" | "person";
+  "visit": string;
+}
+
+export interface ConversionFigures {
+  "clicks": number;
+  "conversions": number;
+  "how": "reported" | "by_hand" | "practice";
+  "last_at": string | null;
+  "taken_back": number;
+}
+
+export interface ConversionJourney {
+  "destination": string;
+  "expires_on": string;
+  "figures": ConversionFigures[];
+  "job_id": string;
+  "journey": string;
+  "name": string;
+  "piece": string;
+  "platform": string;
+  "practice": boolean;
+  "source": string | null;
+  "stopped": string | null;
+}
+
+export interface ConversionReport {
+  "brand_id": string;
+  "end": string;
+  "events": ConversionEventRow[];
+  "forecast": null;
+  "forecast_note": string;
+  "journeys": ConversionJourney[];
+  "sources": ConversionSource[];
+  "start": string;
+  "totals": ConversionFigures[];
+}
+
+export interface ConversionSource {
+  "destination": string;
+  "key_present": boolean;
+  "key_ref": string;
+  "provider": string;
+  "provider_account": string;
+  "source": string;
 }
 
 export interface CoverConcept {
@@ -4189,6 +4346,22 @@ export interface FamilyMember {
   "workflow_id": string | null;
 }
 
+export interface FigureDifference {
+  "format": string;
+  "group": string;
+  "jobs": string[];
+  "key": string;
+  "median_group": number;
+  "median_others": number;
+  "metric": string;
+  "others": string;
+  "pieces_group": number;
+  "pieces_others": number;
+  "question": string;
+  "trait": "time" | "day" | "length" | "language";
+  "trait_label": string;
+}
+
 export interface FireList {
   "items": (Record<string, unknown>)[];
   "limit": number;
@@ -4531,6 +4704,13 @@ export interface HandoffRefOut {
   "version": number;
 }
 
+export interface HealthFigure {
+  "before": number | null;
+  "ended": number;
+  "good": number;
+  "value": number | null;
+}
+
 export interface HealthResponse {
   "checked_at": UtcTimestamp;
   "database": string;
@@ -4784,6 +4964,21 @@ export interface JobProgress {
   "text": string;
 }
 
+export interface JourneyChoices {
+  "consents": string[];
+  "destinations": string[];
+  "pieces": JourneyPiece[];
+  "sources": JourneySource[];
+}
+
+export interface JourneyPiece {
+  "destinations": string[];
+  "job_id": string;
+  "platform": string;
+  "practice": boolean;
+  "title": string;
+}
+
 export interface JourneyRunCreate {
   "allowed_hosts"?: string[];
   "asset_intent": "informational" | "navigational" | "commercial";
@@ -4800,6 +4995,11 @@ export interface JourneyRunCreate {
   "tags"?: TagRequest[];
   "target_platform": string;
   "variant"?: "playlists" | "end_screen" | "youtube_diagnostics" | "whatsapp_channel_review" | "whatsapp_invite" | "cta_copy_placement" | "conversion_ingestion" | "attribution_privacy" | null;
+}
+
+export interface JourneySource {
+  "destination": string;
+  "source": string;
 }
 
 export interface K01Envelope {
@@ -5740,6 +5940,14 @@ export interface LogoutResponse {
   "logout_url": string | null;
   "revoked": boolean;
   "revoked_sessions"?: number;
+}
+
+export interface MadeFigure {
+  "before": number;
+  "series": number[];
+  "series_before": number[];
+  "test_fixture": number;
+  "value": number;
 }
 
 export interface ManualEntry {
@@ -6816,9 +7024,60 @@ export interface PersonConsent {
   "status": string;
 }
 
+export interface PieceContext {
+  "median": number | null;
+  "metric": string;
+  /** how many measured videos are missing before a place is given */
+  "missing": number;
+  /** measured videos of the same channel and format that report this figure */
+  "of": number;
+  /** 1 is the highest; null while there are too few videos to compare with */
+  "place": number | null;
+  "value": number | null;
+}
+
+export interface PiecePerformanceItem {
+  "age": "current" | "old" | "ended" | null;
+  "approval_id": string | null;
+  "context": PieceContext[];
+  "fetched_at": string | null;
+  "format": string;
+  "job_id": string;
+  "language": string | null;
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "published_at": string;
+  "seconds": number | null;
+  "state": "measured" | "running" | "not_fetched" | "private";
+  "state_text": string;
+  "synthetic": boolean;
+  "title": string | null;
+  "video_id": string;
+}
+
+export interface PiecePerformanceView {
+  "account_id": string;
+  "days": number;
+  "differences": FigureDifference[];
+  "enough": number;
+  "fetched"?: number | null;
+  "pieces": PiecePerformanceItem[];
+  "synthetic": boolean;
+  "timezone": string;
+  "timezone_set": boolean;
+  /** videos whose days are over and whose figures nobody has fetched */
+  "waiting": number;
+}
+
 export interface PieceStoryboard {
   "direction": StoryboardDirection;
   "scenes": StoryboardScene[];
+}
+
+export interface PieceWindowBody {
+  /** days after the publication of each video: 7 or 28 */
+  "days": number;
 }
 
 export interface Pillar {
@@ -8637,6 +8896,10 @@ export interface PublicationJobView {
   "version": number;
 }
 
+export interface PublicationMoveBody {
+  "not_before": UtcTimestamp;
+}
+
 export interface PublicationReasonBody {
   "reason": string;
 }
@@ -8816,6 +9079,12 @@ export interface RawEvidenceView {
   "synthetic": boolean;
 }
 
+export interface ReachFigure {
+  "before": number | null;
+  "reason": string;
+  "value": number | null;
+}
+
 export interface ReadinessCheck {
   "check_id": string;
   "reason": string;
@@ -8992,7 +9261,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -9471,6 +9740,15 @@ export interface Rhythm {
   "formats": ("whatsapp_text" | "whatsapp_image" | "whatsapp_carousel" | "youtube_short" | "youtube_longform" | "presenter_video" | "static_graphic" | "carousel")[];
   "platform": "youtube" | "whatsapp" | "instagram" | "facebook" | "linkedin" | "x" | "telegram" | "website";
   "posts_per_week": number;
+}
+
+export interface RightNow {
+  "manual": number;
+  "running": number;
+  "scheduled": number;
+  "silent": number;
+  "stuck": number;
+  "waiting": number;
 }
 
 export interface RightsBody {
@@ -12400,6 +12678,19 @@ export interface VoiceoverBody {
   "workflow_id"?: "W06" | "W08" | "W09" | "W10" | "W12" | null;
 }
 
+export interface WaitingDecision {
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "content_id": string;
+  "level": "high" | "normal";
+  "since": string | null;
+  "status": string;
+  "tenant_id": string;
+  "test_fixture": boolean;
+  "title": string;
+}
+
 export interface WatchdogFreezeOut {
   "actions": string[];
   "frozen_at": string;
@@ -12629,8 +12920,10 @@ export interface YouTubeCompareRow {
 export interface YouTubeCompareView {
   "account_id": string;
   "current": boolean;
+  "current_figures": YouTubeFigureStand | null;
   "metrics": YouTubeCompareRow[];
   "previous": boolean;
+  "previous_figures": YouTubeFigureStand | null;
   "synthetic": boolean;
 }
 
@@ -12681,6 +12974,12 @@ export interface YouTubeDecisions {
   "paid_promotion": boolean;
   "self_declared_made_for_kids": boolean;
   "thumbnail_sha256"?: string | null;
+}
+
+export interface YouTubeFigureStand {
+  "fetched_at": string;
+  "revision": number;
+  "state": "current" | "old" | "ended";
 }
 
 export interface YouTubeFile {
@@ -12877,13 +13176,17 @@ export interface YouTubeSnapshotView {
   "approval_id"?: string | null;
   "availability": Record<string, "REPORTED" | "NOT_REPORTED" | "REPORTING_API_ONLY">;
   "content_sha256": string;
+  "fetched_at": string;
   "job_id"?: string | null;
   "level": "channel" | "video";
   "metrics": Record<string, number | null>;
   "period_end": string;
   "period_start": string;
+  "revision": number;
   "snapshot_id": string;
   "source": "analytics_api" | "reporting_api";
+  "state": "current" | "old" | "ended";
+  "superseded": boolean;
   "synthetic": boolean;
   "title"?: string | null;
   "video_id": string | null;

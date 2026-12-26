@@ -246,7 +246,7 @@ export function connectBlock(a: WaAccount, readiness: WaReadiness | null): strin
   if (a.mode !== "experimental" || !a.engine) return "Configure experimental mode and an engine first.";
   if (a.kill_switch) return `A kill switch is engaged (${a.kill_switch}).`;
   if (a.blocked) return `An enforcement signal (${a.blocked}) blocks every engine.`;
-  if (a.connection_state === "connected") return "Already connected (as reported by the backend).";
+  if (a.connection_state === "connected") return "Already connected.";
   return null;
 }
 
@@ -330,9 +330,9 @@ export const releaseApi = (platform: ReleasePlatform) => ({
 /** Plain-language meaning of ledger states and codes the console shows (HOLD / fence / manual path). */
 export const WA_LEDGER_TEXT: Record<string, string> = {
   MANUAL_WORK_ORDER: "Manual admin work order issued (the default path): a human posts and records the receipt.",
-  MANUAL_RECEIPT: "A human publisher recorded a synthetic placement receipt.",
+  MANUAL_RECEIPT: "A human publisher recorded a test receipt.",
   REQUESTED: "Send requested from the engine.",
-  SENT: "The engine reported the send (sandbox: synthetic).",
+  SENT: "The engine reported the send (test data).",
   AMBIGUOUS: "Outcome unknown: never resent before reconciliation.",
   RECONCILED_SENT: "Reconciled: the platform has the update.",
   RECONCILED_ABSENT: "Reconciled: the platform does not have the update.",
@@ -385,5 +385,5 @@ registerErrorText({
   ASSET_HASH_MISMATCH: "The receipt's asset hash differs from the job's.",
   NO_OPEN_WORK_ORDER: "This job has no open manual work order.",
   NOT_A_WHATSAPP_JOB: "This publication job is not a WhatsApp job.",
-  REAL_SEND_REQUIRES_LIVE_GATE: "Real engine sends are refused until a live, non-synthetic delivery gate passes T47/T50.",
+  REAL_SEND_REQUIRES_LIVE_GATE: "Real sending is refused until it was approved with a real test delivery.",
 });

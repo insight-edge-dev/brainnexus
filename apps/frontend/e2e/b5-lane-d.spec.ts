@@ -78,7 +78,7 @@ test.describe("research (W02/W03) offline", () => {
     const calls = await noBackend(page);
     await page.goto("/research");
     const w02 = page.getByTestId("w02-form");
-    await expect(w02).toContainText("Offline Demo Mode: submitting is disabled");
+    await expect(w02).toContainText("not possible in the offline demonstration");
     await expect(page.getByTestId("w02-submit")).toBeDisabled();
     await expect(page.getByTestId("w02-form-errors")).toHaveCount(0);
     await page.getByTestId("w02-demand-end").fill("2020-01-01T00:00:00.000Z");
@@ -179,7 +179,7 @@ test.describe("lane D client validators mirror the backend", () => {
     expect(backfillErrors({ ...ok, demandStart: "2026-02-30T00:00:00.000Z" }).join()).toContain("Demand window: start");
     const sig = { brandId: B, trigger: "manual_observation", sources: [sourceRow(0)], signals: [{ ...signalRow(0), topic: "abc", claim: "abc" }], note: "" };
     expect(signalsErrors(sig)).toEqual([]);
-    expect(signalsErrors({ ...sig, trigger: "missing_coverage" }).join()).toContain("not a W03 trigger");
+    expect(signalsErrors({ ...sig, trigger: "missing_coverage" }).join()).toContain("choose one of the list");
     expect(signalsErrors({ ...sig, note: "no" }).join()).toContain("Note");
   });
 

@@ -11,6 +11,7 @@
  * - The YouTube routes take no tenant_id: they act in the principal's own tenant.
  */
 import type {
+  PiecePerformanceView,
   PublicationEventList,
   PublicationJobList,
   PublicationJobView,
@@ -77,7 +78,7 @@ export function jobActions(job: Pick<PublicationJobView, "state">): { execute: s
 export const STATE_TEXT: Record<string, string> = {
   PENDING: "Queued; not yet attempted.",
   DELIVERING: "An attempt is in progress (or stalled; reconcile checks it).",
-  PUBLISHED: "Delivered and the receipt was verified (sandbox: synthetic receipt, mock transport).",
+  PUBLISHED: "Delivered and the receipt was verified (test: simulated receipt).",
   FAILED_RETRYABLE: "Failed; a new attempt is allowed after the backoff.",
   FAILED_TERMINAL: "Failed permanently; no further attempts.",
   RECONCILE_REQUIRED: "Outcome unknown (AMBIGUOUS): the platform may or may not have the item. It is never retried before reconciliation.",
@@ -155,6 +156,13 @@ export function comparePeriods(days: number, today: Date = new Date()): { curren
 }
 
 /** Metric display names (snake_case keys as the backend reports them). */
+/** How old a figure is, in words (youtube/analytics.py state_of). Old figures are never shown as today's. */
+export function figureAge(f: { state: "current" | "old" | "ended"; fetched_at: string }): string {
+  const day = f.fetched_at.slice(0, 10);
+  if (f.state === "ended") return `last known figures of ${day}: the channel is no longer connected`;
+  return f.state === "old" ? `old figures of ${day}: fetch them again` : `as of ${day}`;
+}
+
 export const YT_METRIC_LABEL: Record<string, string> = {
   views: "Views",
   estimated_minutes_watched: "Minutes watched (estimated)",
@@ -179,6 +187,8 @@ export const publishingApi = {
   resolve: (id: string, body: { published: boolean; platform_ref?: string | null; reason: string }) =>
     sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/resolve`, body, intentKey("pub-resolve")),
   cancel: (id: string, reason: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/cancel`, { reason }, intentKey("pub-cancel")),
+  /** Another time for a publication that is not sent; one with a calendar entry moves with its entry. */
+  moveJob: (id: string, notBefore: string) => sandboxPost<PublicationJobView>(`publishing/jobs/${seg(id)}/reschedule`, { not_before: notBefore }, intentKey("pub-move")),
 };
 
 export const youtubeApi = {
@@ -197,6 +207,9 @@ export const youtubeApi = {
   revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
   ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
     sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),
+  /** Every video over the same days after its publication, beside comparable ones; the second call asks YouTube for what is missing. */
+  pieces: (accountId: string, days: number) => sandboxGet<PiecePerformanceView>(`youtube/accounts/${seg(accountId)}/analytics/pieces${qs({ days })}`),
+  fetchPieces: (accountId: string, days: number) => sandboxPost<PiecePerformanceView>(`youtube/accounts/${seg(accountId)}/analytics/pieces`, { days }, intentKey("yt-pieces")),
   reach: (accountId: string) => sandboxPost<YouTubeReachView>(`youtube/accounts/${seg(accountId)}/analytics/reach`, {}, intentKey("yt-reach")),
   snapshots: (accountId: string, limit = 50) => sandboxGet<YouTubeSnapshotList>(`youtube/accounts/${seg(accountId)}/analytics/snapshots${qs({ limit })}`),
   compare: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeCompareView>(`youtube/accounts/${seg(accountId)}/analytics/compare${qs(p)}`),
@@ -223,14 +236,14 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   CONCURRENT_UPDATE: "The job changed meanwhile. Reload and review it.",
   DUPLICATE_PUBLICATION: "This exact asset and content version is already queued or published for the account.",
   OAUTH_STATE_INVALID: "The sign-in link is unknown, expired or already used. Start the connection again.",
-  MOCK_CONSENT_UNAVAILABLE: "Consent simulation exists only with the sandbox mock transport.",
-  REDIRECT_URI_NOT_ALLOWLISTED: "This page's callback address is not on the backend's exact-match redirect allowlist (GOOGLE_REDIRECT_URI / BN_YOUTUBE_REDIRECT_URIS).",
+  MOCK_CONSENT_UNAVAILABLE: "A simulated consent exists only in the test connection.",
+  REDIRECT_URI_NOT_ALLOWLISTED: "The address of this page is not registered for the connection with Google. The platform team can add it.",
   REDIRECT_URI_MISMATCH: "The callback address differs from the one the connection was started with.",
   OAUTH_STATE_EXPIRED: "The sign-in link expired (10 minutes). Start the connection again.",
   OAUTH_STATE_REPLAYED: "That sign-in link was already used. Start the connection again.",
   OAUTH_ACTOR_MISMATCH: "The connection was started by another person: the same person must finish it.",
   OAUTH_DENIED: "Consent was declined on the provider's screen; nothing was connected.",
-  OAUTH_EXCHANGE_DISABLED: "The real Google token exchange is disabled in this build (mock transport only).",
+  OAUTH_EXCHANGE_DISABLED: "The real connection with Google is switched off here (simulated only).",
   CHANNEL_MISMATCH: "A reconnect must authorize the same YouTube channel as before.",
   NOT_A_YOUTUBE_ACCOUNT: "This account is not a YouTube account.",
   ACCOUNT_NOT_CONNECTABLE: "The account cannot be connected in its current status.",

@@ -57,6 +57,7 @@ from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube import from_approved, quota
 from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
+from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.sandbox.release_routes import release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
@@ -157,6 +158,10 @@ class PublicationEventList(_M):
 
 class PublicationReasonBody(_M):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class PublicationMoveBody(_M):
+    not_before: datetime
 
 
 class PublicationResolveBody(_M):
@@ -381,6 +386,15 @@ class YouTubeAnalyticsIngestBody(_M):
     video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{11}$")
 
 
+FigureState = Literal["current", "old", "ended"]  # youtube.analytics.state_of
+
+
+class YouTubeFigureStand(_M):
+    state: FigureState
+    fetched_at: str
+    revision: int
+
+
 class YouTubeSnapshotView(_M):
     snapshot_id: str
     account_id: str
@@ -396,10 +410,78 @@ class YouTubeSnapshotView(_M):
     job_id: str | None = None  # the publication this video belongs to (Mission 45); null: a channel total or a foreign video
     approval_id: str | None = None
     title: str | None = None
+    revision: int
+    superseded: bool  # a newer answer of the platform replaced this one
+    fetched_at: str
+    state: FigureState
 
 
 class YouTubeSnapshotList(_M):
     items: list[YouTubeSnapshotView]
+
+
+class PieceContext(_M):
+    metric: str
+    value: float | None
+    of: int = Field(description="measured videos of the same channel and format that report this figure")
+    median: float | None
+    place: int | None = Field(description="1 is the highest; null while there are too few videos to compare with")
+    missing: int = Field(description="how many measured videos are missing before a place is given")
+
+
+class PiecePerformanceItem(_M):
+    job_id: str
+    approval_id: str | None
+    video_id: str
+    title: str | None
+    format: str
+    language: str | None
+    seconds: float | None
+    synthetic: bool
+    published_at: str
+    period_start: str
+    period_end: str
+    state: Literal["measured", "running", "not_fetched", "private"]
+    state_text: str
+    metrics: dict[str, float | None]
+    fetched_at: str | None
+    age: FigureState | None
+    context: list[PieceContext]
+
+
+class FigureDifference(_M):
+    """Two groups of videos whose figures differ. A reason for a question, never a cause and never a change."""
+
+    key: str
+    format: str
+    trait: Literal["time", "day", "length", "language"]
+    trait_label: str
+    metric: str
+    group: str
+    others: str
+    median_group: float
+    median_others: float
+    pieces_group: int
+    pieces_others: int
+    jobs: list[str]
+    question: str
+
+
+class PiecePerformanceView(_M):
+    account_id: str
+    days: int
+    enough: int
+    timezone: str
+    timezone_set: bool
+    synthetic: bool
+    waiting: int = Field(description="videos whose days are over and whose figures nobody has fetched")
+    pieces: list[PiecePerformanceItem]
+    differences: list[FigureDifference]
+    fetched: int | None = None
+
+
+class PieceWindowBody(_M):
+    days: int = Field(description="days after the publication of each video: 7 or 28")
 
 
 class YouTubeReachView(_M):
@@ -421,6 +503,8 @@ class YouTubeCompareView(_M):
     account_id: str
     current: bool
     previous: bool
+    current_figures: YouTubeFigureStand | None
+    previous_figures: YouTubeFigureStand | None
     metrics: list[YouTubeCompareRow]
     synthetic: bool
 
@@ -465,13 +549,9 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     yt = APIRouter(prefix="/sandbox/v1/youtube")
 
     def S(request: Request) -> Any:
-        s = getattr(request.app.state, "publishing_services", None)
-        if s is None:
-            from brain_nexus.publishing.engine.factory import build_services
+        from brain_nexus.publishing.engine.factory import services_of
 
-            s = build_services(svc.db, svc.settings)
-            request.app.state.publishing_services = s
-        return s
+        return services_of(request.app, svc.db, svc.settings)
 
     def call(fn, *a, **kw):
         try:
@@ -588,6 +668,17 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         # a platform admin may cancel (removes authority only); the derived principal holds just enough to cancel
         p = acting(svc.principal(authorization), tenant_id, "jobs.cancel", job_id, role="publisher")
         return call(S(request).engine.cancel, p, job_id, body.reason)
+
+    @pub.post("/jobs/{job_id}/reschedule", response_model=PublicationJobView)
+    def reschedule(job_id: str, body: PublicationMoveBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 45: another time for a publication that is not sent. One with a calendar entry moves with its entry."""
+        p = svc.principal(authorization)
+        eng = S(request).engine
+        cur = call(eng.get, p, job_id)
+        with svc.db.scoped(p.scope.tenant_id, cur["brand_id"]) as conn:
+            if progress.entry_of_job(conn, p.scope.tenant_id, cur["brand_id"], cur["job_id"]) is not None:
+                raise SandboxError(409, "MOVE_IN_CALENDAR", "this piece has an entry in the calendar: move the entry, the publication follows")
+        return told(p, [call(eng.move, p, job_id, body.not_before)])[0]
 
     @pub.post("/jobs/{job_id}/start", response_model=PublicationStartView)
     def start(job_id: str, request: Request, authorization: str | None = Header(default=None)):
@@ -735,10 +826,10 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return call(S(request).youtube_analytics.ingest_reach, p, account_id)
 
     @yt.get("/accounts/{account_id}/analytics/snapshots", response_model=YouTubeSnapshotList)
-    def analytics_snapshots(account_id: str, request: Request, limit: int = 200,
+    def analytics_snapshots(account_id: str, request: Request, limit: int = 200, as_of: datetime | None = None,
                             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit)}
+        return {"items": call(S(request).youtube_analytics.snapshots, p, account_id, limit, as_of)}
 
     @yt.get("/accounts/{account_id}/analytics/compare", response_model=YouTubeCompareView)
     def analytics_compare(account_id: str, current_start: date, current_end: date, previous_start: date,
@@ -753,6 +844,18 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         p = svc.principal(authorization)
         return call(S(request).youtube_analytics.proposals, p, account_id, (current_start, current_end),
                     (previous_start, previous_end))
+
+    @yt.get("/accounts/{account_id}/analytics/pieces", response_model=PiecePerformanceView)
+    def analytics_pieces(account_id: str, request: Request, days: int = 7, authorization: str | None = Header(default=None)):
+        """Every published video over the same number of days after its publication, beside comparable ones."""
+        p = svc.principal(authorization)
+        return call(PiecePerformance(S(request).youtube_analytics).view, p, account_id, days)
+
+    @yt.post("/accounts/{account_id}/analytics/pieces", response_model=PiecePerformanceView)
+    def analytics_pieces_fetch(account_id: str, body: PieceWindowBody, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        _analyst(p)
+        return call(PiecePerformance(S(request).youtube_analytics).fetch, p, account_id, body.days)
 
     @yt.get("/accounts/{account_id}/analytics/w16-observations", response_model=YouTubeObservationList)
     def analytics_w16(account_id: str, request: Request, authorization: str | None = Header(default=None)):

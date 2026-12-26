@@ -38,6 +38,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import destinations
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -128,6 +129,7 @@ class ManualRelease:
         return dp, PublishRequest(
             route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"], format=job["format"]),
             asset_sha256=job["asset_sha256"], idempotency_key=f"release:{release_id}", config_generation=1,
+            destinations=tuple(destinations.links(job["content"])),
             mode=PublishMode.live, author_id=job["created_by"], approval_id=job["approval_id"])
 
     def _check_item(self, conn: Connection, p: Principal, job: dict[str, Any], release_id: Any) -> tuple[list[str], list[str]]:
@@ -143,7 +145,8 @@ class ManualRelease:
             refuse("DEVELOPMENT_TEST_OUTPUT", "this is an internal test client; its material is never published")
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
-            refuse(why, "the publish gate refuses this publication")
+            refuse(why, "a link of this piece leads to a page that is not registered" if why == destinations.NOT_REGISTERED
+                   else "the publish gate refuses this publication")
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
         if status in ("suspended", "disabled", "archived"):
@@ -151,6 +154,8 @@ class ManualRelease:
         row = AD.load(conn, job["approval_id"]) if job["approval_id"] else None
         if row is None or (row["tenant_id"], row["brand_id"]) != (tenant, brand):
             refuse("APPROVAL_REQUIRED", "the update has no approval")
+        if int(row.get("content_version") or 1) != job["content_version"]:
+            refuse("CONTENT_VERSION_MISMATCH", "people approved another version of this piece")
         if (blocked := revocation.approval_block(conn, brand, job["approval_id"])):
             refuse(blocked, "the approval was withdrawn")
         slugs = self.engine.settings.regulated_properties
@@ -256,8 +261,8 @@ class ManualRelease:
             with self.db.scoped(p.scope.tenant_id) as conn:
                 job = self._job(conn, p, job_id)
                 channel_url = self.paths[job["platform"]].channel(conn, job, channel_url)
-                authors, signers = self._check_item(conn, p, job, rid)
                 self._once(conn, job)
+                authors, signers = self._check_item(conn, p, job, rid)
                 conn.execute(text(
                     "INSERT INTO manual_releases (release_id, tenant_id, brand_id, account_id, job_id, approval_id,"
                     " asset_sha256, content_sha256, platform, channel_url, environment, state, author_keys, signer_keys, requested_by,"

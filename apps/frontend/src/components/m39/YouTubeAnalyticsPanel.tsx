@@ -9,11 +9,12 @@
  */
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { PUBLISH_ROLES, YT_METRIC_LABEL, comparePeriods, youtubeApi, type YouTubeSnapshotView } from "../../lib/publishing-client";
+import { PUBLISH_ROLES, YT_METRIC_LABEL, comparePeriods, figureAge, youtubeApi, type YouTubeSnapshotView } from "../../lib/publishing-client";
 import { formatInt, humanize } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { PiecePerformance } from "../m45/PiecePerformance";
 import { EmptyState, Notice } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
@@ -51,7 +52,7 @@ export function YouTubeAnalyticsPanel({ mode, scope, brandId }: { mode: ApiMode;
       <div className="card-head">
         <div>
           <h2 id="yta-h">YouTube channel analytics</h2>
-          <p>Figures as YouTube reports them. While publishing is off they come from a stand-in and are marked synthetic. Comparisons only make proposals; a person decides.</p>
+          <p>Figures as YouTube reports them. While publishing is off they come from a stand-in and are marked test data. Comparisons only make proposals; a person decides.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -88,6 +89,7 @@ export function YouTubeAnalyticsPanel({ mode, scope, brandId }: { mode: ApiMode;
                     </select>
                   </div>
                 </div>
+                <PiecePerformance key={sel.account_id} mode={mode} accountId={sel.account_id} roles={scope.roles} />
                 <AccountAnalytics key={`${sel.account_id}-${days}`} mode={mode} scope={scope} accountId={sel.account_id} days={days} />
               </>
             );
@@ -129,7 +131,7 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
               .run(async () => {
                 const a = await youtubeApi.ingest(accountId, { start: periods.current_start, end: periods.current_end });
                 const b = await youtubeApi.ingest(accountId, { start: periods.previous_start, end: periods.previous_end });
-                return `Ingested ${a.synthetic && b.synthetic ? "synthetic " : ""}snapshots for both periods (mock Analytics API).`;
+                return `The figures of both periods are stored${a.synthetic && b.synthetic ? " (test data)" : ""}.`;
               })
               .then(refresh)
           }
@@ -159,8 +161,8 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
         {(d) => (
           <div className="stack">
             <p className="small" data-testid="yta-compare-coverage">
-              Current period {d.current ? "has a snapshot" : "has no snapshot (not reported)"} · previous period {d.previous ? "has a snapshot" : "has no snapshot (not reported)"}
-              {d.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
+              Current period {d.current_figures ? figureAge(d.current_figures) : "has no snapshot (not reported)"} · previous period {d.previous_figures ? figureAge(d.previous_figures) : "has no snapshot (not reported)"}
+              {d.synthetic ? <span className="badge badge-warn"> test data</span> : null}
             </p>
             <div className="table-wrap">
               <table data-testid="yta-compare">
@@ -247,9 +249,9 @@ function Snapshots({ items }: { items: YouTubeSnapshotView[] }) {
               <strong>
                 {s.period_start} → {s.period_end}
               </strong>{" "}
-              · {s.level}
+              · {s.superseded ? "replaced by a newer answer" : figureAge(s)} · {s.level}
               {s.video_id ? ` ${s.title ? `“${s.title}”` : s.video_id}${s.job_id ? "" : " (not published by Brain Nexus)"}` : ""} · {humanize(s.source)}
-              {s.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
+              {s.synthetic ? <span className="badge badge-warn"> test data</span> : null}
               <span className="cell-sub">
                 {Object.entries(s.metrics as Record<string, unknown>)
                   .map(([k, v]) => `${YT_METRIC_LABEL[k] ?? k}: ${metricText(k, v)}`)
