@@ -33,6 +33,7 @@ from brain_nexus.media.provider_accounts import names_ai
 QUALITY = "high"
 MAX_IMAGES = 12            # per piece
 MAX_RETAKES = 2            # paid replacements per need (a retake is a new purchase, chosen by a person)
+OTHER_TRIES = 20           # tries of the same piece whose order failed, for example while the provider was down
 ASSET_ROLE = {"artwork": "provider_artwork_image", "narration": "provider_narration",
               "presenter": "provider_presenter_video", "b_roll": "provider_scene_video",
               "motion": "provider_motion_video"}
@@ -247,7 +248,23 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
     def held(n: Need, prov: str, why: str) -> None:
         out[n.need_id] = PreparedSample(n.need_id, prov, None, "HELD", why)
 
-    def narration(n: AssetNeed, use: str) -> list[Any]:
+    def failed_before(p: Any) -> bool:
+        """The same order failed for another try of the piece. The gateway never sends it again, so this try asks for it as
+        the next replacement; its own failure stays a failure."""
+        if gw is None or p.request is None:
+            return False
+        was = L._priors(gw, tenant, brand, {"x": PreparedSample("x", p.request.provider_id, p.request, "PREPARED", "")}).get("x", "")
+        return was.startswith(("FAILED", "RECONCILED")) and \
+            p.request.idempotency_key not in {x["request_key"] for x in links(gw.db, tenant, brand, brief_ids=[brief_id])}
+
+    def first_open(variant: int, make: Any) -> Any:
+        """``make(variant)`` for the first variant that did not fail for another try of the piece."""
+        v = variant
+        while failed_before(p := make(v)) and v < variant + OTHER_TRIES:
+            v += 1
+        return p
+
+    def narration(n: AssetNeed, use: str, variant: int) -> list[Any]:
         lang = n.language or "en"
         return vo.prepare_narration(
             vo.NarrationTask(task_id=_task(brief_id, n), script=n.text, language=lang,
@@ -270,11 +287,14 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                 return PreparedSample(n.need_id, "heygen", p.request, p.status, p.reason, p.spec_sha256,
                                       {"project": comp.data if comp else None})
 
-            c, p = _pick(gw, n, selection, content_type, left(), clip)
-            if p is None:
-                p = PreparedSample(n.need_id, "local", None, "NOT_APPLICABLE", "OWN_ENGINE: " + "; ".join(c.reasons))
-            p.detail["route"] = c.record()
-            out[n.need_id] = p
+            def moving(v: int, n: ClipNeed = n, clip: Any = clip) -> Any:
+                c, p = _pick(gw, n, selection, content_type, left(), lambda e: clip(e, variant=v))
+                if p is None:
+                    p = PreparedSample(n.need_id, "local", None, "NOT_APPLICABLE", "OWN_ENGINE: " + "; ".join(c.reasons))
+                p.detail["route"] = c.record()
+                return p
+
+            out[n.need_id] = first_open(variant, moving)
             continue
         prov = {"artwork": selection.text, "narration": selection.narration, "presenter": selection.presenter}[n.role]
         if prov in ("none", "mock"):
@@ -296,28 +316,27 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
             # like speech and clips (``billable_key``): a picture of the same piece is one order, whichever try asks for it;
             # where that order failed for another try, this one asks in its own name (its own failure stays a failure)
             p = picture(_task(same or brief_id, n))
-            if same and gw is not None and L._priors(gw, tenant, brand, {n.need_id: PreparedSample(
-                    n.need_id, prov, p.request, p.status, p.reason)}).get(n.need_id, "").startswith(("FAILED", "RECONCILED")) \
-                    and p.request.idempotency_key not in {x["request_key"] for x in links(gw.db, tenant, brand, brief_ids=[brief_id])}:
+            if same and failed_before(p):
                 p = picture(_task(brief_id, n))
             out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, {
                 "route": pr.choose(pr.Ask("artwork", content_type), selection).record()})
         elif n.role == "narration":
             why = {"route": pr.choose(pr.Ask("narration", content_type, n.language), selection).record()}
             if prov == "heygen":
-                p = ct.heygen_speech(task_id=_task(brief_id, n), text=n.text, language=n.language or "en",
-                                     voice_id=choices.voices.get(n.language or "en"), avatars=avatars, run_id=run,
-                                     variant=variant, as_of=choices.as_of, **about)
+                p = first_open(variant, lambda v, n=n: ct.heygen_speech(
+                    task_id=_task(brief_id, n), text=n.text, language=n.language or "en",
+                    voice_id=choices.voices.get(n.language or "en"), avatars=avatars, run_id=run, variant=v,
+                    as_of=choices.as_of, **about))
                 out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, why)
                 continue
             if prov != "elevenlabs":
                 held(n, prov, f"NARRATOR_NOT_SUPPORTED: {prov} speech has no approved voice; select ElevenLabs")
                 continue
-            tasks = narration(n, "narration" if long_form else "short_narration")
-            if len(tasks) != 1:
+            use = "narration" if long_form else "short_narration"
+            if len(narration(n, use, variant)) != 1:
                 held(n, prov, "SEGMENTED: the text is longer than one speech request")
                 continue
-            p = tasks[0]
+            p = first_open(variant, lambda v, n=n, use=use: narration(n, use, v)[0])
             out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, why)
         else:
             use = "presenter_segment" if long_form else "short_presenter"
@@ -328,7 +347,7 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                 held(n, prov, f"{minors.CODE}: {minors.SAY}")
                 continue
             if lip:  # the narrator speaks, the avatar moves its lips: the speech is made (and paid) first
-                tasks = narration(n, "presenter_audio")
+                tasks = narration(n, "presenter_audio", variant)
                 if len(tasks) != 1 or tasks[0].request is None:
                     why_not = tasks[0].reason if len(tasks) == 1 else "SEGMENTED: the text is too long"
                     probe = vt.AvatarVideoTask(task_id=_task(brief_id, n), script=n.text, avatar_id=avatar or "none",
@@ -339,9 +358,10 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                         why_not = no[0]
                     held(n, prov, why_not)
                     continue
-                voice = tasks[0].request.options["voice_id"]
-                out[n.need_id + "+voice"] = PreparedSample(n.need_id + "+voice", "elevenlabs", tasks[0].request,
-                                                           "PREPARED", tasks[0].reason, tasks[0].spec_sha256)
+                said = first_open(variant, lambda v, n=n: narration(n, "presenter_audio", v)[0])
+                voice = said.request.options["voice_id"]
+                out[n.need_id + "+voice"] = PreparedSample(n.need_id + "+voice", "elevenlabs", said.request, "PREPARED",
+                                                           said.reason, said.spec_sha256)
             if not avatar or not voice:
                 held(n, prov, "AVATAR_OR_VOICE_PENDING_OWNER: no recorded consent covers an avatar for this brand")
                 continue
@@ -355,8 +375,8 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
             # the piece says how long the clip may be; the finished speech is measured against it before the clip is paid
             secs = n.max_seconds or vt.duration_bound_s(n.text, billing_increment_s=1) - vt.PADDING_S
 
-            def presenter(e: Any, task: Any = task, lip: bool = lip, secs: int = secs, n: AssetNeed = n) -> Any:
-                t = task.model_copy(update={"engine": e.purpose})
+            def presenter(e: Any, v: int, task: Any = task, lip: bool = lip, secs: int = secs, n: AssetNeed = n) -> Any:
+                t = task.model_copy(update={"engine": e.purpose, "variant": v})
                 planned = t if not lip else t.model_copy(update={
                     "audio_sha256": "0" * 64, "audio_provider": "elevenlabs", "audio_duration_ms": 1000 * secs})
                 p = vt.prepare_avatar_video(planned, provider_id=prov, consents=avatars, voice_consents=voices,
@@ -364,14 +384,17 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                 return PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256,
                                       {"task": t, "lip_sync": lip})
 
-            c, p = _pick(gw, n, selection, content_type, left(), presenter)
-            if p is None:
-                held(n, prov, "NO_PRESENTER_FITS: " + "; ".join(x["engine"] + " " + x["reason"] for x in c.passed_over))
-                p = out[n.need_id]
-            p.detail["route"] = c.record()
-            out[n.need_id] = _with_speech(gw, tenant, brand, p, out.get(n.need_id + "+voice"), again=lambda t: (
-                vt.prepare_avatar_video(t, provider_id=prov, consents=avatars, voice_consents=voices,
-                                        billing_increment_s=pv._increment(), as_of=choices.as_of, run_id=run, **about)))
+            def filmed(v: int, n: AssetNeed = n, prov: str = prov, presenter: Any = presenter) -> Any:
+                c, p = _pick(gw, n, selection, content_type, left(), lambda e: presenter(e, v))
+                if p is None:
+                    p = PreparedSample(n.need_id, prov, None, "HELD", "NO_PRESENTER_FITS: " + "; ".join(
+                        x["engine"] + " " + x["reason"] for x in c.passed_over))
+                p.detail["route"] = c.record()
+                return _with_speech(gw, tenant, brand, p, out.get(n.need_id + "+voice"), again=lambda t: (
+                    vt.prepare_avatar_video(t, provider_id=prov, consents=avatars, voice_consents=voices,
+                                            billing_increment_s=pv._increment(), as_of=choices.as_of, run_id=run, **about)))
+
+            out[n.need_id] = first_open(variant, filmed)
     return out
 
 
@@ -892,10 +915,12 @@ def order(db: Any, settings: Any, principal: Any, *, brief_id: str, execution_id
 
 
 def starter_of_run(db: Any, settings: Any, tenant: str, brand: str, run_id: str) -> Any:
-    """The person who started a running production run in ``real`` mode, read from the run's own record; the caller names
-    nobody. A run of a schedule, an event or a workload has no such person and is refused."""
+    """The person who answers for a running production run in ``real`` mode, read from the records; the caller names nobody:
+    who started it, or, for an automation, who gave the standing approval it runs under (Mission 45). A run of a schedule, an
+    event or a workload without such an approval has no such person and is refused."""
     from brain_nexus.agents.central_brain.production_b9c import KIND
     from brain_nexus.agents.central_brain.store import BrainStore
+    from brain_nexus.connectors import client_spend as cs
     from brain_nexus.core.authz import Principal
     from brain_nexus.core.contracts import Scope
 
@@ -905,10 +930,12 @@ def starter_of_run(db: Any, settings: Any, tenant: str, brand: str, run_id: str)
         raise GenerationRefused("NOT_FOUND", "production run not found")
     given = (((row.get("result") or {}).get("state")) or {}).get("delegation") or {}
     roles = frozenset(given.get("roles") or ()) & {"publisher", "brand_editor"}
-    if row["status"] != "RUNNING" or ob.get("ai_mode") != "real" or given.get("human") is not True or not roles:
+    with db.scoped(tenant, brand) as conn:
+        paid = cs.paid_run(conn, run_id)
+    if row["status"] != "RUNNING" or ob.get("ai_mode") != "real" or not (paid or given.get("human") is True) or not roles:
         raise GenerationRefused("HUMAN_OPERATOR_REQUIRED", "real media are made only for a running production run that a "
                                 "named person started in real mode")
-    return Principal(actor_id=row["actor_id"], roles=roles, human=True,
+    return Principal(actor_id=paid["started_by"] if paid else row["actor_id"], roles=roles, human=True,
                      scope=Scope(tenant_id=tenant, brand_id=brand, property_id=row.get("property_id")))
 
 
@@ -917,8 +944,15 @@ def order_for_run(db: Any, settings: Any, *, tenant_id: str, brand_id: str, run_
                   gateway: Any = None, store: Any = None) -> dict[str, Any]:
     """The order of a production run that a worker carries out, in the name of the person who started the run. Calling it
     again after a crash buys nothing twice: finished orders are replayed from the record, a clip that is still rendering
-    is read by its id, and an order whose outcome is unknown refuses the call until a person has looked at it."""
+    is read by its id, and an order whose outcome is unknown refuses the call until a person has looked at it. The orders
+    of a client's paid run are bound to it (``connectors.client_spend``): only its own money pays for them."""
+    from brain_nexus.connectors import client_spend as cs
+
     who = starter_of_run(db, settings, tenant_id, brand_id, run_id)
+    with db.scoped(tenant_id, brand_id) as conn:
+        paid = cs.paid_run(conn, run_id) is not None
+    if paid:
+        gateway = cs.for_run(gateway if gateway is not None else _gateway(db, settings, tenant_id, brand_id, store), run_id)
     return order(db, settings, who, brief_id=brief_id, execution_id=run_id, correlation_id=correlation_id, store=store,
                  max_images=max_images, max_microcredits=max_microcredits, confirm_spend=True, automation_id=automation_id,
                  gateway=gateway)

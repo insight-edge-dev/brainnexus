@@ -112,6 +112,31 @@ def of_approvals(conn: Connection, tenant: str, approval_ids: Iterable[Any]) -> 
     return {a: x for a, xs in by.items() if (x := leading(xs)) is not None}
 
 
+def jobs_of_entries(conn: Connection, tenant: str, brand: str, entry_ids: Iterable[Any]) -> list[dict[str, Any]]:
+    """Every publication job of every piece made for these calendar entries: ``entry``, job_id, state, synthetic, not_before."""
+    ids = sorted({str(e) for e in entry_ids if e})
+    return [dict(r) for r in conn.execute(text(
+        "SELECT DISTINCT x.entry, j.job_id, j.state, j.synthetic, j.not_before, j.created_at FROM"
+        " (SELECT result->'state'->'entry'->>'entry_id' AS entry, result->'state'->>'approval_id' AS approval FROM brain_executions"
+        "   WHERE tenant_id = :t AND brand_id = :b AND objective->>'kind' = 'production_run_b9c'"
+        "   AND result->'state'->'entry'->>'entry_id' = ANY(:e)"
+        "  UNION SELECT entry_id::text, approval_id::text FROM content_calendar_entries WHERE tenant_id = :t AND brand_id = :b"
+        "   AND entry_id::text = ANY(:e)) x"
+        " JOIN publication_jobs j ON j.tenant_id = :t AND j.brand_id = :b AND j.approval_id::text = x.approval"
+        " ORDER BY j.created_at, j.job_id"), {"t": tenant, "b": brand, "e": ids}).mappings()] if ids else []
+
+
+def entry_of_job(conn: Connection, tenant: str, brand: str, job_id: str) -> str | None:
+    """The active calendar entry a job's piece was made for."""
+    return conn.execute(text(
+        "SELECT e.entry_id::text FROM publication_jobs j JOIN content_calendar_entries e ON e.tenant_id = j.tenant_id AND"
+        " e.brand_id = j.brand_id AND e.status NOT IN ('CANCELLED','DISCARDED') WHERE j.tenant_id = :t AND j.brand_id = :b AND"
+        " j.job_id = CAST(:j AS uuid) AND (e.approval_id = j.approval_id OR EXISTS (SELECT 1 FROM brain_executions x WHERE"
+        " x.tenant_id = :t AND x.brand_id = :b AND x.objective->>'kind' = 'production_run_b9c'"
+        " AND x.result->'state'->>'approval_id' = j.approval_id::text AND x.result->'state'->'entry'->>'entry_id' = e.entry_id::text))"
+        " LIMIT 1"), {"t": tenant, "b": brand, "j": str(job_id)}).scalar()
+
+
 def of_entries(conn: Connection, tenant: str, brand: str, entry_ids: Iterable[Any]) -> dict[str, dict[str, str]]:
     """``{entry_id: the leading job of the newest piece made for this calendar entry}``."""
     ids = sorted({str(e) for e in entry_ids if e})

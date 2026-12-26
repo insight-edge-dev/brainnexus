@@ -544,6 +544,10 @@ class CalendarEntryOut(ResponseModel):
     test_run: bool = False  # Mission 44
     media_status: MediaStatus | None = None  # Mission 44: of the files made for it; None: none yet
     publication_progress: JobProgress | None = None  # Mission 45: the publication job of its piece, in plain words; None: none yet
+    # Mission 45, read from the stored times by the list and the detail:
+    conflicts: list[str] = Field(default_factory=list)  # entries on the same channel nearer than its smallest gap
+    time_passed: bool = False  # its time has gone by and nothing of it is published
+    publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
     synthetic: Literal[True] = True
 
 
@@ -551,6 +555,27 @@ class CalendarEntryList(Page):
     items: list[CalendarEntryOut]
     counts: dict[str, int]  # lower-case status -> count (snake_case wire keys)
     synthetic: Literal[True] = True
+
+
+class CalendarNeighbour(ResponseModel):
+    entry_id: str
+    topic: str
+    planned_date: str
+    slot_local: str
+    timezone: str
+    minutes: int  # between the two times
+
+
+class CalendarSlotCheck(ResponseModel):
+    """What a time means before somebody saves it. Writes nothing."""
+    channel_id: str
+    timezone: str
+    scheduled_at_utc: UtcTimestamp
+    notes: list[str]
+    past: bool
+    min_gap_minutes: int
+    conflicts: list[CalendarNeighbour]
+    taken: bool  # another active entry holds exactly this time: saving is refused
 
 
 class ScheduleIntentOut(ResponseModel):

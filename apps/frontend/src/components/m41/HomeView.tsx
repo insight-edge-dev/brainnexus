@@ -22,6 +22,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { DashboardView } from "../views/DashboardView";
 import { ClientActivity } from "../m43/ClientActivity";
+import { ContentMode } from "../m45/ContentMode";
 import { SectionGate } from "./common";
 import { ContentOverviewPanel } from "./ContentOverviewPanel";
 
@@ -49,11 +50,12 @@ function ContentHome({ admin }: { admin: boolean }) {
   return (
     <div className="stack" data-testid="home-content">
       <div className="card-head" style={{ padding: 0 }}>
-        <h2>{admin ? "Content across every client" : "Your content"}</h2>
+        <h2>{admin ? "Content of all clients" : "Your content"}</h2>
         <Link href="/content" className="btn btn-sm" data-testid="home-content-link">
-          <Icon name="inbox" size={14} /> Open the Content Command Center
+          <Icon name="inbox" size={14} /> All content
         </Link>
       </div>
+      {admin ? null : <ContentMode tenant={null} />}
       <ContentOverviewPanel state={overview.state} retry={overview.retry} admin={admin} quickLinks />
       {admin ? null : <ClientActivity />}
       <section className="card" aria-labelledby="home-recent-h">
@@ -101,10 +103,10 @@ function ContentHome({ admin }: { admin: boolean }) {
 
 const VIEWER_LINKS: { href: string; icon: IconName; title: string; body: string }[] = [
   { href: "/content", icon: "inbox", title: "Content Command Center", body: "Every item with its status, previews, versions and schedule." },
-  { href: "/content/published", icon: "check", title: "Published Library", body: "Content a platform verifiably published (none while live publishing is OFF)." },
+  { href: "/content/published", icon: "check", title: "Published Library", body: "What a platform has confirmed as published." },
   { href: "/workspace", icon: "users", title: "Workspace", body: "Your organization, brands and properties." },
   { href: "/automations", icon: "workflows", title: "Automations", body: "Your automations and their runs." },
-  { href: "/cockpit", icon: "analytics", title: "Cockpit", body: "The approved client view of your brand." },
+  { href: "/cockpit", icon: "analytics", title: "Report", body: "The approved client view of your brand." },
 ];
 
 /** Read-only client accounts: content overview, latest items and the pages of the read-only client portal. */

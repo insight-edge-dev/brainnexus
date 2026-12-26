@@ -67,7 +67,7 @@ export function LearningMonitor({ mode, tenant, brand, proposals, proposeBlock, 
               a.run(async () => {
                 const r = await learningMonitorApi.shadow({ ...scope, scope_level: "brand", proposal_id: pick, corpus: "benchmark" });
                 shadows.refresh();
-                return `Shadow comparison against ${r.baseline_ref}: ${humanize(r.verdict)} (synthetic, not evidence).`;
+                return `Shadow comparison against ${r.baseline_ref}: ${humanize(r.verdict)} (test data, not evidence).`;
               })
             }
             data-testid="monitor-shadow"

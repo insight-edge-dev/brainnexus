@@ -59,6 +59,7 @@ from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, Publ
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import destinations
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
@@ -69,6 +70,7 @@ from brain_nexus.publishing.platforms.limits import RetryPolicy
 SUBMIT_ROLES = frozenset({"publisher", "brand_editor"})
 EXECUTABLE = ("PENDING", "FAILED_RETRYABLE", "HELD")
 OWNER_TOGGLE_OFF = "OWNER_TOGGLE_OFF"  # Mission 41 lane H: core.owner_toggles.OFF_CODE
+IN_FLIGHT = ("DELIVERING", "RECONCILE_REQUIRED")  # something may be on its way or public already
 CLOSED = ("PUBLISHED", "FAILED_TERMINAL", "CANCELLED", "DENIED")
 MAX_AHEAD = timedelta(days=365)
 STALE_DELIVERY = timedelta(minutes=15)
@@ -245,6 +247,14 @@ class PublishingEngine:
         return [self.registry.resolve(pl).capabilities().model_dump() for pl in self.registry.platforms()]
 
     # ---- submit ------------------------------------------------------------------------------------------
+    def _ahead(self, at: datetime) -> datetime:
+        at, now = at if at.tzinfo else at.replace(tzinfo=timezone.utc), self.clock()
+        if at <= now:
+            raise EngineError(422, "SCHEDULE_IN_PAST", "not_before must be in the future")
+        if at > now + MAX_AHEAD:
+            raise EngineError(422, "SCHEDULE_TOO_FAR", "not_before is more than 365 days ahead")
+        return at
+
     def prepare(self, p: Principal, *, account_id: str, asset_sha256: str, fmt: str, content: dict[str, Any],
                 not_before: datetime | None = None, approval_id: str | None = None) -> Prepared:
         """Every check of a submission, with the content as the job would hold it. Writes nothing (Mission 45: also the
@@ -273,12 +283,7 @@ class PublishingEngine:
         if (measured := getattr(ad, "measured", None)) is not None:  # Mission 44: facts about a file are read, never typed
             content = measured(tenant, brand, content, asset_sha256)
         if not_before is not None:
-            nb = not_before if not_before.tzinfo else not_before.replace(tzinfo=timezone.utc)
-            if nb <= now:
-                raise EngineError(422, "SCHEDULE_IN_PAST", "not_before must be in the future")
-            if nb > now + MAX_AHEAD:
-                raise EngineError(422, "SCHEDULE_TOO_FAR", "not_before is more than 365 days ahead")
-            not_before = nb
+            not_before = self._ahead(not_before)
         issues = ad.validate(content, fmt, now=now)
         errors = [i for i in issues if i.severity == "error"]
         if errors:
@@ -304,6 +309,8 @@ class PublishingEngine:
             except ValueError:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
         with self.db.scoped(tenant, brand) as conn:
+            if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content))):
+                raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
                                              "asset_sha256": asset_sha256, "content": content})):
                 raise EngineError(409, *bad)
@@ -476,7 +483,8 @@ class PublishingEngine:
         return PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
                                           format=job["format"]),
                               asset_sha256=job["asset_sha256"], idempotency_key=key, config_generation=1,
-                              mode=PublishMode.sandbox, author_id=job["created_by"], approval_id=job["approval_id"])
+                              mode=PublishMode.sandbox, author_id=job["created_by"], approval_id=job["approval_id"],
+                              destinations=tuple(destinations.links(job["content"])))
 
     def _lookup_ctx(self, p: Principal, job: dict[str, Any], ad: PlatformAdapter) -> DeliveryContext:
         """For a lookup. It never makes a publication; what it may still add to one that exists (the cover of a Short) needs
@@ -601,7 +609,7 @@ class PublishingEngine:
         elif outcome.decision is not Decision.ALLOW:
             # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
             # other gate DENY closes the job
-            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF)
+            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED)
                      else "DENIED")
             code, event = outcome.reason, "gate_" + outcome.decision.value.lower()
         elif outcome.duplicate or res is None:
@@ -779,21 +787,49 @@ class PublishingEngine:
             out.append(str(jid))
         return out
 
-    def cancel(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
+    def _unsent(self, conn: Connection, p: Principal, job_id: str, code: str) -> dict[str, Any]:
+        """The locked job, if this person may still change it: nothing of it was sent."""
         self._internal(p)
         if not p.roles & SUBMIT_ROLES:
             raise EngineError(403, "FORBIDDEN", f"one of the roles {sorted(SUBMIT_ROLES)} is required")
-        tenant = p.scope.tenant_id
-        with self.db.scoped(tenant) as conn:
-            job = self._job(conn, tenant, job_id)
+        cur = self._job(conn, p.scope.tenant_id, job_id, lock=True)
+        self._visible(p, cur)
+        if cur["state"] in CLOSED or cur["state"] in IN_FLIGHT:
+            raise EngineError(409, code, f"publication job is {cur['state']}")
+        return cur
+
+    def _in_brand(self, p: Principal, job_id: str, step: Callable[[Connection], dict[str, Any]]) -> dict[str, Any]:
+        self._internal(p)
+        with self.db.scoped(p.scope.tenant_id) as conn:
+            job = self._job(conn, p.scope.tenant_id, job_id)
         self._visible(p, job)
-        with self.db.scoped(tenant, job["brand_id"]) as conn:
-            cur = self._job(conn, tenant, job_id, lock=True)
-            if cur["state"] in CLOSED or cur["state"] in ("DELIVERING", "RECONCILE_REQUIRED"):
-                raise EngineError(409, "NOT_CANCELLABLE", f"publication job is {cur['state']}")
-            out = self._set(conn, cur, p.actor_id, "CANCELLED", "CANCELLED", "cancelled",
-                            detail={"reason": reason[:500]})
+        with self.db.scoped(p.scope.tenant_id, job["brand_id"]) as conn:
+            out = step(conn)
         return job_view({k: v for k, v in out.items() if k != "tenant_id"})
+
+    def cancel(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
+        return self._in_brand(p, job_id, lambda conn: self.cancel_in(conn, p, job_id, reason))
+
+    def cancel_in(self, conn: Connection, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
+        """``cancel`` in the caller's transaction: the calendar stops an entry together with its publications."""
+        cur = self._unsent(conn, p, job_id, "NOT_CANCELLABLE")
+        return self._set(conn, cur, p.actor_id, "CANCELLED", "CANCELLED", "cancelled", detail={"reason": reason[:500]})
+
+    def move(self, p: Principal, job_id: str, at: datetime) -> dict[str, Any]:
+        return self._in_brand(p, job_id, lambda conn: self.move_in(conn, p, job_id, at))
+
+    def move_in(self, conn: Connection, p: Principal, job_id: str, at: datetime) -> dict[str, Any]:
+        """Mission 45: another time for a job that is not sent yet; content, approval and state stay. A workflow that waits for
+        the old time asks the engine again and waits on; for an earlier time the job is started once more. After a person's
+        GO the time is part of what they released."""
+        cur = self._unsent(conn, p, job_id, "NOT_MOVABLE")
+        at = self._ahead(at)
+        if conn.execute(text("SELECT 1 FROM manual_releases WHERE tenant_id=:t AND job_id=:j AND state='GO' AND expires_at > :n"),
+                        {"t": cur["tenant_id"], "j": cur["job_id"], "n": self.clock()}).first() is not None:
+            raise EngineError(409, "RELEASED_FOR_THIS_TIME", "people released this publication a moment ago: post it, or wait"
+                              " until the release has run out")
+        return self._set(conn, cur, p.actor_id, cur["state"], cur["last_code"], "moved", not_before=at,
+                         detail={"from": format_utc(cur["not_before"]) if cur["not_before"] else None, "to": format_utc(at)})
 
 
 def analytics_ingestion_hook(conn: Connection, job: dict[str, Any]) -> None:

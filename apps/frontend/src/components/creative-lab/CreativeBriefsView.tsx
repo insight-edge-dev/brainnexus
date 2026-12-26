@@ -80,7 +80,7 @@ export function CreativeBriefsView({ mode, initialBrief = null }: { mode: ApiMod
     <LabHeader
       title="Creative Briefs"
       current="/creative/briefs"
-      subtitle="Structured, deterministic creative briefs per content item, varied across a batch and checked for near-duplicate designs. Render a brief to run QC on the stored output."
+      subtitle="The design plan of each piece, kept different from the other pieces of the brand. Render a plan to check how it really looks."
       onRefresh={
         mode === "connected-sandbox"
           ? () => {
@@ -115,7 +115,7 @@ export function CreativeBriefsView({ mode, initialBrief = null }: { mode: ApiMod
               }}
             />
             {!brand ? (
-              <EmptyState title="No brand in scope">The backend lists no brand this principal is authorized for.</EmptyState>
+              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <>
                 <BatchForm
@@ -198,7 +198,7 @@ function BatchForm({ brand, formats, onCreated }: { brand: string; formats: Crea
   return (
     <Card
       title="Plan a brief batch"
-      sub="The same seed and items give the same briefs (idempotent). Topics come from the sandbox playbook (copy PENDING compliance review), or bring your own words and figures. Numbers only come from a verified calculation or from figures you supply with their source."
+      sub="The same seed and items give the same briefs . Topics come from the test collection, or bring your own words and figures. Numbers only come from a verified calculation or from figures you supply with their source."
       testId="creative-batch-form"
     >
       <div className="grid grid-3">

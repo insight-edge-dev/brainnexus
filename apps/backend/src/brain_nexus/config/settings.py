@@ -18,6 +18,7 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from brain_nexus.config import generation_gate
 from brain_nexus.config.environment import (
     DEPLOYED,
     DEVELOPMENT,
@@ -143,7 +144,7 @@ def _deployed_checks(src: ConfigSources) -> None:
                     if (v or "").strip("[]").lower() in LOOPBACK]
         if loopback:
             raise SettingsError(f"production refuses loopback addresses for: {', '.join(loopback)}")
-        if src.get("BN_PROVIDER_REAL_ENABLED", "0") != "0":
+        if src.get("BN_PROVIDER_REAL_ENABLED", "0") != "0" and not generation_gate.real_allowed():
             raise SettingsError("production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0")
 
 

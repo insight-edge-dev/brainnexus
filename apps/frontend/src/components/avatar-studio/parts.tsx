@@ -3,6 +3,7 @@
 /** Shared pieces of the Avatar & Voice Studio: who asks about whom, the wide dialog, plain lists of reasons. */
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { StudioListAge, StudioNote, StudioRightState } from "../../contracts/generated";
+import { forAudience } from "../../lib/audience";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import type { At } from "../../lib/studio-client";
@@ -62,7 +63,7 @@ export function WideDialog({ title, onClose, children, foot, testId }: { title: 
 
 const LANGS: Record<string, string> = { en: "English", hi: "Hindi" };
 const plain = (s: string) => {
-  const t = s.replace(/\bfor (en|hi)\b/g, (_, l: string) => `for ${LANGS[l]}`);
+  const t = forAudience(s).replace(/\bfor (en|hi)\b/g, (_, l: string) => `for ${LANGS[l]}`);
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 export function Reasons({ items, testId }: { items: readonly (StudioNote | string)[]; testId?: string }) {

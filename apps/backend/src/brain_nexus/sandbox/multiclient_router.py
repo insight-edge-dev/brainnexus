@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_insights import ClientInsights
@@ -379,7 +379,7 @@ class UsageOut(_Out):
     supplier_costs_visible: bool
     alerts: list[dict[str, Any]]
     prices: Literal["PENDING_OWNER"]
-    real_spend_authorized: Literal[False]
+    real_spend_authorized: bool
 
 
 class AccountOut(_Out):
@@ -438,12 +438,19 @@ class RunOut(_Out):
     automation_version: int
     trigger: str
     status: str
-    synthetic: Literal[True]
+    synthetic: bool
     idempotency_key: str
     estimated_cost_microcredits: int | None
     actual_cost_microcredits: int | None
     error_code: str | None
     timing: dict[str, Any] | None = None  # Mission 40 PB: start delay vs the nominal slot, duration (run lists)
+
+    @model_validator(mode="after")
+    def _made_for_real(self) -> "RunOut":
+        """The stored flag is fixed to true; a run that was paid for says so in its result (Mission 45)."""
+        if (((self.model_extra or {}).get("detail") or {}).get("result") or {}).get("paid"):
+            self.synthetic = False
+        return self
 
 
 class RunList(BaseModel):

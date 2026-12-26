@@ -152,10 +152,23 @@ Every provider file starts as "rights not decided". An approver who did not crea
 
 ## 9. What is missing for real generation on a server
 
-1. A named independent tester signs T19 (staging), a named independent reviewer T47, a named approver T50.
-2. A purpose for real client spending, in the database and in the gateway. Today only tests and evaluations exist.
-3. The `generation` worker for servers: a compose service, its own secrets file with the three keys, a way out to these providers only.
-4. The provider settings files and a writable folder for paid media, mounted into the API and that worker.
-5. A reviewed change of the switch and of rule P7, for staging first.
+Built, and closed until people decide (M45, PROPOSED ADR-0076): client budgets, the server mode of the `generation` worker, its overlay and secrets file.
 
-Without step 3 a real order would run inside the web request, which the proxy ends after 60 seconds.
+1. The owner accepts ADR-0076 after a named independent security review.
+2. The owner registers the public keys of the people who sign (`config/generation_gate_signers.json`, a reviewed change). The list is empty now.
+3. A named independent tester signs T19, a named independent reviewer T47, a named approver T50.
+4. These people sign the gate record for exactly this environment and release. It is valid for at most 92 days.
+5. The host or provider firewall lets the worker reach only the providers. Docker cannot do this.
+6. `generation.env` with the three existing keys, and these names taken out of `app.env`; the provider settings files are mounted (`compose.generation.yml`).
+7. A billing approver allows a budget for the client on the page "Spending approvals". Another person starts the piece.
+
+**In development** the same pages work with `BN_CLIENT_SPENDING_ENABLED=1` for the API and the workers and `BN_GENERATION_WORKER_ENABLED=1`. The person proves to be one with a
+code: `./dev.sh paid-starts code`, in their own terminal; the page shows the whole line. Start the API and the workers from that terminal too: a program that an AI session started
+refuses every paid start. All pieces together count against the owner's limit of USD 10 for each provider and USD 40 in all.
+
+**When a provider does not answer**, the real piece stops: nothing is put in its place and no other provider is chosen by itself. The page of the run names the missing
+and the kept parts. A person waits and tries again later, or goes on with another engine. That one is checked first (opened by the Super Admin, right to the voice, plan of the
+account, confirmed price, the client's money) and the result is kept with the decision. A new try pays only for what is missing. Today only the voice has a second engine
+(HeyGen voice instead of ElevenLabs), and it stays refused until its price is confirmed.
+
+A real order never runs inside the web request: the generation worker makes it.

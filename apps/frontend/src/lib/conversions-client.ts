@@ -1,0 +1,52 @@
+/**
+ * Mission 45: journeys and conversions (/sandbox/v1/conversions). Journeys and callback sources are recorded and approved in
+ * the registries (lib/registries-client.ts). The backend decides what counts; this file only asks and names.
+ */
+import type { ConversionAck, ConversionEventBody, ConversionEventRow, ConversionReport, JourneyChoices } from "../contracts/generated";
+import { registerErrorText } from "./multiclient-client";
+import { sandboxGet, sandboxPost } from "./sandbox-client";
+
+export const conversionsApi = {
+  report: (brandId: string, start: string, end: string) => sandboxGet<ConversionReport>(`conversions?${new URLSearchParams({ brand_id: brandId, start, end })}`),
+  choices: (brandId: string) => sandboxGet<JourneyChoices>(`conversions/choices?${new URLSearchParams({ brand_id: brandId })}`),
+  record: (body: ConversionEventBody, key: string) => sandboxPost<ConversionAck>("conversions/events", body, key),
+};
+
+export const HOW = {
+  reported: { title: "Reported by the website", note: "Signed by the registered source, each counted once." },
+  by_hand: { title: "Recorded by a person", note: "With the record it was read from. Never mixed with the reported ones." },
+  practice: { title: "Practice, not real", note: "From pieces that only went to a stand-in." },
+} as const;
+
+/** The first and last day (UTC) of the last `days` days. */
+export function period(days: number, now = new Date()): { start: string; end: string } {
+  return { start: new Date(now.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10), end: now.toISOString().slice(0, 10) };
+}
+
+/** Which earlier events of a visit, recorded by hand, can get the next step. */
+export function openVisits(events: ConversionEventRow[], journey: string, kind: "conversion" | "reversal"): ConversionEventRow[] {
+  const own = events.filter((e) => e.journey === journey && e.recorded_via === "person");
+  const before = kind === "conversion" ? "click" : "conversion";
+  return own.filter((e) => e.kind === before && !own.some((x) => x.visit === e.visit && x.kind === kind));
+}
+
+/** A random code for one visit. It says nothing about a person. */
+export function newVisit(): string {
+  return `v${crypto.randomUUID().replace(/-/g, "").slice(0, 15)}`;
+}
+
+registerErrorText({
+  DESTINATION_NOT_REGISTERED: "The page is not registered and approved for this brand.",
+  LINK_NOT_IN_PIECE: "The published text does not link to this page.",
+  PIECE_NOT_PUBLISHED: "A journey starts with a published piece.",
+  PIECE_WITHDRAWN: "The approval of this piece was withdrawn.",
+  CONSENT_MISSING: "The consent to measure is missing or was withdrawn.",
+  SOURCE_NOT_REGISTERED: "The source is not registered and approved.",
+  SOURCE_BELONGS_ELSEWHERE: "This account of the provider belongs to another brand.",
+  JOURNEY_EXPIRED: "The journey has ended.",
+  JOURNEY_NOT_REGISTERED: "No approved journey has this name.",
+  ALREADY_COUNTED: "This visit already has this step. Nothing was counted twice.",
+  MIXED_SOURCES: "The other steps of this visit came from the website.",
+  EVENT_TIME: "The time must be after the publication, not in the future and at most 30 days ago.",
+  PERSONAL_DATA: "Name the record, never a person: no e-mail address and no long number.",
+});

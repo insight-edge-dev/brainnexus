@@ -55,7 +55,7 @@ test.describe("Super Admin dashboard", () => {
     // Mission 38 closure: a 403 is an authorization decision, shown as "not permitted" (not a connection error).
     await expect(page.getByTestId("access-denied")).toContainText("platform_admin");
     await expect(page.getByTestId("access-denied")).toContainText("PLATFORM_ADMIN_REQUIRED");
-    await expect(page.getByTestId("access-denied")).toContainText("Not permitted");
+    await expect(page.getByTestId("access-denied")).toContainText("You cannot open this");
     await expect(page.getByTestId("connection-error")).toHaveCount(0);
     await expect(page.getByTestId("retry-button")).toHaveCount(0);
   });
@@ -215,7 +215,7 @@ test.describe("client workspace", () => {
     await expect(page.getByTestId("acc-edit").first()).toBeDisabled();
     await page.goto("/automations");
     await expect(page.getByTestId("auto-create-open")).toBeDisabled();
-    await expect(page.getByTestId("auto-role-note")).toContainText("needs the tenant_admin or brand_editor or publisher or platform_admin role");
+    await expect(page.getByTestId("auto-role-note")).toContainText("needs this role: Administrator or Editor or Publisher or Platform administrator");
   });
 
   test("knowledge: own chunk needs an independent reviewer; review note required; ingest posts the document", async ({ page }) => {

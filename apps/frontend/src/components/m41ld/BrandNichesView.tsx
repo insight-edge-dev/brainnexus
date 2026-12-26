@@ -28,7 +28,7 @@ function Header() {
     <LdHeader
       area="client"
       title="Brand niches"
-      subtitle="Place each brand in the category taxonomy: pick its niches inside the subtrees your platform administrator authorized for your organization, and mark one as primary. Category knowledge, collection and the Central Brain follow this selection."
+      subtitle="Choose the subjects each brand works in, and mark one as the main subject. Only the areas opened for your organization can be chosen. Knowledge, research and topic ideas follow this choice."
       actions={<LdTabs area="client" current="/workspace/niches" />}
     />
   );
@@ -215,7 +215,7 @@ function NicheEditor({ tenant, brand, data, blocked, onSaved }: { tenant: string
               Undo changes
             </button>
           </div>
-          <ScopeNote>Changing the niches needs a human tenant_admin of the client; the backend re-checks every node against the authorized subtrees.</ScopeNote>
+          <ScopeNote>Only an administrator of the client changes the subjects, and only within the areas agreed for the client.</ScopeNote>
         </form>
       </section>
     </div>

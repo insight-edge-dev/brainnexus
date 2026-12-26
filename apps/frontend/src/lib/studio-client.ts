@@ -9,6 +9,7 @@ import type {
   StudioPreferencesUpdate, StudioPrice, StudioPronunciations, StudioPronunciationSet, StudioProposal, StudioRight, StudioRightCreate, StudioRightDecision, StudioRights, StudioSelection, StudioSelections, StudioSetting,
   StudioSpeechModels, StudioSwitch, StudioSync, TestModeOut,
 } from "../contracts/generated";
+import { serviceName } from "./audience";
 import { intentKey, qs, seg } from "./multiclient-client";
 import { choiceName } from "./provider-selection-client";
 import { SandboxApiError, sandboxGet, sandboxPatch, sandboxPost, sandboxPut } from "./sandbox-client";
@@ -92,7 +93,7 @@ export async function loadPreview(path: string, signal?: AbortSignal): Promise<P
     res = await fetch(`/api/sandbox/${path}`, { headers: { accept: "*/*" }, credentials: "same-origin", signal });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   if (!res.ok) {
     const j = (await res.json().catch(() => null)) as { error_code?: string; message?: string } | null;
@@ -110,7 +111,7 @@ export const PREVIEW_PROBLEM: Record<string, string> = {
 
 // ---- words ---------------------------------------------------------------------------------------------------------------
 export const PROVIDER_NAME: Record<string, string> = { heygen: "HeyGen", elevenlabs: "ElevenLabs", openai: "OpenAI", mock: "Simulated", cloudinary: "Cloudinary", local: "Made here", none: "Not used" };
-export const providerName = (p: string | null | undefined): string => (p ? (PROVIDER_NAME[p] ?? p) : "not reported");
+export const providerName = (p: string | null | undefined): string => (p ? (serviceName(p) ?? PROVIDER_NAME[p] ?? p) : "not reported");
 
 export const FILTER_LABEL: Record<FilterKey, string> = {
   provider: "Provider", gender: "Gender (provider's label)", orientation: "Orientation", type: "Type", engine: "Works with", style: "Style", clothing: "Clothing", background: "Background", language: "Language", accent: "Accent (provider's label)",
@@ -138,7 +139,7 @@ const OPTION: Record<string, string> = {
   slower: "A little slower", normal: "As the voice speaks", faster: "A little faster", steady: "Calm and even", natural: "As the voice speaks", expressive: "Lively",
   openai_image: "OpenAI picture", heygen_voice: "HeyGen voice",   automatic: "Automatic", manual: "Exactly the named ones", eleven_multilingual_v2: "Multilingual v2", eleven_v4: "Eleven v4", eleven_v3: "Eleven v3", eleven_flash_v2_5: "Flash v2.5", eleven_flash_v2: "Flash v2",
 };
-export const optionText = (v: string | null | undefined): string => (v ? (OPTION[v] ?? choiceName(v)) : "not set");
+export const optionText = (v: string | null | undefined): string => (v ? (serviceName(v) ?? OPTION[v] ?? choiceName(v)) : "not set");
 export const PEOPLE_SETTINGS: Record<string, { kind: Kind; language: string | null }> = { avatar: { kind: "avatar", language: null }, voice_en: { kind: "voice", language: "en" }, voice_hi: { kind: "voice", language: "hi" } };
 
 const RIGHT: Record<string, string> = {
