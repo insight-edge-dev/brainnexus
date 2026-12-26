@@ -11,6 +11,8 @@ Refusals (make ``config.check`` exit 1) - insecure combinations:
 * production without the local tombstone ledger (``BN_TOMBSTONE_LEDGER_PATH``) or without an off-host copy
   (``BN_TOMBSTONE_OFFHOST_BACKEND``); an off-host backend configured incompletely (any environment);
 * staging/production without ``BN_MEDIA_ACCESS_SIGNING_KEY``, or with one under 32 characters (no protected media opens);
+* ``BN_YOUTUBE_CONNECT_ENABLED`` neither 0 nor 1; or 1 outside staging/production, or without the Google client, its redirect
+  address and the key for the stored grants (Mission 45);
 * a provider whose real execution is enabled (``BN_PROVIDER_REAL_ENABLED=1``) without its credential
   ("present-or-disabled"); production with real execution enabled at all (Production HOLD).
 
@@ -33,6 +35,9 @@ PROVIDER_CREDENTIALS: dict[str, tuple[str, ...]] = {
     "elevenlabs": ("ELEVENLABS_API_KEY",),
     "youtube": ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
 }
+
+
+CONNECT_NEEDS = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "BN_YOUTUBE_TOKEN_KEY")
 
 
 def _present(env: Mapping[str, str], k: str) -> bool:
@@ -121,6 +126,18 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
     if real != "0" and name == PRODUCTION:
         refusals.append("production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0")
     out["provider_enablement"] = provs
+
+    # connecting YouTube channels (Mission 45, PROPOSED): a switch of its own; publishing stays off whatever it says
+    connect = (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "0").strip()
+    missing = [k for k in CONNECT_NEEDS if not _present(env, k)]
+    out["youtube_connect"] = {"enabled": connect == "1", "missing": missing}
+    if connect not in ("0", "1"):
+        refusals.append("BN_YOUTUBE_CONNECT_ENABLED must be 0 or 1")
+    elif connect == "1":
+        if name not in DEPLOYED:
+            refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 is only for a staging or production server")
+        if missing:
+            refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(missing))
 
     if name in DEPLOYED and (env.get("BN_LOG_FORMAT") or "").strip().lower() == "text":
         warnings.append(f"{name} with BN_LOG_FORMAT=text: logs are not structured (JSON is the default)")

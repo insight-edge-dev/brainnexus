@@ -11,6 +11,8 @@ import { whatsappApi, whatsappPackageUrl } from "../../lib/whatsapp-client";
 import { ActionError } from "../m37/common";
 import { Notice } from "../ui/primitives";
 
+const fileText = (f: Package["files"][number]) => `${f.name}${f.in_library ? "" : " (not in the media library)"}`;
+
 export function WhatsAppPackage({ jobId, version }: { jobId: string; version: number }) {
   const [copied, setCopied] = useState<string | null>(null);
   // `version`: the job changed, so what may be done with the package may have changed too
@@ -36,15 +38,20 @@ export function WhatsAppPackage({ jobId, version }: { jobId: string; version: nu
         <dd>{p.channel_name ?? "not reported"}</dd>
         <dt>Text</dt>
         <dd>{p.characters} characters</dd>
-        {p.file ? (
-          <>
-            <dt>File</dt>
-            <dd>
-              {p.file.name}
-              {p.file.in_library ? "" : " (not in the media library)"}
-            </dd>
-          </>
-        ) : null}
+        <dt>{p.files.length > 1 ? "Pictures" : "File"}</dt>
+        <dd data-testid="wa-package-files" data-count={p.files.length}>
+          {p.files.length === 0 ? "No file. This update is text only." : p.files.length === 1 ? fileText(p.files[0]) : null}
+          {p.files.length > 1 ? (
+            <>
+              {p.files.length} pictures, to be posted in this order:
+              <ol style={{ margin: 0, paddingLeft: "1.2rem" }}>
+                {p.files.map((f, i) => (
+                  <li key={`${i}-${f.name}`}>{fileText(f)}</li>
+                ))}
+              </ol>
+            </>
+          ) : null}
+        </dd>
       </dl>
       <pre className="mono" data-testid="wa-package-text" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "20rem", overflow: "auto" }} tabIndex={0} aria-label="Text of the update">
         {p.text}

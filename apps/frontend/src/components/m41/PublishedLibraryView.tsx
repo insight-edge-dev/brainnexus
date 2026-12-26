@@ -15,6 +15,7 @@ import type { ApiMode } from "../../lib/mode";
 import { platformApi } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, Pager, clientLabel } from "../m37/common";
+import { ProgressBadge } from "../m44/ProgressBadge";
 import { MediaBadge } from "../m44/MediaBadge";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
@@ -28,7 +29,7 @@ function Header({ admin }: { admin: boolean }) {
     <PageHeader
       eyebrow={admin ? "Super Admin · every client" : "Client portal"}
       title="Published Library"
-      subtitle="Content that a platform verifiably published: a real publication job with a platform reference and a receipt. Scheduled, prepared or synthetic deliveries are never listed here."
+      subtitle="Content that a platform verifiably published: a real publication job with a platform reference and a receipt. Planned, private or synthetic deliveries are never listed here."
       actions={
         <Link className="btn" href="/content" data-testid="published-content-link">
           <Icon name="inbox" size={15} /> Content Command Center
@@ -84,6 +85,7 @@ function Library({ mode }: { mode: ApiMode }) {
           <section className="card" aria-labelledby="published-h">
             <div className="card-head">
               <h2 id="published-h">Verified publications</h2>
+              {d.items.length && d.not_publications.private_uploads ? <span className="small muted">{d.not_publications.private_uploads} private upload(s) are not listed: the public cannot see them.</span> : null}
               <span className="small muted">Live publishing: {d.live_publishing}</span>
             </div>
             {d.items.length === 0 ? (
@@ -94,7 +96,8 @@ function Library({ mode }: { mode: ApiMode }) {
                 <div data-testid="published-not-publications">
                   <Notice tone="info">
                     <strong>What exists instead, none of it published:</strong> {d.not_publications.prepared_schedules} prepared schedule(s),{" "}
-                    {d.not_publications.synthetic_deliveries} synthetic delivery record(s) and {d.not_publications.synthetic_receipts} synthetic receipt(s). Rule: {d.rule}.
+                    {d.not_publications.synthetic_deliveries} synthetic delivery record(s) and {d.not_publications.synthetic_receipts} synthetic receipt(s), and{" "}
+                    {d.not_publications.private_uploads} private upload(s) that the public cannot see. Rule: {d.rule}.
                   </Notice>
                 </div>
               </div>
@@ -115,7 +118,12 @@ function Library({ mode }: { mode: ApiMode }) {
                     <tbody>
                       {d.items.map((p) => (
                         <tr key={p.job_id} data-testid="published-row">
-                          <td className="nowrap">{formatUtc(p.published_at)}</td>
+                          <td className="nowrap">
+                            {formatUtc(p.published_at)}
+                            <div>
+                              <ProgressBadge p={p.progress} />
+                            </div>
+                          </td>
                           {admin ? <td className="mono">{p.tenant_id}</td> : null}
                           <td>{p.brand_id}</td>
                           <td>

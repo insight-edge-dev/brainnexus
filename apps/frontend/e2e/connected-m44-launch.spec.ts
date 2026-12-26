@@ -15,7 +15,7 @@ const T = "2026-12-26T09:00:00.000Z";
 const JOB = job(ID, "PENDING", { platform: "whatsapp", account_id: "fx-acc-wa", format: "whatsapp_channel_update" });
 const PACK = {
   job_id: ID, approval_id: "fx-ap", asset_sha256: "a".repeat(64), content_sha256: "b".repeat(64), text_sha256: "c".repeat(64), channel_name: "Fixture channel", channel_url: null,
-  characters: 24, text: "Fixture text of the update.", file: null, poll_question: null, poll_options: [], may_post: false, test_material: true,
+  characters: 24, text: "Fixture text of the update.", file: null, files: [], poll_question: null, poll_options: [], may_post: false, test_material: true,
   notes: ["DO NOT POST. This package is for checking only."], steps: ["Compare the text.", "Do not post."],
 };
 const CLOSED = { open: false, reasons: [{ code: "NOT_DEPLOYED", message: "This is a development or test installation." }], release: null, roles: { review: "release_reviewer", go: "release_human", place: "publisher" } };

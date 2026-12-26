@@ -84,6 +84,19 @@ class WhatsAppAdapter:
             out.append(Issue("FORMAT_MISMATCH", "format", "error", f"WhatsApp jobs use format {FORMAT}"))
         return out
 
+    @staticmethod
+    def material(conn: Any, job: dict[str, Any]) -> tuple[str, str] | None:
+        """Several files are only possible for an approved piece: its approval names every picture and their order."""
+        c = job["content"]
+        if c.get("media_type") != "album":
+            return None
+        from brain_nexus.publishing.whatsapp import from_approved, package
+
+        if job["approval_id"] is None:
+            return "APPROVAL_REQUIRED", "A carousel needs the approval of its piece."
+        return from_approved.refusal(conn, job["tenant_id"], job["brand_id"], job["approval_id"],
+                                     package.text_sha(c.get("text", "")), list(c.get("media_sha256s") or []))
+
     def policy(self, content: dict[str, Any], fmt: str) -> list[Issue]:
         return []  # disclosures live in the approved text; approvals are verified by the engine and the gate
 
@@ -128,6 +141,8 @@ class WhatsAppAdapter:
             return "manual", "NO_DESTINATION_CONFIGURED"
         if u.media_type == "poll":
             return "manual", "POLL_MANUAL_ONLY"
+        if u.media_type == "album":
+            return "manual", "ALBUM_MANUAL_ONLY"
         if acct["connection_state"] != "connected":
             return "manual", f"ENGINE_{str(acct['connection_state']).upper()}"
         return "experimental", "OK"

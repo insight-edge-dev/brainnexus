@@ -16,6 +16,9 @@ Rules: a metric the API did not return is ``None`` with availability ``NOT_REPOR
 is ``None``. Snapshots are append-only and deduplicated by content hash. Insights are **PROPOSALS only**
 (``status: PROPOSED``, ``applied: false``): nothing here changes a prompt, strategy, schedule or memory. They can be
 exported as W16 ``MetricObservationIn`` observations for the existing human-approved analytics path.
+
+Figures of a video belong to the piece whose publication job of the same account carries that video ID (Mission 45). Figures of
+the stand-in for Google belong only to a delivery to the stand-in, real ones only to a real upload; the two are never compared.
 """
 
 from __future__ import annotations
@@ -24,7 +27,9 @@ import csv
 import hashlib
 import io
 import json
+import math
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
@@ -54,9 +59,10 @@ def _num(v: Any) -> float | None:
     if v is None or (isinstance(v, str) and not v.strip()):
         return None
     try:
-        return float(v)
+        n = float(v)
     except (TypeError, ValueError):
         return None
+    return n if math.isfinite(n) else None  # "nan" and "inf" are no figures
 
 
 def _sha(obj: Any) -> str:
@@ -71,7 +77,7 @@ def parse_result_table(body: dict[str, Any], requested: tuple[str, ...]) -> tupl
     avail: dict[str, str] = {SNAKE[m]: "NOT_REPORTED" for m in requested}
     if rows and isinstance(rows[0], list):
         for m in requested:
-            if m in headers:
+            if m in headers and headers.index(m) < len(rows[0]):
                 v = _num(rows[0][headers.index(m)])
                 metrics[SNAKE[m]] = v
                 avail[SNAKE[m]] = "REPORTED" if v is not None else "NOT_REPORTED"
@@ -133,6 +139,13 @@ class YouTubeAnalytics:
                video_id: str | None = None) -> tuple[bool, dict[str, Any]]:
         if end < start:
             raise YouTubeError(422, "VALIDATION_FAILED", "end before start")
+        if video_id is not None:
+            self.connections.health(p, account_id)  # scope first: another client's video is not even looked up
+            with self.connections.db.scoped(p.scope.tenant_id) as conn:
+                if conn.execute(text("SELECT 1 FROM publication_jobs WHERE tenant_id=:t AND account_id=:a AND platform='youtube'"
+                                     " AND state='PUBLISHED' AND platform_ref=:v"),
+                                {"t": p.scope.tenant_id, "a": account_id, "v": video_id}).first() is None:
+                    raise YouTubeError(404, "VIDEO_NOT_FOUND", "no publication of this account has this video ID")
         tok, row = self._token(p, account_id)
         params = {"ids": "channel==MINE", "startDate": start.isoformat(), "endDate": end.isoformat(),
                   "metrics": ",".join(ANALYTICS_METRICS)}
@@ -190,11 +203,15 @@ class YouTubeAnalytics:
         with self.connections.db.scoped(p.scope.tenant_id) as conn:
             rows = conn.execute(text(
                 "SELECT s.snapshot_id, c.account_id, s.level, s.video_id, s.source, s.period_start, s.period_end,"
-                " s.metrics, s.availability, s.synthetic, s.content_sha256 FROM youtube_analytics_snapshots s JOIN"
-                " youtube_connections c ON c.connection_id = s.connection_id WHERE s.tenant_id=:t AND c.account_id=:a"
+                " s.metrics, s.availability, s.synthetic, s.content_sha256, j.job_id, j.approval_id, j.content->>'title' AS title"
+                " FROM youtube_analytics_snapshots s JOIN youtube_connections c ON c.connection_id = s.connection_id"
+                " LEFT JOIN LATERAL (SELECT job_id, approval_id, content FROM publication_jobs p WHERE p.tenant_id = s.tenant_id"
+                "  AND p.account_id = c.account_id AND p.platform = 'youtube' AND p.state = 'PUBLISHED'"
+                "  AND p.platform_ref = s.video_id AND p.synthetic = s.synthetic ORDER BY p.updated_at DESC LIMIT 1) j ON true WHERE s.tenant_id=:t AND c.account_id=:a"
                 " ORDER BY s.created_at DESC LIMIT :l"), {"t": p.scope.tenant_id, "a": account_id,
                                                          "l": max(1, min(limit, 500))}).mappings().all()
-        return [{**dict(r), "snapshot_id": str(r["snapshot_id"]), "period_start": r["period_start"].isoformat(),
+        return [{**dict(r), "snapshot_id": str(r["snapshot_id"]), "job_id": r["job_id"] and str(r["job_id"]),
+                 "approval_id": r["approval_id"] and str(r["approval_id"]), "period_start": r["period_start"].isoformat(),
                  "period_end": r["period_end"].isoformat()} for r in rows]
 
     # ---- comparison, proposals, W16 export ------------------------------------------------------------
@@ -206,6 +223,8 @@ class YouTubeAnalytics:
             return next((s for s in snaps if (s["period_start"], s["period_end"]) == (a.isoformat(), b.isoformat())),
                         None)
 
+        if any(not s["synthetic"] for s in snaps):  # once the channel is really connected, its practice figures do not count
+            snaps = [s for s in snaps if not s["synthetic"]]
         cur, prev = pick(*current), pick(*previous)
         rows = []
         for k in [SNAKE[m] for m in ANALYTICS_METRICS]:
@@ -266,4 +285,22 @@ class YouTubeAnalytics:
         return out
 
 
-__all__ = ["YouTubeAnalytics", "parse_result_table", "ANALYTICS_METRICS", "REPORTING_ONLY", "REACH_REPORT"]
+def of_jobs(conn: Any, tenant: str, job_ids: Iterable[Any]) -> list[dict[str, Any]]:
+    """The newest figures of the videos of these publication jobs, one per video and source, each with the job it belongs to."""
+    ids = sorted({str(j) for j in job_ids})
+    rows = conn.execute(text(
+        "SELECT DISTINCT ON (j.job_id, s.source) j.job_id, s.video_id, s.source, s.period_start, s.period_end, s.metrics,"
+        " s.synthetic, s.created_at FROM publication_jobs j JOIN youtube_connections c ON c.tenant_id = j.tenant_id"
+        "  AND c.account_id = j.account_id JOIN youtube_analytics_snapshots s ON s.connection_id = c.connection_id"
+        "  AND s.video_id = j.platform_ref AND s.synthetic = j.synthetic"
+        " WHERE j.tenant_id = :t AND j.platform = 'youtube' AND j.state = 'PUBLISHED' AND j.job_id = ANY(CAST(:j AS uuid[]))"
+        " ORDER BY j.job_id, s.source, s.period_end DESC, s.created_at DESC"), {"t": tenant, "j": ids}).mappings().all() if ids else []
+    return [{"job_id": str(r["job_id"]), "platform": "youtube", "video_id": r["video_id"], "source": r["source"],
+             "period_start": r["period_start"].isoformat(), "period_end": r["period_end"].isoformat(), "synthetic": r["synthetic"],
+             "metrics": [{"metric": k, "value": v} for k in SOURCE_METRICS[r["source"]] for v in [(r["metrics"] or {}).get(k)]]}
+            for r in rows]
+
+
+SOURCE_METRICS = {"analytics_api": tuple(SNAKE[m] for m in ANALYTICS_METRICS), "reporting_api": tuple(SNAKE[m] for m in REPORTING_ONLY)}
+
+__all__ = ["YouTubeAnalytics", "of_jobs", "parse_result_table", "ANALYTICS_METRICS", "REPORTING_ONLY", "REACH_REPORT"]

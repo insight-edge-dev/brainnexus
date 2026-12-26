@@ -28,6 +28,8 @@ staging and production templates, then checks statically:
       no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
   P14 the media-store overlay (compose.media-egress.yml, in no default command): only the two workers get the way out,
       and the media worker gets the Cloudinary keys and nothing else; without the overlay P3 holds unchanged
+  P16 the overlay for connecting YouTube channels (compose.youtube-connect.yml, PROPOSED, in no default command): the switch,
+      the key for the stored grants and its file reach the API alone; off unless switched on; publishing stays pinned off
   P15 the sign-in provider overlay (compose.idp.yml, PROPOSED, in no default command): the provider publishes its console
       on loopback only and shares networks with nothing but the proxy (`idp-web`) and PostgreSQL (`idp-db`, internal);
       its host name is fixed and https, and the proxy answers for that name inside the server
@@ -70,6 +72,8 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
 # with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
 OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend|media)@sha256:")
 MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
+# the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
+CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -101,7 +105,7 @@ def _exc(name: str, check: str) -> bool:
 
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
-                  env_name: str = "staging", media_egress: bool = False) -> list[str]:
+                  env_name: str = "staging", media_egress: bool = False, connect: bool = False) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -256,6 +260,19 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             v.append("P15 idp has no fixed https host name that the proxy answers for on the edge network")
         if "sslmode=verify-full" not in str((idp.get("environment") or {}).get("KC_DB_URL")):
             v.append("P15 idp does not verify the certificate of its database")
+    # P16 connecting YouTube channels: the API alone (Mission 45, PROPOSED)
+    for name, svc in services.items():
+        senv = svc.get("environment") or {}
+        if name != "backend" and (
+                held := [k for k in CONNECT_ONLY if k in senv and (name, k) != ("worker-publisher", worker_main.VAULT_KEY)]):
+            v.append(f"P16 {name} receives {held}, which only the API may hold")
+    benv = (services.get("backend") or {}).get("environment") or {}
+    if CONNECT_ONLY[0] in benv:
+        if str(benv[CONNECT_ONLY[0]]) != ("1" if connect else "0"):
+            v.append("P16 connecting YouTube channels is not off by default")
+        for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED"):
+            if str(benv.get(k)) != "0":
+                v.append(f"P16 backend does not pin {k}=0 beside the connection switch")
     # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
     if kind == "app" and env_name == "production":
         for name in ("backend", "worker-core", "worker-media", "worker-publisher"):
@@ -438,6 +455,26 @@ def run_all() -> dict[str, Any]:
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # connecting YouTube channels (opt-in overlay, PROPOSED): off as rendered, then switched on with its keys filled in
+            for on in (False, True):
+                label = f"app: compose + workers + YouTube connection (opt-in, {'on' if on else 'off'})"
+                yenv, keys = tmp / f"yt-{env_name}.env", tmp / "BN_YOUTUBE_CONNECT_SECRETS_FILE.placeholder"
+                text = (DEPLOY / "secrets" / "youtube-connect.env.example").read_text(encoding="utf-8")
+                names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
+                keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+                yenv.write_text(env.read_text(encoding="utf-8") + f"BN_YOUTUBE_CONNECT_SECRETS_FILE={keys.as_posix()}\n"
+                                + ("BN_YOUTUBE_CONNECT_ENABLED=1\n" if on else ""), encoding="utf-8")
+                cfg = compose_config([base, workers, *mtls, TOPO / "compose.youtube-connect.yml"], yenv, profiles)
+                # P6 looks for values written into the compose files; these come from their own file
+                found = [x for x in check_project(cfg, kind="app", env_name=env_name, connect=on)
+                         if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
+                got = cfg["services"]["backend"].get("environment") or {}
+                if CONNECT_ONLY[0] not in got:
+                    found.append("P16 the backend does not get the switch")
+                found += [f"P16 backend does not receive {n}" for n in names if on and not got.get(n)]
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                               "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             # the sign-in provider (opt-in overlay, PROPOSED), on top of the full application host
             label = "app: compose + workers + proxy + db-tls + sign-in provider (opt-in)"
             ienv = render_env(TOPO / "idp.env.example", tmp)

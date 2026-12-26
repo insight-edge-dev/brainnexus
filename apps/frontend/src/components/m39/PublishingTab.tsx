@@ -14,6 +14,8 @@ import { ERROR_TEXT } from "../../lib/multiclient-client";
 import { ManualRelease } from "./ManualRelease";
 import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
+import { YouTubePackage } from "./YouTubePackage";
+import { ProgressBadge } from "../m44/ProgressBadge";
 import { PUBLICATION_STATES, PUBLISH_ROLES, STATE_TEXT, jobActions, publishingApi, type PublicationJobView } from "../../lib/publishing-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
@@ -33,12 +35,19 @@ const ROLE = {
   resolve: { anyOf: PUBLISH_ROLES.resolve, what: "Resolving a reconciliation (a human publisher action)" },
 };
 
-function stateBadge(s: string) {
+/** The technical state. A delivery to the stand-in is never called published. */
+function stateText(j: PublicationJobView): string {
+  if (j.state === "PUBLISHED" && j.synthetic) return "Delivered to the stand-in";
+  return j.state === "RECONCILE_REQUIRED" ? "Outcome unknown · reconcile" : humanize(j.state);
+}
+
+function stateBadge(j: PublicationJobView) {
+  const s = j.state;
   const cls =
-    s === "PUBLISHED" ? "badge-ok" : s === "RECONCILE_REQUIRED" ? "badge-warn" : ["FAILED_TERMINAL", "DENIED"].includes(s) ? "badge-bad" : ["HELD", "FAILED_RETRYABLE", "DELIVERING"].includes(s) ? "badge-warn" : "badge-neutral";
+    s === "PUBLISHED" ? (j.synthetic ? "badge-neutral" : "badge-ok") : s === "RECONCILE_REQUIRED" ? "badge-warn" : ["FAILED_TERMINAL", "DENIED"].includes(s) ? "badge-bad" : ["HELD", "FAILED_RETRYABLE", "DELIVERING"].includes(s) ? "badge-warn" : "badge-neutral";
   return (
     <span className={`badge ${cls}`} data-testid="pub-state" data-state={s}>
-      {s === "RECONCILE_REQUIRED" ? "Outcome unknown · reconcile" : humanize(s)}
+      {stateText(j)}
     </span>
   );
 }
@@ -64,7 +73,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
         <div className="card-head">
           <div>
             <h2 id="pub-h">Publishing history</h2>
-            <p>Every job passes the sole delivery gateway. In this build deliveries go to the mock transport and every receipt is synthetic; live publishing is OFF.</p>
+            <p>Every job passes the one delivery gateway. Automatic deliveries go to a stand-in and never count as published; live publishing is OFF. A real post is made by a person, after a release.</p>
           </div>
           <span className="badge badge-hold">Live publishing OFF</span>
         </div>
@@ -120,8 +129,11 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
                             <code>{j.account_id}</code> · {j.format}
                           </td>
                           <td>
-                            {stateBadge(j.state)}
-                            {j.last_code ? <div className="cell-sub">{j.last_code}</div> : null}
+                            <ProgressBadge p={j.progress} />
+                            <div className="cell-sub">
+                              <span data-testid="pub-state">{stateText(j)}</span>
+                              {j.last_code ? ` · ${j.last_code}` : ""}
+                            </div>
                           </td>
                           <td className="num">
                             {j.attempts}/{j.max_attempts}
@@ -184,11 +196,13 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
             return (
               <>
                 <div className="chip-row">
-                  {stateBadge(j.state)}
+                  <ProgressBadge p={j.progress} />
+                  {stateBadge(j)}
                   {j.synthetic ? <span className="badge badge-warn">synthetic</span> : null}
                   <span className="badge badge-hold">live OFF</span>
                 </div>
                 <p className="small" data-testid="pub-state-text">
+                  {j.progress ? `${j.progress.text} ` : ""}
                   {STATE_TEXT[j.state] ?? j.state}
                 </p>
                 {j.state === "RECONCILE_REQUIRED" ? (
@@ -242,7 +256,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                 </dl>
                 <div className="btn-row">
                   <button type="button" className="btn btn-sm btn-primary" data-testid="pub-execute" disabled={act.busy || !!a.execute || !!bExec} title={a.execute ?? undefined} onClick={() => run(() => publishingApi.execute(j.job_id), "Attempt finished")}>
-                    Run one sandbox attempt
+                    Run one practice attempt
                   </button>
                   <button type="button" className="btn btn-sm" data-testid="pub-reconcile" disabled={act.busy || !!a.reconcile} title={a.reconcile ?? undefined} onClick={() => run(() => publishingApi.reconcile(j.job_id), "Reconciled")}>
                     Reconcile
@@ -275,7 +289,13 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                 {j.platform === "whatsapp" && j.state !== "CANCELLED" ? (
                   <>
                     <WhatsAppPackage jobId={j.job_id} version={j.version} />
-                    <ManualRelease jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
+                    <ManualRelease platform="whatsapp" jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
+                  </>
+                ) : null}
+                {j.platform === "youtube" && j.state !== "CANCELLED" && j.approval_id && j.content.media_sha256 ? (
+                  <>
+                    <YouTubePackage jobId={j.job_id} version={j.version} />
+                    <ManualRelease platform="youtube" jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
                   </>
                 ) : null}
                 {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (

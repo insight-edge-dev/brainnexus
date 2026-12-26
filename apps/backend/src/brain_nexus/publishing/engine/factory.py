@@ -3,7 +3,7 @@
 Builds the adapter registry and the platform services. New platforms register here (one line each); the engine
 and Central Brain are unchanged. Transport selection: the real Google transport only when
 ``transport.real_transport_allowed`` holds (it never does under test, and ``BN_PROVIDER_REAL_ENABLED`` defaults to
-0); otherwise the process-wide ``MockGoogleTransport`` (synthetic). Live publishing stays refused by the gate either
+0); the connect-only transport on a server where ``BN_YOUTUBE_CONNECT_ENABLED=1``; otherwise the process-wide ``MockGoogleTransport`` (synthetic). Live publishing stays refused by the gate either
 way.
 
 Mission 39 lane WA: platform ``whatsapp`` is served by ``WhatsAppAdapter`` (manual admin work order by default and
@@ -26,7 +26,8 @@ from brain_nexus.publishing.youtube.analytics import YouTubeAnalytics
 from brain_nexus.publishing.youtube.config import YouTubeConfig, load_youtube_config
 from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore
 from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport
-from brain_nexus.publishing.youtube.transport import GoogleTransport, RealGoogleTransport, real_transport_allowed
+from brain_nexus.publishing.youtube.transport import (ConnectOnlyTransport, GoogleTransport, RealGoogleTransport,
+                                                      connect_allowed, real_transport_allowed)
 from brain_nexus.publishing.manual_release import ManualRelease
 from brain_nexus.publishing.whatsapp import config as wa_config
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -43,6 +44,8 @@ def default_transport(cfg: YouTubeConfig) -> GoogleTransport:
     global _MOCK
     if real_transport_allowed(cfg.real_transport_flag)[0]:  # pragma: no cover - never true in the sandbox
         return RealGoogleTransport(cfg.real_transport_flag)
+    if connect_allowed(cfg.connect_flag)[0]:  # Mission 45 (PROPOSED): a server that may connect channels, and only that
+        return ConnectOnlyTransport(cfg.connect_flag)
     with _LOCK:
         if _MOCK is None:
             _MOCK = MockGoogleTransport()

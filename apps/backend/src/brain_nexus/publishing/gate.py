@@ -322,7 +322,7 @@ class PublishGate:
             "SELECT 1 FROM manual_releases WHERE release_id=:r AND tenant_id=:t AND brand_id=:b AND asset_sha256=:h"
             " AND approval_id=:a AND state='GO' AND expires_at > clock_timestamp()"),
             {"r": release_id, "t": s.tenant_id, "b": s.brand_id, "h": req.asset_sha256, "a": req.approval_id}).first()
-        if go is None or req.mode is not PublishMode.live or req.route.platform != "whatsapp":
+        if go is None or req.mode is not PublishMode.live or req.route.platform not in ("whatsapp", "youtube"):
             return PublishOutcome(Decision.DENY, "RELEASE_NOT_GO")
         if conn.execute(text("SELECT 1 FROM publish_records WHERE tenant_id=:t AND idempotency_key=:k"),
                         {"t": s.tenant_id, "k": req.idempotency_key}).first() is not None:

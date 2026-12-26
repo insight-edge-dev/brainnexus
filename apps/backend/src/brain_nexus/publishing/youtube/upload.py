@@ -52,7 +52,8 @@ class ResumableUploader:
     chunk_bytes: int
 
     def init_session(self, access_token: str, video: dict[str, Any], total: int, mime: str) -> str:
-        r = self.api._call("POST", f"{UPLOAD}/videos", params={"uploadType": "resumable", "part": "snippet,status"},
+        r = self.api._call("POST", f"{UPLOAD}/videos", params={"uploadType": "resumable", "part": ",".join(video),
+                                                                      "notifySubscribers": "false"},
                            headers={"Authorization": f"Bearer {access_token}", "X-Upload-Content-Length": str(total),
                                     "X-Upload-Content-Type": mime}, json_body=video)
         loc = r.header("Location")

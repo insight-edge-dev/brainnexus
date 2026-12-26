@@ -15,12 +15,17 @@ import type {
   PublicationJobList,
   PublicationJobView,
   PublishingCapabilityList,
+  YouTubeChoices,
   YouTubeCompareView,
   YouTubeConnectionList,
   YouTubeConnectionView,
+  YouTubeDecisions,
   YouTubeHealthView,
   YouTubeMockConsentView,
   YouTubeOAuthStartView,
+  YouTubePackage,
+  YouTubePlanBody,
+  YouTubePreview,
   YouTubeProposalList,
   YouTubeQuotaView,
   YouTubeReachView,
@@ -159,8 +164,8 @@ export const YT_METRIC_LABEL: Record<string, string> = {
   likes: "Likes",
   comments: "Comments",
   shares: "Shares",
-  video_thumbnail_impressions: "Thumbnail impressions",
-  video_thumbnail_impressions_ctr: "Thumbnail CTR",
+  thumbnail_impressions: "Thumbnail impressions",
+  thumbnail_impressions_ctr: "Thumbnail CTR",
 };
 
 export const publishingApi = {
@@ -195,8 +200,18 @@ export const youtubeApi = {
   reach: (accountId: string) => sandboxPost<YouTubeReachView>(`youtube/accounts/${seg(accountId)}/analytics/reach`, {}, intentKey("yt-reach")),
   snapshots: (accountId: string, limit = 50) => sandboxGet<YouTubeSnapshotList>(`youtube/accounts/${seg(accountId)}/analytics/snapshots${qs({ limit })}`),
   compare: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeCompareView>(`youtube/accounts/${seg(accountId)}/analytics/compare${qs(p)}`),
+  /** A job from an approved piece (Mission 45): the covers to choose from, exactly what would be sent, and the plan. */
+  choices: (approvalId: string) => sandboxGet<YouTubeChoices>(`youtube/pieces/${seg(approvalId)}/choices`),
+  preview: (body: YouTubeDecisions) => sandboxPost<YouTubePreview>("youtube/jobs/preview", body, intentKey("yt-preview")),
+  fromApproval: (body: YouTubePlanBody, key: string) => sandboxPost<PublicationJobView>("youtube/jobs/from-approval", body, key),
+  contentPackage: (jobId: string) => sandboxGet<YouTubePackage>(`youtube/jobs/${seg(jobId)}/package`),
   proposals: (accountId: string, p: ReturnType<typeof comparePeriods>) => sandboxGet<YouTubeProposalList>(`youtube/accounts/${seg(accountId)}/analytics/proposals${qs(p)}`),
 };
+
+/** Same-origin address of the package (ZIP: instructions, words, video, cover, captions). */
+export function youtubePackageUrl(jobId: string): string | null {
+  return /^[0-9a-f-]{36}$/.test(jobId) ? `/api/sandbox/youtube/jobs/${jobId}/package/download` : null;
+}
 
 /** Plain-language hints for the publishing / YouTube refusal codes (the backend message is shown too). */
 export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
@@ -225,7 +240,23 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   SCOPES_INSUFFICIENT: "The grant lacks a required scope (youtube.upload and youtube.readonly).",
   ACCOUNT_NEEDS_REAUTH: "The grant expired or was revoked: reconnect the channel.",
   CHANNEL_ALREADY_CONNECTED: "That YouTube channel is already connected to another account.",
+  ANALYTICS_TRANSPORT_DISABLED: "This server may connect the channel, but it does not read its results yet.",
+  REPORTING_TRANSPORT_DISABLED: "This server may connect the channel, but it does not read its results yet.",
+  VIDEO_NOT_FOUND: "No publication of this channel has this video.",
+  CONNECTION_OF_ANOTHER_KIND: "This channel was connected in another way. Connect it again, or ask the administrator.",
+  GOOGLE_CLIENT_SECRET_ABSENT: "The Google access of this server is not complete.",
   APPROVAL_REQUIRED: "Publication needs an independent approval on the exact asset.",
+  CONTENT_CHANGED: "This is not the approved version. It must be approved again.",
+  PREVIEW_CHANGED: "Something changed after the preview. Look at the preview again.",
+  DECISION_MISSING: "A question is not answered yet.",
+  FILE_NOT_MEASURED: "The finished file could not be read as a video.",
+  NOT_ONE_FILE: "One YouTube video is one file.",
+  NOT_PRIVATE: "Only a private upload can be released.",
+  OTHER_CHANNEL: "This link belongs to another channel.",
+  LINK_ALREADY_USED: "This link is already recorded for another publication.",
+  STAND_IN_RECEIPT: "This link comes from a practice delivery. It never counts as a real one.",
+  CHANNEL_URL_INVALID: "This is not the link of a channel.",
+  PLACEMENT_URL_INVALID: "This is not the link of the published item.",
   TAKEOVER_ACTIVE: "A manual takeover is active for this brand: automated publication is held.",
 };
 

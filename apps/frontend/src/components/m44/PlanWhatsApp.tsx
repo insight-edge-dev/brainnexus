@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Turns a piece that a person approved for publication into a WhatsApp job with exactly those words and that file (Mission 44).
+ * Turns a piece that a person approved for publication into a WhatsApp job with exactly those words and files: one picture or
+ * video, a carousel in its order, or text only (Mission 44, 45).
  * Nothing is typed here and nothing is posted: the job waits until a manual release is open. The backend checks everything.
  */
 import Link from "next/link";
@@ -38,7 +39,7 @@ function Plan({ approvalId, brandId, onDone }: { approvalId: string; brandId: st
       await whatsappApi.fromApproval({ approval_id: approvalId, account_id: chosen }, key);
       setKey(intentKey("wa-from-approval"));
       onDone();
-      return "Planned with exactly the approved words and file. Nothing was posted.";
+      return "Planned with exactly the approved words and files. Nothing was posted.";
     });
   return (
     <div className="stack" data-testid="content-wa-plan" style={{ gap: "0.4rem" }}>

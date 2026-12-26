@@ -34,7 +34,7 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     # YouTube / Google (Mission 39 lane YT): presence only.
     "GOOGLE_PROJECT_ID": False, "GOOGLE_REDIRECT_URI": False, "GOOGLE_CLIENT_ID": True,
     "GOOGLE_CLIENT_SECRET": True, "YOUTUBE_API_KEY": True, "BN_YOUTUBE_TOKEN_KEY": True,
-    "BN_YOUTUBE_REAL_TRANSPORT": False,
+    "BN_YOUTUBE_REAL_TRANSPORT": False, "BN_YOUTUBE_CONNECT_ENABLED": False,
     # Mission 39 lane I: Temporal mTLS, metrics exposure, tombstone ledger (local + off-host), log format.
     # (Provider credential presence for ElevenLabs/YouTube is reported in result['hardening']['provider_enablement'].)
     "BN_TEMPORAL_TLS_CA_FILE": False, "BN_TEMPORAL_TLS_CERT_FILE": False, "BN_TEMPORAL_TLS_KEY_FILE": False,

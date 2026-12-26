@@ -8,6 +8,7 @@ import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { contentHref, contentMediaUrl } from "../../lib/content-client";
 import { formatUtc, relativeTime, shortId } from "../../lib/format";
 import { MediaBadge } from "../m44/MediaBadge";
+import { ProgressBadge } from "../m44/ProgressBadge";
 import { Icon } from "../ui/Icon";
 
 export type ItemsView = "list" | "grid";
@@ -34,6 +35,7 @@ function Status({ it }: { it: ContentItemSummary }) {
   return (
     <>
       <LifecycleBadge status={it.status} label={it.status_label} testId="content-row-status" />
+      <ProgressBadge p={it.publication_progress} />
       {it.stalled ? (
         <span className="badge badge-warn" style={{ marginLeft: 4 }}>
           stalled

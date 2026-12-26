@@ -35,6 +35,7 @@ ORIGINS = ("TEST_FIXTURE", "UNKNOWN", "REAL_AI_GENERATED", "OWN_RENDER", "UPLOAD
 RELEASES = ("NOT_APPROVED", "APPROVED_FOR_PUBLICATION")
 PUBLICATION_KIND = "HUMAN_PUBLICATION"  # approvals.approver_kind of an approval for publication
 NAME_PREFIX = "TEST-FIXTURE_"           # the name of a downloaded test fixture starts with it
+TEXT_ONLY = "text_only"                 # result.state of a run that was meant to make words and no file (Mission 45)
 
 FIXTURE, TEST, DRAFT, UNKNOWN, WORDS = ("TEST_FIXTURE_NOT_PUBLISHABLE", "DEVELOPMENT_TEST_OUTPUT", "DRAFT_WORDING",
                                         "ORIGIN_NOT_RECORDED", "OTHER_WORDS")
@@ -206,6 +207,26 @@ def overall(found: Iterable[Mapping[str, Any] | None]) -> dict[str, Any] | None:
             "rehearsed": any(f["rehearsed"] for f in have)}
 
 
+def _of_words(conn: Any, tenant: str, brand: str, approval_id: Any) -> dict[str, Any] | None:
+    """A piece that is words only. The run says so itself and its words were written by a real provider; a run that has no
+    file for any other reason stays without a status and so without a publication."""
+    r = conn.execute(text(
+        "SELECT e.result->'state'->'draft_wording' AS draft, ap.decision, ap.approver_kind, ap.approver_human, ap.approver_id,"
+        " ap.asset_sha256 = e.result->'state'->>'payload_sha256' AS same_words, NULL AS stored,"
+        " (ap.expires_at IS NULL OR ap.expires_at > now()) AS live, (SELECT max(s.created_at) FROM approval_signoffs s WHERE"
+        "  s.tenant_id = ap.tenant_id AND s.approval_id = ap.approval_id AND s.decision = 'approve'"
+        "  AND s.content_version = ap.content_version) AS at"
+        " FROM brain_executions e JOIN approvals ap ON ap.tenant_id = e.tenant_id AND ap.brand_id = e.brand_id"
+        "  AND ap.approval_id::text = e.result->'state'->>'approval_id'"
+        " WHERE e.tenant_id = :t AND e.brand_id = :b AND e.objective->>'kind' = 'production_run_b9c'"
+        " AND ap.approval_id::text = :a AND e.result->'state'->>:x = 'true' AND NOT jsonb_path_exists(e.result,"
+        " '$.stages[*].media[*].asset_sha256') AND jsonb_path_exists(e.result, '$.stages[*] ? (@.key =="
+        " \"script_generation\").provenance ? (@.kind == \"real\")') ORDER BY e.created_at DESC LIMIT 1"),
+        {"t": tenant, "b": brand, "a": str(approval_id), "x": TEXT_ONLY}).mappings().first()
+    return None if r is None else make("REAL_AI_GENERATED", development_test=output_class.is_test_client(conn, tenant),
+                                       draft=bool(r["draft"]), approval=r)
+
+
 def of_approval(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> dict[str, Any] | None:
     """The status of the version an approval is about: all files of its production run. ``None``: it has no files. A run
     that recorded itself as a test fixture (its design's ``media_origin``) is one whatever its files say; its word that it
@@ -221,7 +242,7 @@ def of_approval(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> 
         " 'production_run_b9c' AND result->'state'->>'approval_id' = :a ORDER BY created_at DESC LIMIT 1"),
         {"t": tenant, "b": brand, "a": str(approval_id)}).mappings().first()
     if r is None or not r["files"]:
-        return None
+        return _of_words(conn, tenant, brand, approval_id)
     found = overall(of(conn, tenant, brand, r["files"], recorded=r["files"], run_id=str(r["execution_id"])).values())
     return {**found, **make("TEST_FIXTURE"), "rehearsed": found["rehearsed"]} if found and r["stand_in"] else found
 
@@ -280,5 +301,5 @@ def file_name(name: str, status: Mapping[str, Any] | None, *, synthetic: bool = 
     return NAME_PREFIX + name if fixture and not name.startswith(NAME_PREFIX) else name
 
 
-__all__ = ["MediaStatus", "NAME_PREFIX", "ORIGINS", "Origin", "PUBLICATION_KIND", "RELEASES", "Release", "WHY", "barred",
+__all__ = ["MediaStatus", "NAME_PREFIX", "ORIGINS", "Origin", "PUBLICATION_KIND", "RELEASES", "Release", "TEXT_ONLY", "WHY", "barred",
            "file_name", "make", "of", "of_approval", "of_entries", "of_versions", "overall", "problem", "publication_refusal"]

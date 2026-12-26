@@ -8147,6 +8147,16 @@
             ],
             "title": "Property Id"
           },
+          "publication_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "schedule_execution_id": {
             "anyOf": [
               {
@@ -15360,6 +15370,63 @@
         "title": "ContentFacets",
         "type": "object"
       },
+      "ContentFigures": {
+        "additionalProperties": false,
+        "description": "What the platform reported for one publication of this piece (Mission 45). A missing figure is null, never 0.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/ContentObservation"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "analytics_api",
+              "reporting_api"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "platform",
+          "video_id",
+          "source",
+          "period_start",
+          "period_end",
+          "synthetic",
+          "metrics"
+        ],
+        "title": "ContentFigures",
+        "type": "object"
+      },
       "ContentFinding": {
         "additionalProperties": false,
         "properties": {
@@ -15744,6 +15811,16 @@
           "publication_note": {
             "title": "Publication Note",
             "type": "string"
+          },
+          "publication_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "published_at": {
             "anyOf": [
@@ -16281,6 +16358,16 @@
               }
             ],
             "title": "Providers"
+          },
+          "publication_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "published_at": {
             "anyOf": [
@@ -16871,6 +16958,13 @@
       "ContentPerformance": {
         "additionalProperties": false,
         "properties": {
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/ContentFigures"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
           "note": {
             "title": "Note",
             "type": "string"
@@ -16907,6 +17001,7 @@
           }
         },
         "required": [
+          "figures",
           "status",
           "reason",
           "observations",
@@ -17165,9 +17260,23 @@
             ],
             "title": "Last Code"
           },
+          "planned_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned For"
+          },
           "platform": {
             "title": "Platform",
             "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/JobProgress"
           },
           "state": {
             "title": "State",
@@ -17196,7 +17305,9 @@
           "synthetic",
           "attempts",
           "last_code",
-          "updated_at"
+          "updated_at",
+          "progress",
+          "planned_for"
         ],
         "title": "ContentPublicationJob",
         "type": "object"
@@ -18548,6 +18659,9 @@
             "title": "Platform Ref",
             "type": "string"
           },
+          "progress": {
+            "$ref": "#/components/schemas/JobProgress"
+          },
           "published_at": {
             "anyOf": [
               {
@@ -18565,7 +18679,8 @@
           "platform",
           "account_id",
           "platform_ref",
-          "published_at"
+          "published_at",
+          "progress"
         ],
         "title": "ContentVerifiedPublication",
         "type": "object"
@@ -31045,6 +31160,30 @@
         "title": "ItemSourceRef",
         "type": "object"
       },
+      "JobProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "text"
+        ],
+        "title": "JobProgress",
+        "type": "object"
+      },
       "JourneyRunCreate": {
         "additionalProperties": false,
         "description": "W15 run body: journey, CTA and measurement inputs (caller data).",
@@ -42105,6 +42244,10 @@
             "title": "Prepared Schedules",
             "type": "integer"
           },
+          "private_uploads": {
+            "title": "Private Uploads",
+            "type": "integer"
+          },
           "synthetic_deliveries": {
             "title": "Synthetic Deliveries",
             "type": "integer"
@@ -42117,7 +42260,8 @@
         "required": [
           "synthetic_deliveries",
           "synthetic_receipts",
-          "prepared_schedules"
+          "prepared_schedules",
+          "private_uploads"
         ],
         "title": "NotPublications",
         "type": "object"
@@ -56373,6 +56517,16 @@
             ],
             "title": "Platform Ref"
           },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "property_id": {
             "anyOf": [
               {
@@ -56779,6 +56933,9 @@
             "title": "Platform Ref",
             "type": "string"
           },
+          "progress": {
+            "$ref": "#/components/schemas/JobProgress"
+          },
           "published_at": {
             "anyOf": [
               {
@@ -56806,7 +56963,8 @@
           "approval_id",
           "asset_sha256",
           "published_at",
-          "media_status"
+          "media_status",
+          "progress"
         ],
         "title": "PublishedItem",
         "type": "object"
@@ -59013,6 +59171,22 @@
         "title": "ReleaseReason",
         "type": "object"
       },
+      "ReleaseReasonBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReleaseReasonBody",
+        "type": "object"
+      },
       "ReleaseReceiptBody": {
         "additionalProperties": false,
         "properties": {
@@ -59037,6 +59211,22 @@
             "minLength": 10,
             "title": "Placement Url",
             "type": "string"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "unlisted",
+                  "public"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
           }
         },
         "required": [
@@ -59318,6 +59508,14 @@
             ],
             "title": "Placement Url"
           },
+          "platform": {
+            "enum": [
+              "whatsapp",
+              "youtube"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
           "release_id": {
             "title": "Release Id",
             "type": "string"
@@ -59363,6 +59561,7 @@
           "approval_id",
           "asset_sha256",
           "content_sha256",
+          "platform",
           "channel_url",
           "environment",
           "state",
@@ -81144,6 +81343,13 @@
               }
             ]
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PackageFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "job_id": {
             "title": "Job Id",
             "type": "string"
@@ -81206,6 +81412,7 @@
           "text_sha256",
           "poll_question",
           "poll_options",
+          "files",
           "file",
           "asset_sha256",
           "content_sha256",
@@ -81834,6 +82041,62 @@
         "title": "YouTubeAnalyticsIngestBody",
         "type": "object"
       },
+      "YouTubeCaptions": {
+        "additionalProperties": false,
+        "properties": {
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "mime_type"
+        ],
+        "title": "YouTubeCaptions",
+        "type": "object"
+      },
+      "YouTubeChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "captions": {
+            "items": {
+              "$ref": "#/components/schemas/YouTubeCaptions"
+            },
+            "title": "Captions",
+            "type": "array"
+          },
+          "covers": {
+            "items": {
+              "$ref": "#/components/schemas/YouTubeCover"
+            },
+            "title": "Covers",
+            "type": "array"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "required": [
+          "language",
+          "covers",
+          "captions"
+        ],
+        "title": "YouTubeChoices",
+        "type": "object"
+      },
       "YouTubeCompareRow": {
         "additionalProperties": false,
         "properties": {
@@ -82136,6 +82399,242 @@
         "title": "YouTubeConnectionView",
         "type": "object"
       },
+      "YouTubeCover": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "of_this_piece": {
+            "title": "Of This Piece",
+            "type": "boolean"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "sha256",
+          "width",
+          "height",
+          "title",
+          "of_this_piece"
+        ],
+        "title": "YouTubeCover",
+        "type": "object"
+      },
+      "YouTubeDecisions": {
+        "additionalProperties": false,
+        "description": "What a person decides about an approved piece. Words, files and facts are read from the records.",
+        "properties": {
+          "account_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "approval_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "captions_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions Sha256"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "contains_synthetic_media": {
+            "title": "Contains Synthetic Media",
+            "type": "boolean"
+          },
+          "not_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Before"
+          },
+          "paid_promotion": {
+            "title": "Paid Promotion",
+            "type": "boolean"
+          },
+          "self_declared_made_for_kids": {
+            "title": "Self Declared Made For Kids",
+            "type": "boolean"
+          },
+          "thumbnail_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Sha256"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id",
+          "self_declared_made_for_kids",
+          "contains_synthetic_media",
+          "paid_promotion"
+        ],
+        "title": "YouTubeDecisions",
+        "type": "object"
+      },
+      "YouTubeFile": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "in_library": {
+            "title": "In Library",
+            "type": "boolean"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "video",
+              "cover",
+              "captions"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "sha256",
+          "mime",
+          "bytes",
+          "width",
+          "height",
+          "seconds",
+          "in_library"
+        ],
+        "title": "YouTubeFile",
+        "type": "object"
+      },
       "YouTubeHealthView": {
         "additionalProperties": false,
         "properties": {
@@ -82188,6 +82687,7 @@
           "readiness": {
             "enum": [
               "SANDBOX_PUBLISH_READY",
+              "CONNECTED_PUBLISHING_OFF",
               "UNHEALTHY",
               "NOT_CONNECTED"
             ],
@@ -82438,6 +82938,340 @@
         "title": "YouTubeObservationList",
         "type": "object"
       },
+      "YouTubePackage": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "channel_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Name"
+          },
+          "channel_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Url"
+          },
+          "content_sha256": {
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/YouTubeFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "format": {
+            "enum": [
+              "short_video",
+              "long_video"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "may_post": {
+            "title": "May Post",
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/YouTubeSetting"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "test_material": {
+            "title": "Test Material",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_name",
+          "channel_id",
+          "format",
+          "title",
+          "description",
+          "files",
+          "settings",
+          "asset_sha256",
+          "content_sha256",
+          "job_id",
+          "approval_id",
+          "channel_url",
+          "may_post",
+          "notes",
+          "test_material",
+          "steps"
+        ],
+        "title": "YouTubePackage",
+        "type": "object"
+      },
+      "YouTubePlanBody": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "approval_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "captions_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions Sha256"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "contains_synthetic_media": {
+            "title": "Contains Synthetic Media",
+            "type": "boolean"
+          },
+          "content_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "not_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Before"
+          },
+          "paid_promotion": {
+            "title": "Paid Promotion",
+            "type": "boolean"
+          },
+          "self_declared_made_for_kids": {
+            "title": "Self Declared Made For Kids",
+            "type": "boolean"
+          },
+          "thumbnail_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Sha256"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id",
+          "self_declared_made_for_kids",
+          "contains_synthetic_media",
+          "paid_promotion",
+          "content_sha256"
+        ],
+        "title": "YouTubePlanBody",
+        "type": "object"
+      },
+      "YouTubePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "channel_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Name"
+          },
+          "content_sha256": {
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/YouTubeFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "format": {
+            "enum": [
+              "short_video",
+              "long_video"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/YouTubeSetting"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel_name",
+          "channel_id",
+          "format",
+          "title",
+          "description",
+          "files",
+          "settings",
+          "asset_sha256",
+          "content_sha256",
+          "approval_id",
+          "account_id",
+          "planned_at",
+          "warnings"
+        ],
+        "title": "YouTubePreview",
+        "type": "object"
+      },
       "YouTubeProposalList": {
         "additionalProperties": false,
         "properties": {
@@ -82664,6 +83498,11 @@
             "title": "Chunk Bytes",
             "type": "integer"
           },
+          "connect_enabled": {
+            "default": false,
+            "title": "Connect Enabled",
+            "type": "boolean"
+          },
           "credentials": {
             "additionalProperties": {
               "enum": [
@@ -82778,6 +83617,25 @@
         "title": "YouTubeReason",
         "type": "object"
       },
+      "YouTubeSetting": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "YouTubeSetting",
+        "type": "object"
+      },
       "YouTubeSnapshotList": {
         "additionalProperties": false,
         "properties": {
@@ -82802,6 +83660,17 @@
             "title": "Account Id",
             "type": "string"
           },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
           "availability": {
             "additionalProperties": {
               "enum": [
@@ -82817,6 +83686,17 @@
           "content_sha256": {
             "title": "Content Sha256",
             "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
           },
           "level": {
             "enum": [
@@ -82863,6 +83743,17 @@
           "synthetic": {
             "title": "Synthetic",
             "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "video_id": {
             "anyOf": [
@@ -146047,7 +146938,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WhatsAppReasonBody"
+                "$ref": "#/components/schemas/ReleaseReasonBody"
               }
             }
           },
@@ -146307,7 +147198,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WhatsAppReasonBody"
+                "$ref": "#/components/schemas/ReleaseReasonBody"
               }
             }
           },
@@ -147196,6 +148087,339 @@
         "summary": "Connections"
       }
     },
+    "/sandbox/v1/youtube/jobs/from-approval": {
+      "post": {
+        "operationId": "from_approval_sandbox_v1_youtube_jobs_from_approval_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YouTubePlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "From Approval"
+      }
+    },
+    "/sandbox/v1/youtube/jobs/preview": {
+      "post": {
+        "operationId": "preview_sandbox_v1_youtube_jobs_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YouTubeDecisions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YouTubePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview"
+      }
+    },
+    "/sandbox/v1/youtube/jobs/{job_id}/package": {
+      "get": {
+        "operationId": "package_sandbox_v1_youtube_jobs__job_id__package_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YouTubePackage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Package"
+      }
+    },
+    "/sandbox/v1/youtube/jobs/{job_id}/package/download": {
+      "get": {
+        "operationId": "package_zip_sandbox_v1_youtube_jobs__job_id__package_download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Package Zip"
+      }
+    },
+    "/sandbox/v1/youtube/jobs/{job_id}/release": {
+      "get": {
+        "operationId": "release_status_sandbox_v1_youtube_jobs__job_id__release_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Status"
+      },
+      "post": {
+        "operationId": "release_request_sandbox_v1_youtube_jobs__job_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Request"
+      }
+    },
     "/sandbox/v1/youtube/oauth/callback": {
       "post": {
         "operationId": "oauth_callback_sandbox_v1_youtube_oauth_callback_post",
@@ -147308,6 +148532,61 @@
         "summary": "Mock Consent"
       }
     },
+    "/sandbox/v1/youtube/pieces/{approval_id}/choices": {
+      "get": {
+        "operationId": "piece_choices_sandbox_v1_youtube_pieces__approval_id__choices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YouTubeChoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Piece Choices"
+      }
+    },
     "/sandbox/v1/youtube/quota": {
       "get": {
         "operationId": "quota_view_sandbox_v1_youtube_quota_get",
@@ -147415,6 +148694,396 @@
           }
         },
         "summary": "Readiness"
+      }
+    },
+    "/sandbox/v1/youtube/releases/{release_id}/go": {
+      "post": {
+        "operationId": "release_go_sandbox_v1_youtube_releases__release_id__go_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseSignBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Go"
+      }
+    },
+    "/sandbox/v1/youtube/releases/{release_id}/not-placed": {
+      "post": {
+        "operationId": "release_not_placed_sandbox_v1_youtube_releases__release_id__not_placed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Not Placed"
+      }
+    },
+    "/sandbox/v1/youtube/releases/{release_id}/place": {
+      "post": {
+        "operationId": "release_place_sandbox_v1_youtube_releases__release_id__place_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleasePlaceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Place"
+      }
+    },
+    "/sandbox/v1/youtube/releases/{release_id}/receipt": {
+      "post": {
+        "operationId": "release_receipt_sandbox_v1_youtube_releases__release_id__receipt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseReceiptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Receipt"
+      }
+    },
+    "/sandbox/v1/youtube/releases/{release_id}/review": {
+      "post": {
+        "operationId": "release_review_sandbox_v1_youtube_releases__release_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseSignBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Review"
+      }
+    },
+    "/sandbox/v1/youtube/releases/{release_id}/revoke": {
+      "post": {
+        "operationId": "release_revoke_sandbox_v1_youtube_releases__release_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Revoke"
       }
     },
     "/v501/tasks": {

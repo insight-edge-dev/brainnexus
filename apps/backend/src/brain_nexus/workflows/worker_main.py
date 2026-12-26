@@ -176,6 +176,8 @@ def guard(role: str, env: Mapping[str, str]) -> list[str]:
         cred = [k for k in cred if k not in MEDIA_S3_CREDENTIALS]
     if backend == "cloudinary" and scoped:
         cred = [k for k in cred if k not in MEDIA_CLOUDINARY_CREDENTIALS]
+    if (env.get("BN_YOUTUBE_CONNECT_ENABLED") or "").strip().lower() in TRUTHY:
+        out.append("BN_YOUTUBE_CONNECT_ENABLED belongs to the API alone (connecting a channel is a person's action)")
     if role == "publisher":
         cred = [k for k in cred if k not in PUBLISHER_CREDENTIALS]
         if (env.get(PUBLISHER_ENABLED_ENV) or "0").strip() != "1":

@@ -133,7 +133,7 @@ exact canary.
   reads it in the Google console.
 - Mission 39 lane J: `POST /sandbox/v1/publishing/jobs/{job_id}/start` (human `publisher`/`tenant_admin`,
   Idempotency-Key) runs a preflight (destination, adapter capability, approval decision) and then starts
-  `PublicationWorkflow` on the core queue (`BN_TEMPORAL_DISPATCH=queue`) or on a short-lived in-process worker
+  `PublicationWorkflow` on the publisher queue (`BN_TEMPORAL_DISPATCH=queue`) or on a short-lived in-process worker
   (default). Without an independent approval the job is HELD and no workflow starts. `/execute` still runs one attempt
   synchronously. See `docs/sandbox/RC4_GAPS_M39.md`.
 - An enabled platform without an adapter returns `NO_ADAPTER`. WhatsApp has one: `docs/sandbox/WHATSAPP_GATEWAY.md`.

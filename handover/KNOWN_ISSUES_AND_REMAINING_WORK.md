@@ -32,7 +32,7 @@ value (`B/config/settings.py`).
 1. **Generation:** a purpose for a client's normal spending (`B/connectors/provider_gateway.py`, `staging_usage.py`); a worker for real orders on a server (`B/workflows/worker_main.py`
    allows it with `BN_ENV=dev` only); mounts for the provider settings and for paid media.
 2. **Cloudinary:** reviewed way out for the media worker.
-3. **YouTube:** a switch for connecting only, the token key for the API alone, reviewed way out for the publisher, a live upload mode.
+3. **YouTube:** connecting only and the release by hand are built and off; open: reviewed way out for the publisher, a live upload mode.
 4. **WhatsApp Channels:** posting by hand is built; it stays closed until ADR-0075 is accepted.
 
 ## S1: missing before real content or a publication
@@ -43,7 +43,7 @@ value (`B/config/settings.py`).
 | 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. Open defects: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
 | 3 | **The stop-loss presenter Short is held:** presenter visible 29.6 % of the time, 45 % needed, and absent for 24.7 s in a row; rights also open. The leverage Short (98 points) is held for the rights decision | check `P-PRESENTER-TIME` | a third presenter clip and the rights decision. A new paid version: `./dev.sh activate-benchmark --stage smoke --again D01,D06,D09,D10`, at most USD 6.52, **typed by the owner only**, on the development computer | `B/media/creative/qc.py` (`PRESENTER_MIN_SHARE`) |
 | 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
-| 5 | **YouTube has no release step and no live mode**; a channel cannot be connected on a server (`BN_PROVIDER_REAL_ENABLED=1` needed); the key for stored grants has no secrets file for the API alone | Workspace, Connections in production: `REAL_CONNECTION_OFF` | order: a switch for connecting only and a secrets file; the manual release for YouTube; ADR for a live mode; egress for the publisher | `B/publishing/youtube/transport.py`, `B/publishing/manual_release.py`, `B/publishing/gate.py`, `D/topology/compose.publisher.yml` |
+| 5 | **YouTube has no live upload mode.** Built since (Mission 45, PROPOSED, both off): connecting a channel on a server with its own switch and secrets file, and a release by hand for one private upload | piece page: "Plan for YouTube"; Workspace, Publishing: the release says why it is closed | security review, then `BN_YOUTUBE_CONNECT_ENABLED=1`; accept the extended ADR-0075; ADR for a live mode; limited way out for the publisher. List: `PUBLISHING_ACTIVATION_GUIDE.md`, section 2 | `B/publishing/youtube/transport.py`, `B/publishing/release_platforms.py`, `B/publishing/gate.py`, `D/topology/compose.youtube-connect.yml` |
 | 6 | **No independent review, no named reviewers.** ADR-0072 to ADR-0075 are PROPOSED | `DECISIONS.md` | the owner names people; they review and sign | – |
 | 7 | **The GitHub repository is public, by the owner's explicit decision** (2026-12-26). Everybody can read the code, the documents and the history. Before the release the whole history was searched: no key or password was found | open its address in a private browser window | never commit a secret, a client's data or specification text; run `./dev.sh test security` before every push. The branches `main` and `development/dec21-home` had no protection rule on 2026-12-26: the owner should require the CI checks and one human review | repository settings |
 
@@ -59,7 +59,7 @@ value (`B/config/settings.py`).
 | 13 | **Done (M45): the credits of a month are enforced** where a run of an automation sets its limit aside; 0 = no limit. Runs started outside an automation are not counted, as with the spend limit | set small credits, start a run: `CLIENT_CREDITS_USED_UP` | – | `B/workflows/automation/store.py` (`_budget_checks`) |
 | 14 | **No billing.** No price, invoice or payment | `/platform/plans` | separate decision and project | – |
 | 15 | **Done (M45): a platform administrator acknowledges an incident** with a reason, and the page says what it means. Closing it stays with a named person at the watchdog's own command | stop and start a service, open `/health` | – | `B/core/incident_ack.py`, `F/src/components/m45/WatchdogIncidents.tsx` |
-| 16 | **No page to plan a YouTube job**, though the API can | `/content/[contentId]`: only WhatsApp is offered | a form next to `F/src/components/m44/PlanWhatsApp.tsx` with cover, "made for kids", synthetic content, paid promotion | `B/publishing/youtube/from_approved.py` |
+| 16 | **Closed (Mission 45):** a YouTube job is planned on the page of the approved piece, with a preview | `/content/[contentId]`: "Plan for YouTube" | – | `F/src/components/m44/PlanYouTube.tsx` |
 | 17 | **Cloudinary is not usable on a server yet**; media stays on the volume | `BN_MEDIA_STORE_BACKEND` unset | named security review, host firewall, then the overlay | `D/topology/compose.media-egress.yml` |
 | 18 | **No model looks at finished pictures or videos** (D-10) | – | until then a person looks at every piece | `B/connectors/provider_gateway.py` |
 | 19 | **Alerts reach nobody** until a receiver is set; the watchdog has test receivers only | send a test alert | owner names the channel | `D/monitoring/alertmanager.yml.example`, `infra/watchdog/deploy.json` |
@@ -77,7 +77,7 @@ value (`B/config/settings.py`).
 | 26 | The API has no FFmpeg by design: it stores new provider speech without measuring it, and `/render/renderer` says unavailable | keep; say so on the page | `B/media/render/engine.py` |
 | 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
 | 28 | The entry of a real run that stored no file is labelled TEST FIXTURE (D-65) | correct the label | `B/core/content_items.py` |
-| 29 | WhatsApp jobs: one finished file only, no carousel, no text-only piece | extend after the first manual release | `B/publishing/whatsapp/from_approved.py` |
+| 29 | WhatsApp jobs: several pictures and text-only pieces are built (Mission 45). **No production format makes a text-only piece yet**: a run without files is held as `NOTHING_TO_REVIEW` | production run without files | a text-only format that sets `text_only` in its state | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
 | 30 | Hindi risk notice is a draft (D-13) | a financial reviewer approves it | `B/media/creative/wording.json` |
 | 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |
 | 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
@@ -121,7 +121,7 @@ backup to real storage; rollback between two releases; the release workflow; e-m
 
 | Document | What is outdated |
 |---|---|
-| `docs/operations/M44_PUBLISHING_GAPS.md`, gaps 1, 4 and part of 6 to 9 | "an approved piece cannot become a YouTube job": built on the server side since commit `4fd90bf`; approved pieces wait for a release and are not used up by the mock |
+| `docs/operations/M44_PUBLISHING_GAPS.md` | the list of gaps is of 2026-12-26; its first lines say which ones are closed |
 | `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md` | "no real AI content", "USD 0 spent": four real pieces were made later that day |
 | `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv` | "adapter ready, never called for real" for OpenAI, ElevenLabs, HeyGen; "no upload authorized" for Cloudinary: all were used in the paid test |
 | `docs/sandbox/DEFECT_REGISTER_M44.md`, D-01 and D-02 | "not yet seen with a real answer": seen since |

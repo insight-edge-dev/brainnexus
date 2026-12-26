@@ -25,6 +25,7 @@ from brain_nexus.publishing.engine.factory import build_services
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.youtube import from_approved as YA
 from brain_nexus.publishing.youtube.config import load_youtube_config
+from brain_nexus.publishing.youtube.connections import ANALYTICS_SCOPE
 from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport
 from brain_nexus.tests import test_m44_from_approved as F
 from brain_nexus.tests import test_m44_manual_release as R
@@ -35,7 +36,7 @@ from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa
 
 B, PROP = R.B, R.PROP
 SRT = b"1\n00:00:00,000 --> 00:00:02,000\nWrite it down. %s\n"
-DECIDED = {"self_declared_made_for_kids": False, "contains_synthetic_media": True}
+DECIDED = {"self_declared_made_for_kids": False, "contains_synthetic_media": True, "paid_promotion": False}
 
 
 def box(kind: bytes, body: bytes) -> bytes:
@@ -73,7 +74,7 @@ def channel(env, admin_engine, *, connect=False) -> str:
     aid, yt = _account(admin_engine, f"m44yt-{uuid.uuid4().hex[:8]}", brand=B, prop=PROP), env["s"].youtube
     if connect:
         st = yt.start(who("publisher"), aid, redirect_uri=None, scopes=None)
-        code = env["mock"].authorize(code_challenge=st["code_challenge"], scopes=WITH_CAPTIONS, seed=aid)
+        code = env["mock"].authorize(code_challenge=st["code_challenge"], scopes=[*WITH_CAPTIONS, ANALYTICS_SCOPE], seed=aid)
         yt.callback(who("publisher"), state=st["state"], code=code, error=None, redirect_uri=REDIRECT)
     return aid
 

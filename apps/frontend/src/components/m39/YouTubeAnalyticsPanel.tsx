@@ -51,7 +51,7 @@ export function YouTubeAnalyticsPanel({ mode, scope, brandId }: { mode: ApiMode;
       <div className="card-head">
         <div>
           <h2 id="yta-h">YouTube channel analytics</h2>
-          <p>Snapshots from the YouTube Analytics and Reporting APIs (mocked in this build: every snapshot is synthetic). Comparisons produce proposals only.</p>
+          <p>Figures as YouTube reports them. While publishing is off they come from a stand-in and are marked synthetic. Comparisons only make proposals; a person decides.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -248,7 +248,7 @@ function Snapshots({ items }: { items: YouTubeSnapshotView[] }) {
                 {s.period_start} → {s.period_end}
               </strong>{" "}
               · {s.level}
-              {s.video_id ? ` ${s.video_id}` : ""} · {humanize(s.source)}
+              {s.video_id ? ` ${s.title ? `“${s.title}”` : s.video_id}${s.job_id ? "" : " (not published by Brain Nexus)"}` : ""} · {humanize(s.source)}
               {s.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
               <span className="cell-sub">
                 {Object.entries(s.metrics as Record<string, unknown>)

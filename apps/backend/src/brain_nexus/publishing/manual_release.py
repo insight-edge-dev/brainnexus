@@ -1,25 +1,28 @@
-"""Manual release of one WhatsApp update (Mission 44; PROPOSED ADR-0075, beyond RC4; closed by default).
+"""Manual release of one WhatsApp update or one YouTube video (Mission 44 and 45; PROPOSED ADR-0075 and its extension to
+YouTube, beyond RC4; closed by default).
 
-WhatsApp Channels have no publishing API, so a person posts by hand. This module decides whether that person may, and keeps
-the record. It sends nothing itself. One update goes through these steps, each by a signed-in person::
+WhatsApp Channels have no publishing API and the upload to YouTube is not released, so a person posts by hand. This module
+decides whether that person may, and keeps the record. It sends nothing itself. What differs between the platforms is in
+``release_platforms``. One item goes through these steps, each by a signed-in person::
 
     REQUESTED -> REVIEWED -> GO -> PLACED -> CLOSED (PUBLISHED with its receipt, or NOT_PLACED)
              \\---------------\\----> REVOKED / EXPIRED
 
 * Closed (``closed_reasons``) unless this is a staging or production installation with ``BN_MANUAL_RELEASE_ENABLED=1``.
   ``BN_LIVE_PUBLISHING`` stays refused at start-up and the engine still sends nothing real.
-* One open release in the whole installation, for one exact file, one exact text and one channel link.
+* One open release in the whole installation, for exact files, one exact text and one channel link.
 * The independent reviewer, the person who gives the GO and the person who posts are three different people. None of them
   made the content; the reviewer did not approve it either. "Person" is the identity-provider user.
 * Every check is made again at every step: the approval of this hash and its sign-offs, a financial sign-off for a regulated
   property, kill switches, owner toggles, planning scope, account status, development-test and synthetic material.
+* A YouTube video is released as a private upload only. A link counts once in the whole installation, and never when it comes
+  from a stand-in.
 * A review lasts 72 hours, a GO 4 hours. Nothing is extended. A work order is handed out once.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -33,24 +36,22 @@ from brain_nexus.config.environment import DEPLOYED, ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
-from brain_nexus.media import media_status, output_class, rights_records
+from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
-from brain_nexus.publishing.whatsapp import from_approved
-from brain_nexus.publishing.whatsapp import package as PK
+from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 
 SWITCH = "BN_MANUAL_RELEASE_ENABLED"
 REVIEWER_ROLE, GO_ROLE, PUBLISHER_ROLE = "release_reviewer", "release_human", "publisher"
 REVIEW_FOR, GO_FOR = timedelta(hours=72), timedelta(hours=4)
-CHANNEL = re.compile(r"https://(?:www\.)?whatsapp\.com/channel/[A-Za-z0-9]{10,64}")
 OPEN = ("REQUESTED", "REVIEWED", "GO", "PLACED")
 WAITING = ("PENDING", "HELD")
 JOB_HOLD = "MANUAL_RELEASE_OPEN"
-COLS = ("release_id, tenant_id, brand_id, account_id, job_id, approval_id, asset_sha256, content_sha256, channel_url,"
-        " environment, state, outcome, author_keys, signer_keys, requested_by, requester_key, reviewed_by, reviewer_key,"
+COLS = ("release_id, tenant_id, brand_id, account_id, job_id, approval_id, asset_sha256, content_sha256, platform,"
+        " channel_url, environment, state, outcome, author_keys, signer_keys, requested_by, requester_key, reviewed_by, reviewer_key,"
         " go_by, go_key, placed_by, placer_key, placement_url, expires_at, created_at, updated_at")
-SHOWN = ("release_id", "brand_id", "account_id", "job_id", "approval_id", "asset_sha256", "content_sha256", "channel_url",
+SHOWN = ("release_id", "brand_id", "account_id", "job_id", "approval_id", "asset_sha256", "content_sha256", "platform", "channel_url",
          "environment", "state", "outcome", "requested_by", "reviewed_by", "go_by", "placed_by", "placement_url",
          "expires_at", "created_at", "updated_at")
 REASONS = {
@@ -58,12 +59,6 @@ REASONS = {
                     " server.",
     "SWITCHED_OFF": f"The manual release is switched off ({SWITCH} is not 1).",
 }
-
-
-class ReleaseError(Exception):
-    def __init__(self, status: int, code: str, message: str, details: dict[str, Any] | None = None):
-        super().__init__(message)
-        self.status, self.code, self.message, self.details = status, code, message, details
 
 
 def closed_reasons(settings: Any, environ: Mapping[str, str] | None = None) -> list[str]:
@@ -96,6 +91,9 @@ class ManualRelease:
     environ: Mapping[str, str] | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
 
+    def __post_init__(self) -> None:
+        self.paths: dict[str, ReleasePath] = {x.platform: x for x in (WhatsAppPath(self.whatsapp), YouTubePath())}
+
     @property
     def db(self) -> Any:
         return self.engine.db
@@ -120,8 +118,8 @@ class ManualRelease:
     def _job(self, conn: Connection, p: Principal, job_id: str) -> dict[str, Any]:
         job = self.engine._job(conn, p.scope.tenant_id, job_id, lock=True)
         self.engine._visible(p, job)
-        if job["platform"] != "whatsapp":
-            raise ReleaseError(409, "NOT_A_WHATSAPP_JOB", "only a WhatsApp update can be released by hand")
+        if job["platform"] not in self.paths:
+            raise ReleaseError(409, "NO_RELEASE_BY_HAND", "this platform has no release by hand")
         conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": job["brand_id"]})
         return job
 
@@ -146,13 +144,10 @@ class ManualRelease:
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
             refuse(why, "the publish gate refuses this publication")
-        if (k := self.whatsapp.store.killed(conn, tenant, job["account_id"])):
-            refuse("ACCOUNT_KILL_SWITCH", f"a kill switch is on ({k})")
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
         if status in ("suspended", "disabled", "archived"):
             refuse(f"ACCOUNT_{status.upper()}", "the account is not in use")
-        self._check_material(conn, job)
         row = AD.load(conn, job["approval_id"]) if job["approval_id"] else None
         if row is None or (row["tenant_id"], row["brand_id"]) != (tenant, brand):
             refuse("APPROVAL_REQUIRED", "the update has no approval")
@@ -167,7 +162,7 @@ class ManualRelease:
             refuse("APPROVER_NOT_SIGNED_IN", "every approver must be a person signed in through the identity provider")
         if st.requirement.regulated_content and not any(s["capacity"] == "financial" for s in st.signers):
             refuse("FINANCIAL_REVIEW_REQUIRED", "regulated content needs the sign-off of a financial reviewer")
-        self._check_source(conn, job)
+        self.paths[job["platform"]].check(conn, job)
         if (why := media_status.publication_refusal(conn, tenant, brand, sha, job["approval_id"])):
             refuse(why, media_status.WHY.get(why, "nobody has approved exactly this version for publication"))
         authors = AD.forbidden_keys(conn, row, AD._run_for(conn, tenant, str(row["approval_id"])))
@@ -177,47 +172,6 @@ class ManualRelease:
                           and not (AD.human_key(conn, tenant, i) or "").startswith("user:") for i in ids):
             refuse("AUTHOR_NOT_KNOWN", "the person who made this is not known to the identity provider")
         return sorted(authors), sorted({s["human_key"] for s in st.signers})
-
-    @staticmethod
-    def _check_material(conn: Connection, job: dict[str, Any]) -> None:
-        """The exact text, or a file the library knows as real. Never the sandbox's own or test material."""
-        c, sha = job["content"], job["asset_sha256"]
-        if c.get("media_type", "none") in ("none", "poll"):
-            if c.get("media_type") == "poll" or sha != PK.text_sha(c.get("text", "")):
-                raise ReleaseError(409, "ASSET_HASH_MISMATCH", "the approved hash is not the hash of exactly this text")
-            return
-        if (named := c.get("media_sha256")) not in (None, sha):  # a production piece: its approval covers words and file
-            if (bad := from_approved.refusal(conn, job["tenant_id"], job["brand_id"], job["approval_id"],
-                                             PK.text_sha(c.get("text", "")), named)):
-                raise ReleaseError(409, *bad)
-            sha = named
-        got = media_status.of(conn, job["tenant_id"], job["brand_id"], [sha])[sha]
-        if got["development_test"]:
-            raise ReleaseError(409, "DEVELOPMENT_TEST_OUTPUT", "a development test file is never published")
-        own = conn.execute(text("SELECT synthetic FROM media_assets WHERE tenant_id=:t AND brand_id=:b AND sha256=:s"),
-                           {"t": job["tenant_id"], "b": job["brand_id"], "s": sha}).scalars().all()
-        if got["origin"] in ("TEST_FIXTURE", "UNKNOWN") or not own or any(own):
-            raise ReleaseError(409, "SYNTHETIC_ITEM", "this file is sandbox material or not in the media library")
-        rights = rights_records.effective(conn, job["tenant_id"], job["brand_id"], sha)
-        if "whatsapp" not in rights["uses"]:
-            raise ReleaseError(409, "RIGHTS_NOT_CLEARED", "the rights of this file are not cleared for WhatsApp",
-                               {"reasons": rights["reasons"]})
-
-    @staticmethod
-    def _check_source(conn: Connection, job: dict[str, Any]) -> None:
-        """The run that wrote the text must have used a real provider and no practice answer. The words of a real production
-        run are those of its script; the simulated draft it was opened with is no part of them."""
-        p = from_approved.piece(conn, job["tenant_id"], job["brand_id"], job["approval_id"])
-        if p is not None and p["sha256"] == job["asset_sha256"]:
-            return
-        rows = conn.execute(text(
-            "SELECT jsonb_path_exists(result, '$.**.answer_source ? (@ == \"provider\")') AS made,"
-            " jsonb_path_exists(result, '$.**.answer_source ? (@ like_regex \"^mock\")') AS mock FROM brain_executions"
-            " WHERE tenant_id=:t AND brand_id=:b AND (approval_id = CAST(:a AS uuid) OR result->'state'->>'approval_id' ="
-            " CAST(:a AS text) OR result->'state'->'w16'->>'approval_id' = CAST(:a AS text))"),
-            {"t": job["tenant_id"], "b": job["brand_id"], "a": str(job["approval_id"])}).all()
-        if not rows or not any(r[0] for r in rows) or any(r[1] for r in rows):
-            raise ReleaseError(409, "SYNTHETIC_ITEM", "the text of this update was not written by a real provider run")
 
     # ---- the record --------------------------------------------------------------------------------------
     def _load(self, conn: Connection, p: Principal, release_id: str, *states: str) -> dict[str, Any]:
@@ -287,28 +241,30 @@ class ManualRelease:
 
     def package(self, p: Principal, job_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
         """(package, job): what the operator gets for this job; it knows whether the work order is open."""
-        return PK.load(self.engine, self.whatsapp, p, job_id, release=self.status(p, job_id))
+        platform = self.engine.get(p, job_id)["platform"]
+        if platform not in self.paths:
+            raise ReleaseError(409, "NO_RELEASE_BY_HAND", "this platform has no release by hand")
+        return self.paths[platform].package(self.engine, p, job_id, self.status(p, job_id))
 
     # ---- the steps ---------------------------------------------------------------------------------------
     def request(self, p: Principal, job_id: str, *, channel_url: str, reason: str) -> dict[str, Any]:
         key = self._person(p, PUBLISHER_ROLE)
-        if not CHANNEL.fullmatch(channel_url):
-            raise ReleaseError(422, "CHANNEL_URL_INVALID", "give the link of the channel: https://whatsapp.com/channel/…")
         rid = uuid.uuid4()
         with self.db.scoped(p.scope.tenant_id) as conn:
             conn.execute(text("SELECT manual_releases_expire()"))
         try:
             with self.db.scoped(p.scope.tenant_id) as conn:
                 job = self._job(conn, p, job_id)
+                channel_url = self.paths[job["platform"]].channel(conn, job, channel_url)
                 authors, signers = self._check_item(conn, p, job, rid)
                 self._once(conn, job)
                 conn.execute(text(
                     "INSERT INTO manual_releases (release_id, tenant_id, brand_id, account_id, job_id, approval_id,"
-                    " asset_sha256, content_sha256, channel_url, environment, state, author_keys, signer_keys, requested_by,"
-                    " requester_key, expires_at) VALUES (:r, :t, :b, :a, :j, :ap, :h, :c, :u, :env, 'REQUESTED', :au, :si,"
+                    " asset_sha256, content_sha256, platform, channel_url, environment, state, author_keys, signer_keys, requested_by,"
+                    " requester_key, expires_at) VALUES (:r, :t, :b, :a, :j, :ap, :h, :c, :pl, :u, :env, 'REQUESTED', :au, :si,"
                     " :by, :k, :exp)"),
                     {"r": rid, "t": job["tenant_id"], "b": job["brand_id"], "a": job["account_id"], "j": job["job_id"],
-                     "ap": job["approval_id"], "h": job["asset_sha256"], "c": _sha(job["content"]), "u": channel_url,
+                     "ap": job["approval_id"], "h": job["asset_sha256"], "c": _sha(job["content"]), "pl": job["platform"], "u": channel_url,
                      "env": canonical_env(self.engine.settings.env), "au": authors, "si": signers, "by": p.actor_id,
                      "k": key, "exp": self.clock() + REVIEW_FOR})
                 self._decision(conn, p, job, rid, "REQUEST", key, reason)
@@ -383,39 +339,43 @@ class ManualRelease:
                 job = self.engine._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MANUAL_WORK_ORDER_ISSUED",
                                        "manual_work_order_opened", attempts=1, gate_key=req.idempotency_key,
                                        synthetic=False, detail={"release_id": str(r["release_id"])})
-                self.whatsapp._ledger(conn, self.engine._ctx(job, p.actor_id, 1), path="manual", state="MANUAL_WORK_ORDER",
-                                      code="MANUAL_RELEASE", detail={"release_id": str(r["release_id"]),
-                                                                     "channel_url": r["channel_url"]}, synthetic=False)
+                self.paths[job["platform"]].ledger(conn, self.engine._ctx(job, p.actor_id, 1), "MANUAL_WORK_ORDER", "MANUAL_RELEASE",
+                                                   {"release_id": str(r["release_id"]), "channel_url": r["channel_url"]})
                 self._decision(conn, p, job, r["release_id"], "PLACE", key, reason)
                 return self._view(conn, p.scope.tenant_id, r["release_id"])
         except IntegrityError:
             raise ReleaseError(409, "ALREADY_PUBLISHED", "this file or text was already posted to this channel") from None
 
     def receipt(self, p: Principal, release_id: str, *, placement_url: str, observed_at: datetime, asset_sha256: str,
-                note: str) -> dict[str, Any]:
-        """The person who posted records the link of the update. Only a link below the released channel counts."""
+                note: str, visibility: str | None = None) -> dict[str, Any]:
+        """The person who posted records the link of the post. What counts as one is the platform's to say; a link that was
+        recorded anywhere in the installation counts for nothing."""
         key = self._person(p, PUBLISHER_ROLE)
+        try:
+            return self._receipt(p, key, release_id, placement_url, observed_at, asset_sha256, note, visibility)
+        except IntegrityError:
+            raise ReleaseError(409, "LINK_ALREADY_USED", "this link is already recorded for another post") from None
+
+    def _receipt(self, p: Principal, key: str, release_id: str, link: str, observed_at: datetime, asset_sha256: str, note: str,
+                 visibility: str | None) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id) as conn:
             r = self._load(conn, p, release_id, "PLACED")
             job = self._job(conn, p, str(r["job_id"]))
             if key != r["placer_key"]:
                 raise ReleaseError(409, "NOT_THE_PUBLISHER", "the person who opened the work order records its receipt")
-            if not re.fullmatch(re.escape(r["channel_url"]) + r"/[0-9]{1,12}", placement_url):
-                raise ReleaseError(422, "PLACEMENT_URL_INVALID", "give the link of the update itself: it starts with the link"
-                                   " of the released channel and ends with a number")
+            path = self.paths[job["platform"]]
+            placement_url, ref, proof = path.placement(conn, r, link, visibility)
             if observed_at.tzinfo is None or not r["updated_at"] - timedelta(minutes=5) <= observed_at <= self.clock():
                 raise ReleaseError(422, "OBSERVED_AT_INVALID", "the time must be after the work order was opened and not in"
                                    " the future")
             if asset_sha256 != r["asset_sha256"]:
                 raise ReleaseError(409, "ASSET_HASH_MISMATCH", "the receipt names another file")
             facts = {"asset_sha256": asset_sha256, "observed_at": format_utc(observed_at), "release_id": str(r["release_id"])}
-            self.whatsapp._ledger(conn, self.engine._ctx(job, p.actor_id, 1), path="manual", state="MANUAL_RECEIPT",
-                                  code="RECORDED_BY_HUMAN", message_id=placement_url,
-                                  detail={**facts, "note": note, "recorded_by": p.actor_id}, synthetic=False)
-            job = self.engine._set(conn, job, p.actor_id, "PUBLISHED", None, "published", platform_ref=placement_url,
-                                   receipt={"delivery_ref": f"whatsapp-manual:{placement_url}", "platform": "whatsapp",
-                                            "path": "manual", "placement_url": placement_url, **facts, "synthetic": False,
-                                            "source": "MANUAL_ADMIN_ATTESTED", "verified": "LINK_OF_RELEASED_CHANNEL"},
+            path.ledger(conn, self.engine._ctx(job, p.actor_id, 1), "MANUAL_RECEIPT", "RECORDED_BY_HUMAN",
+                        {**facts, "note": note, "recorded_by": p.actor_id}, placement_url)
+            job = self.engine._set(conn, job, p.actor_id, "PUBLISHED", None, "published", platform_ref=ref,
+                                   receipt={"platform": job["platform"], "path": "manual", "placement_url": placement_url, **facts,
+                                            "synthetic": False, "source": "MANUAL_ADMIN_ATTESTED", **proof},
                                    detail={"release_id": str(r["release_id"])})
             conn.execute(text("UPDATE publish_records SET delivery_ref=:d WHERE tenant_id=:t AND idempotency_key=:k"),
                          {"d": placement_url, "t": p.scope.tenant_id, "k": f"release:{r['release_id']}"})
