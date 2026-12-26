@@ -49,6 +49,7 @@ METRIC_CATALOG: dict[str, tuple[str, str]] = {
     "clicks": ("count", "native"), "watch_time": ("duration", "native"),
     "average_view_duration": ("duration", "native"), "click_through_rate": ("proportion", "native"),
     "retention_rate": ("proportion", "native"), "engagement_rate": ("proportion", "calculated"),
+    "complaints": ("count", "native"), "corrections": ("count", "native"),  # guardrails of W18: fewer is better
     "qualified_visits": ("count", "first_party"), "verified_outcomes": ("count", "first_party"),
 }
 UNIT_DIMENSION = {"count": "count", "seconds": "duration", "minutes": "duration", "percent": "proportion",
@@ -126,6 +127,10 @@ class Observation(SkillModel):
     missing_reason: str | None = None
     revision_of: str | None = None
     definition_version: int = 1
+    numerator: float | None = None  # Mission 45 (K08): the two parts of a rate, when the source gives them
+    denominator: float | None = None
+    confidence: str | None = None  # of an estimate only, with its reason
+    confidence_reason: str | None = None
 
 
 class Window(SkillModel):
@@ -157,6 +162,10 @@ class MetricFact(SkillModel):
     record_id: str
     evidence_ref: str
     segment: str | None = None  # W17 funnel: origin/link tag/evidence class
+    numerator: float | None = None
+    denominator: float | None = None
+    confidence: str | None = None
+    confidence_reason: str | None = None
 
 
 # ---- 1. A42 / C046 (W16): metric entitlement matrix -------------------------------------------------
@@ -379,7 +388,9 @@ def metric_facts(rt: StepRuntime, inp: FactInput) -> HandlerResult:
                        evidence_class=EVIDENCE_CLASS[o.source],  # type: ignore[arg-type]
                        synthetic=o.synthetic, window_start_at=o.window_start_at, window_end_at=o.window_end_at,
                        window_days=window_days(o.window_start_at, o.window_end_at), observed_at=o.observed_at,
-                       definition_version=o.definition_version, record_id=r.record_id, evidence_ref=o.evidence_ref)
+                       definition_version=o.definition_version, record_id=r.record_id, evidence_ref=o.evidence_ref,
+                       numerator=o.numerator, denominator=o.denominator, confidence=o.confidence,
+                       confidence_reason=o.confidence_reason)
         by_obs[o.observation_id] = f
         facts.append(f)
     by_class = {c: sum(1 for f in facts if f.measure_class == c)

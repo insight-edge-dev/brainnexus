@@ -20,7 +20,8 @@ import hashlib
 import re
 from dataclasses import dataclass
 
-from brain_nexus.agents.central_brain.intent import PROMOTION_PATTERNS, SIGNAL_PATTERNS
+from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain.intent import SIGNAL_PATTERNS, promotion_hit
 
 FINANCE_DISCLAIMER = "Educational content only. Not financial advice. Trading involves risk of loss."
 CTA_PATTERNS = (r"\b(join (our|the|us|now)|subscribe|sign up|register (now|today|here)|deposit (now|today|funds|money)"
@@ -32,7 +33,7 @@ ALLOWED_LINK_PREFIXES: tuple[str, ...] = ()  # no link destination is approved i
 
 
 def split_sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?])\s+|\n+", text)
+    parts = re.split(r"(?<=[.!?।])\s+|\n+", text)
     return [p.strip(" -•*\t") for p in parts if len(p.strip(" -•*\t")) > 3]
 
 
@@ -51,7 +52,7 @@ class Claim:
 
 def _kind(s: str) -> str:
     low = s.lower()
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS + PROMOTION_PATTERNS):
+    if any(re.search(p, low) for p in SIGNAL_PATTERNS) or promotion_hit(low) or wording.prohibited_hi(s):
         return "REGULATED"
     if any(re.search(p, low) for p in PREDICTIVE):
         return "PREDICTIVE"
@@ -98,7 +99,7 @@ def content_policy(text: str, *, financial: bool, max_chars: int) -> list[Policy
     f: list[PolicyFinding] = []
     if any(re.search(p, low) for p in SIGNAL_PATTERNS):
         f.append(PolicyFinding("no_actionable_signals", "BLOCK", "actionable buy/sell signal language"))
-    if any(re.search(p, low) for p in PROMOTION_PATTERNS):
+    if promotion_hit(low) or wording.prohibited_hi(text):  # home lane A: negation-aware for proven risk disclosures (PENDING owner review)
         f.append(PolicyFinding("no_guaranteed_outcomes", "BLOCK", "guaranteed-outcome or regulated promotion"))
     if financial and any(re.search(p, low) for p in CTA_PATTERNS):
         f.append(PolicyFinding("no_regulated_cta", "BLOCK", "call to action in financial content"))

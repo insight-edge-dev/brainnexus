@@ -194,12 +194,12 @@
       "purpose": "image_generation",
       "operation": "image",
       "complexity": "standard",
-      "recommended_model_id": "gpt-image-2.6-flare",
+      "recommended_model_id": "gpt-image-2.6-sunburst",
       "alternatives": [
-        "gpt-image-2.6-sunburst",
-        "gpt-image-2.5-flare"
+        "gpt-image-2.6-flare",
+        "gpt-image-2.5-sunburst"
       ],
-      "rationale": "'Use gpt-image-2.6-flare for quick iterations' (API reference)",
+      "rationale": "'detailed visual work' (image guide); flare is for fast iteration at the same token prices",
       "usd_per_1m": {
         "text_input": "5.00",
         "text_cached_input": "1.25",
@@ -207,12 +207,12 @@
         "image_cached_input": "2.00",
         "image_output": "30.00"
       },
-      "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
-      "verified_at": "2026-12-20",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
+      "verified_at": "2026-12-25",
       "verification": "AI_DOCS_READ",
       "owner_approved": false,
       "route_status": "PENDING_OWNER",
-      "blocker": "TECHNICAL: no published per-image price for 2.6 and output is token-priced; the gateway bounds image cost only with a per-image rate -> COST_UNKNOWN until the owner sets a conservative per-image ceiling rate (unit 'image') from the official calculator"
+      "blocker": null
     },
     {
       "purpose": "speech_generation",
@@ -393,10 +393,10 @@
         "v1/images/generations and v1/images/edits only",
         "API reference: response_format is 'Unsupported for GPT image models, which always return base64-encoded images' -> image_response_format null",
         "quality low|medium|high|xhigh|max|auto; sizes auto, 1024x1024, 1536x1024, 1024x1536 (custom WxH multiples of 16)",
-        "no per-image price published for 2.6 (calculator only); token-priced output"
+        "output cost per image: the same table as gpt-image-2.6-sunburst (image guide, read 2026-12-25)"
       ],
       "proposed_rate_snapshot": null,
-      "verified_at": "2026-12-20",
+      "verified_at": "2026-12-25",
       "verification": "AI_DOCS_READ",
       "owner_approved": false
     },
@@ -409,15 +409,76 @@
         "image_output": "30.00"
       },
       "source_urls": [
-        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst"
+        "https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst",
+        "https://developers.openai.com/api/docs/guides/image-generation",
+        "https://developers.openai.com/api/docs/pricing"
       ],
       "facts": [
-        "same token prices as flare; 'for fine detail' / editing precision"
+        "same token prices as flare; 'detailed visual work'",
+        "image guide, read 2026-12-25: output cost per image (USD) 1024x1024 low 0.02472, medium 0.04347, high 0.05268, xhigh 0.09366, max 0.21072; 1536x1024 and 1024x1536 low 0.01992, medium 0.03396, high 0.04116, xhigh 0.07377, max 0.16464",
+        "the prompt is billed separately as text input (USD 5 per 1M tokens): the ceilings below add USD 0.02 for a prompt of at most 4,000 characters"
       ],
-      "proposed_rate_snapshot": null,
-      "verified_at": "2026-12-20",
+      "proposed_rate_snapshot": {
+        "provider_id": "openai",
+        "model_id": "gpt-image-2.6-sunburst",
+        "version": "docs-2026-12-25",
+        "unit": "image",
+        "input_microcredits_per_unit": 0,
+        "cached_input_microcredits_per_unit": null,
+        "cache_write_microcredits_per_unit": null,
+        "output_microcredits_per_unit": 75000,
+        "source": "PENDING_OWNER"
+      },
+      "verified_at": "2026-12-25",
       "verification": "AI_DOCS_READ",
-      "owner_approved": false
+      "owner_approved": false,
+      "image_ceilings": [
+        {
+          "size": "1024x1024",
+          "quality": "low",
+          "max_microcredits_per_image": 44720
+        },
+        {
+          "size": "1024x1024",
+          "quality": "medium",
+          "max_microcredits_per_image": 63470
+        },
+        {
+          "size": "1024x1024",
+          "quality": "high",
+          "max_microcredits_per_image": 72680
+        },
+        {
+          "size": "1024x1536",
+          "quality": "low",
+          "max_microcredits_per_image": 39920
+        },
+        {
+          "size": "1024x1536",
+          "quality": "medium",
+          "max_microcredits_per_image": 53960
+        },
+        {
+          "size": "1024x1536",
+          "quality": "high",
+          "max_microcredits_per_image": 61160
+        },
+        {
+          "size": "1536x1024",
+          "quality": "low",
+          "max_microcredits_per_image": 39920
+        },
+        {
+          "size": "1536x1024",
+          "quality": "medium",
+          "max_microcredits_per_image": 53960
+        },
+        {
+          "size": "1536x1024",
+          "quality": "high",
+          "max_microcredits_per_image": 61160
+        }
+      ]
     },
     "gpt-realtime-2.1-mini": {
       "usd_per_1m": {
@@ -651,6 +712,46 @@
       "images: no per-image price for current GPT image models ('For image generation cost estimates, use the calculator in the image generation guide'); quality 'low, medium, high, xhigh, and max' for Sunburst/Flare 2.6 and 2.5; per-image table only for deprecated gpt-image-2 (shutdown 2027-02-10)",
       "rate limits: Retry-After = 'The minimum number of seconds to wait before retrying a temporary rate-limit error, when present'; 503 server_is_overloaded: check Retry-After-Ms, then Retry-After, then exponential backoff with jitter; 429 billing codes credit_balance_exhausted, project_spend_limit_exceeded, organization_spend_limit_exceeded, api_key_spend_limit_exceeded (error.type may be insufficient_quota)",
       "SDK: openai 3.74.1 latest on PyPI ('Released: Dec 18, 2026', Python >=3.10); installed 3.63.0 has client.realtime.connect (sync, websockets) with max_retries / on_reconnecting and every Realtime event type used: no upgrade required"
+    ]
+  },
+  "reverification_home_a": {
+    "verified_at": "2026-12-21",
+    "verification": "AI_DOCS_READ",
+    "owner_approved": false,
+    "by": "Home lane A (web fetch of public pages only; no API call). 8 of 13 page fetches succeeded; the fetch proxy refused pricing, deprecations, error-codes, rate-limits, embeddings and the gpt-realtime-2.1-mini page, so those facts are carried forward from reverification_fm2, NOT re-verified",
+    "result": "no change to any model id or Standard short-context price used by the generated config (gpt-6-luna and gpt-6.2-sol model pages match). Image size rules made explicit in the gateway; strict-schema limits enforced before send",
+    "source_urls": [
+      "https://developers.openai.com/api/docs/guides/image-generation",
+      "https://developers.openai.com/api/reference/resources/images/methods/generate",
+      "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+      "https://developers.openai.com/api/docs/guides/structured-outputs",
+      "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+    ],
+    "not_read": [
+      "https://developers.openai.com/api/docs/pricing",
+      "https://developers.openai.com/api/docs/deprecations",
+      "https://developers.openai.com/api/docs/guides/error-codes",
+      "https://developers.openai.com/api/docs/guides/rate-limits",
+      "https://developers.openai.com/api/docs/guides/embeddings",
+      "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+      "https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini"
+    ],
+    "facts": [
+      "images size: 'Use `auto` (default) or a standard size such as `1024x1024`, `1536x1024` or `1024x1536`.' 'Sunburst and Flare also support custom `WIDTHxHEIGHT` sizes such as `1536x864`.'",
+      "images custom size: 'Both edges must be multiples of 16 and at most 3840 pixels. The aspect ratio must be between 1:3 and 3:1, with 655,360 to 8,294,400 pixels in total.' 'For GPT Image 2.5, resolutions above `2560x1440` are experimental.'",
+      "images quality: low, medium, high (+ xhigh, max for GPT Image 2.6 and 2.5 Sunburst/Flare), default auto; n 'Must be between 1 and 10'; response_format 'Unsupported for GPT image models, which always return base64-encoded images'",
+      "images output_format: png (default), webp, jpeg, gif, svg (the adapter supports png/jpeg/webp/gif only); output_compression only for webp/jpeg; background auto|opaque|transparent; moderation low|auto; prompt max 32000 characters",
+      "images pricing (gpt-image-2.6-flare page): text in 5.00, cached 1.25; image in 8.00, cached 2.00, output 30.00 USD/1M tokens; no per-image price table found",
+      "structured outputs (partly from a fetched summary): root must be an object, no root-level anyOf; up to 10 levels of nesting; 5,000 object properties per root/definition; 1,000 enum values per schema; strict mode: every property required and additionalProperties false; refusals are a separate content part",
+      "gpt-6-luna: context 1,050,000, max input 922,000, max output 128,000; reasoning.effort none|low|medium(default)|high|xhigh|max; input 0.1 / cached 0.01 / cache write 0.125 / output 0.5 USD/1M",
+      "gpt-6.2-sol: context 1,050,000, max input 922,000, max output 128,000; 'The API rejects requests that set reasoning effort to `none`'; input 2 / cached 0.1 / cache write 2.5 (30 min) / output 10 USD/1M"
+    ],
+    "pending_owner": [
+      "every model id and rate (owner re-check on the official pages, then .local/providers.json OWNER_VERIFIED)",
+      "pricing, deprecations, error codes, rate limits, embeddings and realtime pages (not re-read in this lane)",
+      "per-image cost ceilings for any size, standard or custom (no per-image price published)",
+      "the 'nesting level' interpretation (containers only) for the 10-level strict-schema limit"
     ]
   }
 }

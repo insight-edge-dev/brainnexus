@@ -1,6 +1,203 @@
-# Current Status — updated 2026-12-19 (day 2, desktop: W10 static/carousel specs + W26 policy and rights changes + W20 context handoffs / T03 + W08 long-form video specs + W04 manual data fallback; development PAUSED by owner; verified against Docker/Postgres/Temporal, checkpoint #23)
+# Current Status — updated 2026-12-26 (Mission 44: creative correction, owner review pending; Production HOLD)
 
-> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#35; office sync + HeyGen pilot integration + VPS preparation + content readiness, 2026-12-21).
+> ### Creative correction and deployment preparation, 2026-12-26 evening
+>
+> - The owner ran the small real test (USD 3.42 in total: HeyGen 1.90, OpenAI 1.473, ElevenLabs 0.048) and **rejected the creative
+>   quality** of its four pieces. They are kept as the "before" versions.
+> - Reworked for every piece, not for these four: a creative director with a storyboard before any order, category places, drawn
+>   animated diagrams with one worked example, presenter beside the diagram, brand mark and closing card, new covers and graphics.
+>   Old pictures of other trades are left out of a piece and named as such.
+> - The four pieces were composed again from the paid voice and presenter files at no cost. **Creative acceptance by the owner: PENDING.**
+>   The presenter Short needs a third clip (30 % of the time on screen, 45 % asked for), so it stays HELD.
+> - New real versions: `./dev.sh activate-benchmark --stage smoke --again D01,D06,D09,D10`, typed by the owner, at most USD 6.52.
+>   Without `--again` finished pieces are used again.
+> - Deployment: `docs/operations/M44_DEPLOY_RUNBOOK.md`. The whole stack starts under production rules on this computer; nothing is
+>   deployed. Server, domain, sign-in provider, off-host backup and the named people are missing.
+> - **Release and handover, 2026-12-26 night:** sign-in form, invitation page and sign-in bound to the browser; Keycloak overlay for a server
+>   (PROPOSED); handover in `AI_DEPLOYMENT_HANDOVER.md` and `handover/`. Released through a pull request from `development/dec21-home` into
+>   `main`. The repository stays public by the owner's decision. A colleague installs it; **nothing is deployed**.
+> - No independent human review took place. Production HOLD (T19, T47, T50, T51).
+
+> ### Before: Mission 44 integrated, 2026-12-26 morning
+
+> **START HERE: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`** (what works, what waits for the owner, in which order).
+>
+> - Branch `development/dec21-home`, not pushed. Every lane of Mission 44 is merged here. Database at `0061_owner_test_budget` (branch `feat/M45-generation` adds `0062_client_spending`, after `0063_platform_admins`, `0064_youtube_release` and `0080_sources_and_competitors`, and then `0078_content_archive`);
+>   next free number `0062`. The backup before the last upgrade is the newest folder in `.local/backups`.
+> - The app runs locally: frontend 3100, backend 8000, workers, development sign-in, simulated WhatsApp gateway. Three synthetic
+>   demo clients produce on their own Temporal schedules.
+> - **No real provider order was ever placed, USD 0 spent, nothing published or uploaded.** The small real test waits for the owner:
+>   `.\dev.ps1 activate-benchmark --stage smoke` (at most USD 5.02; the answers are stored, D-55 is fixed). An AI session cannot give or type that permission.
+> - The full real test (18 pieces) passes its checks with stand-ins (D-54 fixed); it follows only after the owner has accepted the small stage.
+> - Production HOLD: no server (T19), no independent review (T47), no named GO (T50), no canary (T51).
+> - Defects: `docs/sandbox/DEFECT_REGISTER_M44.md`. Features: `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv`. Tests: section B of the handoff.
+> - The owner keeps the existing provider keys (no rotation).
+>
+> Everything below is history.
+
+> ### Before: Mission 44 paused, 2026-12-25
+
+> **START HERE: `docs/sandbox/M44_PAUSE_AND_RESUME.md`.** Mission 44 was paused by the owner on 2026-12-25. Its work is committed on
+> `m44/real-generation` (`420ccce`, WIP), `m44/dashboards` (`9f09e66`, WIP), `m44/rc4` (`a840468`, finished) and
+> `m44/studio-ui` (`f655936`, not started); nothing is merged here yet. Database unchanged at `0049_provider_selection`,
+> backup `.local/backups/20261225T120123Z`. Application and containers are stopped.
+> 0 real provider requests, USD 0 spent, nothing published or pushed. The owner keeps the existing provider keys (no rotation).
+>
+> Mission 43, the state of this branch: `docs/sandbox/M43_PROGRESS.md`. How to try it: `docs/sandbox/PRODUCT_TESTING_GUIDE.md`,
+> section 14. Machine and restore: `docs/operations/WORKSTATION_MIGRATION_2026-12-24.md`.
+>
+> - Branch `development/dec21-home`, not pushed. Database at `0049_provider_selection`; backup before the migration:
+>   `.local/backups/20261225T011948Z`. Migrations round trip: passed. Next free number: `0050`.
+> - Final regression of Mission 43 (all backend test files once, in two groups):
+>   - backend 4,911 passed on the first run; 6 failed and 8 could not start. Two product faults (a false contradiction in the
+>     claim check; a failed look-up could stop a scheduled run) and five outdated or order-dependent tests were fixed, and
+>     every affected file passed again on the fixed code. The complete suite was not repeated after those fixes;
+>   - frontend 762 passed, 1 outdated menu list corrected and passed (type check, lint and build included);
+>   - live integration 122 passed, 3 specs still described replaced screens; corrected and passed. Media walkthrough on a demo
+>     client: 8 of 8;
+>   - WhatsApp gateway 41, contracts, migrations, secret scan, config check, deploy check, selftest: passed.
+> - Running for manual testing: frontend 3100, backend 8000, three workers, the development sign-in, simulated WhatsApp gateway.
+>   Three synthetic demo clients (`demo-forex`, `demo-bakery`, `demo-fitness`) produce on their own Temporal schedules.
+> - Production HOLD. 0 real provider requests, 0 external uploads, 0 publications, 0 activation records. No human review is
+>   recorded.
+> - RC4: 627 requirements: 301 implemented and tested in the sandbox, 84 partial, 126 waiting for governance, 69 disabled by
+>   scope, 34 not live-validated, 13 externally blocked, 0 missing (`docs/sandbox/RC4_REQUIREMENTS_STATUS_M38.csv`).
+> - **Owner:** `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`; rotate the exposed credentials
+>   (`docs/operations/CREDENTIAL_ROTATION_2026-12-24.md`); name the reviewers and approvers; copy the backups to another disk.
+>
+> Everything below is history.
+
+> Resume from `docs/progress/SESSION_CHECKPOINT.md` (#39; home laptop: Mission 40 complete, 2026-12-23).
+> Mission 40 recovery / Mission 41 resume file (single progress document): `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
+>
+> **Laptop checkpoint 2026-12-24 07:50 UTC (13:20 IST):**
+> - Every development service and infra container is stopped cleanly.
+> - Nothing is pushed. No provider or paid call was made. No data was deleted or reset.
+> - Persistent DB: `0045_rc4_governance`, with verified checkpoint backup `.local/backups/20261224T074950Z`.
+> - Lane G is saved but not integrated (`feat/M41-LG-journey-fixes` @ `8410a39`).
+>
+> Resume steps, pending tests and worktrees: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`, section
+> "Laptop checkpoint (resume here)" (superseded by the workstation migration below).
+>
+> **Workstation migration 2026-12-24 (source laptop frozen):** development moves to a new Windows workstation.
+> - Package: `C:\Users\ABHISHEK KUMAR\Desktop\InsideEdge\BN_MIGRATION_20261224\package` (outside the repo):
+>   Git bundle of every ref, encrypted state archive (DB dumps, Temporal/Garage/Postgres volume copies, `.env`,
+>   `.local`, `.run`, `reference/`), `MIGRATION_MANIFEST.md`, `RESTORE_INSTRUCTIONS.md`, `NEXT_DEVELOPMENT_TASKS.md`.
+> - Lane G is merged (`765e909`); every service and infra container on the source laptop is stopped; DB at
+>   `0045_rc4_governance`; final backup `.local/backups/20261224T105730Z`. Do not restart the source stack once the
+>   destination runs (8 open Central Brain workflows would then exist twice).
+> - Final integrated regression at `765e909` (logs `.run/m41/final/`): selftest, security (0 findings), contracts,
+>   migrations, config check, deploy check and the WhatsApp gateway (41) passed. **4 failures:** backend 4395 passed /
+>   1 failed (`test_m41_le_benchmark_api.py::test_roles_scope_and_isolation`: READY 7, expected 0), frontend 651 / 1
+>   (`connected-m41-ld.spec.ts:341`: the proposal body now carries `corrects_proposal_id: null`), connected integration
+>   120 / 2 (`automation-studio.spec.ts:102` "draft v2" not shown; `m41-portals-sign-in.spec.ts:159` access-denied
+>   panel not shown although the backend refused with 403). Causes not confirmed; details and suspected causes in the
+>   migration package's `NEXT_DEVELOPMENT_TASKS.md`.
+
+- **Mission 40 recovery + Mission 41 (2026-12-24, laptop, IN PROGRESS; AI-run, not gate evidence):** branch `development/dec21-home` (local commits only, nothing pushed).
+  - Persistent DB `bn_sandbox_dev` is at **`0045_rc4_governance`**, the single code head.
+    - It was migrated 0039 → 0044 after verified backup `.local/backups/20261224T033428Z`.
+    - It was migrated 0044 → 0045 after verified backup `.local/backups/20261224T062958Z`.
+    - Checkpoint backup `.local/backups/20261224T074950Z` (sha256 OK, `pg_restore --list` 1629 entries) was taken before the services stopped.
+  - The stack ran in queue mode (core, scheduler and media pollers). It is **stopped** at the laptop checkpoint (`./dev.sh workers stop all`, `./dev.sh stop`, `./dev.sh infra stop` = `compose stop`; volumes kept).
+  - **0 provider requests of any kind, 0 real spend, 0 uploads, 0 publications.** No provider activation record exists (`./dev.sh <openai|heygen|elevenlabs|cloudinary> status`: all null).
+  - **Recovery defects A–E:** fixed or verified:
+    - A: the three-client E2E intermittent, reproduced on the merged tree; two test races fixed in `834a528`, with no product change;
+    - B: rate limiter;
+    - C: migration 0039;
+    - D: contrast design, threshold unchanged;
+    - E: rotated dev credentials.
+
+    Full backend at `d6aa6c0`: 3626/0.
+  - **Merged lanes (each with merged-tree targeted tests):**
+    - S6A + S6B RC4 placements, PA Intelligence Hub (0040), PB Automation Studio;
+    - LB Cloudinary media store (0041, fail-closed, no Cloudinary request made);
+    - LA Super Admin / Client portals + Content Command Center (0042);
+    - LD category intelligence (0043);
+    - S7 RC4 placements, LC creative production (0044), S8 PROPOSED RC4 contract schemas;
+    - LF three-client journey + isolation matrix.
+
+    Also merged:
+    - LI Super Admin / Client portal sign-in (`0f22e7f`);
+    - LE real-provider benchmark path, mock until a human authorizes real providers (`a6b4abb`);
+    - LH RC4 owner toggles + challenge/replay/self-heal isolation, migration 0045 (`fbf2507`). Its own targeted tests on the merged tree are PENDING.
+
+    **Not integrated:** LG journey-finding fixes (`feat/M41-LG-journey-fixes` @ `8410a39`, WIP checkpoint commit). Its verification run r8 was stopped at the checkpoint after 28 passes; it must be rerun and the lane reviewed before merging.
+  - **Connected suite on the merged stack:** 119 passed / 0 failed / 1 skipped, after fixing a launcher defect: the queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`).
+  - **RC4 (regenerated `902c2c0`, `tools/sandbox/rc4_requirements_m38.py`):** 627 requirements = 301 implemented+tested (sandbox), 110 partial, 34 not live-validated, 69 disabled by scope, 13 externally blocked, 100 governance-blocked. Capabilities 185 = 78 implemented+tested, 23 partial, 23 governance-blocked, 12 not live-validated, 2 externally blocked, 47 disabled by scope.
+  - **Corrections to the Mission 40 entry below:** "44 non-executable capabilities all blocked externally" and "34 partial capabilities remain externally blocked" were not accurate. On the regenerated audit only 2 capabilities are externally blocked; the 23 partial ones have workflows without an RC4 placement (29 unplaced triples, mostly owner/L00 decisions recorded in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json`) or wait on the publication gate (17 post-publication triples).
+
+- **Mission 40 (2026-12-23, laptop, COMPLETE; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0038_intelligence_hub`** (applied to running stack). **0 non-mock provider requests, 0 real spend, 0 publications.**
+  - **Phase A (Baseline):** Verified M39 checkpoint, stack health (6/6 services, IdP 11/11), disk 56 GB free.
+  - **Phase B (Output Lab):** Generated 38 baseline files across 6 content types (WhatsApp, Shorts, Longform, Static, Carousel, Presenter). All synthetic, 0 provider requests.
+  - **Lane C (Creative — CORRECTIVE):** Operator rejected Pillow output quality as not commercially acceptable (15 specific findings). Corrective response:
+    - Built HTML/CSS compositor module (`brain_nexus.media.render.compositor`): 12 template families (8 static/carousel + 4 video scene cards), 3 SVG chart generators, Playwright (headless Chromium) screenshot renderer.
+    - Generated 9 benchmark compositions: 3 static concepts, 2 thumbnails, 4 carousel slides — all rendered to `.local/m40/benchmark-final/`.
+    - Quality assessment: PARTIAL improvement — structurally better layouts, SVG data viz, branded palettes. Some templates still have moderate empty space. No stock photos or custom fonts in sandbox.
+  - **Lane D (Video production):** 4 HTML/CSS compositor scene card templates (title/body/end/disclosure) wired into video rendering pipeline with graceful Pillow fallback. 7 benchmark renders generated (25-712 KB). Dramatic visual upgrade over Pillow text-on-white.
+  - **Lane B (Central Brain audit):** All 65 roles, 185 capabilities, 34 workflows individually audited. A32 sole non-executable role (governance, by design). 44 non-executable capabilities all blocked externally.
+  - **Lane J (Security — expanded):** OIDC+PKCE, server-side sessions, forced RLS, deny-by-default authz, 0 secret findings. 15 known gaps classified by severity → incident response resolved; rate limiting shipped broken (caused the S11 regression) and was fixed at closure verification (in-process, pending review). New gap found and fixed: `competitor_sources` lacked tenant_id/FORCE RLS (migration 0039). Invariants not re-verified on a completed full run after the final fixes.
+  - **Lane A (Contracts — partial):** Standard error response schemas (ErrorBody 400-503) added to all 4 multiclient API routers. 34 partial capabilities remain externally blocked.
+  - **Lane I (Content quality):** `assess_output()` multi-dimension scoring (7 functions, brand_voice/clarity/attribution/disclaimer/completeness/visual/advice). Compositor-aware scoring.
+  - **Lane E (Brand intelligence — verified):** Brand palette → compositor pipeline is complete: BrandStyle.palette flows through RenderContext to all 12 compositor templates.
+  - **Phase C (Audit) — CORRECTED at closure verification:** the figures first reported here (1,217 triples, 134 implemented+tested, 444 pending …) match no generator output and are withdrawn. Regenerated with `tools/sandbox/rc4_requirements_m38.py --reference reference/frozen_rc4` on the M40 tree: 627 requirements = 272 implemented+tested (sandbox), 149 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked (unchanged from M39). Original text follows for the record: 1,217 traceability triples, 134 implemented+tested requirements, 444 pending, 40 disabled, 32 externally blocked, 8 not live-validated.
+  - **Phase E (Benchmark):** Topic-diversified benchmark: 5 financial topics (compound interest, emergency fund, rupee cost averaging, starting early, risk and return), 21 deliverables across 7 content types, 234 files, 78 MB total, 0 provider requests.
+  - **Phase F (SaaS journey):** 3 synthetic client journeys validated (M38X/M38Y/M38Z), multi-tenancy invariants documented, test coverage mapped.
+  - **Phase H (Provider plan):** Real Provider Validation Plan created (documentation only, all providers remain disabled).
+  - **Continuation (operator directive, Parts 1-10):**
+    - **Part 2 (Financial defects):** All 11 operator-identified defects resolved. Currency-aware `_fmt()` with ₹/IN default and lakhs/crores. `FinancialVizSpec` model with validation. Quality rubric HOLD on fabricated sources. 8 corrected benchmarks generated and visually verified.
+    - **Part 3 (Intelligence Hub):** Migration 0038 (8 tables with forced RLS), models (15 source types, 15 item types), `IntelligenceService` (tenant-scoped, role-gated), 15-endpoint router, 4 Central Brain context providers. Mounted in `app.py`.
+    - **Part 4 (Creative system):** `CreativeBrief → ArtDirection → HeroVisualSpec → MockImageGenerator` pipeline. `brief_from_intelligence()` builds briefs from Intelligence Hub. `to_compositor_kwargs()` extracts currency/locale for compositor. Full pipeline verified.
+    - **Part 5 (Website audit):** W11 article pipeline (7 steps) and W13 SEO (C069-C076) CONFIRMED IMPLEMENTED. Website builder classified PROPOSED.
+    - **Part 6 Lane J (Rate limiting):** `TokenBucket` per (tenant, endpoint_group) with RFC 9110 headers. 5 endpoint groups. Incident response runbook (4 severity levels).
+    - **Part 7 (Intelligence tests):** 25 Level 1 tests (models, service, router, Central Brain, multi-tenant isolation). Level 2/3 require running stack.
+    - **Part 9 (Deliverables):** 7 new documents + 3 updated. Total 28+ deliverables.
+    - **New test files (127 tests, zero deprecation warnings):** `test_m40_financial_integrity.py` (36), `test_m40_creative_system.py` (20), `test_m40_intelligence_hub.py` (25), `test_m40_rate_limit.py` (19), `test_m40_compositor.py` (27).
+    - **Latest continuation:** Rate limiter wired into app.py middleware (429 + RFC 9110 headers), art direction palette defaults (6 moods), compound_growth_chart rate normalization fix, 5 creative-pipeline benchmark artifacts generated, all datetime.utcnow() deprecations fixed, full compositor template test coverage.
+  - **Closure verification (2026-12-23):** rate limiter fixed (3576/8 → the 8 fixed; targeted 111/0). Migration `0039_competitor_sources_rls` applied to `bn_sandbox_dev` (backup `.local/backups/20261223T135452Z`). Pillow layout contrast is now measured on real pixels. Dev tokens rotated. Final full backend re-run NOT completed (stopped by the operator). See `docs/sandbox/evidence/m40_closure_verification.md`.
+  - **S1-S13 completion run (2026-12-23):** All 13 sections complete. Stack verified (CORRECTED: 6 services; IdP and workers were not running), Intelligence Hub runtime (8 tables + 15 endpoints + live data), Research dashboard frontend (6 tabs), Central Brain integration proof (W02+W03 executions), three-client E2E validation (cross-brand isolation), Dashboard UX (all pages via Playwright), creative benchmark (12/12 templates + quality rubric), provider readiness audit (all disabled, 0 calls), website integration (29 articles held, publishing off), workload simulation (52 requests, 50 executions), regression suite (CORRECTED: 3062 passed / 343 failed / 173 errors was a rate-limiter regression, not CI-only behaviour; see `docs/sandbox/evidence/m40_closure_verification.md`), completeness audit (378 routes, 386 modules, 208 test files, 49 pages).
+  - **Remaining:** Connected API integration tests (343, need dev server in test mode), Hindi content (needs real LLM), real provider execution (governance-blocked).
+  - **Commits (14):** `4fc85d5`, `06ecabd`, `3bed7da`, `d621f2b`, `259e058`, `d8782a9`, `8310778`, `0eee5e8`, `6e8b2fe`, `a37616e`, `cd5b7ac`, `3e18e49`, `7255a65`, `55d1c5d`.
+  - **Deliverables (38+):** original 18 + continuation 10+ + evidence 10 (see `M40_CLOSURE.md`).
+
+- **Mission 39 (2026-12-23, laptop, checkpoint #39; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0036_rc4_gaps`**. Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
+  - **Lanes:** A/B WhatsApp gateway (experimental, disabled), C/D YouTube (mock OAuth + sandbox transport), E ElevenLabs/HeyGen readiness, F media production, G multi-client UI, H onboarding/approvals, I infra hardening (distroless images), J RC4 gap closure. §5 publishing engine, §6 Temporal Schedules, §7 scenarios A–E.
+  - **Tests:** backend **3451/0** (1 isolation defect found and fixed), frontend **495/0**, integration **106/0** (IdP live), WhatsApp **41/0**, scenarios A–E **18/0**. Contracts ok, migrations ok (single head 0036), config ok, deploy ok (8 topologies), selftest ok, security 0 findings.
+  - **Images:** `bn-backend:m39` (distroless) and `bn-frontend:m39` built; auth check PASS, backend smoke 7/7. Trivy: backend 1 CRITICAL + 2 HIGH (orjson, no fix), 1 HIGH (aws-smithy-json, Temporal vendored); frontend 1 HIGH (glibc, no fix). All upstream.
+  - **Volume leak:** verified fixed (dangling 9→9, total 15→15 through full regression).
+  - **RC4:** 272 implemented+tested (+2 from M38), 149 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked.
+  - **Closure:** `docs/sandbox/M39_CLOSURE.md`. Deliverables: PRODUCT_TESTING_GUIDE.md, traceability matrix, scenario tests, production images.
+  - **Storage:** C: ~60 GB free after approved cleanup and VHDX compaction. Docker `docker_data.vhdx` ~34 GB.
+
+- **Mission 38 (2026-12-22, laptop, checkpoint #38; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0031_manual_takeover`** (backup `.local/backups/20261222T112026Z`). Audit valid. **0 non-mock provider requests, 0 real spend, 0 publications.**
+  - **Security:** K-S1 (production images cannot re-enable dev auth) and K-S5 (reviewed trusted-issuer recovery evidence; GitHub Actions app refused; bound, fresh, single-use) are implemented. Plan catalogue and platform client directory policies (0029). ADR-0069..0071 are PROPOSED and pending independent security review.
+  - **Built:** lanes A–I plus the central work:
+    - Temporal Schedule scheduler, with fires on a dedicated `-scheduler` queue;
+    - durable media jobs on dedicated media workers;
+    - bounded repair;
+    - Studio and dashboards;
+    - client maturity;
+    - automatic mock OpenAI→HeyGen presenter pipeline;
+    - egress/revocation;
+    - infra/devex;
+    - manual takeover fence (0031).
+  - **Automatic execution:** yes, in the sandbox. Three synthetic clients' schedules fire through Temporal, run on the core worker plus a separate media worker, and reach the approval queue. Suspension blocks only the suspended client. Shown by `test_m38_e2e_three_clients.py`, mock providers only.
+  - **Tests:** backend **3204/0**, frontend **441/0**, integration **100/0** (on a fresh build), three-client/media/scheduler re-run **30/30**. Contracts ok, migrations ok, secret scan 0, deploy check ok.
+  - **Closure (`docs/sandbox/M38_CLOSURE.md`):**
+    - all 9 lanes are integrated and clean; stale processes are stopped;
+    - the earlier "integration 95/0" had run against a stale pre-M37 frontend build; this is fixed in `dev.sh`;
+    - images from the integrated tree: backend 51 HIGH (0 fixable), frontend 0 HIGH. A distroless candidate reaches 10 HIGH and is not adopted yet.
+  - **RC4:** 270 implemented+tested, 151 partial, 33 not live-validated, 69 disabled by scope, 13 externally blocked, 91 governance-blocked, 0 missing.
+
+- **Mission 37 (2026-12-22, laptop, checkpoint #37; AI-run, not gate evidence):** branch `development/dec21-home` (local only, not pushed). DB **`0023_multi_client`**; audit valid; **0 non-mock provider requests, 0 real spend, 0 publications**. Standing directive added to `AGENTS.md`/`CLAUDE.md`.
+  - **Built:** multi-client hierarchy (client lifecycle incl. suspend/archive, brands, plans without prices, limits, social-account registry with vault refs only), Automation Studio (typed versioned definitions, mandatory controls, independent approval, schedules with DST handling, duplicate-proof scheduler tick through the production-run pipeline), per-brand knowledge API, usage/credits summaries, platform admin + client workspace + Automation Studio UI, distributed workers (I-2 done, I-3 partial), HeyGen timeline + script orchestration (mock only), bounded structured repair (opt-in), distroless frontend image, Codex `3877fb3` merged locally. Multi-client/Automation Studio are **PROPOSED** beyond RC4.
+  - **RC4 audit:** `docs/sandbox/RC4_AUDIT_M37.md` (all 185 capabilities classified; 141 executable; counts unchanged: 64/65 roles).
+  - **Tests:** backend **2918/0**, frontend **391/0**, integration **95/0**, contracts ok, secret scan 0, deploy check ok.
+  - **Not done:** Temporal Schedule driver for the tick, distributed-render route (L00), I-3 render pipelines on media workers, real HeyGen/OpenAI execution (held by owner records), Lane H beyond repair wiring. Decisions pending: K-S1, K-S5, two reviewed RLS policy exceptions, `on_invalid="hold"` adoption.
+
+- **Home session (2026-12-21/22, laptop, checkpoint #36; AI-run, not gate evidence):** branch `development/dec21-home` (local only) from `00de2fe`; 5 lanes (OpenAI, HeyGen, content pipeline, deployment, frontend) + integration fixes. DB **`0022_video_jobs`**; audit valid; zero real requests, spend and publications.
+  - **Tests:** backend **2839/0**, frontend **340**, integration **95**, contracts ok, migrations ok, secret scan 0, npm audit 0, deploy/topology check ok, Trivy 0 fixable.
+  - **Keys:** OpenAI and HeyGen present (presence only); webhook secret empty; real execution OFF. Both providers NOT READY only on owner/human records (rates, consent, owner-verify, authorize, billing approval, GO) and the run-time flag. Smoke plans: `docs/sandbox/ACTIVATION_SMOKE_TESTS.md`.
 
 - **Day 2 (2026-12-19, desktop, branch `development/dec19-workflows`, local commits only, not pushed):** **W10** static images and carousels (specifications only, nothing rendered; commit `19658c6`) and **W26** compliance, policy and rights changes (append-only brand policy versions, approval revocation, calendar holds, schedule cancellation, memory retraction, enforcement in planner and reviews; migration `0005_policy_changes`; API `/sandbox/v1/policy`; console page Policy & Rights) and **W20** memory retrieval and context handoff with T03 alignment (Context Passport, deny-by-default envelope, durable task records with globally unique task IDs, receipt, memory feedback; registry-resolved receivers enforced in `validate_plan`; migration `0006_context_handoffs`; API `/sandbox/v1/context`; console page Context Handoffs; commit `bf3dc3b`) and **W08** long-form YouTube video (specifications only: chaptered script, 16:9 storyboard, versioned cut manifest with chapter markers, captions, thumbnail, metadata with a chapter list, creative QA; holds when approved knowledge is too thin for three chapters; Studio and calendar format `long_video`; commit `f4562af`) and **W04** permitted manual data fallback (backend + API `/sandbox/v1/evidence`; console page not built). Executable now **22 roles / 31 capabilities** (was 17/19 at the start of day 1's count, 17/23 after W10, 20/27 after W26/W20, 20/29 after W08). **Development paused on the owner's instruction (2026-12-19); waiting for the next instruction.** **Verified on this desktop (AI-run):** 157 DB-free backend unit tests via a scratch harness (pytest needs the throwaway Postgres), contracts ok×3, frontend tsc + eslint + build + offline Playwright 40/40. **Verification 2026-12-19 (after SVM was re-enabled, B-08 resolved again; AI-run, not gate evidence):** persistent DB was at 0002. It was backed up to `.local/backups/20261219T082338Z` (checksums OK) and migrated to **0006_context_handoffs (head)**, with row counts unchanged and the audit chain valid. The missing synthetic knowledge pack was seeded idempotently (`memory_items` 8). `./dev.sh up`: all 6 services OK. Health: HOLD, live false, paid false, cap 0. Watchdog: 0 incidents. `./dev.sh test backend` **462/0**; `./dev.sh test integration` **19/19**, after rebuilding a stale served `.next` and fixing an innerText/textContent test bug in `connected.spec.ts`. Details are in checkpoint #23.
 

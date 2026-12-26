@@ -1,0 +1,130 @@
+# Known issues and remaining work
+
+2026-12-26. `B/` = `apps/backend/src/brain_nexus/`, `F/` = `apps/frontend/`, `D/` = `infra/deploy/`. Severity: **S1** stops a main purpose or risks money, data
+or a wrong publication; **S2** a main function is missing or wrong; **S3** limited. Full history: `docs/sandbox/DEFECT_REGISTER_M44.md`.
+
+Nothing in S1 stops the installation of a staging server for sign-in, planning and simulated runs.
+
+## Fixed in the last hours: confirm in your release
+
+Made on 2026-12-26 and merged into this release. Check them after the installation; if one does not hold, it is an open S2.
+
+| Fault | How to check | File |
+|---|---|---|
+| Signed-out visitors got no sign-in form | open `/` in a private window: a form or "Please sign in" | `F/src/components/views/SignInView.tsx` |
+| No page to accept an invitation | open the invitation link | page `/invitation` (new) |
+| A sign-in could be finished in a browser that did not start it (login CSRF) | copy a callback address into another browser: refused | `F/app/api/auth/[...path]/route.ts` |
+| `/providers` showed an error | open `/providers` as Super Admin | `B/connectors/model_routing.py` |
+| Limits did not say that 0 means "no limit" | client page of the Super Admin | `F/src/components/m37/PlatformClientDetailView.tsx` |
+| Provider names in `app.env` stopped the core worker | `worker_main check --role core` with the filled files | `D/topology/compose.workers.yml` |
+| Production could show a simulated YouTube channel as connected | connect in production: `REAL_CONNECTION_OFF` | `B/publishing/youtube/connections.py` |
+
+## What stops real functions on a server
+
+Two different things, and both are needed. Details: [PROVIDER_CONFIGURATION_GUIDE.md](PROVIDER_CONFIGURATION_GUIDE.md) (section 9) and
+[PUBLISHING_ACTIVATION_GUIDE.md](PUBLISHING_ACTIVATION_GUIDE.md) (sections 2 and 6).
+
+**Gates:** T19, T47, T50, T51. Until then `BN_PROVIDER_REAL_ENABLED` is fixed at `0` in `D/compose.yml` and `D/topology/compose.workers.yml`, and production refuses any other
+value (`B/config/settings.py`).
+
+**Engineering, in this order:**
+
+1. **Generation:** built (M45, PROPOSED ADR-0076), closed. What is left is for people: accept the decision, register the signers, sign the gate record,
+   set the firewall (`D/topology/compose.generation.yml`).
+2. **Cloudinary:** reviewed way out for the media worker.
+3. **YouTube:** connecting only and the release by hand are built and off; open: reviewed way out for the publisher, a live upload mode.
+4. **WhatsApp Channels:** posting by hand is built; it stays closed until ADR-0075 is accepted.
+
+## S1: missing before real content or a publication
+
+| # | Issue and effect | How to see it | Recommended fix | File |
+|---|---|---|---|---|
+| 1 | **No real generation on a server yet: prepared (M45), closed.** The server mode of the worker, its overlay with its own secrets file and way out, and the client budgets are built. It stays refused until ADR-0076 is accepted and named people sign the gate record; no signer is registered | `python tools/ci/topology_check.py` (rule P16); `python -m brain_nexus.workflows.worker_main check --role generation` with server settings | owner decision on ADR-0076, security review, registered signers, host firewall, T19, T47 and T50; then staging first | `B/config/generation_gate.py`, `D/topology/compose.generation.yml` |
+| 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. Open defects: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
+| 3 | **The stop-loss presenter Short is held:** presenter visible 29.6 % of the time, 45 % needed, and absent for 24.7 s in a row; rights also open. The leverage Short (98 points) is held for the rights decision | check `P-PRESENTER-TIME` | a third presenter clip and the rights decision. A new paid version: `./dev.sh activate-benchmark --stage smoke --again D01,D06,D09,D10`, at most USD 6.52, **typed by the owner only**, on the development computer | `B/media/creative/qc.py` (`PRESENTER_MIN_SHARE`) |
+| 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
+| 5 | **YouTube has no live upload mode.** Built since (Mission 45, PROPOSED, both off): connecting a channel on a server with its own switch and secrets file, and a release by hand for one private upload | piece page: "Plan for YouTube"; Workspace, Publishing: the release says why it is closed | security review, then `BN_YOUTUBE_CONNECT_ENABLED=1`; accept the extended ADR-0075; ADR for a live mode; limited way out for the publisher. List: `PUBLISHING_ACTIVATION_GUIDE.md`, section 2 | `B/publishing/youtube/transport.py`, `B/publishing/release_platforms.py`, `B/publishing/gate.py`, `D/topology/compose.youtube-connect.yml` |
+| 6 | **No independent review, no named reviewers.** ADR-0072 to ADR-0075 are PROPOSED | `DECISIONS.md` | the owner names people; they review and sign | – |
+| 7 | **The GitHub repository is public, by the owner's explicit decision** (2026-12-26). Everybody can read the code, the documents and the history. Before the release the whole history was searched: no key or password was found | open its address in a private browser window | never commit a secret, a client's data or specification text; run `./dev.sh test security` before every push. The branches `main` and `development/dec21-home` had no protection rule on 2026-12-26: the owner should require the CI checks and one human review | repository settings |
+
+## S2: main functions with a gap
+
+| # | Issue and effect | How to see it | Recommended fix | File |
+|---|---|---|---|---|
+| 8 | **Done (M45): a second platform administrator, and recovery.** Asked for on the server, confirmed in the app by another administrator, or on the server by a second named person. The last one can never be removed | [SUPER_ADMIN_SETUP.md](SUPER_ADMIN_SETUP.md), section 5; page `/admin` | the owner accepts or changes the proposed decision, then makes a second administrator | `B/core/platform_admins.py`, `apps/backend/scripts/deploy_identity.py` |
+| 9 | **Done (M45): the rule stays** that only the client's own people connect its channels; the page says so to the Super Admin | Workspace, Channel connections as Super Admin | – | `F/src/components/m39/ConnectionsTab.tsx` |
+| 10 | **Done (M45): links to an automation keep the client** | `/automations` as Super Admin, open an entry of a client, reload | – | `F/src/lib/multiclient-client.ts` (`automationHref`) |
+| 11 | **Done (M45): the Super Admin reads the takeover status**; taking over and handing back stay with the client | automation page of a client as Super Admin | – | `B/core/takeover.py` |
+| 12 | **Done (M45): a new plan changes the limits**, after old and new values were shown and confirmed with a reason | client page of the Super Admin, Plan | – | `B/core/clients.py` (`change_plan`) |
+| 13 | **Done (M45): the credits of a month are enforced** where a run of an automation sets its limit aside; 0 = no limit. Runs started outside an automation are not counted, as with the spend limit | set small credits, start a run: `CLIENT_CREDITS_USED_UP` | – | `B/workflows/automation/store.py` (`_budget_checks`) |
+| 14 | **No billing.** No price, invoice or payment | `/platform/plans` | separate decision and project | – |
+| 15 | **Done (M45): a platform administrator acknowledges an incident** with a reason, and the page says what it means. Closing it stays with a named person at the watchdog's own command | stop and start a service, open `/health` | – | `B/core/incident_ack.py`, `F/src/components/m45/WatchdogIncidents.tsx` |
+| 16 | **Closed (Mission 45):** a YouTube job is planned on the page of the approved piece, with a preview | `/content/[contentId]`: "Plan for YouTube" | – | `F/src/components/m44/PlanYouTube.tsx` |
+| 17 | **Cloudinary is not usable on a server yet**; media stays on the volume | `BN_MEDIA_STORE_BACKEND` unset | named security review, host firewall, then the overlay | `D/topology/compose.media-egress.yml` |
+| 18 | **No model looks at finished pictures or videos** (D-10) | – | until then a person looks at every piece | `B/connectors/provider_gateway.py` |
+| 19 | **Alerts reach nobody** until a receiver is set; the watchdog has test receivers only | send a test alert | owner names the channel | `D/monitoring/alertmanager.yml.example`, `infra/watchdog/deploy.json` |
+| 20 | **Done (M45): studio requests and the repeat protection of the older routes are in the database** and survive a restart of the API | restart the API: open requests are still there | – | `B/sandbox/api_state.py`, migration 0062 |
+| 21 | **Built (M45), off by default: "Create content" can make the real piece.** The page shows the highest cost and what is missing, and a person confirms the amount. The money is allowed on the page "Spending approvals". Proved with stand-in providers only; no real order was made this way | `/spending`, `/avatar-studio/plan` | the owner allows a first small budget and starts one piece in development, with `BN_CLIENT_SPENDING_ENABLED=1` and the generation worker | `B/media/client_spending.py`, `F/src/components/m45/` |
+| 22 | **Releases are unsigned** | `/platform/release` | the owner makes and registers a key | `tools/release/manifest.py`, `D/release/signers.json` |
+| 23 | **A managed database cannot be reached** by the migration and the core worker: internal networks only | use an outside `BN_PG_HOST` | bundled database for now, or a reviewed overlay | `D/compose.yml`, `D/topology/compose.workers.yml` |
+
+## S3: limited
+
+| # | Issue | Recommended fix | File |
+|---|---|---|---|
+| 24 | **Done (M45):** `/demo` exists only on a development computer | – | `F/src/lib/nav.ts` (`menuFor`) |
+| 25 | Proxy accepts 50 MB, the app 64 MB | set about 70 MB after review | `D/proxy/Caddyfile.example`, `F/src/lib/media-tools.ts` |
+| 26 | The API has no FFmpeg by design: it stores new provider speech without measuring it, and `/render/renderer` says unavailable | keep; say so on the page | `B/media/render/engine.py` |
+| 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
+| 28 | **Done (M45):** a real run that stored no file says NO FILE YET instead of TEST FIXTURE | – | – | `B/core/content_items.py` |
+| 29 | WhatsApp jobs: several pictures and text-only pieces are built (Mission 45). **No production format makes a text-only piece yet**: a run without files is held as `NOTHING_TO_REVIEW` | production run without files | a text-only format that sets `text_only` in its state | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
+| 30 | Hindi risk notice is a draft (D-13) | a financial reviewer approves it | `B/media/creative/wording.json` |
+| 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |
+| 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
+
+## Creative defects of the four revised pieces
+
+From a review by a second **AI**, not by the owner or another person. It replaces no acceptance.
+
+| Piece | Its judgement |
+|---|---|
+| Graphic (D01) | competitive, narrowly |
+| Thumbnail (D06) | acceptable with defects |
+| Short on leverage | acceptable with defects |
+| Short on stop-loss, presenter | not acceptable yet as a presenter video |
+
+Good in all: clean sound, exact caption times, correct arithmetic, no promise of profit, pictures that belong to the subject.
+
+Defects, largest effect first. Fix them in the engine (`B/media/creative/`), for every piece. The files are the likely places, not a proven cause.
+
+| # | Defect | Recommended fix | File |
+|---|---|---|---|
+| C1 | Presenter visible 29.6 %, absent 24.7 s in a row | a third clip; it costs money, so only the owner orders it | `direct.py`, `qc.py` |
+| C2 | Presenter's clothes and room do not suit the brand; the first 0.4 s shows closed eyes | choose another look; refuse such an opening | `qc.py`, `edit.py`; look in `/avatar-studio` |
+| C3 | Stop-loss chart gives no reason for the level | show what the level rests on | `diagrams.py` |
+| C4 | Position-size scene (5 units) does not connect with the 10,000 position before it | one worked example through the whole piece | `diagrams.py`, `direct.py` |
+| C5 | Hard changes between light and dark scenes; grey-blue wash | one light mood per piece | `shots.py`, `edit.py` |
+| C6 | Candle colours change their meaning between themes | fixed meaning | `diagrams.py` |
+| C7 | Main content nearly still for up to 2.8 s | earlier or longer movement | `edit.py`, `diagrams.py` |
+| C8 | "First stop" and "Moved stop" overlap for 0.3 s; a counter leaves its block at 0.5 s | check positions during the movement, not only at its end | `diagrams.py`, `qc.py` |
+| C9 | Thumbnail says TRADE SIZE while its headline asks about LOSS | block answers the headline | `stills.py` |
+| C10 | Graphic shows the answer above the question | question first | `stills.py` |
+| C11 | Long caption blocks; closing card only about 1.5 s | shorter blocks, longer card | `edit.py`, `B/media/composer/captions.py` |
+| C12 | Loudness -16.2 LUFS. This meets the engine's own target of -16 | decide the target per platform first | `produce.py` |
+
+## Never measured or tried
+
+A Linux server; HTTPS and certificate renewal; a real sign-in provider with the app on a server; load and many clients; pieces longer than the test clip on the media worker;
+backup to real storage; rollback between two releases; the release workflow; e-mail alerts.
+
+## Documents that lag behind the code
+
+| Document | What is outdated |
+|---|---|
+| `docs/operations/M44_PUBLISHING_GAPS.md` | the list of gaps is of 2026-12-26; its first lines say which ones are closed |
+| `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md` | "no real AI content", "USD 0 spent": four real pieces were made later that day |
+| `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv` | "adapter ready, never called for real" for OpenAI, ElevenLabs, HeyGen; "no upload authorized" for Cloudinary: all were used in the paid test |
+| `docs/sandbox/DEFECT_REGISTER_M44.md`, D-01 and D-02 | "not yet seen with a real answer": seen since |
+| `docs/operations/M44_DEPLOYMENT_GAPS.md` | below its update table it keeps the original findings; most of group A is closed |
+| `CURRENT_STATUS.md` | everything below its first block is history |
+| `docs/operations/M44_DEPLOY_RUNBOOK.md`, section 3 | it does not say that the image workflow accepts only the newest commit of `main` with a green CI run |

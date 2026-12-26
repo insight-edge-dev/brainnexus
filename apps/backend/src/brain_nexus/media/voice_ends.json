@@ -1,0 +1,10 @@
+{
+  "schema": "bn.voice_ends.v1",
+  "elevenlabs": {
+    "premade": {
+      "ends_on": "2026-12-31",
+      "source": "https://elevenlabs.io/docs/overview/capabilities/voices",
+      "read_on": "2026-12-25"
+    }
+  }
+}

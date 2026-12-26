@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import uuid
 
 from fastapi import FastAPI, Header, Request
@@ -48,6 +49,7 @@ from brain_nexus.sandbox.watchdog_router import build_watchdog_router
 from brain_nexus.sandbox.providers_router import build_providers_router  # Batch 5 lane A
 from brain_nexus.agents.central_brain.intelligence.router import build_brain_intelligence_router  # Batch 6 lane B
 from brain_nexus.sandbox.staging_eval_router import build_staging_eval_router  # Batch 7 lane A
+from brain_nexus.sandbox.intelligence_router import build_intelligence_router  # Mission 40: Intelligence Hub
 
 STATUS = {
     ErrorCode.UNAUTHENTICATED: 401,
@@ -66,7 +68,7 @@ def _err(code: ErrorCode, msg: str, trace: str) -> JSONResponse:
 
 
 def create_app(settings: Settings | None = None, db: Database | None = None,
-               authn: DevTokenAuthenticator | None = None) -> FastAPI:
+               authn: DevTokenAuthenticator | None = None, *, signs_in: bool = True) -> FastAPI:
     settings = settings or load_settings()
     db = db or Database(settings.app_dsn())
     # Batch 7 lane B: staging/production never build dev tokens; principals come from the session cookie only.
@@ -76,9 +78,24 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
     app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
+    # Mission 38 lane H: structured JSON logs (correlation_id, tenant/brand, redacted; config/logs.py).
+    from brain_nexus.config import logs as _bn_logs
+
+    _bn_logs.configure_logging(env_name=settings.env)
 
     sandbox = SandboxService(settings, db, authn)
     app.state.sandbox = sandbox
+    # Mission 39 lane I: the API-side Temporal client uses the same mTLS settings as the workers; a deployed API
+    # refuses to start with an incomplete (or, in production, absent) configuration instead of failing at first use.
+    from brain_nexus.config.environment import DEPLOYED as _M39_DEPLOYED
+    from brain_nexus.config.temporal_tls import load_temporal_tls as _m39_tls
+
+    if _b7b_env(settings.env) in _M39_DEPLOYED:
+        _m39_tls(os.environ, settings.env)
+    # Mission 39 lane I: Prometheus /metrics (protected by BN_METRICS_TOKEN in staging/production; not in OpenAPI).
+    from brain_nexus.infra import app_metrics as _m39_metrics
+
+    _metrics = _m39_metrics.install(app, sandbox, settings)
 
     @app.middleware("http")
     async def _correlation(request: Request, call_next):
@@ -88,8 +105,58 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", cid):
             cid = str(uuid.uuid4())
         request.state.correlation_id = cid
-        response = await call_next(request)
+        import time as _t
+
+        _tok, _t0 = _bn_logs.begin_request(cid), _t.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            _elapsed = _t.perf_counter() - _t0
+            _bn_logs.log_request(request.method, request.url.path, status, _elapsed * 1000)
+            _bn_logs.end_request(_tok)
+            if _metrics is not None and _metrics.cfg.enabled:  # route TEMPLATE only: no ids in labels
+                _route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+                _metrics.observe(request.method, _route, status, _elapsed)
         response.headers["X-Correlation-ID"] = cid
+        return response
+
+    from brain_nexus.core import rate_limit as _rl
+    from brain_nexus.core.sessions import SESSION_COOKIE as _RL_COOKIE
+
+    app.state.rate_limiter = _rl.limiter_from_env()
+
+    @app.middleware("http")
+    async def _rate_limit(request: Request, call_next):
+        # Mission 40 recovery: a credential earns its own bucket only after an authentication path verified it;
+        # forged/expired/unverified credentials share the peer's bucket and one global ceiling (core/rate_limit.py).
+        # In-process pipeline calls (AsgiClient) are not network traffic: the request that started them was charged.
+        limiter = request.app.state.rate_limiter
+        if limiter is None or request.url.path in _rl.EXEMPT_PATHS or _rl.internal_call(request.scope):
+            return await call_next(request)
+        cred = _rl.credential_key(request.headers.get("authorization"), request.cookies.get(_RL_COOKIE))
+        host = _rl.client_host(request.client.host if request.client else None,
+                               request.headers.get("x-forwarded-for"), limiter.trusted_proxies)
+        decision = limiter.admit(cred, _rl.peer_key(host), _rl.endpoint_group(request.url.path))
+        if not decision.allowed:
+            cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+            resp = JSONResponse(status_code=429, content={
+                "error_code": "RATE_LIMITED", "message": "too many requests",
+                "correlation_id": cid, "retryable": True,
+            })
+            for k, v in decision.headers.items():
+                resp.headers[k] = v
+            return resp
+        tok, mark = _rl.bind_auth_mark()
+        try:
+            response = await call_next(request)
+        finally:
+            _rl.reset_auth_mark(tok)
+        limiter.record_outcome(cred, authenticated=mark.authenticated, status=response.status_code,
+                               issued=mark.issued)
+        for k, v in decision.headers.items():
+            response.headers[k] = v
         return response
 
     def _sandbox_error(status: int, code: str, message: str, cid: str, retryable: bool = False,
@@ -103,6 +170,22 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     async def _sandbox_http_error(request: Request, exc: SandboxError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+
+    from brain_nexus.media.media_jobs import MediaJobUnavailable  # Mission 38 lane B
+
+    @app.exception_handler(MediaJobUnavailable)
+    async def _media_worker_unavailable(request: Request, exc: MediaJobUnavailable):
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(503, exc.code, exc.message, cid, True, {"job_id": exc.job_id, "state": exc.state})
+
+    from brain_nexus.media.cloudinary_store import CloudinaryError  # Mission 41 lane B
+
+    @app.exception_handler(CloudinaryError)
+    async def _cloudinary_refused(request: Request, exc: CloudinaryError):
+        # codes and setting names only: never a credential, a URL or a provider error body
+        cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        return _sandbox_error(exc.status, exc.code, exc.message[:300], cid, exc.retryable,
+                              {"codes": list(exc.codes)} if exc.codes else None)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
@@ -120,6 +203,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                                   details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
 
+    # Mission 38 lane B: /sandbox/v1/media/jobs|workers (durable media jobs). Included BEFORE the core sandbox router so
+    # its literal paths win over GET /sandbox/v1/media/{asset_id} (asset ids are UUIDs, never "jobs" / "workers").
+    from brain_nexus.sandbox.media_jobs_router import build_media_jobs_router
+    app.include_router(build_media_jobs_router(sandbox))
+    from brain_nexus.sandbox.media_library_router import build_media_library_router
+
+    app.include_router(build_media_library_router(sandbox))  # Mission 43: /sandbox/v1/media/library
     app.include_router(build_router(sandbox))
     app.include_router(build_calendar_router(sandbox))
     app.include_router(build_policy_router(sandbox))
@@ -144,17 +234,109 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
     app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
-    install_auth(app, sandbox)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
+    install_auth(app, sandbox, signs_in=signs_in)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
+    from brain_nexus.sandbox.media_production_router import build_media_production_router  # Mission 39 lane F
+    app.include_router(build_media_production_router(sandbox))  # /sandbox/v1/creative/production
+    from brain_nexus.sandbox.trust_router import build_trust_router  # Mission 45
+
+    app.include_router(build_trust_router(sandbox))  # /sandbox/v1/claims, /sandbox/v1/withdrawals
+    # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----
+    from brain_nexus.sandbox.creative_lab_router import build_creative_lab_router
+
+    app.include_router(build_creative_lab_router(sandbox))
+    # ---- end Mission 41 Lane C ----
+    # ---- Mission 41 Lane E (operator-approved beyond RC4): /sandbox/v1/benchmark ----
+    from brain_nexus.sandbox.benchmark_router import build_benchmark_router
+
+    app.include_router(build_benchmark_router(sandbox))
+    # ---- end Mission 41 Lane E ----
+    from brain_nexus.sandbox.provider_selection_router import (  # Mission 43/44
+        build_provider_options_router,
+        build_provider_selection_router,
+    )
+
+    app.include_router(build_provider_selection_router(sandbox))  # /sandbox/v1/platform/provider-selections
+    app.include_router(build_provider_options_router(sandbox))  # /sandbox/v1/provider-options (client settings)
+    from brain_nexus.sandbox.studio_router import build_studio_router
+
+    app.include_router(build_studio_router(sandbox))  # /sandbox/v1/studio (avatars, voices, preferences, choices)
+    from brain_nexus.sandbox.owner_decision_router import build_owner_decision_router  # Mission 44
+
+    app.include_router(build_owner_decision_router(sandbox))  # /sandbox/v1/platform/decisions
+    from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
+
+    app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
+    from brain_nexus.sandbox.generation_router import build_generation_router  # Mission 44
+
+    app.include_router(build_generation_router(sandbox))  # /sandbox/v1/media/generations
     app.include_router(build_media_router(sandbox))  # Batch 6 lane D: /sandbox/v1/creative
     [app.include_router(_r) for _r in build_b6f_routers(sandbox)]  # Batch 6 lane F: W13/W15/W31-W34 runs
     from brain_nexus.publishing.registries.router import build_registry_router  # Batch 7 lane E: registries (+ W25 above)
     app.include_router(build_registry_router(sandbox))  # Batch 7 lane E: /sandbox/v1/registries
     app.include_router(build_staging_eval_router(sandbox))  # Batch 7 lane A: /sandbox/v1/staging-eval
+    app.include_router(build_intelligence_router(sandbox))  # Mission 40: /sandbox/v1/intelligence
+    # Mission 41 Lane D (operator-approved beyond RC4): taxonomy, knowledge levels, acquisition, references, learning
+    from brain_nexus.sandbox.category_router import build_category_routers
+    for _r in build_category_routers(sandbox):  # /sandbox/v1/{platform,clients,category-knowledge,learning}
+        app.include_router(_r)
+    # end Mission 41 Lane D
+    from brain_nexus.sandbox.intelligence_ops_router import build_intelligence_ops_router  # Mission 43
+    app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
+    from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
+    app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.knowledge_playground import build_playground_router
+    app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
+    from brain_nexus.sandbox.learning_guard_router import build_learning_guard_router  # Mission 43 (T18)
+    app.include_router(build_learning_guard_router(sandbox))  # shadow comparison, canary, drift alerts
+    from brain_nexus.sandbox.automation_events_router import build_automation_events_router  # Mission 43
+    app.include_router(build_automation_events_router(sandbox))  # research events that start automations
+    from brain_nexus.sandbox.proposed_annex_router import build_proposed_annex_router  # Mission 43 (PROPOSED)
+    app.include_router(build_proposed_annex_router(sandbox))  # opt-in advisory annex runs, OFF by default
+    from brain_nexus.sandbox.brain_monitor_router import build_brain_monitor_router  # Mission 43 (PROPOSED)
+    app.include_router(build_brain_monitor_router(sandbox))  # Central Brain monitor: activity, decisions, lineage
+    # Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four states per governed scope
+    from brain_nexus.sandbox.owner_toggles_router import build_owner_toggles_router
+
+    app.include_router(build_owner_toggles_router(sandbox))  # /sandbox/v1/owner-toggles
+    # end Mission 41 lane H
     # Batch 9 lane 3: Central Brain content-production runs (/sandbox/v1/production)
     from brain_nexus.agents.central_brain.production_b9c_router import build_production_router  # Batch 9 lane 3
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
+    from brain_nexus.sandbox.client_spending_router import build_client_spending_router  # Mission 45 (PROPOSED ADR-0076)
+    app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
+    from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
+    app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
+    from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)
+    app.include_router(build_overview_router(sandbox))  # command overview of both portals, activity history
+    from brain_nexus.sandbox.content_strategy_router import build_content_strategy_router  # Mission 44: D-11, D-12, D-16
+    app.include_router(build_content_strategy_router(sandbox))  # …/content-strategy, …/contract-records, …/platform/release
+    from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
+    from brain_nexus.workflows.automation.events import content_request_starter
+    app.include_router(build_content_requests_router(sandbox, content_request_starter(sandbox)))  # …/content/requests
     from brain_nexus.sandbox.platforms_router import build_platforms_router  # Final mission fm-5-connectors
     app.include_router(build_platforms_router(sandbox))  # Final mission fm-5-connectors: /sandbox/v1/platforms
+    from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
+    for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
+        app.include_router(_r)
+    from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
+    app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
+    from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)
+    app.include_router(build_executions_router(sandbox))  # /sandbox/v1/executions: history + visual graphs (read-only)
+    from brain_nexus.memory.knowledge_router import build_knowledge_router  # Mission 37: client knowledge base
+    app.include_router(build_knowledge_router(sandbox))
+    from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
+    app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
+    from brain_nexus.sandbox.conversions_router import build_conversions_router  # Mission 45
+    app.include_router(build_conversions_router(sandbox))  # /sandbox/v1/conversions + …/webhooks/conversions (HMAC)
+    from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
+    for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
+        app.include_router(_r)
+    from brain_nexus.sandbox.guardian_ops_router import build_guardian_ops_router  # Mission 45 (T09, T20 to T28)
+    app.include_router(build_guardian_ops_router(sandbox))  # /sandbox/v1/guardian: measured, stored, enforced
+    from brain_nexus.sandbox.release_router import build_release_router  # Mission 45: named people, checks, one trial
+    app.include_router(build_release_router(sandbox))
+    from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
+    app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
 
     @app.get("/healthz")
     def healthz() -> dict:
@@ -169,7 +351,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.get("/readyz", include_in_schema=False)
     def readyz() -> JSONResponse:
         """Readiness: configuration validated at startup, database reachable, Temporal reachable. Names only."""
-        h = sandbox.system_health()
+        h = sandbox.system_health(workers=False)
         ready = h["database"] == "ok" and h["temporal"] == "ok"
         body = {"status": "ready" if ready else "not_ready", "environment": settings.env,
                 "database": h["database"], "temporal": h["temporal"], "objectstore": h["objectstore"]}
@@ -180,6 +362,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         trace = envelope.trace_id
         try:
             p = authn.authenticate(authorization)
+            _rl.note_authenticated()  # Mission 40 recovery: verified credential (rate-limit bucket of its own)
             scope = authorize_scope(p, envelope.scope_claim())
         except AuthError as e:
             return _err(e.code, e.message, trace)

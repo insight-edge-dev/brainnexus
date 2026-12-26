@@ -3,19 +3,24 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { SafetyBanner } from "../src/components/SafetyBanner";
 import { SyntheticLabel } from "../src/components/SyntheticLabel";
+import { PortalGuard } from "../src/components/m41/PortalGuard";
+import { PageTabs } from "../src/components/shell/PageTabs";
 import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
+import { BottomNav } from "../src/components/shell/BottomNav";
 import { Sidebar } from "../src/components/shell/Sidebar";
 import { Topbar } from "../src/components/shell/Topbar";
+import { Trail, TrailProvider } from "../src/components/shell/Trail";
+import { sessionOnly } from "../src/lib/dev-principal";
 import { getApiMode } from "../src/lib/mode";
 import { PROTOTYPE_VERSION, RELEASE_REF } from "../src/lib/nav";
 
 export const metadata: Metadata = {
-  title: "BRAIN NEXUS — AI Content Automation Command Center (PROTOTYPE)",
+  // the title is written by the top bar: it names the open page
   description: "PROTOTYPE — not the official baseline; not evidence for any task/gate.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B1120",
+  themeColor: "#0a111c",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -24,27 +29,36 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <a className="skip-link" href="#main">Skip to main content</a>
-        <ShellStatusProvider mode={mode}>
+        <ShellStatusProvider mode={mode} dev={!sessionOnly()}>
+          <TrailProvider>
           <div className="app">
+            <Topbar />
             <Sidebar />
             <div className="workspace">
-              <Topbar />
-              <SafetyBanner />
+              {mode === "offline-demo" ? <SafetyBanner mode={mode} /> : null}
               <main id="main" tabIndex={-1}>
-                {children}
+                <Trail />
+                <PageTabs />
+                <PortalGuard>{children}</PortalGuard>
               </main>
               <footer className="app-footer">
-                <p>
-                  PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is{" "}
-                  <SyntheticLabel />.
-                </p>
-                <p>
-                  BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only · No real
-                  provider calls.
-                </p>
+                {mode === "offline-demo" ? (
+                  <>
+                    <p>
+                      PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is <SyntheticLabel />.
+                    </p>
+                    <p>
+                      BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only · No real provider calls.
+                    </p>
+                  </>
+                ) : (
+                  <p>Brain Nexus {PROTOTYPE_VERSION} · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
+                )}
               </footer>
             </div>
+            <BottomNav />
           </div>
+          </TrailProvider>
         </ShellStatusProvider>
       </body>
     </html>

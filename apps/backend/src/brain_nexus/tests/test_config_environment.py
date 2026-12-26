@@ -111,6 +111,14 @@ def test_a_local_file_cannot_switch_to_production(tmp_path):
         E.resolve_sources({"BN_ENV": "development"}, tmp_path)
 
 
+@pytest.mark.parametrize("env", ["development", "test"])
+def test_a_named_compose_file_that_is_missing_is_an_error_not_another_port(tmp_path, env):
+    """D-55: an untranslated Git Bash path was "missing", the default port was used, and the connection timed out."""
+    with pytest.raises(E.ConfigError, match="BN_COMPOSE_ENV_FILE"):
+        E.resolve_sources({"BN_ENV": env, "BN_COMPOSE_ENV_FILE": "/c/Users/nobody/infra/compose/.env"}, tmp_path)
+    assert E.resolve_sources({"BN_ENV": env}, tmp_path).get("POSTGRES_PORT") is None  # none named: the defaults, as before
+
+
 def test_config_files_switch_disables_repository_files():
     src = E.resolve_sources({"BN_ENV": "development", "BN_CONFIG_FILES": "0"})
     assert ".env" not in src.files_read and ".local/provider.env" not in src.files_read
@@ -187,6 +195,21 @@ def test_config_check_reports_presence_never_values(monkeypatch):
     assert SENTINEL not in text
     assert result["provider"]["credential"] == "present" and result["variables"]["OPENAI_API_KEY"]["secret"]
     assert result["network_calls"] == 0 and result["provider"]["real_enabled_flag"] is False
+
+
+def test_config_check_reports_heygen_presence_never_values(monkeypatch):
+    from brain_nexus.config import check
+
+    monkeypatch.setenv("HEYGEN_API_KEY", SENTINEL)
+    monkeypatch.delenv("HEYGEN_WEBHOOK_SECRET", raising=False)
+    result, _ = check.report()
+    assert SENTINEL not in json.dumps(result)
+    assert result["variables"]["HEYGEN_API_KEY"]["secret"] and result["variables"]["HEYGEN_WEBHOOK_SECRET"]["secret"]
+    assert result["providers"]["heygen"] == {"credential_env": "HEYGEN_API_KEY", "credential": "present",
+                                             "credential_source": result["providers"]["heygen"]["credential_source"]}
+    assert result["providers"]["heygen_webhook"]["credential"] == "absent"
+    example = E.parse_env_file(REPO / ".env.example")
+    assert example["HEYGEN_API_KEY"] == "" and example["HEYGEN_WEBHOOK_SECRET"] == ""
 
 
 def test_probes_are_outside_the_api_contract():

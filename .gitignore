@@ -39,8 +39,17 @@ Thumbs.db
 *.sql.gz
 *.sql.bz2
 backups/
+# the page about backups is source code, not a backup
+!apps/frontend/app/platform/guardian/backups/
 
 # Logs. Curated H0 evidence logs under docs/**/evidence/ stay tracked; any other log is local-only.
 *.log
 logs/
 !docs/**/evidence/**/*.log
+
+# Claude Code agent worktrees (local only)
+.claude/worktrees/
+
+# Mission 39 lane WA: experimental WhatsApp gateway (own node_modules; session + state data never committed)
+apps/whatsapp-gateway/node_modules/
+apps/whatsapp-gateway/.local/

@@ -34,7 +34,7 @@ from brain_nexus.agents.central_brain.skills_article import (
 )
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 NOTE = ("Articles are specifications grounded in the brand's approved knowledge; brand knowledge is not independent "
@@ -48,8 +48,9 @@ def article_summary(view: dict[str, Any], decision: str | None = None) -> dict[s
     outs = {s.get("capability_id"): s.get("output") or {} for s in view.get("steps") or []}
     brief, draft, fc = outs.get("C014") or {}, outs.get("C065") or {}, outs.get("C038") or {}
     seo, tech = outs.get("C066") or {}, outs.get("C067") or {}
-    dist = next((s.get("output") or {} for s in view.get("steps") or []
-                 if s.get("capability_id") == "C036"), {})
+    dist = next((s.get("output") or {} for s in view.get("steps") or []  # Mission 41 S7: or the A28 C027 variant
+                 if s.get("capability_id") == "C036" or (s.get("role_id"), s.get("capability_id")) == ("A28", "C027")),
+                {})
     meta, tres, dres = res.get("meta") or {}, res.get("technical") or {}, res.get("distribution") or {}
     sections = res.get("sections") or [
         {"section_id": x["section_id"], "heading": x["heading"],
@@ -97,7 +98,7 @@ def build_article_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -145,7 +146,7 @@ def build_article_router(svc: SandboxService) -> APIRouter:
             research_notes=tuple(ArticleResearchNoteIn(note_id=n.note_id, text=n.text, source_ref=n.source_ref)
                                  for n in body.research_notes),
             slug=body.slug, structured_data_type=body.structured_data_type,
-            distribution_platforms=tuple(body.distribution_platforms))
+            distribution_platforms=tuple(body.distribution_platforms), variant=body.variant)  # Mission 41 S7
         key = request.headers.get("Idempotency-Key")
         if not key or not key.strip():
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")

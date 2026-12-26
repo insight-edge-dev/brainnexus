@@ -1,0 +1,3 @@
+# Mission 38 (K-S5): recovery evidence ids already used for a release (one per line, append-only).
+# tools/ci/recovery_evidence.py refuses any evidence_id listed here (replay protection). The release process appends
+# both ids (backup + rollback) in the same change that records the release in the ledger.

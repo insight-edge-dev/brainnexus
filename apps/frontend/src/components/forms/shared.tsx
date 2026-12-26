@@ -5,6 +5,7 @@
  * through the BFF and renders what the backend returned: the execution, its status and the approval it waits
  * on. No form can approve, publish or activate anything; the requester can never decide their own run.
  */
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { ContextResponse } from "../../contracts/generated";
@@ -62,7 +63,7 @@ export function useActor(mode: ApiMode): string | null {
 export function RequesterNotice({ actorId }: { actorId: string | null }) {
   return (
     <p className="muted" data-testid="requester-notice">
-      Submitted as {actorId ? <code>{actorId}</code> : "the signed-in sandbox actor"}. The backend refuses a decision by the requester (SELF_APPROVAL): a different named
+      Submitted as {actorId ? <code>{actorId}</code> : "the signed-in person"}. The system refuses a decision by the requester: a different named
       human decides in Approvals. This console has no approve, publish or activate action.
     </p>
   );
@@ -113,12 +114,22 @@ export function FormErrors({ errors, testId }: { errors: string[]; testId: strin
 }
 
 export function BrandSelect({ id, brands, value, onChange }: { id: string; brands: { brand_id: string; name?: string | null }[]; value: string; onChange: (v: string) => void }) {
-  if (brands.length === 0) return null;
+  // Mission 42: with no brand every brand-scoped list on the page is empty because nothing was asked, not because
+  // there is nothing (typically a Super Admin: these pages read the account's own organization only).
+  if (brands.length === 0)
+    return (
+      <div data-testid="no-brand-in-scope">
+        <Notice tone="warn">
+          <strong>No brand is in scope, so nothing was loaded here.</strong> Empty lists on this page are not results: it reads only the brands of your own organization, which has
+          none. <Link href="/workspace">Choose a client and brand in the client workspace</Link>
+        </Notice>
+      </div>
+    );
   if (brands.length === 1)
     // Batch 9 lane 5: say which brand is in scope (the backend lists only brands this principal is authorized for).
     return (
       <p className="small muted" data-testid="brand-scope-single" style={{ margin: 0 }}>
-        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>: the only brand this principal is authorized for.
+        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>.
       </p>
     );
   return (

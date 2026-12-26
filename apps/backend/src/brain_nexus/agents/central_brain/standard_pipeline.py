@@ -221,7 +221,8 @@ def _request(entry: dict[str, Any], params: StandardPipelineParams) -> Objective
         objective=(f"Topic: {entry['topic']}\n\nRun the standard content pipeline for {entry['platform']}: "
                    f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
         brand_id=entry["brand_id"], property_id=entry["property_id"], platform=entry["platform"],
-        channel_id=entry["channel_id"], format=entry["format"], standard_pipeline=params)
+        channel_id=entry["channel_id"], format=entry["format"], standard_pipeline=params,
+        language=entry.get("language"), test_run=entry.get("test_run") or None)
 
 
 def _step_output(view: dict[str, Any], role_id: str) -> dict[str, Any]:
@@ -237,18 +238,21 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
         raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
     if entry["platform"] not in W06_PLATFORMS:
         raise CalendarError(409, "NO_EXECUTABLE_WORKFLOW", f"W06 does not run on {entry['platform']}")
-    if entry["status"] not in DRAFTABLE:
+    brand = entry["brand_id"]
+    key = f"standard-pipeline:{entry_id}:{idem}"
+    again = brain.interrupted(p, brand, entry, key)  # Mission 44: the caller of this very request died
+    if entry["status"] not in DRAFTABLE and not again:
         raise CalendarError(409, "ILLEGAL_TRANSITION", f"entry is {entry['status']}; W06 needs an approved "
                                                        "opportunity (PLANNED) or a rejected draft (REJECTED)")
-    brand = entry["brand_id"]
-    brain.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="W06 pipeline requested",
-                              expected_version=entry["version"], correlation_id=correlation_id)
+    if not again:
+        brain.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="W06 pipeline requested",
+                                  expected_version=entry["version"], correlation_id=correlation_id, request=key)
     views: list[dict[str, Any]] = []
     redraft: dict[str, Any] = {"rounds_used": 0, "max_rounds": MAX_REDRAFT_ROUNDS, "reason": None,
                                "excluded_item_ids": []}
     try:
         params = StandardPipelineParams(entry_id=entry_id)
-        _, view = brain.submit(p, _request(entry, params), f"standard-pipeline:{entry_id}:{idem}", correlation_id)
+        _, view = brain.submit(p, _request(entry, params), key, correlation_id)
         views.append(view)
         while view["status"] == "HELD" and redraft["rounds_used"] < MAX_REDRAFT_ROUNDS:
             fc = _step_output(view, "A16")
@@ -267,8 +271,7 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
             params = StandardPipelineParams(entry_id=entry_id, redraft_round=redraft["rounds_used"],
                                             redraft_of=view["execution_id"], exclude_item_ids=exclude)
             _, view = brain.submit(p, _request(entry, params),
-                                   f"standard-pipeline:{entry_id}:{idem}:redraft-{redraft['rounds_used']}",
-                                   correlation_id)
+                                   f"{key}:redraft-{redraft['rounds_used']}", correlation_id)
             views.append(view)
     except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
         brain.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
@@ -277,11 +280,13 @@ def run_for_entry(brain: CentralBrain, p: Principal, entry_id: str, idem: str, c
         raise
     final = views[-1]
     fields = {"content_execution_id": uuid.UUID(final["execution_id"])}
-    if final["status"] == "AWAITING_APPROVAL" and final.get("approval_id"):
+    if entry["status"] == "AWAITING_APPROVAL":
+        pass  # the interrupted request had come this far
+    elif final["status"] == "AWAITING_APPROVAL" and final.get("approval_id"):
         brain.calendar.transition(t, brand, entry_id, "AWAITING_APPROVAL", actor="central-brain",
                                   reason="W06 candidate pending independent human approval",
                                   fields={**fields, "approval_id": uuid.UUID(final["approval_id"]), "last_error": None},
-                                  correlation_id=correlation_id)
+                                  correlation_id=correlation_id, request=key)
     else:
         msg = ((final.get("failure") or {}).get("message") or final["status"])[:300]
         brain.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",

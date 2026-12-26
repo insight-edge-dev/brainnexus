@@ -237,6 +237,15 @@ class DemoRunner(ScenarioRunner):
         self.cfg, self.run_id = cfg, run_id or self.run_tag
         self._login: StageRecord | None = None
 
+    def _category_fallback(self) -> dict[str, Any] | None:
+        """Mission 41 Lane G (journey finding 11): the synthetic demo brand's category as its config declares it,
+        used only when the taxonomy holds nothing for the demo brand. A config that does not name a category
+        explicitly gets none (the model's field default is not a declaration), so the run HOLDs honestly."""
+        if "category" not in self.cfg.model_fields_set or not self.cfg.category.strip():
+            return None
+        return {"value": self.cfg.category.strip()[:40], "source": "demo_config", "node_id": None,
+                "path_label": None, "note": "declared by the synthetic demo brand config (not a taxonomy record)"}
+
     # ---- stage 1: login ----------------------------------------------------------------------------------------
     def login(self) -> StageRecord:
         rec = StageRecord(index=1, name="login")

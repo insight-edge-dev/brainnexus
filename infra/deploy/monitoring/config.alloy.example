@@ -31,6 +31,15 @@ loki.process "labels" {
       role       = sys.env("BN_HOST_ROLE"),
     }
   }
+  // Mission 38 lane H: the backend writes one JSON object per line (apps/backend/src/brain_nexus/config/logs.py).
+  // Only low-cardinality fields become labels; correlation_id / tenant_id stay in the line (query with | json),
+  // so one tenant's ids never become a stream selector visible in label listings.
+  stage.json {
+    expressions = { level = "level", logger = "logger", event = "event" }
+  }
+  stage.labels {
+    values = { level = "", event = "" }
+  }
   forward_to = [loki.write.default.receiver]
 }
 

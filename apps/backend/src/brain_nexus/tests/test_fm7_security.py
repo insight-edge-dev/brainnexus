@@ -182,6 +182,12 @@ def test_base_images_and_ci_actions_pinned():
 
 def test_backend_runtime_stage_drops_pip_and_build_tooling():
     text = (REPO / "apps" / "backend" / "Dockerfile").read_text(encoding="utf-8")
-    runtime = text.split("AS runtime", 1)[1]
-    assert "/usr/local/lib/python3.12/site-packages/pip" in runtime and "/usr/local/bin/pip" in runtime
+    build, runtime = text.split("AS runtime", 1)
+    # pip must be removed from the interpreter tree the runtime ships: in the runtime stage itself, or (Mission 39
+    # lane I, distroless runtime) in the build stage whose /usr/local the runtime copies, BEFORE that copy is taken.
+    where = runtime
+    if "COPY --from=build /usr/local /usr/local" in runtime:
+        where = build.split("AS build", 1)[1]
+        assert "/usr/local/bin/uv" in where  # uv removed from the copied tree as well
+    assert "/usr/local/lib/python3.12/site-packages/pip" in where and "/usr/local/bin/pip" in where
     assert "COPY --from=uv" not in runtime and "apt-get install" not in runtime

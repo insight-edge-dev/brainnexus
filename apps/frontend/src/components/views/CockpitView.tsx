@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import type { BrandList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import {
   cockpitApi,
@@ -12,13 +13,17 @@ import {
   type CockpitSnapshot,
   type CockpitStream,
 } from "../../lib/cockpit-client";
-import { SandboxApiError } from "../../lib/sandbox-client";
+import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatInt, formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
 import { SyntheticLabel } from "../SyntheticLabel";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { BrandSelect } from "../forms/shared";
 import { Icon, type IconName } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+// Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four distinct states per governed scope
+import { OwnerTogglesPanel } from "../m41lh/OwnerTogglesPanel";
 
 const WINDOWS = [7, 30, 90] as const;
 const KPI_ORDER: { id: string; icon: IconName; tone: "" | "cyan" | "green" | "amber" | "red" }[] = [
@@ -46,13 +51,13 @@ const STREAM_BADGE: Record<CockpitStream["stream_status"], string> = {
 function Header({ actions }: { actions?: React.ReactNode }) {
   return (
     <PageHeader
-      eyebrow="W19 · Decision cockpit and scoped reporting"
+      eyebrow="Insights"
       title={
         <>
           Decision cockpit <SyntheticLabel />
         </>
       }
-      subtitle="Counts of recorded rows in your brand scope, decision cards that point to the real approval, hold or escalation, and a reporting view a human approves before any client sees it. Recommendations only: the cockpit never approves, releases, retries or publishes."
+      subtitle="The numbers of this brand, what needs a decision now, and the report a person approves before the client sees it. The page recommends; it never approves or publishes."
       actions={actions}
     />
   );
@@ -217,6 +222,17 @@ function ActivityStream({ stream }: { stream: CockpitStream }) {
           </Notice>
         )}
         {stream.stream_status === "DISCONNECTED" && <Notice tone="bad">Disconnected: the execution store could not be read. Nothing is shown.</Notice>}
+        {(stream.silent_traces ?? []).length > 0 && (
+          <Notice tone="warn" icon="clock">
+            <span data-testid="cockpit-silent-runs">
+              No news from {stream.silent_traces?.length} unfinished run(s):{" "}
+              {stream.silent_traces
+                ?.map((t) => `${t.workflow_id ?? "run"} ${shortId(t.execution_id)}, last record ${formatUtc(t.last_seen_at)}`)
+                .join("; ")}
+              . Their progress is unknown.
+            </span>
+          </Notice>
+        )}
         {stream.items.length > 0 && (
           <div className="table-wrap">
             <table className="table">
@@ -329,7 +345,7 @@ function ClientView({ view, status }: { view: CockpitClientView | null; status: 
   );
 }
 
-function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; onDone: () => void; disabled?: boolean }) {
+function PrepareReport({ windowDays, brandId, onDone, disabled }: { windowDays: number; brandId?: string | null; onDone: () => void; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CockpitReportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -337,7 +353,7 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
     setBusy(true);
     setError(null);
     try {
-      const r = await cockpitApi.createReport({ trigger: "user_review", window_days: windowDays }, `cockpit-report-${crypto.randomUUID()}`);
+      const r = await cockpitApi.createReport({ brand_id: brandId ?? null, trigger: "user_review", window_days: windowDays }, `cockpit-report-${crypto.randomUUID()}`);
       setResult(r);
       onDone();
     } catch (e) {
@@ -356,7 +372,7 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
       {error && <Notice tone="bad">{error}</Notice>}
       {result && (
         <Notice tone={result.status === "AWAITING_APPROVAL" ? "info" : "warn"}>
-          W19 run <code>{shortId(result.execution_id)}</code> ended <strong>{humanize(result.status)}</strong>
+          Report <code>{shortId(result.execution_id)}</code> ended <strong>{humanize(result.status)}</strong>
           {result.status === "AWAITING_APPROVAL" ? (
             <>
               : pending an independent human in <Link href="/approvals">Approvals</Link>. Nothing was shared or published.
@@ -372,10 +388,18 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
 
 function ConnectedCockpit() {
   const [windowDays, setWindowDays] = useState<number>(7);
-  const load = useCallback(() => cockpitApi.snapshot(windowDays), [windowDays]);
-  const { state, retry, refresh } = useSandbox<CockpitSnapshot>("connected-sandbox", load);
+  // Mission 42: the cockpit reads one brand. A tenant-wide account names it (GET /brands lists only authorized
+  // brands); without one the request goes out unscoped and the backend's own answer is shown.
+  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
+  const [chosen, setChosen] = useState("");
+  const brandsSettled = brands.state.status === "ok" || brands.state.status === "error";
+  const brandItems = brands.state.data?.items ?? [];
+  const brand = brandItems.find((b) => b.brand_id === chosen)?.brand_id ?? brandItems[0]?.brand_id ?? null;
+  const load = useCallback(() => cockpitApi.snapshot(windowDays, brand), [windowDays, brand]);
+  const { state, retry, refresh } = useSandbox<CockpitSnapshot>(brandsSettled ? "connected-sandbox" : "offline-demo", load);
   const controls = (
     <div className="row">
+      {brandItems.length > 1 ? <BrandSelect id="cockpit-brand" brands={brandItems} value={brand ?? ""} onChange={setChosen} /> : null}
       <label className="small" htmlFor="cockpit-window">
         Window
       </label>{" "}
@@ -423,6 +447,10 @@ function ConnectedCockpit() {
             <DecisionCards snap={snap} />
             <WorkflowStatus measure={snap.measures.find((m) => m.measure_id === "executions_by_workflow_status")} />
             {snap.activity_stream && <ActivityStream stream={snap.activity_stream} />}
+            {/* Mission 41 lane H: internal audiences only; the backend refuses client principals anyway */}
+            <OwnRecordsOnly>
+              <OwnerTogglesPanel brandId={snap.brand_id} />
+            </OwnRecordsOnly>
           </>
         )}
         <ClientView view={snap.client_view} status={snap.client_view_status} />
@@ -430,15 +458,17 @@ function ConnectedCockpit() {
           <section className="card" data-testid="cockpit-reporting">
             <div className="card-head">
               <div>
-                <h2>Reporting run (W19)</h2>
+                <h2>Reporting run</h2>
                 <p>
-                  Runs the five W19 steps on the same scoped rows and holds the client view for an independent human approval.
+                  Makes the report from the same figures; the view for the client waits for the approval of a second person.
                   {snap.last_report ? ` Last run ${humanize(snap.last_report.status)}${snap.last_report.approval_decision ? ` · approval ${humanize(snap.last_report.approval_decision)}` : ""}.` : ""}
                 </p>
               </div>
             </div>
             <div className="card-body">
-              <PrepareReport windowDays={windowDays} onDone={refresh} />
+              <OwnRecordsOnly>
+                <PrepareReport key={snap.brand_id} windowDays={windowDays} brandId={snap.brand_id} onDone={refresh} />
+              </OwnRecordsOnly>
             </div>
           </section>
         )}
@@ -454,8 +484,7 @@ export function CockpitView({ mode }: { mode: ApiMode }) {
         <Header />
         <div className="stack" data-testid="cockpit-demo">
           <Notice tone="warn">
-            Demonstration only: no connected backend. The cockpit shows recorded rows from the local sandbox backend and never invents measures, so nothing is shown here and the
-            controls below are non-operative.
+            Demonstration only. This page shows stored figures and never invents any, so it is empty here and its buttons do nothing.
           </Notice>
           <PrepareReport windowDays={7} onDone={() => undefined} disabled />
         </div>

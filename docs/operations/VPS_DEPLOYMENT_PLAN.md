@@ -82,6 +82,11 @@ pins, backup-before-migrate, restore drill, post-restore session revocation). Bl
   `core`, `data`, `media` and a failure domain different from every server (A8, A9). The production watchdog needs a new
   definition (new state volume; registered definitions are immutable) on the external host. This document does not change it.
 
+- **Update (home lane D, 2026-12-21).** F3: a standalone worker entrypoint with explicit queues `proto-core` /
+  `proto-media` and an isolated media worker template now exist; the API does not dispatch to them yet and render
+  activities are not on the media queue (integration items I-2, I-3). F4: an external watchdog definition with
+  60 s cadence and services core/data/media is templated. See `docs/operations/DEPLOYMENT_INTEGRATION_HOME.md`.
+
 ---
 
 ## 3. Measured resource use (office host, 2026-12-21; AI-run, not capacity evidence)
@@ -533,6 +538,10 @@ usage (OpenAI, HeyGen …), which stays at cap 0 until approved.
 | `infra/deploy/backup/backup.example.sh`, `backup.env.example`, `brain-nexus-backup.{service,timer}.example` | Nightly `pg_dump -Fc` + SHA256SUMS (the layout `deploy_db.py`/`restore_verify.py` accept), `age` encryption, `rclone` off-host copy, object-store mirror, freshness metric. Dry-run by default. |
 
 `./dev.sh deploy check` also validates the monitoring overlay with placeholder files. Nothing is pulled or started.
+
+Home lane D (2026-12-21) added `infra/deploy/topology/` (role-separated workers, proxy container, DB TLS, SV03 media
+host, external watchdog host), `infra/deploy/backup/restore_drill.example.sh` and `tools/ci/topology_check.py`;
+inventory and integration order in `docs/operations/DEPLOYMENT_INTEGRATION_HOME.md`.
 
 ## 13. Human decisions and blockers
 

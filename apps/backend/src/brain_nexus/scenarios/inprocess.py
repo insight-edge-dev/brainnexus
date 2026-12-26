@@ -89,6 +89,7 @@ def seed_brand(settings: Settings, db: Database, *, tenant_id: str, brand_id: st
                              {"b": brand_id}).scalar_one()
     finally:
         eng.dispose()
+    seed_category(settings, db, tenant_id=tenant_id)
     if have:
         return
     ed = Principal(actor_id=f"b7h-editor-{brand_id}", roles=frozenset({"brand_editor"}),
@@ -100,6 +101,46 @@ def seed_brand(settings: Settings, db: Database, *, tenant_id: str, brand_id: st
         mem.add_knowledge(ed, brand_id, kind="knowledge", title=title, content=content, source_ref=SOURCE_REF,
                           tags=seed.FOREX_TAGS)
     seed_memory(settings, db, tenant_id=tenant_id, brand_id=brand_id)
+
+
+SCENARIO_CATEGORY = ("finance", "trading", "forex")  # slug path in core/data/taxonomy_seed_sandbox.json
+SEED_PLATFORM_ADMIN = "b7h-seed-platform-admin"
+
+
+def seed_category(settings: Settings, db: Database, *, tenant_id: str) -> str | None:
+    """Mission 41 Lane G (operator-approved beyond RC4; journey finding 11): the scenario client's category on record.
+
+    The scenario runner derives the calendar category from the taxonomy (it no longer hard-codes "forex"). The
+    synthetic scenario brand is a forex education brand (its seeded knowledge is forex), so its client is authorized
+    for the sandbox seed's Finance > Trading > Forex subtree through the taxonomy store's own authorize path (audited,
+    actor ``b7h-seed-platform-admin``). Only a client with NO authorization on record is given one; an existing
+    record is never changed or extended. No brand niche is selected, so the Central Brain context stays as before.
+    Returns the authorization id, or None when the client already had a record."""
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.core.taxonomy import TaxonomyStore, authorized_roots
+
+    with db.scoped(tenant_id) as conn:
+        if authorized_roots(conn, tenant_id):
+            return None
+    admin = Principal(actor_id=SEED_PLATFORM_ADMIN, roles=frozenset({"platform_admin"}),
+                      scope=Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None), human=True)
+    tax = TaxonomyStore(db, settings)
+
+    def forex() -> dict | None:
+        nodes = tax.list_nodes(admin)["nodes"]
+        by_id = {n["node_id"]: n for n in nodes}
+        return next((n for n in nodes if tuple(by_id[x["node_id"]]["slug"] for x in n["path"]) == SCENARIO_CATEGORY
+                     and n["effective_status"] == "active"), None)
+
+    node = forex()
+    if node is None:
+        tax.seed_sandbox(admin)  # idempotent: existing nodes are kept as they are
+        node = forex()
+    if node is None:  # the seed's forex node exists but was retired by a platform admin: leave the record alone
+        return None
+    out = tax.authorize(admin, tenant_id, {"node_id": node["node_id"],
+                                           "reason": "synthetic scenario seed: the forex scenario brand's category"})
+    return str(out["authorization_id"])
 
 
 DEFAULT_TOPIC = "Risk management basics for forex beginners"

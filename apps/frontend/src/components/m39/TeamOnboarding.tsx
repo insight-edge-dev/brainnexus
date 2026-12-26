@@ -1,0 +1,443 @@
+"use client";
+
+/**
+ * Workspace → Team additions (Mission 39 lane G, lane H routes; PROPOSED beyond RC4; sandbox, pre-T00).
+ * - InvitationsPanel  GET/POST /clients/{tenant_id}/invitations · POST …/invitations/{id}/revoke {expected_version, reason}
+ * - MemberLifecycle   POST /clients/{tenant_id}/team/{actor_id}/lifecycle {to, expected_version, reason} (suspend,
+ *                     reactivate, remove; LAST_ADMIN, SELF_ESCALATION, VERSION_CONFLICT surfaced) · GET …/events
+ * The invitation token is shown exactly once, right after creation, for the administrator to hand over through a
+ * trusted channel; it is held only in this component's memory and discarded on dismiss (never stored or logged).
+ */
+import { useCallback, useId, useState } from "react";
+import { invitationLink } from "../../lib/sign-in-link";
+import type { BrandOut, InvitationIn } from "../../contracts/generated";
+import type { ApiMode } from "../../lib/mode";
+import { EMAIL, INVITATION_STATUSES, INVITE_ROLES, MEMBER_TRANSITIONS, TTL_MAX_H, TTL_MIN_H, invitationsApi, memberLifecycleApi, type InvitationCreated, type InvitationOut } from "../../lib/onboarding-client";
+import type { TeamMember } from "../../lib/multiclient-client";
+import { formatUtc, humanize } from "../../lib/format";
+import { NOT_REPORTED, reported } from "../../lib/reported";
+import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { useSandbox } from "../../lib/use-sandbox";
+import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
+import { SectionState } from "../ui/resource";
+import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+
+const SAFE_ACTOR = /^[A-Za-z0-9_.:@-]{3,128}$/;
+const ACCOUNT_ID = /^[A-Za-z0-9_.:-]{2,64}$/;
+
+function avail<T>(p: Promise<T>) {
+  return p.then((data) => ({ available: true as const, data }));
+}
+
+/** "a, b" → ["a","b"]; blank → null (unrestricted). */
+export function parseAccountIds(v: string): { ids: string[] | null; error: string | null } {
+  const parts = v
+    .split(/[\s,]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!parts.length) return { ids: null, error: null };
+  const bad = parts.find((x) => !ACCOUNT_ID.test(x));
+  if (bad) return { ids: null, error: `Account scope: "${bad}" is not an account id` };
+  if (parts.length > 50) return { ids: null, error: "Account scope: at most 50 accounts" };
+  return { ids: [...new Set(parts)], error: null };
+}
+
+export function invitationErrors(v: { actor: string; name: string; roles: string[]; brand: string; email: string; subject: string; ttl: string; accounts: string }): string[] {
+  const e: string[] = [];
+  if (!SAFE_ACTOR.test(v.actor.trim())) e.push("Actor id: 3–128 letters, digits or . _ : @ -");
+  if (!v.name.trim()) e.push("Display name: required");
+  if (v.roles.length === 0) e.push("Roles: choose at least one");
+  if (v.roles.includes("tenant_admin") && v.brand) e.push("A tenant_admin is tenant-wide: choose All brands");
+  if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: not an email address");
+  if (!v.email.trim() && !v.subject.trim()) e.push("Identity: give the invitee's verified email or their identity-provider subject");
+  if (v.ttl.trim()) {
+    const n = Number(v.ttl);
+    if (!Number.isInteger(n) || n < TTL_MIN_H || n > TTL_MAX_H) e.push(`Expiry: a whole number of hours from ${TTL_MIN_H} to ${TTL_MAX_H}`);
+  }
+  const acc = parseAccountIds(v.accounts);
+  if (acc.error) e.push(acc.error);
+  return e;
+}
+
+export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
+  const tid = scope.tenantId as string;
+  const [status, setStatus] = useState("");
+  const load = useCallback(() => avail(invitationsApi.list(tid, status || null)), [tid, status]);
+  const list = useSandbox(mode, load);
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.teamAdmin);
+  const act = useAction();
+  const [created, setCreated] = useState<InvitationCreated | null>(null);
+  const [revoking, setRevoking] = useState<InvitationOut | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const sid = useId();
+  return (
+    <section className="card" aria-labelledby="inv-h" data-testid="ws-invitations">
+      <div className="card-head">
+        <div>
+          <h2 id="inv-h">Invitations</h2>
+          <p>Single-use links bound to the invitee&apos;s identity. The person signs in with the identity provider; nothing grants access before that.</p>
+        </div>
+        <div className="field" style={{ minWidth: 160 }}>
+          <label htmlFor={sid}>Status</label>
+          <select id={sid} className="select" data-testid="inv-filter" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All</option>
+            {INVITATION_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {humanize(s)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="card-body stack">
+        {created ? <TokenOnce client={tid} inv={created} onDismiss={() => setCreated(null)} /> : null}
+        <SectionState state={list.state} retry={list.retry} what="Invitations" contract="GET /sandbox/v1/clients/{tenant_id}/invitations" testId="inv-state">
+          {(d) =>
+            d.items.length === 0 ? (
+              <EmptyState title="No invitations reported" testId="inv-empty" />
+            ) : (
+              <div className="table-wrap">
+                <table data-testid="inv-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Invitee</th>
+                      <th scope="col">Roles · scope</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Expires</th>
+                      <th scope="col">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.items.map((i) => (
+                      <tr key={i.invitation_id} data-testid="inv-row" data-invitation={i.invitation_id} data-status={i.status}>
+                        <td>
+                          <div className="cell-title">{i.display_name}</div>
+                          <div className="cell-sub">
+                            <code>{i.actor_id}</code> · {i.email_normalized ?? (i.subject_binding ? "subject-bound" : "no identity binding")}
+                          </div>
+                        </td>
+                        <td className="small">
+                          {i.roles.map(humanize).join(", ")}
+                          <div className="cell-sub">
+                            {i.brand_id ?? "All brands"}
+                            {i.account_ids?.length ? ` · accounts ${i.account_ids.join(", ")}` : ""}
+                          </div>
+                        </td>
+                        <td>
+                          <StatusBadge value={i.status === "pending" ? "pending" : i.status === "accepted" ? "ok" : "failed"} label={humanize(i.status)} />
+                          {i.failed_attempts > 0 ? <div className="cell-sub">{i.failed_attempts} failed identity check(s)</div> : null}
+                        </td>
+                        <td className="small">{formatUtc(i.expires_at)}</td>
+                        <td>
+                          <button type="button" className="btn btn-sm btn-danger" data-testid="inv-revoke" disabled={!!block || act.busy || i.status !== "pending"} onClick={() => setRevoking(i)}>
+                            Revoke
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          }
+        </SectionState>
+        <InvitationForm
+          key={formKey}
+          brands={scope.client.state.data?.brands ?? []}
+          busy={act.busy}
+          disabledReason={block}
+          onSubmit={(body) =>
+            void act
+              .run(async () => {
+                const r = await invitationsApi.create(tid, body);
+                setCreated(r);
+                setFormKey((k) => k + 1);
+                return `Invitation for ${r.actor_id} created; it expires ${formatUtc(r.expires_at)}.`;
+              })
+              .then(list.refresh)
+          }
+        />
+        <RoleNote reason={block} testId="inv-role-note" />
+        <ActionStatus a={act} testId="inv-action" />
+      </div>
+      {revoking ? (
+        <ReasonDialog
+          title={`Revoke the invitation for ${revoking.display_name}?`}
+          confirmLabel="Revoke invitation"
+          tone="danger"
+          busy={act.busy}
+          testId="inv-revoke-dialog"
+          onCancel={() => setRevoking(null)}
+          onConfirm={(reason) =>
+            void act
+              .run(async () => {
+                const r = await invitationsApi.revoke(tid, revoking.invitation_id, revoking.version, reason);
+                return `Invitation ${r.status}.`;
+              })
+              .then(() => {
+                setRevoking(null);
+                list.refresh();
+              })
+          }
+        >
+          <p>A revoked invitation is final; the roster entry it created is removed. Version {revoking.version} is sent so a concurrent change is refused.</p>
+        </ReasonDialog>
+      ) : null}
+    </section>
+  );
+}
+
+function TokenOnce({ client, inv, onDismiss }: { client: string; inv: InvitationCreated; onDismiss: () => void }) {
+  const [copied, setCopied] = useState<"no" | "yes" | "link" | "failed">("no");
+  const token = inv.token;
+  if (token == null) {
+    // Idempotent replay of an earlier create: the backend never re-reveals a token (it keeps only its hash).
+    return (
+      <div className="notice warn" role="status" data-testid="inv-token-replayed">
+        <span>
+          This invitation for {inv.display_name} was already created by an earlier identical request. Its token was shown only
+          on that first response and cannot be shown again; revoke it and invite again if the token was lost.
+        </span>
+        <button type="button" className="btn btn-sm" onClick={onDismiss}>Dismiss</button>
+      </div>
+    );
+  }
+  const link = invitationLink(window.location.origin, { client, token });
+  const copy = (text: string, what: "yes" | "link") => {
+    const done = navigator.clipboard?.writeText(text);
+    if (!done) return setCopied("failed");
+    done.then(
+      () => setCopied(what),
+      () => setCopied("failed"),
+    );
+  };
+  return (
+    <div className="notice warn" role="region" aria-label="Invitation token, shown once" data-testid="inv-token-once">
+      <div className="stack" style={{ gap: "0.5rem", width: "100%" }}>
+        <strong>Shown once: hand this invitation link to {inv.display_name} through a trusted channel.</strong>
+        <span className="small">The system keeps only its hash; it cannot be shown again. It works only for the identity it is bound to, and expires {formatUtc(inv.expires_at)}.</span>
+        <code className="mono" data-testid="inv-link" style={{ overflowWrap: "anywhere" }}>
+          {link}
+        </code>
+        <span className="small">The token in it, on its own:</span>
+        <code className="mono" data-testid="inv-token" style={{ overflowWrap: "anywhere" }}>
+          {token}
+        </code>
+        <div className="btn-row">
+          <button type="button" className="btn btn-sm" data-testid="inv-link-copy" onClick={() => copy(link, "link")}>
+            {copied === "link" ? "Link copied" : "Copy link"}
+          </button>
+          <button type="button" className="btn btn-sm" data-testid="inv-token-copy" onClick={() => copy(token, "yes")}>
+            {copied === "yes" ? "Copied" : copied === "failed" ? "Copy failed: select the text" : "Copy token"}
+          </button>
+          <button type="button" className="btn btn-sm btn-primary" data-testid="inv-token-dismiss" onClick={onDismiss}>
+            I have handed it over: hide it
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; onSubmit: (b: InvitationIn) => void }) {
+  const id = useId();
+  const [actor, setActor] = useState("");
+  const [name, setName] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  const [brand, setBrand] = useState("");
+  const [email, setEmail] = useState("");
+  const [subject, setSubject] = useState("");
+  const [ttl, setTtl] = useState("");
+  const [accounts, setAccounts] = useState("");
+  const errs = invitationErrors({ actor, name, roles, brand, email, subject, ttl, accounts });
+  return (
+    <form
+      className="card card-pad stack"
+      data-testid="inv-form"
+      aria-labelledby={`${id}-h`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (errs.length || disabledReason) return;
+        const acc = parseAccountIds(accounts).ids;
+        onSubmit({
+          actor_id: actor.trim(),
+          display_name: name.trim(),
+          roles,
+          brand_id: brand || null,
+          ...(acc ? { account_ids: acc } : {}),
+          ...(email.trim() ? { email: email.trim() } : {}),
+          ...(subject.trim() ? { subject: subject.trim() } : {}),
+          ...(ttl.trim() ? { expires_in_hours: Number(ttl) } : {}),
+        });
+      }}
+    >
+      <h3 id={`${id}-h`}>Invite a person</h3>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={`${id}-a`}>Actor id</label>
+          <input id={`${id}-a`} className="input" data-testid="inv-actor" value={actor} maxLength={128} onChange={(e) => setActor(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-n`}>Display name</label>
+          <input id={`${id}-n`} className="input" data-testid="inv-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-e`}>Verified email</label>
+          <input id={`${id}-e`} className="input" type="email" autoComplete="off" data-testid="inv-email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} aria-describedby={`${id}-e-h`} />
+          <span id={`${id}-e-h`} className="field-hint">The identity provider must assert this email as verified (exact match, no aliases).</span>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-s`}>Identity-provider subject (optional)</label>
+          <input id={`${id}-s`} className="input" autoComplete="off" data-testid="inv-subject" value={subject} maxLength={255} onChange={(e) => setSubject(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-b`}>Brand scope</label>
+          <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
+            <option value="">All brands (tenant-wide)</option>
+            {brands.map((b) => (
+              <option key={b.brand_id} value={b.brand_id}>
+                {b.name} ({b.brand_id})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-x`}>Account scope (optional)</label>
+          <input id={`${id}-x`} className="input" data-testid="inv-accounts" value={accounts} placeholder="all accounts" onChange={(e) => setAccounts(e.target.value)} aria-describedby={`${id}-x-h`} />
+          <span id={`${id}-x-h`} className="field-hint">Account ids separated by commas; empty = every account in the scope. It only ever narrows.</span>
+        </div>
+        <div className="field">
+          <label htmlFor={`${id}-t`}>Expires after (hours)</label>
+          <input id={`${id}-t`} className="input" inputMode="numeric" data-testid="inv-ttl" value={ttl} placeholder="72" onChange={(e) => setTtl(e.target.value)} />
+        </div>
+      </div>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend className="field-label">Roles</legend>
+        <div className="chip-row">
+          {INVITE_ROLES.map((r) => (
+            <label key={r} className="check-row">
+              <input type="checkbox" data-testid={`inv-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {humanize(r)}
+            </label>
+          ))}
+        </div>
+        <span className="field-hint">Effective roles are the identity provider&apos;s roles AND these; privileged roles need MFA. financial_reviewer signs regulated content.</span>
+      </fieldset>
+      {errs.length ? (
+        <ul className="muted small" data-testid="inv-errors">
+          {errs.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      ) : null}
+      <div>
+        <button type="submit" className="btn btn-primary" data-testid="inv-create" disabled={busy || errs.length > 0 || !!disabledReason}>
+          Create invitation
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---- member lifecycle -----------------------------------------------------------------------------------------
+const VERB: Record<string, string> = { active: "Reactivate", suspended: "Suspend", removed: "Remove" };
+
+export function MemberLifecycle({ tid, m, block, busyOuter, onChanged }: { tid: string; m: TeamMember; block: string | null; busyOuter: boolean; onChanged: () => void }) {
+  const act = useAction();
+  const [to, setTo] = useState<"active" | "suspended" | "removed" | null>(null);
+  const [history, setHistory] = useState(false);
+  const allowed = MEMBER_TRANSITIONS[m.status ?? ""] ?? [];
+  const versionKnown = typeof m.version === "number";
+  return (
+    <div className="stack" style={{ gap: "0.35rem" }}>
+      <div className="btn-row">
+        {allowed.map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={`btn btn-sm ${t === "active" ? "btn-success" : t === "removed" ? "btn-danger" : ""}`}
+            data-testid={`team-lc-${t}`}
+            disabled={!!block || act.busy || busyOuter || !versionKnown}
+            onClick={() => setTo(t)}
+          >
+            {VERB[t]}
+          </button>
+        ))}
+        <button type="button" className="btn btn-sm btn-ghost" data-testid="team-history" aria-expanded={history} onClick={() => setHistory((v) => !v)}>
+          {history ? "Hide history" : "History"}
+        </button>
+      </div>
+      <ActionStatus a={act} testId="team-lc" />
+      {history ? <MemberEvents tid={tid} actorId={m.actor_id} /> : null}
+      {to ? (
+        <ReasonDialog
+          title={`${VERB[to]} ${m.display_name || m.actor_id}?`}
+          confirmLabel={VERB[to]}
+          tone={to === "active" ? "success" : "danger"}
+          busy={act.busy}
+          testId="team-lc-dialog"
+          onCancel={() => setTo(null)}
+          onConfirm={(reason) =>
+            void act
+              .run(async () => {
+                const r = await memberLifecycleApi.transition(tid, m.actor_id, to, m.version as number, reason);
+                return `${m.actor_id} is now ${reported(r.status ?? null)}.`;
+              })
+              .then((ok) => {
+                // The dialog closes either way so a refusal (e.g. LAST_ADMIN) is visible in the row; reload only on success.
+                setTo(null);
+                if (ok) onChanged();
+              })
+          }
+        >
+          <p>
+            {to === "removed"
+              ? "Removal is final: every session of this person is revoked, their client memberships and pending invitations end, and the roster entry cannot come back."
+              : to === "suspended"
+                ? "Every session of this person is revoked at once; they cannot act for this client until reactivated. The last active administrator cannot be suspended (LAST_ADMIN)."
+                : "The person regains the roles listed for them at their next sign-in."}
+          </p>
+        </ReasonDialog>
+      ) : null}
+    </div>
+  );
+}
+
+function MemberEvents({ tid, actorId }: { tid: string; actorId: string }) {
+  const load = useCallback(() => avail(memberLifecycleApi.events(tid, actorId)), [tid, actorId]);
+  const ev = useSandbox("connected-sandbox", load);
+  return (
+    <SectionState state={ev.state} retry={ev.retry} what="Member history" contract="GET /sandbox/v1/clients/{tenant_id}/team/{actor_id}/events" testId="team-events-state">
+      {(d) =>
+        d.items.length === 0 ? (
+          <p className="small muted" data-testid="team-events-empty">
+            No lifecycle events reported.
+          </p>
+        ) : (
+          <ol className="list small" data-testid="team-events">
+            {d.items.map((e, i) => (
+              <li key={e.event_id ?? i} className="list-row" data-testid="team-event">
+                <span>
+                  {reported(e.from_status)} → <strong>{reported(e.to_status)}</strong> · {e.reason ?? NOT_REPORTED}
+                </span>
+                <span className="muted">
+                  {e.created_at ? formatUtc(e.created_at) : NOT_REPORTED} · {reported(e.changed_by)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    </SectionState>
+  );
+}
+
+export function AccountScopeNote() {
+  return (
+    <Notice tone="info">
+      Brand and account scope only ever narrow access: an account-scoped member sees and acts only on the listed accounts (publishing accounts and automations); the system
+      re-checks every request.
+    </Notice>
+  );
+}

@@ -193,6 +193,8 @@ def test_youtube_entry_drafts_w09_grounded_in_entry(client, planned):
 
 
 def test_whatsapp_entry_full_pipeline_prepares_never_publishes(client, planned, admin_engine):
+    with admin_engine.connect() as c:  # other test files may have left records: only a new one counts
+        published_before = c.execute(text("SELECT count(*) FROM publish_records")).scalar_one()
     _, entries = planned
     wa = sorted((e for e in entries if e["platform"] == "whatsapp"), key=lambda e: e["planned_date"])
     assert len(wa) >= 2
@@ -231,7 +233,7 @@ def test_whatsapp_entry_full_pipeline_prepares_never_publishes(client, planned, 
     with pytest.raises(DBAPIError), admin_engine.begin() as c:
         c.execute(text("UPDATE calendar_events SET kind='x' WHERE entry_id=:e"), {"e": uuid.UUID(first["entry_id"])})
     with admin_engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == 0
+        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == published_before
 
     # gap conflict: a second approved entry moved 30 minutes after the prepared one is HELD, nothing prepared
     _draft_and_approve(client, second["entry_id"])
@@ -315,6 +317,8 @@ def test_carousel_entry_runs_w10_specs_then_prepares_never_publishes(client, adm
     """W10: a manual carousel entry -> 6 executable steps (specifications only, nothing rendered) -> human
     approval of the exact package hash -> W14 preparation. A static post on YouTube is accepted; a text
     post format is refused for YouTube."""
+    with admin_engine.connect() as c:  # other test files may have left records: only a new one counts
+        published_before = c.execute(text("SELECT count(*) FROM publish_records")).scalar_one()
     day = (START + timedelta(days=80)).isoformat()
     body = {"brand_id": B2, "property_id": P_B2, "channel_id": WA3, "planned_date": day, "slot_local": "12:00",
             "topic": "Risk management for forex beginners", "category": "forex", "format": "carousel"}
@@ -345,7 +349,7 @@ def test_carousel_entry_runs_w10_specs_then_prepares_never_publishes(client, adm
     sx = r.json()["execution"]
     assert sx["spec_workflow_id"] == "W14" and sx["status"] == "PREPARED" and sx["published"] is False, sx
     with admin_engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == 0
+        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == published_before
 
 
 def test_channel_config(client):

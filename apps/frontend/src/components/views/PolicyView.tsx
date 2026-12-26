@@ -20,8 +20,18 @@ import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { RegistriesPanel } from "./RegistriesPanel";
+import { countText, lengthText } from "../../lib/reported";
 
 type RuleKind = PolicyRuleIn["rule"];
+
+/** W26 action counts exactly as the backend reported them; an absent list or count reads "not reported", never 0. */
+export function policyActionSummary(r: PolicyChangeResult): string {
+  return (
+    `${lengthText(r.revoked_approval_ids)} approval(s) revoked, ${lengthText(r.held_entry_ids)} entr(y/ies) held, ` +
+    `${lengthText(r.cancelled_intent_ids)} prepared schedule(s) cancelled, ${lengthText(r.retracted_item_ids)} memory item(s) retracted, ` +
+    `${lengthText(r.flagged_approval_ids)} flagged, ${countText(r.kept_count)} kept`
+  );
+}
 type Platform = NonNullable<PolicyRuleIn["platform"]>;
 
 /** What each rule does. ``platform_enabled`` and ``other`` are offered so a request can be recorded, but the
@@ -93,9 +103,9 @@ function ruleReady(r: DraftRule): boolean {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Compliance"
+      eyebrow="Operations"
       title="Policy & Rights"
-      subtitle="W26: a rule, licence or jurisdiction change becomes a new, hashed policy version. Approvals it invalidates are revoked, linked calendar entries held, prepared schedules cancelled and memory built on expired sources retracted. A human then confirms or reverts the version. Policy only gets stricter here, and nothing is published."
+      subtitle="Record a changed rule, licence or law. Approvals and plans it makes invalid are taken back at once; a person then confirms or withdraws the change. Rules can only become stricter here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -312,7 +322,7 @@ function ChangeForm({ brandId, onDone }: { brandId: string; onDone: () => void }
         </label>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !ready} data-testid="policy-submit">
-            <Icon name="shield" size={14} /> {busy ? "Applying…" : "Apply change (W26)"}
+            <Icon name="shield" size={14} /> {busy ? "Applying…" : "Apply change"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -320,9 +330,7 @@ function ChangeForm({ brandId, onDone }: { brandId: string; onDone: () => void }
           <div role="status" data-testid="policy-result" data-status={result.status}>
             {result.status === "AWAITING_APPROVAL" ? (
               <Notice tone="ok" icon="shield">
-                Policy v{result.version} applied: {result.revoked_approval_ids?.length ?? 0} approval(s) revoked, {result.held_entry_ids?.length ?? 0} entr(y/ies) held,{" "}
-                {result.cancelled_intent_ids?.length ?? 0} prepared schedule(s) cancelled, {result.retracted_item_ids?.length ?? 0} memory item(s) retracted,{" "}
-                {result.flagged_approval_ids?.length ?? 0} flagged, {result.kept_count ?? 0} kept.
+                Policy v{result.version ?? "(version not reported)"} applied: {policyActionSummary(result)}.
                 {result.override_refused ? " The override request was refused." : ""} Nothing was published.{" "}
                 <Link href="/approvals">Confirm or reject the version in Approvals</Link>.
               </Notice>
@@ -382,7 +390,7 @@ function ConnectedPolicy() {
         )}
         <div className="grid grid-kpi">
           <KpiCard label="Current version" value={p.current ? `v${p.current.version}` : "none"} note={`${p.versions.length} version(s) recorded`} icon="shield" testId="kpi-policy-version" />
-          <KpiCard label="Rules in force" value={p.current?.rules.length ?? 0} note="Built-in content rules always apply too" icon="check" />
+          <KpiCard label="Rules in force" value={p.current ? lengthText(p.current.rules) : "none"} note="Built-in content rules always apply too" icon="check" testId="kpi-policy-rules" />
           <KpiCard label="Platforms disabled" value={p.disabled_platforms.length} note="Refused at planning" icon="lock" tone={p.disabled_platforms.length ? "amber" : ""} />
         </div>
         <CurrentPolicy policy={p} />
@@ -445,7 +453,7 @@ export function PolicyView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">Brand policy versions are stored by the local backend. Offline Demo Mode has no policy to show.</Notice>
+        <Notice tone="warn">Brand policy versions are stored by the system. Offline Demo Mode has no policy to show.</Notice>
         <RegistriesPanel mode={mode} brandId="" />
       </>
     );

@@ -11,7 +11,7 @@ append-only ``provider_activation_records`` (+ ``staging_eval_authorizations``),
   authorize        owner (account_owner): provider approval for the staging evaluation + model allow-list + the
                    named-human staging authorization; writes the registry decision override (gateway settings file).
   billing-approve  independent billing_approver (not the authorizer, not the operator): total/request/run/daily
-                   limits <= the USD 5 proposal (lower allowed), expiry <= 7 days.
+                   limits <= the USD 10 proposal (lower allowed), expiry <= 7 days.
   go               named human (account_owner, not the operator): GO for ONE bounded run (requests, microcredits).
   revoke           anyone: end GO / PROVIDER_APPROVE / BILLING_APPROVE / OWNER_VERIFY / ALL (never blocked).
   kill             anyone: emergency shutdown of the tenant's staging evaluation (resume needs an authorizer).
@@ -37,8 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 EXIT_OK, EXIT_REFUSED = 0, 2
 PROVIDER = "openai"
 # Environment markers of non-human sessions (AI coding agents, CI). Presence refuses every recording command.
-AGENT_MARKERS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_AGENT_SDK", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
-                 "CURSOR_AGENT", "AIDER_MODEL", "GITHUB_ACTIONS", "CI")
+# (``brain_nexus.core.human_session.AGENT_MARKERS``: one list for the commands and for every paid start)
 
 
 def emit(obj: dict[str, Any]) -> None:
@@ -47,7 +46,9 @@ def emit(obj: dict[str, Any]) -> None:
 
 def human_guard(stdin: Any, stdout: Any, environ: dict[str, str] | os._Environ) -> str | None:
     """None when an interactive human terminal is plausible; else a stable refusal code."""
-    if any(environ.get(m) for m in AGENT_MARKERS):
+    from brain_nexus.core.human_session import is_agent_session
+
+    if is_agent_session(environ):
         return "AGENT_OR_CI_SESSION"
     try:
         if not (stdin.isatty() and stdout.isatty()):
@@ -121,7 +122,7 @@ def _backup(path: Path) -> None:
 # ---- pure transforms (tested) ----------------------------------------------------------------------------------------
 def verify_config(data: dict[str, Any], *, full_name: str, today: str) -> tuple[dict[str, Any], list[str]]:
     """AI_DOCS_READ -> OWNER_VERIFIED for routes, purpose routes and rates; enable the adapter. Returns the new data
-    and the routed model ids. Image ceilings stay as they are (a null ceiling stays UNKNOWN = refused)."""
+    and the routed model ids. A published image ceiling is verified with the rest; a null one stays UNKNOWN = refused."""
     import copy
 
     out = copy.deepcopy(data)
@@ -135,6 +136,9 @@ def verify_config(data: dict[str, Any], *, full_name: str, today: str) -> tuple[
     for r in out.get("rates", []) or []:
         if r.get("source") == "AI_DOCS_READ":
             r["source"] = "OWNER_VERIFIED"
+    for c in out.get("image_cost_ceilings", []) or []:
+        if c.get("source") == "AI_DOCS_READ" and c.get("max_microcredits_per_image"):
+            c["source"] = "OWNER_VERIFIED"
     out.setdefault("providers", {}).setdefault(PROVIDER, {})["enabled"] = True
     gen = out.setdefault("_generated", {})
     gen.update(owner_verified=True, owner_verified_by=full_name, owner_verified_at=today, provider_enabled=True)
@@ -151,6 +155,11 @@ def review_table(data: dict[str, Any]) -> list[str]:
         lines.append(f"  {r['model_id']:<24} unit {r['unit']:<9} in {r['input_microcredits_per_unit']} cached "
                      f"{r.get('cached_input_microcredits_per_unit')} cache-write {r.get('cache_write_microcredits_per_unit')}"
                      f" out {r['output_microcredits_per_unit']}  [{r['source']}]")
+    ceil = [c for c in data.get("image_cost_ceilings", []) or [] if c.get("max_microcredits_per_image")]
+    if ceil:
+        lines.append("Most one picture may cost (microcredits, the prompt included):")
+        lines += [f"  {c['model_id']:<24} {c['size']:<10} {c['quality']:<7} {c['max_microcredits_per_image']}  "
+                  f"[{c['source']}]" for c in ceil]
     gen = data.get("_generated", {})
     lines.append("Official pages to re-check:")
     lines += [f"  {u}" for u in gen.get("sources", [])]
@@ -158,9 +167,51 @@ def review_table(data: dict[str, Any]) -> list[str]:
 
 
 # ---- commands -------------------------------------------------------------------------------------------------------
+def cmd_owner_verify_cloudinary(args: argparse.Namespace, io: dict[str, Any]) -> int:
+    """Mission 41 lane B: the owner verifies the Cloudinary media store config (delivery type, tenants, cost basis,
+    plan limits); its canonical SHA-256 is recorded. Nothing is sent to Cloudinary."""
+    from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.media import cloudinary_store as cs
+
+    path = cs.default_config_path(os.environ)
+    try:
+        s = cs.StoreSettings.load(path)
+    except cs.CloudinaryNotConfigured as e:
+        emit({"event": "refused", "codes": [e.code], "reasons": [e.message], "network_calls": 0,
+              "next": "./dev.sh cloudinary prepare-config --tenant <tenant>"})
+        return EXIT_REFUSED
+    if probs := cs.settings_problems(s):
+        emit({"event": "refused", "codes": probs, "network_calls": 0, "reasons": [
+            "edit the store config first: cost_basis needs your decision (OWNER_ATTESTED_FREE_PLAN or a rate card), "
+            "private delivery needs strict_transformations_confirmed"]})
+        return EXIT_REFUSED
+    if args.tenant not in s.allowed_tenants:
+        emit({"event": "refused", "codes": ["TENANT_NOT_ALLOWLISTED"], "network_calls": 0})
+        return EXIT_REFUSED
+    print("\n".join([f"Cloudinary media store config (sha256 {s.config_sha256()}):",
+                     f"  environment {s.environment}  public id root {s.public_id_root}  delivery {s.delivery_type}",
+                     f"  tenants {list(s.allowed_tenants)}  cost basis {s.cost_basis}  rate card {s.rate_card}",
+                     f"  plan limits (bytes) {s.max_bytes}  client URLs {s.direct_download_urls} "
+                     f"(ttl <= {s.max_download_url_ttl_s}s)", "Documentation the store follows:"]
+                    + [f"  {u}" for u in cs.DOCS]), file=io["stdout"], flush=True)
+    if (why := confirm("VERIFY THIS CLOUDINARY MEDIA STORE CONFIG", args.name, **_cio(io))) is not None:
+        return _refused(why)
+    db, settings = io["db_factory"]()
+    p = _principal(args.actor_id, "account_owner", args.tenant)
+    seq = act.owner_verify(db, settings, p, _human(args, "account_owner"), provider_id=PROVIDER,
+                           config_sha256=s.config_sha256(), models=[cs.CAPABILITY],
+                           expires_at=_expires(days=args.expires_days), evidence_ref=args.evidence_ref)
+    emit({"event": "owner-verified", "seq": seq, "config_sha256": s.config_sha256(), "models": [cs.CAPABILITY],
+          "network_calls": 0})
+    return EXIT_OK
+
+
 def cmd_owner_verify(args: argparse.Namespace, io: dict[str, Any]) -> int:
     from brain_nexus.connectors import activation_b91 as act
     from brain_nexus.connectors import model_routing as mr
+
+    if PROVIDER == "cloudinary":
+        return cmd_owner_verify_cloudinary(args, io)
 
     path = _config_path()
     if not path.is_file():
@@ -202,6 +253,9 @@ def cmd_authorize(args: argparse.Namespace, io: dict[str, Any]) -> int:
     seq, auth_seq = act.provider_approve(db, settings, p, _human(args, "account_owner"), provider_id=PROVIDER,
                                          allowed_models=models, expires_at=_expires(days=args.expires_days),
                                          evidence_ref=args.evidence_ref)
+    if PROVIDER == "cloudinary":  # the media store is not routed through the provider gateway: no override file
+        emit({"event": "provider-approved", "seq": seq, "staging_authorization_seq": auth_seq, "models": models})
+        return EXIT_OK
     gpath = _gateway_settings_path()
     cur = json.loads(gpath.read_text(encoding="utf-8")) if gpath.is_file() else {}
     _backup(gpath)
@@ -215,7 +269,7 @@ def cmd_authorize(args: argparse.Namespace, io: dict[str, Any]) -> int:
 def cmd_billing_approve(args: argparse.Namespace, io: dict[str, Any]) -> int:
     from brain_nexus.connectors import activation_b91 as act
 
-    b = act.PROPOSED_BUDGET
+    b = act.proposed_budget(PROVIDER)
     lim = {"max_microcredits": args.max_microcredits or b.max_microcredits,
            "per_request_max_microcredits": args.per_request or b.per_request_max_microcredits,
            "per_run_max_microcredits": args.per_run or b.per_run_max_microcredits,
@@ -299,7 +353,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tenant", default="tenant-sandbox")
     # 2026-12-21 office HeyGen lane: the same human-only records for the HeyGen pilot (P06). Default unchanged.
-    ap.add_argument("--provider", default="openai", choices=["openai", "heygen"])
+    ap.add_argument("--provider", default="openai",  # M39 lane E: elevenlabs (P07); M41 lane B: cloudinary (OP-12)
+                    choices=["openai", "heygen", "elevenlabs", "cloudinary"])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def human(sp: argparse.ArgumentParser) -> None:
@@ -383,6 +438,11 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     args = build_parser().parse_args(argv)
     global PROVIDER
     PROVIDER = args.provider
+    if getattr(args, "cmd", None) == "authorize" and PROVIDER == "cloudinary" and args.models is not None and \
+            sorted({m.strip() for m in args.models.split(",") if m.strip()}) != ["cloudinary-media-store"]:
+        emit({"event": "refused", "codes": ["MODEL_NOT_ALLOWLISTED"], "network_calls": 0,
+              "reasons": ["the Cloudinary media store has one capability: --models cloudinary-media-store"]})
+        return EXIT_REFUSED
     if getattr(args, "cmd", None) == "authorize" and args.models is None:
         if PROVIDER != "openai":
             emit({"event": "refused", "codes": ["MODELS_REQUIRED"], "network_calls": 0,

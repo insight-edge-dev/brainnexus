@@ -11,12 +11,16 @@
  * - Profiles (GET /creative/profiles): YouTube Shorts / long-form profiles are PROPOSED, never approvals.
  * - Tools (POST /creative/subtitles/validate, /creative/rights/check): pure checks, disabled offline. Rights not
  *   provably cleared (UNKNOWN included) are BLOCKED for publish.
+ * - Storage (GET /creative/lifecycle; Mission 41 lane B, operator OP-12, PROPOSED beyond RC4): the storage backend
+ *   (local, S3 or Cloudinary), each registered asset's provider identity (public id + version, never a URL) with its
+ *   SYNTHETIC/REAL label, and the brand's usage from the NON_BILLABLE ledger (prices PENDING_OWNER; "Not reported" is
+ *   never shown as zero). 503 CLOUDINARY_NOT_AUTHORIZED reads as "media store not configured" with the backend's codes.
  * Rendered locally by the backend: an SVG storyboard contact sheet and a PNG layout wireframe only. Video, voice,
  * thumbnails, music and encoding are manifests. No upload, generation, render, publish or licence-grant control here.
  */
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { AssetLifecycleResponse, BrandList, LifecycleBody } from "../../contracts/generated";
+import type { AssetLifecycleResponse, BrandList, LifecycleBody, LifecycleListResponse } from "../../contracts/generated";
 import {
   MEDIA_LICENSE_STATUSES,
   MEDIA_SOURCE_KINDS,
@@ -39,6 +43,10 @@ import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { RenderPanel } from "./MediaRender";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
+import { OwnRecordsOnly } from "../ClientReadGate";
+import { ScopeRequired } from "../ScopeRequired";
+import { downloadName } from "../../lib/media-status";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -58,9 +66,9 @@ const NO_BRAND: StoreResult<CreativeAssetList> = { state: "UNAVAILABLE", reason:
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Workspace · Media"
-      title="Media Library"
-      subtitle="Stored media for the brand in scope, inspected from file headers, with PROPOSED platform profiles and rights/subtitle checks. Nothing is rendered, played, uploaded, generated, licensed or published from this page."
+      eyebrow="Media"
+      title="Media Tools"
+      subtitle="Look at the stored files of a brand in detail: format, size, sound, subtitles, rights and whether they fit each platform. For browsing, use the Media Library."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -95,7 +103,7 @@ function StoreState<T>({ r, what, contract, testId, children }: { r: StoreResult
       <div className="notice warn" data-testid={testId} data-state="STORE_NOT_CONFIGURED">
         <Icon name="database" size={16} />
         <div>
-          <strong>Media store not configured.</strong> The backend&apos;s local content-addressed store is disabled ({r.message}). Nothing is assumed and no sample is shown.
+          <strong>Media store not configured.</strong> The system&apos;s media store is not available ({r.message}). Nothing is assumed and no sample is shown.
         </div>
       </div>
     );
@@ -127,7 +135,7 @@ function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; of
   if (offline) {
     return (
       <p className="muted" data-testid="asset-preview" data-state="OFFLINE">
-        Preview and download need the backend media store (not available in Offline Demo Mode).
+        There is no preview or download in the offline demonstration.
       </p>
     );
   }
@@ -163,10 +171,10 @@ function MediaPreview({ a, brand, offline }: { a: StoredAsset; brand: string; of
             </p>
           )}
           <p className="small">
-            <a href={probe.url} download={`${a.sha256.slice(0, 12)}`} data-testid="asset-download">
+            <a href={probe.url} download={downloadName(a.sha256.slice(0, 12), { synthetic: true })} data-testid="asset-download">
               Download file
             </a>{" "}
-            <span className="muted">({formatInt(a.byte_size)} bytes, {probe.contentType ?? "type not reported"}) · <SyntheticLabel /></span>
+            <span className="muted">({formatInt(a.byte_size)} bytes, {probe.contentType ?? "type not reported"}) · <MediaBadge of={{ synthetic: true }} /></span>
           </p>
         </>
       )}
@@ -318,7 +326,7 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
   if (offline) {
     return (
       <p className="muted small" data-testid="asset-lifecycle" data-state="OFFLINE">
-        Lifecycle (retention, soft delete, purge request) needs the backend media register (not available in Offline Demo Mode).
+        How long a file is kept cannot be changed in the offline demonstration.
       </p>
     );
   }
@@ -341,6 +349,7 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
             {d.asset.expires_at ? ` (expires ${d.asset.expires_at})` : ""} · rights {d.asset.rights_status} · registered by {d.asset.registered_by}
             {d.asset.registered_human ? "" : " (not human)"} · physical purge: {humanize(d.physical_purge ?? "OWNER_OPERATION_PENDING")}
           </p>
+          <StorageLine a={d.asset} />
           <p className="small" style={{ margin: 0 }} data-testid="asset-lifecycle-publish" data-status={d.publish.status}>
             Publish eligibility: <span className="badge badge-bad">{d.publish.status}</span> {d.publish.reasons.join("; ")}. Approval effect {d.publish.approval_effect}.
           </p>
@@ -356,18 +365,173 @@ function AssetLifecycle({ sha, brand, offline }: { sha: string; brand: string; o
               ))}
             </ul>
           )}
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <input aria-label="Lifecycle reason" placeholder="Reason (recorded)" className="input" maxLength={256} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} data-testid="asset-lifecycle-reason" />
-            {LIFECYCLE_ACTIONS.filter((x) => x.when.includes(d.asset.state)).map((x) => (
-              <button key={x.action} type="button" className="btn btn-sm" disabled={busy} onClick={() => change(x.action)} data-testid={`asset-lifecycle-${x.action}`}>
-                {x.label}
-              </button>
-            ))}
-          </div>
+          <OwnRecordsOnly>
+            <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+              <input aria-label="Lifecycle reason" placeholder="Reason (recorded)" className="input" maxLength={256} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} data-testid="asset-lifecycle-reason" />
+              {LIFECYCLE_ACTIONS.filter((x) => x.when.includes(d.asset.state)).map((x) => (
+                <button key={x.action} type="button" className="btn btn-sm" disabled={busy} onClick={() => change(x.action)} data-testid={`asset-lifecycle-${x.action}`}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          </OwnRecordsOnly>
         </>
       )}
       {error && <Notice tone="bad">{error}</Notice>}
     </div>
+  );
+}
+
+// ---- Mission 41 lane B (operator OP-12, PROPOSED beyond RC4): the storage backend and provider identities ----------
+type StorageRecord = AssetLifecycleResponse["asset"];
+const BACKEND_LABEL: Record<LifecycleListResponse["store_backend"], string> = {
+  local: "Local content-addressed store",
+  s3: "S3-compatible object store",
+  cloudinary: "Cloudinary managed media store",
+};
+const STORAGE_OFFLINE: StoreResult<LifecycleListResponse> = { state: "UNAVAILABLE", reason: "not available in Offline Demo Mode" };
+const NO_BRAND_STORAGE: StoreResult<LifecycleListResponse> = { state: "UNAVAILABLE", reason: "no brand in scope" };
+const reported = (x: number | null | undefined, unit = "") => (x === null || x === undefined ? "Not reported" : `${formatInt(x)}${unit}`);
+
+/** Synthetic vs real is the provider object's own label: anything stored through a fake/test provider is SYNTHETIC. */
+function ObjectLabel({ synthetic }: { synthetic: boolean }) {
+  return (
+    <span className={`badge ${synthetic ? "badge-warn" : "badge-info"}`} data-testid="storage-object-label" data-synthetic={String(synthetic)}>
+      {synthetic ? "SYNTHETIC" : "REAL"}
+    </span>
+  );
+}
+
+/** One asset's storage identity: provider public id + version (never a URL; bytes go through the authorized routes). */
+function StorageLine({ a }: { a: StorageRecord }) {
+  const o = a.storage_object;
+  return (
+    <p className="small" style={{ margin: 0 }} data-testid="asset-storage" data-backend={a.backend} data-provider={o?.provider ?? "none"}>
+      Stored in <strong>{BACKEND_LABEL[a.backend]}</strong>
+      {o ? (
+        <>
+          {" "}· {o.provider} object <code data-testid="asset-storage-public-id">{o.public_id}</code> version {o.version} ({o.resource_type}, {o.delivery_type} delivery, {formatInt(o.bytes)} bytes
+          {o.etag ? `, etag ${o.etag.slice(0, 12)}` : ", etag not reported"}) <ObjectLabel synthetic={o.synthetic} />
+        </>
+      ) : (
+        " · no provider object recorded"
+      )}
+    </p>
+  );
+}
+
+function StorageSummary({ d }: { d: LifecycleListResponse }) {
+  const objs = d.items.flatMap((a) => (a.storage_object ? [{ a, o: a.storage_object }] : []));
+  const synthetic = objs.filter((x) => x.o.synthetic).length;
+  const u = d.storage_usage;
+  return (
+    <div className="stack" data-testid="media-storage-summary" data-backend={d.store_backend}>
+      <p style={{ margin: 0 }}>
+        System <strong data-testid="media-storage-backend">{BACKEND_LABEL[d.store_backend]}</strong>
+        {d.store_backend === "cloudinary"
+          ? ": authenticated delivery; PostgreSQL stays authoritative for ownership, lifecycle and rights; every real request needs the live human activation records."
+          : "."}
+      </p>
+      <p className="small muted" style={{ margin: 0 }} data-testid="media-storage-counts">
+        {formatInt(d.items.length)} registered asset(s) listed · {formatInt(objs.length)} with a provider object ({formatInt(synthetic)} test data, {formatInt(objs.length - synthetic)} real)
+      </p>
+      {u ? (
+        <dl className="kv" data-testid="media-storage-usage" data-state="RECORDED">
+          <dt>Uploads</dt>
+          <dd>
+            {formatInt(u.uploads)} settled · {formatInt(u.uploads_uncertain)} uncertain outcome(s) (looked up before any retry) · {reported(u.uploaded_bytes, " bytes")}
+          </dd>
+          <dt>Deliveries through the system</dt>
+          <dd>
+            {formatInt(u.deliveries)} · {reported(u.delivered_bytes, " bytes")} · {formatInt(u.client_urls_issued)} short-lived client URL(s) issued
+          </dd>
+          <dt>Stored</dt>
+          <dd>
+            {formatInt(u.stored_objects)} object(s) · {reported(u.stored_bytes, " bytes")} · {formatInt(u.purges)} operator purge(s)
+          </dd>
+          <dt>Derived operations</dt>
+          <dd>{reported(u.derived_operations)}</dd>
+          <dt>Price</dt>
+          <dd>
+            {humanize(u.price)} · {u.billing_scope}
+          </dd>
+        </dl>
+      ) : (
+        <p className="small muted" style={{ margin: 0 }} data-testid="media-storage-usage" data-state="NONE">
+          No Cloudinary usage recorded for this brand.
+        </p>
+      )}
+      {objs.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <caption>Where each file is kept</caption>
+            <thead>
+              <tr>
+                {["Asset", "Public id", "Version", "Type", "Bytes", "Label", "State"].map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {objs.slice(0, 25).map(({ a, o }) => {
+                return (
+                  <tr key={a.sha256} data-testid="storage-object" data-synthetic={String(o.synthetic)}>
+                    <th scope="row">
+                      <code title={a.sha256}>{shortId(a.sha256, 12)}</code> {a.label || ""}
+                    </th>
+                    <td>
+                      <code>{o.public_id}</code>
+                    </td>
+                    <td>{o.version}</td>
+                    <td>
+                      {o.resource_type} / {o.delivery_type}
+                    </td>
+                    <td>{formatInt(o.bytes)}</td>
+                    <td>
+                      <ObjectLabel synthetic={o.synthetic} />
+                    </td>
+                    <td>{a.state}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** GET /creative/lifecycle: the brand's storage backend, provider identities and usage (NON_BILLABLE, prices PENDING_OWNER). */
+function StorageCard({ mode, brand }: { mode: ApiMode; brand: string }) {
+  const offline = mode === "offline-demo";
+  const load = useCallback(() => (brand ? creativeApi.lifecycleList(brand) : Promise.resolve(NO_BRAND_STORAGE)), [brand]);
+  const res = useConsoleResource<StoreResult<LifecycleListResponse>>(mode, load, STORAGE_OFFLINE);
+  const s = res.state;
+  return (
+    <Card title="Storage" sub="Where the files of this brand are kept. They are opened only through this application, never by a public address." testId="media-storage">
+      {offline ? (
+        <p className="muted small" data-testid="media-storage-state" data-state="OFFLINE">
+          Where files are kept is not part of the offline demonstration.
+        </p>
+      ) : s.status === "error" && s.error ? (
+        <div data-testid="media-storage-state" data-state="ERROR">
+          <Notice tone="bad">
+            Storage register not available: {s.error.message} (<code>{s.error.error_code}</code>).
+          </Notice>
+        </div>
+      ) : !s.data ? (
+        <p className="muted small" data-testid="media-storage-state" data-state="LOADING">
+          Loading the storage register…
+        </p>
+      ) : (
+        <StoreState r={s.data} what="The media storage register" contract="GET /sandbox/v1/creative/lifecycle" testId="media-storage-state">
+          {(d) => <StorageSummary d={d} />}
+        </StoreState>
+      )}
+    </Card>
   );
 }
 
@@ -480,7 +644,7 @@ function SubtitleTool({ brand, offline }: { brand: string; offline: boolean }) {
   const dis = offline || busy;
   return (
     <Card title="Subtitle check" sub="Parses SRT/WebVTT text and checks ordering, overlap, cue length, line limits and reading speed. No speech recognition or machine translation." testId="subtitle-tool">
-      {offline && <Notice tone="warn">Offline Demo Mode: checks are disabled (no backend).</Notice>}
+      {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
       <div className="form-grid">
         <div className="field span-2">
           <label htmlFor={`${id}-t`}>Subtitle text</label>
@@ -553,10 +717,10 @@ function RightsTool({ brand, offline, defaultSha }: { brand: string; offline: bo
   const dis = offline || busy;
   return (
     <Card title="Rights check" sub="Deterministic publish-rights decision for one asset and one use. Anything not provably cleared — UNKNOWN included — is BLOCKED. A check grants nothing." testId="rights-tool">
-      {offline && <Notice tone="warn">Offline Demo Mode: checks are disabled (no backend).</Notice>}
+      {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
       <div className="form-grid">
         <div className="field span-2">
-          <label htmlFor={`${id}-s`}>Asset SHA-256</label>
+          <label htmlFor={`${id}-s`}>Asset checksum</label>
           <input id={`${id}-s`} className="input" maxLength={64} value={sha} disabled={dis} onChange={(e) => setSha(e.target.value)} data-testid="rights-sha" />
         </div>
         <div className="field">
@@ -619,6 +783,17 @@ export function MediaView({ mode }: { mode: ApiMode }) {
   return (
     <ResourceGate resources={[brands, assets]} header={<Header />} loadingLabel="Loading the media library…" rows={2}>
       {() => {
+        // Mission 42: every request below names a brand; without one the backend can only refuse them all.
+        if (!offline && !brand)
+          return (
+            <>
+              <Header />
+              <div className="stack" data-testid="media-no-brand">
+                <DevPrincipalSwitch mode={mode} />
+                <ScopeRequired missing="brand" />
+              </div>
+            </>
+          );
         const r = assets.state.data as StoreResult<CreativeAssetList>;
         const firstSha = r.state === "OK" ? (r.data.items[0]?.sha256 ?? "") : "";
         return (
@@ -630,25 +805,29 @@ export function MediaView({ mode }: { mode: ApiMode }) {
               <BrandSelect id="media-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
               <Notice tone="info" icon="info">
                 <span data-testid="media-render-scope">
-                  The library lists only files the backend actually stored. A preview is shown only for stored PNG/JPEG/GIF/WebP images, MP4/WebM videos and WAV audio once the
-                  backend serves the file; the header inspection itself does not decode or play media (playback tested: false).
+                  Only stored files are listed. Pictures, videos and sound have a preview; the check of a file reads its description and does not play it.
                 </span>
               </Notice>
-              <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />
-              <Card title="Library" sub="Assets in the brand's local content-addressed store (GET /sandbox/v1/creative/assets)." testId="media-library">
+              <OwnRecordsOnly>
+                <RenderPanel mode={mode} brand={brand} onRendered={assets.refresh} storeNotConfigured={r.state === "STORE_NOT_CONFIGURED" ? r.message : null} />
+              </OwnRecordsOnly>
+              <Card title="Library" sub="The stored files of the brand." testId="media-library">
                 <div data-testid="media-library-state" data-state={r.state}>
                   <Library r={r} brand={brand} offline={offline} />
                 </div>
               </Card>
-              <Card title="Creative profiles" sub="YouTube Shorts and long-form profiles from GET /sandbox/v1/creative/profiles." testId="media-profiles" badge={<span className="badge badge-warn">PROPOSED</span>}>
+              <StorageCard key={brand} mode={mode} brand={brand} />
+              <Card title="Creative profiles" sub="YouTube Shorts and long-form profiles." testId="media-profiles" badge={<span className="badge badge-warn">PROPOSED</span>}>
                 <SectionState state={profiles.state} retry={profiles.retry} what="Creative profiles" contract={C.profiles} testId="profiles-state">
                   {(p) => <Profiles p={p} />}
                 </SectionState>
               </Card>
               <MediaCatalog mode={mode} brand={brand} />
-              <MediaTools key={brand} mode={mode} brand={brand} />
-              <SubtitleTool brand={brand} offline={offline} />
-              <RightsTool key={firstSha} brand={brand} offline={offline} defaultSha={firstSha} />
+              <OwnRecordsOnly>
+                <MediaTools key={brand} mode={mode} brand={brand} />
+                <SubtitleTool brand={brand} offline={offline} />
+                <RightsTool key={firstSha} brand={brand} offline={offline} defaultSha={firstSha} />
+              </OwnRecordsOnly>
             </div>
           </>
         );

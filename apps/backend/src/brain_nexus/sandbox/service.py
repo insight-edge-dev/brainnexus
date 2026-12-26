@@ -6,7 +6,6 @@ through ProviderGateway (mock only, synthetic cap). No live side effects.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import os
@@ -23,10 +22,14 @@ from sqlalchemy import Connection, text
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
+from brain_nexus.core import approval_subjects
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
+from brain_nexus.core.clients import BRAND_REQUIRED
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import revocation
+from brain_nexus.sandbox.api_state import ApiState
 from brain_nexus.sandbox.models import (
     AgentItem,
     ApprovalDecisionRequest,
@@ -82,6 +85,14 @@ class SandboxError(Exception):
         self.details = details
 
 
+class _DecisionRefusedAudited(Exception):
+    """Internal (Mission 39 lane H): a ``core.approval_decision`` refusal, audited after the rollback."""
+
+    def __init__(self, row: dict[str, Any], refusal: Any):
+        super().__init__(refusal.code)
+        self.row, self.refusal = row, refusal
+
+
 class _SelfDecisionRefused(Exception):
     """Internal: raised inside the decision transaction (rolled back, so the row is unchanged); the refusal is then
     audited in its own transaction, as the W24 claim conflict is."""
@@ -134,12 +145,10 @@ def channels_for_brand(brand_id: str) -> list[dict[str, Any]]:
 
 
 class SandboxState:
-    """Sandbox API state. Synthetic data only; never used as gate evidence.
-
-    In memory by default (tests). With ``path`` (``BN_SANDBOX_STATE_FILE``; ``./dev.sh`` uses the
-    git-ignored ``.local/data/sandbox_state.json``) it is loaded at start and rewritten atomically
-    after every change, so a restart keeps Studio requests, drafts, receipts, workflow records and
-    idempotency replays. An unreadable file stops start-up instead of being overwritten.
+    """The state FILE of an older installation (``BN_SANDBOX_STATE_FILE``; ``./dev.sh`` uses the git-ignored
+    ``.local/data/sandbox_state.json``). Since Mission 45 the API keeps all this in the database
+    (``sandbox.api_state.ApiState``) and only takes such a file over; it no longer writes one. The class also writes the
+    file of ``scripts/sandbox_db.py import-state``. An unreadable file stops start-up instead of being overwritten.
     """
 
     VERSION = 1
@@ -147,7 +156,6 @@ class SandboxState:
     def __init__(self, path: str | None = None) -> None:
         self.lock = threading.RLock()
         self.idempotency: dict[tuple[str, str, str], tuple[str, int, dict[str, Any]]] = {}
-        self.key_locks: dict[tuple[str, str, str], threading.Lock] = {}
         self.requests: dict[str, dict[str, Any]] = {}
         self.assets: dict[str, dict[str, Any]] = {}
         self.receipts: dict[str, dict[str, Any]] = {}
@@ -197,22 +205,13 @@ class SandboxState:
             tmp.write_text(json.dumps(data, sort_keys=True, default=self._encode), encoding="utf-8")
             os.replace(tmp, self.path)
 
-    def key_lock(self, tenant: str, op: str, key: str) -> threading.Lock:
-        k = (tenant, op, key)
-        with self.lock:
-            lock = self.key_locks.get(k)
-            if lock is None:
-                lock = self.key_locks[k] = threading.Lock()
-            return lock
-
 
 class SandboxService:
-    def __init__(self, settings: Settings, db: Database, authn: DevTokenAuthenticator,
-                 state: SandboxState | None = None):
+    def __init__(self, settings: Settings, db: Database, authn: DevTokenAuthenticator):
         self.settings = settings
         self.db = db
         self.authn = authn
-        self.state = state or SandboxState(settings.sandbox_state_file)
+        self.state = ApiState(db, settings.sandbox_state_file)
         self._brain = None
 
     @property
@@ -231,17 +230,49 @@ class SandboxService:
         every other endpoint serves internal records (executions, step outputs, approvals, audit)."""
         # ---- Batch 7 lane B: session-cookie principal resolution (staging/production: session only) ----
         from brain_nexus.sandbox.auth_router import session_principal
+        # Mission 38 lane A: in-process automation_runner workload session (worker activity only; an HTTP request
+        # never runs inside one, so this returns None for every network caller). See runner_identity.
+        from brain_nexus.workflows.automation.runner_identity import workload_principal
 
+        p = workload_principal(authorization)
+        if p is not None:
+            from brain_nexus.core.rate_limit import note_authenticated
+
+            note_authenticated()  # Mission 40 recovery: a live in-process runner session is a verified credential
+            return p
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
+        if p is not None:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
+            from brain_nexus.core.clients import ClientError
+            from brain_nexus.core.team import overlay
+
+            try:
+                p = overlay(self.db, p)
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message) from None
         if p is None:
             try:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        # Mission 38 lane H: tenant/brand in the request's structured-log context (ids only; config/logs.py).
+        from brain_nexus.config.logs import bind as _bind_log_context
+
+        _bind_log_context(tenant_id=p.scope.tenant_id, brand_id=p.scope.brand_id)
+        # Mission 40 recovery: the presented credential is genuine; the rate limiter may give it its own bucket
+        # (a client principal on a non-client endpoint is still authenticated: the 403 below is authorization).
+        from brain_nexus.core.rate_limit import note_authenticated
+
+        note_authenticated()
         if not client_ok and p.roles & CLIENT_ROLES:
             raise SandboxError(403, "FORBIDDEN", "a client principal may only read the approved cockpit view")
-        return p
+        from brain_nexus.core.client_read import narrow
+        from brain_nexus.core.clients import ClientError
+
+        try:  # Mission 43: a platform administrator reading one client (only on routers that declare client_scope)
+            return narrow(self.db, self.settings, p)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
 
     def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
                        property_id: str | None = None) -> None:
@@ -255,7 +286,7 @@ class SandboxService:
 
     # ---- idempotency ---------------------------------------------------------------
     def _check_idem(self, p: Principal, op: str, key: str, body_hash: str):
-        rec = self.state.idempotency.get((p.scope.tenant_id, op, key))
+        rec = self.state.replay(p.scope.tenant_id, op, key)
         if rec is None:
             return None
         if rec[0] != body_hash:
@@ -263,9 +294,7 @@ class SandboxService:
         return rec[1], rec[2]
 
     def _save_idem(self, p: Principal, op: str, key: str, body_hash: str, status: int, body: dict) -> None:
-        with self.state.lock:
-            self.state.idempotency[(p.scope.tenant_id, op, key)] = (body_hash, status, body)
-            self.state.save()
+        self.state.remember(p.scope.tenant_id, op, key, body_hash, status, body)
 
     # ---- helpers -------------------------------------------------------------------
     def _brands_in_scope(self, conn: Connection, p: Principal) -> list[dict[str, Any]]:
@@ -291,7 +320,17 @@ class SandboxService:
         return row[1] == "REGULATED" or row[0] in self.settings.regulated_properties
 
     # ---- endpoints -----------------------------------------------------------------
-    def system_health(self) -> dict[str, Any]:
+    def worker_probe(self):
+        """Mission 40 recovery: the real worker heartbeat (Temporal's poller list in queue mode), cached per service."""
+        probe = getattr(self, "_worker_probe", None)
+        if probe is None:
+            from brain_nexus.workflows.worker_heartbeat import HeartbeatProbe
+
+            probe = self._worker_probe = HeartbeatProbe()
+        return probe
+
+    def system_health(self, *, workers: bool = True) -> dict[str, Any]:
+        """``workers=False`` (``/readyz``) skips the worker probe: readiness is database + Temporal only."""
         db_ok = "ok"
         try:
             with self.db.scoped("sandbox-health", None) as conn:
@@ -307,12 +346,15 @@ class SandboxService:
         objectstore_ok = _port_open(*rc.objectstore_host_port())
         watchdog_ok = _port_open(*rc.watchdog_host_port())
         status = "ok" if db_ok == "ok" and temporal_ok and objectstore_ok else "degraded"
+        heartbeat, alive = self.worker_probe().read() if workers else ("not checked", None)
+        if alive is False:  # queue dispatch and a worker queue nobody polls: workflow requests cannot run
+            status = "degraded"
         return {
             "status": status, "service": "backend-prototype", "synthetic": True,
             "checked_at": format_utc(utc_now_ms()), "database": db_ok,
             "temporal": "ok" if temporal_ok else "unavailable",
             "objectstore": "ok" if objectstore_ok else "unavailable",
-            "worker_heartbeat": "sandbox-in-api",
+            "worker_heartbeat": heartbeat,
             "watchdog_last_seen": format_utc(utc_now_ms()) if watchdog_ok else None,
             "production": "HOLD", "live_publishing": False, "paid_usage": False, "spend_cap_minor": 0,
         }
@@ -357,9 +399,7 @@ class SandboxService:
 
     def list_workflows(self, p: Principal) -> list[dict[str, Any]]:
         out = []
-        for wf in self.state.workflows:
-            if wf["tenant_id"] != p.scope.tenant_id:
-                continue
+        for wf in self.state.all("workflow", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and wf["brand_id"] != p.scope.brand_id:
                 continue
             out.append({k: v for k, v in wf.items() if k not in {"tenant_id", "brand_id"}})
@@ -388,6 +428,7 @@ class SandboxService:
             "revoked_reason": row.get("revoked_reason"),
             # Batch 4 lane A: read-time separation-of-duties view (R16-02); stored rows are never changed.
             "separation_of_duties": separation_state(row.get("author_id"), row["approver_id"]),
+            "content_version": int(row.get("content_version") or 1),  # Mission 39 lane H
             "synthetic": True,
         }
 
@@ -397,7 +438,7 @@ class SandboxService:
             rows = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
                 " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
-                " expires_at, created_at, approver_kind, decision_note, revoked_reason FROM approvals"
+                " expires_at, created_at, approver_kind, decision_note, revoked_reason, content_version FROM approvals"
                 " ORDER BY created_at, approval_id"
             )).mappings().all()
             for r in rows:
@@ -408,29 +449,44 @@ class SandboxService:
                 item = self._approval_row_to_item(conn, dict(r))
                 item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
                 out.append(item)
+            approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
         return out
+
+    def approval_previews(self, p: Principal, items: list[dict[str, Any]]) -> None:
+        from brain_nexus.core.content_items import ContentCenter
+
+        approval_subjects.previews(ContentCenter(self.db, self.settings), p, p.scope.tenant_id, p.scope.brand_id, items)
 
     def decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest,
                         correlation_id: str | None = None) -> dict[str, Any]:
         """The one place a human approval decision is recorded (every subject kind: legacy sandbox content,
         workflow ``task:`` approvals and Central Brain ``brain:`` outputs). The author can never decide its own
         submission (R16-02, ``core.separation``); the refusal changes nothing and is audited."""
+        from brain_nexus.core import approval_decision as AD
+
+        if not p.roles & AD.DECIDER_ROLES:  # Mission 39 lane H: sandbox_approver or financial_reviewer
+            raise SandboxError(403, "FORBIDDEN", "role 'sandbox_approver' or 'financial_reviewer' required")
         try:
-            require_role(p, "sandbox_approver")
-        except AuthError as e:
-            raise SandboxError(403, "FORBIDDEN", e.message) from e
-        try:
-            return self._decide_approval(p, approval_id, body)
+            out = self._decide_approval(p, approval_id, body)
         except _SelfDecisionRefused as e:
             self._audit_decision_refused(p, e.row, SELF_APPROVAL, body, correlation_id)
             raise SandboxError(409, SELF_APPROVAL, SELF_APPROVAL_MESSAGE) from None
+        except _DecisionRefusedAudited as e:  # Mission 39 lane H: every independent-approval refusal is audited
+            self._audit_decision_refused(p, e.row, e.refusal.code, body, correlation_id)
+            raise SandboxError(e.refusal.status, e.refusal.code, e.refusal.message, details=e.refusal.details) from None
+        if out["decision"] != "PENDING":  # Mission 43: an automated run goes on by itself
+            from brain_nexus.workflows.automation.continuation import after_decision
+
+            after_decision(self.db, p.scope.tenant_id, out["approval_id"])
+        return out
 
     def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
             row = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
                 " approver_id, approver_role, approver_human, risk_class, level, decision, source, synthetic,"
-                " expires_at, created_at, approver_kind, decision_note FROM approvals WHERE approval_id=:a FOR UPDATE"
+                " expires_at, created_at, approver_kind, decision_note, content_version FROM approvals"
+                " WHERE approval_id=:a FOR UPDATE"
             ), {"a": uuid.UUID(approval_id)} if _is_uuid(approval_id) else {"a": approval_id}).mappings().first()
             if row is None:
                 raise SandboxError(404, "NOT_FOUND", "approval not found")
@@ -439,6 +495,23 @@ class SandboxService:
             if row["decision"] == "REVOKED":
                 raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked by a brand policy change; "
                                                           "the content needs a new draft and review")
+            # M38 lane I: a tombstone outlives a restore that rolled this row back; a held derived package (built
+            # from a revoked memory source / approval / consent) cannot be approved either.
+            blocked = revocation.approval_block_db(self.db, row["tenant_id"], row["brand_id"], row["approval_id"])
+            if blocked == "APPROVAL_REVOKED":
+                raise SandboxError(409, "APPROVAL_REVOKED", "this approval was revoked (tombstoned); the content needs"
+                                                          " a new draft and review")
+            if blocked:
+                raise SandboxError(409, "DERIVED_FROM_REVOKED", "this content was built from a revoked source and is"
+                                                              " held; redraft it from current sources")
+            # Mission 38 manual takeover fence (QA501-Q01-02): an approval an automated run requested before a takeover
+            # (or while one is active) is void, whatever the takeover transaction managed to revoke.
+            from brain_nexus.core import takeover as TK
+
+            arun = TK.automated_run_for_approval(conn, row["tenant_id"], str(row["approval_id"]))
+            if arun is not None and TK.is_stale(conn, row["tenant_id"], arun["brand_id"], arun, lock="share"):
+                raise SandboxError(409, "APPROVAL_FENCED", "a manual takeover voided this automated approval request;"
+                                                          " the content needs a new run or a human draft")
             if is_self_decision(row["author_id"], p.actor_id):  # every subject kind, approve and reject
                 raise _SelfDecisionRefused(dict(row))
             # Batch 7 integration (R16-02): a Central Brain approval's author is the drafting agent (agent:A15), so the
@@ -457,11 +530,25 @@ class SandboxService:
                 raise SandboxError(409, "SIGNAL_HOLD", "buy/sell signal content stays HOLD and cannot be approved")
             if row["asset_sha256"] != body.asset_hash:
                 raise SandboxError(409, "ASSET_HASH_MISMATCH", "asset_hash does not match the approval asset")
-            decision = "GO" if body.decision == "approve" else "REJECTED"
-            conn.execute(text(
-                "UPDATE approvals SET decision=:d, approver_id=:ap, approver_role='sandbox_approver',"
-                " approver_human=:h, approver_kind='SANDBOX_SYNTHETIC', decision_note=:n WHERE approval_id=:a"
-            ), {"d": decision, "ap": p.actor_id, "h": p.human, "n": body.note, "a": row["approval_id"]})
+            # Mission 39 lane H: the single deterministic decision function (core.approval_decision) records the
+            # individual sign-off and decides GO only when the independent-approval requirement is satisfied
+            # (dual_independent = two distinct humans; financial reviewer; expiry; content version binding).
+            from brain_nexus.core import approval_decision as AD
+
+            try:
+                out = AD.decide(conn, p, dict(row), body.decision, asset_hash=body.asset_hash,
+                                content_version=body.content_version, note=body.note,
+                                regulated_slugs=self.settings.regulated_properties, for_publication=body.for_publication)
+            except AD.DecisionRefused as e:
+                if e.code == SELF_APPROVAL:
+                    raise _SelfDecisionRefused(dict(row)) from None
+                raise _DecisionRefusedAudited(dict(row), e) from None
+            decision = out.decision
+        signoffs = out.state.view()
+        if decision == "PENDING":  # a sign-off was recorded; more independent approval is required
+            return {"approval_id": str(row["approval_id"]), "decision": "PENDING", "approver_id": p.actor_id,
+                    "approver_kind": "SANDBOX_SYNTHETIC", "receipt": None, "synthetic": True,
+                    "capacity": out.capacity, "signoff_id": out.signoff_id, "signoffs": signoffs}
         if subject.startswith("brain:"):  # Central Brain output: record the human decision in brand memory
             self.brain.on_approval_decision(p, str(row["approval_id"]), decision, body.note)
         receipt = None
@@ -473,7 +560,9 @@ class SandboxService:
             )
         return {
             "approval_id": str(row["approval_id"]), "decision": decision, "approver_id": p.actor_id,
-            "approver_kind": "SANDBOX_SYNTHETIC", "receipt": receipt, "synthetic": True,
+            "approver_kind": AD.PUBLICATION_KIND if body.for_publication and decision == "GO" else "SANDBOX_SYNTHETIC",
+            "receipt": receipt, "synthetic": True,
+            "capacity": out.capacity, "signoff_id": out.signoff_id, "signoffs": signoffs,  # Mission 39 lane H
         }
 
     def _audit_decision_refused(self, p: Principal, row: dict[str, Any], error_code: str,
@@ -502,38 +591,34 @@ class SandboxService:
             "approval_id": approval_id, "brand_id": brand_id, "created_at": utc_now_ms(),
             "synthetic": True, "_tenant_id": tenant_id, "_property_id": property_id,
         }
-        with self.state.lock:
-            self.state.receipts[rid] = rec
-            self.state.save()
+        self.state.put("receipt", tenant_id, brand_id or None, rid, rec)
         return {k: v for k, v in rec.items() if not k.startswith("_")} | {
             "created_at": format_utc(rec["created_at"])}
 
     def list_receipts(self, p: Principal) -> list[dict[str, Any]]:
         out = []
-        with self.state.lock:
-            recs = list(self.state.receipts.values())
-        for rec in recs:
-            if rec["_tenant_id"] != p.scope.tenant_id:
-                continue
+        for rec in self.state.all("receipt", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and rec["brand_id"] != p.scope.brand_id:
                 continue
             out.append({k: v for k, v in rec.items() if not k.startswith("_")} | {
                 "created_at": format_utc(rec["created_at"])})
         return out
 
+    def _record(self, p: Principal, kind: str, key: str, name: str) -> dict[str, Any]:
+        rec = self.state.get(kind, p.scope.tenant_id, p.scope.brand_id, key)
+        if rec is None and self.state.exists(kind, p.scope.tenant_id, key):
+            raise SandboxError(403, "SCOPE_DENIED", f"this {name} is outside the authenticated scope")
+        if rec is None:
+            raise SandboxError(404, "NOT_FOUND", f"{name} not found")
+        return rec
+
     def media_metadata(self, p: Principal, asset_id: str) -> dict[str, Any]:
-        with self.state.lock:
-            asset = self.state.assets.get(asset_id)
-        if asset is None:
-            raise SandboxError(404, "NOT_FOUND", "asset not found")
+        asset = self._record(p, "asset", asset_id, "asset")
         self._require_scope(p, asset["tenant_id"], asset["brand_id"], asset["property_id"])
         return {k: v for k, v in asset.items() if k != "content"}
 
     def media_content(self, p: Principal, asset_id: str) -> tuple[bytes, str]:
-        with self.state.lock:
-            asset = self.state.assets.get(asset_id)
-        if asset is None:
-            raise SandboxError(404, "NOT_FOUND", "asset not found")
+        asset = self._record(p, "asset", asset_id, "asset")
         self._require_scope(p, asset["tenant_id"], asset["brand_id"], asset["property_id"])
         return asset["content"].encode("utf-8"), asset["mime"]
 
@@ -624,24 +709,27 @@ class SandboxService:
         return out
 
     def content_requests(self, p: Principal) -> list[dict[str, Any]]:
-        with self.state.lock:
-            recs = list(self.state.requests.values())
         out = []
-        for r in recs:
-            if r["tenant_id"] != p.scope.tenant_id:
-                continue
+        for r in self.state.all("request", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
                 continue
             out.append({k: v for k, v in r.items() if k not in {"tenant_id"}})
         return out
 
     def content_request(self, p: Principal, request_id: str) -> dict[str, Any]:
-        with self.state.lock:
-            rec = self.state.requests.get(request_id)
-        if rec is None:
-            raise SandboxError(404, "NOT_FOUND", "content request not found")
+        rec = self._record(p, "request", request_id, "content request")
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
         return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
+
+    def require_client_executable(self, tenant_id: str) -> None:
+        """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""
+        from brain_nexus.core.clients import ClientError, ClientStore
+
+        try:
+            with self.db.scoped(tenant_id) as conn:
+                ClientStore.require_executable(conn, tenant_id)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from None
 
     def create_content_request(self, p: Principal, body: ContentRequestCreate, idem_key: str,
                                correlation_id: str) -> tuple[int, dict[str, Any]]:
@@ -655,6 +743,7 @@ class SandboxService:
             if prior is not None:
                 return prior
             self._require_scope(p, p.scope.tenant_id, body.brand_id, body.property_id)
+            self.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients start nothing
             with self.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
                 brand = conn.execute(text("SELECT brand_id FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                                      {"b": body.brand_id, "t": p.scope.tenant_id}).first()
@@ -678,13 +767,21 @@ class SandboxService:
                 created = self._create_via_central_brain(p, body, idem_key, correlation_id, property_risk)
                 self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
                 return 202, created
-            request_id = str(uuid.uuid4())
-            workflow_id = f"sandbox-content-{request_id}"
+            from brain_nexus.workflows.dispatch import DispatchConflict, workflow_id_for
+
+            # Mission 37 A2 (I-2): the workflow id is derived from tenant + operation + idempotency key, so a duplicate
+            # that slips past the process-local idempotency store (restart, second API replica) attaches to the same
+            # Temporal run instead of executing twice; the request id is derived from it for the same reason.
+            workflow_id = workflow_id_for("sandbox-content", p.scope.tenant_id, f"create_content_request:{idem_key}")
+            request_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"bn-proto:content-request:{workflow_id}"))
             started = utc_now_ms()
             try:
-                result = self._run_workflow(p, body, workflow_id, idem_key)
+                result = self._run_workflow(p, body, workflow_id, idem_key, body_hash)
             except SandboxError:
                 raise
+            except DispatchConflict as e:
+                raise SandboxError(409, "IDEMPOTENCY_CONFLICT",
+                                   "idempotency key reused with a different request") from e
             except Exception as e:  # noqa: BLE001 - Temporal or provider failure -> retryable error
                 raise SandboxError(503, "WORKFLOW_UNAVAILABLE", f"sandbox workflow could not run: {type(e).__name__}",
                                    retryable=True) from e
@@ -698,8 +795,7 @@ class SandboxService:
                 "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt",
                 "synthetic": True, "content": draft,
             }
-            with self.state.lock:
-                self.state.assets[asset_id] = asset
+            self.state.put("asset", p.scope.tenant_id, body.brand_id, asset_id, asset)
             approval_id = result.get("approval_id")
             status = result.get("status") or "APPROVAL_PENDING"
             steps = [
@@ -729,15 +825,14 @@ class SandboxService:
                 "correlation_id": correlation_id, "created_at": format_utc(finished),
                 "synthetic": True, "tenant_id": p.scope.tenant_id,
             }
-            with self.state.lock:
-                self.state.requests[request_id] = record
-                self.state.workflows.append({
-                    "id": workflow_id, "type": "ContentTaskWorkflow", "status": status, "attempt": 1,
-                    "started_at": format_utc(started), "closed_at": format_utc(finished),
-                    "synthetic": True, "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
-                })
+            self.state.put("request", p.scope.tenant_id, body.brand_id, request_id, record)
+            self.state.put("workflow", p.scope.tenant_id, body.brand_id, workflow_id, {
+                "id": workflow_id, "type": "ContentTaskWorkflow", "status": status, "attempt": 1,
+                "started_at": format_utc(started), "closed_at": format_utc(finished),
+                "synthetic": True, "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
+            })
             created = {"request_id": request_id, "workflow_id": workflow_id, "status": status, "synthetic": True}
-            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)  # persists state
+            self._save_idem(p, "create_content_request", idem_key, body_hash, 202, created)
             return 202, created
 
     # ---- Central Brain V1 -------------------------------------------------------------------------
@@ -811,13 +906,12 @@ class SandboxService:
         asset_ids: list[str] = []
         if draft:
             asset_id = str(uuid.uuid4())
-            with self.state.lock:
-                self.state.assets[asset_id] = {
-                    "asset_id": asset_id, "sha256": result["payload_sha256"], "bytes": len(draft.encode("utf-8")),
-                    "mime": "text/plain", "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
-                    "property_id": body.property_id,
-                    "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt", "synthetic": True,
-                    "content": draft}
+            self.state.put("asset", p.scope.tenant_id, body.brand_id, asset_id, {
+                "asset_id": asset_id, "sha256": result["payload_sha256"], "bytes": len(draft.encode("utf-8")),
+                "mime": "text/plain", "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id,
+                "property_id": body.property_id,
+                "storage_key": f"sandbox/{p.scope.tenant_id}/{body.brand_id}/{asset_id}.txt", "synthetic": True,
+                "content": draft})
             asset_ids.append(asset_id)
         status = "APPROVAL_PENDING" if view["status"] == "AWAITING_APPROVAL" else view["status"]
         record: dict[str, Any] = {
@@ -844,12 +938,11 @@ class SandboxService:
             "brain_execution_id": view["execution_id"], "spec_workflow_id": view.get("spec_workflow_id"),
             "media": result.get("media"), "synthetic": True, "tenant_id": p.scope.tenant_id,
         }
-        with self.state.lock:
-            self.state.requests[request_id] = record
-            self.state.workflows.append({
-                "id": view["temporal_workflow_id"], "type": "CentralBrainWorkflow", "status": status, "attempt": 1,
-                "started_at": view["created_at"], "closed_at": view["updated_at"], "synthetic": True,
-                "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id})
+        self.state.put("request", p.scope.tenant_id, body.brand_id, request_id, record)
+        self.state.put("workflow", p.scope.tenant_id, body.brand_id, view["temporal_workflow_id"], {
+            "id": view["temporal_workflow_id"], "type": "CentralBrainWorkflow", "status": status, "attempt": 1,
+            "started_at": view["created_at"], "closed_at": view["updated_at"], "synthetic": True,
+            "tenant_id": p.scope.tenant_id, "brand_id": body.brand_id})
         return {"request_id": request_id, "workflow_id": view["temporal_workflow_id"], "status": status,
                 "synthetic": True}
 
@@ -883,11 +976,15 @@ class SandboxService:
         return self.brain.view(row)
 
     def _run_workflow(self, p: Principal, body: ContentRequestCreate, workflow_id: str,
-                      idem_key: str) -> dict[str, Any]:
+                      idem_key: str, request_sha256: str | None = None) -> dict[str, Any]:
+        """Dispatch ContentTaskWorkflow (``BN_TEMPORAL_DISPATCH``: in-process worker, or the ``proto-core`` worker)."""
+        from contextlib import asynccontextmanager
+
         from brain_nexus.workflows.activities import ContentActivities
         from brain_nexus.workflows.content_task import ContentTaskWorkflow
+        from brain_nexus.workflows.dispatch import run_dispatch
         from brain_nexus.workflows.types import ContentTaskInput, ContentTaskResult
-        from brain_nexus.workflows.worker import build_worker, connect
+        from brain_nexus.workflows.worker import build_worker
 
         inp = ContentTaskInput(
             task_id=workflow_id, tenant_id=p.scope.tenant_id, brand_id=body.brand_id,
@@ -895,18 +992,16 @@ class SandboxService:
             idempotency_key=f"{idem_key}:{workflow_id}",
         )
 
-        async def _go() -> ContentTaskResult:
-            client = await connect()
-            queue = f"proto-sandbox-{uuid.uuid4()}"
+        @asynccontextmanager
+        async def _inprocess(client, queue: str):
             acts = ContentActivities(ProviderGateway(self.db, self.settings))
             with ThreadPoolExecutor(max_workers=4) as ex:
                 async with build_worker(client, queue, acts, ex):
-                    return await client.execute_workflow(
-                        ContentTaskWorkflow.run, inp, id=workflow_id, task_queue=queue,
-                        result_type=ContentTaskResult,
-                    )
+                    yield
 
-        res = asyncio.run(_go())
+        res: ContentTaskResult = run_dispatch(ContentTaskWorkflow.run, inp, workflow_id=workflow_id,
+                                              result_type=ContentTaskResult, request_sha256=request_sha256,
+                                              inprocess_worker=_inprocess)
         return {
             "status": res.status, "approval_id": res.approval_id, "draft_sha256": res.draft_sha256,
             "draft": res.draft, "draft_attempt": res.draft_attempt,
@@ -919,3 +1014,49 @@ def _is_uuid(value: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+# Mission 40 recovery S6A: the RC4 creative format variants (agents/central_brain/m40r_s6a_formats) run through the
+# Central Brain executions API, whose result view shows the variant step's full output. The studio content-request
+# view summarises a run by fixed capability roles (review = first C034/C039 step), which a variant does not fit, so a
+# studio request naming a variant format is refused before anything is planned (never run as something else).
+_s6a_create_via_central_brain_before = SandboxService._create_via_central_brain
+
+
+def _s6a_create_via_central_brain(self: SandboxService, p: Principal, body: ContentRequestCreate, idem_key: str,
+                                  correlation_id: str, property_risk: bool) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain.m40r_s6a_formats import BY_FORMAT
+
+    v = BY_FORMAT.get(body.format or "")
+    if v is not None:
+        raise SandboxError(422, "FORMAT_UNSUPPORTED",
+                           f"format {body.format!r} is a Central Brain format variant ({v.workflow_id} step {v.step}, "
+                           f"{v.role_id} {v.capability_id}); submit it with POST /sandbox/v1/brain/executions")
+    return _s6a_create_via_central_brain_before(self, p, body, idem_key, correlation_id, property_risk)
+
+
+SandboxService._create_via_central_brain = _s6a_create_via_central_brain  # type: ignore[method-assign]
+# end S6A
+
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (agents/central_brain/m41_s7_formats) run through the Central
+# Brain executions API (W08 / W09 / W10 / W12 formats) or the workflow's own typed endpoint (``variant``: W04, W11,
+# W13, W16 / W17 / W18). A studio content request naming one of these formats is refused before anything is planned,
+# like the S6A formats (never run as something else).
+_s7_create_via_central_brain_before = SandboxService._create_via_central_brain
+
+
+def _s7_create_via_central_brain(self: SandboxService, p: Principal, body: ContentRequestCreate, idem_key: str,
+                                 correlation_id: str, property_risk: bool) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain.m41_s7_formats import variant_for
+
+    v = variant_for(body.format)
+    if v is not None:
+        raise SandboxError(422, "FORMAT_UNSUPPORTED",
+                           f"format {body.format!r} is a Central Brain format variant ({v.workflow_id} step {v.step}, "
+                           f"{v.role_id} {v.capability_id}); submit it with {v.entry}")
+    return _s7_create_via_central_brain_before(self, p, body, idem_key, correlation_id, property_risk)
+
+
+SandboxService._create_via_central_brain = _s7_create_via_central_brain  # type: ignore[method-assign]
+# end Mission 41 S7

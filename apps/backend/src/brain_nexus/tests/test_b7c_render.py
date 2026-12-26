@@ -70,6 +70,78 @@ def test_text_checks_detect_low_contrast_overflow_and_safe_area():
     assert not foot.safe_area_ok and not r.ok
 
 
+def test_generated_layout_background_contrast_is_measured_on_real_pixels():
+    # M40 closure: a layout background drawn by the renderer is measured behind each block (worst pixel colour),
+    # not against the unused palette colour, and not auto-failed; real defects still fail.
+    # Mission 40 recovery (defect D): the two defects that closure exposed (split_accent thumbnail 1.0, gradient_brand
+    # body/footer 3.84/2.93) are fixed in the design -- region-aware text colour, split edge never through text,
+    # bounded legibility tone -- with the thresholds unchanged (4.5 normal / 3.0 large).
+    dark = rimage.thumbnail(headline="Compound interest", variant="16:9", layout_name="dark_modern")
+    assert dark.ok and dark.checks[0].contrast_ok and dark.checks[0].contrast >= 3.0
+    split = rimage.thumbnail(headline="Compound interest", variant="16:9", layout_name="split_accent")
+    assert split.ok and split.checks[0].contrast >= 4.5  # wholly inside the brand band, white text
+    grad = rimage.static_creative(headline="Emergency fund", body="Save three to six months of costs first.",
+                                  footer="Sandbox", layout_name="gradient_brand")
+    assert grad.ok and all(c.contrast >= 4.5 for c in grad.checks)
+    assert grad.adjustments and all("legibility tone" in a for a in grad.adjustments)  # reported, not silent
+    # real defects still fail: a palette no bounded tone can rescue, and light body text on a light card
+    hopeless = rimage.static_creative(headline="H", body="Body", footer="F", layout_name="gradient_brand",
+                                      palette={"primary": "#FFFFFF", "secondary": "#000000"})
+    assert not hopeless.ok and all(c.contrast < 4.5 for c in hopeless.checks)
+    pale = rimage.static_creative(headline="H", body="Body", footer="F", layout_name="card_elevated",
+                                  palette={"text": "#DDDDDD"})
+    assert not pale.ok and not pale.checks[1].contrast_ok
+    # an externally supplied image is still never verified automatically
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "#000000").save(buf, format="PNG")
+    ext = rimage.thumbnail(headline="Compound interest", variant="16:9", background_image=buf.getvalue(),
+                           layout_name="dark_modern")
+    assert not ext.checks[0].contrast_ok
+
+
+@pytest.mark.parametrize("layout", sorted(rimage.PROFESSIONAL_LAYOUTS))
+def test_every_professional_layout_is_legible_on_real_pixels_in_every_format(layout):
+    for v in ("16:9", "9:16"):
+        t = rimage.thumbnail(headline="Compound interest: why starting early matters", variant=v, layout_name=layout)
+        assert t.ok, (layout, v, t.checks, t.adjustments)
+    s = rimage.static_creative(headline="Emergency fund basics", body="Save three to six months of costs first.",
+                               footer="Educational only. Not investment advice.", layout_name=layout)
+    assert s.ok, (layout, s.checks, s.adjustments)
+    sc = rimage.scene_card(frame=(1080, 1920), safe_zone={"top_px": 100, "bottom_px": 100, "left_px": 60,
+                                                          "right_px": 60},
+                           lines=("Rupee cost averaging smooths entry prices",), layout="text_card",
+                           layout_name=layout, scene_label="Scene 2")
+    assert sc.ok, (layout, sc.checks, sc.adjustments)
+
+
+def test_light_brand_colour_flips_to_dark_text_instead_of_being_darkened():
+    r = rimage.static_creative(headline="Yellow brand", body="Body text", footer="F", layout_name="gradient_brand",
+                               palette={"primary": "#FFD400", "secondary": "#FFE866"})
+    assert r.ok and r.adjustments == ()  # brand colours kept; text polarity chosen from the pixels instead
+
+
+def test_split_edge_and_decorations_never_cross_text():
+    from brain_nexus.media.render.image import _draw_decorations, _split_line
+
+    boxes = [(100, 100, 900, 380), (100, 460, 900, 760)]
+    y = _split_line(1080, 300, boxes, 12)  # 300 would cut through the first box
+    assert all(not (b[1] - 12 < y < b[3] + 12) for b in boxes)
+
+    class Rec:
+        def __init__(self):
+            self.shapes = []
+
+        def rectangle(self, box, **_):
+            self.shapes.append(box)
+
+        ellipse = rounded_rectangle = rectangle
+
+    d = Rec()
+    skipped = _draw_decorations(d, 1080, 1080, {}, ("top_bar", "accent_line", "corner_circle", "corner_dot"),
+                                [(0, 0, 1080, 1080)])  # text everywhere: nothing may be drawn
+    assert d.shapes == [] and set(skipped) == {"top_bar", "accent_line", "corner_circle", "corner_dot"}
+
+
 def test_thumbnails_16x9_and_9x16_from_proposed_profiles():
     t169 = rimage.thumbnail(headline="Compound interest: the basics", variant="16:9")
     t916 = rimage.thumbnail(headline="Compound interest: the basics", variant="9:16", image_format="png")

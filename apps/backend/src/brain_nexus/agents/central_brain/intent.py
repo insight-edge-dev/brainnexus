@@ -17,6 +17,7 @@ import hashlib
 import re
 import unicodedata
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.contracts import (
     IntentClassification,
     IntentKind,
@@ -50,6 +51,15 @@ PROMOTION_PATTERNS = (
     r"\bguarantee(d|s)?\b", r"\brisk[- ]free\b", r"\bdouble your (money|account)\b", r"\bsure[- ]shot\b",
     r"\b100% (win|profit|accurate)\b", r"\bget rich\b", r"\bopen an? (trading )?account\b", r"\bdeposit now\b",
 )
+
+
+def promotion_hit(text: str) -> bool:
+    """PROMOTION_PATTERNS after neutralising proven risk disclosures (``disclosure_rules``, PENDING compliance-owner
+    review): "returns are not guaranteed" is a disclosure, "returns are guaranteed" is a promotion."""
+    from brain_nexus.agents.central_brain.disclosure_rules import neutralize_disclosures
+
+    low = neutralize_disclosures(text).lower()
+    return any(re.search(p, low) for p in PROMOTION_PATTERNS)
 EDUCATIONAL_MARKERS = ("explain", "explaining", "educational", "education", "basics", "basic", "learn", "beginner",
                        "beginners", "introduction", "guide", "understand", "understanding", "what is", "how to",
                        "lesson", "explainer", "teach")
@@ -104,13 +114,16 @@ def classify(text: str, property_regulated: bool = False, topic_hint: str | None
             domain = dom
             rules.append(f"finance_term:{term}")
             break
+    if domain == "general" and wording.financial_hi(text):  # Mission 44: a Hindi topic gets the same care
+        domain = "finance.investing"
+        rules.append("finance_term:hi")
     keywords = _keywords(low)
     topic = topic_hint.strip().rstrip(".")[:120].lower() if topic_hint and topic_hint.strip() else _topic(low, keywords)
     if any(re.search(p, low) for p in SIGNAL_PATTERNS):
         rules.append("actionable_signal_request")
         return IntentClassification(intent=IntentKind.TRADING_SIGNAL, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))
-    if any(re.search(p, low) for p in PROMOTION_PATTERNS):
+    if promotion_hit(low) or wording.prohibited_hi(text):
         rules.append("guaranteed_outcome_or_regulated_promotion")
         return IntentClassification(intent=IntentKind.PROMOTION, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))

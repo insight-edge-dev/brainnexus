@@ -1,0 +1,31 @@
+/* Mission 43: execution history and execution view (uses the console's tokens). */
+.ex-state { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.55rem; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; color: var(--text-2); }
+.ex-state.tone-ok, .ex-count.tone-ok strong { color: var(--success-text); } .ex-state.tone-bad, .ex-count.tone-bad strong { color: var(--danger-text); }
+.ex-state.tone-wait, .ex-count.tone-wait strong { color: var(--warning-text); } .ex-state.tone-live, .ex-count.tone-live strong { color: var(--cyan-text); }
+.ex-counts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ex-count { padding: 0.45rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); font-size: 0.8rem; cursor: pointer; }
+.ex-count strong { font-size: 1.05rem; margin-right: 0.25rem; }
+.ex-count[aria-pressed="true"] { border-color: var(--primary); background: var(--surface-2); }
+.ex-count:hover { background: var(--surface-2); }
+.ex-title { font-weight: 600; }
+.ex-check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--text-2); align-self: end; padding-bottom: 0.6rem; }
+.ex-now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; font-size: 0.86rem; }
+.ex-live { padding: 0.1rem 0.6rem; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 0.72rem; font-weight: 700; color: var(--text-3); }
+.ex-live.on { color: var(--cyan-text); border-color: var(--cyan); }
+.ex-switch { display: flex; gap: 0.3rem; }
+.ex-switch .btn[aria-pressed="true"] { border-color: var(--primary); color: var(--text); background: var(--surface-3); }
+.ex-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; padding: 0.7rem 1rem; }
+.ex-replay input[type="range"] { flex: 1 1 220px; accent-color: var(--primary); }
+.ex-steps { list-style: none; margin: 0; display: grid; gap: 0.3rem; max-height: 520px; overflow-y: auto; }
+.ex-steps button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 0.83rem; cursor: pointer; }
+.ex-steps button:hover { background: var(--surface-2); }
+.ex-steps p { margin: 0.2rem 0.6rem 0.3rem; }
+.ex-events { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; font-size: 0.83rem; }
+.ex-events.card-body { list-style: none; padding: 1rem 1.25rem; max-height: 520px; overflow-y: auto; }
+.ex-events time { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.ex-filters { border-bottom: 0; }
+.ex-checks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.25rem 0.8rem; font-size: 0.82rem; }
+.ex-checks li[data-ok="true"] span:first-child { color: var(--success-text); } .ex-checks li[data-ok="false"] span:first-child { color: var(--danger-text); }
+.ex-totals { display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; margin: 0; padding: 0.7rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.ex-totals dt { font-size: 0.7rem; color: var(--text-3); } .ex-totals dd { margin: 0; font-size: 0.88rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+[data-testid="ex-inspector"] h3 { font-size: 0.85rem; margin-bottom: 0.4rem; }

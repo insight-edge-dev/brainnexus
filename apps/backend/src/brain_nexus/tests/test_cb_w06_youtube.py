@@ -42,8 +42,21 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # Batch 9 lane 2: only the W06 step 4 rejection text of A16 C019 changed ("'Source claim ledger' has no sandbox
 # implementation" -> "implementation is declared for ['W11'] only, not W06"), verified by a field diff of both plans
 # (regulated False/True); every selected pair is unchanged. Before: False 9ac5a314..., True 91f66efd....
-WHATSAPP_PLAN_DIGEST = {False: "daa14fcd6693acf42b6934bc369abd7088371af78b80202ba944355dd8530810",
-                        True: "1c33f08b1fb1163b8541f0c4a163cf987912bcb69d291687407c76e8f2d7f628"}
+# Mission 40 recovery S6A: only the W06 step 5 rejection text of A18 C022 changed ("implementation is declared for
+# ['W07', 'W08', 'W09'] only, not W06" -> "... ['W07', 'W08', 'W09', 'W10'] only, not W06": the W10 carousel
+# storyboard variant), verified by a field diff of both plans (regulated False/True); every selected pair is
+# unchanged (asserted below). Before: False daa14fcd..., True 1c33f08b....
+# Mission 41 S7: only three rejection texts changed, verified by a field diff of both plans (regulated False/True,
+# formats text and text_post) against base 30128d3: W06 step 6 A28 C027 "declared for ['W08', 'W09']" ->
+# "['W08', 'W09', 'W10', 'W11', 'W12']" (the W10/W11/W12 keyword-metadata variants), W06 step 9 A38 C048
+# "['W04', 'W16', 'W18', 'W19']" -> "['W04', 'W13', 'W16', 'W17', 'W18', 'W19']" (the W13/W17 metric-definition
+# variants) and A38 C103 "['W15']" -> "['W04', 'W15']" (the W04 WhatsApp Channel performance variant). Every selected
+# pair and disposition is unchanged (asserted below). Before: False dbeb2485..., True bde2a743....
+# Mission 44 (96b29ab, steps start when what they read is done): only ``depends_on`` of four steps changed, from "the step
+# before" to the steps each one really reads (step_dependencies), verified by a field diff of the plan of 9a20375 against
+# 96b29ab. Every selected pair, disposition and rejection text is unchanged. Before: False f9cd2d4c..., True a728fbe2....
+WHATSAPP_PLAN_DIGEST = {False: "aea0543a237b18d26832d89a986a1933b49672c871a359c9f6d6de9b64c51395",
+                        True: "26fca81a46ecd6b65c308fe57d3e716fe1d098485ecd250e7afbedc90ef1823b"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "
@@ -100,7 +113,7 @@ def test_whatsapp_plan_is_byte_identical(reg, fmt, regulated):
     assert s3["C021"] == "implementation is declared for ['W09'] only, not W06"  # the YouTube variant is invisible
     assert s3["C058"] == "platform 'YouTube' does not match whatsapp"
     s6 = {r.capability_id: r.reason for r in plan.steps[5].routing.rejected}
-    assert s6["C027"] == "implementation is declared for ['W08', 'W09'] only, not W06"
+    assert s6["C027"] == "implementation is declared for ['W08', 'W09', 'W10', 'W11', 'W12'] only, not W06"  # M41 S7
 
 
 @pytest.mark.parametrize("fmt,script", [("short_video", "C021"), ("long_video", "C058")])

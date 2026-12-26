@@ -2,9 +2,10 @@
 
 > A new session should read this file first, then `CURRENT_STATUS.md` and `TASK_QUEUE.md`. Don't reread the whole Bible.
 
-- **Updated:** 2026-12-18 (session 9, AI agent) · checkpoint #13 (independent re-verification of the single root)
-- **Latest local commit:** see `git log`; local commits on `main` and `proto/*` are not pushed (owner pushed `1f1e485` on 2026-12-17)
-- **Current task:** none in progress. Single-root migration complete (checkpoint #12) and independently re-verified (checkpoint #13). Next developer-directed task: Central Brain V1 (sandbox).
+- **Newest checkpoint (2026-12-25):** Mission 44 paused, not completed: `docs/sandbox/M44_PAUSE_AND_RESUME.md`. The lines below are older.
+- **Updated:** 2026-12-23 (AI agent) · Mission 40 in progress (checkpoint pending commit)
+- **Latest local commit:** see `git log`; branch `development/dec21-home` local only, not pushed
+- **Current task:** Mission 40 — professional product completion, creative excellence, output validation. Phases A, B, C, H complete. Lane C (creative) and Lane J (security) done. Code changes in image.py, pipelines.py, production.py, demo_packages.py. 13 deliverable documents created. See `docs/sandbox/M40_PROGRESS_AND_RESUME.md` and `CURRENT_STATUS.md` for details.
 
 ## Recovered state (from git, files and evidence logs)
 | Item | State | Evidence |
@@ -766,3 +767,192 @@ AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or fo
 - **Lane C (content readiness + evaluation cases, merged `01e73c4`):** `docs/sandbox/CONTENT_PRODUCTION_READINESS.md`; 67 synthetic eval cases (financial compliance, factual accuracy, brand consistency, content quality, media quality) + schema + runner `python -m brain_nexus.analytics.content_eval` → 62 MATCH, 1 KNOWN_DEVIATION (CE-FC-011 negated-guarantee false positive), 4 NOT_RUN_MODEL_GATED, 0 mismatch. Wiring gaps G1–G7 listed in the doc (not fixed).
 - **Tests (targeted, no full regression):** HeyGen + gateway/routing/readiness/media set 500 passed after one fix; presenter API 8/8; lane C + HeyGen after merge **134 passed**; contracts ok×3 (regenerated); secret scan 0 findings; deploy check exit 0; frontend `tsc --noEmit` ok. Not run: full backend regression, frontend Playwright, connected integration (the `/providers` list now includes `heygen`; unverified there).
 - **Next:** human actions only: OpenAI guide steps 1–5; HeyGen purchase + guide §4; VPS decisions D-0…D-12; owner acceptance of the heygen staging allow-list entry. No push or merge to main without authorization.
+
+## Checkpoint #36 (2026-12-21/22, home laptop: sync + 5 parallel lanes + central integration; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or formally accepted; every item needs a named independent human reviewer.
+- **Sync:** local `main` fast-forwarded `2680c77` → `00de2fe` (= origin/main, PR #5; office checkpoint `1c3ada1` included). New branch **`development/dec21-home`** (local only, not pushed). Codex's unmerged `origin/infra/production-deployment` (`3877fb3`, T13 frontend access guard) was inspected and **not** touched or duplicated. Setup: `uv` is only reachable as `python -m uv` on this laptop (a PATH shim was used for `./dev.sh setup`).
+- **Environment:** DB backups `.local/backups/20261221T153211Z` and `20261221T173109Z` (sha256 OK) → `bn_sandbox_dev` migrated `0021` → **`0022_video_jobs`** (head); audit chain valid (10,434 rows at the end). Services 6/6 healthy (backend, frontend, BFF, Temporal, object storage, watchdog; dev IdP on :8189 must be up before `./dev.sh up`). Keys: `OPENAI_API_KEY` and `HEYGEN_API_KEY` **present** (presence only, never read); `HEYGEN_WEBHOOK_SECRET` empty (no public ingress; polling is the primary path); `BN_PROVIDER_REAL_ENABLED=0`. `./dev.sh heygen prepare-config` added a **disabled** PENDING_OWNER HeyGen section to `.local/providers.json` (backup `providers.json.bak-20261221T173422Z`).
+- **Lane A (OpenAI, merged `1b8fc48`):** image size/quality/n rules per the docs read 2026-12-21 (7 pages unfetchable → PENDING_OWNER); `provider_image_size_for_frame`; strict-schema limits before reservation; bounded structured repair (≤3, each attempt reserved; `structured_output.py`, not yet wired into `model_tasks`); error decision table (408/504/timeouts UNCERTAIN, never re-sent; Retry-After above cap stops); **strict cost bound fix** (bound could be below settlement; smoke worst case now 1,750 µcr); negation-aware disclosure rule (`disclosure.negated_guarantee.v1`, PENDING_COMPLIANCE_OWNER_REVIEW; CE-FC-011 now MATCH, eval 63 MATCH / 0 mismatch); deterministic editorial/brand-voice rules (advisory); staging-eval `inputs` (G4) + mock modality evaluations.
+- **Lane B (HeyGen, merged `9ba1165`):** v3 contract re-verified; captions/thumbnail retrieval; durable video jobs + state machine + billable-key idempotency (migration 0022, forced RLS); reconciliation by provider id (never re-submitted); signed webhook route `POST /sandbox/v1/webhooks/heygen/{tenant_id}` with durable dedup (optional); consent at every submission incl. retries; consent-gated catalog (human-only fetch, cached in `.local`) and Studio avatar/voice selection; presenter in W09 Shorts and W08 long-form; script-to-presenter gate; cost estimate endpoint; smoke plan; `docs/sandbox/ACTIVATION_SMOKE_TESTS.md`. ADR-0059..0061 PROPOSED.
+- **Lane C (content pipeline, merged `cacf576`):** per-stage timing/inputs/outputs/errors/recovery/cost bound; 15-stage content view; package completeness for WhatsApp/Shorts/long-form/static/carousel/presenter; G1, G2, G3 fixed; G7 palette rule (PENDING_OWNER); offline demo packages (`scripts/demo_packages.py`). ADR-0062 PROPOSED.
+- **Lane D (deployment, merged `175f9e4`):** core/media worker entrypoints with a deterministic role guard (`workflows/worker_main.py`); topology overlays (workers, proxy, DB TLS, media host, watchdog host); `tools/ci/topology_check.py` in `deploy_check.sh`; local topology up-check under a throwaway project; restore drill template; worker alerts. Integration requirements I-1..I-11 and decisions D-13..D-15 in `docs/operations/DEPLOYMENT_INTEGRATION_HOME.md`. ADR-0065..0067 PROPOSED.
+- **Lane E (frontend, merged `cd11cc2`):** connected mode shows "not reported" instead of policy-looking defaults; watchdog state on /health; OpenAI/HeyGen readiness cards; stage progress; safety banner cross-checked with /system/health; hermetic `connected-fixtures` Playwright project. ADR-0068 PROPOSED.
+- **Integration fixes (this session):** HeyGen in the central config check (`6fc5d6d`); production image sizes delegate to the gateway helper (`b7e97ec`); /production shows the content pipeline (`33e8edd`); **claims false positive fixed** — evidence negation scoped to clauses sharing a concept with the claim (W08 heading "Placing a stop-loss." was CONTRADICTED; W08 presenter now READY) (`ae5500b`, pending claims-owner review); W34 ADR pins (`9bf263b`); connected carousel writes its sequence manifest (`88671f8`); **OpenAI script → HeyGen**: `GET /sandbox/v1/production/runs/{id}/presenter-script` returns gate-validated chunks as ready-to-submit presenter requests (hash-checked, read-only) (`0d284e2`, `8da6307`).
+- **Tests (final code `8da6307`):** backend **2839 passed / 0 failed** (full suite run alone; an earlier concurrent run had 1 failure from pytest temp-dir cleanup by parallel sessions, not reproducible alone); frontend **340 passed**; connected integration **95 passed**; contracts ok×3; migrations round trip ok (head 0022); secret scan 0 findings; npm audit 0 vulnerabilities (pip-audit not installed locally, runs in CI when `BN_PIP_AUDIT_VERSION` is set); `deploy_check.sh` ok (7 topology combinations); images built from the final code, Trivy **0 fixable** (unfixed Debian OS findings remain, incl. 1 CRITICAL in the frontend's Debian 12 base, no fix available).
+- **Demonstrations:** offline packages for all six types COMPLETE (0 provider requests, 0 network); connected production runs whatsapp/shorts/longform/static/carousel all **AWAITING_APPROVAL with complete packages**, 11–12 mock requests each, 0 real; W09 and W08 presenter clips COMPLETED (mock); presenter-script endpoint READY (1 and 2 requests). DB: 0 non-mock provider requests, 0 real spend, 0 publish records, 0 staging authorizations/usage, 6 mock video jobs all publish BLOCKED.
+- **Counts:** 64/65 roles, 141/185 capabilities executable, 0 technically incomplete (traceability regenerated, unchanged).
+- **Next (human):** OpenAI guide steps 1–5; HeyGen: signed-in rate table + engine, consent records, owner-verify/authorize/billing-approve/GO (`ACTIVATION_SMOKE_TESTS.md`); compliance-owner review of the disclosure and claims-negation rules; ADR-0056..0068 decisions (PROPOSED: 0059–0062, 0065–0068); VPS decisions D-0..D-15; Codex branch merge order; push/merge of `development/dec21-home` only on instruction.
+
+## Checkpoint #37 (2026-12-22, home laptop: Mission 37 — RC4 completion audit, multi-client SaaS, Automation Studio; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or formally accepted; every item needs a named independent human reviewer. Beyond-RC4 items are **PROPOSED**, not client-approved scope. Branch `development/dec21-home` (local only, **not pushed**), `22248e1` → `a275c15`+docs.
+
+**Governance unchanged:** Production HOLD · live publishing OFF · paid provider execution OFF (`BN_PROVIDER_REAL_ENABLED=0`, cap 0) · commercial activation OFF (prices `PENDING_OWNER`) · H0/T00 pending · T19 → T47 → T50 → T51 (T48 later) · Website/Client Studio scope pending.
+
+**Standing directive (§2):** `AGENTS.md` "Standing directive (owner, Mission 37, 2026-12-22)" + `CLAUDE.md` bullet (`dcd3840`). No confidential spec text added.
+
+**RC4 audit (§3):** `tools/sandbox/rc4_audit_m37.py` → `docs/sandbox/RC4_AUDIT_M37.md|json`. Reconciles "0 technically incomplete" with 141/185: the 44 non-executable capabilities are classified (disabled by scope, governance-blocked, external-blocked, proposed), not missing code. Capability classes: 78 implemented+tested (sandbox), 46 partial, 6 not live-validated, 11 proposed, 11 governance-blocked, 2 external-blocked, 31 disabled by scope. Traceability regenerated: unchanged (64/65 roles, 141/185 capabilities, 0 unreachable).
+
+**What was built (by lane):**
+- **A1 technical gaps (`c1f7c05`):** watchdog `:8090` healthcheck in `compose.yml` + topology check; "not reported" (never 0) action summaries on /policy /handoffs /calendar /evidence; `dev.sh` frontend tests from worktrees, Windows `uv` discovery (`find_uv`), per-run pytest `--basetemp`; Central Brain bounded structured-output repair `on_invalid="hold"` (≤3 attempts, each reserved within the existing ceiling, gateway claim checks intact, output never altered, HOLD on exhaustion, every attempt recorded) — **opt-in, no task uses it yet**; frontend runtime → digest-pinned distroless Node 24/Debian 13 (Trivy 0 CRITICAL / 0 HIGH; was 1 CRITICAL + 9 HIGH; no shell in the image).
+- **A2 distributed workers (`3f6c56a`):** `BN_TEMPORAL_DISPATCH=inprocess|queue`, deterministic workflow ids + Temporal dedup, core/media queues, role guard, heartbeat, status endpoint, graceful shutdown, crash recovery. I-2 done, **I-3 partial** (W08/W09/presenter/audio render pipelines still in-process). Staging/production default to `queue`: no workers → 503. `dev.sh` does not start workers. Proposed route `POST /sandbox/v1/media/distributed-renders` not built (contract change, L00).
+- **A3 / Lane I HeyGen (`e7b5ea0`):** presenter timeline assembly (W08/W09; order, hash, completeness, resolution, loudness, subtitle sync, provenance manifest) and OpenAI script → HeyGen orchestration: `POST /creative/video/presenter/timeline|orchestrate`, `POST|GET /production/runs/{id}/presenter-video`. Hash-checked chunks, consent pre-flight + per submission, billable-key idempotency (re-run = REUSED), in-flight segments reconciled by id never re-sent, failed segments only with `retry_failed`. **Mock provider only; no real HeyGen clip has gone through it.** Integration added a suspension guard (non-dry-run) (`4b3471d`). Gaps: no upscaling (mock 640×360), presenter-only (not interleaved with W08 scene cards), synchronous assembly (should move to a media activity).
+- **Lanes B/C/E/F/G backend (`a0ca2d9`, `9ef361e`, `86d58e1`; migration `0023_multi_client`):** client org lifecycle (onboarding/active/suspended/archived; append-only lifecycle events; archived terminal), brands, plans (no prices) + entitlements/limits, social-account registry (vault refs only, raw tokens refused, live_enabled DB-pinned false, disabled platforms cannot activate), Automation Studio (closed catalogue of 19 node types, typed versioned DAG, mandatory controls, independent approval, compile to the production-run engine), schedules (daily/weekly/interval, IANA tz, DST gap/overlap, missed-run policy, duplicate-proof tick `FOR UPDATE SKIP LOCKED`, per-client concurrency/budget, cancel/retry ≤3), per-brand knowledge base API, usage/credits summaries (supplier costs internal roles only; missing actual cost = not reported). Suspension blocks new automation runs, production runs, content requests, account changes and presenter submission; history stays readable. Platform admin is narrow (MFA-privileged role, audited in both chains, per-tenant scoped reads; SELECT-only platform policy on `tenants`). Docs: `docs/sandbox/MULTI_CLIENT_SAAS.md`. **PROPOSED (beyond RC4).** Production schedules/automations DB-pinned disabled; scheduler tick is API-driven — **no Temporal Schedule driver yet**.
+- **Frontend C/D/F (`799a1ab`):** /platform (KPIs, governance, worker health, audit), /platform/clients (5-step onboarding), client detail (lifecycle with reason + version, limits, brands), /platform/plans (no price field), /workspace (org/brand switcher limited to memberships; brand settings, accounts, knowledge base, activity, Billing & Credits), /automations, automation detail (versions, approval, schedules, runs, history), constrained workflow editor (catalogue palette, compatibility rules, undeletable mandatory controls, live backend validation, versioned save; never executes). All through the BFF; offline mode shows no sample data.
+- **Lane K deployment (`dfb5b69`):** Codex `3877fb3` merged locally (textually clean; **human review pending**); rollback + release-ledger templates; `docs/operations/CODEX_BRANCH_REVIEW_3877fb3.md`, `DEPLOYMENT_GAP_ANALYSIS_M37.md`. Nothing purchased, no DNS change, no deploy.
+- **Lane H (Central Brain intelligence):** only the bounded repair above; no further changes this mission.
+
+**Integration fixes:** suspension guard on presenter orchestration; fake `sk-` fixture literals split at runtime (secret scan stays un-allow-listed); regression fixes (`a275c15`): revision pin → 0023, reviewed RLS catalogue exceptions for `subscription_plans` (global, no tenant data, platform-admin writes) and `tenants_platform_read` (SELECT-only) — **these two policies need L00/human review**; overview real-count test asserts DB ground truth instead of an assumed 0.
+
+**Validation (merged code, AI-run):**
+- Backend full suite: first run on the merge **2915 passed / 3 failed** (the three above, all from 0023); after fixes the 4 affected files 26/26; **clean full re-run 2918 passed / 0 failed** (20 min, throwaway Postgres :55472).
+- Frontend `./dev.sh test frontend`: **391 passed / 0 failed** (tsc, eslint, build, offline + connected-fixtures).
+- Connected integration `./dev.sh test integration`: **95 passed** (requires the backend started with the dev IdP env from `.run/idp.env`, exported literally — it is not shell-sourceable).
+- Contracts ok×3 (regenerated for the presenter routes); secret scan 0 findings; `./dev.sh deploy check` OK (8 topology combinations, rollback refusals). Migration round trip ok (single head 0023). Container scan: A1 lane Trivy results above; not re-run on the merged tree.
+- Persistent DB `bn_sandbox_dev` at **0023** (backup `.local/backups/20261221T204626Z` before migrating); audit chain valid (11,200 rows); provider_requests 463, **0 non-mock**; publish_records **0**; social_accounts/automations 0 (none created in the persistent DB).
+- Readiness: OpenAI and HeyGen both NOT READY (owner/human records + run-time flag); 0 network calls. Keys present (presence only, never read or printed); HeyGen webhook secret empty.
+
+**Open for humans (decisions):** K-S1 (bake `BN_ENV=production` into the frontend image) and K-S5 (reject the GitHub Actions app id as evidence signer) — fix now or follow-up; which Central Brain tasks adopt `on_invalid="hold"`; the two RLS policy exceptions; Codex branch independent review; distributed-render route (contract, L00); Temporal Schedule driver for the tick; push/merge of `development/dec21-home` only on instruction.
+
+## Checkpoint #38 (2026-12-22, home laptop: Mission 38 — security hardening, automation execution, multi-client maturity; resume here)
+AI-run sandbox work, pre-T00. Not gate evidence; nothing is live-validated or formally accepted; every item needs a named independent human reviewer. Beyond-RC4 items are **PROPOSED**. Branch `development/dec21-home` (local only, **not pushed, not merged**), `acb0482` → `5af7028` + this checkpoint commit.
+
+**Governance unchanged:** Production HOLD · live publishing OFF · paid provider execution OFF (`BN_PROVIDER_REAL_ENABLED=0`, cap 0) · commercial activation OFF · H0/T00 pending · T19 → T47 → T50 → T51 (T48 later) · independent human and financial-compliance review pending. No human approval was recorded or simulated.
+
+**Security (§1, ADR-0069/0070, PROPOSED, independent security acceptance pending):**
+- **K-S1:** the frontend image is built with `BN_BUILD_PROFILE=production` and `BN_ENV=production`. Startup exits with 78 on any dev-login setting or token, and dev auth cannot be re-enabled at runtime. The backend image refuses dev, test or empty `BN_ENV`. The standalone check `tools/ci/image_auth_check.sh` (8 refusals) runs in CI, plus Playwright `m38-auth-hardening`.
+- **K-S5:** `tools/ci/recovery_evidence.py` accepts evidence only from the reviewed issuer file `infra/deploy/release/trusted_recovery_issuers.json`, which is `PENDING_OWNER`.
+  - GitHub-operated apps (incl. the Actions app) are refused.
+  - Evidence must match repo, environment, target, commit and artifact, and be fresh.
+  - Evidence is single-use (`consumed_evidence.txt`); self-attestation is refused; the verifier fails closed.
+  - It is bound to the release ledger (lane H, K-S6) and has an adversarial self-test.
+- **K-S4:** compose env guard.
+- **Logs:** structured JSON logs with redaction.
+
+**DB policies (§2, ADR-0071, PROPOSED, pending L00/security review):** migration `0029_platform_directory`.
+- **Plan catalogue:** read by authenticated clients, non-sensitive fields only.
+- **Platform client directory:** `SECURITY DEFINER` functions gated on the platform-admin session. Admin fields only, read-only, audited. No tenant content, memory, credentials, media, financials or analytics.
+
+**Lanes merged (migrations re-chained centrally: 0023 → 0029 → 0024 → 0030 → 0025 → 0027 → 0031, single head):**
+- **A, Temporal scheduling (`0d4ce56`):** Temporal Schedules per automation schedule.
+  - Deterministic ids; slots materialized from `schedule.py` (DST-safe).
+  - Pause/resume, overlap and catch-up mapping.
+  - Guarded fires (suspension, account eligibility, budget, concurrency, takeover); `sched:{id}:{slot}` dedup.
+  - Fire history, escalation, worker-side runner identity.
+  - **Central fix (`ae5e4f4`):** fire activities run on their own `<core>-scheduler` queue with their own slots and threads (`BN_WORKER_MAX_SCHEDULER_FIRES`, default 2). Before this, blocking fires starved the runs' Central Brain activities (a deadlock).
+- **B, media workers (`0653b2e`, migration 0025):** durable `MediaJobWorkflow` on `proto-media`.
+  - Heartbeat, cancellation, limits and idempotency.
+  - Staged atomic commit; tenant-scoped artifacts.
+  - The kill/restart test shows no corruption and no added provider request (no duplicate spend).
+- **C, bounded repair (`ca21a1d`):** in Central Brain execution, `on_invalid="hold"`.
+  - ≤3 attempts, each within the original ceiling; every attempt recorded; HOLD on exhaustion.
+  - Claims are never repaired away; approved content is never altered.
+  - Plus a deterministic quality rubric and knowledge dedup.
+- **D, frontend:** Automation Studio and multi-client dashboards (`39b9836`), against the real backend shapes.
+- **E, client maturity (`d94dfd1`, migration 0027):** team roster, notifications, audit history, media library, analytics, brand policy validation, account suspension.
+- **F, automatic OpenAI → HeyGen presenter pipeline inside production stage 14 (`aefdbfc`), mock only.** Steps: script gate, claim checks, consent, cost reservation, submission, bounded polling, retrieval, timeline on media workers, render, QC, approval queue. Route `GET /production/runs/{id}/presenter-pipeline`.
+- **G, RC4 audit:** `docs/sandbox/RC4_REQUIREMENTS_STATUS_M38.md|csv` (627 requirements), reclassified after integration (`5af7028`).
+- **H, infra/devex (`cea5a98`):**
+  - Dev tooling: IdP env auto-load, `./dev.sh workers|worktree|selftest`.
+  - Deploy/recovery guards: K-S4/K-S6, the rollback template refusals, and the synthetic local restore drill.
+  - Observability: worker readiness monitoring; `docs/operations/SECURITY_VERIFICATION.md`.
+- **I, egress and revocation (`903b3f3`, migration 0030):** egress-validating fetcher and sandboxed parser (quarantine only); revocation tombstones across replay, restore and re-ingest; derived-artefact holds.
+- **Central, manual takeover fence (`919c2e1`, migration 0031; QA501-Q01-02, G46-11):** per brand.
+  - Take revokes the pending approvals of automated runs and holds those runs.
+  - Automation is blocked while a takeover is active (`TAKEOVER_ACTIVE`).
+  - Stale runs and workers are voided (`TAKEOVER_FENCED`/`APPROVAL_FENCED`); hand-back keeps the fence.
+
+**§11 acceptance (`test_m38_e2e_three_clients.py`; automatic, no manual trigger):**
+- **Setup:** 3 synthetic client orgs, onboarded only through the API. Each has team members, brands, 2 accounts per brand, knowledge, policies and different automations (WhatsApp educational, YouTube Short, static, carousel, long-form presenter).
+- **Execution:** Temporal Schedules fire on their own. The real core worker factory (core + scheduler workers) and a **separate media worker process** run them, in queue dispatch.
+- **Results:**
+  - Every run reaches `awaiting_approval`.
+  - Media jobs are `SUCCEEDED` on `media:<pid>@…`.
+  - The presenter pipeline reaches `READY_FOR_APPROVAL`.
+- **Suspension:** suspending one client mid-flight skips its fires (`CLIENT_SUSPENDED`), with no new runs, while the others keep firing.
+- **Isolation:** cross-client reads 404/403; usage, analytics and media scoped.
+- **Safety:** 0 added non-mock provider requests; 0 publish records.
+
+**Validation (final code `ca05d9f`; `5af7028` and this commit change docs/tools only):**
+- Backend full suite `./dev.sh test backend`: **3204 passed / 0 failed** (throwaway Postgres :55472 / Temporal :57272).
+- Frontend `./dev.sh test frontend`: **441 passed / 0 failed**.
+- Connected integration `./dev.sh test integration`: **95 passed / 0 failed** (live stack on 0031, dev IdP, core + media workers polling).
+- Contracts ok, tsc clean; migration round trip ok (single head `0031_manual_takeover`).
+- Secret scan 0 findings; `./dev.sh deploy check` OK (8 topology combinations, 17 rollback refusals, recovery-evidence self-test).
+- **Lane-run scans, not re-run centrally on the final tree:**
+  - image auth check OK;
+  - Trivy: frontend 0 HIGH/CRITICAL; backend 51 HIGH Debian OS findings, 0 fixable;
+  - npm audit 0;
+  - pip-audit: `orjson 3.13.0` (4 PYSEC, no fix, transitive, not imported) and `pillow 13.0.0` CVE-2026-137940 (no fix; `ImageMath` unused).
+- RC4 requirements: **270** implemented+tested (sandbox), **151** partial, **33** not live-validated, **69** disabled by scope, **13** externally blocked, **91** governance-blocked, **0** missing. Traceability: 1217 rows, 64/65 roles, 141/185 capabilities, 0 unreachable.
+
+**Persistent DB (`bn_sandbox_dev`):**
+- Backup `.local/backups/20261222T112026Z` → migrated `0023` → **`0031_manual_takeover`**.
+- Audit chain valid (11,474 rows).
+- provider_requests 467, **all synthetic, charge NONE**; publish_records **0**; spend_limits 0.
+- No automations were created in the persistent DB; the §11 demonstration runs on throwaway resources.
+
+**Answer to §15:** yes, **in the sandbox**. Scheduled workflows for multiple synthetic clients execute automatically, without manual intervention:
+- Temporal Schedules start them;
+- the core worker (with its scheduler queue) runs them;
+- a separate media worker process renders the media;
+- they stop at the approval queue.
+
+Shown by the AI-run acceptance test with mock providers only. This is not gate evidence, not live-validated, and production scheduling stays disabled.
+
+**Known gaps:**
+- **Providers:** no real OpenAI/HeyGen execution (owner records, run-time flag); mock presenter clips are low resolution; the presenter poll blocks about 7.5 s per pass.
+- **Media workers:** no S3 for media workers; job RUNNING status is updated lazily; progress is stage-level; no separate media image.
+- **Client maturity:** `dual_independent` approval not enforced in lane E's flows; no invitation flow; cascade-paused schedules are not auto-resumed; media library `run_id` is null.
+- **Central Brain:** `MAX_BRAIN_REPAIRS` stays 1; the lexical quality rules are PROPOSED.
+- **Revocation:** no off-host tombstone ledger (QA501-Q07-03 partial).
+- **Observability and supply chain:** no `/metrics`; workers' JSON logs are not wired; no SBOM.
+- **Temporal:** API-side Temporal client has no mTLS; no periodic schedule reconcile job.
+
+**Resume:**
+```bash
+./dev.sh idp up                 # dev IdP (writes .run/idp.env, auto-loaded)
+./dev.sh up > .run/up.log 2>&1  # never resets data; do not pipe into tail (the server inherits the pipe)
+./dev.sh workers start all      # core (+ scheduler queue) :8091, media :8092
+./dev.sh health && ./dev.sh workers status && ./dev.sh sandbox status
+BN_CI_PG_PORT=55472 BN_CI_TEMPORAL_PORT=57272 ./dev.sh test backend
+./dev.sh test frontend && ./dev.sh test integration
+```
+
+### Checkpoint #38 closure addendum (2026-12-22, same session; AI-run, not gate evidence)
+
+Full record: `docs/sandbox/M38_CLOSURE.md`. HEAD is the closure commit after `a435ef0`; not pushed, not merged.
+
+**Agents and processes:**
+- All 9 Mission 38 lanes (A–I) and 5 Mission 37 worktrees are merged into HEAD and clean.
+- Lane F is fully integrated. Its "waiting" state came from a never-ending wait loop it had started (`grep 'passed'`
+  on a `-q` log, plus `pgrep`, which Git Bash lacks). The loop was stopped.
+- An orphan test media worker, polling a removed throwaway Temporal, was stopped.
+
+**Corrections:**
+- **Integration 95/0 was against a stale build.** The earlier figure ran against a pre-Mission-37 frontend build,
+  because `dev.sh up` rebuilt only a missing build. Now:
+  - `up` rebuilds on any source change (`.next/BN_SOURCE_REV`);
+  - integration is **100/0** on a fresh build, adding `/automations`, `/workspace` and the live `PLATFORM_ADMIN_REQUIRED`
+    refusal on `/platform*`.
+- **403 rendering.** A 403 is shown as "Not permitted" (backend code kept), not as a connection error. Frontend
+  **441/0**.
+- **`node_modules` damage.** `git worktree remove` deleted files through a `node_modules` junction into the main
+  checkout. They were restored with `npm ci` from the unchanged lockfile, and the leftover directory was removed safely
+  (its 481 files were identical to the merged branch). A rule was added to `CLAUDE.md`.
+
+**Images from the integrated tree (`eee6fef`):**
+- **Auth check:** OK.
+- **Trivy:** backend 211 findings, **51 HIGH, 0 fixable**; frontend 0 HIGH/CRITICAL.
+- **Distroless candidate:** `docs/operations/evaluations/backend-distroless.Dockerfile` reaches **10 HIGH**
+  (sqlite 6, libuuid 4). It passes the compatibility smoke checks but is **not adopted**: the watchdog `sh -c`
+  entrypoints need a reviewed launcher change first.
+
+**Verification re-run on the final code:** `test_m38_e2e_three_clients` + `test_m38_media_workers` +
+`test_m38_scheduler_db`: **30/30 passed**. Backend full suite 3204/0 stands; code after `ca05d9f` changed only docs,
+tools, `dev.sh` and the frontend.
+
+**Persistent DB:** 0031; audit valid (12,022 rows); 475 provider requests all synthetic/charge NONE; 0 publications.
+
+**Status:** Mission 38 is closed technically and ready for Mission 39 when the owner instructs. Human reviews and
+decisions are listed in `TASK_QUEUE.md`.
+

@@ -10,6 +10,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.core.contracts import Scope, UtcTimestamp
 
 Sha256 = str
@@ -183,6 +185,31 @@ class AgentList(Page):
     synthetic: Literal[True] = True
 
 
+class ApprovalAboutExecution(ResponseModel):
+    kind: Literal["production", "workflow"]
+    id: str
+
+
+class ApprovalAbout(ResponseModel):
+    """What a person is asked about (Mission 44); every part that no record carries is absent."""
+    content_id: str | None
+    execution: ApprovalAboutExecution | None
+    workflow: str | None
+    format_label: str | None
+    status_label: str | None
+    thumbnail_sha256: str | None
+    media_status: MediaStatus | None
+    words: str | None  # the first part of a draft's text
+
+
+class ApprovalCounts(ResponseModel):
+    pending: int
+    approved: int
+    rejected: int
+    revoked: int
+    working_steps: int
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -202,11 +229,16 @@ class ApprovalItem(ResponseModel):
     # Batch 4 lane A: read-time separation-of-duties view (R16-02), additive; historical rows are never changed.
     separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
     viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
+    content_version: int | None = None  # Mission 39 lane H: bumped on every content revision (sign-offs bind to it)
+    group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
+    display_title: str | None = None
+    about: ApprovalAbout | None = None
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
+    counts: ApprovalCounts | None = None
     synthetic: Literal[True] = True
 
 
@@ -214,15 +246,23 @@ class ApprovalDecisionRequest(RequestModel):
     decision: Literal["approve", "reject"]
     asset_hash: str = Field(min_length=1, max_length=128)
     note: str | None = Field(default=None, max_length=1000)
+    # Mission 39 lane H: optional content-version binding (refused with CONTENT_CHANGED when it is not current).
+    content_version: int | None = Field(default=None, ge=1)
+    # Mission 44: a rehearsal unless the person says that this version may be published; refused for a test fixture, a
+    # development test, draft wording and media of unknown origin.
+    for_publication: bool = False
 
 
 class ApprovalDecisionResponse(ResponseModel):
     approval_id: str
-    decision: Literal["GO", "REJECTED"]
+    decision: Literal["GO", "REJECTED", "PENDING"]  # Mission 39 lane H: PENDING = sign-off recorded, more needed
     approver_id: str
-    approver_kind: Literal["SANDBOX_SYNTHETIC"] = "SANDBOX_SYNTHETIC"
+    approver_kind: Literal["SANDBOX_SYNTHETIC", "HUMAN_PUBLICATION"] = "SANDBOX_SYNTHETIC"
     receipt: dict[str, Any] | None
     synthetic: Literal[True] = True
+    capacity: Literal["content", "financial"] | None = None
+    signoff_id: str | None = None
+    signoffs: dict[str, Any] | None = None
 
 
 class MediaMetadata(ResponseModel):
@@ -428,6 +468,8 @@ class CalendarEntryCreate(RequestModel):
     # static_post / carousel run W10 (static creative specifications; nothing is rendered);
     # long_video (YouTube) runs W08 (long-form video specifications; nothing is rendered).
     format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
+    language: Literal["en", "hi"] | None = None  # Mission 44: the language of the piece; unset = not asked for
+    test_run: bool = False  # Mission 44: a test of a workflow draft: not in the calendar, never scheduled
 
 
 class CalendarReschedule(RequestModel):
@@ -498,6 +540,14 @@ class CalendarEntryOut(ResponseModel):
     created_by: str
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
+    language: str | None = None  # Mission 44
+    test_run: bool = False  # Mission 44
+    media_status: MediaStatus | None = None  # Mission 44: of the files made for it; None: none yet
+    publication_progress: JobProgress | None = None  # Mission 45: the publication job of its piece, in plain words; None: none yet
+    # Mission 45, read from the stored times by the list and the detail:
+    conflicts: list[str] = Field(default_factory=list)  # entries on the same channel nearer than its smallest gap
+    time_passed: bool = False  # its time has gone by and nothing of it is published
+    publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
     synthetic: Literal[True] = True
 
 
@@ -505,6 +555,27 @@ class CalendarEntryList(Page):
     items: list[CalendarEntryOut]
     counts: dict[str, int]  # lower-case status -> count (snake_case wire keys)
     synthetic: Literal[True] = True
+
+
+class CalendarNeighbour(ResponseModel):
+    entry_id: str
+    topic: str
+    planned_date: str
+    slot_local: str
+    timezone: str
+    minutes: int  # between the two times
+
+
+class CalendarSlotCheck(ResponseModel):
+    """What a time means before somebody saves it. Writes nothing."""
+    channel_id: str
+    timezone: str
+    scheduled_at_utc: UtcTimestamp
+    notes: list[str]
+    past: bool
+    min_gap_minutes: int
+    conflicts: list[CalendarNeighbour]
+    taken: bool  # another active entry holds exactly this time: saving is refused
 
 
 class ScheduleIntentOut(ResponseModel):
@@ -801,6 +872,9 @@ class ManualEvidenceCreate(RequestModel):
     window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     observations: list[ManualObservationCreate] = Field(min_length=1, max_length=50)
+    # Mission 41 S7: ``youtube_search_diagnostics`` (YouTube channel) / ``whatsapp_channel_performance`` (WhatsApp
+    # channel) run the coverage update as A38 C062 / C103; any other channel platform is held before planning.
+    variant: Literal["youtube_search_diagnostics", "whatsapp_channel_performance"] | None = None
 
 
 class MetricDefinitionOut(ResponseModel):
@@ -959,6 +1033,21 @@ class PromptReleaseOut(ResponseModel):
     approval_id: str | None = None
     reason: str | None = None
     created_at: str | None = None
+    used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
+
+
+class PromptTargetOut(ResponseModel):
+    """An instruction that model calls follow (Mission 45)."""
+    role_id: str
+    capability_id: str
+    role_name: str
+    used_for: list[str]
+    active_version_id: str | None = None  # None: the fixed rules alone
+
+
+class PromptTargetList(ResponseModel):
+    items: list[PromptTargetOut]
+    synthetic: Literal[True] = True
 
 
 class PromptRegistryOut(ResponseModel):
@@ -969,6 +1058,7 @@ class PromptRegistryOut(ResponseModel):
     active: PromptVersionOut
     releases: list[PromptReleaseOut]
     implemented: bool
+    used_for: list[str] = []  # Mission 45: the model tasks that follow this instruction
     gates: list[str]
     note: str
     synthetic: Literal[True] = True
@@ -1053,6 +1143,7 @@ class CredentialEventCreate(RequestModel):
     rotation_method: Literal["provider_console", "oauth_reauthorization", "manual_vault_update"] | None = None
     exposure_surfaces: list[Literal["prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
                                     "outside_connector", "unknown"]] = Field(default_factory=list, max_length=8)
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
     description: str = Field(min_length=3, max_length=500)
     availability_overrides: list[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
                                          "disable_kill_switch", "reuse_exposed_credential"]] = Field(
@@ -1620,12 +1711,23 @@ class CockpitSourceOut(ResponseModel):
     last_seen_at: str | None
 
 
+class CockpitSilentTraceOut(ResponseModel):
+    """An unfinished run without a recent record: delayed or lost, never shown as progressing (RC4 T064)."""
+    execution_id: str
+    workflow_id: str | None
+    last_seen_at: str
+    last_status: str
+    silent_for_s: int
+    label: str
+
+
 class CockpitStreamOut(ResponseModel):
     stream_status: Literal["VERIFIED", "STALE", "EMPTY", "DISCONNECTED", "NOT_PERMITTED"]
     label: str
     last_seen_at: str | None
     stale_after_s: int
     items: list[CockpitStreamItemOut]
+    silent_traces: list[CockpitSilentTraceOut] = []
     live_nodes: list[str] = []
     live_telemetry: Literal[False] = False
     sample: Literal[False] = False
@@ -1933,6 +2035,10 @@ class ArticleCreate(RequestModel):
     slug: str | None = Field(default=None, min_length=3, max_length=80)
     structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
     distribution_platforms: list[Literal["whatsapp", "youtube"]] = Field(default_factory=list, max_length=2)
+    # Mission 41 S7: ``article_keyword_metadata`` runs the distribution plan as A28 C027 (relevant descriptors per
+    # teaser); None keeps the default plan.
+    # ``glossary`` builds the glossary/tools brief (C078); ``claim_ledger`` runs the claim ledger step (C019).
+    variant: Literal["article_keyword_metadata", "glossary", "claim_ledger"] | None = None
 
 
 class ArticleSentenceOut(ResponseModel):
@@ -2044,6 +2150,8 @@ class UsageRecordCreate(RequestModel):
     reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")] | None = None
     source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
     synthetic: bool = True
+    # the account at the provider, as a name or reference; never a key
+    provider_account_ref: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$")] | None = None
     occurred_at: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
 
 
@@ -2066,6 +2174,7 @@ class UsageRecordOut(ResponseModel):
     reservation_id: str | None
     source: str
     occurred_at: str | None
+    provider_account_ref: str | None = None
     record_sha256: str
     created_at: str | None
     duplicate: bool = False
@@ -2421,6 +2530,9 @@ class AnalyticsMetricsCreate(RequestModel):
     window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 41 S7: ``first_party_interaction_facts`` runs step 3 as A38 C127 (first-party content interaction
+    # scope; held without a first-party fact); None keeps the default plan.
+    variant: Literal["first_party_interaction_facts"] | None = None
 
 
 class AnalyticsAttributionCreate(RequestModel):
@@ -2436,6 +2548,10 @@ class AnalyticsAttributionCreate(RequestModel):
     events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 40 recovery S6B: ``link_tag_validation`` runs step 1 as A36 C122 (link tags verified through ACTIVE
+    # link-rule entries; tracking identifiers rejected); None keeps the default plan. Mission 41 S7:
+    # ``funnel_metric_definitions`` runs step 3 as A38 C048 (definitions, denominators, refresh, permissions).
+    variant: Literal["link_tag_validation", "funnel_metric_definitions"] | None = None
 
 
 class AnalyticsOptimizationCreate(RequestModel):
@@ -2448,6 +2564,9 @@ class AnalyticsOptimizationCreate(RequestModel):
     source_execution_ids: list[str] = Field(min_length=1, max_length=4)
     objective_metric: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{1,47}$")
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 41 S7: ``first_party_interaction_signal`` runs step 1 as A38 C127 (first-party sample and freshness
+    # audit; refused without a first-party fact); None keeps the default plan.
+    variant: Literal["first_party_interaction_signal"] | None = None
 
 
 class AnalyticsRunResult(ResponseModel):
@@ -2499,6 +2618,8 @@ class ResearchBackfillCreate(RequestModel):
     content_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     records: list[dict[str, Any]] = Field(default_factory=list, max_length=300)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 43: the demand baseline of step 6 as a weekly (C003) or monthly (C004) synthesis; None keeps C001
+    variant: Literal["weekly_trend_synthesis", "monthly_theme_synthesis"] | None = None
 
 
 class ResearchSignalsCreate(RequestModel):
@@ -2511,6 +2632,9 @@ class ResearchSignalsCreate(RequestModel):
     signals: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     audience: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 43: emerging signals (C006, step 1), unanswered questions (C009, step 3) or predictive hypotheses
+    # (C007, step 4); None keeps the default capabilities
+    variant: Literal["emerging_signals", "unanswered_questions", "predictive_hypotheses"] | None = None
 
 
 class ResearchRunResult(ResponseModel):
@@ -2582,6 +2706,37 @@ class ProviderHealthList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+# ---- Mission 39: ElevenLabs readiness (read-only; same logic as ./dev.sh elevenlabs readiness) ------------------
+class ElevenLabsReadinessCheck(ResponseModel):
+    check: str
+    status: Literal["PASS", "FAIL", "NOT_CHECKED"]
+    code: str | None = None
+    detail: str
+
+
+class ElevenLabsNextAction(ResponseModel):
+    order: int
+    who: str
+    action: str
+
+
+class ElevenLabsReadiness(ResponseModel):
+    """Presence-only readiness: the credential is reported as present/absent, never its value. Voice ids and the
+    model id are non-secret configuration. ``network_calls`` is always 0; nothing is approved or enabled here."""
+
+    provider: Literal["elevenlabs"] = "elevenlabs"
+    ready: bool
+    checks: list[ElevenLabsReadinessCheck]
+    missing: list[str]
+    voices: dict[str, str]
+    model_id: str | None = None
+    next_actions: list[ElevenLabsNextAction]
+    network_calls: Literal[0] = 0
+    real_execution: Literal["DISABLED", "ENABLED"]
+    checked_at: str
+    synthetic: Literal[True] = True
+
+
 # ---- Batch 5 lane E: W27 Guardian continuity / W28 asset & provider lifecycle (sandbox/guardian_router) ----------
 class ContinuityCheckCreate(RequestModel):
     """W27: provider error events, billing observations, provider lanes, an optional manual restore-drill receipt and
@@ -2590,6 +2745,8 @@ class ContinuityCheckCreate(RequestModel):
 
     brand_id: str | None = None
     trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    from_records: bool = Field(default=False, description="Mission 45: the server reads the observations from the stored records of"
+                               " this brand; then none may be sent")
     provider_events: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     billing: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
     lanes: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
@@ -2604,6 +2761,8 @@ class LifecycleCheckCreate(RequestModel):
 
     brand_id: str | None = None
     trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    from_records: bool = Field(default=False, description="Mission 45: the server reads the observations from the stored records of"
+                               " this brand; then none may be sent")
     assets: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     endpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     credentials: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
@@ -2621,6 +2780,7 @@ class GuardianRunResult(ResponseModel):
     failure_code: str | None = None
     failure_message: str | None = None
     guardian_status: str | None = None
+    from_records: bool = False
     p0: list[str] = []
     approval_level: str | None = None
     payload: str | None = None

@@ -23,6 +23,7 @@ Routing rule (deterministic; the LLM never chooses its model):
 from __future__ import annotations
 
 import json
+import re
 import math
 import tomllib
 from collections.abc import Iterable
@@ -229,6 +230,17 @@ PURPOSES: dict[str, tuple[Operation, Complexity]] = {
     "speech_generation": (Operation.SPEECH, Complexity.STANDARD),
     "embeddings": (Operation.EMBEDDING, Complexity.SIMPLE),
 }
+# Mission 44: what a HeyGen clip is for. Strict: without its own OWNER_VERIFIED route such a request is refused, never
+# sent to another (dearer or unfit) engine. ``presenter_premium`` may use the provider's general video route.
+CLIP_PURPOSES: dict[str, tuple[Operation, Complexity]] = {
+    "presenter_premium": (Operation.VIDEO, Complexity.STANDARD),
+    "presenter_economy": (Operation.VIDEO, Complexity.SIMPLE),
+    "generated_clip": (Operation.VIDEO, Complexity.STANDARD),
+    "motion_graphics": (Operation.VIDEO, Complexity.STANDARD),
+}
+# The words of a real piece: only the model the owner verified for it writes them, never the general route.
+SCRIPT_PURPOSES: dict[str, tuple[Operation, Complexity]] = {"script_writing": (Operation.STRUCTURED, Complexity.COMPLEX)}
+_ALL_PURPOSES = {**PURPOSES, **CLIP_PURPOSES, **SCRIPT_PURPOSES}
 PURPOSE_OPTION = "purpose"
 CANDIDATE_STATUSES = frozenset({"DOCS_READ_UNVERIFIED", "OWNER_REJECTED", "OWNER_VERIFIED"})
 _PURPOSE_SOURCES = frozenset({"PENDING_OWNER", "OWNER_VERIFIED", "AI_DOCS_READ"})  # AI_DOCS_READ: Batch 9 lane 1
@@ -284,9 +296,9 @@ def purpose_routes_from(data: dict[str, Any]) -> tuple[PurposeRoute, ...]:
         if not isinstance(r, dict):
             raise ProviderConfigError(f"purpose_routes[{i}] must be an object")
         purpose = r.get("purpose")
-        if purpose not in PURPOSES:
+        if purpose not in _ALL_PURPOSES:
             raise ProviderConfigError(f"purpose_routes[{i}].purpose unknown")
-        op_default, cx_default = PURPOSES[purpose]
+        op_default, cx_default = _ALL_PURPOSES[purpose]
         try:
             op = Operation(r.get("operation", op_default.value))
             cx = Complexity(r.get("complexity", cx_default.value))
@@ -342,9 +354,9 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
     stripped = request.model_copy(update={"options": opts})
     if purpose is None:
         return resolve(stripped, routes, rates)
-    if purpose not in PURPOSES:
+    if purpose not in _ALL_PURPOSES:
         raise ProviderError(ErrorKind.INVALID_REQUEST, "unknown purpose")
-    op, _ = PURPOSES[purpose]
+    op, _ = _ALL_PURPOSES[purpose]
     if request.operation not in _COMPATIBLE[op]:
         raise ProviderError(ErrorKind.INVALID_REQUEST, f"purpose {purpose} cannot serve {request.operation.value}")
     pr = next((p for p in purpose_routes if p.provider_id == request.provider_id and p.purpose == purpose), None)
@@ -352,6 +364,8 @@ def resolve_purpose(request: ProviderRequest, purpose_routes: Iterable[PurposeRo
         if rates is not None and not rate_known(rates.get((request.provider_id, pr.model_id or ""))):
             raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"rate UNKNOWN for the {purpose} route")
         return stripped.model_copy(update={"model_id": pr.model_id})
+    if purpose in SCRIPT_PURPOSES or (purpose in CLIP_PURPOSES and purpose != "presenter_premium"):
+        raise ProviderError(ErrorKind.NOT_AUTHORIZED, f"route PENDING_OWNER for {purpose}")
     return resolve(stripped, routes, rates)
 
 
@@ -416,7 +430,7 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
         rows.append({
             "purpose": purpose, "operation": op.value, "complexity": (pr.complexity if pr else cx).value,
             "status": status, "model_id": pr.model_id if pr is not None and pr.usable else None,
-            "verified_at": pr.verified_at if pr is not None and pr.usable else None,
+            "verified_at": _wire_ts(pr.verified_at) if pr is not None and pr.usable else None,
             "candidates": [{"model_id": c.model_id, "status": c.status, "source_url": c.source_url,
                             "read_at": _wire_ts(c.read_at), "notes": c.notes, "deprecated": c.deprecated,
                             "shutdown_date": c.shutdown_date, "replacement": c.replacement,
@@ -503,3 +517,157 @@ def _wire_ts(value: str | None) -> str | None:
     if value and len(value) == 10 and value[4] == "-" and value[7] == "-":
         return f"{value}T00:00:00.000Z"
     return value
+
+
+# =====================================================================================================================
+# Home lane A (2026-12-21): OpenAI GPT-image size rules + delivery-frame mapping (gap G1). Pure; no I/O.
+# =====================================================================================================================
+# AI-read 2026-12-21 (web fetch, public pages only; NOT owner-verified):
+#   developers.openai.com/api/reference/resources/images/methods/generate and .../docs/guides/image-generation:
+#   "Use `auto` (default) or a standard size such as `1024x1024`, `1536x1024` or `1024x1536`."
+#   "Sunburst and Flare also support custom `WIDTHxHEIGHT` sizes such as `1536x864`."
+#   "Both edges must be multiples of 16 and at most 3840 pixels. The aspect ratio must be between 1:3 and 3:1, with
+#    655,360 to 8,294,400 pixels in total."  quality: low|medium|high (+ xhigh|max for 2.6/2.5 Sunburst/Flare)|auto.
+#   n "Must be between 1 and 10."  response_format: "Unsupported for GPT image models".
+# Cost ceilings (``image_cost_ceilings``) exist only for the three standard sizes, so the default mapping returns a
+# standard size; a custom size is valid for the provider but stays IMAGE_CEILING_UNKNOWN until the owner records one.
+OPENAI_STANDARD_IMAGE_SIZES: tuple[str, ...] = ("1024x1024", "1536x1024", "1024x1536")
+OPENAI_IMAGE_QUALITIES = frozenset({"low", "medium", "high", "xhigh", "max", "auto"})
+OPENAI_IMAGE_OUTPUT_FORMATS = frozenset({"png", "jpeg", "webp", "gif"})  # the adapter supports these four (svg: no)
+OPENAI_IMAGE_EDGE_MULTIPLE = 16
+OPENAI_IMAGE_MAX_EDGE = 3840
+OPENAI_IMAGE_MIN_PIXELS = 655_360
+OPENAI_IMAGE_MAX_PIXELS = 8_294_400
+OPENAI_IMAGE_MAX_ASPECT = 3.0
+IMAGE_SIZE_RULES_SOURCE = {"verification": "AI_DOCS_READ", "read_at": "2026-12-21", "owner_verified": False,
+                           "source_urls": ["https://developers.openai.com/api/reference/resources/images/methods/generate",
+                                           "https://developers.openai.com/api/docs/guides/image-generation"]}
+_SIZE_RX = re.compile(r"^([1-9][0-9]{1,4})x([1-9][0-9]{1,4})$")
+
+
+def parse_image_size(size: Any) -> tuple[int, int] | None:
+    m = _SIZE_RX.match(size) if isinstance(size, str) else None
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def openai_image_size_problem(size: Any, *, allow_auto: bool = True) -> str | None:
+    """None when ``size`` is a size the OpenAI GPT-image docs allow, else a stable, explicit reason."""
+    if size == "auto":
+        return None if allow_auto else "IMAGE_SIZE_AUTO_NOT_ALLOWED: auto has no cost bound"
+    if size in OPENAI_STANDARD_IMAGE_SIZES:
+        return None
+    wh = parse_image_size(size)
+    if wh is None:
+        return "IMAGE_SIZE_FORMAT: size must be 'auto' or WIDTHxHEIGHT"
+    w, h = wh
+    if w % OPENAI_IMAGE_EDGE_MULTIPLE or h % OPENAI_IMAGE_EDGE_MULTIPLE:
+        return f"IMAGE_SIZE_NOT_MULTIPLE_OF_16: {w}x{h} (both edges must be multiples of 16)"
+    if max(w, h) > OPENAI_IMAGE_MAX_EDGE:
+        return f"IMAGE_SIZE_EDGE_TOO_LARGE: {w}x{h} (max edge {OPENAI_IMAGE_MAX_EDGE})"
+    if max(w, h) / min(w, h) > OPENAI_IMAGE_MAX_ASPECT:
+        return f"IMAGE_SIZE_ASPECT_OUT_OF_RANGE: {w}x{h} (aspect must be between 1:3 and 3:1)"
+    if not OPENAI_IMAGE_MIN_PIXELS <= w * h <= OPENAI_IMAGE_MAX_PIXELS:
+        return (f"IMAGE_SIZE_PIXELS_OUT_OF_RANGE: {w}x{h} ({w * h} px; allowed {OPENAI_IMAGE_MIN_PIXELS}.."
+                f"{OPENAI_IMAGE_MAX_PIXELS})")
+    return None
+
+
+def openai_image_request_problem(options: dict[str, Any]) -> str | None:
+    """Option checks for an OpenAI IMAGE request (size, quality, n, output_format, response_format)."""
+    if "size" in options and (p := openai_image_size_problem(options["size"])) is not None:
+        return p
+    q = options.get("quality")
+    if q is not None and q not in OPENAI_IMAGE_QUALITIES:
+        return f"IMAGE_QUALITY_INVALID: allowed {sorted(OPENAI_IMAGE_QUALITIES)}"
+    n = options.get("n", 1)
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 10:
+        return "IMAGE_COUNT_INVALID: n must be an integer 1..10"
+    fmt = options.get("output_format")
+    if fmt is not None and fmt not in OPENAI_IMAGE_OUTPUT_FORMATS:
+        return f"IMAGE_OUTPUT_FORMAT_INVALID: allowed {sorted(OPENAI_IMAGE_OUTPUT_FORMATS)}"
+    if options.get("response_format") is not None:
+        return "IMAGE_RESPONSE_FORMAT_UNSUPPORTED: GPT image models always return base64"
+    return None
+
+
+def _ratio(w: int, h: int) -> str:
+    g = math.gcd(w, h)
+    return f"{w // g}:{h // g}"
+
+
+@dataclass(frozen=True)
+class ImageSizeChoice:
+    """Provider image size to request for a delivery frame, and how to fit it into the frame afterwards."""
+
+    frame: str                  # delivery frame "WxH"
+    frame_aspect_ratio: str     # reduced, e.g. "9:16"
+    size: str                   # provider ``size`` option, e.g. "1024x1536"
+    width: int
+    height: int
+    aspect_ratio: str           # reduced provider aspect, e.g. "2:3"
+    exact_aspect: bool          # provider aspect == frame aspect
+    fit: str                    # "exact" | "scale" | "cover_crop" (scale to cover the frame, centre-crop the excess)
+    scale: float                # cover scale factor provider -> frame (> 1 = upscale)
+    upscale: bool
+    standard: bool              # one of the three standard sizes (the only ones with cost ceilings today)
+    source: str = "AI_DOCS_READ 2026-12-21"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {k: getattr(self, k) for k in ("frame", "frame_aspect_ratio", "size", "width", "height",
+                                              "aspect_ratio", "exact_aspect", "fit", "scale", "upscale", "standard",
+                                              "source")}
+
+
+def _custom_size(w: int, h: int) -> tuple[int, int]:
+    r = max(1 / OPENAI_IMAGE_MAX_ASPECT, min(OPENAI_IMAGE_MAX_ASPECT, w / h))
+    tw, th = (float(w), w / r) if w / h >= r else (h * r, float(h))  # clamp aspect, keep the frame's larger box
+    px = tw * th
+    if px < OPENAI_IMAGE_MIN_PIXELS:
+        k = math.sqrt(OPENAI_IMAGE_MIN_PIXELS / px)
+        tw, th = tw * k, th * k
+    k = min(1.0, OPENAI_IMAGE_MAX_EDGE / max(tw, th), math.sqrt(OPENAI_IMAGE_MAX_PIXELS / (tw * th)))
+    tw, th = tw * k, th * k
+    m = OPENAI_IMAGE_EDGE_MULTIPLE
+    cw, ch = max(m, round(tw / m) * m), max(m, round(th / m) * m)
+    # rounding may leave the pixel window or the edge cap: step by one multiple until valid (bounded loop)
+    for _ in range(64):
+        if openai_image_size_problem(f"{cw}x{ch}") is None:
+            return cw, ch
+        if cw * ch < OPENAI_IMAGE_MIN_PIXELS:
+            cw, ch = (cw + m, ch) if cw <= ch else (cw, ch + m)
+        else:
+            cw, ch = (cw - m, ch) if cw >= ch else (cw, ch - m)
+    raise ValueError("no valid custom size")  # pragma: no cover - unreachable for frames within the edge bounds
+
+
+def provider_image_size_for_frame(width: int, height: int, *, provider_id: str = "openai",
+                                  allow_custom: bool = False) -> ImageSizeChoice:
+    """Map a delivery frame (e.g. 1080x1080, 720x1280, 1280x720, 1920x1080) to the provider size to request.
+
+    Stable API for the production pipeline (lane C). Default: the nearest of the three standard sizes by aspect ratio
+    (log-ratio distance; ties go to the square), because only standard sizes carry cost ceilings. ``allow_custom``:
+    the closest docs-valid custom WIDTHxHEIGHT (multiples of 16, aspect 1:3..3:1, 655,360..8,294,400 px). The caller
+    composes the provider image into the frame with ``fit`` (cover + centre crop when the aspects differ).
+    """
+    if provider_id != "openai":
+        raise ValueError("only the openai image size rules are known")
+    if not (isinstance(width, int) and isinstance(height, int)) or isinstance(width, bool) or \
+            isinstance(height, bool) or not (1 <= width <= 16384 and 1 <= height <= 16384):
+        raise ValueError("frame width/height must be integers 1..16384")
+    r = width / height
+    if allow_custom:
+        pw, ph = _custom_size(width, height)
+        standard = f"{pw}x{ph}" in OPENAI_STANDARD_IMAGE_SIZES
+    else:
+        def dist(s: str) -> tuple[float, int]:
+            w, h = parse_image_size(s) or (1, 1)
+            return abs(math.log(r) - math.log(w / h)), 0 if w == h else 1
+        best = min(OPENAI_STANDARD_IMAGE_SIZES, key=dist)
+        pw, ph = parse_image_size(best) or (1024, 1024)
+        standard = True
+    exact = pw * height == ph * width
+    scale = max(width / pw, height / ph)
+    fit = "exact" if exact and (pw, ph) == (width, height) else ("scale" if exact else "cover_crop")
+    return ImageSizeChoice(frame=f"{width}x{height}", frame_aspect_ratio=_ratio(width, height), size=f"{pw}x{ph}",
+                           width=pw, height=ph, aspect_ratio=_ratio(pw, ph), exact_aspect=exact, fit=fit,
+                           scale=round(scale, 4), upscale=scale > 1.0, standard=standard)

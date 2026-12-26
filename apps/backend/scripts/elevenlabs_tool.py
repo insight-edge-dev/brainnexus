@@ -1,0 +1,259 @@
+"""ElevenLabs narration tooling (Mission 39 lane E, sandbox, pre-T00). Never spends; never prints a secret.
+
+  readiness [--db]          what is still missing before one bounded ElevenLabs staging narration (exit 2 while missing)
+  estimate (--chars N | --script-file F) [--usd-per-1k X] [--language en|hi]
+                            character accounting, segmentation, duration and cost bound (configured rate, or a
+                            planning rate you pass). Zero network.
+  prepare-config [--force]  add a DISABLED, PENDING_OWNER elevenlabs section/route/rate to .local/providers.json
+                            (backup kept). Not an approval; the owner then fills the rate and runs owner-verify.
+  voice-check [--language en|hi]
+                            HUMAN ONLY (interactive terminal, no AI/CI marker): free read-only API reads
+                            (GET /v1/voices/{id}, GET /v1/models) proving the configured voices exist and the model
+                            lists the languages. Real network calls; the AI never runs them.
+
+Human records reuse the guarded activation CLI: ``./dev.sh elevenlabs owner-verify|authorize|billing-approve|go|...``
+(``scripts/openai_activation.py --provider elevenlabs``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+EXIT_OK, EXIT_MISSING = 0, 2
+PROVIDER = "elevenlabs"
+DOC_SOURCES = ["https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
+               "https://elevenlabs.io/docs/models", "https://elevenlabs.io/pricing/api",
+               "https://elevenlabs.io/docs/api-reference/voices/get",
+               "https://elevenlabs.io/docs/api-reference/models/list"]
+# AI-read planning figure (pricing/api, 2026-12-22): "$0.08 per 1K characters" for Multilingual v2. Never a rate.
+DOCS_READ_USD_PER_1K = 0.08
+
+
+def emit(obj: dict[str, Any]) -> None:
+    print(json.dumps(obj, sort_keys=True, default=str), flush=True)
+
+
+def _config_path() -> Path:
+    from brain_nexus.connectors.provider_setup import provider_config_path
+
+    return provider_config_path(os.environ)
+
+
+def _load(path: Path) -> dict[str, Any] | None:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+from brain_nexus.connectors.elevenlabs_readiness import (  # noqa: E402  (shared with the readiness route)
+    ACTIONS, _rate, _route, readiness, voice_check_marker as _shared_voice_check_marker)
+
+
+def estimate(chars: int, *, language: str, usd_per_1k: float | None, data: dict[str, Any] | None,
+             env: Any) -> dict[str, Any]:
+    from brain_nexus.connectors.adapters.elevenlabs_adapter import elevenlabs_config_from
+    from brain_nexus.media.voice_tasks import estimate_duration_s, segment_script
+
+    cfg = elevenlabs_config_from(data or {}, environ=env)
+    limit = cfg.char_limit() or 1
+    segs = segment_script(["x" * chars], max_chars=limit)
+    out: dict[str, Any] = {"event": "elevenlabs-estimate", "characters": chars, "language": language,
+                           "model_id": cfg.model_id, "segment_limit": limit, "requests": len(segs),
+                           "duration": estimate_duration_s(chars), "billing_unit": "character",
+                           "note": "billed per character (pricing/api: per 1K characters); a model multiplier may "
+                                   "apply (models API model_rates.character_cost_multiplier)", "network_calls": 0}
+    rate = _rate(data or {}, cfg.model_id)
+    per = rate.get("input_microcredits_per_unit") if rate else None
+    out["configured_rate"] = ({"source": rate.get("source"), "microcredits_per_char": per,
+                               "worst_case_microcredits": chars * per, "worst_case_usd": round(chars * per / 1e6, 4)}
+                              if isinstance(per, int) else None)
+    if usd_per_1k is not None:
+        out["planning_rate"] = {"usd_per_1k_chars": usd_per_1k, "usd": round(chars / 1000 * usd_per_1k, 4),
+                                "note": "planning only: confirm on YOUR plan's price page"}
+    out["docs_read_reference"] = {"usd_per_1k_chars": DOCS_READ_USD_PER_1K, "source": DOC_SOURCES[2],
+                                  "read_at": "2026-12-22", "status": "AI_DOCS_READ (never admissible as a rate)"}
+    return out
+
+
+def merge_section(data: dict[str, Any], *, force: bool) -> tuple[dict[str, Any], bool]:
+    import copy
+
+    out = copy.deepcopy(data)
+    provs = out.setdefault("providers", {})
+    if PROVIDER in provs and not force:
+        return out, False
+    provs[PROVIDER] = {"_comment": "ElevenLabs P07 SCOPE_AFTER_APPROVAL. Disabled until owner-verify. Voice ids are "
+                                   "non-secret; every voice still needs a recorded consent.",
+                       "enabled": False, "api_key_env": "ELEVENLABS_API_KEY", "model_id": "eleven_multilingual_v2",
+                       "output_format": "mp3_44100_128", "max_chars_per_request": 5000}
+    out["routes"] = [r for r in out.get("routes", []) or [] if r.get("provider_id") != PROVIDER] + [
+        {"provider_id": PROVIDER, "operation": "speech", "complexity": c, "model_id": None, "verified_at": None,
+         "source": "PENDING_OWNER"} for c in ("simple", "standard", "complex")]
+    out["rates"] = [r for r in out.get("rates", []) or [] if r.get("provider_id") != PROVIDER] + [
+        {"provider_id": PROVIDER, "model_id": "eleven_multilingual_v2", "version": "pending-owner",
+         "unit": "character", "input_microcredits_per_unit": None, "output_microcredits_per_unit": 0,
+         "source": "PENDING_OWNER"}]
+    out.setdefault("_generated", {})[PROVIDER] = {
+        "added_at": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "verification": "PENDING_OWNER",
+        "doc_sources": DOC_SOURCES, "docs_read_usd_per_1k_chars": DOCS_READ_USD_PER_1K,
+        "note": "plan-specific credit deduction; the owner copies the rate of their own plan"}
+    return out, True
+
+
+def cmd_prepare_config(args: argparse.Namespace) -> int:
+    from brain_nexus.connectors import model_routing as mr
+
+    path = _config_path()
+    data = _load(path)
+    if data is None:
+        emit({"event": "refused", "codes": ["PROVIDER_CONFIG_MISSING"], "next": "./dev.sh openai prepare-config "
+              "(creates the shared provider config first)", "network_calls": 0})
+        return EXIT_MISSING
+    new, changed = merge_section(data, force=args.force)
+    if not changed:
+        emit({"event": "prepare-config", "result": "UNCHANGED (elevenlabs section exists; --force to reset)",
+              "network_calls": 0})
+        return EXIT_OK
+    mr.routes_from(new), mr.rates_from(new)  # fail closed before writing
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    path.with_name(f"{path.name}.bak-{stamp}").write_bytes(path.read_bytes())
+    path.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+    emit({"event": "prepare-config", "result": "ELEVENLABS_SECTION_ADDED", "provider_enabled": False,
+          "route": "PENDING_OWNER", "rate": "PENDING_OWNER", "backup": f"{path.name}.bak-{stamp}",
+          "warning": "the config hash changed: any earlier owner verification must be re-done",
+          "next": "./dev.sh elevenlabs readiness", "network_calls": 0})
+    return EXIT_OK
+
+
+def _voice_check_marker() -> Path:
+    return _shared_voice_check_marker()
+
+
+def finish_voice_check(results: dict[str, list[str]], *, path: Path | None = None) -> int:
+    """Record the verdict of a HUMAN-run voice check (also used by tests with fake results; no network)."""
+    ok = all(not v for v in results.values())
+    target = path or _voice_check_marker()
+    if ok:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"checked_at": datetime.now(timezone.utc).isoformat(), "results": results},
+                                     indent=1), encoding="utf-8")
+    emit({"event": "elevenlabs-voice-check", "ok": ok, "results": results,
+          "recorded": str(target.name) if ok else None})
+    return EXIT_OK if ok else EXIT_MISSING
+
+
+def cmd_voice_check(args: argparse.Namespace) -> int:  # pragma: no cover - real network, human only
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from openai_activation import human_guard
+
+    from brain_nexus.connectors.adapters.elevenlabs_adapter import (ElevenLabsClient, elevenlabs_config_from,
+                                                                     model_check, voice_check)
+    from brain_nexus.connectors.provider_types import ProviderError
+
+    if (why := human_guard(sys.stdin, sys.stdout, os.environ)) is not None:
+        emit({"event": "refused", "codes": [why], "reasons": ["voice/model reads are real API calls: a human runs them"],
+              "network_calls": 0})
+        return EXIT_MISSING
+    cfg = elevenlabs_config_from(_load(_config_path()) or {})
+    client = ElevenLabsClient(cfg)
+    if not client.configured:
+        emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "network_calls": 0})
+        return EXIT_MISSING
+    langs = [args.language] if args.language else sorted(cfg.voice_ids)
+    results: dict[str, list[str]] = {}
+    if not langs or any(x not in cfg.voice_ids for x in langs):
+        emit({"event": "refused", "codes": ["VOICE_PENDING_OWNER"], "network_calls": 0,
+              "reasons": ["no voice is chosen: set ELEVENLABS_VOICE_ID_EN / ELEVENLABS_VOICE_ID_HI or providers.elevenlabs.voice_ids"]})
+        return EXIT_MISSING
+    try:
+        models = client.list_models()
+        results["model"] = model_check(models, model_id=cfg.model_id, languages=langs)
+        for lang in langs:
+            results[f"voice_{lang}"] = voice_check(client.get_voice(cfg.voice_ids[lang]), language=lang,
+                                                   model_id=cfg.model_id)
+    except ProviderError as e:
+        emit({"event": "error", "kind": e.kind.value, "message": e.message})
+        return EXIT_MISSING
+    return finish_voice_check(results)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--tenant", default="tenant-sandbox")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("readiness")
+    r.add_argument("--db", action="store_true")
+    e = sub.add_parser("estimate")
+    g = e.add_mutually_exclusive_group(required=True)
+    g.add_argument("--chars", type=int)
+    g.add_argument("--script-file")
+    e.add_argument("--language", default="en", choices=["en", "hi"])
+    e.add_argument("--usd-per-1k", type=float)
+    p = sub.add_parser("prepare-config")
+    p.add_argument("--force", action="store_true")
+    v = sub.add_parser("voice-check")
+    v.add_argument("--language", choices=["en", "hi"])
+    return ap
+
+
+def _db_codes(data: dict[str, Any] | None, tenant: str) -> list[str]:  # pragma: no cover - needs the sandbox DB
+    import hashlib
+
+    from brain_nexus.config.settings import load_settings
+    from brain_nexus.connectors import activation_b91 as act
+    from brain_nexus.infra.db import Database
+
+    settings = load_settings()
+    db = Database(settings.app_dsn())
+    path = _config_path()
+    sha = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    route = _route(data or {})
+    with db.scoped(tenant, None) as conn:
+        probs = act.activation_problems(conn, tenant, PROVIDER, config_sha256=sha,
+                                        model_ids=[route.get("model_id") if route else None])
+    return sorted({p["code"] for p in probs})
+
+
+def main(argv: list[str] | None = None) -> int:
+    from brain_nexus.config.environment import bootstrap_environment
+
+    args = build_parser().parse_args(argv)
+    bootstrap_environment()
+    if args.cmd == "readiness":
+        from brain_nexus.media.voice_tasks import load_consents
+
+        data = _load(_config_path())
+        try:
+            consents = load_consents()
+        except ValueError as e:
+            emit({"event": "refused", "codes": ["CONSENT_REGISTRY_INVALID"], "reasons": [str(e)[:200]]})
+            return EXIT_MISSING
+        out = readiness(os.environ, data=data, consents=consents, voice_check_done=_voice_check_marker().is_file(),
+                        db_codes=_db_codes(data, args.tenant) if args.db else None)
+        emit(out)
+        return EXIT_OK if out["ready"] else EXIT_MISSING
+    if args.cmd == "estimate":
+        chars = args.chars if args.chars is not None else len(Path(args.script_file).read_text(encoding="utf-8"))
+        if not 1 <= chars <= 200_000:
+            emit({"event": "refused", "codes": ["SCRIPT_LENGTH"], "reasons": ["1..200000 characters"]})
+            return EXIT_MISSING
+        try:
+            emit(estimate(chars, language=args.language, usd_per_1k=args.usd_per_1k, data=_load(_config_path()),
+                          env=os.environ))
+        except ValueError as e:
+            emit({"event": "refused", "codes": ["PROVIDER_CONFIG_INVALID"], "reasons": [str(e)[:200]]})
+            return EXIT_MISSING
+        return EXIT_OK
+    if args.cmd == "prepare-config":
+        return cmd_prepare_config(args)
+    return cmd_voice_check(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

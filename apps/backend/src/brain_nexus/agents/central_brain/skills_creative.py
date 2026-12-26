@@ -32,6 +32,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import (
     CTA_PATTERNS,
     FINANCE_DISCLAIMER,
@@ -376,6 +377,22 @@ def visual_concept(rt: StepRuntime, inp: ConceptInput) -> HandlerResult:
     return HandlerResult(ResultStatus.COMPLETED, out, warn, 0.75)
 
 
+_NOT_LAST = frozenset("a an and at by for from in of on or the to with".split())
+
+
+def graphic_title(topic: str, ending: str) -> str:
+    """The headline a topic gives. A long topic goes without the ending, a very long one keeps its first words: its length
+    is no reason to hold a piece (Mission 44)."""
+    said = topic[:1].upper() + topic[1:]
+    for t in (said + ending, said):
+        if len(t) <= HEADLINE_MAX:
+            return t
+    words = said[:HEADLINE_MAX + 1].rsplit(" ", 1)[0].split()
+    while len(words) > 2 and words[-1].strip(",;:-").lower() in _NOT_LAST:
+        words.pop()
+    return " ".join(words)[:HEADLINE_MAX].rstrip(" ,;:-")
+
+
 # ---- 2. A15 / C026 Captions and descriptions -> copy deck -------------------------------------------
 class CopyInput(SkillModel):
     title: str = Field(min_length=1, max_length=200)
@@ -386,6 +403,7 @@ class CopyInput(SkillModel):
     points: tuple[CopyPoint, ...] = Field(min_length=1)
     financial: bool
     caption_limit_chars: int = Field(ge=200, le=5000)
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class CopyOutput(SkillModel):
@@ -408,6 +426,7 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
     rt.use_tool("native format templates")
     by_id = {p.item_id: p for p in inp.points}
     n = len(inp.slide_plan)
+    last_words = brand_voice.say(inp.voice, "note_closing", CLOSING_BODY)
     footer_full = FINANCE_DISCLAIMER if inp.financial else ""
     slides: list[SlideCopy] = []
     dropped: list[str] = []
@@ -429,12 +448,14 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
             support = (p.item_id,)
             body = p.text
         elif item.role == "cover":
-            headline, body, support = inp.title, COVER_BODY.format(n=n), ("template:cover",)
+            headline, body, support = inp.title, wording.line(COVER_BODY.format(n=n), inp.topic), ("template:cover",)
         else:
-            headline, body, support = CLOSING_HEADLINE, CLOSING_BODY, ("template:closing",)
+            headline, body, support = (wording.line(CLOSING_HEADLINE, wording.label("recap") or inp.title),
+                                       wording.line(last_words, wording.closing(inp.topic)), ("template:closing",))
         gen = rt.generate(f"Copy for slide {item.slide_no}/{n}: {headline}")
         refs.append("mock:" + hashlib.sha256(gen.output.encode()).hexdigest()[:16])
-        alt = f"Image {item.slide_no} of {n}. Text: {headline}. {body} Simple flat illustration, no people."
+        alt = wording.line(f"Image {item.slide_no} of {n}. Text: {headline}. {body} Simple flat illustration, no people.",
+                           f"{headline}। {body}")
         slides.append(SlideCopy(slide_no=item.slide_no, role=item.role, index_label=label, headline=headline,
                                 body=body, footer=footer, support=support, alt_text=alt[:LEGIBILITY["max_alt_chars"]]))
         h_support = ("template:title",) if item.role in ("single", "cover") else support
@@ -445,23 +466,33 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
     # renumber after drops so the sequence stays contiguous
     total = len(slides)
     slides = [s.model_copy(update={"slide_no": i, "index_label": f"{i}/{total}" if total > 1 else None,
-                                   "body": COVER_BODY.format(n=total) if s.role == "cover" else s.body,
+                                   "body": wording.line(COVER_BODY.format(n=total), inp.topic) if s.role == "cover" else s.body,
                                    "alt_text": s.alt_text.replace(f"Image {s.slide_no} of {n}.",
                                                                   f"Image {i} of {total}.")})
               for i, s in enumerate(slides, start=1)]
     if inp.format == "carousel" and slides and slides[0].role == "cover":
-        sentences = [DraftSentence(text=COVER_BODY.format(n=total), support=("template:cover",))
+        sentences = [DraftSentence(text=wording.line(COVER_BODY.format(n=total), inp.topic), support=("template:cover",))
                      if d.support == ("template:cover",) else d for d in sentences]
-    intro = f"A short learning note on {inp.topic}."
-    closing = CLOSING_BODY if inp.format == "carousel" else "Save this note and review it before your next session."
+    intro = wording.line(brand_voice.say(inp.voice, "note_intro", f"A short learning note on {inp.topic}.", inp.topic), inp.topic)
+    closing = wording.line(last_words if inp.format == "carousel" else brand_voice.say(
+        inp.voice, "note_closing", "Save this note and review it before your next session."),
+                           wording.closing(inp.topic))
     if inp.format == "static_post":
-        bullets = "\n".join(f"• {p.text}" for p in inp.points if p.item_id not in dropped)
-        caption = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+        tail = len(f"\n\n_{FINANCE_DISCLAIMER}_") if inp.financial else 0
+        on_image = {s.support[0] for s in slides if s.role in ("single", "point")}
+        while True:  # Mission 43: whole points are left out (never shortened) until the caption fits, as in text drafts
+            shown = [p for p in inp.points if p.item_id not in dropped]
+            bullets = "\n".join(f"• {p.text}" for p in shown)
+            caption = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+            extra = [p.item_id for p in shown if p.item_id not in on_image]
+            if len(caption) + tail <= inp.caption_limit_chars or not extra:
+                break
+            dropped.append(extra[-1])
         for p in inp.points:
             if p.item_id not in dropped:
                 sentences.append(DraftSentence(text=p.text, support=(p.item_id,)))
     else:
-        seq = f"A visual guide to {inp.topic} in a short sequence of images. View them in order."
+        seq = wording.line(f"A visual guide to {inp.topic} in a short sequence of images. View them in order.", inp.topic)
         caption = f"*{inp.title}*\n\n{seq}\n\n{closing}"
         sentences.append(DraftSentence(text=seq, support=("template:sequence",)))
     sentences.append(DraftSentence(text=intro, support=("template:intro",)))

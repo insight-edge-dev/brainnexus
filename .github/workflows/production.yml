@@ -1,0 +1,89 @@
+name: Production readiness
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA already verified on main
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: ${{ inputs.commit }}
+    steps:
+      - name: Require the selected main revision and successful test and security jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$CANDIDATE" = "$GITHUB_SHA"
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          run=$(gh api "$repo/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&per_page=1" --jq '.workflow_runs[0] | select(.conclusion=="success") | .id')
+          test -n "$run"
+          gh api "$repo/actions/runs/$run/jobs?filter=latest&per_page=100" |
+            jq -e '.jobs | length == 14 and all(.[]; .conclusion == "success") and
+              (map(.name) | sort) == ([
+                "secret scan and ignore rules",
+                "backend tests, part 1 of 8",
+                "backend tests, part 2 of 8",
+                "backend tests, part 3 of 8",
+                "backend tests, part 4 of 8",
+                "backend tests, part 5 of 8",
+                "backend tests, part 6 of 8",
+                "backend tests, part 7 of 8",
+                "backend tests, part 8 of 8",
+                "backend tests, migration validation (disposable Postgres + Temporal dev server)",
+                "frontend typecheck, lint, build, offline e2e, contract validation",
+                "whatsapp gateway typecheck and tests (fake engines only, no network)",
+                "dependency security audit",
+                "container build verification (no push) and deploy template validation"
+              ] | sort)'
+  recovery:
+    # Mission 38 (K-S5): independent recovery evidence is verified by tools/ci/recovery_evidence.py against the
+    # reviewed issuer list committed at this SHA (infra/deploy/release/trusted_recovery_issuers.json). The GitHub
+    # Actions app and other GitHub-operated apps are always refused; evidence is bound to repository, environment,
+    # target, commit, artifact digest and freshness; ids are single-use; the dispatcher cannot attest. Fails closed.
+    needs: verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require current independent recovery evidence for the same commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          work="$(mktemp -d)"
+          for f in tools/ci/recovery_evidence.py infra/deploy/release/trusted_recovery_issuers.json \
+                   infra/deploy/release/consumed_evidence.txt; do
+            gh api "$repo/contents/$f?ref=$GITHUB_SHA" --jq .content | base64 -d > "$work/$(basename "$f")"
+          done
+          gh api "$repo/commits/$GITHUB_SHA/check-runs?filter=latest&per_page=100" > "$work/runs.json"
+          python3 -I "$work/recovery_evidence.py" --check-runs "$work/runs.json" \
+            --issuers "$work/trusted_recovery_issuers.json" --consumed "$work/consumed_evidence.txt" \
+            --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --actor "$GITHUB_ACTOR" \
+            --check backup-readiness --check rollback-readiness
+  production:
+    # Locked pending independent gates and review of the in-place release procedure.
+    if: ${{ false }}
+    needs: [verification, recovery]
+    environment: production
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refuse activation until protected reviewers and rollback are verified
+        run: exit 1

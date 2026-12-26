@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +21,8 @@ Verdict = Literal["VALID", "VALID_WITH_PENDING_LIMITS", "INVALID"]
 YT_VIDEOS = "https://developers.google.com/youtube/v3/docs/videos"
 YT_INSERT = "https://developers.google.com/youtube/v3/docs/videos/insert"
 YT_SHORTS = "https://support.google.com/youtube/answer/10059070"
+YT_THUMB = "https://support.google.com/youtube/answer/72431"
+SHORT_S = 180
 WA_FAQ = "https://faq.whatsapp.com/"
 
 
@@ -59,7 +61,7 @@ LIMITS: tuple[Limit, ...] = (
 LIMIT = {(x.platform, x.field): x for x in LIMITS}
 YT_PRIVACY = ("public", "unlisted", "private")
 YT_MIME = re.compile(r"^(video/[a-z0-9.+-]+|application/octet-stream)$")
-WA_MEDIA = ("none", "image", "video", "document", "audio", "poll")  # sandbox work-order kinds; support PENDING
+WA_MEDIA = ("none", "image", "album", "video", "document", "audio", "poll")  # sandbox work-order kinds; support PENDING
 
 
 class Issue(BaseModel):
@@ -88,16 +90,39 @@ class YouTubeMetadata(BaseModel):
     privacy_status: Literal["public", "unlisted", "private"] = "private"
     publish_at: datetime | None = None
     self_declared_made_for_kids: bool | None = None
+    # Mission 39 lane YT: status.containsSyntheticMedia (video resource docs + revision history 2024-10-30, accessed
+    # 2026-12-22): the channel owner's disclosure of realistic altered or synthetic content. The engine requires an
+    # explicit decision before upload (policy), the format check only warns.
+    contains_synthetic_media: bool | None = None
+    # Mission 45: paidProductPlacementDetails.hasPaidProductPlacement. A person decides; without a decision nothing is sent
+    # about it. ``language``: the language of the words and the voice (snippet.defaultLanguage, defaultAudioLanguage)
+    paid_promotion: bool | None = None
+    language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+    thumbnail_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    thumbnail_mime: Literal["image/jpeg", "image/png"] | None = None
+    # Mission 43: a caption track (SRT or WebVTT file in the media store), added with captions.insert after the upload
+    captions_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    captions_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+    captions_name: str = Field(default="", max_length=150)
+    # facts of the files. In a publication job the YouTube adapter measures them (Mission 44); a typed value is dropped there
     duration_seconds: float | None = Field(default=None, gt=0, le=86400 * 2)
     file_size_bytes: int | None = Field(default=None, gt=0)
     mime_type: str | None = Field(default=None, max_length=100)
+    width: int | None = Field(default=None, gt=0)
+    height: int | None = Field(default=None, gt=0)
+    thumbnail_width: int | None = Field(default=None, gt=0)
+    thumbnail_height: int | None = Field(default=None, gt=0)
+    # Mission 44: the video of an approved piece. The job's own hash is then the hash of the approval (words and files)
+    media_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class WhatsAppUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(default="", max_length=20000)
-    media_type: Literal["none", "image", "video", "document", "audio", "poll"] = "none"
+    media_type: Literal["none", "image", "album", "video", "document", "audio", "poll"] = "none"
     media_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # Mission 45: the pictures of a carousel in their order; only with media_type "album"
+    media_sha256s: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=20)
     poll_question: str | None = Field(default=None, max_length=2000)
     poll_options: list[str] = Field(default_factory=list, max_length=100)
 
@@ -147,16 +172,57 @@ def validate_youtube(m: YouTubeMetadata, *, now: datetime | None = None) -> Form
     if m.self_declared_made_for_kids is None:
         err("AUDIENCE_UNDECLARED", "self_declared_made_for_kids",
             "the made-for-kids declaration must be decided by the channel owner before upload")
+    if m.contains_synthetic_media is None:
+        err("SYNTHETIC_MEDIA_UNDECLARED", "contains_synthetic_media", "the altered/synthetic content disclosure "
+            "(status.containsSyntheticMedia) is not decided yet; the publishing engine requires it", sev="warning")
+    if (m.thumbnail_sha256 is None) != (m.thumbnail_mime is None):
+        err("THUMBNAIL_INCOMPLETE", "thumbnail_sha256", "a thumbnail needs both its hash and its MIME type",
+            "https://developers.google.com/youtube/v3/docs/thumbnails/set")
+    if (m.captions_sha256 is None) != (m.captions_language is None):
+        err("CAPTIONS_INCOMPLETE", "captions_sha256", "a caption track needs both its file hash and its language",
+            "https://developers.google.com/youtube/v3/docs/captions/insert")
+    return _verdict("youtube", [*out, *youtube_file_issues(m)])
+
+
+def is_short(m: YouTubeMetadata) -> bool:
+    """YouTube decides by the file, not by a field: square or vertical and at most 3 minutes is a Short."""
+    if m.width and m.height and m.duration_seconds:
+        return m.width <= m.height and m.duration_seconds <= SHORT_S
+    return m.format == "short_video"
+
+
+def youtube_file_issues(m: YouTubeMetadata) -> list[Issue]:
+    """What the facts about the files say (asked when the job is made and again for the bytes that are sent)."""
+    out: list[Issue] = []
+
+    def err(code: str, f: str, msg: str, url: str | None = YT_VIDEOS, sev: Severity = "error") -> None:
+        out.append(Issue(code=code, field=f, severity=sev, message=msg, source_url=url))
+
+    shape = m.width / m.height if m.width and m.height else None
     if m.format == "short_video":
         if m.duration_seconds is None:
             err("DURATION_UNKNOWN", "duration_seconds", "a Short needs a known duration", YT_SHORTS)
-        elif m.duration_seconds > 180:
+        elif m.duration_seconds > SHORT_S:
             err("TOO_LONG", "duration_seconds", f"a Short is at most 180 s (got {m.duration_seconds:g})", YT_SHORTS)
+        if shape is not None and shape > 1:
+            err("SHORT_NOT_VERTICAL", "width", f"a Short is square or vertical (the file is {m.width}x{m.height})", YT_SHORTS)
+    elif shape is not None and is_short(m):
+        err("WILL_BE_A_SHORT", "format", "YouTube shows a square or vertical video of at most 3 minutes as a Short", YT_SHORTS,
+            "warning")
     if m.file_size_bytes is not None and m.file_size_bytes > 256 * 1024 ** 3:
         err("TOO_LARGE", "file_size_bytes", "file exceeds 256 GiB", YT_INSERT)
     if m.mime_type is not None and not YT_MIME.match(m.mime_type):
         err("MIME_NOT_ACCEPTED", "mime_type", "videos.insert accepts video/* or application/octet-stream", YT_INSERT)
-    return _verdict("youtube", out)
+    if shape is not None and is_short(m) and m.thumbnail_sha256 is None:
+        err("COVER_MISSING", "thumbnail_sha256", "this Short has no 9:16 cover: YouTube picks a frame", YT_THUMB, "warning")
+    if m.thumbnail_width and m.thumbnail_height:
+        want, name = (9 / 16, "9:16") if is_short(m) else (16 / 9, "16:9")
+        if abs(m.thumbnail_width / m.thumbnail_height - want) > 0.02:
+            err("COVER_SHAPE", "thumbnail_sha256", f"the cover is {m.thumbnail_width}x{m.thumbnail_height}, not {name}",
+                YT_THUMB, "warning")
+        if m.thumbnail_width < 640:
+            err("COVER_SMALL", "thumbnail_sha256", "the cover is less than 640 pixels wide", YT_THUMB, "warning")
+    return out
 
 
 def validate_whatsapp(u: WhatsAppUpdate) -> FormatResult:
@@ -167,6 +233,10 @@ def validate_whatsapp(u: WhatsAppUpdate) -> FormatResult:
     if u.media_type in ("image", "video", "document", "audio") and not u.media_sha256:
         out.append(Issue(code="MEDIA_HASH_REQUIRED", field="media_sha256", severity="error",
                          message="a media update references the exact asset hash"))
+    if (u.media_type == "album") != bool(u.media_sha256s) or (u.media_type == "album" and (
+            u.media_sha256 or len(set(u.media_sha256s)) != len(u.media_sha256s) or len(u.media_sha256s) < 2)):
+        out.append(Issue(code="ALBUM_FILES", field="media_sha256s", severity="error",
+                         message="an album names two or more different pictures in order; nothing else names several files"))
     if u.media_type == "poll":
         if not (u.poll_question or "").strip():
             out.append(Issue(code="REQUIRED", field="poll_question", severity="error", message="a poll needs a question"))
@@ -187,4 +257,4 @@ def validate_whatsapp(u: WhatsAppUpdate) -> FormatResult:
 
 
 __all__ = ["LIMITS", "Limit", "Issue", "FormatResult", "YouTubeMetadata", "WhatsAppUpdate", "validate_youtube",
-           "validate_whatsapp"]
+           "validate_whatsapp", "is_short", "youtube_file_issues"]

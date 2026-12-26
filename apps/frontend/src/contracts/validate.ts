@@ -44,7 +44,9 @@ function walk(value: unknown, path: string, errors: string[], opaque?: OpaquePat
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
     const p = `${path}.${key}`;
     if (!isSnakeCaseKey(key)) errors.push(`${p}: key is not snake_case`);
-    if (TIMESTAMP_KEY.test(key) && v !== null && !isUtcTimestamp(v)) {
+    // An opaque path is exempt as a value too (Mission 39 lane G: a single named timestamp field can be exempted
+    // without exempting its whole record). Keys are still checked.
+    if (TIMESTAMP_KEY.test(key) && v !== null && !opaque?.(p) && !isUtcTimestamp(v)) {
       errors.push(`${p}: timestamp must be RFC 3339 UTC YYYY-MM-DDTHH:MM:SS.mmmZ`);
     }
     walk(v, p, errors, opaque);

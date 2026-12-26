@@ -44,9 +44,10 @@ export function formatInt(n: number | null | undefined): string {
   return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** Minor units (paise) → "₹0.00". */
+/** Minor units (paise) → "₹0.00". Absent → "not reported" (never shown as ₹0.00). */
 export function formatInrMinor(minor: number | null | undefined): string {
-  const v = (minor ?? 0) / 100;
+  if (minor === null || minor === undefined) return "not reported";
+  const v = minor / 100;
   const [i, f] = v.toFixed(2).split(".");
   return `₹${formatInt(Number(i))}.${f}`;
 }

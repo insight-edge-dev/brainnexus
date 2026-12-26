@@ -13,8 +13,17 @@ from brain_nexus.workflows.content_task import ContentTaskWorkflow
 
 
 async def connect() -> Client:
+    """The API-side Temporal client (queue dispatch, Schedules, media jobs, distributed renders).
+
+    Mission 39 lane I: the same mTLS settings as the workers (``config.temporal_tls``): all three files or none,
+    required in production, files checked in staging/production; a partial configuration fails closed."""
+    import os
+
+    from brain_nexus.config.temporal_tls import client_tls
+
     rc = load_runtime_config()  # BN_TEMPORAL_TARGET / BN_TEMPORAL_NAMESPACE via the central settings layer
-    return await Client.connect(rc.temporal_target, namespace=rc.temporal_namespace)
+    return await Client.connect(rc.temporal_target, namespace=rc.temporal_namespace,
+                                tls=client_tls(os.environ, rc.env))
 
 
 def build_worker(client: Client, task_queue: str, acts: ContentActivities, executor: ThreadPoolExecutor) -> Worker:

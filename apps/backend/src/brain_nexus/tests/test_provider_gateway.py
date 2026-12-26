@@ -139,11 +139,16 @@ def test_mock_path_synthetic_reserved_settled_once(gw, admin_engine):
     assert validate_gate_evidence([out.result.model_dump(mode="json")]) == (False, "SYNTHETIC_EVIDENCE")
 
 
-def test_synthetic_cap_exceeded_denied(db, settings):
+def test_synthetic_cap_exceeded_denied(db, settings, admin_engine):
     gw = ProviderGateway(db, replace(settings, synthetic_cap_microcredits=1))
     p = principal(tenant=T2, brand="brand-b1", prop=None, actor="actor-b1")
-    out = gw.reserve(p, p.scope, "mock", 10_000_000, key())
-    assert (out.decision, out.reason) == (Decision.DENY, "CAP_EXCEEDED")
+    try:
+        out = gw.reserve(p, p.scope, "mock", 10_000_000, key())
+        assert (out.decision, out.reason) == (Decision.DENY, "CAP_EXCEEDED")
+    finally:  # the first reservation records the client's cap: the tests after this one get the normal one back
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE spend_accounts SET cap_microcredits=:c WHERE tenant_id=:t AND provider_id='mock' AND"
+                           " synthetic"), {"c": settings.synthetic_cap_microcredits, "t": T2})
 
 
 def test_every_denial_is_audited(gw, db):

@@ -70,6 +70,10 @@ class RenderContext:
     registry: Any = None  # CentralRegistry; default: service.default_registry()
     keep_workdir: bool = False
     asset_reader: Any = None  # Batch 9 lane 4: the gateway adapter's reader for non-synthetic MediaAssetRefs
+    # Mission 38 lane B: gateway answers the API already obtained (task_id -> result), replayed on the media worker
+    # instead of a request (the media worker never holds a gateway). None = request normally.
+    speech_results: dict[str, Any] | None = None
+    db: Any = None  # Mission 43: reads the Super Admin's provider selections (voices); None = the file registry only
     _tmp: list[Path] = field(default_factory=list)
 
     def scratch(self, name: str) -> Path:
@@ -224,6 +228,8 @@ def request_speech(ctx: RenderContext, task: provider_tasks.VoiceTask, provider_
 
 def _submit(ctx: RenderContext, prep: provider_tasks.PreparedTask, op: str) -> dict[str, Any]:
     base = {"operation": op, "task_id": prep.task_id, "prepared": prep.status, "spec_sha256": prep.spec_sha256}
+    if ctx.speech_results is not None and op == "speech" and prep.task_id in ctx.speech_results:
+        return dict(ctx.speech_results[prep.task_id])  # Mission 38 lane B: the API-side gateway answer, replayed
     if ctx.gateway is None or ctx.principal is None:
         return {**base, "decision": "NOT_SENT", "reason": "no gateway bound to this render (request prepared only)",
                 "asset": None, "used_in_render": False, "synthetic": True}
@@ -238,22 +244,93 @@ def _submit(ctx: RenderContext, prep: provider_tasks.PreparedTask, op: str) -> d
 
 # ---- static images ------------------------------------------------------------------------------------------
 def _image_checks(r: rimage.RenderedImage) -> dict[str, Any]:
-    return {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
+    out: dict[str, Any] = {"ok": r.ok, "layout_id": r.layout_id, "blocks": [c.model_dump() for c in r.checks]}
+    if r.adjustments:  # Mission 40 recovery: legibility tone/placement adjustments are reported for review
+        out["adjustments"] = list(r.adjustments)
+    return out
+
+
+def _compositor_scene_card(w: int, h: int, layout: str, text: str, *,
+                           scene_label: str = "", palette: dict[str, str] | None = None) -> bytes | None:
+    from brain_nexus.media.render.compositor.renderer import playwright_available, render_html_to_image
+    from brain_nexus.media.render.compositor.templates import SCENE_LAYOUT_TO_TEMPLATE, compose_creative
+
+    if not playwright_available():
+        return None
+    tmpl = SCENE_LAYOUT_TO_TEMPLATE.get(layout)
+    if tmpl is None:
+        return None
+    try:
+        kw: dict[str, Any] = {"text": text, "width": w, "height": h, "scene_label": scene_label}
+        if palette:
+            kw["palette"] = palette
+        html = compose_creative(tmpl, **kw)
+        return render_html_to_image(html, w, h, image_format="png")
+    except Exception:
+        return None
+
+
+def _compositor_static(ctx: RenderContext, template: str, extra: dict[str, Any], *,
+                       headline: str, body: str, prof: dict[str, Any],
+                       image_format: str, workflow_id: str | None,
+                       tasks: tuple[Any, ...]) -> RenderBundle | None:
+    from brain_nexus.media.render.compositor.renderer import playwright_available, render_html_to_image
+    from brain_nexus.media.render.compositor.templates import compose_creative
+
+    if not playwright_available():
+        return None
+
+    w = int(prof.get("width", 1080))
+    h = int(prof.get("height", 1080))
+    kw: dict[str, Any] = {"headline": headline, "body": body, "width": w, "height": h, **extra}
+    if ctx.palette:
+        kw.setdefault("palette", ctx.palette)
+    try:
+        html = compose_creative(template, **kw)
+        data = render_html_to_image(html, w, h, image_format=image_format)
+    except Exception:
+        return None
+    a = _store(ctx, "static_creative", data, synthetic=True, label=f"compositor:{template}")
+    size_ok = a.byte_size <= int(prof["max_bytes"])
+    return RenderBundle(kind="static_creative", workflow_id=workflow_id,
+                        status="RENDERED" if size_ok else "RENDERED_WITH_ISSUES",
+                        reason=f"compositor:{template}" if size_ok else "compositor output exceeds max_bytes",
+                        profile_id=str(prof["profile_id"]), profile_status="SANDBOX_CONFIG", assets=(a,),
+                        provider_tasks=tasks,
+                        checks={"ok": size_ok, "layout_id": f"compositor:{template}", "max_bytes_ok": size_ok})
 
 
 def render_static_creative(ctx: RenderContext, *, headline: str, body: str = "", footer: str = "",
                            profile_key: str = "whatsapp:static_post", image_format: Literal["png", "jpeg"] = "png",
                            workflow_id: str | None = "W10",
-                           image_task: provider_tasks.ImageTask | None = None) -> RenderBundle:
+                           image_task: provider_tasks.ImageTask | None = None,
+                           layout_name: str | None = None,
+                           compositor_template: str | None = None,
+                           compositor_kwargs: dict[str, Any] | None = None) -> RenderBundle:
     from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES
 
+    if image_task is None and _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
+        from brain_nexus.media.render import remote
+
+        return remote.run_bundle(ctx, "image_static", {"mode": "static", "headline": headline, "body": body,
+                                                       "footer": footer, "profile_key": profile_key,
+                                                       "image_format": image_format, "workflow_id": workflow_id},
+                                 kind="static_creative", workflow_id=workflow_id)
     if profile_key not in CREATIVE_PROFILES:
         return RenderBundle(kind="static_creative", workflow_id=workflow_id, status="INPUT_INVALID",
                             reason=f"unknown creative profile {profile_key!r}")
-    tasks = (request_image(ctx, image_task),) if image_task is not None else ()
-    r = rimage.static_creative(headline=headline, body=body, footer=footer, profile_key=profile_key,
-                               palette=ctx.palette, image_format=image_format)
     prof = CREATIVE_PROFILES[profile_key]
+    tasks = (request_image(ctx, image_task),) if image_task is not None else ()
+
+    if compositor_template is not None:
+        result = _compositor_static(ctx, compositor_template, compositor_kwargs or {},
+                                    headline=headline, body=body, prof=prof,
+                                    image_format=image_format, workflow_id=workflow_id, tasks=tasks)
+        if result is not None:
+            return result
+
+    r = rimage.static_creative(headline=headline, body=body, footer=footer, profile_key=profile_key,
+                               palette=ctx.palette, image_format=image_format, layout_name=layout_name)
     a = _store(ctx, "static_creative", r.data, synthetic=True, label=f"{profile_key} {r.layout_id}")
     size_ok = a.byte_size <= int(prof["max_bytes"])
     ok = r.ok and size_ok
@@ -268,6 +345,12 @@ def render_w10_design(ctx: RenderContext, design: Any, *, profile_key: str = "wh
     """Render every ``SlideLayout`` of a W10 A20 C024 ``DesignOutput`` (model or JSON dict) at its element boxes."""
     from brain_nexus.agents.central_brain.skills_creative import CREATIVE_PROFILES, DesignOutput
 
+    if _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
+        from brain_nexus.media.render import remote
+
+        return remote.run_bundle(ctx, "image_static", {"mode": "w10_design", "design": _j(design),
+                                                       "profile_key": profile_key}, kind="w10_design",
+                                 workflow_id="W10")
     d = design if isinstance(design, DesignOutput) else DesignOutput.model_validate(design)
     prof = CREATIVE_PROFILES.get(profile_key)
     if prof is None:
@@ -298,12 +381,12 @@ def render_w10_design(ctx: RenderContext, design: Any, *, profile_key: str = "wh
 
 def render_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:9", "9:16"],
                      image_format: Literal["png", "jpeg"] = "jpeg", workflow_id: str | None = None,
-                     dims: tuple[int, int] | None = None) -> RenderBundle:
+                     dims: tuple[int, int] | None = None, layout_name: str | None = None) -> RenderBundle:
     from brain_nexus.agents.central_brain.youtube_profiles import PROPOSED_YOUTUBE_CREATIVE_PROFILES
 
     prof = PROPOSED_YOUTUBE_CREATIVE_PROFILES["long_video" if variant == "16:9" else "short_video"]
     r = rimage.thumbnail(headline=headline, variant=variant, palette=ctx.palette, image_format=image_format,
-                         dims=dims)
+                         dims=dims, layout_name=layout_name)
     a = _store(ctx, "thumbnail_16x9" if variant == "16:9" else "thumbnail_9x16", r.data, synthetic=True,
                label=f"thumbnail {variant} {prof.profile_id}")
     return RenderBundle(kind="thumbnail", workflow_id=workflow_id, status="RENDERED" if r.ok else
@@ -312,10 +395,17 @@ def render_thumbnail(ctx: RenderContext, *, headline: str, variant: Literal["16:
 
 
 def render_thumbnail_from_cover(ctx: RenderContext, cover: Any, *, fmt: Fmt, workflow_id: str = "W09",
-                                image_format: Literal["png", "jpeg"] = "jpeg") -> RenderBundle:
+                                image_format: Literal["png", "jpeg"] = "jpeg",
+                                layout_name: str | None = None) -> RenderBundle:
     """W08/W09 ``CoverOutput`` variants -> A20 C025 concept selection -> render the selected concept."""
     from brain_nexus.agents.central_brain.skills_video import CoverOutput
 
+    if _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
+        from brain_nexus.media.render import remote
+
+        return remote.run_bundle(ctx, "image_static", {"mode": "cover_thumbnail", "cover": _j(cover), "fmt": fmt,
+                                                       "workflow_id": workflow_id, "image_format": image_format},
+                                 kind="thumbnail", workflow_id=workflow_id)
     c = cover if isinstance(cover, CoverOutput) else CoverOutput.model_validate(cover)
     concepts = [{"concept_id": v.variant_id[:32], "headline": v.headline[:120], "imagery": "brand_template",
                  "keywords": []} for v in c.variants]
@@ -327,7 +417,7 @@ def render_thumbnail_from_cover(ctx: RenderContext, cover: Any, *, fmt: Fmt, wor
                             reason="no eligible thumbnail concept (C025): nothing rendered", capability_runs=(run,))
     headline = next(x["headline"] for x in concepts if x["concept_id"] == sel)
     b = render_thumbnail(ctx, headline=headline, variant="9:16" if fmt == "short_video" else "16:9",
-                         image_format=image_format, workflow_id=workflow_id)
+                         image_format=image_format, workflow_id=workflow_id, layout_name=layout_name)
     return b.model_copy(update={"capability_runs": (run,), "checks": {**b.checks, "selected_concept_id": sel}})
 
 
@@ -383,12 +473,19 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
                                              for s in shots))
     runs.append(invoke_capability(ctx, "A19", "C028", workflow_id, {"storyboard": tl_sb.model_dump(mode="json")}))
     try:
-        cards, scenes = [], []
+        card_bytes: list[bytes] = []
+        scenes = []
         for s in shots:
-            c = rimage.scene_card(frame=(w, h), safe_zone=zone, lines=tuple(s.on_screen_lines), layout=s.layout,
-                                  palette=ctx.palette)
-            cards.append(c)
-            scenes.append(rvideo.TimelineScene(scene_id=s.shot_id[:64], image=c.data, duration_ms=_scene_ms(s)))
+            cdata = _compositor_scene_card(w, h, s.layout, " ".join(s.on_screen_lines),
+                                           scene_label=s.shot_id[:32], palette=ctx.palette)
+            if cdata is not None:
+                card_bytes.append(cdata)
+            else:
+                c = rimage.scene_card(frame=(w, h), safe_zone=zone, lines=tuple(s.on_screen_lines), layout=s.layout,
+                                      palette=ctx.palette)
+                card_bytes.append(c.data)
+            scenes.append(rvideo.TimelineScene(scene_id=s.shot_id[:64], image=card_bytes[-1],
+                                               duration_ms=_scene_ms(s)))
         total = sum(x.duration_ms for x in scenes)
         work = ctx.scratch(fmt)
         voice, music = stage_audio(audio_inputs[0], work), stage_audio(audio_inputs[1], work)
@@ -423,7 +520,7 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
         rinfo = rvideo.render_info(mp4)  # Batch 9 lane 4: selected encoder, burn-in actually applied
         pi = probe(mp4)
         mp4_bytes = mp4.read_bytes()
-        card_shas = tuple(hashlib.sha256(c.data).hexdigest() for c in cards)
+        card_shas = tuple(hashlib.sha256(cb).hexdigest() for cb in card_bytes)
         src = card_shas + audio_src
         vid = _store(ctx, "video", mp4_bytes, synthetic=True, derived_from=src[:64],
                      label=f"{fmt} {w}x{h}@{fr} {prof.profile_id} (PROPOSED)",
@@ -482,7 +579,7 @@ def _render_video(ctx: RenderContext, *, fmt: Fmt, workflow_id: str, storyboard:
     finally:
         ctx.cleanup()
     checks = {"probe": pi.model_dump(), "frame": [w, h], "fps": fr, "duration_ms": total,
-              "cards_ok": all(c.ok for c in cards),
+              "cards_ok": all(len(cb) > 0 for cb in card_bytes),
               "burned_in_subtitles": bool(rinfo.get("subtitles_burned_in", bool(srt) and burn_in)),
               "encoder": rinfo,
               "audio_synthetic": audio_synthetic,
@@ -545,6 +642,9 @@ def render_short_from_w09(ctx: RenderContext, storyboard: Any, captions: Any = N
                           fps: int | None = None, burn_in: bool = True, preview: bool = True,
                           target_locales: tuple[str, ...] = ()) -> RenderBundle:
     """W09 A18 C022 ``StoryboardOutput`` (+ A21 C031 ``CaptionOutput``) -> YouTube Shorts MP4 (9:16)."""
+    if audio_inputs == (None, None) and _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
+        return _remote_video(ctx, "short_video", "W09", storyboard, captions, translations=translations, dims=dims,
+                             fps=fps, burn_in=burn_in, preview=preview, target_locales=target_locales)
     return _render_video(ctx, fmt="short_video", workflow_id="W09", storyboard=storyboard, captions=captions,
                          audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
                          preview=preview, target_locales=target_locales)
@@ -556,9 +656,37 @@ def render_longform_from_w08(ctx: RenderContext, storyboard: Any, captions: Any 
                              fps: int | None = None, burn_in: bool = True, max_duration_ms: int | None = None,
                              preview: bool = True, target_locales: tuple[str, ...] = ()) -> RenderBundle:
     """W08 A18 C022 ``StoryboardOutput`` (+ captions) -> long-form MP4 (16:9). ``max_duration_ms`` renders a sample."""
+    if audio_inputs == (None, None) and _remote(ctx):  # Mission 38 lane B: queue mode -> media worker
+        return _remote_video(ctx, "long_video", "W08", storyboard, captions, translations=translations, dims=dims,
+                             fps=fps, burn_in=burn_in, preview=preview, target_locales=target_locales,
+                             max_duration_ms=max_duration_ms)
     return _render_video(ctx, fmt="long_video", workflow_id="W08", storyboard=storyboard, captions=captions,
                          audio_inputs=audio_inputs, translations=translations, dims=dims, fps=fps, burn_in=burn_in,
                          max_duration_ms=max_duration_ms, preview=preview, target_locales=target_locales)
+
+
+# ---- Mission 38 lane B: queue-mode dispatch to the dedicated media workers ------------------------------------------
+def _remote(ctx: RenderContext) -> bool:
+    from brain_nexus.media.render import remote
+
+    return remote.should_dispatch(ctx)
+
+
+def _j(x: Any) -> Any:
+    return x.model_dump(mode="json") if hasattr(x, "model_dump") else x
+
+
+def _remote_video(ctx: RenderContext, fmt: str, workflow_id: str, storyboard: Any, captions: Any, *,
+                  translations: tuple[dict[str, Any], ...], dims: tuple[int, int] | None, fps: int | None,
+                  burn_in: bool, preview: bool, target_locales: tuple[str, ...],
+                  max_duration_ms: int | None = None) -> RenderBundle:
+    from brain_nexus.media.render import remote
+
+    params = {"format": fmt, "storyboard": _j(storyboard), "captions": _j(captions),
+              "translations": [_j(t) for t in translations], "width": dims[0] if dims else None,
+              "height": dims[1] if dims else None, "fps": fps, "burn_in": burn_in, "preview": preview,
+              "target_locales": list(target_locales), "max_duration_ms": max_duration_ms}
+    return remote.run_bundle(ctx, "video_render", params, kind=fmt, workflow_id=workflow_id)
 
 
 __all__ = ["CapabilityRun", "RenderBundle", "RenderContext", "RenderedAsset", "invoke_capability",

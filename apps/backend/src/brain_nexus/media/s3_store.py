@@ -8,6 +8,7 @@ Key layout (same scoping as the local store)::
 
     <prefix>/<tenant_id>/<brand_id>/objects/<sha256>        bytes
     <prefix>/<tenant_id>/<brand_id>/meta/<sha256>.json      StoredAsset JSON
+    <prefix>/<tenant_id>/<brand_id>/jobs/<job>.json         media-job commit record (Mission 39 lane F)
 
 * Content addressed + idempotent: a second ``put`` of the same bytes returns the existing record (``duplicate``).
 * Reads verify the sha256 (a mismatch raises ``AssetCorrupted``; never served). The object PUT also carries
@@ -23,6 +24,7 @@ import datetime as dt
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import xml.etree.ElementTree as ET  # noqa: S405 - parses only ListObjectsV2 responses of the configured store
 from typing import Any
@@ -35,23 +37,26 @@ from brain_nexus.connectors.provider_types import MediaAssetRef, MediaKind
 from brain_nexus.media.inspect import inspect_bytes
 from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import (
+    _SCOPE_ID as _JOB_ID,
     _SHA,
-    MAX_ASSET_BYTES,
+    MAX_WORK_BYTES,
     AssetCorrupted,
     AssetNotFound,
+    MediaStoreError,
     StoredAsset,
     StoreScopeError,
     _check,
 )
 
-BACKEND_ENV = "BN_MEDIA_STORE_BACKEND"  # "local" (default) | "s3"
+BACKEND_ENV = "BN_MEDIA_STORE_BACKEND"  # "local" (default) | "s3" | "cloudinary" (Mission 41 lane B)
+BACKENDS = ("local", "s3", "cloudinary")
 ENV = {"endpoint": "BN_MEDIA_S3_ENDPOINT", "bucket": "BN_MEDIA_S3_BUCKET", "region": "BN_MEDIA_S3_REGION",
        "prefix": "BN_MEDIA_S3_PREFIX", "access_key_id": "BN_MEDIA_S3_ACCESS_KEY_ID",
        "secret_access_key": "BN_MEDIA_S3_SECRET_ACCESS_KEY"}
 _NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 
 
-class S3StoreError(RuntimeError):
+class S3StoreError(MediaStoreError):
     pass
 
 
@@ -170,7 +175,7 @@ class S3AssetStore:
 
     # -- interface
     def put(self, tenant_id: str, brand_id: str, data: bytes, provenance: Provenance, *, label: str = "") -> StoredAsset:
-        if len(data) > MAX_ASSET_BYTES:
+        if len(data) > MAX_WORK_BYTES:
             raise ValueError("asset exceeds the sandbox size bound")
         info = inspect_bytes(data)
         okey, mkey = self._obj_keys(tenant_id, brand_id, info.sha256)
@@ -259,22 +264,76 @@ class S3AssetStore:
                              request_id=rec.provenance.request_id, synthetic=rec.provenance.synthetic)
 
     def journal_path(self, tenant_id: str, brand_id: str, job_id: str) -> Any:
-        raise StoreScopeError("job journals are local-only (use the local store for resumable jobs)")
+        raise StoreScopeError("S3 journals have no local path; use read_journal / write_journal")
+
+    # -- job journals (Mission 39 lane F): ``<prefix>/<tenant>/<brand>/jobs/<job_id>.json``
+    backend = "s3"
+
+    def storage_key(self, tenant_id: str, brand_id: str, sha: str) -> str:
+        return self._obj_keys(tenant_id, brand_id, sha)[0]
+
+    def _journal_key(self, tenant_id: str, brand_id: str, job_id: str) -> str:
+        if not _JOB_ID.match(job_id):
+            raise StoreScopeError("invalid job id")
+        return self._key(tenant_id, brand_id, "jobs", f"{job_id}.json")
+
+    def read_journal(self, tenant_id: str, brand_id: str, job_id: str) -> dict | None:
+        r = self._req("GET", self._journal_key(tenant_id, brand_id, job_id))
+        if r.status_code == 404:
+            return None
+        try:
+            obj = json.loads(r.content)
+        except ValueError:
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    def write_journal(self, tenant_id: str, brand_id: str, job_id: str, obj: dict) -> None:
+        body = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        r = self._req("PUT", self._journal_key(tenant_id, brand_id, job_id), body=body, content_type="application/json")
+        if r.status_code not in (200, 201):
+            raise S3StoreError(f"journal PUT failed: HTTP {r.status_code}")
 
 
-def store_from_env(local_root: str | None, env: dict[str, str] | None = None) -> Any:
-    """The configured media store: ``local`` (default; needs a root) or ``s3`` (needs every BN_MEDIA_S3_* name)."""
+def selected_backend(env: Any = None) -> str:
+    """The backend NAME selected by ``BN_MEDIA_STORE_BACKEND`` (``local`` when unset). Unknown values are returned
+    as given (lower case) so the factory refuses them explicitly; nothing is constructed here."""
+    e = os.environ if env is None else env
+    return ((e.get(BACKEND_ENV) if hasattr(e, "get") else None) or "local").strip().lower()
+
+
+def tiered(managed: Any, local_root: str | None, *, read_only: bool = False) -> Any:
+    """Mission 43 (D5): the managed store with the local working tier in front of it. Storing an asset writes the shared
+    local volume; only ``promote`` uploads (``media.deliverables``: final deliverables and approved reusable assets)."""
+    from brain_nexus.media.store import LocalAssetStore
+    from brain_nexus.media.tiered_store import TieredStore
+
+    root = (local_root or "").strip() or str(managed.index_root / "_working")
+    return TieredStore(managed, LocalAssetStore(root), read_only=read_only)
+
+
+def store_from_env(local_root: str | None, env: dict[str, str] | None = None, *, db: Any = None,
+                   index_only: bool = False, owner_check: Any = None) -> Any:
+    """The configured media store: ``local`` (default; needs a root), ``s3`` (needs every BN_MEDIA_S3_* name) or,
+    Mission 41 lane B, ``cloudinary`` (credentials + owner-verified config + a live human activation, checked in the
+    database when ``db`` is given and through a database-issued grant otherwise; ``index_only`` returns the
+    credential-free metadata view; both with the local working tier, see ``tiered``). A refusal raises a ``MediaStoreError``; there is never a silent fallback."""
     from brain_nexus.media.store import LocalAssetStore
 
     e = os.environ if env is None else env
-    backend = (e.get(BACKEND_ENV) or "local").strip().lower()
+    backend = selected_backend(e)
     if backend == "s3":
         return S3AssetStore(S3Config.from_env(dict(e)))
+    if backend == "cloudinary":
+        from brain_nexus.media import cloudinary_store
+
+        return tiered(cloudinary_store.store_from_env(e, db=db, local_root=local_root, index_only=index_only,
+                                                      owner_check=owner_check), local_root, read_only=index_only)
     if backend != "local":
-        raise S3StoreError(f"unknown {BACKEND_ENV} {backend!r} (local | s3)")
+        raise S3StoreError(f"unknown {BACKEND_ENV} {backend!r} (local | s3 | cloudinary)")
     if not local_root:
         raise S3StoreError("local media store root is not configured")
     return LocalAssetStore(local_root)
 
 
-__all__ = ["BACKEND_ENV", "ENV", "S3AssetStore", "S3Config", "S3StoreError", "sigv4_headers", "store_from_env"]
+__all__ = ["BACKENDS", "BACKEND_ENV", "ENV", "S3AssetStore", "S3Config", "S3StoreError", "selected_backend",
+           "sigv4_headers", "store_from_env", "tiered"]

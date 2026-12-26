@@ -28,6 +28,8 @@ RULES: dict[str, re.Pattern[str]] = {
     "slack-token": re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
     "google-api-key": re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
     "bearer-literal": re.compile(r"Authorization:\s*Bearer\s+[A-Za-z0-9._~+/-]{24,}"),
+    # Mission 41 lane B: the Cloudinary environment-variable URL form (api key + secret embedded)
+    "cloudinary-url": re.compile(r"\bcloudinary://[0-9A-Za-z_-]{6,}:[0-9A-Za-z_-]{8,}@[A-Za-z0-9_-]+"),
 }
 SKIP_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".woff", ".woff2", ".lock"}
 SECRETISH = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PRIVATE|CREDENTIAL)", re.I)

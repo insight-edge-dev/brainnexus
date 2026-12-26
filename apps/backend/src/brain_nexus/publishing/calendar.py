@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
@@ -23,7 +24,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import audit, content_strategy
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 
@@ -52,7 +53,8 @@ ENTRY_COLUMNS = (
     "entry_id, tenant_id, brand_id, property_id, channel_id, platform, planned_date, slot_local, timezone, topic,"
     " topic_key, angle, category, format, priority, financial, trend_origin, knowledge_item_ids, knowledge_tags,"
     " status, source, source_execution_id, decision_sha256, plan_approval_id, content_execution_id, approval_id,"
-    " schedule_execution_id, last_error, version, created_by, synthetic, created_at, updated_at")
+    " schedule_execution_id, last_error, version, created_by, synthetic, created_at, updated_at,"
+    " language, test_run, strategy_ref")
 INTENT_COLUMNS = (
     "intent_id, tenant_id, brand_id, entry_id, channel_id, platform, approval_id, asset_sha256, scheduled_at, timezone,"
     " local_time, idempotency_key, state, publish_state, manual_only, retry_plan, preflight, execution_id,"
@@ -68,7 +70,7 @@ class CalendarError(Exception):
 # ---- pure helpers ----------------------------------------------------------------------------------
 def topic_key(topic: str) -> str:
     """Order-insensitive normalized topic used for duplicate prevention."""
-    toks = sorted({t for t in re.findall(r"[a-z0-9]+", topic.lower()) if t not in STOP and len(t) > 1})
+    toks = sorted({t for t in re.findall(r"[a-z0-9\u0900-\u097f]+", topic.lower()) if t not in STOP and len(t) > 1})
     return " ".join(toks)[:200] or topic.strip().lower()[:200]
 
 
@@ -103,6 +105,30 @@ def local_to_utc(day: date, slot: str, tz: str) -> tuple[datetime, tuple[str, ..
     if first.utcoffset() != second.utcoffset():
         notes.append(f"ambiguous local time in {tz} (daylight-saving overlap): first occurrence used")
     return first.astimezone(timezone.utc), tuple(notes)
+
+
+def clashes(rows: Iterable[dict[str, Any]], gaps: dict[str, int]) -> dict[str, list[str]]:
+    """``{entry_id: [entries on the same channel that are nearer than its smallest gap]}``, from the stored times."""
+    by: dict[str, list[tuple[datetime, str]]] = {}
+    for e in rows:
+        if e["status"] in TERMINAL:
+            continue
+        try:
+            at = local_to_utc(parse_date(str(e["planned_date"])), e["slot_local"], e["timezone"])[0]
+        except CalendarError:
+            continue  # a stored time that does not exist has no instant to compare
+        by.setdefault(e["channel_id"], []).append((at, str(e["entry_id"])))
+    out: dict[str, list[str]] = {}
+    for channel, times in by.items():
+        times.sort()
+        gap = timedelta(minutes=gaps.get(channel, DEFAULT_MIN_GAP_MINUTES))
+        for i, (at, one) in enumerate(times):
+            for later, other in times[i + 1:]:
+                if later != at and later - at >= gap:
+                    break
+                out.setdefault(one, []).append(other)
+                out.setdefault(other, []).append(one)
+    return out
 
 
 def check_transition(old: str, new: str) -> None:
@@ -152,16 +178,19 @@ class CalendarStore:
     # ---- posting configuration ----------------------------------------------------------------
     def config(self, tenant_id: str, brand_id: str, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Effective config for each authorized channel: stored values or documented sandbox defaults."""
+        from brain_nexus.agents.central_brain import brand_voice
+
         with self.db.scoped(tenant_id, brand_id) as conn:
             rows = {r["channel_id"]: dict(r) for r in conn.execute(text(
                 "SELECT channel_id, platform, timezone, posts_per_week, slots, min_gap_minutes, updated_by, updated_at"
                 " FROM channel_schedule_config WHERE brand_id=:b"), {"b": brand_id}).mappings()}
+            home = brand_voice.timezone_of(conn, tenant_id, brand_id) or DEFAULT_TIMEZONE  # Mission 45: the brand's time
         out = []
         for c in channels:
             r = rows.get(c["channel_id"])
             d = DEFAULT_CONFIG[c["platform"]]
             out.append({"channel_id": c["channel_id"], "platform": c["platform"], "label": c.get("label"),
-                        "timezone": r["timezone"] if r else DEFAULT_TIMEZONE,
+                        "timezone": r["timezone"] if r else home,
                         "posts_per_week": r["posts_per_week"] if r else d["posts_per_week"],
                         "slots": list(r["slots"]) if r else list(d["slots"]),
                         "min_gap_minutes": r["min_gap_minutes"] if r else DEFAULT_MIN_GAP_MINUTES,
@@ -192,7 +221,7 @@ class CalendarStore:
     def list_entries(self, tenant_id: str, brand_id: str | None, *, start: date | None = None,
                      end: date | None = None, channel_id: str | None = None,
                      include_inactive: bool = True) -> list[dict[str, Any]]:
-        q = f"SELECT {ENTRY_COLUMNS} FROM content_calendar_entries WHERE tenant_id=:t"
+        q = f"SELECT {ENTRY_COLUMNS} FROM content_calendar_entries WHERE tenant_id=:t AND NOT test_run"
         params: dict[str, Any] = {"t": tenant_id}
         for cond, key, val in (("brand_id=:b", "b", brand_id), ("planned_date>=:s", "s", start),
                                ("planned_date<=:e", "e", end), ("channel_id=:c", "c", channel_id)):
@@ -226,10 +255,17 @@ class CalendarStore:
 
     def insert_entries(self, tenant_id: str, brand_id: str, actor: str, entries: list[dict[str, Any]], *,
                        status: str, source: str, correlation_id: str, **links: Any) -> list[str]:
-        """Inserts all entries or none (one transaction). Slot/topic collisions raise CONFLICT."""
+        """Inserts all entries or none (one transaction). Slot/topic collisions raise CONFLICT. An entry without a language
+        is in the language of its brand (Mission 45)."""
+        from brain_nexus.agents.central_brain import brand_voice
+
         ids: list[str] = []
         try:
             with self.db.scoped(tenant_id, brand_id) as conn:
+                try:
+                    home = brand_voice.piece_language(conn, tenant_id, brand_id) if any(not e.get("language") for e in entries) else None
+                except ValueError as ex:
+                    raise CalendarError(409, "LANGUAGE_UNSUPPORTED", str(ex)) from None
                 for e in entries:
                     eid = uuid.UUID(e["entry_id"]) if e.get("entry_id") else uuid.uuid4()
                     exists = conn.execute(text("SELECT 1 FROM content_calendar_entries WHERE entry_id=:e"),
@@ -237,24 +273,32 @@ class CalendarStore:
                     if exists:  # idempotent replay of the same decision
                         ids.append(str(eid))
                         continue
+                    day = parse_date(e["planned_date"])
+                    plan = content_strategy.in_force(conn, tenant_id, brand_id, day)  # Mission 44: the version of that day
+                    never = content_strategy.avoided(plan, e["topic"])
+                    if never:
+                        raise CalendarError(409, "TOPIC_AVOIDED", f"the approved content strategy avoids '{never}'; '{e['topic']}'"
+                                            " cannot be planned")
                     conn.execute(text(
                         "INSERT INTO content_calendar_entries (entry_id, tenant_id, brand_id, property_id, channel_id,"
                         " platform, planned_date, slot_local, timezone, topic, topic_key, angle, category, format,"
                         " priority, financial, trend_origin, knowledge_item_ids, knowledge_tags, status, source,"
-                        " source_execution_id, decision_sha256, plan_approval_id, created_by) VALUES (:e, :t, :b, :p,"
+                        " source_execution_id, decision_sha256, plan_approval_id, created_by, language, test_run, strategy_ref) VALUES (:e, :t, :b, :p,"
                         " :c, :pl, :d, :s, :tz, :to, :tk, :an, :ca, :f, :pr, :fi, :tr, :ki, :kt, :st, :so, :sx, :ds,"
-                        " :pa, :by)"),
+                        " :pa, :by, :la, :te, :sr)"),
                         {"e": eid, "t": tenant_id, "b": brand_id, "p": e.get("property_id"), "c": e["channel_id"],
-                         "pl": e["platform"], "d": parse_date(e["planned_date"]), "s": e["slot_local"],
+                         "pl": e["platform"], "d": day, "s": e["slot_local"],
                          "tz": e["timezone"], "to": e["topic"], "tk": e.get("topic_key") or topic_key(e["topic"]),
                          "an": e.get("angle"), "ca": e.get("category", "general"), "f": e["format"],
                          "pr": int(e.get("priority", 3)), "fi": bool(e.get("financial")),
                          "tr": bool(e.get("trend_origin")), "ki": list(e.get("knowledge_item_ids", [])),
                          "kt": list(e.get("knowledge_tags", [])), "st": status, "so": source,
                          "sx": links.get("source_execution_id"), "ds": links.get("decision_sha256"),
-                         "pa": links.get("plan_approval_id"), "by": actor})
+                         "pa": links.get("plan_approval_id"), "by": actor, "la": e.get("language") or home,
+                         "te": bool(e.get("test_run")), "sr": plan["ref"] if plan else None})
                     self._event(conn, tenant_id, brand_id, actor, "entry_created",
-                                {"source": source, "topic": e["topic"], "channel_id": e["channel_id"],
+                                {"source": source, **({"test_run": True} if e.get("test_run") else {}),
+                                 "topic": e["topic"], "channel_id": e["channel_id"],
                                  "planned_date": e["planned_date"], "slot_local": e["slot_local"],
                                  "source_execution_id": str(links.get("source_execution_id") or "")},
                                 entry_id=eid, to_status=status, correlation_id=correlation_id)
@@ -266,7 +310,8 @@ class CalendarStore:
 
     def transition(self, tenant_id: str, brand_id: str, entry_id: str, new: str, *, actor: str, reason: str,
                    fields: dict[str, Any] | None = None, expected_version: int | None = None,
-                   correlation_id: str = "calendar") -> dict[str, Any]:
+                   correlation_id: str = "calendar", request: str | None = None) -> dict[str, Any]:
+        """``request``: the idempotency key of the request that asks for this step (``started_by``)."""
         allowed = {"content_execution_id", "approval_id", "schedule_execution_id", "last_error", "plan_approval_id"}
         fields = fields or {}
         if set(fields) - allowed:
@@ -281,14 +326,25 @@ class CalendarStore:
                               + (f", {sets}" if sets else "") + " WHERE entry_id=:e"),
                          {"st": new, "e": row["entry_id"], **fields})
             self._event(conn, tenant_id, brand_id, actor, "status_changed", {"reason": reason, **{
-                k: str(v) for k, v in fields.items()}}, entry_id=row["entry_id"], from_status=row["status"],
-                to_status=new, correlation_id=correlation_id)
+                k: str(v) for k, v in fields.items()}, **({"request": request[:300]} if request else {})},
+                entry_id=row["entry_id"], from_status=row["status"], to_status=new, correlation_id=correlation_id)
             return _row(self._locked(conn, entry_id))
 
+    def started_by(self, tenant_id: str, brand_id: str, entry_id: str, status: str, request: str) -> bool:
+        """Did this very request bring the entry into the status it is in? (its worker died right after)"""
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            last = conn.execute(text("SELECT to_status, payload->>'request' AS request FROM calendar_events WHERE entry_id=:e AND"
+                                     " to_status IS NOT NULL ORDER BY event_id DESC LIMIT 1"), {"e": uuid.UUID(entry_id)}).first()
+        return last is not None and (last[0], last[1]) == (status, request[:300])
+
     def reschedule(self, tenant_id: str, brand_id: str, entry_id: str, *, actor: str, planned_date: str,
-                   slot_local: str, tz: str, expected_version: int, correlation_id: str) -> dict[str, Any]:
+                   slot_local: str, tz: str, expected_version: int, correlation_id: str,
+                   follow: Callable[[Connection, datetime], list[str]] | None = None) -> dict[str, Any]:
+        """``follow`` moves the publications of the entry in the same transaction: both get the new time or none."""
         day = parse_date(planned_date)
-        local_to_utc(day, slot_local, tz)  # validates slot + timezone (refuses DST-gap times)
+        at, _ = local_to_utc(day, slot_local, tz)  # validates slot + timezone (refuses DST-gap times)
+        if at <= datetime.now(timezone.utc):
+            raise CalendarError(422, "SLOT_IN_PAST", "this time has passed; choose a later one")
         try:
             with self.db.scoped(tenant_id, brand_id) as conn:
                 row = self._locked(conn, entry_id)
@@ -306,10 +362,11 @@ class CalendarStore:
                     "UPDATE content_calendar_entries SET planned_date=:d, slot_local=:s, timezone=:tz, status=:st,"
                     " version=version+1, updated_at=now() WHERE entry_id=:e"),
                     {"d": day, "s": slot_local, "tz": tz, "st": status, "e": row["entry_id"]})
+                jobs = follow(conn, at) if follow else []
                 self._event(conn, tenant_id, brand_id, actor, "rescheduled",
                             {"from": {"date": str(row["planned_date"]), "slot": row["slot_local"], "tz": row["timezone"]},
                              "to": {"date": planned_date, "slot": slot_local, "tz": tz},
-                             "schedule_superseded": row["status"] == "SCHEDULE_PREPARED"},
+                             "schedule_superseded": row["status"] == "SCHEDULE_PREPARED", **({"publications": jobs} if jobs else {})},
                             entry_id=row["entry_id"], from_status=row["status"], to_status=status,
                             correlation_id=correlation_id)
                 return _row(self._locked(conn, entry_id))
@@ -317,15 +374,18 @@ class CalendarStore:
             raise CalendarError(409, "CALENDAR_CONFLICT", "another active entry already uses that channel slot") from ex
 
     def cancel_entry(self, tenant_id: str, brand_id: str, entry_id: str, *, actor: str, reason: str,
-                     correlation_id: str) -> dict[str, Any]:
+                     correlation_id: str, follow: Callable[[Connection], list[str]] | None = None) -> dict[str, Any]:
+        """``follow`` cancels the publications of the entry in the same transaction."""
         with self.db.scoped(tenant_id, brand_id) as conn:
             row = self._locked(conn, entry_id)
             check_transition(row["status"], "CANCELLED")
+            jobs = follow(conn) if follow else []
             conn.execute(text("UPDATE schedule_intents SET state='CANCELLED', cancel_reason=:r, updated_at=now()"
                               " WHERE entry_id=:e AND state='PREPARED'"), {"e": row["entry_id"], "r": reason})
             conn.execute(text("UPDATE content_calendar_entries SET status='CANCELLED', version=version+1,"
                               " updated_at=now() WHERE entry_id=:e"), {"e": row["entry_id"]})
-            self._event(conn, tenant_id, brand_id, actor, "cancelled", {"reason": reason}, entry_id=row["entry_id"],
+            self._event(conn, tenant_id, brand_id, actor, "cancelled",
+                        {"reason": reason, **({"publications": jobs} if jobs else {})}, entry_id=row["entry_id"],
                         from_status=row["status"], to_status="CANCELLED", correlation_id=correlation_id)
             return _row(self._locked(conn, entry_id))
 
@@ -441,5 +501,5 @@ class CalendarStore:
                                      {"i": iid}).mappings().one())
 
 
-__all__ = ["CalendarStore", "CalendarError", "local_to_utc", "topic_key", "check_timezone", "TRANSITIONS",
+__all__ = ["CalendarStore", "CalendarError", "clashes", "local_to_utc", "topic_key", "check_timezone", "TRANSITIONS",
            "DEFAULT_CONFIG", "DEFAULT_TIMEZONE", "APPROVAL_MAX_AGE_DAYS", "PLATFORMS"]

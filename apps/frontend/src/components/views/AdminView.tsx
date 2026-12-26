@@ -12,7 +12,8 @@ import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { errText } from "../forms/shared";
+import { errText, useActorRoles } from "../forms/shared";
+import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
 import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 
@@ -29,8 +30,9 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   const access = useConnected(offline, useCallback(() => adminApi.access(), []));
   const a = access.state.data;
   const can = !!a?.can_administer;
+  const platform = !!useActorRoles(mode)?.includes("platform_admin");
   const disabledReason = offline
-    ? "Offline Demo Mode: administration needs the connected backend."
+    ? "The offline demonstration has no people to manage."
     : a && !a.can_administer
       ? (ADMIN_REASON_TEXT[a.reason ?? ""] ?? `Not permitted (${a.reason ?? "unknown"}).`)
       : access.state.status === "error"
@@ -38,12 +40,28 @@ export function AdminView({ mode }: { mode: ApiMode }) {
           ? "Signed out: sign in as a tenant admin."
           : `Access check failed: ${access.state.error?.message ?? "unknown error"}`
         : "Checking access…";
+  // Mission 45: the Super Admin manages the administrators of the platform. The people of a client are managed by that
+  // client's own administrator, so the cards for them would only be refusals here.
+  if (platform && !can)
+    return (
+      <>
+        <PageHeader
+          eyebrow="Administration"
+          title="Administrators"
+          subtitle="Who can manage the whole platform. The people of a client are managed in that client's workspace, under Team."
+        />
+        <div className="stack" data-testid="admin-page" data-can-administer="platform">
+          <PlatformAdminsCard mode={mode} />
+          <AccessCard offline={offline} access={a} reason={null} platform onChange={access.refresh} />
+        </div>
+      </>
+    );
   return (
     <>
       <PageHeader
-        eyebrow="Administration · Identity"
-        title="Tenant administration"
-        subtitle="Memberships, roles, account status and sessions for this tenant. The backend authorizes every action; administrators can never change their own access."
+        eyebrow="Administration"
+        title="People & access"
+        subtitle="The people of your organization: roles, account status and open sessions. Nobody can change their own access."
       />
       <div className="stack" data-testid="admin-page" data-can-administer={can ? "yes" : "no"}>
         <AccessCard offline={offline} access={a} reason={can ? null : disabledReason} onChange={access.refresh} />
@@ -55,7 +73,7 @@ export function AdminView({ mode }: { mode: ApiMode }) {
   );
 }
 
-function AccessCard({ offline, access, reason, onChange }: { offline: boolean; access: AdminAccess | null; reason: string | null; onChange: () => void }) {
+function AccessCard({ offline, access, reason, platform = false, onChange }: { offline: boolean; access: AdminAccess | null; reason: string | null; platform?: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shell = useShellStatus();
@@ -70,7 +88,7 @@ function AccessCard({ offline, access, reason, onChange }: { offline: boolean; a
     try {
       const r = await authApi.login({ redirect_uri: `${window.location.origin}/auth/callback`, tenant_id: tenant, brand_id: null });
       const url = adminIdpUrl(r.authorization_url);
-      if (!url) throw new Error("The backend returned an identity provider URL this console will not open (https, or loopback http in development only).");
+      if (!url) throw new Error("The address of the sign-in service is not a safe one and was not opened.");
       window.location.assign(url);
     } catch (e) {
       setError(errText(e));
@@ -104,12 +122,12 @@ function AccessCard({ offline, access, reason, onChange }: { offline: boolean; a
             <code>{access.tenant_id}</code>
           </dd>
           <dt>Sign-in</dt>
-          <dd>{access.auth_method === "oidc" ? "Identity provider session" : "Sandbox dev principal (cannot administer)"}</dd>
+          <dd>{access.auth_method === "oidc" ? "Identity provider session" : "Development account (cannot administer)"}</dd>
           <dt>MFA</dt>
           <dd>{access.mfa ? "Verified for this session" : "Not verified"}</dd>
         </dl>
       )}
-      {reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may administer this tenant. Changes to your own access are refused.</Notice>}
+      {platform ? null : reason ? <Notice tone="warn">{reason}</Notice> : <Notice tone="ok">You may administer this tenant. Changes to your own access are refused.</Notice>}
       {error && <Notice tone="bad">{error}</Notice>}
       <div className="row">
         {!signedInOidc && (
@@ -121,7 +139,7 @@ function AccessCard({ offline, access, reason, onChange }: { offline: boolean; a
             title={loginAvailable ? "" : "Sign-in unavailable: no identity provider configured"}
             onClick={signIn}
           >
-            Sign in as tenant admin (tenant-wide)
+            {platform ? "Sign in" : "Sign in as tenant admin (tenant-wide)"}
           </button>
         )}
         {signedInOidc && (
@@ -130,7 +148,7 @@ function AccessCard({ offline, access, reason, onChange }: { offline: boolean; a
           </button>
         )}
       </div>
-      {!offline && !loginAvailable && <p className="muted">Sign-in is unavailable until the backend reports an identity provider (development: ./dev.sh idp up).</p>}
+      {!offline && !loginAvailable && <p className="muted">Sign-in is unavailable until a sign-in service is set up.</p>}
     </section>
   );
 }

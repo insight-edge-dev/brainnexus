@@ -1,0 +1,119 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K04 schema generated from brain_nexus.agents.central_brain.skills_research.Opportunity (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "auto_publish": {
+      "const": false,
+      "default": false,
+      "title": "Auto Publish",
+      "type": "boolean"
+    },
+    "dossier_id": {
+      "title": "Dossier Id",
+      "type": "string"
+    },
+    "expires_at": {
+      "title": "Expires At",
+      "type": "string"
+    },
+    "opportunity_id": {
+      "title": "Opportunity Id",
+      "type": "string"
+    },
+    "ranking_claim": {
+      "default": null,
+      "title": "Ranking Claim",
+      "type": "null"
+    },
+    "rationale": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Rationale",
+      "type": "array"
+    },
+    "risk": {
+      "title": "Risk",
+      "type": "string"
+    },
+    "score": {
+      "title": "Score",
+      "type": "number"
+    },
+    "signal_id": {
+      "title": "Signal Id",
+      "type": "string"
+    },
+    "status": {
+      "const": "PROPOSED",
+      "default": "PROPOSED",
+      "title": "Status",
+      "type": "string"
+    },
+    "stream": {
+      "anyOf": [
+        {
+          "enum": [
+            "evergreen",
+            "seasonal",
+            "monthly_trends",
+            "weekly_trends",
+            "breaking_trends",
+            "predictive",
+            "adjacent_audiences",
+            "general_mass",
+            "underserved_questions",
+            "community_led",
+            "commercial_intent",
+            "original_resources"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stream"
+    },
+    "stream_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stream Reason"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "topic": {
+      "title": "Topic",
+      "type": "string"
+    },
+    "urgency": {
+      "title": "Urgency",
+      "type": "string"
+    }
+  },
+  "required": [
+    "opportunity_id",
+    "signal_id",
+    "dossier_id",
+    "topic",
+    "rationale",
+    "score",
+    "risk",
+    "urgency",
+    "expires_at",
+    "synthetic"
+  ],
+  "title": "Opportunity",
+  "type": "object"
+}

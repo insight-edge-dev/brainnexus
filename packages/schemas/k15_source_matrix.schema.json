@@ -1,0 +1,67 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K15 schema generated from brain_nexus.core.rc4_contracts.K15SourceReadiness (thin typed mirror of brain_nexus.connectors.source_connectors.CONNECTORS); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One connector readiness row (names only; never a secret value).",
+  "properties": {
+    "admitted_now": {
+      "title": "Admitted Now",
+      "type": "boolean"
+    },
+    "connector_id": {
+      "title": "Connector Id",
+      "type": "string"
+    },
+    "entitlement": {
+      "enum": [
+        "OWNER_EXPORT",
+        "SYNTHETIC",
+        "UNKNOWN_PENDING_OWNER"
+      ],
+      "title": "Entitlement",
+      "type": "string"
+    },
+    "env_var_names": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Env Var Names",
+      "type": "array"
+    },
+    "kind": {
+      "enum": [
+        "manual",
+        "mock",
+        "real"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "paid": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Paid"
+    },
+    "provider_category": {
+      "title": "Provider Category",
+      "type": "string"
+    }
+  },
+  "required": [
+    "connector_id",
+    "kind",
+    "provider_category",
+    "entitlement",
+    "paid",
+    "env_var_names",
+    "admitted_now"
+  ],
+  "title": "K15SourceReadiness",
+  "type": "object"
+}

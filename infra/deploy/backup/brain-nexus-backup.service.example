@@ -9,6 +9,8 @@ After=network-online.target docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/brain-nexus-backup /etc/brain-nexus/backup.env
+# ProtectHome hides /root, the usual place of the rclone settings (remote and its key; mode 0600)
+Environment=RCLONE_CONFIG=/etc/brain-nexus/rclone.conf
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7

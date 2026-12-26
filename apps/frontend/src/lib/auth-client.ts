@@ -3,7 +3,7 @@
  * The session is an opaque HttpOnly cookie: nothing here reads, stores or sends a token. Roles in a session are
  * display only; the backend decides every authorization.
  */
-import type { AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/generated";
+import type { AcceptCompleteIn, AcceptStartIn, AcceptStartOut, AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { absentReason, type Optional } from "./optional";
 import { SandboxApiError } from "./sandbox-client";
@@ -24,7 +24,7 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -77,6 +77,9 @@ export const authApi = {
   },
   login: (body: LoginStartRequest) => call<LoginStartResponse>("POST", "login", body),
   callback: async (body: CallbackRequest) => parse(await call<unknown>("POST", "callback", body)),
+  /** An invited person signs in with the identity provider and takes the invitation up; the answer is their first session. */
+  invitationStart: (body: AcceptStartIn) => call<AcceptStartOut>("POST", "invitation/start", body),
+  invitationComplete: async (body: AcceptCompleteIn) => parse((await call<{ session: unknown }>("POST", "invitation/complete", body)).session),
   /** `everywhere`: revoke every session of this actor in this tenant (backend `?everywhere=true`). */
   logout: (everywhere = false) => call<LogoutResponse>("POST", everywhere ? "logout?everywhere=true" : "logout", {}),
   /** New opaque session cookie for the same session and deadline (POST /auth/v1/session/rotate). */

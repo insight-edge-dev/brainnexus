@@ -28,8 +28,71 @@ POLICY_EXCEPTIONS = {
     # Session lookup by token digest, restricted to the OWNER role (used only via the SECURITY DEFINER function
     # auth_session_lookup); the app role can never use this policy.
     ("auth_sessions", "auth_sessions_digest_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.session_digest"),
+    # Mission 37 (0023): the plan catalogue is platform-owned and holds no tenant data (no prices: PENDING_OWNER).
+    # Every client may read it; only a platform-admin transaction (``app.platform_admin=on``, set by
+    # core.clients.claim after require_platform_admin) may insert or update it.
+    ("subscription_plans", "subscription_plans_read"): ("SELECT", "{public}", "true"),
+    ("subscription_plans", "subscription_plans_write"): ("INSERT", "{public}", "app.platform_admin"),
+    ("subscription_plans", "subscription_plans_update"): ("UPDATE", "{public}", "app.platform_admin"),
+    # Mission 38 (0029, replaces 0023 tenants_platform_read): owner-role-only SELECT used solely inside the
+    # SECURITY DEFINER directory functions (admin fields only, gated on the platform-admin claim); the application
+    # role can never use it (same pattern as auth_sessions_digest_lookup).
+    ("tenants", "tenants_platform_directory"): ("SELECT", "{" + OWNER_ROLE + "}", "app.platform_directory"),
+    # Mission 39 (0032): the YouTube quota is per Google Cloud project, so the daily total spans tenants. Owner-role
+    # only SELECT used solely inside the SECURITY DEFINER function youtube_quota_project_usage (returns sums, never
+    # rows); the application role can never use it (same pattern as tenants_platform_directory).
+    ("youtube_quota_ledger", "youtube_quota_ledger_project_total"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                    "app.quota_project_total"),
+    # Mission 44 (0051): work a stopped worker left behind is found across tenants. Owner-role only SELECTs, switched on
+    # solely inside the SECURITY DEFINER functions production_runs_to_hand_over and publication_jobs_to_look_up, which
+    # return ids (tenant, brand, record) and no content; the worker then opens each record in its own tenant scope.
+    # Mission 45 (0069): places for automated work are shared by all clients. Owner-role only SELECT, switched on solely inside
+    # the SECURITY DEFINER function automation_load, which returns counts per priority and names no client.
+    ("automation_runs", "automation_runs_load"): ("SELECT", "{" + OWNER_ROLE + "}", "app.automation_load"),
+    ("brain_executions", "brain_executions_production_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.production_relay"),
+    ("publication_jobs", "publication_jobs_lookup"): ("SELECT", "{" + OWNER_ROLE + "}", "app.publication_lookup"),
+    ("publication_job_events", "publication_job_events_lookup"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                  "app.publication_lookup"),
+    # Mission 45 (0079): fed knowledge that waits for a worker is found across tenants. Owner-role only SELECT used solely
+    # inside the SECURITY DEFINER function knowledge_feed_waiting, which returns ids and no content (as in 0051 above).
+    ("knowledge_feed_jobs", "knowledge_feed_jobs_relay"): ("SELECT", "{" + OWNER_ROLE + "}", "app.knowledge_feed_relay"),
+    # Mission 41 Lane D (0042; operator-approved beyond RC4, OP-05): the Industry/Category/Subcategory/Niche taxonomy
+    # is a platform-owned catalogue (names, slugs, keywords; never client data), like the plan catalogue above. Every
+    # client may read it (a client's usable subtree comes from its own tenant-predicated authorizations, and the
+    # niche-selection policy walks it with taxonomy_lineage); insert and update stay tenant-predicated (operator
+    # tenant) AND need the platform-admin claim. Rows are never deleted (trigger + no grant).
+    ("taxonomy_nodes", "taxonomy_nodes_read"): ("SELECT", "{public}", "true"),
+    # Mission 44 (0050; PROPOSED ADR-0072): the spending limits of the development testing mode count the whole
+    # installation. Owner-role only SELECT used solely inside SECURITY DEFINER functions that return sums or refusal
+    # codes, never rows; the application role sees its own client only (same pattern as youtube_quota_ledger above).
+    ("development_ledger", "development_ledger_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total"),
+    # Mission 44 (0056; PROPOSED ADR-0074): the credits of the one ElevenLabs account are shared by the installation. Owner-role
+    # only SELECTs used solely inside the SECURITY DEFINER function provider_credits, which returns sums, never rows.
+    ("provider_requests", "provider_requests_credits"): ("SELECT", "{" + OWNER_ROLE + "}", "app.provider_credits"),
+    ("provider_credit_readings", "provider_credit_readings_credits"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                       "app.provider_credits"),
+    # 0056: ElevenLabs' public list of speech models (names, limits, factors); no client data.
+    ("provider_speech_models", "provider_speech_models_read"): ("SELECT", "{public}", "true"),
+    # Mission 44 (0057): the word groups of the search (words of a language, no client data). Everyone reads them; insert and
+    # update stay with the operator tenant's platform administrator.
+    ("search_terms", "search_terms_read"): ("SELECT", "{public}", "true"),
+    # 0057: the registry of embedding models has no client. Owner-role only INSERT used solely inside the SECURITY DEFINER
+    # function register_embedding_space, which needs a live authorization of a named owner; the application role has no grant.
+    ("memory_embedding_spaces", "memory_embedding_spaces_register"): ("INSERT", "{" + OWNER_ROLE + "}", "true"),
+    # Mission 44 (0059; PROPOSED ADR-0075): one manual release is open in the whole installation, so an expired one of
+    # another client must be found. Owner-role only SELECT used solely inside the SECURITY DEFINER function
+    # manual_releases_expire, which returns nothing and changes each row in the scope of its own client.
+    ("manual_releases", "manual_releases_sweep"): ("SELECT", "{" + OWNER_ROLE + "}", "app.manual_release_sweep"),
+    ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
+                                                                      "app.development_total"),
+    # Mission 45 (0062): the spending limits of real client work count against the same wallets as the development tests. Owner-role
+    # only SELECTs used solely inside SECURITY DEFINER functions: they return the caller's own sums (client_spend_used filters by the
+    # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
+    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
+       for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
 }
-TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships"}
+TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
+                        "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}
 
 
 def _tables(c) -> dict[str, tuple[bool, bool, str]]:
@@ -68,7 +131,7 @@ def test_every_rls_table_has_tenant_column_and_tenant_predicate_policies(admin_e
         for name, roles, qual, check, cmd in pols.get(t, []):
             exc = POLICY_EXCEPTIONS.get((t, name))
             if exc is not None:
-                if (cmd, roles) != exc[:2] or exc[2] not in (qual or ""):
+                if (cmd, roles) != exc[:2] or exc[2] not in (qual or "") + (check or ""):
                     problems.append(f"{t}.{name}: reviewed exception changed ({cmd}, {roles}, {qual!r})")
                 continue
             # A permissive policy without the tenant predicate would OR-widen visibility across tenants.

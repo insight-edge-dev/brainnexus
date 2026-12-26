@@ -1,38 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
   ApprovalList,
-  AuditResponse,
   BrandList,
   ChannelList,
   ContentRequestList,
   ContextResponse,
   HealthResponse,
   ReceiptList,
-  SpendResponse,
   WorkflowExecutionList,
 } from "../../contracts/generated";
 import { ScopeSwitcher } from "../ScopeSwitcher";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
+import { isPlatformAdmin } from "../m37/common";
+import { accountsApi } from "../../lib/multiclient-client";
 import { sandboxApi } from "../../lib/sandbox-client";
-import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
-import { validateScope } from "../../contracts/validate";
+import { useSandbox, type SandboxState } from "../../lib/use-sandbox";
+import { SectionGate } from "../m41/common";
 import { APPROVAL_QUEUE, PLATFORM_ROWS, SAFETY } from "../../mock/data";
-import { formatInt, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
+import { formatInrMinor, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
+import { flagText, reported } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
-import { KpiCard, LoadingState, Notice } from "../ui/primitives";
+import { KpiCard, LoadingState, PageHeader } from "../ui/primitives";
 import {
   ActivityFeed,
   ApprovalPreview,
-  HealthPanel,
-  PipelineCard,
   PlatformOverview,
   platformCounts,
-  serviceStatuses,
   type ActivityItem,
 } from "../dashboard/sections";
 
@@ -56,24 +54,20 @@ function OfflineDashboard() {
     <>
       <Hero>
         <span className="pill warn">
-          <Icon name="alert" size={13} /> Offline demo: local mock data, backend not connected
+          <Icon name="alert" size={13} /> Offline demonstration: sample data, system not connected
         </span>
         <SyntheticLabel />
       </Hero>
       <div className="grid grid-kpi">
-        <KpiCard label="Channels in scope" value={counts.inScope} unit={`of ${counts.total}`} note="7 WhatsApp + 3 YouTube (mock rows)" icon="platforms" />
-        <KpiCard label="Approvals waiting" value={APPROVAL_QUEUE.length} note="Mock queue" icon="approvals" tone="amber" />
+        <KpiCard label="Channels planned" value={counts.inScope} unit={`of ${counts.total}`} note="7 WhatsApp + 3 YouTube (simulated rows)" icon="platforms" />
+        <KpiCard label="Approvals waiting" value={APPROVAL_QUEUE.length} note="Simulated queue" icon="approvals" tone="amber" />
         <KpiCard label="Spend cap" value={`₹${SAFETY.spend_cap}`} note="All real provider calls denied" icon="spend" tone="green" />
         <KpiCard label="System health" value="—" note="Not available offline" icon="health" tone="red" />
       </div>
 
-      <div className="section">
-        <PipelineCard />
-      </div>
-
       <div className="grid grid-main section">
         <div className="stack">
-          <PlatformOverview rows={PLATFORM_ROWS.map((r) => ({ ...r, planning_scope: r.state === "PLANNING_SCOPE_LIVE_OFF" }))} connection={<span className="pill">Offline</span>} />
+          <PlatformOverview rows={PLATFORM_ROWS.map((r) => ({ ...r, planning_scope: r.state === "PLANNING_SCOPE_LIVE_OFF" }))} connection={() => <span className="pill">Offline</span>} />
           <ApprovalPreview
             items={APPROVAL_QUEUE.map((a) => ({ ...a, context: a.channel_label }))}
             total={APPROVAL_QUEUE.length}
@@ -97,10 +91,10 @@ function OfflineDashboard() {
                 <dd>Premium · 7 WhatsApp + 3 YouTube channels · all other platforms OFF</dd>
                 <dt>Website / builder</dt>
                 <dd>Pending owner decision (not built)</dd>
-                <dt>Backend health</dt>
-                <dd>ok · backend-prototype (mock) · API mode offline-demo</dd>
+                <dt>System health</dt>
+                <dd>ok · backend-prototype (simulated) · API mode offline-demo</dd>
                 <dt>Client Studio</dt>
-                <dd>Separate product; not part of this console (ADR-0019, PROPOSED)</dd>
+                <dd>Separate product; not part of this console</dd>
               </dl>
             </div>
           </section>
@@ -110,197 +104,172 @@ function OfflineDashboard() {
   );
 }
 
-function buildActivity(
-  wf: WorkflowExecutionList,
-  cr: ContentRequestList,
-  rc: ReceiptList,
-  au: AuditResponse,
-): ActivityItem[] {
+function buildActivity(wf: WorkflowExecutionList | null, cr: ContentRequestList | null, rc: ReceiptList | null): ActivityItem[] {
   const items: ActivityItem[] = [];
-  for (const w of wf.items) {
+  for (const w of wf?.items ?? []) {
     const at = w.closed_at ?? w.started_at;
     if (!at) continue;
-    items.push({ id: `wf-${w.id}`, at, title: `${w.type} run`, detail: `Workflow ${shortId(w.id, 24)} · attempt ${w.attempt}`, icon: "workflows", status: w.status });
+    items.push({ id: `wf-${w.id}`, at, title: "Content run", detail: `Run ${shortId(w.id, 16)}${w.attempt > 1 ? ` · attempt ${w.attempt}` : ""}`, icon: "workflows", status: w.status });
   }
-  for (const r of cr.items) {
+  for (const r of cr?.items ?? []) {
     items.push({
       id: `cr-${r.request_id}`,
       at: r.created_at,
-      title: `Content request · ${platformLabel(r.platform)} ${humanize(r.format).toLowerCase()}`,
+      title: `New draft for ${platformLabel(r.platform)}: ${humanize(r.format).toLowerCase()}`,
       detail: `${r.brief.slice(0, 80)}${r.brief.length > 80 ? "…" : ""}`,
       icon: "studio",
       status: r.status,
     });
   }
-  for (const r of rc.items) {
-    items.push({ id: `rc-${r.receipt_id}`, at: r.created_at, title: "Sandbox receipt issued", detail: `${r.delivery ?? "SANDBOX_NO_EXTERNAL_CALL"} · ${shortId(r.receipt_id)}`, icon: "receipt", status: "synthetic" });
+  for (const r of rc?.items ?? []) {
+    items.push({ id: `rc-${r.receipt_id}`, at: r.created_at, title: "Simulated delivery recorded", detail: "Nothing was sent to a platform", icon: "receipt", status: "synthetic" });
   }
-  for (const a of au.items) {
-    items.push({ id: `au-${a.chain_index}`, at: a.created_at, title: humanize(a.event_type), detail: `Audit · ${a.actor_id} · #${a.chain_index}`, icon: "shield" });
-  }
-  // Content requests and their workflow runs describe the same event; keep both but newest first.
   return items.sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
 }
 
-function ConnectedDashboard() {
-  const health = useSandbox<HealthResponse>("connected-sandbox", sandboxApi.systemHealth);
-  const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
-  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
-  const approvals = useSandbox<ApprovalList>("connected-sandbox", sandboxApi.approvals);
-  const channels = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
-  const spend = useSandbox<SpendResponse>("connected-sandbox", sandboxApi.spend);
-  const wf = useSandbox<WorkflowExecutionList>("connected-sandbox", sandboxApi.workflows);
-  const cr = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
-  const rc = useSandbox<ReceiptList>("connected-sandbox", sandboxApi.receipts);
-  const au = useSandbox<AuditResponse>("connected-sandbox", sandboxApi.audit);
-  const all = [health, ctx, brands, approvals, channels, spend, wf, cr, rc, au];
-  const retryAll = useRetryAll(...all.map((s) => s.retry));
-  const refreshAll = useRetryAll(...all.map((s) => s.refresh));
+const LIVE = "connected-sandbox" as const;
+const loadAccounts = () => accountsApi.list(null, { limit: 100 });
 
-  const failed = all.find((s) => s.state.status === "error");
-  if (failed?.state.error) {
-    return (
-      <>
-        <Hero />
-        <ConnectionError error={failed.state.error} onRetry={retryAll} />
-      </>
-    );
-  }
-  const h = health.state.data;
-  const c = ctx.state.data;
-  const b = brands.state.data;
-  const a = approvals.state.data;
-  const ch = channels.state.data;
-  const sp = spend.state.data;
-  if (!h || !c || !b || !a || !ch || !sp || !wf.state.data || !cr.state.data || !rc.state.data || !au.state.data) {
-    return (
-      <>
-        <Hero />
-        <LoadingState label="Loading connected sandbox data…" kpis={6} rows={2} />
-      </>
-    );
-  }
+/** One part of the start page: its own loading and its own error, so that one failed answer never hides the others. */
+function Part<T>({ of, what, testId, children }: { of: { state: SandboxState<T>; retry: () => void }; what: string; testId: string; children: (d: T) => ReactNode }) {
+  return (
+    <SectionGate state={of.state} retry={of.retry} what={what} testId={testId} rows={1}>
+      {children}
+    </SectionGate>
+  );
+}
 
-  const scopesValid = c.scopes.map((s) => validateScope(s)).every((r) => r.ok);
-  const pendingItems = a.items.filter((i) => i.decision === "PENDING");
-  const counts = platformCounts(ch.items);
-  const svc = serviceStatuses(h);
-  const svcOk = Object.values(svc).filter((v) => v === "ok").length;
-  const svcTotal = Object.values(svc).length;
-  const realConsumed = sp.providers.filter((p) => p.kind === "real").reduce((n, p) => n + p.consumed_microcredits, 0);
-  const now = Date.parse(h.checked_at); // server clock from the health check (keeps render pure)
-  const activity = buildActivity(wf.state.data, cr.state.data, rc.state.data, au.state.data);
-
+/** What the account's own organization has: channels, brands, services, what happened. Not for the platform's administrator. */
+function OwnOrganization({ approvals: showApprovals, health }: { approvals: boolean; health: { state: SandboxState<HealthResponse>; retry: () => void } }) {
+  const brands = useSandbox<BrandList>(LIVE, sandboxApi.brands);
+  const channels = useSandbox<ChannelList>(LIVE, sandboxApi.channels);
+  const accounts = useSandbox(LIVE, loadAccounts);
+  const wf = useSandbox<WorkflowExecutionList>(LIVE, sandboxApi.workflows);
+  const cr = useSandbox<ContentRequestList>(LIVE, sandboxApi.contentRequests);
+  const rc = useSandbox<ReceiptList>(LIVE, sandboxApi.receipts);
+  const activity = [wf, cr, rc];
+  const activityError = activity.find((x) => x.state.status === "error");
+  const activityReady = activity.every((x) => x.state.data);
   return (
     <>
-      <Hero>
-        <span className="pill accent" data-testid="connected-mode-label">
-          <Icon name="plug" size={13} /> Connected Sandbox Mode — local FastAPI backend (synthetic data, mock AI providers)
-        </span>
-        <span className="pill" data-testid="actor-context">
-          <Icon name="user" size={13} /> {c.actor_id} · roles: {c.roles.length ? c.roles.join(", ") : "none"}
-        </span>
-        <span className={`pill ${scopesValid ? "ok" : "bad"}`} data-testid="scope-validation">
-          <Icon name="shield" size={13} /> {c.scopes.length} scope(s) · scope validation: {scopesValid ? "PASSED" : "FAILED"}
-        </span>
-        <span className="spacer" />
-        <button type="button" className="btn btn-sm" onClick={refreshAll}>
-          <Icon name="refresh" size={14} /> Refresh data
-        </button>
-        <Link href="/studio" className="btn btn-sm btn-primary">
-          <Icon name="studio" size={14} /> New content request
-        </Link>
-      </Hero>
-
       <div className="grid grid-kpi" data-testid="kpi-grid">
-        <KpiCard
-          label="Channels in scope"
-          value={counts.inScope}
-          unit={`of ${counts.total} records`}
-          note={`${counts.whatsapp.inScope} WhatsApp · ${counts.youtube.inScope} YouTube · ${counts.live} live`}
-          icon="platforms"
-          testId="kpi-channels"
-        />
-        <KpiCard
-          label="Pending approvals"
-          value={pendingItems.length}
-          unit={`of ${a.items.length}`}
-          note={<span data-testid="approvals-waiting">{pendingItems.length} pending of {a.items.length} loaded (synthetic sandbox approvals)</span>}
-          icon="approvals"
-          tone="amber"
-        />
-        <KpiCard
-          label="Active brands"
-          value={b.items.length}
-          note={<span data-testid="brand-list">{b.items.length === 0 ? "No brands in scope (empty state)." : b.items.map((x) => x.name).join(" · ")}</span>}
-          icon="users"
-          tone="cyan"
-        />
-        <KpiCard
-          label="Current spend"
-          value={formatInt(realConsumed)}
-          unit="real µcredits"
-          note={`Cap ₹${(sp.spend_cap_minor ?? 0) / 100} · ${sp.denied_attempts} denied attempts`}
-          icon="spend"
-          tone="green"
-        />
-        <KpiCard
-          label="System health"
-          value={h.status === "ok" ? "Healthy" : "Degraded"}
-          note={`Checked ${relativeTime(h.checked_at, now)}`}
-          icon="health"
-          tone={h.status === "ok" ? "green" : "amber"}
-        />
-        <KpiCard
-          label="Connected services"
-          value={svcOk}
-          unit={`/ ${svcTotal}`}
-          note="FastAPI · PostgreSQL · Temporal · Storage"
-          icon="plug"
-          tone={svcOk === svcTotal ? "green" : "red"}
-        />
+        <Part of={channels} what="Channels" testId="home-channels">
+          {(d) => {
+            const c = platformCounts(d.items);
+            return (
+              <KpiCard label="Channels" value={c.inScope} note={`${c.whatsapp.inScope} WhatsApp · ${c.youtube.inScope} YouTube${d.next_cursor ? " · more exist" : ""}`} icon="platforms" testId="kpi-channels" />
+            );
+          }}
+        </Part>
+        {showApprovals ? <PendingApprovals /> : null}
+        <Part of={brands} what="Brands" testId="home-brands">
+          {(d) => (
+            <KpiCard label="Brands" value={d.items.length} note={<span data-testid="brand-list">{d.items.length === 0 ? "No brand yet" : d.items.map((x) => x.name).join(" · ")}</span>} icon="users" tone="cyan" />
+          )}
+        </Part>
+        <Part of={health} what="Services" testId="home-services">
+          {(d) => (
+            <KpiCard label="Services" value={d.status === "ok" ? "All work" : "Partly working"} note={`Checked ${relativeTime(d.checked_at)}`} icon="health" tone={d.status === "ok" ? "green" : "amber"} testId="kpi-services" />
+          )}
+        </Part>
       </div>
-
-      <div className="section">
-        <PipelineCard />
-      </div>
-
       <div className="grid grid-main section">
-        <div className="stack">
-          <PlatformOverview
-            rows={ch.items}
-            connection={
-              <span className="pill">
-                <span className="dot idle" aria-hidden="true" /> Not connected to platform APIs
-              </span>
-            }
-          />
-          <ApprovalPreview
-            items={pendingItems.map((i) => ({
-              approval_id: i.approval_id,
-              title: i.title,
-              kind: i.kind,
-              requested_at: i.requested_at,
-              context: i.property_id ? `Property ${i.property_id}` : undefined,
-            }))}
-            total={a.items.length}
-          />
-        </div>
-        <div className="stack">
-          <HealthPanel health={h} />
-          <ActivityFeed items={activity} now={(ts) => relativeTime(ts, now)} />
-          <Notice tone="warn" icon="lock">
-            Safety flags from the backend: production <strong>{h.production}</strong> · live publishing{" "}
-            <strong>{String(h.live_publishing)}</strong> · paid usage <strong>{String(h.paid_usage)}</strong> · spend cap{" "}
-            <strong>{h.spend_cap_minor} INR</strong>. Website / website builder: pending owner decision.
-          </Notice>
-        </div>
+        <Part of={channels} what="Channels" testId="home-channel-cards">
+          {(d) => {
+            const byPlatform = accounts.state.data ? accounts.state.data.items : null;
+            return (
+              <PlatformOverview
+                rows={d.items}
+                connection={(p) => {
+                  if (!byPlatform) return null;
+                  const n = byPlatform.filter((a) => a.platform === p && a.status !== "archived").length;
+                  return <Link href="/workspace?tab=connections" className="pill">{n === 0 ? "No account added" : `${n} account${n === 1 ? "" : "s"} added`}</Link>;
+                }}
+              />
+            );
+          }}
+        </Part>
+        {activityError?.state.error ? (
+          <ConnectionError error={activityError.state.error} onRetry={() => activity.forEach((x) => x.retry())} />
+        ) : activityReady ? (
+          <ActivityFeed items={buildActivity(wf.state.data, cr.state.data, rc.state.data)} now={(ts) => relativeTime(ts)} />
+        ) : (
+          <LoadingState label="Loading what happened…" rows={1} />
+        )}
       </div>
-      <p className="muted small mt-2">Data loaded {formatUtc(h.checked_at)} · Client Studio is a separate product (ADR-0019, PROPOSED).</p>
     </>
   );
 }
 
-export function DashboardView({ mode }: { mode: ApiMode }) {
-  return mode === "offline-demo" ? <OfflineDashboard /> : <ConnectedDashboard />;
+function PendingApprovals() {
+  const approvals = useSandbox<ApprovalList>(LIVE, sandboxApi.approvals);
+  return (
+    <Part of={approvals} what="Approvals" testId="home-approvals">
+      {(a) => {
+        const n = a.items.filter((i) => i.decision === "PENDING").length;
+        return (
+          <KpiCard
+            label="Approvals"
+            value={n}
+            note={<span data-testid="approvals-waiting">{n} wait for a decision{a.next_cursor ? " (first page only; more exist)" : ""}</span>}
+            icon="approvals"
+            tone="amber"
+          />
+        );
+      }}
+    </Part>
+  );
+}
+
+function ConnectedDashboard({ insights }: { insights?: ReactNode }) {
+  const health = useSandbox<HealthResponse>(LIVE, sandboxApi.systemHealth);
+  const ctx = useSandbox<ContextResponse>(LIVE, sandboxApi.context);
+  const [turn, setTurn] = useState(0);
+  const c = ctx.state.data;
+  const admin = isPlatformAdmin(c);
+  const h = health.state.data;
+  return (
+    <>
+      <PageHeader
+        eyebrow={admin ? "Super Admin" : "Overview"}
+        title={admin ? "Your clients today" : "Your content today"}
+        subtitle={admin ? "What waits for a decision, what needs attention and what comes next, for every client." : "What waits for a decision, what needs attention and what comes next."}
+        actions={
+          <>
+            <button type="button" className="btn" onClick={() => (setTurn((n) => n + 1), health.refresh(), ctx.refresh())}>
+              <Icon name="refresh" size={14} /> Refresh
+            </button>
+            {admin ? (
+              <Link href="/platform/clients" className="btn btn-primary" data-testid="home-clients">
+                <Icon name="users" size={14} /> Clients
+              </Link>
+            ) : (
+              <Link href="/content/requests" className="btn btn-primary" data-testid="home-ask">
+                <Icon name="studio" size={14} /> Ask for content
+              </Link>
+            )}
+          </>
+        }
+      />
+      <div key={turn} className="stack">
+        {insights}
+        {ctx.state.error ? <ConnectionError error={ctx.state.error} onRetry={ctx.retry} /> : c && !admin ? <OwnOrganization approvals={!insights} health={health} /> : null}
+        {admin ? (
+          <p className="small" data-testid="home-scope-note">
+            Looking for plans, limits and running automations? <Link href="/platform">Open the platform overview</Link>
+          </p>
+        ) : null}
+        {h ? (
+          <p className="small muted" data-testid="dashboard-safety-flags">
+            Reported by the server {formatUtc(h.checked_at)}: production {reported(h.production)} · live publishing {flagText(h.live_publishing)} · paid usage {flagText(h.paid_usage)} · spend cap {formatInrMinor(h.spend_cap_minor)}.
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** `insights`: the content overview of the portal (Mission 41 lane A), first on the page. */
+export function DashboardView({ mode, insights }: { mode: ApiMode; insights?: ReactNode }) {
+  return mode === "offline-demo" ? <OfflineDashboard /> : <ConnectedDashboard insights={insights} />;
 }

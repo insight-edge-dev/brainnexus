@@ -1,0 +1,48 @@
+{
+  "_comment": "TEMPLATE. ./dev.sh activate-benchmark --new copies it to .local/benchmark_approval.json (never committed). Fill in the empty fields, then run ./dev.sh activate-benchmark --check. mode: development = a capped paid test on this computer for an internal test client, decided by the owner alone; staging = with an independent billing approver. This file approves nothing: a person types the decision when ./dev.sh activate-benchmark runs. Never put a key or password here.",
+  "mode": "development",
+  "stage": "smoke",
+  "client_id": "",
+  "brand_id": "",
+  "people": {
+    "_comment": "actor_id is the person's id in the identity directory. mode development: owner and operator, who may be the same person; billing_approver stays empty. mode staging: three different people.",
+    "owner": {"full_name": "", "actor_id": ""},
+    "billing_approver": {"full_name": "", "actor_id": ""},
+    "operator": {"full_name": "", "actor_id": ""}
+  },
+  "decision_reference": "",
+  "existing_keys": "existing keys kept, owner decision 2026-12-25; exposure risk known",
+  "prices": {
+    "_comment": "Copy each price from your signed-in account. Prices in USD, each the most you accept. accepted_by_owner: true, once you accept the figures; until then they are only proposals. Leave a price empty when you have not confirmed it: then nothing is ordered with it. HeyGen shows only starting prices (\"from\") and cannot calculate Video 1 in advance for every account: type the most you accept per second or minute, and that figure is the stated maximum of each order. avatar_6 is the 1080p standard model. openai_script_...: the language model gpt-6.2-sol that writes the scripts, filled in with the published prices. avatar_3, video_1 (768p) and hyperframes (1080p) are only used in the full stage. heygen_billing_step_seconds: 1 when HeyGen bills every second, 60 when it bills whole minutes.",
+    "checked_on": "",
+    "accepted_by_owner": null,
+    "openai_most_per_picture": 0.075,
+    "openai_script_input_per_million_tokens": 2.00,
+    "openai_script_output_per_million_tokens": 10.00,
+    "elevenlabs_per_1000_characters": null,
+    "avatar_6_per_second": null,
+    "avatar_3_per_second": null,
+    "video_1_per_second": null,
+    "hyperframes_per_minute": null,
+    "heygen_billing_step_seconds": null
+  },
+  "limits_usd": {"openai": 10, "elevenlabs": 10, "heygen": 10},
+  "cloudinary": {
+    "_comment": "The finished files are stored privately. free_plan: true only when the account is on the free plan.",
+    "free_plan": null
+  },
+  "rights": {
+    "_comment": "English and Hindi voice: empty means the voices already configured in .env. avatar_id: a stock avatar from the HeyGen library. Filled in with the owner's choice for this benchmark (2026-12-25), Kavya Indoor Front, which works with Avatar 6 and Avatar 3; replace it with any other id. It is not a default of the product, and naming it here records no right to use it. avatar_3_avatar_id: empty means the same avatar. The four answers must be true before anything can run. HeyGen allows commercial use of stock avatars on paid plans and does not say whether bought API credit counts as one: ask HeyGen or check your contract.",
+    "english_voice_id": "",
+    "hindi_voice_id": "",
+    "avatar_id": "Kavya_standing_indoor_front",
+    "avatar_3_avatar_id": "",
+    "we_may_use_the_voices_commercially": null,
+    "we_may_use_the_voices_for_a_speaking_avatar": null,
+    "we_may_use_the_stock_avatar_commercially": null,
+    "heygen_api_credit_counts_as_a_paid_plan": null,
+    "licence_reference": "",
+    "valid_until": ""
+  },
+  "approval_valid_days": 7
+}

@@ -1,0 +1,4 @@
+{
+  "_doc": "Human licence review decisions read by tools/ci/sbom.py. Only decision=accepted with a named reviewer clears a FLAG. No entry may be added by an AI agent as accepted; agents may add decision=PENDING_OWNER entries only.",
+  "entries": []
+}

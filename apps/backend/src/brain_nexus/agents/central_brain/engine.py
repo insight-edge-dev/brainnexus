@@ -29,6 +29,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
+from brain_nexus.agents.central_brain import prompt_release
 from brain_nexus.agents.central_brain.contracts import (
     AgentHandoff,
     AgentResult,
@@ -40,7 +41,14 @@ from brain_nexus.agents.central_brain.contracts import (
     StepDisposition,
 )
 from brain_nexus.agents.central_brain.media_contracts import InlineMediaRefused, assert_no_inline_media
-from brain_nexus.agents.central_brain.model_tasks import ModelTask, ModelTaskResult, TaskBinding, run_model_task
+from brain_nexus.agents.central_brain.model_tasks import (
+    ModelTask,
+    ModelTaskCancelled,
+    ModelTaskHeld,
+    ModelTaskResult,
+    TaskBinding,
+    run_model_task,
+)
 from brain_nexus.agents.central_brain.planner import validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.agents.central_brain.skill_base import HandlerResult
@@ -52,8 +60,11 @@ PROVIDER = "mock"
 
 
 class StepFailure(Exception):
-    def __init__(self, cls: FailureClass, step_id: str | None, message: str):
+    def __init__(self, cls: FailureClass, step_id: str | None, message: str, detail: dict[str, Any] | None = None):
         super().__init__(message)
+        # Mission 38 lane C: structured evidence of the failure (a held model task's attempt record), persisted by
+        # the service with the step event and the audit chain; never part of the FailureState contract.
+        self.detail = detail
         self.failure = FailureState(failure_class=cls, step_id=step_id, message=message[:500],
                                     retryable=cls in RETRYABLE_FAILURES)
 
@@ -164,12 +175,17 @@ class StepEngine:
         rt = _Runtime(step, handle, TaskBinding(  # Batch 5 lane C
             tenant_id=req.scope.tenant_id, brand_id=req.scope.brand_id, workflow_id=plan.workflow_id, step_id=sid,
             run_id=req.execution_id, correlation_id=req.correlation_id, provider_id=PROVIDER,
-            mode=self.model_task_mode if handle is not None else "deterministic"))
+            mode=self.model_task_mode if handle is not None else "deterministic",
+            prompts=prompt_release.of_gateway(self.gateway, reg)))
         started = time.monotonic()
         try:
             hr = impl.handler(rt, inp)
         except ToolDenied as e:
             raise StepFailure(FailureClass.TOOL_DENIED, sid, str(e)) from e
+        except ModelTaskCancelled as e:  # Mission 38 lane C: cancelled between repair attempts
+            raise StepFailure(FailureClass.CANCELLED, sid, str(e), detail=e.record()) from e
+        except ModelTaskHeld as e:  # Mission 38 lane C: bounded repair exhausted / claim gate / budget -> HELD
+            raise StepFailure(FailureClass.POLICY_HOLD, sid, str(e), detail=e.record()) from e
         except PermissionError as e:
             raise StepFailure(FailureClass.POLICY_HOLD, sid, str(e)) from e
         except ValueError as e:

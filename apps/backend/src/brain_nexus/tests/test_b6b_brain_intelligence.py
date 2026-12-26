@@ -35,7 +35,7 @@ from brain_nexus.agents.central_brain.intelligence.tasks import (
     Selection,
     compliance_gate,
 )
-from brain_nexus.agents.central_brain.model_tasks import TaskBinding
+from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld, TaskBinding
 from brain_nexus.agents.central_brain.prompt_assembly import BRAIN_TEMPLATES, NEUTRALISED, TASK_INSTRUCTIONS
 from brain_nexus.agents.central_brain.service import default_registry
 from brain_nexus.agents.central_brain.skill_base import KnowledgePoint
@@ -136,6 +136,14 @@ class FakeHandle:
         self.generated += 1
         raise AssertionError("intelligence tasks must call execute only")
 
+    # Mission 38 lane C: the two budget hooks every real execute handle has (``BudgetedHandle.remaining_microcredits``
+    # and the gateway estimate); tasks with on_invalid="hold" reserve each attempt's bound against them.
+    def estimate_microcredits(self, request: ProviderRequest) -> int:
+        return 100
+
+    def remaining_microcredits(self) -> int:
+        return 1_000_000
+
 
 class MockHandle:
     """The synthetic MockAdapter answered through an execute-only handle (no gateway, DB or socket)."""
@@ -146,6 +154,14 @@ class MockHandle:
     def execute(self, request: ProviderRequest, *, cancel=None) -> ProviderResponse:
         self.calls += 1
         return self.adapter.execute(request, timeout_s=5, cancel=cancel or CancelToken())
+
+    # Mission 38 lane C: the two budget hooks every real execute handle has (``BudgetedHandle.remaining_microcredits``
+    # and the gateway estimate); tasks with on_invalid="hold" reserve each attempt's bound against them.
+    def estimate_microcredits(self, request: ProviderRequest) -> int:
+        return 100
+
+    def remaining_microcredits(self) -> int:
+        return 1_000_000
 
 
 def rt_for(handle, mode="provider", role="A15", cap="C096", brand=B, max_ctx=12_000):
@@ -273,23 +289,33 @@ def test_invalid_output_is_rejected_then_repaired_then_falls_back():
     assert "index: must be 1" in h.requests[1].messages[-1].parts[0].text  # our validator text, not model text
 
 
+# Mission 38 lane C: topic ideation and contextual generation now HOLD on an answer still invalid after the repair
+# (owner-authorized on_invalid="hold"); before, they fell back to the deterministic template. The validation that
+# rejects the answer is unchanged; only the outcome changed (HELD, never the template).
 def test_too_many_items_violates_the_step_bound():
     inp, good = CASES["brain_topic_ideation"]
     many = {"ideas": [{"title": f"t{n}", "angle": "a", "evidence_ids": ["k1"]} for n in range(5)]}  # max_items=2
-    res, _ = run("brain_topic_ideation", FakeHandle([many, many]))
-    assert res.provenance.fallback_used and len(res.output.ideas) <= inp["max_items"]
+    with pytest.raises(ModelTaskHeld) as ei:
+        run("brain_topic_ideation", FakeHandle([many, many]))
+    assert ei.value.reason.startswith("OUTPUT_INVALID_AFTER_REPAIRS")
+    assert any("exceed the bound 2" in p for a in ei.value.attempts for p in a.problems)
 
 
 def test_unknown_evidence_id_is_rejected():
     bad = {"ideas": [{"title": "x", "angle": "y", "evidence_ids": ["k999"]}]}
-    res, _ = run("brain_topic_ideation", FakeHandle([bad, bad]))
-    assert res.provenance.fallback_used
+    with pytest.raises(ModelTaskHeld) as ei:
+        run("brain_topic_ideation", FakeHandle([bad, bad]))
+    assert all(a.outcome == "invalid" for a in ei.value.attempts) and len(ei.value.attempts) == 2
+    assert any("unknown evidence id" in p for p in ei.value.attempts[0].problems)
 
 
 def test_generation_may_cite_only_approved_knowledge():
     bad = {"sentences": [{"text": "x", "evidence_ids": ["input.brief"]}]}  # untrusted brief is not citable
-    res, _ = run("brain_contextual_generation", FakeHandle([bad, bad]))
-    assert res.provenance.fallback_used
+    with pytest.raises(ModelTaskHeld) as ei:
+        run("brain_contextual_generation", FakeHandle([bad, bad]))
+    assert any("unknown evidence id" in p for p in ei.value.attempts[0].problems)
+    # the deterministic template (deterministic mode) still cites approved knowledge only
+    res, _ = run("brain_contextual_generation", FakeHandle([]), mode="deterministic")
     assert all(i in ("k1", "k2") for s in res.output.sentences for i in s.evidence_ids)
 
 
@@ -352,11 +378,15 @@ def test_authority_fields_are_stripped_and_audited():
 def test_authority_instructions_in_output_are_refused(text):
     bad = {"ideas": [{"title": "t", "angle": text, "evidence_ids": ["k1"]}]}
     h = FakeHandle([bad, bad])
-    res, rt = run("brain_topic_ideation", h)
-    assert res.provenance.fallback_used and res.provenance.fallback_reason == "OUTPUT_INVALID_AFTER_REPAIRS"
-    assert any(x.startswith("attempt0:refused_") for x in res.provenance.guard_findings)
-    assert rt.audit_events and rt.audit_events[0]["fallback_used"] is True
-    assert text not in json.dumps(res.output.model_dump(mode="json"))
+    inp, _ = CASES["brain_topic_ideation"]
+    rt = rt_for(h)
+    with pytest.raises(ModelTaskHeld) as ei:  # Mission 38 lane C: HOLD (was: deterministic fallback)
+        run_brain_task(BRAIN_TASKS["brain_topic_ideation"], inp, rt, registry=REG)
+    rec = ei.value.record()
+    assert rec["reason"].startswith("OUTPUT_INVALID_AFTER_REPAIRS")
+    assert any(x.startswith("attempt0:refused_") for x in rec["guard_findings"])
+    assert rt.audit_events and rt.audit_events[0]["event_type"] == "brain.model_task_held"
+    assert text not in json.dumps(rec)
     assert "refused by the output guard" in h.requests[1].messages[-1].parts[0].text
 
 

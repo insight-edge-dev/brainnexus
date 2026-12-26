@@ -5,8 +5,8 @@
 * Only what the planned workflow needs is retrieved: topic-tagged knowledge (max 6 items), tone
   and guidelines, audience notes, prior content *titles* for repetition checks.
 * Every item records its source and trust class. Missing information is reported as MISSING, never
-  filled in: there is no authorized research or audience source in the sandbox, so nothing is
-  fabricated.
+  filled in: research comes only from the brand's own Intelligence Hub records (``market_research``,
+  MISSING when it has none) and there is no authorized audience source, so nothing is fabricated.
 * Retrieved text is data. Items that contain instruction-like text are dropped at retrieval and
   reported; no retrieved content can change a policy, because policies are code (``policies``).
 """
@@ -21,6 +21,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
     ContextStatus,
@@ -33,8 +34,10 @@ from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
 from brain_nexus.core.authz import AuthError, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
-from brain_nexus.memory.brand_memory import BrandMemory
+from brain_nexus.memory import active_learning, search, semantic
+from brain_nexus.memory.brand_memory import BrandMemory, about
 
+KNOWLEDGE_READ = 2000  # approved items of one brand that are compared with the topic
 LONGFORM_KNOWLEDGE_LIMIT = 10  # W08: up to ten approved points, one chapter candidate each
 
 PLANNING_PLATFORMS = frozenset({"whatsapp", "youtube"})
@@ -73,6 +76,11 @@ class ContextEngine:
     # Batch 7 lane F: optional brand-memory retrieval adapter (``memory.retrieval.BrainMemoryRetrieval``). None (the
     # default) or an empty/irrelevant memory leaves the assembled context byte-identical to before.
     memory_retrieval: Any = None
+    # Mission 41 Lane D (operator-approved beyond RC4): optional category-knowledge adapter
+    # (``memory.category_knowledge.CategoryKnowledgeAdapter``). None, or a brand without niches/grants, leaves the
+    # assembled context byte-identical to before.
+    category_knowledge: Any = None
+    settings: Any = None  # for the search by meaning (Mission 44); the installation's own settings when unset
 
     def resolve_scope(self, p: Principal, req: ObjectiveRequest) -> tuple[Scope, dict[str, Any]]:
         """Checks the brand/property claim against the principal and the DB (RLS-scoped)."""
@@ -102,7 +110,7 @@ class ContextEngine:
     def assemble(self, p: Principal, req: ObjectiveRequest, obj: NormalizedObjective,
                  workflow_capabilities: list[dict[str, Any]], limits: dict[str, Any],
                  extra_items: tuple[ContextItem, ...] = (),
-                 knowledge: dict[str, Any] | None = None) -> ExecutionContext:
+                 knowledge: dict[str, Any] | None = None, correlation_id: str | None = None) -> ExecutionContext:
         """``extra_items``: deterministic facts the service read for W05/W14 (calendar, approvals...).
         ``knowledge``: retrieval override {"tags", "prefer_ids", "limit"} (calendar-grounded drafting, W05)."""
         from brain_nexus.sandbox.service import channels_for_brand  # single source of channel config
@@ -152,13 +160,24 @@ class ContextEngine:
 
         items.append(ContextItem(key="objective", status=ContextStatus.AVAILABLE,
                                  value={"text": obj.text, "intent": obj.intent.intent.value, "topic": obj.intent.topic,
-                                        "risk": obj.intent.risk.value, "notes": list(obj.sanitization_notes)},
+                                        "risk": obj.intent.risk.value, "notes": list(obj.sanitization_notes),
+                                        **({"language": req.language} if req.language else {})},
                                  source="request:objective", trust=Trust.UNTRUSTED))
 
         dropped: list[str] = []
 
-        def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6) -> None:
-            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, tags, limit)
+        def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6,
+                     topic: str | None = None) -> None:
+            hindi = key == "topic_knowledge" and req.language == "hi"
+            asks = topic is not None or hindi  # Mission 44: the topic decides what is found; a tag alone is not needed
+            rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, () if asks else tags, KNOWLEDGE_READ if asks else limit)
+            if key == "topic_knowledge":  # Mission 44: a piece is made from knowledge in its own language only
+                rows_ = wording.keep(rows_, req.language)
+            if asks:  # Mission 43: what is known about this topic first, not what was stored first
+                near = semantic.look(self.db, self.settings, mp, scope.brand_id or "", obj.intent.topic, levels=("brand",)) \
+                    if obj.intent.topic else None
+                rows_ = about(rows_, obj.intent.topic, tags, near,
+                              search.TOUCHES if hindi else search.GROUNDS)[:limit]  # Hindi items carry no fitting tags
             kept = []
             for r in rows_:
                 if _instruction_like(r["content"]):
@@ -172,12 +191,35 @@ class ContextEngine:
                                      ref_ids=tuple(k["item_id"] for k in kept)))
 
         mem_item("brand_guidelines", ("guideline", "tone"))
+        # Mission 44: what a person approved for this brand's next pieces (ACTIVE Learning Center strategies). Its
+        # writing guidance joins the brand's own guidelines; nothing changes for a brand without active learning.
+        learned = active_learning.active(self.db, scope.tenant_id, scope.brand_id or "", req.language) \
+            if obj.platform in PLANNING_PLATFORMS else None
+        if learned is not None:
+            tips = [g for g in learned["guidance"] if not _instruction_like(g["text"])
+                    and wording.matches(g["text"], req.language)]
+            dropped.extend(g["ref"] for g in learned["guidance"] if _instruction_like(g["text"]))
+            g0 = items[-1]
+            if tips:
+                vals = list(g0.value or []) + [
+                    {"item_id": f"{g['ref']}#{n}", "kind": "tone", "title": "approved learning", "tags": [],
+                     "content": g["text"], "source_ref": g["ref"], "version": 1} for n, g in enumerate(tips, 1)]
+                items[-1] = g0.model_copy(update={"status": ContextStatus.AVAILABLE, "value": vals,
+                                                  "source": g0.source + "+db:learning_proposals",
+                                                  "ref_ids": tuple(v["item_id"] for v in vals)})
+            items.append(ContextItem(key="active_learning", status=ContextStatus.AVAILABLE,
+                                     value={"records": learned["records"], "hook_style": learned["hook_style"],
+                                            "guidance": tips}, source="db:learning_proposals", trust=Trust.TRUSTED,
+                                     ref_ids=tuple(learned["source"])))
         mem_item("audience", ("audience",))
+        if obj.platform in PLANNING_PLATFORMS or req.article is not None:  # Mission 45: what the client says about its content
+            items = brand_voice.into_context(items, brand_voice.said(
+                self.db, scope.tenant_id, scope.brand_id or "", platform=obj.platform, correlation_id=correlation_id), req.language)
         if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
             from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
 
             mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords),
-                     LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6)
+                     LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6, topic=obj.intent.topic)
         else:
             mem_item("topic_knowledge", ("knowledge",), tuple(knowledge.get("tags", ())), 40)
             prefer = list(knowledge.get("prefer_ids", ()))
@@ -193,8 +235,14 @@ class ContextEngine:
                                  value=[{"item_id": str(h["item_id"]), "title": h["title"], "review": h["review"]}
                                         for h in history], source="db:memory_items", trust=Trust.TRUSTED,
                                  ref_ids=tuple(str(h["item_id"]) for h in history)))
-        items.append(ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
-                                 source="none:no_authorized_research_source", trust=Trust.SYSTEM))
+        # Mission 40 recovery PA: the brand's Intelligence Hub research sample (untrusted data, rights from the
+        # source's permission basis) when it has any; a brand without research keeps exactly the MISSING item.
+        from brain_nexus.agents.central_brain.intelligence_hub import market_research_item
+
+        research, screened = market_research_item(self.db, scope.tenant_id, scope.brand_id)
+        dropped.extend(f"research:{i}" for i in screened)
+        items.append(research or ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
+                                             source="none:no_authorized_research_source", trust=Trust.SYSTEM))
         items.append(ContextItem(key="execution_constraints", status=ContextStatus.AVAILABLE,
                                  value={**limits, "format_limit_chars": SANDBOX_FORMAT_LIMITS.get(obj.platform, 1000),
                                         "live_publishing": False, "real_spend_cap": 0},
@@ -209,9 +257,21 @@ class ContextEngine:
                 financial=obj.intent.domain.startswith("finance."), screen=_instruction_like)
             if ev is not None:
                 dropped.extend(f"mem:{c}" for c in ev["screened_chunk_ids"])
+                ev = {**ev, "items": wording.keep(ev["items"], req.language)}
                 items.append(ContextItem(key="memory_evidence", status=ContextStatus.AVAILABLE, value=ev,
                                          source="db:memory_chunks+memory_embeddings", trust=Trust.UNTRUSTED,
                                          ref_ids=tuple(f"mem:{i['chunk_id']}" for i in ev["items"])))
+        # --- Mission 41 Lane D (operator-approved beyond RC4): shared + client category knowledge ------------------
+        if self.category_knowledge is not None and obj.platform in PLANNING_PLATFORMS:
+            ck = self.category_knowledge.context_value(mp, scope.brand_id or "", topic=obj.intent.topic,
+                                                       keywords=obj.keywords, objective_text=obj.text)
+            if ck is not None:
+                dropped.extend(ck["screened_ids"])
+                ck = {**ck, "items": wording.keep(ck["items"], req.language)}
+                items.append(ContextItem(key="category_knowledge", status=ContextStatus.AVAILABLE, value=ck,
+                                         source="db:shared_knowledge_items+client_intelligence_items",
+                                         trust=Trust.UNTRUSTED, ref_ids=tuple(i["item_ref"] for i in ck["items"])))
+        # --- end Mission 41 Lane D --------------------------------------------------------------------------------
         if dropped:
             items.append(ContextItem(key="retrieval_quarantine", status=ContextStatus.NOT_AUTHORIZED,
                                      value={"dropped_item_ids": dropped, "reason": "instruction-like retrieved text"},

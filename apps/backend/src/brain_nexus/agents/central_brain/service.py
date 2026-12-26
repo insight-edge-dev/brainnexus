@@ -8,7 +8,6 @@ AWAITING_APPROVAL with a pending human approval for the exact payload hash.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import uuid
@@ -19,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.context import ContextEngine, ContextScopeError, topic_tags
 from brain_nexus.agents.central_brain.contracts import (
     ExecutionContext,
@@ -55,6 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core import takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
@@ -62,6 +63,7 @@ from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
 from brain_nexus.publishing.calendar import CalendarError, CalendarStore
+from brain_nexus.workflows import step_slots
 
 # Review steps that also apply the brand's current versioned policy (W26) to the exact candidate.
 POLICY_REVIEW_STEPS = frozenset({("W12", "A43", "C034"), ("W09", "A22", "C039"), ("W10", "A43", "C034"),
@@ -82,6 +84,12 @@ def default_registry() -> CentralRegistry:
 from brain_nexus.agents.central_brain.skills_recovery import ESCALATE_ON_TIMEOUT  # noqa: E402
 
 
+def _clock() -> str:
+    from brain_nexus.core.contracts import format_utc, utc_now_ms
+
+    return format_utc(utc_now_ms())
+
+
 def status_for_failure(cls: FailureClass, workflow_id: str | None = None) -> ExecutionStatus:
     """Terminal status for a failure class; workflow-aware where the spec's exceptions say so."""
     if cls is FailureClass.TIMEOUT and workflow_id in ESCALATE_ON_TIMEOUT:
@@ -96,7 +104,9 @@ def status_for_failure(cls: FailureClass, workflow_id: str | None = None) -> Exe
 
 
 def request_sha256(actor_id: str, req: ObjectiveRequest) -> str:
-    body = {"op": "brain_execution", "actor": actor_id, "request": req.model_dump(mode="json")}
+    # Mission 44: the language and the test mark join the hash only when set (unchanged for every other request)
+    drop = {k for k in ("language", "test_run") if getattr(req, k) is None}
+    body = {"op": "brain_execution", "actor": actor_id, "request": req.model_dump(mode="json", exclude=drop)}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -115,9 +125,10 @@ class CentralBrain:
         from brain_nexus.connectors.provider_setup import configure_gateway
         configure_gateway(self.gateway)
         self.store = BrainStore(self.db, self.settings)
-        self.context_engine = ContextEngine(self.db)
+        self.context_engine = ContextEngine(self.db, settings=self.settings)
         self.planner = Planner(self.registry, self.limits)
         self.engine = StepEngine(self.registry, self.gateway)
+        self.step_slots = step_slots.StepSlots(self.db.engine.url)  # Mission 44: parallel steps per client
         self.memory = BrandMemory(self.db)
         self.calendar = CalendarStore(self.db, self.settings)
         self.policy = PolicyStore(self.db, self.settings)
@@ -159,7 +170,7 @@ class CentralBrain:
             if req.article is not None:  # W11: approved knowledge, existing content, the request
                 extra = extra + article_pipeline.article_context(self, p, req)
             ctx = self.context_engine.assemble(p, req, obj, self.workflow_capabilities(), self.limits.model_dump(),
-                                               extra_items=extra, knowledge=knowledge)
+                                               extra_items=extra, knowledge=knowledge, correlation_id=row.get("correlation_id"))
             plan = self.planner.plan(obj, ctx)
         except ContextScopeError as e:
             row = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.DENIED, reason=e.message,
@@ -196,8 +207,10 @@ class CentralBrain:
         plan = row.get("plan")
         return {"status": row["status"], "plan_sha256": plan.get("plan_sha256") if plan else None,
                 "steps": [{"step_id": s["step_id"], "disposition": s["disposition"], "timeout_s": s["timeout_s"],
-                           "max_attempts": s["max_attempts"]} for s in (plan or {}).get("steps", [])],
-                "reason": (row.get("failure") or {}).get("message")}
+                           "max_attempts": s["max_attempts"], "depends_on": list(s.get("depends_on") or [])}
+                          for s in (plan or {}).get("steps", [])],
+                "reason": (row.get("failure") or {}).get("message"),
+                "max_parallel": step_slots.max_parallel()}  # Mission 44: stored in the workflow history
 
     # ---- activity: execute one step ---------------------------------------------------------------
     def build_inputs(self, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext, obj: NormalizedObjective,
@@ -360,10 +373,10 @@ class CentralBrain:
         cut, caps, cover = by_role.get("A19") or {}, by_role.get("A21") or {}, by_role.get("A20") or {}
         meta = by_role.get("A28") or {}
         style = [g["content"] for g in guidelines]
-        title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + ": the basics")
+        title = script.get("title") or (obj.intent.topic[:1].upper() + obj.intent.topic[1:] + wording.line(": the basics"))
         if key == ("A15", "C021"):
             return {"title": title, "topic": obj.intent.topic, "financial": financial, "platform": obj.platform,
-                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:5]],
+                    "key_points": [{"item_id": k["item_id"], "text": k["content"]} for k in knowledge[:10]],  # at most 5 are used
                     "max_duration_s": int(SHORTS_PROFILE["max_duration_s"]) - 5}
         if key == ("A18", "C022"):
             return {"title": title, "beats": script.get("beats", []), "brand_style": style, "profile": SHORTS_PROFILE}
@@ -408,7 +421,7 @@ class CentralBrain:
         meta = by_role.get("A28") or {}
         style = [g["content"] for g in guidelines]
         topic = obj.intent.topic
-        title = script.get("title") or (topic[:1].upper() + topic[1:] + ": explained")
+        title = script.get("title") or (topic[:1].upper() + topic[1:] + wording.line(": explained"))
         if key == ("A15", "C058"):
             return {"title": title, "topic": topic, "financial": financial, "platform": obj.platform,
                     "points": [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120],
@@ -452,7 +465,7 @@ class CentralBrain:
                     obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
                     financial: bool) -> dict[str, Any]:
         """W10 static image / carousel inputs: every value comes from the plan, the context or an earlier step."""
-        from brain_nexus.agents.central_brain.skills_creative import profile_for
+        from brain_nexus.agents.central_brain.skills_creative import graphic_title, profile_for
 
         profile = profile_for(obj.platform, obj.format)
         if profile is None:
@@ -461,7 +474,7 @@ class CentralBrain:
         concept, deck = by_role.get("A18") or {}, by_role.get("A15") or {}
         design, qa, pkg = by_role.get("A20") or {}, by_role.get("A22") or {}, by_role.get("A28") or {}
         topic = obj.intent.topic
-        title = concept.get("title") or (topic[:1].upper() + topic[1:] + (
+        title = concept.get("title") or graphic_title(topic, wording.line(
             ": a visual guide" if obj.format == "carousel" else ": the basics"))
         points = [{"item_id": k["item_id"], "title": (k.get("title") or k["content"][:60])[:120], "text": k["content"]}
                   for k in knowledge[:5]]
@@ -508,16 +521,44 @@ class CentralBrain:
                                      "qa_sha256": qa.get("qa_sha256", "")}}
         raise StepFailure(FailureClass.CAPABILITY_UNSUPPORTED, step.step_id, f"no input builder for {key}")
 
+    def lease_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, attempt: int) -> None:
+        """Mission 45 (K06): this worker holds the step from now on. Recorded once per attempt and worker, also when the
+        step then has to wait for a free slot, so a worker that dies between taking and starting it leaves a trace."""
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            last = conn.execute(text(
+                "SELECT payload->>'attempt' AS attempt, payload->>'worker_id' AS worker FROM brain_execution_events WHERE"
+                " execution_id = CAST(:e AS uuid) AND step_id = :s AND kind = 'step_leased' ORDER BY seq DESC LIMIT 1"),
+                {"e": execution_id, "s": step_id}).mappings().first()
+        if last is None or (last["attempt"], last["worker"]) != (str(attempt), self.worker_id):
+            self.store.record(tenant_id, brand_id, execution_id, "step_leased",
+                              {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}, step_id=step_id)
+
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
         row = self._row(tenant_id, brand_id, execution_id)
+        token = wording.LANGUAGE.set((row.get("objective") or {}).get("language"))  # Mission 44: the wording of this step
+        try:
+            return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
+                                         inject)
+        finally:
+            wording.LANGUAGE.reset(token)
+
+    def _execute_step_of(self, row: dict[str, Any], execution_id: str, tenant_id: str, brand_id: str, step_id: str,
+                         plan_sha256: str, prior: dict[str, dict[str, Any]], attempt: int,
+                         inject: dict | None) -> dict[str, Any]:
+        started_at = _clock()
         plan = ExecutionPlan.model_validate(row["plan"])
         if plan.plan_sha256 != plan_sha256:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "stale plan: digest differs from the workflow's")
         status = ExecutionStatus(row["status"])
         if status is ExecutionStatus.PLANNED:
-            self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.RUNNING,
-                                  reason="first executable step started")
+            try:
+                self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.RUNNING,
+                                      reason="first executable step started")
+            except ValueError:  # Mission 44: a step that started at the same time was first
+                now = ExecutionStatus(self._row(tenant_id, brand_id, execution_id)["status"])
+                if now is not ExecutionStatus.RUNNING:
+                    raise StepFailure(FailureClass.POLICY_BLOCKED, step_id, f"execution is {now.value}") from None
         elif status is not ExecutionStatus.RUNNING:
             raise StepFailure(FailureClass.POLICY_BLOCKED, step_id, f"execution is {status.value}")
         ctx = ExecutionContext.model_validate(row["context"])
@@ -525,6 +566,9 @@ class CentralBrain:
         step = next((s for s in plan.steps if s.step_id == step_id), None)
         if step is None:
             raise StepFailure(FailureClass.PLAN_INVALID, step_id, "unknown step")
+        self.store.record(tenant_id, brand_id, execution_id, "step_started",
+                          {"attempt": attempt, "at": started_at, "worker_id": self.worker_id},
+                          step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
         inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
         try:
@@ -532,22 +576,28 @@ class CentralBrain:
                 execution_id=execution_id, correlation_id=row["correlation_id"], scope=scope, plan=plan, step=step,
                 inputs=inputs, attempt=attempt, worker_id=self.worker_id, inject=(inject or {}).get(step_id)))
         except StepFailure as f:
-            self.store.record(tenant_id, brand_id, execution_id, "step",
-                              {"attempt": attempt, "failure": f.failure.model_dump(mode="json")},
-                              step_view={"step_id": step_id, "role_id": step.role_id,
-                                         "capability_id": step.capability_id, "status": "FAILED",
-                                         "attempt": attempt, "failure": f.failure.model_dump(mode="json")},
-                              step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
+            times = {"started_at": started_at, "finished_at": _clock()}  # Mission 44: the real times of the attempt
+            payload: dict[str, Any] = {"attempt": attempt, "failure": f.failure.model_dump(mode="json"), **times}
+            view: dict[str, Any] = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
+                                    "status": "FAILED", "attempt": attempt, **times,
+                                    "failure": f.failure.model_dump(mode="json")}
+            detail = getattr(f, "detail", None)
+            if detail:  # Mission 38 lane C: every repair attempt of a held model task, in the step record + audit
+                payload["model_task"] = view["model_task"] = detail
+            self.store.record(tenant_id, brand_id, execution_id, "step", payload, step_view=view,
+                              step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
+                              audit_type="brain.model_task.held" if detail else None)
             raise
         r = out.result
+        times = {"started_at": started_at, "finished_at": _clock()}
         view = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
                 "status": r.status.value, "attempt": attempt, "warnings": list(r.warnings),
                 "evidence_ids": list(r.evidence_ids), "tools_used": list(out.tools_used),
                 "reservation_id": out.reservation_id, "confidence": r.confidence, "next_handoff": r.next_handoff,
-                "output": r.output, "created_at": r.model_dump(mode="json")["created_at"]}
+                "output": r.output, "created_at": r.model_dump(mode="json")["created_at"], **times}
         self.store.record(tenant_id, brand_id, execution_id, "step",
                           {"status": r.status.value, "attempt": attempt, "evidence": out.receipt.model_dump(mode="json"),
-                           "tools_used": list(out.tools_used), "warnings": list(r.warnings)},
+                           "tools_used": list(out.tools_used), "warnings": list(r.warnings), **times},
                           step_view=view, step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
                           audit_type=f"brain.step.{r.status.value.lower()}")
         self.store.record(tenant_id, brand_id, execution_id, "handoff", out.handoff.model_dump(mode="json"),
@@ -674,6 +724,7 @@ class CentralBrain:
             "Central Brain draft")
         approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{execution_id}:{sha}")
         regulated = plan.approval.level == "L4_qualified_human"
+        test = bool(row["objective"].get("test_run"))  # Mission 44: a sandbox test of a workflow draft
         with self.db.scoped(tenant_id, brand_id) as conn:
             conn.execute(text(
                 "INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256,"
@@ -683,6 +734,9 @@ class CentralBrain:
                 {"a": approval_id, "t": tenant_id, "b": brand_id, "p": row["property_id"],
                  "s": f"brain:{execution_id}:{title}"[:500], "h": sha, "au": "agent:A15",
                  "r": "regulated" if regulated else "standard", "l": plan.approval.level})
+            if test:  # same transaction: a test never waits in the approvals queue and can never be approved
+                takeover.revoke_pending(conn, str(approval_id), "system:test-run",
+                                        "TEST_RUN: a draft test is never approved, scheduled or published")
         agent = Principal(actor_id="agent:central-brain", roles=frozenset({"agent"}),
                           scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))
         obj = NormalizedObjective.model_validate(row["normalized"])
@@ -696,16 +750,18 @@ class CentralBrain:
                                  f"{s['title']} ({s['similarity']}, {s['review']})" for s in similar[:3])})
             self.store.record(tenant_id, brand_id, execution_id, "memory",
                               {"near_duplicates": similar[:5], "threshold": DUPLICATE_THRESHOLD})
-        mem_id = self.memory.record_content(agent, brand_id, title=title, content=payload,
-                                            source_ref=f"brain:{execution_id}:{sha[:16]}",
-                                            tags=topic_tags(obj.keywords)[:8])
-        self.store.record(tenant_id, brand_id, execution_id, "memory",
-                          {"memory_item_id": str(mem_id), "kind": "content_history", "status": "pending_approval",
-                           "trust": "quarantined"})
+        mem_id = None  # a test leaves no trace in the brand's memory
+        if not test:
+            mem_id = str(self.memory.record_content(agent, brand_id, title=title, content=payload,
+                                                    source_ref=f"brain:{execution_id}:{sha[:16]}",
+                                                    tags=topic_tags(obj.keywords)[:8]))
+            self.store.record(tenant_id, brand_id, execution_id, "memory",
+                              {"memory_item_id": mem_id, "kind": "content_history", "status": "pending_approval",
+                               "trust": "quarantined"})
         result = {"title": title, "payload": payload, "payload_sha256": sha, "review_summary": review.get("summary"),
                   "claims": review.get("claims", []), "findings": findings, "similar_prior_content": similar[:5],
                   "approval_level": plan.approval.level, "approver_role": plan.approval.approver_role,
-                  "memory_item_id": str(mem_id), "media": self._media_summary(plan, role_out), "synthetic": True}
+                  "memory_item_id": mem_id, "media": self._media_summary(plan, role_out), "synthetic": True}
         new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus.AWAITING_APPROVAL,
                                     reason=f"pending human approval ({plan.approval.level})",
                                     fields={"approval_id": approval_id, "result": result},
@@ -918,6 +974,19 @@ class CentralBrain:
             format="portfolio", portfolio=params)
         return self.submit(p, req, f"calendar-plan:{idem}", correlation_id)
 
+    def interrupted(self, p: Principal, brand_id: str, entry: dict[str, Any], idempotency_key: str) -> bool:
+        """Mission 44: is this the repetition of a drafting request whose caller died? Then the entry is DRAFTING (or its
+        finished draft already waits for a person) because of this request, or the execution exists; the request goes on."""
+        if entry["status"] not in ("DRAFTING", "AWAITING_APPROVAL"):
+            return False
+        if self.calendar.started_by(p.scope.tenant_id, brand_id, str(entry["entry_id"]), entry["status"], idempotency_key):
+            return True
+        if entry["status"] != "DRAFTING":
+            return False
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            return conn.execute(text("SELECT 1 FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k"),
+                                {"t": p.scope.tenant_id, "k": idempotency_key}).first() is not None
+
     def generate_for_entry(self, p: Principal, entry_id: str, idem: str, correlation_id: str) -> dict[str, Any]:
         """W12 (WhatsApp) or W09 (YouTube) for one planned entry, grounded in the entry's knowledge."""
         t, b = p.scope.tenant_id, p.scope.brand_id
@@ -925,29 +994,35 @@ class CentralBrain:
         if entry is None:
             raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
         brand = entry["brand_id"]
-        if entry["status"] not in ("PLANNED", "REJECTED"):
+        key = f"calendar-generate:{entry_id}:{idem}"
+        again = self.interrupted(p, brand, entry, key)
+        if entry["status"] not in ("PLANNED", "REJECTED") and not again:
             raise CalendarError(409, "ILLEGAL_TRANSITION", f"entry is {entry['status']}; drafting needs PLANNED or "
                                                            "REJECTED (approve the portfolio first)")
-        self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
-                                 expected_version=entry["version"], correlation_id=correlation_id)
+        if not again:
+            self.calendar.transition(t, brand, entry_id, "DRAFTING", actor=p.actor_id, reason="drafting requested",
+                                     expected_version=entry["version"], correlation_id=correlation_id, request=key)
         req = ObjectiveRequest(
             objective=(f"Topic: {entry['topic']}\n\nCreate educational {entry['platform']} content explaining "
                        f"{entry['topic']}. Angle: {entry['angle'] or 'the basics'}. Category: {entry['category']}."),
             brand_id=brand, property_id=entry["property_id"], platform=entry["platform"],
-            channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id)
+            channel_id=entry["channel_id"], format=entry["format"], calendar_entry_id=entry_id,
+            language=entry.get("language"), test_run=entry.get("test_run") or None)
         try:
-            _, view = self.submit(p, req, f"calendar-generate:{entry_id}:{idem}", correlation_id)
+            _, view = self.submit(p, req, key, correlation_id)
         except Exception as e:  # noqa: BLE001 - recover the entry; the caller sees the error
             self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
                                      reason="drafting failed to start", fields={"last_error": type(e).__name__},
                                      correlation_id=correlation_id)
             raise
         fields = {"content_execution_id": uuid.UUID(view["execution_id"])}
-        if view["status"] == "AWAITING_APPROVAL" and view.get("approval_id"):
+        if entry["status"] == "AWAITING_APPROVAL":
+            pass  # the interrupted request had come this far
+        elif view["status"] == "AWAITING_APPROVAL" and view.get("approval_id"):
             self.calendar.transition(t, brand, entry_id, "AWAITING_APPROVAL", actor="central-brain",
                                      reason=f"{view['spec_workflow_id']} draft pending human approval",
                                      fields={**fields, "approval_id": uuid.UUID(view["approval_id"]),
-                                             "last_error": None}, correlation_id=correlation_id)
+                                             "last_error": None}, correlation_id=correlation_id, request=key)
         else:
             msg = ((view.get("failure") or {}).get("message") or view["status"])[:300]
             self.calendar.transition(t, brand, entry_id, "PLANNED", actor="central-brain",
@@ -964,6 +1039,8 @@ class CentralBrain:
         entry = self.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
         if entry is None:
             raise CalendarError(404, "NOT_FOUND", "calendar entry not found")
+        if entry.get("test_run"):
+            raise CalendarError(409, "TEST_RUN", "a test run is never scheduled or published")
         if entry["status"] != "APPROVED":
             raise CalendarError(409, "NOT_APPROVED", f"entry is {entry['status']}; scheduling needs human approval")
         from brain_nexus.agents.central_brain.contracts import ScheduleParams
@@ -1111,7 +1188,8 @@ class CentralBrain:
         what = {"W02": "Ingest historical sources and backfill demand", "W03": "Monitor and verify live signals"}[
             params.workflow]
         req = ObjectiveRequest(objective=f"{what} for brand {brand_id} ({params.trigger})", brand_id=brand_id,
-                               platform="research", channel_id="research", format=params.workflow.lower(),
+                               platform="research", channel_id="research",
+                               format=params.variant or params.workflow.lower(),  # Mission 43: a format variant
                                research=params)
         return self.submit(p, req, f"research-{params.workflow.lower()}:{idem}", correlation_id)
 
@@ -1142,7 +1220,8 @@ class CentralBrain:
     # ---- submit (API) -----------------------------------------------------------------------------
     def submit(self, p: Principal, req: ObjectiveRequest, idempotency_key: str, correlation_id: str,
                inject: dict | None = None) -> tuple[bool, dict[str, Any]]:
-        """Idempotent: the same key + same request returns the stored execution without re-running;
+        """Idempotent: the same key + same request returns the stored execution without re-running; one that has
+        not ended (Mission 44: its caller died, or asked twice) is waited for, never started a second time;
         the same key with a different request raises ``IdempotencyConflict``. Scope is checked before
         anything is stored (``ContextScopeError``)."""
         self.context_engine.resolve_scope(p, req)
@@ -1153,28 +1232,38 @@ class CentralBrain:
         eid = str(row["execution_id"])
         if created:
             self.run(eid, p.scope.tenant_id, req.brand_id, correlation_id, inject)
+        elif row["status"] in ("RECEIVED", "PLANNED", "RUNNING"):
+            from temporalio.client import WorkflowFailureError
+
+            try:
+                self.run(eid, p.scope.tenant_id, req.brand_id, str(row["correlation_id"]), inject)
+            except WorkflowFailureError:
+                pass  # it ended without a result: the stored execution says what is known
         return created, self.view(self.store.get(p.scope.tenant_id, req.brand_id, eid) or row)
 
     # ---- run (API) --------------------------------------------------------------------------------
     def run(self, execution_id: str, tenant_id: str, brand_id: str, correlation_id: str,
             inject: dict | None = None) -> dict[str, Any]:
+        from contextlib import asynccontextmanager
+
         from brain_nexus.workflows.central_brain import BrainRunInput, BrainRunResult, CentralBrainWorkflow
         from brain_nexus.workflows.central_brain import build_brain_worker
-        from brain_nexus.workflows.worker import connect
+        from brain_nexus.workflows.dispatch import run_dispatch
 
         inp = BrainRunInput(execution_id=execution_id, tenant_id=tenant_id, brand_id=brand_id,
                             correlation_id=correlation_id, inject=inject)
 
-        async def _go() -> BrainRunResult:
-            client = await connect()
-            queue = f"proto-central-brain-{uuid.uuid4()}"
+        @asynccontextmanager
+        async def _inprocess(client, queue: str):
             with ThreadPoolExecutor(max_workers=4) as ex:
                 async with build_brain_worker(client, queue, self, ex):
-                    return await client.execute_workflow(CentralBrainWorkflow.run, inp,
-                                                         id=f"central-brain-{execution_id}", task_queue=queue,
-                                                         result_type=BrainRunResult)
+                    yield
 
-        res = asyncio.run(_go())
+        # Mission 37 A2 (I-2): ``central-brain-<execution_id>`` is deterministic per (tenant, idempotency key) because
+        # the store creates one execution per key (unique constraint). Dispatch never starts a second run for that id
+        # (USE_EXISTING while open, REJECT_DUPLICATE once closed); in queue mode the proto-core worker executes it.
+        res: BrainRunResult = run_dispatch(CentralBrainWorkflow.run, inp, workflow_id=f"central-brain-{execution_id}",
+                                           result_type=BrainRunResult, inprocess_worker=_inprocess)
         return {"status": res.status, "approval_id": res.approval_id, "reason": res.reason}
 
     # ---- API view ---------------------------------------------------------------------------------
@@ -1503,3 +1592,219 @@ def _b8e_submit_b6f(self: CentralBrain, p: Principal, brand_id: str, params: Any
 
 
 CentralBrain.submit_b6f = _b8e_submit_b6f  # type: ignore[method-assign]
+
+# Mission 40 recovery S6B: a W17 request may name the format variant ``link_tag_validation``
+# (``AnalyticsParams.variant``); the run's format is then that variant, which the planner maps to A36 C122 for step 1
+# only. Without a variant the request (format = workflow id) is unchanged.
+_s6b_submit_analytics_before = CentralBrain.submit_analytics
+
+
+def _s6b_submit_analytics(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                          correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None:
+        return _s6b_submit_analytics_before(self, p, brand_id, params, idem, correlation_id)
+    req = ObjectiveRequest(objective=f"Report first-party attribution for brand {brand_id} ({params.trigger})",
+                           brand_id=brand_id, platform="analytics", channel_id="analytics", format=variant,
+                           analytics=params)
+    return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
+
+
+CentralBrain.submit_analytics = _s6b_submit_analytics  # type: ignore[method-assign]
+# end Mission 40 recovery S6B
+
+# Mission 40 recovery S6A: RC4 creative format variants (planner S6A block, skills_m40r_creative). A variant step
+# receives its default capability's inputs (Batch 6 lane C substitution); W10 builders see the variant's base format
+# (carousel / static_post: same creative profile); the W08/W09 A22 C033 accessibility review is a review step like
+# the C039 inspection it extends (brand policy rules, claims-pipeline inputs and report) and also receives the
+# package's caption cues, shots, cut list and visual identity. The reviewer's media summary names the variant step.
+from brain_nexus.agents.central_brain.m40r_s6a_formats import BASE_FORMAT as _S6A_BASE_FORMAT  # noqa: E402
+from brain_nexus.agents.central_brain.m40r_s6a_formats import variant_steps as _s6a_variant_steps  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m40r_creative import A11Y_STEPS as _S6A_A11Y_STEPS  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m40r_creative import a11y_extras as _s6a_a11y_extras  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m40r_creative import variant_summary as _s6a_variant_summary  # noqa: E402
+
+POLICY_REVIEW_STEPS = POLICY_REVIEW_STEPS | _S6A_A11Y_STEPS  # read at call time by CentralBrain.build_inputs
+_B8B_WIRED = _B8B_WIRED | _S6A_A11Y_STEPS  # read at call time by _b8b_build_inputs / _b8b_finalize
+_s6a_w10_inputs_before = CentralBrain._w10_inputs
+_s6a_media_summary_before = CentralBrain._media_summary
+_s6a_build_inputs_before = CentralBrain.build_inputs
+
+
+def _s6a_w10_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], ctx: ExecutionContext,
+                    obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                    financial: bool) -> dict[str, Any]:
+    base = _S6A_BASE_FORMAT.get(obj.format or "")
+    if base is not None:
+        obj = obj.model_copy(update={"format": base})
+    return _s6a_w10_inputs_before(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+
+
+def _s6a_media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
+    out = _s6a_media_summary_before(plan, role_out)
+    if out is None:
+        return out
+    # the base format the run produced: W10's ready package manifest (carousel / static_post); W08/W09 have one
+    base = {"W08": "long_video", "W09": "short_video"}.get(plan.workflow_id) or out.get("format")
+    steps = _s6a_variant_steps(plan.workflow_id)
+    v = next((steps[(s.workflow_step_index, s.capability_id, base)] for s in plan.steps
+              if (s.workflow_step_index, s.capability_id, base) in steps), None)
+    if v is None:
+        return out
+    return {**out, "format_variant": _s6a_variant_summary(v, role_out.get(v.role_id) or {})}
+
+
+def _s6a_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                      obj: NormalizedObjective, prior: dict[str, dict[str, Any]],
+                      execution_id: str = "") -> dict[str, Any]:
+    inputs = _s6a_build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    if (plan.workflow_id, step.role_id, step.capability_id) in _S6A_A11Y_STEPS:
+        by_role = {s.role_id: prior.get(s.step_id) for s in plan.steps}
+        inputs = {**inputs, **_s6a_a11y_extras(plan.workflow_id, by_role)}
+    return inputs
+
+
+CentralBrain._w10_inputs = staticmethod(_s6a_w10_inputs)  # type: ignore[method-assign,assignment]
+CentralBrain._media_summary = staticmethod(_s6a_media_summary)  # type: ignore[method-assign,assignment]
+CentralBrain.build_inputs = _s6a_build_inputs  # type: ignore[method-assign]
+# end S6A
+
+# Mission 41 Lane D (operator-approved beyond RC4; OP-08/OP-09): category knowledge in the context, per-execution
+# knowledge references (prepare / build_inputs / execute_step wrappers). See agents/central_brain/category_knowledge.py.
+from brain_nexus.agents.central_brain.category_knowledge import install as _m41ld_install  # noqa: E402
+
+_m41ld_install(CentralBrain)
+# end Mission 41 Lane D
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (planner S7 block, m41_s7_formats, skills_m41_s7). A variant
+# step receives its default capability's inputs (Batch 6 lane C substitution / the by-step builders) plus facts this run
+# already holds, never request text: W08 / W09 step 6 the run's render manifest, captions and destination profile;
+# W10 step 5 / W12 step 3 the objective's topic and keywords; W11 step 6 the brief's keywords; W13 step 6 / W17 step 3
+# the run's as-of. W10 builders see the variant's base format (carousel / static_post: same creative profile). The
+# reviewer's media summary names the variant step (W08 / W09 / W10). The typed endpoints (W04 manual evidence, W11
+# articles, W16 / W18 analytics) make the request's ``variant`` the run's format; W17 goes through the S6B wrapper and
+# W13 through the Batch 8 lane E wrapper (both already do). Without a variant every request is unchanged.
+from brain_nexus.agents.central_brain.m41_s7_formats import BASE_FORMAT as _S7_BASE_FORMAT  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import S7Variant as _S7Variant  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import variant_for as _s7_variant_for  # noqa: E402
+from brain_nexus.agents.central_brain.m41_s7_formats import variant_steps as _s7_variant_steps  # noqa: E402
+from brain_nexus.agents.central_brain.skills_m41_s7 import variant_summary as _s7_variant_summary  # noqa: E402
+
+_s7_w10_inputs_before = CentralBrain._w10_inputs
+_s7_media_summary_before = CentralBrain._media_summary
+_s7_build_inputs_before = CentralBrain.build_inputs
+_s7_submit_manual_evidence_before = CentralBrain.submit_manual_evidence
+_s7_submit_article_before = CentralBrain.submit_article
+_s7_submit_analytics_before = CentralBrain.submit_analytics
+_S7_ANALYTICS_WHAT = {"W16": "Collect and verify recorded metrics",
+                      "W18": "Diagnose performance and propose a controlled optimization"}
+
+
+def _s7_step_variant(plan: ExecutionPlan, step: Any, fmt: str | None) -> _S7Variant | None:
+    """The S7 variant this step runs: the run's format names it and the step is its step (else None)."""
+    v = _s7_variant_for(fmt)
+    if v is None or (plan.workflow_id, step.workflow_step_index, step.capability_id) != (
+            v.workflow_id, v.step, v.capability_id):
+        return None
+    return v
+
+
+def _s7_extras(v: _S7Variant, plan: ExecutionPlan, ctx: ExecutionContext, obj: NormalizedObjective,
+               prior: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    by_role = {s.role_id: prior.get(s.step_id) or {} for s in plan.steps}
+    if v.capability_id == "C036":  # W08 / W09 step 6: what A19 rendered (manifest only) and A21 captioned
+        from brain_nexus.agents.central_brain.skills_longform import LONGFORM_PROFILE
+        from brain_nexus.agents.central_brain.skills_video import SHORTS_PROFILE
+
+        cut, caps = by_role.get("A19") or {}, by_role.get("A21") or {}
+        return {"render": {k: cut.get(k) for k in ("width", "height", "aspect", "fps", "container", "duration_s",
+                                                   "manifest_sha256")},
+                "captions": {"captions_sha256": caps.get("captions_sha256"), "language": caps.get("language"),
+                             "cue_count": len(caps.get("cues") or [])},
+                "profile": dict(LONGFORM_PROFILE if v.workflow_id == "W08" else SHORTS_PROFILE)}
+    if v.capability_id == "C027" and v.workflow_id == "W11":  # the brief's approved keywords
+        brief = by_role.get("A17") or {}
+        return {"primary_keyword": str(brief.get("primary_keyword") or ""),
+                "secondary_keywords": [str(k) for k in brief.get("secondary_keywords") or []]}
+    if v.capability_id == "C027":  # W10 / W12: the objective's query intent
+        return {"topic": obj.intent.topic, "keywords": list(obj.keywords)}
+    if v.capability_id == "C048":  # W13 / W17: the run's clock
+        item = ctx.get("as_of")
+        return {"as_of": str(((item.value or {}) if item is not None else {}).get("utc") or "")}
+    return {}
+
+
+def _s7_build_inputs(self: CentralBrain, plan: ExecutionPlan, step_id: str, ctx: ExecutionContext,
+                     obj: NormalizedObjective, prior: dict[str, dict[str, Any]],
+                     execution_id: str = "") -> dict[str, Any]:
+    inputs = _s7_build_inputs_before(self, plan, step_id, ctx, obj, prior, execution_id)
+    step = next(s for s in plan.steps if s.step_id == step_id)
+    v = _s7_step_variant(plan, step, obj.format)
+    return {**inputs, **_s7_extras(v, plan, ctx, obj, prior)} if v is not None else inputs
+
+
+def _s7_w10_inputs(plan: ExecutionPlan, step: Any, key: tuple[str, str | None], ctx: ExecutionContext,
+                   obj: NormalizedObjective, by_role: dict[str, Any], knowledge: list, guidelines: list, limit: int,
+                   financial: bool) -> dict[str, Any]:
+    base = _S7_BASE_FORMAT.get(obj.format or "")
+    if base is not None:
+        obj = obj.model_copy(update={"format": base})
+    return _s7_w10_inputs_before(plan, step, key, ctx, obj, by_role, knowledge, guidelines, limit, financial)
+
+
+def _s7_media_summary(plan: ExecutionPlan, role_out: dict[str, Any]) -> dict[str, Any] | None:
+    out = _s7_media_summary_before(plan, role_out)
+    if out is None:
+        return out
+    steps = _s7_variant_steps(plan.workflow_id)
+    for s in plan.steps:
+        vs = steps.get((s.workflow_step_index, s.capability_id))
+        if vs:  # W10: the base format the run produced (ready package manifest) decides which variant ran
+            v = next((x for x in vs if x.base_format is None or x.base_format == out.get("format")), vs[0])
+            return {**out, "format_variant": _s7_variant_summary(v, role_out.get(v.role_id) or {})}
+    return out
+
+
+def _s7_submit_manual_evidence(self: CentralBrain, p: Principal, brand_id: str, platform: str, channel_id: str,
+                               params: Any, idem: str, correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None:
+        return _s7_submit_manual_evidence_before(self, p, brand_id, platform, channel_id, params, idem,
+                                                 correlation_id)
+    req = ObjectiveRequest(objective=f"File permitted manual evidence for channel {channel_id} of brand {brand_id}",
+                           brand_id=brand_id, platform=platform, channel_id=channel_id, format=variant,
+                           manual_evidence=params)
+    return self.submit(p, req, f"manual-evidence:{idem}", correlation_id)
+
+
+def _s7_submit_article(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                       correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None:
+        return _s7_submit_article_before(self, p, brand_id, params, idem, correlation_id)
+    req = ObjectiveRequest(objective=f"Write a native article for brand {brand_id}: {params.title}. "
+                                     f"Purpose: {params.purpose}"[:2000],
+                           brand_id=brand_id, platform="article", channel_id="article", format=variant,
+                           article=params)
+    return self.submit(p, req, f"article:{idem}", correlation_id)
+
+
+def _s7_submit_analytics(self: CentralBrain, p: Principal, brand_id: str, params: Any, idem: str,
+                         correlation_id: str) -> tuple[bool, dict[str, Any]]:
+    variant = getattr(params, "variant", None)
+    if variant is None or params.workflow not in _S7_ANALYTICS_WHAT:  # W17 (and no variant): unchanged path
+        return _s7_submit_analytics_before(self, p, brand_id, params, idem, correlation_id)
+    req = ObjectiveRequest(objective=f"{_S7_ANALYTICS_WHAT[params.workflow]} for brand {brand_id} ({params.trigger})",
+                           brand_id=brand_id, platform="analytics", channel_id="analytics", format=variant,
+                           analytics=params)
+    return self.submit(p, req, f"analytics-{params.workflow.lower()}:{idem}", correlation_id)
+
+
+CentralBrain.build_inputs = _s7_build_inputs  # type: ignore[method-assign]
+CentralBrain._w10_inputs = staticmethod(_s7_w10_inputs)  # type: ignore[method-assign,assignment]
+CentralBrain._media_summary = staticmethod(_s7_media_summary)  # type: ignore[method-assign,assignment]
+CentralBrain.submit_manual_evidence = _s7_submit_manual_evidence  # type: ignore[method-assign]
+CentralBrain.submit_article = _s7_submit_article  # type: ignore[method-assign]
+CentralBrain.submit_analytics = _s7_submit_analytics  # type: ignore[method-assign]
+# end Mission 41 S7

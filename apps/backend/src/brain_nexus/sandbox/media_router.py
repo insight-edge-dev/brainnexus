@@ -31,11 +31,13 @@ from __future__ import annotations
 import os
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
@@ -44,13 +46,19 @@ from brain_nexus.media import api_models as M  # Batch 7 lane C: typed responses
 from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.media import asset_roles  # Mission 43
+from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
+from brain_nexus.media import rights_records  # Mission 42
 from brain_nexus.media import s3_store  # Batch 8 lane C
+from brain_nexus.media import artifacts as media_artifacts  # Mission 41 lane B: authorized reads
+from brain_nexus.media.store import MediaStoreError  # Mission 41 lane B
 from brain_nexus.media.render import production  # Batch 8 lane C
 from brain_nexus.media import retention as media_retention  # Batch 9 lane 4
 from brain_nexus.media import templates as media_templates  # Batch 9 lane 4
 from brain_nexus.media.render import ffmpeg_caps, production_b9  # Batch 9 lane 4
+from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 STORE_ENV = "BN_MEDIA_STORE_DIR"
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -174,6 +182,8 @@ class VoiceoverBody(_Body):
     provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     language: str = Field(default="en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
     submit: bool = False  # True: send through the provider gateway (mock answers; real refused). Default: prepare
+    speech_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")  # ElevenLabs model of the run's choice
+    direction: Direction | None = None  # pace, delivery and pronunciations of the run's choice; null: the settings
 
 
 class SubtitleSyncBody(_Body):
@@ -194,6 +204,25 @@ class PresenterVideoBody(_Body):  # 2026-12-21 office HeyGen lane
     provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     workflow_id: Literal["W08", "W09"] | None = None
     submit: bool = False
+    retry: bool = False  # home lane B: a new attempt only after a FAILED (not charged) render; consent re-checked
+    run_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+
+
+class PresenterEstimateBody(_Body):  # home lane B: cost before submission (multi-clip videos)
+    script: str = Field(min_length=1, max_length=20_000)
+    provider_id: str = Field(default="mock", pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    speed: float = Field(default=1.0, ge=0.5, le=1.5)
+    max_clips: int = Field(default=3, ge=1, le=8)
+
+
+class MediaRightsBody(_Body):
+    decision: Literal["CLEARED", "RESTRICTED", "REVOKED"]
+    uses: list[Literal["youtube", "whatsapp"]] = Field(default_factory=list, max_length=2)
+    evidence_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{2,200}$",
+                                     description="reference to the licence record; never the document or a secret")
+    licensor: str | None = Field(default=None, min_length=1, max_length=200)
+    expires_at: AwareDatetime | None = None
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class LifecycleBody(_Body):
@@ -227,7 +256,8 @@ def _download_mime(info_mime: str | None, data: bytes) -> str:
 
 
 def build_media_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/creative")
+    # Mission 43: a platform administrator may read one client's brand here (GET only, audited; core/client_read.py)
+    r = APIRouter(prefix="/sandbox/v1/creative", dependencies=[Depends(client_scope)])
 
     def scope(authorization: str | None, brand_id: str | None, *, write: bool = False) -> tuple[Principal, str]:
         p = svc.principal(authorization)  # a client principal is refused
@@ -237,21 +267,33 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return p, b
 
+    def _owner_check(t: str, b: str, sha: str) -> None:
+        """Mission 41 lane B: DB/RLS ownership + lifecycle (the existing authorized path) before a provider read."""
+        try:
+            media_artifacts.access_state(svc.db, t, b, sha)
+        except media_artifacts.AccessRefused as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+
     def store() -> LocalAssetStore:
         root = os.environ.get(STORE_ENV)
-        # Batch 8 lane C: BN_MEDIA_STORE_BACKEND=s3 selects the S3-compatible store (Garage); local stays the default
-        if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3":
+        # Batch 8 lane C: BN_MEDIA_STORE_BACKEND=s3 selects the S3-compatible store (Garage); local stays the default.
+        # Mission 41 lane B: cloudinary needs the live activation records (checked in the database); any refusal is
+        # explicit (503 CLOUDINARY_NOT_AUTHORIZED / MEDIA_STORE_NOT_CONFIGURED), never a fallback to another store.
+        if s3_store.selected_backend() != "local":
             try:
-                return s3_store.store_from_env(root)  # type: ignore[return-value]
-            except (s3_store.S3StoreError, ValueError) as e:
-                raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", str(e)[:300]) from e
+                return s3_store.store_from_env(root, db=svc.db, owner_check=_owner_check)  # type: ignore[return-value]
+            except (MediaStoreError, ValueError) as e:
+                code = getattr(e, "code", None)
+                raise SandboxError(503, code if code == "CLOUDINARY_NOT_AUTHORIZED" else "MEDIA_STORE_NOT_CONFIGURED",
+                                   str(e)[:300], details={"codes": list(e.codes)} if getattr(e, "codes", ()) else None
+                                   ) from e
         if not root:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", f"{STORE_ENV} is not set (local store disabled)")
         return LocalAssetStore(root)
@@ -337,8 +379,13 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         data = await request.body()
         if not data or len(data) > MAX_ASSET_BYTES:
             raise SandboxError(422, "VALIDATION_FAILED", "asset body must be 1 byte .. 64 MiB")
-        rec = store().put(p.scope.tenant_id, b, data, Provenance(source="manual_upload", recorded_by=p.actor_id),
-                          label=label[:200])
+        st = store()
+        rec = st.put(p.scope.tenant_id, b, data, Provenance(source="manual_upload", recorded_by=p.actor_id),
+                     label=label[:200])
+        if p.human:  # PostgreSQL is authoritative for every stored file, on every backend
+            _register_one(p, b, st, rec)
+        # A workload never registers a non-synthetic asset (media_asset_events_guard). Its upload stays on local storage,
+        # and the library's record comparison lists it until a person registers it.
         now = format_utc(utc_now_ms())
         return {**rec.model_dump(mode="json"),
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
@@ -367,6 +414,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
+        _authorized_read(p, b, sha)
         try:
             store().get(p.scope.tenant_id, b, sha)  # verifies the content hash before reporting
         except AssetCorrupted as e:
@@ -379,7 +427,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     # ---- Batch 7 lane C: rendering + download ------------------------------------------------------------
     def _ctx(p: Principal, b: str, request: Request) -> render.RenderContext:
         return render.RenderContext(store=store(), tenant_id=p.scope.tenant_id, brand_id=b,
-                                    as_of=format_utc(utc_now_ms()), recorded_by=p.actor_id,
+                                    as_of=format_utc(utc_now_ms()), recorded_by=p.actor_id, db=svc.db,
                                     correlation_id=getattr(request.state, "correlation_id", "missing-correlation-id"))
 
     @r.get("/renderer", response_model=M.RendererStatusResponse)
@@ -452,6 +500,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                  authorization: str | None = Header(default=None)) -> Response:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
+        _authorized_read(p, b, sha)
         try:
             data = store().get(p.scope.tenant_id, b, sha)  # verifies the content hash before serving
         except AssetCorrupted as e:
@@ -459,15 +508,32 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         mime = _download_mime(rec.info.mime_type, data)
         return _ranged(request, data, mime, sha, {  # final mission fm-4-media: single byte ranges (206/416)
             "X-Content-SHA256": sha, "X-Synthetic": "true" if rec.provenance.synthetic else "false",
-            "Content-Disposition": f'attachment; filename="{sha[:16]}.{_EXT.get(mime, "bin")}"',
+            "Content-Disposition": f'attachment; filename="{"TEST-FIXTURE_" if rec.provenance.synthetic else ""}{sha[:16]}.'
+                                   f'{_EXT.get(mime, "bin")}"',
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     # ---- Batch 8 lane C: carousel, voiceover, subtitle sync, W06, image generation, previews, lifecycle -------
     def registry() -> media_lifecycle.MediaAssetRegistry:
         return media_lifecycle.MediaAssetRegistry(svc.db)
 
-    def _backend() -> Literal["local", "s3"]:
-        return "s3" if (os.environ.get(s3_store.BACKEND_ENV) or "local").strip().lower() == "s3" else "local"
+    def _backend() -> Literal["local", "s3", "cloudinary"]:
+        be = s3_store.selected_backend()
+        return be if be in ("s3", "cloudinary") else "local"  # type: ignore[return-value]
+
+    def _authorized_read(p: Principal, b: str, sha: str) -> None:
+        """Mission 41 lane B: a Cloudinary-held asset is served only while DB ownership + lifecycle allow it."""
+        if _backend() == "cloudinary":
+            _owner_check(p.scope.tenant_id, b, sha)
+
+    def _register_one(p: Principal, b: str, st: Any, rec: Any, role: str | None = None) -> None:
+        from brain_nexus.media.cloudinary_ops import storage_identity
+
+        pol, _ = media_retention.load_policy(p.scope.tenant_id)
+        be, key, obj = storage_identity(st, p.scope.tenant_id, b, rec.sha256)
+        registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
+                            actor_human=p.human, use="any", storage_object=obj, asset_role=role,
+                            retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
+                                                        source=rec.provenance.source))
 
     def _registered(p: Principal, b: str, bundle: Any) -> Any:
         """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE).
@@ -477,12 +543,17 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         runs = getattr(bundle, "capability_runs", None) or getattr(bundle, "runs", ())
         shas = list(dict.fromkeys([*(a.asset_sha256 for a in bundle.assets),
                                    *(r.record_sha256 for r in runs if r.record_sha256)]))
+        roles = asset_roles.roles_of([{"sha256": a.asset_sha256, "role": getattr(a, "role", None)}
+                                      for a in bundle.assets])
         for sha in shas:
             rec = st.head(p.scope.tenant_id, b, sha)
+            if be == "cloudinary":
+                _register_one(p, b, st, rec, roles.get(sha))
+                continue
             key = (st._obj_keys(p.scope.tenant_id, b, sha)[0] if be == "s3"
                    else f"{p.scope.tenant_id}/{b}/objects/{sha[:2]}/{sha}")
             registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
-                                actor_human=p.human, use="any",
+                                actor_human=p.human, use="any", asset_role=roles.get(sha),
                                 retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
                                                             source=rec.provenance.source))
         return bundle
@@ -529,7 +600,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
         return _registered(p, b, production.prepare_voiceover(ctx, segments=segs, workflow_id=body.workflow_id,
                                                               task_id=body.task_id, voice_id=body.voice_id,
-                                                              provider_id=body.provider_id, language=body.language))
+                                                              provider_id=body.provider_id, language=body.language,
+                                                              speech_model=body.speech_model, direction=body.direction))
 
     @r.post("/subtitles/sync", response_model=M.SubtitleSyncResponse)
     def subtitles_sync(body: SubtitleSyncBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -557,7 +629,233 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, body.brand_id, write=True)
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
-        return generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id)
+        # home lane B: submissions are durable, idempotent video jobs (migration 0022)
+        return generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id,
+                                        db=svc.db if body.submit else None, retry=body.retry, actor_id=p.actor_id,
+                                        run_id=body.run_id)
+
+    # ---- home lane B: presenter video jobs (status, cancel, reconcile-by-id, readiness) -------------------------
+    from brain_nexus.media import presenter_models as PM
+    from brain_nexus.media import video_jobs as vjobs
+
+    def _job_view(b: str, job: dict[str, Any] | None) -> dict[str, Any]:
+        from brain_nexus.media.render.presenter_video import job_out
+
+        if job is None:
+            raise SandboxError(404, "NOT_FOUND", "video job not found")
+        return job_out(job, b)  # type: ignore[return-value]
+
+    @r.get("/video/presenter/readiness", response_model=PM.PresenterReadiness)
+    def presenter_readiness(brand_id: str | None = Query(default=None),
+                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Consent/readiness state for the Studio panel. Reads local config only: no provider call, no key read."""
+        from datetime import date as _date
+
+        from brain_nexus.media.render.presenter_video import _consents
+
+        if brand_id is None and is_platform_admin(who := svc.principal(authorization)):
+            p, b = who, ""  # the platform's readiness page asks for the installation, not for a brand
+        else:
+            p, b = scope(authorization, brand_id)
+        reg: Literal["ABSENT", "LOADED", "INVALID"] = "ABSENT"
+        try:
+            cons = _consents()
+            from brain_nexus.config.environment import REPO_ROOT
+
+            reg = "LOADED" if (REPO_ROOT / ".local" / "heygen_avatars.json").is_file() else "ABSENT"
+        except (ValueError, OSError):
+            cons, reg = {}, "INVALID"
+        gw = _gateway(True)
+        today = _date.today()
+        from brain_nexus.media.render.presenter_video import cost_bound
+
+        rate_ok = cost_bound(gw, p.scope.tenant_id, b, "heygen", 60)["cost_bound_microcredits"] is not None
+        spec = gw.registry.get("heygen") if gw is not None else None
+        decision = gw._decision(spec) if spec is not None else None  # noqa: SLF001 - read-only registry decision
+        real = bool(gw.real_execution_enabled()) if gw is not None else False
+        entries = [{"avatar_id": c.avatar_id, "subject": c.subject, "voice_ids": list(c.voice_ids),
+                    "allowed_uses": list(c.allowed_uses), "expires_on": c.expires_on.isoformat(),
+                    "in_force": c.expires_on >= today, "covers_brand": b in c.brands} for c in cons.values()]
+        blockers = []
+        if not real:
+            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)")
+        if decision not in ("APPROVED",):
+            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)")
+        if not rate_ok:
+            blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)")
+        if not any(e["in_force"] and e["covers_brand"] for e in entries):
+            blockers.append("AVATAR_CONSENT_MISSING: no in-force consent covering this brand")
+        blockers.append("ACTIVATION_RECORDS: owner verification, billing approval and named-human GO are required")
+        return {"providers": ["mock", "heygen"], "real_execution_enabled": real, "heygen_registry_decision": decision,
+                "heygen_rate_configured": rate_ok, "consents": entries, "consent_registry": reg,
+                "renderer_available": render_engine.ffmpeg_path() is not None, "blockers": blockers}
+
+    @r.get("/video/presenter/catalog", response_model=PM.PresenterCatalog)
+    def presenter_catalog(brand_id: str | None = Query(default=None),
+                          source: Literal["heygen", "mock"] = Query(default="heygen"),
+                          use: Literal["presenter_segment", "long_form_intro", "short_presenter"] = Query(
+                              default="long_form_intro"),
+                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Avatar/voice selection. ``heygen``: the catalog a HUMAN cached with ``./dev.sh heygen catalog`` (served
+        read-only; the backend never fetches it), each avatar with its consent state for this brand and use.
+        ``mock``: the labelled synthetic mock catalog. No provider call, no key read."""
+        from brain_nexus.media import presenter_catalog as pc
+        from brain_nexus.media.render.presenter_video import _consents
+
+        _p, b = scope(authorization, brand_id)
+        if source == "mock":
+            return pc.mock_catalog(use=use)
+        try:
+            cons = _consents()
+        except (ValueError, OSError):
+            cons = {}  # an invalid consent registry = no consent (fail closed)
+        try:
+            cache = pc.load_cache()
+        except pc.CatalogError as e:
+            return pc.catalog_view(None, cons, brand_id=b, use=use, state="INVALID",
+                                   error=f"cached catalog rejected: {e}"[:200])
+        return pc.catalog_view(cache, cons, brand_id=b, use=use)
+
+    @r.post("/video/presenter/estimate", response_model=PM.PresenterEstimate)
+    def presenter_estimate(body: PresenterEstimateBody, authorization: str | None = Header(default=None)
+                           ) -> dict[str, Any]:
+        """Worst-case cost per clip and per generated video BEFORE submission (no reservation, nothing sent)."""
+        from brain_nexus.media.render.presenter_video import estimate
+
+        p, b = scope(authorization, body.brand_id)
+        return estimate(_gateway(True), p.scope.tenant_id, b, body.provider_id, body.script, speed=body.speed,
+                        max_clips=body.max_clips)
+
+    @r.get("/video/presenter/jobs", response_model=PM.PresenterJobList)
+    def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
+                       authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        return {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
+                                                                                     limit=limit)]}
+
+    def _status_readers(gw: Any) -> dict[str, Any]:
+        """Provider status readers for reconciliation by id (free reads; never a create). Only with real execution
+        enabled and an enabled heygen section; otherwise none (jobs are reported SKIPPED_PROVIDER_READS_DISABLED)."""
+        from brain_nexus.media.render import presenter_video as pv
+
+        readers: dict[str, Any] = {}
+        if not (bool(gw.real_execution_enabled()) if gw is not None else False):
+            return readers
+        try:
+            import json as _json
+
+            from brain_nexus.connectors.adapters.heygen_adapter import HeyGenClient, heygen_config_from
+            from brain_nexus.connectors.provider_setup import provider_config_path
+
+            cfg = heygen_config_from(_json.loads(provider_config_path().read_text(encoding="utf-8")))
+            if cfg.enabled:
+                readers["heygen"] = pv.heygen_reader(HeyGenClient(cfg))
+        except (OSError, ValueError):
+            return {}
+        return readers
+
+    @r.post("/video/presenter/jobs/reconcile", response_model=PM.PresenterReconcileResponse)
+    def presenter_reconcile(body: _Body, request: Request,
+                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Complete SUBMITTED/PROCESSING/UNCERTAIN jobs by provider video id (free status reads; never a create).
+        Provider reads need real execution enabled and a configured heygen section; otherwise jobs are skipped."""
+        from brain_nexus.media.render import presenter_video as pv
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        readers = _status_readers(_gateway(True))
+        ingest_readers = {k: v[1] for k, v in readers.items()}
+        out = vjobs.reconcile(
+            vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b,
+            reader_for=lambda pid: readers[pid][0] if pid in readers else None,
+            ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
+                                                        ingest_readers.get(job["provider_id"]))(job, got),
+            consent_check=vjobs.consent_checker(pv.load_consents_safe("heygen", None)), actor_id=p.actor_id)
+        return {**out, "provider_reads": "ENABLED" if readers else "DISABLED"}
+
+    @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)
+    def presenter_job(job_id: str, brand_id: str | None = Query(default=None),
+                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        st = vjobs.VideoJobStore(svc.db)
+        job = st.get(p.scope.tenant_id, b, job_id)
+        view = _job_view(b, job)
+        return {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)}
+
+    @r.post("/video/presenter/jobs/{job_id}/cancel", response_model=PM.PresenterCancelResponse)
+    def presenter_cancel(job_id: str, body: _Body, authorization: str | None = Header(default=None)
+                         ) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id, write=True)
+        try:
+            out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
+        except vjobs.JobError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+        return {**out, "job": _job_view(b, out["job"])}
+
+    # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
+    def _timeline_refused(e: Any) -> SandboxError:
+        return SandboxError(409, f"TIMELINE_{e.code}", str(e)[:400], details={"errors": e.errors[:16]})
+
+    @r.post("/video/presenter/timeline", response_model=TM.PresenterTimelineResult)
+    def presenter_timeline(body: TM.PresenterTimelineBody, request: Request,
+                           authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Assemble COMPLETED presenter clips into one W08/W09 timeline in validated chunk order. Refuses missing,
+        duplicated, out-of-order, hash-mismatched or incomplete segments (409 ``TIMELINE_<code>``). Local FFmpeg only:
+        no provider call, nothing published."""
+        from brain_nexus.media.render import presenter_timeline as ptl
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        ctx = _ctx(p, b, request)
+        st = vjobs.VideoJobStore(svc.db)
+        jobs = {s.job_id: st.get(p.scope.tenant_id, b, s.job_id) for s in body.segments}
+        expected = [ptl.ExpectedChunk(index=c.index, sha256=c.sha256, chars=c.chars, text=c.text) for c in body.chunks]
+        if any(c.text is not None and _sha256_text(c.text) != c.sha256 for c in body.chunks):
+            raise SandboxError(409, "TIMELINE_SEGMENT_HASH_MISMATCH", "a chunk text does not match its sha256")
+        try:
+            planned = ptl.plan_timeline(expected, [ptl.SegmentRef(index=s.index, chunk_sha256=s.chunk_sha256,
+                                                                  job_id=s.job_id) for s in body.segments], jobs)
+            return ptl.assemble_timeline(ctx, planned, workflow_id=body.workflow_id, burn_in=body.burn_in,
+                                         run_id=body.run_id)
+        except ptl.TimelineRefused as e:
+            raise _timeline_refused(e) from e
+
+    def _sha256_text(t: str) -> str:
+        import hashlib
+
+        return hashlib.sha256(t.encode("utf-8")).hexdigest()
+
+    @r.post("/video/presenter/orchestrate", response_model=TM.PresenterOrchestrationResult)
+    def presenter_orchestrate(body: TM.PresenterOrchestrateBody, request: Request,
+                              authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Hash-checked chunks -> one durable presenter job per chunk through the single gateway (idempotent by the
+        billable key; consent pre-flight + per-submission) -> reconciliation by id of in-flight segments (never a
+        re-submission) -> timeline assembly when every segment is COMPLETED. ``dry_run`` only reports."""
+        from brain_nexus.media.render import presenter_orchestration as po
+        from brain_nexus.media.render import presenter_timeline as ptl
+        from brain_nexus.media.render import presenter_video as pv
+
+        p, b = scope(authorization, body.brand_id, write=True)
+        if not body.dry_run:
+            svc.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients submit nothing
+        ctx = _ctx(p, b, request)
+        gw = _gateway(not body.dry_run)
+        ctx.gateway, ctx.principal = gw, (p if gw is not None else None)
+        readers = _status_readers(gw)
+        ing = {k: v[1] for k, v in readers.items()}
+        try:
+            return po.orchestrate(
+                ctx, svc.db, chunks=[c.model_dump() for c in body.chunks], script_sha256=body.script_sha256,
+                workflow_id=body.workflow_id, provider_id=body.provider_id, avatar_id=body.avatar_id,
+                voice_id=body.voice_id, run_id=body.run_id, task_prefix=body.task_prefix,
+                expected_script_sha256=body.expected_script_sha256, retry_failed=body.retry_failed,
+                assemble=body.assemble, burn_in=body.burn_in, dry_run=body.dry_run, actor_id=p.actor_id,
+                reader_for=lambda pid: readers[pid][0] if pid in readers else None,
+                ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
+                                                            ing.get(job["provider_id"]))(job, got))
+        except po.OrchestrationRefused as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
+        except ptl.TimelineRefused as e:
+            raise _timeline_refused(e) from e
 
     @r.get("/assets/{sha}/preview", response_class=Response,
            responses={200: {"description": "inline preview of a stored image/video/audio/caption asset",
@@ -567,6 +865,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                       authorization: str | None = Header(default=None)) -> Response:
         p, b = scope(authorization, brand_id)
         rec = _head(p, b, sha)
+        _authorized_read(p, b, sha)
         try:
             data = store().get(p.scope.tenant_id, b, sha)
         except AssetCorrupted as e:
@@ -583,15 +882,25 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         a = registry().get(p.scope.tenant_id, b, sha)
         if a is None:
             raise SandboxError(404, "NOT_FOUND", "asset is not registered in this brand")
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 42: the human rights decisions as they stand now
+            eff = rights_records.effective(conn, p.scope.tenant_id, b, sha)
         return {"asset": a, "history": registry().history(p.scope.tenant_id, b, sha),
-                "publish": media_lifecycle.publish_eligibility(a), "physical_purge": "OWNER_OPERATION_PENDING",
+                "publish": media_lifecycle.publish_eligibility(a, rights=eff),
+                "physical_purge": "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING",
                 "synthetic": True}
 
     @r.get("/lifecycle", response_model=M.LifecycleListResponse)
     def lifecycle_list(brand_id: str | None = Query(default=None),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return {"items": registry().list(p.scope.tenant_id, b), "store_backend": _backend(), "synthetic": True}
+        from brain_nexus.media.cloudinary_ops import usage_summary
+
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 41 lane B: the brand's Cloudinary usage
+            usage = usage_summary(conn, p.scope.tenant_id, b)
+        recorded = usage["uploads"] or usage["uploads_uncertain"] or usage["deliveries"] or usage["stored_objects"] \
+            or usage["client_urls_issued"] or usage["purges"]
+        return {"items": registry().list(p.scope.tenant_id, b), "store_backend": _backend(),
+                "storage_usage": usage if recorded else None, "synthetic": True}
 
     @r.get("/assets/{sha}/lifecycle", response_model=M.AssetLifecycleResponse)
     def lifecycle_get(sha: str, brand_id: str | None = Query(default=None),
@@ -609,6 +918,27 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         except media_lifecycle.LifecycleError as e:
             raise SandboxError(e.status, e.code, e.message) from e
         return _lifecycle_view(p, b, sha)
+
+    # ---- Mission 42: human rights decisions on real source media (append-only; approves and publishes nothing) ---
+    @r.get("/assets/{sha}/rights", response_model=M.MediaRightsResponse)
+    def asset_rights(sha: str, brand_id: str | None = Query(default=None),
+                     authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p, b = scope(authorization, brand_id)
+        try:
+            return rights_records.view(svc.db, p.scope.tenant_id, b, sha)
+        except rights_records.RightsRefused as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+
+    @r.post("/assets/{sha}/rights", response_model=M.MediaRightsResponse)
+    def decide_asset_rights(sha: str, body: MediaRightsBody, authorization: str | None = Header(default=None)
+                            ) -> dict[str, Any]:
+        p, b = scope(authorization, body.brand_id)  # the role check is the approver rule, not the media-write role
+        try:
+            return rights_records.decide(svc.db, p, b, sha, decision=body.decision, uses=body.uses,
+                                         evidence_ref=body.evidence_ref, licensor=body.licensor,
+                                         expires_at=body.expires_at, reason=body.reason)
+        except rights_records.RightsRefused as e:
+            raise SandboxError(e.status, e.code, e.message) from e
 
     @r.post("/lifecycle/expire", response_model=M.LifecycleExpireResponse)
     def lifecycle_expire(body: _Body, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -726,7 +1056,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
 class ThumbnailComposeBody(_Body):  # Batch 9 lane 4
     headline: str = Field(min_length=1, max_length=200)
-    variant: Literal["16:9", "9:16"]
+    variant: Literal["16:9", "9:16", "1:1"]  # home lane C (G3): "1:1" composes into the square delivery frame
     base_asset_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     template_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
     image_format: Literal["png", "jpeg"] = "jpeg"

@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.contracts import ErrorCode, Scope
 from brain_nexus.core.oidc import IDP_DECISION_PENDING, OidcAuthenticator, OidcError
+from brain_nexus.core.rate_limit import note_authenticated, note_issued_credential
 from brain_nexus.core.sessions import SESSION_COOKIE, SessionError, SessionStore
 
 _STATUS = {ErrorCode.UNAUTHENTICATED: 401, ErrorCode.FORBIDDEN: 403, ErrorCode.VALIDATION_FAILED: 422}
@@ -160,6 +161,7 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
     def _set_cookie(resp: Response, token: str) -> None:
         resp.set_cookie(SESSION_COOKIE, token, max_age=sessions.absolute_timeout_s, path="/", secure=True,
                         httponly=True, samesite="lax")
+        note_issued_credential(token)  # Mission 40 recovery: a server-issued session is verified from its first use
 
     @r.get("/status", response_model=AuthStatus)
     def status() -> dict[str, Any]:
@@ -220,6 +222,7 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
             rec = sessions.validate(bn_session)
         except SessionError as e:
             return _auth_error(e)
+        note_authenticated()  # Mission 40 recovery: verified session (own rate-limit bucket)
         return _view(rec)
 
     @r.post("/session/rotate", response_model=SessionView)
@@ -327,11 +330,12 @@ def _origins_from_env(src: Any, authenticator: OidcAuthenticator | None) -> froz
     return frozenset(val)
 
 
-def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None) -> AuthRuntime:
+def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None,
+                 signs_in: bool = True) -> AuthRuntime:
     """Mount /auth/v1, register the cookie middleware and attach the runtime to the sandbox service.
 
     Sessions and memberships are DB-backed (migration 0013). Staging/production without an IdP raise
-    ``IDP_DECISION_PENDING`` at startup (unchanged)."""
+    ``IDP_DECISION_PENDING`` at startup (unchanged). ``signs_in=False``: see ``core.oidc.build_authenticator``."""
     from brain_nexus.config.environment import bootstrap_environment, canonical_env
     from brain_nexus.core.identity_store import DbMembershipStore, DbSessionStore
     from brain_nexus.core.oidc import build_authenticator
@@ -347,7 +351,7 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
 
         raise ConfigError("BN_AUTH_SESSION_IDLE_S / BN_AUTH_SESSION_ABSOLUTE_S must be integers") from None
     sessions = DbSessionStore(sandbox.db, sandbox.settings, idle_timeout_s=idle, absolute_timeout_s=absolute)
-    auth = build_authenticator(src, memberships=memberships, transport=transport)
+    auth = build_authenticator(src, memberships=memberships, transport=transport, signs_in=signs_in)
     rt = AuthRuntime(env=env, sessions=sessions, authenticator=auth, memberships=memberships,
                      origins=_origins_from_env(src, auth))
     sandbox.auth_runtime = rt
@@ -412,11 +416,12 @@ def session_principal(svc: Any, authorization: str | None):
     # Batch 8 lane D: privileged roles need MFA on every request, not only at login (defence in depth: a session
     # without MFA never carries them, whatever was stored).
     privileged = rt.authenticator.config.mfa.privileged_roles if rt.authenticator else _DEFAULT_PRIVILEGED
-    if not rec.mfa and rec.principal.roles & privileged:
-        from dataclasses import replace
+    from dataclasses import replace
 
-        return replace(rec.principal, roles=rec.principal.roles - privileged)
-    return rec.principal
+    sid = rec.session_id if isinstance(rec.session_id, str) and len(rec.session_id) <= 64 else None
+    if not rec.mfa and rec.principal.roles & privileged:
+        return replace(rec.principal, roles=rec.principal.roles - privileged, session_id=sid)
+    return replace(rec.principal, session_id=sid)  # Mission 39 lane J: sign-offs record the session handle
 
 
 __all__ = ["build_auth_router", "build_default_auth_router", "LoginStartRequest", "LoginStartResponse",

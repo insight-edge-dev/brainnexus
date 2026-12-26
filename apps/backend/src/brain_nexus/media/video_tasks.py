@@ -67,6 +67,102 @@ class AvatarVideoTask(BaseModel):
     use: Literal["presenter_segment", "long_form_intro", "short_presenter"] = "presenter_segment"
     speed: float = Field(default=1.0, ge=0.5, le=1.5)
     language: str = Field(default="en", pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
+    # home lane B: a deliberate re-take of the SAME script/avatar/voice/settings must name a new variant; otherwise
+    # the request is the same billable render and returns the first result (duplicate billable prevention).
+    variant: int = Field(default=0, ge=0, le=99)
+    # Mission 39 lane E: external narration (ElevenLabs) for HeyGen v3 ``audio_asset_id`` lip-sync. ``voice_id`` then
+    # names the narration voice (its VoiceConsent is checked); ``script`` stays the transcript.
+    audio_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    audio_duration_ms: int | None = Field(default=None, ge=1, le=1_800_000)
+    audio_provider: Literal["elevenlabs", "mock"] | None = None
+    # Mission 44: which presenter engine (``provider_routing``). None: the provider's configured video route.
+    engine: Literal["presenter_premium", "presenter_economy"] | None = None
+
+
+def script_sha256(script: str) -> str:
+    return hashlib.sha256(script.encode("utf-8")).hexdigest()
+
+
+def render_settings(task: AvatarVideoTask) -> dict[str, Any]:
+    """Every request field that changes the billable render (besides script, avatar, voice). Deterministic."""
+    out: dict[str, Any] = {"aspect_ratio": task.aspect_ratio, "use": task.use, "speed": round(task.speed, 2),
+                           "language": task.language, "variant": task.variant}
+    if task.audio_sha256:  # Mission 39 lane E (absent => the earlier keys are unchanged)
+        out["audio"] = task.audio_sha256
+    if task.engine == "presenter_economy":  # another engine is another render; the premium one keeps the earlier keys
+        out["engine"] = task.engine
+    return out
+
+
+def billable_key(tenant_id: str, brand_id: str, provider_id: str, task: AvatarVideoTask, *, attempt: int = 1) -> str:
+    """Idempotency key per (tenant, brand, provider, script hash, avatar, voice, settings) -- NOT per task id, so two
+    tasks that would render the same clip share one key and the second gets the first result. ``attempt`` > 1 is
+    used only by the job layer after a render that FAILED without a charge (a documented not-charged outcome)."""
+    if not 1 <= attempt <= 20:
+        raise ValueError("attempt must be 1..20")
+    canon = json.dumps({"t": tenant_id, "b": brand_id, "p": provider_id, "s": script_sha256(task.script),
+                        "a": task.avatar_id, "v": task.voice_id, "o": render_settings(task)},
+                       sort_keys=True, separators=(",", ":"))
+    base = f"media:video:{hashlib.sha256(canon.encode()).hexdigest()[:40]}"
+    return base if attempt == 1 else f"{base}:r{attempt}"
+
+
+_AI_RECORDERS = ("ai-", "ai_", "ai ", "claude", "codex", "agent", "gpt", "openai", "anthropic", "assistant",
+                 "copilot", "llm")
+
+
+def recorder_is_ai(recorded_by: str) -> bool:
+    r = recorded_by.strip().lower()
+    return r == "ai" or r.startswith(_AI_RECORDERS) or r.endswith(("-bot", "_bot", " bot", "-agent"))
+
+
+def consent_problem(task: AvatarVideoTask, brand_id: str, consents: Mapping[str, AvatarConsent] | None, *,
+                    as_of: date | None = None) -> tuple[str, AvatarConsent | None] | None:
+    """``None`` if an owner-recorded consent covers (avatar, voice, brand, use) on ``as_of``; else (reason, consent).
+    Used at EVERY submission path (first submission, retries) and again before a finished render is used."""
+    c = (consents or {}).get(task.avatar_id)
+    today = as_of or date.today()
+    if c is None:
+        return "AVATAR_CONSENT_MISSING: no owner-recorded consent for this avatar (none is assumed)", None
+    if recorder_is_ai(c.recorded_by):
+        return "AVATAR_CONSENT_RECORDER: consent must be recorded by a named human, not an AI identity", c
+    if c.expires_on < today:
+        return "AVATAR_CONSENT_EXPIRED: the recorded consent is no longer in force", c
+    if brand_id not in c.brands:
+        return "AVATAR_CONSENT_BRAND: the consent does not cover this brand", c
+    if task.voice_id not in c.voice_ids:
+        return "VOICE_NOT_APPROVED: the voice is not approved for this avatar", c
+    if task.use not in c.allowed_uses:
+        return "AVATAR_USE_NOT_COVERED: the consent does not cover this use", c
+    return None
+
+
+def clip_consent_problem(task: AvatarVideoTask, brand_id: str, consents: Mapping[str, AvatarConsent] | None, *,
+                         voice_consents: Mapping[str, Any] | None = None, as_of: date | None = None) -> str | None:
+    """The whole consent rule for one clip, before it is sent and again before the finished render is used. With
+    supplied speech the avatar's HeyGen voice list does not apply; the narrator's own voice consent does."""
+    external = task.audio_sha256 is not None
+    prob = consent_problem(task, brand_id, consents, as_of=as_of)
+    if prob is not None and not (external and prob[0].startswith("VOICE_NOT_APPROVED")):
+        return prob[0]
+    if not external:
+        return None
+    c = (consents or {})[task.avatar_id]
+    if task.use not in c.allowed_uses:  # checked after the voice in ``consent_problem``, so it is asked again here
+        return "AVATAR_USE_NOT_COVERED: the consent does not cover this use"
+    from brain_nexus.media.voice_tasks import consent_problem as voice_consent_problem
+
+    return voice_consent_problem(task.voice_id, brand_id=brand_id, language=task.language, use="presenter_audio",
+                                 consents=voice_consents, as_of=as_of) or None
+
+
+def audio_duration_bound_s(duration_ms: int, *, billing_increment_s: int = 60) -> int:
+    """Mission 39 lane E: with supplied audio the video "follows your audio" (audio-to-video guide), so the bound is
+    the measured narration length + padding, rounded up to the billing increment."""
+    if not 1 <= billing_increment_s <= 60:
+        raise ValueError("billing increment 1..60 s")
+    raw = math.ceil(duration_ms / 1000) + PADDING_S
+    return math.ceil(raw / billing_increment_s) * billing_increment_s
 
 
 def duration_bound_s(script: str, *, speed: float = 1.0, billing_increment_s: int = 60) -> int:
@@ -95,14 +191,10 @@ def load_consents(path: Path) -> dict[str, AvatarConsent]:
     out: dict[str, AvatarConsent] = {}
     for it in items:
         c = AvatarConsent.model_validate(it)
-        if c.recorded_by.lower().startswith(("ai-", "claude", "codex", "agent")):
+        if recorder_is_ai(c.recorded_by):
             raise ValueError("consent must be recorded by a named human")
         out[c.avatar_id] = c
     return out
-
-
-def _key(tenant_id: str, brand_id: str, task_id: str, body: str) -> str:
-    return f"media:video:{hashlib.sha256(f'{tenant_id}|{brand_id}|{task_id}|{body}'.encode()).hexdigest()[:40]}"
 
 
 def _held(task: AvatarVideoTask, reason: str) -> PreparedTask:
@@ -113,38 +205,48 @@ def prepare_avatar_video(task: AvatarVideoTask, *, tenant_id: str, brand_id: str
                          provider_id: str = "mock", consents: Mapping[str, AvatarConsent] | None = None,
                          billing_increment_s: int = 60, max_clip_s: int = DEFAULT_MAX_CLIP_S,
                          as_of: date | None = None, run_id: str | None = None,
-                         timeout_s: float | None = None) -> PreparedTask:
-    """PREPARED (request for the gateway) or HELD with a reason code. Real providers need recorded consent."""
+                         timeout_s: float | None = None, attempt: int = 1,
+                         voice_consents: Mapping[str, Any] | None = None) -> PreparedTask:
+    """PREPARED (request for the gateway) or HELD with a reason code. Real providers need recorded consent.
+    Mission 39 lane E: with ``audio_sha256`` the avatar consent must cover brand + use (its HeyGen voice list does
+    not apply) and the narration voice needs an in-force ElevenLabs ``VoiceConsent`` for ``presenter_audio``."""
+    external = task.audio_sha256 is not None
+    if external and task.audio_duration_ms is None:
+        return _held(task, "AUDIO_DURATION_UNKNOWN: measure the narration before requesting a lip-synced render")
     if provider_id != "mock":
-        c = (consents or {}).get(task.avatar_id)
-        today = as_of or date.today()
-        if c is None:
-            return _held(task, "AVATAR_CONSENT_MISSING: no owner-recorded consent for this avatar (none is assumed)")
-        if c.expires_on < today:
-            return _held(task, "AVATAR_CONSENT_EXPIRED: the recorded consent is no longer in force")
-        if brand_id not in c.brands:
-            return _held(task, "AVATAR_CONSENT_BRAND: the consent does not cover this brand")
-        if task.voice_id not in c.voice_ids:
-            return _held(task, "VOICE_NOT_APPROVED: the voice is not approved for this avatar")
-        if task.use not in c.allowed_uses:
-            return _held(task, "AVATAR_USE_NOT_COVERED: the consent does not cover this use")
-    bound = duration_bound_s(task.script, speed=task.speed, billing_increment_s=billing_increment_s)
+        if (why := clip_consent_problem(task, brand_id, consents, voice_consents=voice_consents, as_of=as_of)):
+            return _held(task, why)
+    bound = (audio_duration_bound_s(task.audio_duration_ms or 1, billing_increment_s=billing_increment_s) if external
+             else duration_bound_s(task.script, speed=task.speed, billing_increment_s=billing_increment_s))
     if bound > max_clip_s:
         return _held(task, f"CLIP_TOO_LONG: bound {bound}s exceeds the {max_clip_s}s clip ceiling; split the script")
     body = "|".join([task.avatar_id, task.voice_id, task.aspect_ratio, task.use, f"{task.speed:.2f}", task.language,
-                     task.script])
+                     str(task.variant), task.script])
     opts: dict[str, Any] = {"avatar_id": task.avatar_id, "voice_id": task.voice_id, "aspect_ratio": task.aspect_ratio,
                             "max_duration_s": bound, "media_purpose": task.use,
                             "language": task.language}
+    if task.engine and provider_id != "mock":
+        opts["purpose"] = task.engine
     if task.speed != 1.0:
+        if external:
+            return _held(task, "SPEED_WITH_AUDIO: voice speed applies to HeyGen TTS only, not supplied audio")
         opts["speed"] = task.speed
+    if external:
+        opts["audio_sha256"] = task.audio_sha256
+        opts["lip_sync"] = "external_audio"
+        opts.pop("voice_id", None)
+        if provider_id == "mock":  # the mock answers any VIDEO; it still needs the shape check's voice token
+            opts["voice_id"] = task.voice_id
     req = ProviderRequest(
-        idempotency_key=_key(tenant_id, brand_id, task.task_id, body), correlation_id=correlation_id,
+        idempotency_key=billable_key(tenant_id, brand_id, provider_id, task, attempt=attempt),
+        correlation_id=correlation_id,
         tenant_id=tenant_id, brand_id=brand_id, provider_id=provider_id, operation=Operation.VIDEO,
         input_texts=(task.script,), max_output_units=bound, options=opts, run_id=run_id, timeout_s=timeout_s)
     return PreparedTask(task_id=task.task_id, status="PREPARED", reason=f"request prepared (bound {bound}s)",
                         request=req, spec_sha256=hashlib.sha256(body.encode()).hexdigest())
 
 
-__all__ = ["AvatarConsent", "AvatarVideoTask", "prepare_avatar_video", "duration_bound_s", "cost_bound_microcredits",
+__all__ = ["AvatarConsent", "AvatarVideoTask", "prepare_avatar_video", "billable_key", "consent_problem", "clip_consent_problem",
+           "render_settings", "script_sha256", "recorder_is_ai", "duration_bound_s", "cost_bound_microcredits",
+           "audio_duration_bound_s",
            "load_consents", "MAX_SCRIPT_CHARS", "MIN_CHARS_PER_S", "DEFAULT_MAX_CLIP_S", "MOCK_AVATAR", "MOCK_VOICE"]

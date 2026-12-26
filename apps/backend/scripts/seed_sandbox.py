@@ -53,6 +53,8 @@ def main() -> int:
         for tid, name in TENANTS:
             c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES (:t, :n) ON CONFLICT (tenant_id) DO NOTHING"),
                       {"t": tid, "n": name})
+            c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'seed_sandbox') ON CONFLICT"
+                           " DO NOTHING"), {"t": tid})  # Mission 44: the only clients development tests may use
         for bid, tid, name in BRANDS:
             c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :n)"
                            " ON CONFLICT (brand_id) DO NOTHING"), {"b": bid, "t": tid, "n": name})

@@ -31,6 +31,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import (
     FINANCE_DISCLAIMER,
     brand_policy_findings,
@@ -70,6 +71,7 @@ class BriefInput(SkillModel):
     history_titles: tuple[str, ...]
     guidelines: tuple[str, ...]
     max_ideas: int = Field(default=4, ge=2, le=6)
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class IdeaScore(SkillModel):
@@ -98,6 +100,11 @@ class BriefOutput(SkillModel):
     key_points: tuple[KnowledgePoint, ...]
     avoided_repetition: tuple[str, ...]
     model_task: ModelTaskRecord | None = None  # Batch 5 lane C: typed task record (mode, fallback, usage, evals)
+    # Home lane A (2026-12-21): explicit brand-voice rules parsed from the brand's guideline/tone memory
+    # (editorial_rules.brand_voice_from_guidelines) and the brief's deterministic completeness findings. Advisory here;
+    # the downstream review gates are unchanged.
+    brand_voice: dict[str, Any] | None = None
+    brief_findings: tuple[dict[str, Any], ...] = ()
 
 
 class BriefModelOutput(SkillModel):
@@ -123,13 +130,27 @@ def _cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
+def _style_evidence(eid: str, texts: tuple[str, ...], provenance: str, tenant: str, brand: str | None
+                    ) -> tuple[EvidenceItem, ...]:
+    """Mission 38 lane C: the brand's approved voice/guidelines as ONE trusted, non-citable style item (data, in the
+    approved-knowledge block; never instructions and never claim support). Empty guidelines -> no item."""
+    body = "\n".join(t.strip() for t in texts if t and t.strip())[:4000]
+    return (EvidenceItem(evidence_id=eid, text=body, provenance=provenance, trusted=True, tenant_id=tenant,
+                         brand_id=brand),) if body else ()
+
+
+def _style_ids(texts: tuple[str, ...], eid: str = "brand.guidelines") -> tuple[str, ...]:
+    return (eid,) if any(t and t.strip() for t in texts) else ()
+
+
 def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     rt.use_tool("editorial brief editor")
     rt.use_tool("claim registry")
     ideas: list[Idea] = []
     kw = set(inp.keywords)
-    for i, (tmpl, angle, util, chan, risk) in enumerate(IDEA_TEMPLATES[: inp.max_ideas], start=1):
-        title = _cap(tmpl.format(T=inp.topic))
+    # Mission 44: the title templates exist in English only; a Hindi piece carries the requested topic as its title
+    for i, (tmpl, angle, util, chan, risk) in enumerate(IDEA_TEMPLATES[: 1 if wording.hindi() else inp.max_ideas], start=1):
+        title = _cap(wording.line(tmpl, "{T}").format(T=inp.topic))
         words = set(re.findall(r"[a-z0-9-]+", title.lower()))
         fit = round(min(1.0, len(words & kw) / max(1, min(len(kw), 4))), 3)
         novelty = round(1.0 - max((similarity(title, h) for h in inp.history_titles), default=0.0), 3)
@@ -152,13 +173,20 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
         task_kind="editorial_brief", role_id="A14", capability_id="C018", output_model=BriefModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
-                                          "financial": inp.financial},
-        evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + (
+                                          "financial": inp.financial, **wording.parameters(),
+                                          **brand_voice.model_parameters(inp.voice)},
+        # Mission 38 lane C: owner-authorized bounded repair; the brief feeds the draft, so an answer still invalid
+        # after the repairs HOLDs (never the template); financial briefs get the financial claim gate.
+        on_invalid="hold", claim_gate="financial" if inp.financial else "standard",
+        style_ids=_style_ids(inp.guidelines),
+        evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + _style_evidence(
+            "brand.guidelines", inp.guidelines, "db:memory_items guideline/tone (approved)", tenant, brand) + (
             EvidenceItem(evidence_id="request.selected_title", text=best.title, provenance="request:objective topic",
-                         trusted=False, tenant_id=tenant, brand_id=brand),))
+                         trusted=False, tenant_id=tenant, brand_id=brand),) + brand_voice.model_evidence(inp.voice, tenant, brand))
+    how = brand_voice.in_words(inp.voice)
     mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
         brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
-               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
+               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions.{how}"),
         key_claims=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in points)))
     out = BriefOutput(
         ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,
@@ -166,11 +194,27 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
                           f"{best.scores.educational_utility}, novelty {best.scores.novelty}, compliance risk "
                           f"{best.scores.compliance_risk}); ties broken by idea id"),
         brief=mt.output.brief,  # type: ignore[attr-defined]
-        key_points=points, avoided_repetition=repeats, model_task=mt.record())
+        key_points=points, avoided_repetition=repeats, model_task=mt.record(),
+        **_editorial_checks(inp, best.title, points))
     if not points:
         return HandlerResult(ResultStatus.HELD, out, ("no approved brand knowledge for this topic; "
                                                       "content would require fabricated facts",), 0.0)
     return HandlerResult(ResultStatus.COMPLETED, out, (), 0.7)
+
+
+def _editorial_checks(inp: BriefInput, title: str, points: tuple[KnowledgePoint, ...]) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain import editorial_rules as er
+
+    voice = er.brand_voice_from_guidelines(inp.guidelines)
+    # BriefInput carries no format or audience field (the step input is unchanged), so those two checks are not
+    # applied here; nothing is invented for them.
+    brief = {"topic": inp.topic, "platform": inp.platform, "format": None, "objective": title, "audience": None,
+             "key_points": [p.model_dump() for p in points],
+             "tone_source": "brand_guidelines" if inp.guidelines else None, "financial": inp.financial,
+             "disclaimer_required": inp.financial, "cta": None}
+    skip = {"brief.format_missing", "brief.audience_missing"}
+    found = [f.as_dict() for f in er.brief_completeness(brief) if f.rule not in skip]
+    return {"brand_voice": voice.as_dict(), "brief_findings": tuple(found)}
 
 
 # ---- A15 / C096 -------------------------------------------------------------------------------
@@ -181,6 +225,7 @@ class DraftInput(SkillModel):
     tone: tuple[str, ...]
     platform: str
     max_graph_steps: int = Field(default=4, ge=2, le=6)
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class DraftOutput(SkillModel):
@@ -218,15 +263,21 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     task = ModelTask(
         task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
-        max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points)},
-        evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + tuple(
+        max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points),
+                                          **wording.parameters(), **brand_voice.model_parameters(inp.voice)},
+        on_invalid="hold", claim_gate="standard",  # Mission 38 lane C: the copy feeds adaptation/review
+        style_ids=_style_ids(inp.tone, "brand.tone"),
+        evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + _style_evidence(
+            "brand.tone", inp.tone, "db:memory_items tone (approved)", tenant, brand) + tuple(
             EvidenceItem(evidence_id=eid, text=txt, provenance=prov, trusted=False, tenant_id=tenant, brand_id=brand)
             for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
-                                   ("request.topic", inp.topic, "request:objective topic")) if txt))
+                                   ("request.topic", inp.topic, "request:objective topic")) if txt)
+        + brand_voice.model_evidence(inp.voice, tenant, brand))
     mt = run_model_task(rt, task, fallback=lambda: DraftModelOutput(
-        intro=f"A short learning note on {inp.topic}.",
+        intro=wording.line(brand_voice.say(inp.voice, "note_intro", f"A short learning note on {inp.topic}.", inp.topic), inp.topic),
         points=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in inp.key_points),
-        closing="Save this note and review it before your next session."))
+        closing=wording.line(brand_voice.say(inp.voice, "note_closing", "Save this note and review it before your next session."),
+                             wording.closing(inp.topic))))
     copy: DraftModelOutput = mt.output  # type: ignore[assignment]
     intro, closing = copy.intro, copy.closing
 
@@ -238,7 +289,10 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     def compose(state: _DraftState) -> dict:
         r = rt.generate(f"Compose: {inp.title}")
         bullets = "\n".join(f"• {p.text}" for p in copy.points)
-        body = f"*{inp.title}*\n\n{intro}\n\n{bullets}\n\n{closing}"
+        parts = [f"*{inp.title}*", intro, bullets, closing]
+        if wording.hindi():  # no Hindi line for it: the topic is not said twice
+            parts = [x for x in parts if x.lower() != inp.title.lower()]
+        body = "\n\n".join(parts)
         return {"body": body, "steps": state["steps"] + 1,
                 "refs": state["refs"] + ["mock:" + hashlib.sha256(r.output.encode()).hexdigest()[:16]]}
 
@@ -575,3 +629,36 @@ IMPLEMENTATIONS = IMPLEMENTATIONS + FM1_SUPPORTING_IMPLEMENTATIONS
 SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
     (i.role_id, i.capability_id) for i in FM1_SUPPORTING_IMPLEMENTATIONS)
 # end Final mission fm-1-capabilities
+
+# Mission 40 recovery S6B: W15/W17 format variants of existing pairs (skills_m40r_journey: A35 C044 at W15 step 3,
+# A36 C125 / C126 at W15 step 5, A36 C122 at W17 step 1). Supersets of the pinned defaults; no new pair.
+from brain_nexus.agents.central_brain.skills_m40r_journey import S6B_JOURNEY_IMPLEMENTATIONS  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + S6B_JOURNEY_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in S6B_JOURNEY_IMPLEMENTATIONS)
+# end Mission 40 recovery S6B
+
+# Mission 40 recovery S6A: RC4 creative placements (skills_m40r_creative). Format variants of W08/W09/W10 steps
+# (A18 C023 W08/W09, A20 C024 W08/W09, A22 C033 W08/W09 on the claims-wired C039 inspection, A19 C051 W08, A18 C022
+# W10, A20 C056 W10, A22 C039 W10) and two media runs (A22 C063 W10, A43 C030 W12). No new (role, capability) pair:
+# the execution policy and the 141 implemented capabilities are unchanged; only declared workflows grow.
+from brain_nexus.agents.central_brain.skills_m40r_creative import s6a_implementations  # noqa: E402
+
+S6A_CREATIVE_IMPLEMENTATIONS = s6a_implementations(IMPLEMENTATIONS)
+IMPLEMENTATIONS = IMPLEMENTATIONS + S6A_CREATIVE_IMPLEMENTATIONS
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset(
+    (i.role_id, i.capability_id) for i in S6A_CREATIVE_IMPLEMENTATIONS)
+# end S6A
+
+# Mission 41 S7: the remaining RC4 A28 / A38 placements (skills_m41_s7): A28 C036 at W08/W09 step 6, A28 C027 at W10
+# step 5 / W11 step 6 / W12 step 3, A38 C048 at W13 step 6 / W17 step 3, A38 C127 at W16 step 3 / W18 step 1, A38 C062
+# and C103 at W04 step 3, each a format variant of its step's default. No new (role, capability) pair: the execution
+# policy and the 141 implemented capabilities are unchanged; only declared workflows grow.
+from brain_nexus.agents.central_brain.skills_m41_s7 import s7_implementations  # noqa: E402
+
+S7_IMPLEMENTATIONS = s7_implementations(AdaptInput, AdaptOutput, adapt_for_channel)
+if not {(i.role_id, i.capability_id) for i in S7_IMPLEMENTATIONS} <= SANDBOX_EXECUTION_POLICY:  # never widen
+    raise RuntimeError("S7 placements must reuse authorized pairs only")
+IMPLEMENTATIONS = IMPLEMENTATIONS + S7_IMPLEMENTATIONS
+# end Mission 41 S7

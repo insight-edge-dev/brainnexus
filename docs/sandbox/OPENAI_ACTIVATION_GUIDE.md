@@ -2,7 +2,7 @@
 
 This is the single guide for the first real OpenAI evaluation. It replaces the step lists in `B7_A`, `B8_A`, `B9_1` and `OPENAI_STAGING_EVALUATION.md`.
 
-The evaluation is **two requests**: 1 TEXT and 1 STRUCTURED, both on `gpt-6-luna` with 16 output tokens each. The worst case is **1,200 µcr (≈ USD 0.0012)**, and the GO caps the run at 2,000 µcr.
+The evaluation is **two requests**: 1 TEXT and 1 STRUCTURED, both on `gpt-6-luna` with 16 output tokens each. The worst case is **1,750 µcr (≈ USD 0.00175)**, and the GO caps the run at 2,000 µcr. (Home lane A, 2026-12-21: the strict bound now prices input at the cache-write rate and adds per-bucket 1k-token rounding headroom, so it dominates every possible settlement; it was 1,200 µcr, which a cache-write-heavy answer could exceed. See `LANE_A_OPENAI_HOME.md`.)
 
 It is **not** a production GO. T19, T47, T50 and T51 stay pending, and production stays on HOLD.
 
@@ -86,3 +86,20 @@ Two items are refused until the owner adds bounds that are not published:
 - **Image *input*.** It needs `image_input_max_units_per_image` on the model's rate, because the vision multiplier for `gpt-6-luna` and `gpt-6.2-sol` is not published.
 
 Rollback: revoke ALL, then delete `.local/providers.json` and `.local/provider_gateway.json`, or restore their `.bak-*` copies.
+
+## Home lane A additions (2026-12-21; AI-run, sandbox; details in `LANE_A_OPENAI_HOME.md`)
+
+- **Docs re-read** (AI_DOCS_READ 2026-12-21, `openai_models.example.json` → `reverification_home_a`): image generation,
+  images reference, gpt-image-2.6-flare, structured outputs, gpt-6-luna and gpt-6.2-sol pages. No model id or price
+  changed. Pricing, deprecations, error codes, rate limits, embeddings and realtime pages could not be fetched in this
+  lane; their facts are carried forward from `reverification_fm2` and stay PENDING_OWNER re-check.
+- **Image sizes.** The gateway now accepts only the documented sizes for `openai` (auto, the three standard sizes, or
+  custom WxH with edges multiples of 16, ≤ 3840, aspect 1:3..3:1, 655,360..8,294,400 px) and refuses the rest with a
+  stable code. Delivery frames map to a provider size with `model_routing.provider_image_size_for_frame`. Cost
+  ceilings still exist only for the standard sizes.
+- **Strict schemas.** OpenAI STRUCTURED/REASONING requests are refused before reservation when the schema breaks the
+  strict-mode limits (root object, all properties required, `additionalProperties: false`, ≤ 10 levels, ≤ 5,000
+  properties, ≤ 1,000 enum values).
+- **Retry-After.** A Retry-After longer than `retry_after_cap_s` (default 30 s) now stops the request (released, not
+  charged) instead of retrying early at the cap.
+- Nothing here authorizes a request. Paid execution stays OFF; cap 0.

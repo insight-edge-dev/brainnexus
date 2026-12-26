@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.agents.central_brain.youtube_profiles import ProposedYouTubeCreativeProfile
+from brain_nexus.media.presenter_models import PresenterJob  # home lane B
 from brain_nexus.media.render.pipelines import RenderBundle
 from brain_nexus.media.rights import RightsDecision
 from brain_nexus.media.store import StoredAsset
@@ -176,6 +177,14 @@ class PresenterVideoResponse(_Out):
     publish: Literal["BLOCKED"]
     approval_effect: Literal["NONE"]
     synthetic: bool
+    # home lane B: durable job (None when only prepared), duplicate replay flag, estimated worst-case cost bound
+    job: PresenterJob | None = None
+    duplicate: bool = False
+    cost_bound_microcredits: int | None = None
+    rate_source: str | None = None
+    cost_note: str | None = None
+    # home lane B: per clip / per generated video (one call = one clip); multi-clip: POST .../presenter/estimate
+    cost_estimate: dict[str, Any] | None = None
 
 
 class PublishEligibility(_Out):
@@ -185,11 +194,43 @@ class PublishEligibility(_Out):
     approval_effect: Literal["NONE"]
 
 
+class MediaStorageObject(_Out):
+    """Mission 41 lane B: the provider identity of a stored object (``media_storage_objects``). Identity = public
+    id + version + sha256; a delivery URL is never part of it (bytes go through the authorized routes)."""
+    provider: Literal["cloudinary"]
+    public_id: str
+    resource_type: Literal["image", "video", "raw"]
+    delivery_type: Literal["authenticated", "private"]
+    version: int
+    bytes: int
+    etag: str | None = None
+    format: str | None = None
+    synthetic: bool
+
+
+class MediaStorageUsage(_Out):
+    """Mission 41 lane B: Cloudinary usage of the brand from the NON_BILLABLE usage ledger. ``None`` = not reported
+    (never zero); prices are PENDING_OWNER."""
+    provider: Literal["cloudinary"]
+    uploads: int
+    uploads_uncertain: int
+    uploaded_bytes: int | None = None
+    deliveries: int
+    delivered_bytes: int | None = None
+    client_urls_issued: int
+    purges: int
+    stored_objects: int
+    stored_bytes: int | None = None
+    derived_operations: int | None = None
+    price: Literal["PENDING_OWNER"]
+    billing_scope: Literal["NON_BILLABLE"]
+
+
 class MediaAssetRecord(_Out):
     asset_id: str
     sha256: str
     brand_id: str
-    backend: Literal["local", "s3"]
+    backend: Literal["local", "s3", "cloudinary"]
     storage_key: str
     mime_type: str | None = None
     kind: str | None = None
@@ -206,16 +247,19 @@ class MediaAssetRecord(_Out):
     retention_days: int
     expires_at: str | None = None
     expired_by_date: bool
-    state: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+    state: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING", "PURGED"]
     registered_by: str
     registered_human: bool
     created_at: str | None = None
+    storage_object: MediaStorageObject | None = None  # Mission 41 lane B
+    asset_role: str | None = None  # Mission 43: what the asset is; None = not recorded
+    on_hold: bool = False          # Mission 43: a legal hold blocks delete, expiry and purge
 
 
 class LifecycleEvent(_Out):
     event_id: str
-    event: Literal["REGISTERED", "SOFT_DELETED", "RESTORED", "EXPIRED", "PURGE_REQUESTED"]
-    state_after: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING"]
+    event: Literal["REGISTERED", "SOFT_DELETED", "RESTORED", "EXPIRED", "PURGE_REQUESTED", "PURGED"]
+    state_after: Literal["ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING", "PURGED"]
     actor_id: str
     actor_human: bool
     reason: str | None = None
@@ -226,13 +270,56 @@ class AssetLifecycleResponse(_Out):
     asset: MediaAssetRecord
     history: list[LifecycleEvent]
     publish: PublishEligibility
-    physical_purge: Literal["OWNER_OPERATION_PENDING"] = "OWNER_OPERATION_PENDING"
+    physical_purge: Literal["OWNER_OPERATION_PENDING", "PURGED_BY_OPERATOR"] = "OWNER_OPERATION_PENDING"
     synthetic: Literal[True] = True
+
+
+class RightsSource(_Out):
+    sha256: str
+    source: str
+    decision: Literal["CLEARED", "RESTRICTED", "REVOKED"] | None
+    decision_id: str | None
+    uses: list[str]
+    expires_at: str | None
+
+
+class EffectiveRights(_Out):
+    status: Literal["CLEARED", "BLOCKED"]
+    uses: list[str]  # the platforms every real source is cleared for
+    expires_at: str | None
+    reasons: list[str]
+    sources: list[RightsSource]
+
+
+class RightsDecisionRecord(_Out):
+    decision_id: str
+    decision: Literal["CLEARED", "RESTRICTED", "REVOKED"]
+    uses: list[str]
+    evidence_ref: str | None
+    licensor: str | None
+    expires_at: str | None
+    reason: str
+    decided_by: str
+    created_at: str
+
+
+class MediaRightsResponse(_Out):
+    """Human rights decisions on one asset (append-only) and what they allow now. Approves and publishes nothing."""
+
+    asset_sha256: str
+    source: str
+    synthetic: bool
+    registered_by: str
+    decidable: bool  # real source media only: a render inherits, a synthetic asset has no rights
+    effective: EffectiveRights
+    history: list[RightsDecisionRecord]
+    approval_effect: Literal["NONE"] = "NONE"
 
 
 class LifecycleListResponse(_Out):
     items: list[MediaAssetRecord]
-    store_backend: Literal["local", "s3"]
+    store_backend: Literal["local", "s3", "cloudinary"]
+    storage_usage: MediaStorageUsage | None = None  # Mission 41 lane B: None when no Cloudinary usage is recorded
     synthetic: Literal[True] = True
 
 
@@ -242,7 +329,8 @@ class LifecycleExpireResponse(_Out):
 
 
 __all__ += ["AssetLifecycleResponse", "ImageGenerateResponse", "PresenterVideoResponse", "LifecycleEvent", "LifecycleExpireResponse",
-            "LifecycleListResponse", "MediaAssetRecord", "PublishEligibility", "SubtitleSyncResponse"]
+            "LifecycleListResponse", "MediaAssetRecord", "MediaStorageObject", "MediaStorageUsage",
+            "PublishEligibility", "SubtitleSyncResponse"]
 
 
 # ---- Batch 9 lane 4: renderer capabilities, brand templates, retention ------------------------------------------

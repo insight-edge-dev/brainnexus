@@ -24,9 +24,9 @@ test("connected mode indicator and backend health on dashboard", async ({ page }
   await expect(page.getByTestId("backend-health")).toContainText("database ok");
   await expect(page.getByTestId("backend-health")).toContainText("Temporal");
   await expect(page.getByTestId("actor-context")).toContainText("sandbox-operator");
-  await expect(page.getByTestId("scope-validation")).toContainText("scope validation: PASSED");
+  await expect(page.getByTestId("scope-validation")).toContainText("Access checked by the server");
   await expect(page.getByTestId("brand-list")).toContainText("Brand A (synthetic)");
-  await expect(page.getByTestId("approvals-waiting")).toContainText("pending");
+  await expect(page.getByTestId("approvals-waiting")).toContainText(/\d+ waits? for a decision/);
   expect(external).toEqual([]);
 });
 
@@ -36,9 +36,9 @@ test("connected platforms come from /sandbox/v1/channels (19 rows, live OFF)", a
   await expect(page.getByTestId("platform-row")).toHaveCount(19, { timeout: 15_000 });
   await expect(page.locator("[data-testid=platform-row][data-platform=whatsapp]")).toHaveCount(7);
   await expect(page.locator("[data-testid=platform-row][data-platform=youtube]")).toHaveCount(3);
-  const live = page.getByTestId("live-publish-control");
+  const live = page.getByTestId("live-publish-state"); // Mission 43: a statement on every row, no button that does nothing
   await expect(live).toHaveCount(19);
-  for (const b of await live.all()) await expect(b).toBeDisabled();
+  for (const b of await live.all()) await expect(b).toHaveText(/Live OFF/);
 });
 
 test("connected approvals come from /sandbox/v1/approvals with HOLD signal", async ({ page }) => {
@@ -46,7 +46,14 @@ test("connected approvals come from /sandbox/v1/approvals with HOLD signal", asy
   await expect(page.getByTestId("approval-row").first()).toBeVisible({ timeout: 15_000 });
   // The seeded queue has 3 items; drafts created in Content Studio add more.
   expect(await page.getByTestId("approval-row").count()).toBeGreaterThanOrEqual(3);
+  // Mission 44: newest first, 25 on a page; the seeded signal is the oldest of the queue
   const signal = page.locator("[data-testid=approval-row][data-kind=signal]");
+  const older = page.getByTestId("approvals-older");
+  for (let i = 0; i < 40 && (await signal.count()) === 0 && (await older.isEnabled()); i++) {
+    const first = await page.getByTestId("approval-row").first().innerText();
+    await older.click();
+    await expect.poll(async () => (await page.getByTestId("approval-row").first().innerText()) !== first, { timeout: 15_000 }).toBe(true);
+  }
   await expect(signal).toHaveCount(1);
   await expect(signal.getByTestId("hold-badge")).toHaveText("HOLD");
   await expect(signal.getByTestId("approve-button")).toBeDisabled();
@@ -88,23 +95,23 @@ test("approvals: the author's own pending items cannot be decided by the author 
   }
 });
 
-test("shell: primary navigation, planned modules are not links, live health indicator", async ({ page }) => {
+test("shell: primary navigation, no entry leads nowhere, live health indicator", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
+  await nav.getByText("Team tools").click(); // Mission 44: the technical pages are folded away for the people of a client
   for (const name of ["Overview", "Content Studio", "Content Calendar", "Platforms & Channels", "Workflows", "Approvals", "Policy & Rights", "Context Handoffs", "Spend & Usage", "System Health"]) {
     await expect(nav.getByRole("link", { name })).toBeVisible();
   }
   // Batch 4: Analytics is implemented (/analytics), so it is a link now. Batch 6 lane G: Brand Memory is implemented
-  // (/memory, read-only views of /sandbox/v1/memory/*); Settings stays planned.
+  // (/memory, read-only views of /sandbox/v1/memory/*).
   await expect(nav.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
   await expect(nav.getByRole("link", { name: "Brand Memory" })).toHaveAttribute("href", "/memory");
-  for (const name of ["Settings"]) {
-    await expect(nav.getByRole("link", { name })).toHaveCount(0);
-    await expect(nav.locator(".is-planned", { hasText: name })).toContainText("Planned");
-  }
+  // Mission 44: a client's menu has the real settings page and no entry that leads nowhere
+  await expect(nav.getByRole("link", { name: "Content Settings" })).toHaveAttribute("href", "/settings/content");
+  await expect(nav.locator(".is-planned")).toHaveCount(0);
   await expect(page.getByTestId("health-indicator")).toContainText("All systems operational", { timeout: 15_000 });
   await expect(page.getByTestId("operator-profile")).toContainText("sandbox-operator");
-  for (const t of ["Production HOLD", "Live publishing OFF", "Paid usage OFF", "Spend cap ₹0", "Synthetic data", "Sandbox prototype"]) {
+  for (const t of ["Production HOLD", "Live publishing OFF", "Paid usage OFF", "Spend cap ₹0", "Test files marked TEST FIXTURE", "Sandbox prototype"]) {
     await expect(page.getByTestId("safety-banner")).toContainText(t);
   }
 });
@@ -350,6 +357,8 @@ test("content calendar loads real channels, config and entries (publishing block
   await expect(page.getByTestId("config-row")).toHaveCount(10, { timeout: 15_000 });
   await expect(page.locator("[data-testid=config-row][data-platform=whatsapp]")).toHaveCount(7);
   await expect(page.locator("[data-testid=config-row][data-platform=youtube]")).toHaveCount(3);
+  expect(await page.getByTestId("calendar-channel-row").count()).toBeLessThanOrEqual(10); // Mission 44: empty channels are folded
+  await page.getByTestId("calendar-all").check();
   await expect(page.getByTestId("calendar-channel-row")).toHaveCount(10);
   await expect(page.getByTestId("kpi-prepared")).toContainText("Prepared — not published");
   await expect(page.locator("main")).toContainText("A prepared schedule is never sent");
@@ -915,6 +924,8 @@ test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 st
   await submit.click();
   const run = page.getByTestId("production-latest").getByTestId("production-run");
   await expect(run).toBeVisible({ timeout: 200_000 });
+  // Mission 44: the request is accepted at once and a worker carries the run out; the page follows it
+  await expect(run).not.toHaveAttribute("data-status", /^(QUEUED|RUNNING)$/, { timeout: 200_000 });
   const status = (await run.getAttribute("data-status")) ?? "";
   expect(status).not.toMatch(/PUBLISHED/);
   expect(["AWAITING_APPROVAL", "COMPLETED_WITH_HOLDS", "AWAITING_EVIDENCE", "AWAITING_REVIEW"]).toContain(status);
@@ -927,6 +938,24 @@ test("production (B9-5): a whatsapp mock run starts through the BFF, shows 19 st
   // the requester may press Advance; the backend decides (an approval still pending keeps the run waiting)
   expect(external).toEqual([]);
 });
+
+// Mission 38 closure: platform pages against the real backend. The default connected principal is not a platform
+// admin, so the backend must refuse (PLATFORM_ADMIN_REQUIRED) and the page must say "not permitted"; it must never
+// show tenant data, a connection error, or a sample in its place.
+for (const path of ["/platform", "/platform/clients", "/platform/plans"]) {
+  test(`mission 38: ${path} for a non-platform-admin principal is refused by the backend and shown as not permitted`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const external = await loopbackOnly(page);
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("main h1").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("connection-error")).toHaveCount(0);
+    const denied = page.getByTestId("access-denied");
+    await expect(denied).toBeVisible();
+    await expect(denied).toContainText("PLATFORM_ADMIN_REQUIRED");
+    expect(external).toEqual([]);
+  });
+}
 
 test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ request }) => {
   const r = await request.get("/api/dev-principal");
@@ -943,7 +972,15 @@ test("dev principal (B9-5): the BFF lists labels only, never a token", async ({ 
 const ALL_PAGES = ["/", "/studio", "/calendar", "/production", "/media", "/demo", "/platforms", "/workflows", "/runs",
   "/onboarding", "/pipeline", "/articles", "/research", "/recovery", "/continuity", "/lifecycle", "/approvals", "/policy",
   "/handoffs", "/evidence", "/think-tank", "/prompts", "/factory", "/security", "/memory", "/cockpit", "/analytics",
-  "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin"];
+  "/budget", "/spend", "/usage", "/credits", "/providers", "/readiness", "/health", "/session", "/admin",
+  // Mission 38 closure: the Mission 37/38 Studio and multi-client pages were only covered against fixture backends;
+  // the connected run had been served a stale build without them. Same checks against the real backend.
+  "/automations", "/workspace",
+  // Mission 39 lane G: pages and workspace tabs whose backend routes exist (YouTube, publishing engine, invitations,
+  // member lifecycle, providers, workers). A section the principal may not read renders "not permitted" inline, never
+  // a connection error. The OAuth callback page without a state sends nothing.
+  "/platform/readiness", "/workspace?tab=connections", "/workspace?tab=publishing", "/workspace?tab=team",
+  "/workspace?tab=analytics", "/oauth/youtube/callback"];
 for (const path of ALL_PAGES) {
   test(`final mission: ${path} loads its panels from the backend with no connection or wire-contract error`, async ({ page }) => {
     test.setTimeout(60_000);

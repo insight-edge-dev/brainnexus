@@ -336,9 +336,10 @@ class W13Input(_Row):
     actions: _many(RequestedAction, 50) = ()  # type: ignore[valid-type]
     search_console_rows: _many(GscRow, 400) = ()  # type: ignore[valid-type]
     design: Literal["none", "pre_post", "controlled"] = "none"
-    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities
+    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities. Mission 41 S7:
+    # ``followup_metric_definitions`` runs step 6 as A38 C048 (skills_m41_s7)
     variant: Literal["cannibalization", "sitemap", "structured_data", "page_experience", "image_seo", "video_seo",
-                     "content_freshness"] | None = None
+                     "content_freshness", "followup_metric_definitions"] | None = None
 
 
 class InviteIn(_Row):
@@ -373,8 +374,11 @@ class W15Input(_Row):
     funnel_events: _many(FunnelEvent, 50) = ()  # type: ignore[valid-type]
     # Batch 8 lane E: one W15 format variant (skills_b8e_journey); None keeps the default capabilities
     # Batch 9 lane 2: + "whatsapp_invite" (A33 C101, skills_b9b_journey) and its optional ``invites`` rows
+    # Mission 40 recovery S6B: + "cta_copy_placement" (A35 C044), "conversion_ingestion" (A36 C125) and
+    # "attribution_privacy" (A36 C126) (skills_m40r_journey; no new request rows)
     variant: Literal["playlists", "end_screen", "youtube_diagnostics", "whatsapp_channel_review",
-                     "whatsapp_invite"] | None = None
+                     "whatsapp_invite", "cta_copy_placement", "conversion_ingestion",
+                     "attribution_privacy"] | None = None
     invites: _many(InviteIn, 20) = ()  # type: ignore[valid-type]
 
 

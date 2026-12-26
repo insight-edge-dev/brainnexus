@@ -6,57 +6,6 @@ import { Icon, type IconName } from "../ui/Icon";
 import { EmptyState, statusTone } from "../ui/primitives";
 import { SyntheticLabel } from "../SyntheticLabel";
 
-/* ---------------- Pipeline ---------------- */
-
-type StageState = "live" | "preview" | "held" | "planned";
-const STAGES: { name: string; desc: string; state: StageState; tag: string }[] = [
-  { name: "Content Request", desc: "Brief, brand and channel captured via the sandbox API", state: "live", tag: "Sandbox" },
-  { name: "Ideation", desc: "Topic research and angle suggestions", state: "planned", tag: "Planned" },
-  { name: "Generation", desc: "Draft from the mock AI provider inside a Temporal workflow", state: "live", tag: "Sandbox" },
-  { name: "Optimization", desc: "Synthetic optimization proposal returned with each draft", state: "preview", tag: "Preview" },
-  { name: "Approval", desc: "Human approval queue; signals stay on HOLD", state: "live", tag: "Sandbox" },
-  { name: "Publishing", desc: "Live publishing OFF; sandbox receipts only", state: "held", tag: "Held" },
-  { name: "Analytics", desc: "Performance feedback loop", state: "planned", tag: "Planned" },
-];
-
-export function PipelineCard() {
-  return (
-    <section className="card" data-testid="pipeline">
-      <div className="card-head">
-        <div>
-          <h2>Content automation pipeline</h2>
-          <p>Stages implemented in the sandbox are highlighted. Nothing reaches a real platform.</p>
-        </div>
-        <div className="chip-row">
-          <span className="badge badge-accent">Sandbox</span>
-          <span className="badge badge-info">Preview</span>
-          <span className="badge badge-bad">Held</span>
-          <span className="badge badge-neutral">Planned</span>
-        </div>
-      </div>
-      <div className="card-body">
-        <ol className="pipeline">
-          {STAGES.map((s, i) => {
-            const cls = s.state === "live" ? "is-live" : s.state === "planned" ? "is-planned" : s.state === "held" ? "is-held" : "";
-            const badge =
-              s.state === "live" ? "badge-accent" : s.state === "preview" ? "badge-info" : s.state === "held" ? "badge-bad" : "badge-neutral";
-            return (
-              <li key={s.name} className={`stage ${cls}`} data-stage-state={s.state}>
-                <span className="stage-num">STEP {i + 1}</span>
-                <span className="stage-name">{s.name}</span>
-                <span className="stage-desc">{s.desc}</span>
-                <span>
-                  <span className={`badge ${badge}`}>{s.tag}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
 /* ---------------- Platforms ---------------- */
 
 export interface ChannelLike {
@@ -65,9 +14,6 @@ export interface ChannelLike {
   state: string;
   live_enabled?: boolean;
 }
-
-/** Approved planning scope (owner decision). Shown next to the configured counts returned by the API. */
-export const APPROVED_SCOPE: Record<string, number> = { whatsapp: 7, youtube: 3 };
 
 export function platformCounts(rows: ChannelLike[]) {
   const by = (p: string) => rows.filter((r) => r.platform === p);
@@ -98,7 +44,6 @@ function PlatformCard({
   live: number;
   connection: ReactNode;
 }) {
-  const approved = APPROVED_SCOPE[platform];
   return (
     <div className="card platform-card is-interactive" data-testid={`platform-card-${platform}`}>
       <div className="platform-id">
@@ -107,66 +52,60 @@ function PlatformCard({
         </span>
         <div>
           <h3>{platformLabel(platform)}</h3>
-          <span className="cell-sub">Approved scope · {approved} channels</span>
+          <span className="cell-sub">{configured} channel{configured === 1 ? "" : "s"}</span>
         </div>
         <span className="spacer" />
-        <span className="badge badge-warn">Live OFF</span>
+        {/* derived from the returned records, not assumed */}
+        {live > 0 ? (
+          <span className="badge badge-bad" data-testid={`platform-live-${platform}`}>{live} live (unexpected)</span>
+        ) : (
+          <span className="badge badge-neutral" data-testid={`platform-live-${platform}`}>Publishing off</span>
+        )}
       </div>
       <dl className="platform-stats">
         <div className="platform-stat">
-          <dt>Configured</dt>
+          <dt>Channels</dt>
           <dd>{configured}</dd>
         </div>
         <div className="platform-stat">
-          <dt>In scope</dt>
+          <dt>Can be planned</dt>
           <dd>
             {inScope}
-            <span className="muted small"> / {approved}</span>
           </dd>
         </div>
         <div className="platform-stat">
-          <dt>Live enabled</dt>
+          <dt>Publishing</dt>
           <dd>{live}</dd>
         </div>
       </dl>
       <div className="chip-row small">
-        <span className="pill">
-          <Icon name="lock" size={13} /> Sandbox delivery only
-        </span>
         {connection}
       </div>
     </div>
   );
 }
 
-export function PlatformOverview({ rows, connection }: { rows: ChannelLike[]; connection: ReactNode }) {
+export function PlatformOverview({ rows, connection }: { rows: ChannelLike[]; connection: (platform: "whatsapp" | "youtube") => ReactNode }) {
   const c = platformCounts(rows);
   return (
     <section className="card" data-testid="platform-overview">
       <div className="card-head">
         <div>
-          <h2>Platform overview</h2>
+          <h2>Your channels</h2>
           <p>
-            {c.total} channel records returned · {c.inScope} in the approved planning scope · {c.live} live
+            {c.inScope} channel{c.inScope === 1 ? "" : "s"} can be planned{c.live ? ` · ${c.live} publishing` : ""}
           </p>
         </div>
         <Link href="/platforms" className="btn btn-sm">
-          View channels <Icon name="arrow" size={14} />
+          All channels <Icon name="arrow" size={14} />
         </Link>
       </div>
       <div className="card-body stack">
         <div className="grid grid-2">
-          <PlatformCard platform="whatsapp" {...c.whatsapp} connection={connection} />
-          <PlatformCard platform="youtube" {...c.youtube} connection={connection} />
+          <PlatformCard platform="whatsapp" {...c.whatsapp} connection={connection("whatsapp")} />
+          <PlatformCard platform="youtube" {...c.youtube} connection={connection("youtube")} />
         </div>
-        <div className="notice">
-          <Icon name="ban" size={16} />
-          <div>
-            <strong>{c.disabled} other platforms disabled</strong> (Instagram, Facebook, X, LinkedIn, Telegram, TikTok,
-            Pinterest, Threads) · {c.pendingDecision} awaiting owner decision. Disabled platforms are listed for
-            completeness and are not authorized channels.
-          </div>
-        </div>
+        {c.disabled + c.pendingDecision > 0 ? <p className="small muted" style={{ margin: 0 }}>Other platforms cannot be used yet.</p> : null}
       </div>
     </section>
   );
@@ -190,7 +129,7 @@ export function ApprovalPreview({ items, total }: { items: ApprovalLike[]; total
         <div>
           <h2>Approval queue</h2>
           <p>
-            {items.length} pending of {total} · synthetic sandbox items <SyntheticLabel />
+            {items.length} of {total} wait <SyntheticLabel />
           </p>
         </div>
         <Link href="/approvals" className="btn btn-sm">
@@ -235,10 +174,10 @@ export function ApprovalPreview({ items, total }: { items: ApprovalLike[]; total
 /* ---------------- Health ---------------- */
 
 const SERVICES: { key: "api" | "database" | "temporal" | "objectstore"; name: string; desc: string; icon: IconName }[] = [
-  { key: "api", name: "FastAPI", desc: "Sandbox API /sandbox/v1", icon: "server" },
-  { key: "database", name: "PostgreSQL", desc: "Forced RLS · pgvector", icon: "database" },
-  { key: "temporal", name: "Temporal", desc: "Durable workflow engine", icon: "workflows" },
-  { key: "objectstore", name: "Object storage", desc: "S3-compatible (Garage)", icon: "box" },
+  { key: "api", name: "Application", desc: "Answers every page", icon: "server" },
+  { key: "database", name: "Database", desc: "Keeps every record", icon: "database" },
+  { key: "temporal", name: "Workflow engine", desc: "Runs the production steps", icon: "workflows" },
+  { key: "objectstore", name: "File storage", desc: "Keeps pictures, sound and video", icon: "box" },
 ];
 
 export function serviceStatuses(h: HealthResponse): Record<string, string> {
@@ -252,11 +191,11 @@ export function HealthPanel({ health, testId = "backend-health" }: { health: Hea
       <div className="card-head">
         <div>
           <h2>System health</h2>
-          <p>Live from GET /sandbox/v1/system/health</p>
+          <p>Asked from each service a moment ago</p>
         </div>
         <span className={`pill ${health.status === "ok" ? "ok" : "warn"}`}>
           <span className={`dot ${health.status === "ok" ? "ok" : "warn"}`} aria-hidden="true" />
-          {health.status === "ok" ? "Operational" : "Degraded"}
+          {health.status === "ok" ? "All work" : "Partly working"}
         </span>
       </div>
       <ul className="list">
@@ -285,7 +224,7 @@ export function HealthPanel({ health, testId = "backend-health" }: { health: Hea
           </span>
           <div className="grow">
             <div className="list-title">Watchdog</div>
-            <div className="list-sub">Worker heartbeat: {health.worker_heartbeat}</div>
+            <div className="list-sub">Looks after the services and reports failures</div>
           </div>
           <span className={`pill ${health.watchdog_last_seen ? "ok" : ""}`}>
             <span className={`dot ${health.watchdog_last_seen ? "ok" : "idle"}`} aria-hidden="true" />
@@ -294,8 +233,7 @@ export function HealthPanel({ health, testId = "backend-health" }: { health: Hea
         </li>
       </ul>
       <div className="card-foot">
-        Overall {health.status} · database {health.database} · Temporal {health.temporal} · object store {health.objectstore} ·
-        checked {formatUtc(health.checked_at)}
+        Checked {formatUtc(health.checked_at)}
       </div>
     </section>
   );
@@ -318,13 +256,12 @@ export function ActivityFeed({ items, now }: { items: ActivityItem[]; now?: (ts:
       <div className="card-head">
         <div>
           <h2>Recent activity</h2>
-          <p>Workflow executions, content requests, sandbox receipts and audit events</p>
+          <p>Newest first</p>
         </div>
       </div>
       {items.length === 0 ? (
         <EmptyState icon="activity" title="No activity recorded yet" testId="activity-empty">
-          The sandbox has no workflow runs, receipts or audit events in this scope. Create a draft in Content Studio to
-          start one.
+          Runs, drafts and deliveries appear here as soon as there are some.
         </EmptyState>
       ) : (
         <ul className="list">

@@ -36,6 +36,8 @@ sys.path.insert(0, str(ROOT / "apps" / "backend" / "src"))
 os.environ.setdefault("BN_CONFIG_FILES", "0")
 
 from brain_nexus.agents.central_brain import planner as P  # noqa: E402
+from brain_nexus.agents.central_brain.proposed_annex import BY_TRIPLE as ANNEX_BY_TRIPLE  # noqa: E402
+from brain_nexus.agents.central_brain.proposed_annex import TESTS as ANNEX_TESTS  # noqa: E402
 from brain_nexus.agents.central_brain.runtime_paths import entry_points, primary  # noqa: E402
 from brain_nexus.agents.central_brain.service import default_registry  # noqa: E402
 
@@ -107,6 +109,21 @@ def load_h0() -> tuple[list[dict], dict[str, dict], list[dict]]:
     return tr, tickets, tasks
 
 
+def load_query_leaf_evidence() -> dict[str, tuple]:
+    """Mission 39 lane J: the per-leaf technical evidence table (``QL`` in ``tools/sandbox/rc4_requirements_m38.py``:
+    id -> (status, paths, tests, ...)). Paths and IDs only; the classification of a requirement row never changes
+    here (formal acceptance still needs PRIVATE_ACTUAL evidence and a named distinct verifier)."""
+    import importlib.util
+
+    path = ROOT / "tools/sandbox/rc4_requirements_m38.py"
+    spec = importlib.util.spec_from_file_location("bn_rc4_requirements_m38", path)
+    if spec is None or spec.loader is None:
+        return {}
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return dict(getattr(mod, "QL", {}))
+
+
 def classify_triple(reg, eps, r: str, c: str, w: str) -> tuple[str, str, str, str, str, str, str]:
     """(classification, execution_status, implementation, runtime, tests, dependency, gate)."""
     cap = reg.capabilities[c]
@@ -120,6 +137,15 @@ def classify_triple(reg, eps, r: str, c: str, w: str) -> tuple[str, str, str, st
             return (DS, "NOT_IMPLEMENTED", "-", "-", "-",
                     f"client scope: {cap.platform} OFF/EXCLUDED (CLIENT_SCOPE_MAPPING.json); publish gate denies "
                     f"PLATFORM_DISABLED", "approved isolation evidence (L00 + independent reviewer)")
+        if (r, c, w) in ANNEX_BY_TRIPLE:  # Mission 43: opt-in advisory run, never a plan step; the decision stays open
+            a = ANNEX_BY_TRIPLE[(r, c, w)]
+            return (PFA, "EXECUTABLE_PROPOSED_ANNEX", f"{impl_any.handler.__module__.replace('brain_nexus.', '')}:"
+                    f"{getattr(impl_any.handler, '__qualname__', '?')}",
+                    f"proposed_annex: {a.proposal_id} (PROPOSED, reads a {a.source_workflow_id} run; "
+                    "POST /sandbox/v1/brain/proposed-annexes/{proposal_id}/runs)",
+                    "2: " + "; ".join(ANNEX_TESTS), "PROPOSED advisory annex, not a placement: owner/L00 decision "
+                    "PENDING (RC4_PLACEMENT_DECISIONS.json); opt-in, OFF by default and in staging/production",
+                    "owner/L00 routing decision; " + REVIEW_GATE)
         if impl_any is not None:
             return (BEA, "IMPLEMENTED_OTHER_WORKFLOWS", f"{impl_any.handler.__module__}", "-",
                     f"{len(impl_any.tests)} tests (other workflows)", UNDECLARED_REASON, "owner/L00 routing decision")
@@ -269,6 +295,7 @@ def main() -> int:
             execution_status=f"official status {t.get('status', '-')}", external_dependency=dep,
             applicable_gate=gates.get(tid, REVIEW_GATE), classification=cls)
 
+    qa_tech = load_query_leaf_evidence()
     for q in tr:
         if q["group"] in ("inherited.acceptances.capability", "inherited.roles"):
             continue  # covered by the capability and role rows above
@@ -284,12 +311,18 @@ def main() -> int:
         else:
             cls, dep = PFA, (f"requires {'PRIVATE_ACTUAL ' if q['group'].startswith('team_query') else ''}evidence "
                              f"and a named distinct verifier ({q.get('official_evidence_state', 'PENDING')})")
+        loc, tests = "see related ticket rows", "-"
+        status = f"{n_exec}/{len(rel_caps)} related capabilities executable in the sandbox"
+        leaf = qa_tech.get(q["id"]) if not rel_caps else None
+        if leaf is not None:  # Mission 39 lane J: query leaves with no related ticket use the technical evidence map
+            loc, tests = (" ".join(leaf[1]) or "-"), (" ".join(leaf[2]) or "-")
+            status = f"technical part: {leaf[0]} (tools/sandbox/rc4_requirements_m38.py QL)"
         add(row_type="requirement", requirement_id=q["id"], ticket_id=f"{len(rel)} related tickets",
             task_ids=" ".join(q.get("related_tasks", [])) or "-", role_id=q.get("owner_role", "-") or "-",
             capability_id="-", workflow_id=" ".join(q.get("workflows", []) or []) or "-",
-            platform=q.get("platform") or "-", implementation_location="see related ticket rows",
-            runtime_entry_point="-", test_coverage="-",
-            execution_status=f"{n_exec}/{len(rel_caps)} related capabilities executable in the sandbox",
+            platform=q.get("platform") or "-", implementation_location=loc,
+            runtime_entry_point="-", test_coverage=tests,
+            execution_status=status,
             external_dependency=dep, applicable_gate=REVIEW_GATE, classification=cls)
 
     out = ROOT / "docs/sandbox/TRACEABILITY_MATRIX.csv"

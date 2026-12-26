@@ -1,0 +1,32 @@
+/* Mission 44: the storyboard of a piece. One row per scene; on a phone the time stands above the scene. */
+.sb-direction { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.9rem 1.5rem; margin: 0; }
+.sb-direction dt, .sb-facts dt { color: var(--text-3); font-size: 0.78rem; }
+.sb-direction dd, .sb-facts dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+.sb-direction dd { font-size: 0.9rem; }
+.sb-direction .sb-wide, .sb-facts .sb-wide { grid-column: 1 / -1; }
+.sb-never { list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.25rem 0 0; padding: 0; }
+.sb-never li { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0.1rem 0.5rem; font-size: 0.8rem; color: var(--text-2); }
+.sb-scenes { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.sb-scene { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0.4rem 1.1rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.sb-scene:last-child { border-bottom: none; }
+.sb-scene[aria-current="true"] { background: var(--primary-soft); border-left-color: var(--primary); }
+.sb-scene[data-fits="false"] { border-left-color: var(--danger); }
+.sb-time { align-self: start; justify-self: start; display: flex; flex-direction: column; gap: 0.15rem; background: none; border: none; color: var(--text-2); font: inherit; text-align: left; padding: 0.2rem 0.3rem; margin: -0.2rem -0.3rem; border-radius: var(--radius-sm); min-height: 2.75rem; }
+button.sb-time { cursor: pointer; }
+button.sb-time:hover { background: var(--surface-3); }
+.sb-time strong { color: var(--text); }
+.sb-time .sb-at { font-size: 0.82rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+button.sb-time .sb-at { color: var(--primary-text); }
+.sb-said { margin: 0; font-size: 0.98rem; }
+.sb-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1.25rem; margin: 0; font-size: 0.85rem; }
+.sb-shots { margin: 0.35rem 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.82rem; }
+.sb-sum { white-space: normal; }
+.sb-shots li { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: 0.5rem; }
+.sb-shots .sb-at { font-variant-numeric: tabular-nums; color: var(--text-3); white-space: nowrap; }
+.sb-fit { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; font-size: 0.85rem; margin: 0; }
+.sb-fit > span:last-child { flex: 1 1 14rem; min-width: 0; }
+@media (max-width: 760px) {
+  .sb-scene { grid-template-columns: minmax(0, 1fr); padding: 0.9rem 1rem; }
+  .sb-time { flex-direction: row; gap: 0.6rem; align-items: center; }
+  .sb-facts { grid-template-columns: minmax(0, 1fr); }
+}

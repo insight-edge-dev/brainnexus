@@ -13,6 +13,7 @@ import type { SandboxState } from "../../lib/use-sandbox";
 import { ConnectionError } from "../ConnectionError";
 import { Icon } from "./Icon";
 import { LoadingState } from "./primitives";
+import { SupportDetails } from "./SupportDetails";
 
 export interface GateResource {
   state: SandboxState<unknown>;
@@ -60,13 +61,13 @@ export function ApiUnavailable({ what, reason, contract, testId = "api-unavailab
     <div className="notice warn" data-testid={testId} data-state="UNAVAILABLE">
       <Icon name="ban" size={16} />
       <div>
-        <strong>{what} is not available in this build.</strong> {reason}.
+        <strong>{what} is not available in this version.</strong> {reason}.
         {contract ? (
-          <>
-            {" "}Needed contract: <code data-testid="api-unavailable-contract">{contract}</code>.
-          </>
-        ) : null}{" "}
-        Nothing is assumed and no sample data is shown in its place.
+          <details className="support small">
+            <summary>Details for support</summary>
+            <code data-testid="api-unavailable-contract">{contract}</code>
+          </details>
+        ) : null}
         {children}
       </div>
     </div>
@@ -95,20 +96,33 @@ export function SectionState<T>({
   if (state.status === "error" && state.error) {
     const e = state.error;
     const forbidden = e.status === 403;
+    // Mission 39 lane G: a structured 404 (e.g. ACCOUNT_NOT_FOUND) is "not found", not a load failure to retry.
+    if (e.status === 404)
+      return (
+        <div className="notice warn" data-testid={testId} data-state="NOT_FOUND">
+          <Icon name="search" size={16} />
+          <div>
+            {what}: not found. {e.message}
+            <SupportDetails error={e} />
+          </div>
+        </div>
+      );
     return (
       <div className={`notice ${forbidden ? "warn" : "bad"}`} data-testid={testId} data-state={forbidden ? "FORBIDDEN" : "ERROR"}>
         <Icon name={forbidden ? "lock" : "alert"} size={16} />
         <div>
           {forbidden ? (
             <>
-              {what}: not permitted for this principal ({e.message}). The backend decides scope; nothing is shown instead.
+              {what}: your account does not have the right for it. {e.message}
+              <SupportDetails error={e} />
             </>
           ) : (
             <>
-              {what} could not be loaded: {e.message} (<code>{e.error_code}</code>).{" "}
+              {what} could not be loaded: {e.message}{" "}
               <button type="button" className="btn btn-sm" onClick={retry}>
-                Retry
+                Try again
               </button>
+              <SupportDetails error={e} />
             </>
           )}
         </div>

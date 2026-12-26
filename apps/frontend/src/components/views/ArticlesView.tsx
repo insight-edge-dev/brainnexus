@@ -13,15 +13,16 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, useActor } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W11"
+      eyebrow="Operations"
       title="Articles & Knowledge Hub"
-      subtitle="A17 builds the knowledge brief (a unique purpose; the brand's approved knowledge only), A15 drafts the structured article (every sentence keeps the ID of the approved item it restates), A16 fact-checks it, A25 derives title and description from the verified copy, A24 checks URL and canonical of the specification, A28 proposes distribution and A41 records the compliance disposition. A named human other than the requester decides in Approvals. Nothing is published, submitted, indexed or crawled."
+      subtitle="Turn approved knowledge of the brand into an article: each sentence keeps its source, facts are checked, and title and description come from the checked text. A second person approves the article. Nothing is published from here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -40,7 +41,7 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
       testId="w11-run"
       title={<>{a.title ?? "Article specification"} <SyntheticLabel /></>}
       approvalWhat="whether this article package is accepted (the website destination stays disabled)"
-      stepsFallback={<p className="muted">The W11 summary carries the brief, draft, checks and distribution below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">Below are the brief, the draft, the checks and where the article goes.</p>}
     >
       <dl className="kv">
         <dt>Purpose</dt>
@@ -103,6 +104,9 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
   );
 }
 
+/** Mission 43: specific results an article request can ask for (its `variant`). */
+const W11_VARIANTS = ["article_keyword_metadata", "glossary", "claim_ledger"] as const;
+
 function splitList(v: string): string[] {
   return v
     .split(/[\n,]/)
@@ -112,6 +116,7 @@ function splitList(v: string): string[] {
 
 function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: string; offline: boolean; rules: ArticleRulesOut; actorId: string | null; onDone: () => void }) {
   const id = useId();
+  const variant = useVariant(W11_VARIANTS);
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
   const [kind, setKind] = useState<NonNullable<ArticleCreate["resource_kind"]>>("evergreen");
@@ -126,6 +131,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ArticleResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
 
   const sec = splitList(secondary);
   const secs = splitList(sections);
@@ -158,8 +164,10 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         slug: slug || null,
         structured_data_type: schema,
         distribution_platforms: platforms,
+        ...(variant.value ? { variant: variant.value as ArticleCreate["variant"] } : {}),
       };
       setResult(await sandboxApi.createArticle(body, newKey()));
+      setAsked(body.variant ?? null);
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -178,10 +186,9 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
             {rules.duplicate_purpose_threshold}) is held. Website scope: {humanize(rules.website_scope)}.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-title`}>Title</label>
@@ -199,6 +206,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
             <label htmlFor={`${id}-aud`}>Audience</label>
             <input id={`${id}-aud`} className="input" maxLength={200} value={audience} disabled={dis} onChange={(e) => setAudience(e.target.value)} data-testid="w11-audience" />
           </div>
+          <VariantField id={`${id}-variant`} options={W11_VARIANTS} choice={variant} testId="w11-variant" disabled={dis} />
           <div className="field">
             <label htmlFor={`${id}-kind`}>Resource kind</label>
             <select id={`${id}-kind`} className="select" value={kind} disabled={dis} onChange={(e) => setKind(e.target.value as typeof kind)}>
@@ -246,13 +254,14 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         {!offline && <FormErrors errors={errors} testId="w11-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w11-submit">
-            <Icon name="file" size={14} /> {busy ? "Running article workflow…" : "Run article workflow (W11)"}
+            <Icon name="file" size={14} /> {busy ? "Running article workflow…" : "Write the article"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
         {result && (
           <SubmissionOutcome run={result} actorId={actorId} testId="w11-result" what="whether this article package is accepted">
             {result.hold_code ? <p className="muted">Hold code: {humanize(result.hold_code)}.</p> : null}
+            <VariantOutcome variant={asked} executionId={result.execution_id} />
           </SubmissionOutcome>
         )}
       </div>

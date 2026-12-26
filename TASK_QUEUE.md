@@ -2,6 +2,46 @@
 
 The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_STARTED, and all owners and reviewers are PENDING.
 
+## Mission 44 (integrated 2026-12-26; hand-over: `docs/operations/M44_MORNING_LAUNCH_HANDOFF.md`)
+- [x] All lanes merged, one migration chain to `0061`, live app upgraded with a backup, final regression, browser journeys
+- [x] An approved piece becomes a WhatsApp job with exactly its words and file; the manual release stays closed (ADR-0075)
+- [x] Small real test run by the owner (USD 3.42); its first pieces rejected, composed again
+- [ ] **Owner:** judgement of the four new versions
+- [x] Handover for the server: `AI_DEPLOYMENT_HANDOVER.md`, `handover/`; open work in `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md`
+- [ ] **Colleague:** staging server, then the gates
+- [x] The four held pieces of the full test (D-54)
+- [ ] Full real test, after the owner has accepted the small one
+- [ ] **Owner:** lasting English voice, people for the four roles, server, domain, sign-in provider, written answer from HeyGen
+- [ ] Real providers on a server (row 5 (a) of the launch runbook), T19, T47, T50, T51
+- [ ] A model that looks at finished frames (D-10)
+- [ ] Independent review of the partial RC4 requirements and of the changed counting rule (T019, T027, T062)
+
+## Mission 43 (sandbox, 2026-12-25; details in `docs/sandbox/M43_PROGRESS.md`)
+- [x] Visual workflow editor, live execution graphs with inspector and replay, Central Brain monitor
+- [x] Media library, content workspace, requests and operations in both dashboards; private client dashboard
+- [x] Creative engine in every automated run; sample gallery of 19 pieces inspected
+- [x] Category intelligence, learning events, three isolated synthetic clients on real Temporal schedules
+- [x] Provider selection per client, brand and role; one approval request for the owner
+- [x] RC4 interface map (1,002 rows) and requirement status
+- [ ] Owner: `docs/approvals/M44_OWNER_APPROVAL_REQUEST.md`; then the first single real provider run
+- [ ] Owner / L00: the 29 RC4 placement decisions (most of the 84 partial requirements depend on them)
+- [ ] Publisher worker with vault access; YouTube upload outside the gate's transaction (before any real upload)
+- [ ] Mix the real narration into the run's video once a real voice is authorized
+- [ ] Single production runs: use the requested language; accept in the background instead of in the request
+- [ ] Media jobs register the role of each output
+
+## Mission 42 (sandbox, 2026-12-24; details in `docs/sandbox/M42_PROGRESS.md`)
+- [x] YouTube refuses real delivery before sending; Cloudinary obeys the emergency stop
+- [x] Provider pictures, voices and presenter clips in finished designs, with human rights decisions (migration 0046)
+- [x] Super Admin and Client dashboard fixes
+- [x] Captions, scripts and supplied text: nothing covered, cut or repeated; no myth without its fact
+- [ ] Vertical thumbnail: use a shorter headline when the opening question is long (`V-FIT`)
+- [ ] Owner: rotate credentials, decide D1-D7, name reviewers; then the first authorized provider run
+- [ ] T18: canary, drift alarms and shadow comparison
+- [ ] Content Command Center: page in the database instead of in memory
+- [ ] Dedicated error codes for "no client" and "no brand" (the console matches the message text today)
+- [ ] Let a Super Admin open another client's media, connections and analytics pages directly
+
 ## Now (H0, humans) — consolidated in `docs/approvals/T00_APPROVAL_PACKAGE.md`
 - [x] Re-enable AMD SVM (B-08), done 2026-12-18 12:25
 - [x] **B-08 regressed again (2026-12-19, desktop)**, resolved the same day: SVM enabled, Docker up; DB backed up (`.local/backups/20261219T082338Z`) and migrated 0002 → 0006; backend 462/0 and connected integration 19/19 (checkpoint #23)
@@ -91,6 +131,94 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 - [ ] HUMAN (VPS): decisions D-0…D-12 in `docs/operations/VPS_DEPLOYMENT_PLAN.md` (purchase authorization with INR cap, IdP, domain/DNS, region, alert channel B-13, secret manager, backup storage, PITR/DBA, T13 topology, FFmpeg licence, T01 digests, object store, downsizing deviation)
 - [ ] Sandbox follow-ups: content gaps G1–G7 (`CONTENT_PRODUCTION_READINESS.md` §gaps); webhook receiver route for HeyGen; run frontend + connected tests against the added `heygen` provider; split worker entry point and FFmpeg in the production image (VPS plan)
 
+## Mission 37 follow-ups (sandbox, pre-T00; checkpoint #37)
+- [ ] HUMAN decision: K-S1 — bake `BN_ENV=production` into the frontend image (Codex review)
+- [ ] HUMAN decision: K-S5 — production workflow rejects the GitHub Actions app id as evidence signer
+- [ ] L00/human review: RLS exceptions `subscription_plans_*` and `tenants_platform_read` (migration 0023)
+- [ ] Independent human review of the Codex `3877fb3` merge (I-1) and all Mission 37 lanes
+- [ ] Decide which Central Brain tasks adopt bounded repair `on_invalid="hold"`
+- [ ] Temporal Schedule driver for the automation scheduler tick (today API-driven)
+- [ ] I-3: move W08/W09/presenter/audio render pipelines to media workers; `POST /sandbox/v1/media/distributed-renders` (contract, L00); move presenter timeline assembly into a media activity
+- [ ] `./dev.sh up` option to start core/media workers; make `.run/idp.env` loadable by `dev.sh` (JSON values are not shell-quoted)
+- [ ] Frontend: run-list `automation_id` filter (backend), edge deletion on the canvas
+- [ ] HUMAN: HeyGen/OpenAI owner records before any smoke test (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no paid request without them
+- [ ] Push/merge `development/dec21-home` — only on owner instruction
+
+## Mission 38 follow-ups (sandbox, pre-T00; checkpoint #38)
+- [x] K-S1, K-S5 applied (ADR-0069/0070 PROPOSED); plan catalogue + platform directory policies (ADR-0071 PROPOSED); Temporal Schedule driver; media workers (I-3 for media jobs); bounded repair adopted in Central Brain execution; `./dev.sh workers`; IdP env autoload
+- [ ] HUMAN/security: independent acceptance of ADR-0069..0071, migration 0029 definer functions, and the takeover fence (0031)
+- [ ] HUMAN/owner: populate `infra/deploy/release/trusted_recovery_issuers.json` (PENDING_OWNER) before any recovery evidence can verify
+- [ ] Independent human review of all Mission 38 lanes (A–I) and the central integration commits
+- [ ] Sandbox gaps:
+  - media workers: S3 artifacts, eager RUNNING status, finer progress, a media image;
+  - client maturity: `dual_independent` approval enforcement, invitation flow, auto-resume of cascade-paused schedules, media `run_id`;
+  - Central Brain: the `MAX_BRAIN_REPAIRS` decision;
+  - revocation: off-host tombstone ledger (QA501-Q07-03);
+  - observability and supply chain: `/metrics`, worker JSON logs, SBOM;
+  - Temporal: mTLS for the API-side client, periodic schedule reconcile.
+- [ ] Dependencies: `orjson` (no fix; transitive) and `pillow` CVE-2026-137940 (no fix): upgrade once a fix exists (reviewed PR)
+- [ ] Backend image hardening (PROPOSED, `docs/operations/SECURITY_VERIFICATION.md` "Base-image evaluation"):
+  - add a `watchdog serve` launcher (register then run) and switch both `sh -c` watchdog entrypoints;
+  - then adopt the distroless candidate `docs/operations/evaluations/backend-distroless.Dockerfile` (51 → 10 HIGH);
+  - run the full suite, deploy check, topology up-check and auth check against it;
+  - get review.
+- [ ] Remaining backend OS findings: 10 (libsqlite3 6, libuuid 4) even with distroless, 51 today; none has a Debian fix. Rescan on Debian updates.
+- [ ] Connected Studio edit/save end-to-end against the real backend (today: pages load live; edit flows fixture-tested only)
+- [ ] Frontend: render a 404 `NOT_FOUND` (e.g. unknown automation id) as "not found" rather than a connection error, as 403 now is
+- [ ] Agent worktrees `.claude/worktrees/agent-*` (14, all merged and clean): remove after review, unlinking the two `node_modules` junctions first (lanes H and D)
+- [ ] HUMAN: Mission 38 closure corrections to review: the earlier "integration 95/0" ran against a stale pre-Mission-37 frontend build (now 100/0 on a fresh build); main `node_modules` was damaged by `git worktree remove` and restored with `npm ci` (`docs/sandbox/M38_CLOSURE.md` §4)
+- [ ] HUMAN: OpenAI/HeyGen owner records before any smoke (`docs/sandbox/ACTIVATION_SMOKE_TESTS.md`); no billable request without them
+- [ ] Push/merge `development/dec21-home`, only on owner instruction
+
+## Mission 41 follow-ups (sandbox, pre-T00; operator-approved beyond RC4 unless an RC4 id is named)
+Single progress document: `docs/sandbox/M40R_RECOVERY_PROGRESS.md`.
+- [x] Merged locally on `development/dec21-home` (nothing pushed): PA Intelligence Hub (0040), PB Automation Studio, LB Cloudinary store (0041), LA Super Admin/Client portals + Content Command Center (0042), LD category intelligence (0043), LC creative production (0044), S6A/S6B/S7 RC4 placements, S8 PROPOSED contract schemas, LF three-client journey + isolation matrix, LI dev sign-in for both portals (`0f22e7f`), LE real-provider benchmark path on mock providers (`a6b4abb`), LH RC4 governance (`fbf2507`, migration 0045). `bn_sandbox_dev` is at `0045_rc4_governance`: backup `.local/backups/20261224T033428Z` before 0044, verified backup `.local/backups/20261224T062958Z` before 0045.
+- [x] Central fixes: defect A (three-client E2E test races, `834a528`), stale RC4 rows (W08/W09, T01, T042, TECH_GAPS), queue-mode media worker had no `BN_MEDIA_STORE_DIR` (`b662dcf`). Later central fixes:
+  - the connected sign-in spec pins the backend's actual refusal (`34198fb`);
+  - opt-in Cloudinary plumbing for queue-mode workers (`42acb64`);
+  - `/benchmark` placed in the Super Admin System group (`7007cb8`);
+  - provider readiness matrix regenerated, names only (`74df166`);
+  - RC4 reclassified from the lane H evidence (`902c2c0`).
+- [ ] HUMAN (providers): no activation record exists for OpenAI, ElevenLabs, HeyGen or Cloudinary. The exact ordered commands, maximum costs (ESTIMATED or PENDING_OWNER; AI-read prices are never admissible) and the live command are in `docs/sandbox/M41_REAL_BENCHMARK_APPROVAL_CHECKLIST.md`: prepare-config, owner-verify, authorize, billing-approve (independent approver), go. Consent records `.local/elevenlabs_voices.json` and `.local/heygen_avatars.json` are git-ignored.
+- [ ] Owner/L00 (LE decisions D1–D7, required before the live first stage can pass its own preflight):
+  - D1: a HeyGen per-minute price the owner verifies, plus an L00 proposal covering one clip (worst case USD 6 per clip vs the USD 0.05 per-request proposal; above 5,000,000 µcr also a reviewed migration).
+  - D2: the USD 5.00 avatar cap vs the USD 6.00 worst case.
+  - D3: the OpenAI per-image ceiling (OWNER_VERIFIED).
+  - D4: the brand pipeline must select narration elevenlabs and presenter heygen.
+  - D5: Cloudinary uploads (53 measured, up to 135 ESTIMATED) vs 10 per GO: store only final outputs, or raise the GO ceiling; plus the Cloudinary cost basis.
+  - D6: define and cap the full-stage live run.
+  - D7: policy for an earlier billable key.
+- [ ] Owner/L00 (LH):
+  - H0 owner + named L06 verifier for QA501-Q03-03, Q07-05 and Q09-02; PRIVATE_ACTUAL evidence after T00;
+  - who may toggle (today a tenant-wide tenant_admin or the platform admin; platform-admin only for some routes?);
+  - whether toggle/governance history may ever be exported and dropped (0045 downgrade is refused while rows exist);
+  - add `owner_toggle_events` to the LF isolation matrix `DB_ROWS` (needs a fixture row);
+  - T18 canary, drift alarms and the shadow comparison are not built.
+- [ ] UX (LI): the shell header shows the session's internal user id (a UUID) instead of a display name. A display name from the identity provider needs a `SessionView.user` field (contract change, L00).
+- [ ] HUMAN/owner (LC creative production):
+  - Geist font licence confirmation;
+  - compliance review of the playbook copy;
+  - brand-kit approval (the B-KIT QC check fails until then);
+  - the 4:5 safe zone and the 30 s WhatsApp motion length;
+  - the square data-hero layout rule.
+
+  Voiced and presenter formats stay HELD on mock narration and the mock presenter.
+- [ ] L00 (S8, T04): review the PROPOSED schemas in `packages/schemas` and the field map `rc4_contract_field_map.json`. The 167 MISSING fields each need a migration, a producer/API change or an envelope decision. The independent draft 2020-12 meta-schema check was not run (no jsonschema environment on this host).
+- [ ] Owner/L00 (S6A/S6B/S7/M42): decide the 29 unplaced triples; each has a record in `docs/sandbox/RC4_PLACEMENT_DECISIONS.json`; 17 triples wait on the publication gate.
+- [ ] Owner/L00 (LA): the client team sees internal consoles under "Team tools" (role-model decision). Content list paging is in memory.
+- [ ] Owner/L00 (LD):
+  - an RLS exception for taxonomy reads;
+  - platform-admin oversight of compose and `/why`;
+  - approved-first context ranking;
+  - agents consuming active prompt/strategy versions.
+- [ ] Owner/L00 (LF finding 6): who may advance approved automation content to `scheduled` (today only the requester, i.e. the automation runner).
+- [ ] LB open items:
+  - queue-mode workers: done centrally (`42acb64`, opt-in; key pair from the shell for the media worker only); not live-validated;
+  - raw format, redirect and chunk re-send are unverified live.
+- [ ] HUMAN (T01): a named licence review of the REVIEW packages (`tools/ci/license_review.json`).
+- [ ] Independent human review of every Mission 41 lane and central commit (AI review never replaces it).
+- [ ] Push/merge `development/dec21-home`, only on owner instruction.
+
 ## Analysis backlog
 Current-authority coverage is complete. The optional backlog is the 277 historical/overlay-history files (no authority) and deeper reads of the READ_PARTIAL items (Master Specification V501 beyond the contracts, T01/T02/T04 entries; the L01/L03–L06 prompt bodies in codingAgentsV501).
 - [x] Batch 8 final core product completion (checkpoint #32): lanes A–F merged; 61/65 roles, 135/185 capabilities; demo (`./dev.sh demo init|run`), tenant admin + dev IdP, claims pipeline, media completion, OpenAI readiness command
@@ -104,3 +232,8 @@ Current-authority coverage is complete. The optional backlog is the 277 historic
 - [ ] HUMAN (OpenAI evaluation): follow `docs/sandbox/OPENAI_ACTIVATION_GUIDE.md` steps 1–5 (owner-verify, authorize, independent billing-approve naming the operator, GO, console budget ≤ $5); then the operator runs step 7; billing approver reconciles (step 8); rotate the key
 - [ ] HUMAN/OWNER decisions: ADR-0045…0055; routing placements for A07/A30/A31 (and C097/C099/C100); C102 engine routing (W12 step 5/6, W14 step 4); WhatsApp daily manual capacity per channel; WhatsApp Channel format limits; FFmpeg/H.264 option (A–E) and default delivery codec; loudness targets; per-image cost ceilings and image-input token bound; approved voices; embedding dimension; orjson → meteorjson replacement; residual OS CVEs; IdP, secret manager, servers/TLS/domain, off-host backups, alerting; website scope; H0/T00; T19 → T47 → T50 → T51
 
+- [x] Home session (2026-12-21/22, checkpoint #36): 5 lanes merged into `development/dec21-home` (local); HeyGen durable jobs/webhook/catalog/Studio, content pipeline packages (G1–G3 fixed), deployment topology + validator, connected-mode honesty, OpenAI bound/error/disclosure fixes; regression green (2839/340/95)
+- [ ] HUMAN (compliance owner): review `disclosure.negated_guarantee.v1` (lane A) and the clause-scoped claims negation rule (`claims_b8b_semantic._scoped_negation`); both relax a block/contradiction
+- [ ] HUMAN (HeyGen activation): signed-in rate table + one engine/resolution in `.local/providers.json`; consent records (`.local/heygen_avatars.json`); owner-verify, authorize, independent billing-approve, GO; then the one-clip smoke in `docs/sandbox/ACTIVATION_SMOKE_TESTS.md` §2
+- [ ] HUMAN/OWNER decisions: ADR-0059..0062, 0065..0068 (PROPOSED); G7 palette rule; package rule assumptions (chapters, tags); VPS D-13..D-15; whether `model_tasks` uses bounded repair (HOLD) and `check_copy` enforcement
+- [ ] Sandbox follow-ups: wire API dispatch to `proto-core`/`proto-media` workers (I-2/I-3); assemble HeyGen clip into the W08 FFmpeg timeline; `/policy` `/handoffs` `/calendar` `/evidence` action summaries still default missing counts to 0; `./dev.sh test frontend` needs a webpack/turbopack.root fix in worktrees; total counts for paged lists

@@ -1,0 +1,224 @@
+"""Named people, two checks and one trial per release (Mission 45; sandbox, pre-T00). Migration 0074.
+
+A platform administrator records who built a release, who checks it on the test server (T19) and who checks it independently
+(T47): three different people, one exact place, an end date. Only the named person decides their check, with the digest of
+the evidence; each decision holds for the build that is installed at that moment, so a new build needs new decisions. The trial
+with one brand (canary) starts only on a server, with a build the owner signed, and is confirmed by the person of the first
+check, from something they saw. This module records and refuses. It installs nothing, publishes nothing and takes nothing back.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
+
+from brain_nexus.core import release_manifest as RM
+from brain_nexus.core.approval_decision import human_key
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError, ClientStore, operator_tenant, require_platform_admin, row
+from brain_nexus.core.redaction import redact
+
+SERVERS = ("staging", "production")
+NEEDED = "RELEASE_NOT_CLEARED"
+PERSON = {"T19": "qa", "T47": "human"}
+# What stands between a release and its trial, in the order a person would solve it.
+MISSING = {
+    "ENDED": "the time of this record is over; make a new one", "NO_MANIFEST": "this installation was started without a release manifest",
+    "NOT_SIGNED": "the owner has not signed this build", "T19": "the check on the test server is not passed for this build",
+    "T47": "the independent check is not passed for this build", "NOT_A_SERVER": "a trial runs only on a server, not on this computer",
+    "ANOTHER_TRIAL": "another release is on trial"}
+
+
+def _decisions(conn: Connection, tenant: str, release: Any) -> list[dict[str, Any]]:
+    return [dict(r) for r in conn.execute(text("SELECT * FROM release_decisions WHERE tenant_id=:t AND release_id=:r ORDER BY seq DESC"),
+                                          {"t": tenant, "r": release}).mappings()]
+
+
+def _passed(decisions: list[dict[str, Any]], gate: str, manifest: str | None) -> bool:
+    """The newest decision for this build is GO. Newest first."""
+    d = next((x for x in decisions if x["gate"] == gate and x["manifest_sha256"] == manifest), None)
+    return bool(d and d["decision"] == "GO")
+
+
+def live_refusal(conn: Connection, env: str, tenant: str, brand: str, prop: str | None, platform: str) -> str | None:
+    """Asked before anything goes live on a server: is the installed build cleared for exactly this place? ``None`` = go on.
+    Development and tests have no release. Asked under the client's own claim; any doubt is a refusal."""
+    if env not in SERVERS:
+        return None
+    m = RM.status()
+    if m["state"] != "VALID":
+        return NEEDED
+    sha = m["manifest"]["manifest_sha256"]
+    for r in conn.execute(text(
+            "SELECT * FROM release_records WHERE scope_tenant=:t AND scope_brand=:b AND scope_property=:p AND platform=:pl AND manifest_sha256=:m"
+            " AND state IN ('canary', 'passed') AND expires_at > clock_timestamp()"),
+            {"t": tenant, "b": brand, "p": prop, "pl": platform, "m": sha}).mappings().all():
+        d = _decisions(conn, r["tenant_id"], r["release_id"])
+        if _passed(d, "T19", sha) and _passed(d, "T47", sha):
+            return None
+    return NEEDED
+
+
+class ReleaseRecords:
+    def __init__(self, db: Any, settings: Any):
+        self.db, self.env, self.store = db, settings.env, ClientStore(db, settings)
+
+    def _event(self, conn: Connection, release: Any, event: str, actor: str, **detail: Any) -> None:
+        op = operator_tenant()
+        conn.execute(text("INSERT INTO release_events (tenant_id, release_id, event, detail, actor) VALUES (:t, :r, :e, CAST(:d AS jsonb), :a)"),
+                     {"t": op, "r": release, "e": event, "d": json.dumps(detail, default=str), "a": actor})
+        self.store._audit(conn, op, actor, f"release.{event}", str(release), {k: v for k, v in detail.items() if k in ("gate", "decision")})
+
+    @staticmethod
+    def _plain(**v: str) -> None:
+        for k, x in v.items():
+            if redact(x) != x:
+                raise ClientError(422, "SECRET_REFUSED", f"{k} looks like it contains a key or a password")
+
+    @staticmethod
+    def _find(conn: Connection, release_id: str, lock: bool = True) -> dict[str, Any]:
+        r = conn.execute(text("SELECT * FROM release_records WHERE tenant_id=:t AND release_id=:r" + (" FOR UPDATE" if lock else "")),
+                         {"t": operator_tenant(), "r": uuid.UUID(release_id)}).mappings().first()
+        if r is None:
+            raise ClientError(404, "NOT_FOUND", "release not found")
+        return dict(r)
+
+    def _missing(self, conn: Connection, r: dict[str, Any], decisions: list[dict[str, Any]]) -> list[str]:
+        m = RM.status()
+        sha = (m["manifest"] or {}).get("manifest_sha256") if m["state"] in ("VALID", "UNSIGNED") else None
+        other = conn.execute(text("SELECT 1 FROM release_records WHERE tenant_id=:t AND state='canary' AND release_id<>:r"),
+                             {"t": operator_tenant(), "r": r["release_id"]}).first()
+        no = {"ENDED": r["expires_at"] <= datetime.now(timezone.utc), "NO_MANIFEST": sha is None, "NOT_SIGNED": m["state"] != "VALID",
+              "T19": not _passed(decisions, "T19", sha), "T47": not _passed(decisions, "T47", sha),
+              "NOT_A_SERVER": self.env not in SERVERS, "ANOTHER_TRIAL": other is not None}
+        return [k for k, v in no.items() if v]
+
+    def _view(self, conn: Connection, r: dict[str, Any]) -> dict[str, Any]:
+        d = _decisions(conn, r["tenant_id"], r["release_id"])
+        ev = conn.execute(text("SELECT event, detail, actor, at FROM release_events WHERE tenant_id=:t AND release_id=:r ORDER BY seq LIMIT 500"),
+                          {"t": r["tenant_id"], "r": r["release_id"]}).mappings()
+        sha = (RM.installed() or {}).get("manifest_sha256")
+        return {**row(r), "decisions": [{**row(x), "for_this_build": x["manifest_sha256"] == sha} for x in d], "events": [row(e) for e in ev],
+                "missing": [{"code": k, "text": MISSING[k]} for k in self._missing(conn, r, d)] if r["state"] == "open" else []}
+
+    # ---- people ------------------------------------------------------------------------------------------------
+    def list(self, p: Principal) -> dict[str, Any]:
+        require_platform_admin(p)
+        with self.db.scoped(operator_tenant()) as conn:
+            rows = conn.execute(text("SELECT * FROM release_records WHERE tenant_id=:t ORDER BY created_at DESC LIMIT 100"),
+                                {"t": operator_tenant()}).mappings().all()
+            return {"me": p.actor_id, "items": [self._view(conn, dict(r)) for r in rows]}
+
+    def record(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
+        """The named people of a release (the ``h0`` record)."""
+        require_platform_admin(p)
+        op, who = operator_tenant(), {k: body[k].strip() for k in ("builder", "qa", "human")}
+        self._plain(name=body["name"], **who)
+        if body["expires_at"] <= datetime.now(timezone.utc):
+            raise ClientError(422, "VALIDATION_FAILED", "the end is in the past")
+        self.store.ensure_operator()
+        if body["scope_tenant"] == op or body["scope_tenant"] not in self.store.tenant_ids():
+            raise ClientError(404, "NOT_FOUND", "client not found")
+        with self.db.scoped(body["scope_tenant"]) as conn:
+            if conn.execute(text("SELECT 1 FROM properties WHERE tenant_id=:t AND brand_id=:b AND property_id=:p"),
+                            {"t": body["scope_tenant"], "b": body["scope_brand"], "p": body["scope_property"]}).first() is None:
+                raise ClientError(404, "NOT_FOUND", "this brand has no such property")
+        with self.db.scoped(op) as conn:
+            if len({human_key(conn, op, a) for a in who.values()}) < 3 or len({a.lower() for a in who.values()}) < 3:
+                raise ClientError(422, "THREE_PEOPLE_REQUIRED", "the builder and the two people who check are three different people")
+            r = dict(conn.execute(text(
+                "INSERT INTO release_records (tenant_id, name, scope_tenant, scope_brand, scope_property, platform, builder, qa, human, expires_at,"
+                " created_by) VALUES (:t, :n, :st, :sb, :sp, :pl, :builder, :qa, :human, :x, :by) RETURNING *"),
+                {"t": op, "n": body["name"].strip(), "st": body["scope_tenant"], "sb": body["scope_brand"], "sp": body["scope_property"],
+                 "pl": body["platform"], **who, "x": body["expires_at"], "by": p.actor_id}).mappings().one())
+            self._event(conn, r["release_id"], "recorded", p.actor_id, **who)
+            return self._view(conn, r)
+
+    def decide(self, p: Principal, release_id: str, gate: str, decision: str, evidence_sha256: str, evidence_name: str, intent: str
+               ) -> dict[str, Any]:
+        """One check by its named person (the ``stage-gate`` decision)."""
+        require_platform_admin(p)
+        self._plain(evidence_name=evidence_name, intent=intent)
+        m = RM.installed()
+        op = operator_tenant()
+        try:
+            with self.db.scoped(op) as conn:
+                r = self._find(conn, release_id)
+                if p.actor_id != r[PERSON[gate]]:
+                    raise ClientError(403, "NOT_YOUR_CHECK", f"this check belongs to {r[PERSON[gate]]}")
+                if r["state"] != "open" or r["expires_at"] <= datetime.now(timezone.utc):
+                    raise ClientError(409, "WRONG_STATE", "this release takes no decision any more")
+                if m is None:
+                    raise ClientError(409, "NO_MANIFEST", MISSING["NO_MANIFEST"])
+                if gate == "T47" and decision == "GO" and not _passed(_decisions(conn, op, r["release_id"]), "T19", m["manifest_sha256"]):
+                    raise ClientError(409, "ORDER", MISSING["T19"])
+                conn.execute(text(
+                    "INSERT INTO release_decisions (tenant_id, scope_tenant, release_id, gate, decision, manifest_sha256, evidence_sha256, evidence_name,"
+                    " intent, decided_by) VALUES (:t, :st, :r, :g, :d, :m, :e, :en, :i, :by)"),
+                    {"t": op, "st": r["scope_tenant"], "r": r["release_id"], "g": gate, "d": decision, "m": m["manifest_sha256"],
+                     "e": evidence_sha256, "en": evidence_name.strip(), "i": intent.strip(), "by": p.actor_id})
+                self._event(conn, r["release_id"], "decided", p.actor_id, gate=gate, decision=decision, evidence=evidence_name)
+                return self._view(conn, r)
+        except IntegrityError:
+            raise ClientError(409, "ALREADY_USED", "this evidence was used for a decision already") from None
+
+    def _state(self, conn: Connection, r: dict[str, Any], state: str, **cols: Any) -> dict[str, Any]:
+        at = "started_at" if state == "canary" else "ended_at"
+        return dict(conn.execute(text(f"UPDATE release_records SET state=:s, {at}=clock_timestamp(), manifest_sha256=coalesce(:m, manifest_sha256)"
+                                      " WHERE tenant_id=:t AND release_id=:r RETURNING *"),
+                                 {"s": state, "m": cols.get("manifest"), "t": r["tenant_id"], "r": r["release_id"]}).mappings().one())
+
+    def start(self, p: Principal, release_id: str, reason: str) -> dict[str, Any]:
+        """The GO of the independent person for the one trial. Refused while anything is missing."""
+        require_platform_admin(p)
+        self._plain(reason=reason)
+        try:
+            with self.db.scoped(operator_tenant()) as conn:
+                r = self._find(conn, release_id)
+                if p.actor_id != r["human"]:
+                    raise ClientError(403, "NOT_YOUR_CHECK", f"only {r['human']} starts the trial")
+                if r["state"] != "open":
+                    raise ClientError(409, "WRONG_STATE", "this release was on trial already or is withdrawn")
+                if (no := self._missing(conn, r, _decisions(conn, r["tenant_id"], r["release_id"]))):
+                    raise ClientError(409, NEEDED, "; ".join(MISSING[k] for k in no), details={"missing": no})
+                r = self._state(conn, r, "canary", manifest=RM.installed()["manifest_sha256"])  # type: ignore[index]
+                self._event(conn, r["release_id"], "canary_started", p.actor_id, reason=reason)
+                return self._view(conn, r)
+        except IntegrityError:
+            raise ClientError(409, NEEDED, MISSING["ANOTHER_TRIAL"], details={"missing": ["ANOTHER_TRIAL"]}) from None
+
+    def observe(self, p: Principal, release_id: str, what: str, evidence: str) -> dict[str, Any]:
+        require_platform_admin(p)
+        self._plain(what=what, evidence=evidence)
+        with self.db.scoped(operator_tenant()) as conn:
+            r = self._find(conn, release_id)
+            if r["state"] != "canary":
+                raise ClientError(409, "WRONG_STATE", "this release is not on trial")
+            self._event(conn, r["release_id"], "observed", p.actor_id, what=what, evidence=evidence)
+            return self._view(conn, r)
+
+    def finish(self, p: Principal, release_id: str, result: str, reason: str) -> dict[str, Any]:
+        """passed: by the person of the first check, after something was observed. rolled_back, withdrawn: by every administrator."""
+        require_platform_admin(p)
+        self._plain(reason=reason)
+        with self.db.scoped(operator_tenant()) as conn:
+            r = self._find(conn, release_id)
+            if r["state"] != ("open" if result == "withdrawn" else "canary"):
+                raise ClientError(409, "WRONG_STATE", "that does not fit where this release stands")
+            if result == "passed":
+                if p.actor_id != r["qa"]:
+                    raise ClientError(403, "NOT_YOUR_CHECK", f"only {r['qa']} confirms the trial")
+                if conn.execute(text("SELECT 1 FROM release_events WHERE tenant_id=:t AND release_id=:r AND event='observed'"),
+                                {"t": r["tenant_id"], "r": r["release_id"]}).first() is None:
+                    raise ClientError(409, "NOTHING_OBSERVED", "record first what was seen on trial, and where")
+            r = self._state(conn, r, result)
+            self._event(conn, r["release_id"], "canary_passed" if result == "passed" else result, p.actor_id, reason=reason)
+            return self._view(conn, r)
+
+
+__all__ = ["MISSING", "NEEDED", "ReleaseRecords", "live_refusal"]

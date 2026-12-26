@@ -1,8 +1,8 @@
-import { DashboardView } from "../src/components/views/DashboardView";
+import { HomeView } from "../src/components/m41/HomeView";
 import { getApiMode } from "../src/lib/mode";
 
 export const dynamic = "force-dynamic";
 
 export default function DashboardPage() {
-  return <DashboardView mode={getApiMode()} />;
+  return <HomeView mode={getApiMode()} />;
 }

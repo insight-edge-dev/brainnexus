@@ -31,6 +31,8 @@ def prepare_youtube(meta: YouTubeMetadata, *, asset_sha256: str, channel_id: str
         status["publish_at"] = format_utc(at)
     if meta.self_declared_made_for_kids is not None:
         status["self_declared_made_for_kids"] = meta.self_declared_made_for_kids
+    if meta.contains_synthetic_media is not None:
+        status["contains_synthetic_media"] = meta.contains_synthetic_media
     snippet: dict[str, Any] = {"title": meta.title, "description": meta.description, "tags": list(meta.tags)}
     if meta.category_id:
         snippet["category_id"] = meta.category_id
@@ -46,6 +48,8 @@ def prepare_whatsapp_manual(u: WhatsAppUpdate, *, asset_sha256: str, channel_id:
     require_enabled("whatsapp")
     steps = ["Open the WhatsApp Channel as a channel admin (account held privately; never in this system).",
              f"Select channel {channel_label!r} and confirm it is the intended target.",
+             "Paste the approved text exactly; attach only the listed pictures, in this order (hashes must match)."
+             if u.media_type == "album" else
              "Paste the approved text exactly; attach only the referenced asset (hash must match)."
              if u.media_type not in ("none", "poll") else "Paste the approved text exactly.",
              "Post only after the publish gate allows it (live publishing is OFF: do not post now).",
@@ -54,7 +58,7 @@ def prepare_whatsapp_manual(u: WhatsAppUpdate, *, asset_sha256: str, channel_id:
         steps.insert(3, "Create the poll with the exact question and options listed.")
     return {"method": "manual_admin_work_order", "channel_id": channel_id, "channel_label": channel_label,
             "content": {"text": u.text, "media_type": u.media_type, "media_sha256": u.media_sha256,
-                        "poll_question": u.poll_question, "poll_options": list(u.poll_options)},
+                        **({"media_sha256s": list(u.media_sha256s)} if u.media_sha256s else {}), "poll_question": u.poll_question, "poll_options": list(u.poll_options)},
             "asset_sha256": asset_sha256, "checklist": steps, "sent": False, "send_state": "NOT_SENT_LIVE_OFF"}
 
 

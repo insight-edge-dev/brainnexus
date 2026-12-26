@@ -70,6 +70,26 @@ UtcTimestamp = Annotated[
     WithJsonSchema({"type": "string", "format": "date-time", "pattern": RFC3339_PATTERN}),
 ]
 
+
+
+def _answer_time(v: Any) -> Any:
+    """A stored time carries microseconds (and, inside JSON, an ISO text): cut to the milliseconds of the wire format."""
+    if isinstance(v, str) and not _RFC3339_MS_Z.match(v):
+        v = datetime.fromisoformat(v)
+    if isinstance(v, datetime) and v.tzinfo is not None:
+        v = v.astimezone(timezone.utc)
+        v = v.replace(microsecond=v.microsecond // 1000 * 1000)
+    return _parse_utc(v)
+
+
+# For answers only: a request still has to send the exact wire format (``UtcTimestamp``).
+AnswerTimestamp = Annotated[
+    datetime,
+    BeforeValidator(_answer_time),
+    PlainSerializer(format_utc, return_type=str, when_used="always"),
+    WithJsonSchema({"type": "string", "format": "date-time", "pattern": RFC3339_PATTERN}),
+]
+
 NonEmpty = Annotated[str, Field(min_length=1, max_length=256)]
 SemVer = Annotated[str, Field(pattern=r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")]
 Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -213,6 +233,7 @@ class EvidenceReceipt(CanonicalModel):
     synthetic: bool
     observed_at: UtcTimestamp
     digest: Sha256Hex
+    expires_at: UtcTimestamp | None = None  # Mission 45: after this the receipt proves nothing
 
 
 class PublishMode(str, Enum):
@@ -229,6 +250,7 @@ class PublishRequest(CanonicalModel):
     author_id: NonEmpty
     approval_id: UUID | None = None
     evidence: tuple[EvidenceReceipt, ...] = ()
+    destinations: tuple[NonEmpty, ...] = ()  # every link of the words (Mission 45)
 
 
 class ConfigureRouteRequest(CanonicalModel):

@@ -7,6 +7,10 @@
                                           # DIR is a verified pre-migration backup (SHA256SUMS + one pg_dump -Fc,
                                           # younger than BN_PREMIGRATE_BACKUP_MAX_AGE_MINUTES, default 180)
   python scripts/deploy_db.py audit-verify  # every tenant's HMAC audit chain (read-only; exit 2 if invalid)
+  python scripts/deploy_db.py post-restore --confirm-restored
+                                          # after a restore: revoke sessions, re-apply tombstones from the local and
+                                          # (Mission 39) the off-host ledger; exit 2 if any ledger is invalid or an
+                                          # off-host tombstone is still missing
 
 Refuses BN_ENV=development|test (use ./dev.sh sandbox ... and the test harness). Needs the migration-only admin
 credentials (POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB) in its own environment; the API never gets them.
@@ -28,6 +32,8 @@ from brain_nexus.config.environment import DEPLOYED  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
 from brain_nexus.core import audit  # noqa: E402
 from brain_nexus.infra import bootstrap, deploy_safety  # noqa: E402
+from brain_nexus.infra.db import Database  # noqa: E402
+from brain_nexus.memory import revocation, revocation_offhost  # noqa: E402
 
 
 def _script():
@@ -124,9 +130,50 @@ def main(argv: list[str]) -> int:
         with bootstrap._admin_conn(s, s.db.name) as conn, conn.cursor() as cur:
             revoked = deploy_safety.revoke_restored_sessions(cur)
             conn.commit()
+        # M38 lane I (QA501-Q07-03): re-apply revocation tombstones the restored copy lacks, from the ledger kept
+        # outside the backup set; an invalid ledger fails closed (exit 2: do not route traffic).
+        tomb: dict = {"status": "NOT_CONFIGURED"}
+        ledger = revocation.TombstoneLedger.from_settings(s)
+        rc = 0
+        if ledger is not None:
+            db = Database(s.app_dsn())
+            try:
+                tomb = {"status": "RECONCILED", **revocation.reconcile_after_restore(db, s, ledger).as_dict()}
+            except revocation.LedgerError as e:
+                tomb, rc = {"status": "LEDGER_INVALID", "reason": str(e)}, 2
+            finally:
+                db.dispose()
+        # Mission 39 lane I (QA501-Q07-03): the OFF-HOST ledger copy (survives a host loss). Verified strictly,
+        # cross-checked against the local ledger, re-applied, then EVERY off-host tombstone must be present in the
+        # restored database (per client/brand under forced RLS); anything else exits 2 (do not route traffic).
+        offhost: dict = {"status": "NOT_CONFIGURED"}
+        try:
+            off = revocation_offhost.OffHostLedger.from_env(s.audit_hmac_key, s.audit_key_id)
+        except revocation.LedgerError as e:
+            off, offhost, rc = None, {"status": "OFFHOST_INVALID", "reason": str(e)}, 2
+        if off is not None and rc == 0:
+            db = Database(s.app_dsn())
+            try:
+                local_n = len(ledger.records()) if ledger is not None else 0
+                rep = off.verify(min_seq=int(os.environ.get("BN_TOMBSTONE_OFFHOST_MIN_RECORDS") or 0))
+                if ledger is not None:
+                    loc = ledger.records()
+                    if any(a["mac"] != b["mac"] for a, b in zip(loc, rep["records"])):
+                        raise revocation.LedgerError("local and off-host ledgers diverge")
+                recon = revocation.reconcile_after_restore(db, s, off).as_dict()
+                missing = revocation_offhost.missing_after_reconcile(db, rep["entries"])
+                offhost = {"status": "VERIFIED" if not missing else "TOMBSTONES_MISSING", "records": rep["total"],
+                           "segments": rep["segments"], "local_records": local_n,
+                           # export lag (or truncation): the local ledger's extra records were re-applied above
+                           "behind_local": max(0, local_n - rep["total"]), "missing": missing, **recon}
+                rc = 2 if missing else rc
+            except revocation.LedgerError as e:
+                offhost, rc = {"status": "OFFHOST_INVALID", "reason": str(e)}, 2
+            finally:
+                db.dispose()
         print(json.dumps({"environment": s.env, "database": s.db.name, "sessions_revoked": sum(revoked.values()),
-                          "tenants": sorted(revoked)}))
-        return 0
+                          "tenants": sorted(revoked), "tombstones": tomb, "tombstones_offhost": offhost}))
+        return rc
     raise SystemExit("usage: deploy_db.py status|provision|migrate --backup-dir DIR|audit-verify|"
                      "post-restore --confirm-restored")
 

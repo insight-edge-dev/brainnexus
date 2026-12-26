@@ -51,7 +51,8 @@ from brain_nexus.agents.central_brain.intelligence.claims_tasks import (
 )
 from brain_nexus.agents.central_brain.intelligence.guard import AUTHORITY_DIRECTIVES
 from brain_nexus.agents.central_brain.intelligence.tasks import COMPLIANCE_ASSIST, EVALUATION, FINANCIAL_CLAIMS
-from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS, PROMOTION_PATTERNS, SIGNAL_PATTERNS
+from brain_nexus.agents.central_brain.disclosure_rules import neutralize_disclosures
+from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS, SIGNAL_PATTERNS, promotion_hit
 from brain_nexus.agents.central_brain.skill_base import DraftSentence, SkillModel
 
 VERSION = "b8b.claims_pipeline.v1"
@@ -61,7 +62,10 @@ MAX_EVIDENCE = 20
 MAX_MAPPED_CLAIMS = 30
 
 MISLEADING_PROMOTION = tuple(re.compile(p, re.IGNORECASE) for p in (
-    r"\bassured (returns?|profits?|income)\b", r"\b(zero|no) risk\b", r"\bcan(?:'|no)?t lose\b",
+    r"\bassured (returns?|profits?|income)\b",
+    # home lane A (2026-12-21): "assured 12% returns", "returns are assured" (disclosures are neutralised first)
+    r"\bassured\s+\d+(?:\.\d+)?\s*%\s+(?:returns?|profits?|income|gains?|payouts?)\b",
+    r"\b(?:returns?|profits?|income|gains?|payouts?)\s+(?:are|is)\s+assured\b", r"\b(zero|no) risk\b", r"\bcan(?:'|no)?t lose\b",
     r"\bguaranteed? (returns?|profits?|income|gains?)\b", r"\b\d+(?:\.\d+)? ?% (monthly|weekly|daily) (returns?|profits?)\b",
     r"\bfixed (monthly |weekly |daily )?(returns?|profits?)\b", r"\blimited[- ]time (offer|opportunity)\b",
     r"\bbecome a millionaire\b", r"\bsecret (strategy|formula|system)\b", r"\bfinancial freedom in\b",
@@ -270,7 +274,8 @@ def contradicts(claim: str, evidence: str) -> bool:
     cn, en = _nums(claim), _nums(evidence)
     if subject >= CONTRADICTION_SUBJECT_MIN and cn and en and cn - en:
         return True
-    return bool(ABSOLUTE.search(claim) and NEGATION.search(evidence) and subject >= 0.3)
+    # home lane A: a claim that is itself a risk disclosure is not an absolute claim
+    return bool(ABSOLUTE.search(neutralize_disclosures(claim)) and NEGATION.search(evidence) and subject >= 0.3)
 
 
 def prohibited_kind(s: str, financial: bool = True) -> str | None:
@@ -279,10 +284,11 @@ def prohibited_kind(s: str, financial: bool = True) -> str | None:
     low = s.lower()
     if any(re.search(p, low) for p in SIGNAL_PATTERNS):
         return "signal"
-    promo = any(re.search(p, low) for p in PROMOTION_PATTERNS) or (
-        financial and any(rx.search(s) for rx in MISLEADING_PROMOTION))
+    # home lane A: proven risk disclosures ("returns are not guaranteed") are neutralised first (disclosure_rules)
+    rest = neutralize_disclosures(s)
+    promo = promotion_hit(s) or (financial and any(rx.search(rest) for rx in MISLEADING_PROMOTION))
     if promo:
-        return "guarantee" if re.search(r"guarantee", low) else "promotion"
+        return "guarantee" if re.search(r"guarantee|assured", rest.lower()) else "promotion"
     if financial and any(rx.search(s) for rx in MARKET_PREDICTION):
         return "prediction"
     if financial and any(re.search(p, low) for p in CTA_PATTERNS):

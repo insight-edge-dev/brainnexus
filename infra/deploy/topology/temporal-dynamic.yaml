@@ -1,0 +1,3 @@
+# Dynamic settings of the bundled Temporal (compose.yml). The server needs this file to exist; nothing is overridden.
+# Format: <setting>: [{value: ..., constraints: {}}]. Read again while the server runs.
+{}

@@ -34,9 +34,13 @@ export const MEDIA_SOURCE_KINDS: MediaSourceKind[] = ["manual_upload", "provider
 export const MEDIA_LICENSE_STATUSES: MediaLicenseStatus[] = ["UNKNOWN", "PENDING", "CLEARED", "EXPIRED", "RESTRICTED", "SYNTHETIC"];
 import type { RightsBody as RightsCheckRequest, SubtitleCheckBody as SubtitleCheckRequest } from "../contracts/generated";
 import { absentReason, optionalGet, type Optional } from "./optional";
+import { clientPath } from "./client-read";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export const STORE_NOT_CONFIGURED = "MEDIA_STORE_NOT_CONFIGURED";
+/** Mission 41 lane B: the Cloudinary store is selected but its human activation records are not live (fail closed). */
+export const STORE_NOT_AUTHORIZED = "CLOUDINARY_NOT_AUTHORIZED";
+const storeUnavailable = (status: number, code: string | null | undefined) => status === 503 && (code === STORE_NOT_CONFIGURED || code === STORE_NOT_AUTHORIZED);
 
 /** Store-backed reads: data, endpoint absent (plain 404/405), or the local media store is not configured (503). */
 export type StoreResult<T> = { state: "OK"; data: T } | { state: "UNAVAILABLE"; reason: string } | { state: "STORE_NOT_CONFIGURED"; message: string };
@@ -45,7 +49,7 @@ export async function storeGet<T>(path: string, what: string, fetchImpl: typeof 
   try {
     return { state: "OK", data: await sandboxGet<T>(path, fetchImpl) };
   } catch (e) {
-    if (e instanceof SandboxApiError && e.status === 503 && e.errorCode === STORE_NOT_CONFIGURED) return { state: "STORE_NOT_CONFIGURED", message: e.message };
+    if (e instanceof SandboxApiError && storeUnavailable(e.status, e.errorCode)) return { state: "STORE_NOT_CONFIGURED", message: e.message };
     const r = absentReason(e, what);
     if (r) return { state: "UNAVAILABLE", reason: r };
     throw e;
@@ -113,18 +117,19 @@ export function nowUtcMs(d: Date = new Date()): string {
 export const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 export const INLINE_VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
 /** Batch 9: WAV voiceovers play inline through the preview route (GET /creative/assets/{sha}/preview). */
-export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav"]);
+export const INLINE_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/mpeg"]);
 
 /** Same-origin BFF URL of an asset's inline preview (Batch 8 lane C: image/video/audio/caption types only). */
-export function assetPreviewUrl(brandId: string, sha: string): string | null {
+export function assetPreviewUrl(brandId: string, sha: string, tenantId?: string | null): string | null {
   if (!SHA.test(sha) || !brandId) return null;
-  return `/api/sandbox/creative/assets/${sha}/preview?${b(brandId)}`;
+  const of = tenantId ? `&tenant_id=${encodeURIComponent(tenantId)}` : ""; // a Super Admin names the client it looks at
+  return `/api/sandbox/${clientPath(`creative/assets/${sha}/preview?${b(brandId)}${of}`)}`;
 }
 
 /** Same-origin BFF URL of an asset's bytes (never a backend URL or a credential). */
 export function assetDownloadUrl(brandId: string, sha: string): string | null {
   if (!SHA.test(sha) || !brandId) return null;
-  return `/api/sandbox/creative/assets/${sha}/download?${b(brandId)}`;
+  return `/api/sandbox/${clientPath(`creative/assets/${sha}/download?${b(brandId)}`)}`;
 }
 
 export type DownloadProbe =
@@ -140,7 +145,7 @@ export async function probeDownload(brandId: string, sha: string, fetchImpl: typ
   try {
     res = await fetchImpl(url, { method: "GET", cache: "no-store" });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   const ct = res.headers.get("content-type");
   if (res.ok) {
@@ -156,8 +161,8 @@ export async function probeDownload(brandId: string, sha: string, fetchImpl: typ
   }
   const code = typeof json.error_code === "string" ? json.error_code : `HTTP_${res.status}`;
   const msg = typeof json.message === "string" ? json.message : `HTTP ${res.status}`;
-  if (res.status === 503 && code === STORE_NOT_CONFIGURED) return { state: "STORE_NOT_CONFIGURED", message: msg };
-  if ((res.status === 404 || res.status === 405) && code === `HTTP_${res.status}`) return { state: "UNAVAILABLE", reason: `the backend has no media download endpoint (HTTP ${res.status})` };
+  if (storeUnavailable(res.status, code)) return { state: "STORE_NOT_CONFIGURED", message: msg };
+  if ((res.status === 404 || res.status === 405) && code === `HTTP_${res.status}`) return { state: "UNAVAILABLE", reason: `the system has no media download endpoint (HTTP ${res.status})` };
   throw new SandboxApiError(msg, res.status, code, typeof json.correlation_id === "string" ? json.correlation_id : null, json.retryable === true);
 }
 

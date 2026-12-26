@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
 from brain_nexus.sandbox.service import SandboxError, SandboxService
@@ -55,7 +56,9 @@ def build_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization, client_ok=True)
         return svc.context(p)
 
-    @r.get("/brands", response_model=m.BrandList)
+    # Mission 43: the media, connections and analytics pages start from these two lists, so a platform administrator
+    # reading one client gets that client's brand and channels (core.client_read: GET only, audited)
+    @r.get("/brands", response_model=m.BrandList, dependencies=[Depends(client_scope)])
     def brands(request: Request, limit: str | None = None, cursor: str | None = None,
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -63,7 +66,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         lim = _int_param(limit, "limit", 50, 1, 100)
         return _page(items, request, lim, cursor, {"synthetic": True})
 
-    @r.get("/channels", response_model=m.ChannelList)
+    @r.get("/channels", response_model=m.ChannelList, dependencies=[Depends(client_scope)])
     def channels(request: Request, limit: str | None = None, cursor: str | None = None,
                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -89,11 +92,24 @@ def build_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/approvals", response_model=m.ApprovalList)
     def approvals(request: Request, limit: str | None = None, cursor: str | None = None,
+                  group: Literal["content", "draft", "working_step"] | None = None,
+                  decision: Literal["PENDING", "GO", "REJECTED", "REVOKED"] | None = None,
+                  order: Literal["oldest", "newest"] = "oldest", hide_working_steps: bool = False,
                   authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """``counts`` covers every approval of the scope that passes the group filters, not only this page."""
         p = svc.principal(authorization)
-        items = svc.list_approvals(p)
+        rows = svc.list_approvals(p)
+        items = [i for i in rows if (group is None or i["group"] == group)
+                 and not (hide_working_steps and i["group"] == "working_step")]
+        counts = {"working_steps": sum(1 for i in rows if i["group"] == "working_step"),
+                  **{k: sum(1 for i in items if i["decision"] == d) for k, d in (
+                      ("pending", "PENDING"), ("approved", "GO"), ("rejected", "REJECTED"), ("revoked", "REVOKED"))}}
+        items = [i for i in items if decision is None or i["decision"] == decision]
         lim = _int_param(limit, "limit", 50, 1, 100)
-        return _page(items, request, lim, cursor, {"synthetic": True})
+        page = _page(items[::-1] if order == "newest" else items, request, lim, cursor,
+                     {"synthetic": True, "counts": counts})
+        svc.approval_previews(p, page["items"])
+        return page
 
     @r.post("/approvals/{approval_id}/decision", response_model=m.ApprovalDecisionResponse)
     def decide(approval_id: str, body: ApprovalDecisionRequest, request: Request,

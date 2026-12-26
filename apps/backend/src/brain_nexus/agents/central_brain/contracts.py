@@ -131,6 +131,9 @@ class ManualEvidenceParams(BrainModel):
     window_start: DateStr
     window_end: DateStr
     observations: Annotated[tuple[ManualObservationIn, ...], Field(min_length=1, max_length=50)]
+    # Mission 41 S7: one W04 format variant (A38 C062 on a YouTube channel / C103 on a WhatsApp channel at step 3,
+    # skills_m41_s7; any other channel platform is refused before planning); None keeps the default capabilities
+    variant: Literal["youtube_search_diagnostics", "whatsapp_channel_performance"] | None = None
 
 
 PromptRefId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")]
@@ -222,6 +225,7 @@ class CredentialLifecycleParams(BrainModel):
     exposure_surfaces: Annotated[tuple[Literal["prompt", "log", "export", "browser_storage", "incident_message",
                                                "other_brand", "outside_connector", "unknown"], ...],
                                  Field(max_length=8)] = ()
+    retention_days: Annotated[int, Field(ge=1, le=3650)] | None = None  # Mission 45 (K11): how long data read with it is kept
     description: Annotated[str, Field(min_length=3, max_length=500)]
     availability_overrides: Annotated[tuple[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
                                                     "disable_kill_switch", "reuse_exposed_credential"], ...],
@@ -514,6 +518,9 @@ class ArticleParams(BrainModel):
     slug: Annotated[str, Field(min_length=3, max_length=80)] | None = None
     structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
     distribution_platforms: Annotated[tuple[Literal["whatsapp", "youtube"], ...], Field(max_length=2)] = ()
+    # Mission 41 S7: one W11 format variant (A28 C027 at step 6, skills_m41_s7); None keeps the default capabilities
+    # (Batch 6 lane C: ``glossary`` = A17 C078 at step 1; Batch 8 lane B: ``claim_ledger`` = C019 at step 3; Mission 43)
+    variant: Literal["article_keyword_metadata", "glossary", "claim_ledger"] | None = None
 
 
 UTC_MS = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"
@@ -613,6 +620,27 @@ class MetricObservationIn(BrainModel):
     missing_reason: Annotated[str, Field(min_length=3, max_length=200)] | None = None
     revision_of: Annotated[str, Field(pattern=ANALYTICS_ID)] | None = None
     definition_version: Annotated[int, Field(ge=1, le=99)] = 1
+    # Mission 45 (K08): the two parts of a rate when the source gives them; how sure an estimate is, and why
+    numerator: Annotated[float, Field(ge=0, le=1e12)] | None = None
+    denominator: Annotated[float, Field(gt=0, le=1e12)] | None = None
+    confidence: Literal["low", "medium", "high"] | None = None
+    confidence_reason: Annotated[str, Field(min_length=3, max_length=300)] | None = None
+
+    @model_validator(mode="after")
+    def _parts_and_confidence(self) -> "MetricObservationIn":
+        if (self.numerator is None) != (self.denominator is None):
+            raise ValueError("a rate has both parts or none: numerator and denominator")
+        if self.numerator is not None and self.denominator is not None:
+            if self.unit not in ("percent", "ratio") or self.value is None:
+                raise ValueError("numerator and denominator belong to a rate with a value")
+            rate = self.numerator / self.denominator * (100 if self.unit == "percent" else 1)
+            if abs(rate - self.value) > max(0.01 * abs(self.value), 0.01 if self.unit == "percent" else 0.0001):
+                raise ValueError("numerator and denominator do not give the stated rate")
+        if (self.confidence is None) != (self.confidence_reason is None):
+            raise ValueError("confidence and confidence_reason belong together")
+        if self.confidence is not None and self.measure_class != "estimated":
+            raise ValueError("only an estimate has a confidence; a reported number has none")
+        return self
 
     @model_validator(mode="after")
     def _honest(self) -> "MetricObservationIn":
@@ -648,6 +676,11 @@ class FirstPartyEventIn(BrainModel):
         return self
 
 
+# the workflow each analytics format variant belongs to (S6B: link_tag_validation; Mission 41 S7: the others)
+ANALYTICS_VARIANT_WORKFLOW = {"link_tag_validation": "W17", "funnel_metric_definitions": "W17",
+                              "first_party_interaction_facts": "W16", "first_party_interaction_signal": "W18"}
+
+
 class AnalyticsParams(BrainModel):
     """W16 metrics collection / W17 first-party attribution / W18 diagnostics and controlled optimization
     (platform/channel "analytics"). W16/W17 carry recorded or synthetic observations/events only; W18 names
@@ -666,11 +699,19 @@ class AnalyticsParams(BrainModel):
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")], ...], Field(max_length=4)] = ()
     objective_metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")] | None = None
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+    # Mission 40 recovery S6B: one W17 format variant (A36 C122 at step 1, skills_m40r_journey); None keeps the
+    # default capabilities. Mission 41 S7 (skills_m41_s7): W17 ``funnel_metric_definitions`` (A38 C048 at step 3),
+    # W16 ``first_party_interaction_facts`` (A38 C127 at step 3), W18 ``first_party_interaction_signal`` (A38 C127 at
+    # step 1). Each variant belongs to one workflow (ANALYTICS_VARIANT_WORKFLOW).
+    variant: Literal["link_tag_validation", "funnel_metric_definitions", "first_party_interaction_facts",
+                     "first_party_interaction_signal"] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> "AnalyticsParams":
         if self.trigger not in ANALYTICS_TRIGGERS[self.workflow]:
             raise ValueError(f"trigger must be one of {list(ANALYTICS_TRIGGERS[self.workflow])} for {self.workflow}")
+        if self.variant is not None and self.workflow != ANALYTICS_VARIANT_WORKFLOW[self.variant]:  # S6B / M41 S7
+            raise ValueError(f"variant {self.variant!r} is for {ANALYTICS_VARIANT_WORKFLOW[self.variant]} only")
         if self.workflow == "W18":
             if not self.source_execution_ids or self.observations or self.events:
                 raise ValueError("W18 names approved W16/W17 executions and carries no observations or events")
@@ -781,6 +822,11 @@ class AudienceSignalIn(BrainModel):
     synthetic: bool = False
 
 
+# the workflow each research format variant belongs to (planner PLATFORM_STEP_CAPABILITY, platform "research")
+RESEARCH_VARIANT_WORKFLOW = {"weekly_trend_synthesis": "W02", "monthly_theme_synthesis": "W02",
+                             "emerging_signals": "W03", "unanswered_questions": "W03", "predictive_hypotheses": "W03"}
+
+
 class ResearchParams(BrainModel):
     """W02 historical source ingestion and backfill / W03 live signal monitoring and verification (platform and
     channel "research"). Nothing is fetched from the network: records and signals are manual exports or explicitly
@@ -798,9 +844,14 @@ class ResearchParams(BrainModel):
     signals: Annotated[tuple[TrendSignalIn, ...], Field(max_length=50)] = ()
     audience: Annotated[tuple[AudienceSignalIn, ...], Field(max_length=50)] = ()
     note: Annotated[str, Field(min_length=3, max_length=500)] | None = None
+    # Mission 43: one format variant (RESEARCH_VARIANT_WORKFLOW); None keeps the default capabilities
+    variant: Literal["weekly_trend_synthesis", "monthly_theme_synthesis", "emerging_signals", "unanswered_questions",
+                     "predictive_hypotheses"] | None = None
 
     @model_validator(mode="after")
     def _shape(self) -> "ResearchParams":
+        if self.variant is not None and self.workflow != RESEARCH_VARIANT_WORKFLOW[self.variant]:
+            raise ValueError(f"variant {self.variant!r} is for {RESEARCH_VARIANT_WORKFLOW[self.variant]} only")
         if self.trigger not in RESEARCH_TRIGGERS[self.workflow]:
             raise ValueError(f"trigger must be one of {list(RESEARCH_TRIGGERS[self.workflow])} for {self.workflow}")
         ids = [s.source_id for s in self.sources]
@@ -911,7 +962,7 @@ class EndpointObservationIn(BrainModel):
     observed_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
     certificate_expires_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
     cta_destination: bool = False
-    method: Literal["manual", "synthetic"]
+    method: Literal["manual", "synthetic", "measured"]  # measured: the stored check of the Guardian (Mission 45)
 
 
 class CredentialObservationIn(BrainModel):
@@ -927,7 +978,7 @@ class CredentialObservationIn(BrainModel):
                               Field(max_length=20)] = ()
     requested_scopes: Annotated[tuple[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.:-]{1,63}$")], ...],
                                 Field(max_length=20)] = ()
-    subscription_status: Literal["active", "lapsed", "unknown"] = "unknown"
+    subscription_status: Literal["active", "lapsed", "unknown", "not_needed"] = "unknown"
     configured_model_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     observed_model_ref: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     synthetic: bool = False
@@ -953,6 +1004,7 @@ class GuardianParams(BrainModel):
 
     workflow: Literal["W27", "W28"]
     trigger: Literal[GUARDIAN_TRIGGERS]  # type: ignore[valid-type]
+    from_records: bool = False  # Mission 45: every observation below was read by the server from stored records
     provider_events: Annotated[tuple[ProviderEventIn, ...], Field(max_length=100)] = ()
     billing: Annotated[tuple[BillingObservationIn, ...], Field(max_length=10)] = ()
     lanes: Annotated[tuple[ProviderLaneIn, ...], Field(max_length=30)] = ()
@@ -1013,6 +1065,8 @@ class ObjectiveRequest(BrainModel):
     analytics: AnalyticsParams | None = None  # W16/W17/W18 (platform/channel "analytics")
     research: ResearchParams | None = None  # Batch 4 lane E: W02/W03 (platform/channel "research")
     guardian: GuardianParams | None = None  # Batch 5 lane E: W27/W28 (platform/channel "guardian")
+    language: Literal["en", "hi"] | None = None  # Mission 44: the language of the piece (None: not asked for)
+    test_run: Literal[True] | None = None  # Mission 44: a sandbox test of a workflow draft; no approval, no memory
     b6f: B6FParams | None = None  # Batch 6 lane F: W13/W15/W31-W34 (platform seo/journey/commercial/release)
 
     @model_validator(mode="after")

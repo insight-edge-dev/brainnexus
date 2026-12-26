@@ -1,0 +1,16 @@
+/* Mission 43: workflow editor. The canvas gets the whole width until a node is selected; then its panel opens beside it. */
+.editor-wide { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 1rem; align-items: start; }
+.editor-wide > aside { grid-column: 1 / -1; }
+.editor-wide.has-node { grid-template-columns: 210px minmax(0, 1fr) 300px; }
+.editor-wide.has-node > aside { grid-column: auto; max-height: 700px; overflow: auto; }
+.editor-wide .settings-flow > .stack { display: block; columns: 320px; column-gap: 1.5rem; }
+.editor-wide .settings-flow > .stack > * { break-inside: avoid; margin-bottom: 0.8rem; }
+.palette-item { display: flex; align-items: center; gap: 0.35rem; }
+.editor-wide .palette, .editor-wide .palette > * > .stack { grid-template-columns: minmax(0, 1fr); }
+.palette-item .btn { min-width: 0; white-space: normal; text-align: left; }
+.palette-item[draggable="true"] { cursor: grab; }
+.palette-grip { color: var(--text-3); font-size: 0.8rem; line-height: 1; }
+@media (max-width: 1100px) {
+  .editor-wide, .editor-wide.has-node { grid-template-columns: minmax(0, 1fr); }
+  .editor-wide.has-node > aside { max-height: none; }
+}

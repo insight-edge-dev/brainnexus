@@ -50,3 +50,93 @@ groups:
         for: 1h
         labels: { severity: P1 }
         annotations: { summary: "Backup freshness metric absent: backups unverified (T24 'P0 if unverified' once production)" }
+      # Home lane D: weekly sample restore (T24/A10) written by infra/deploy/backup/restore_drill.example.sh.
+      - alert: BrainNexusRestoreDrillStale
+        expr: (time() - brain_nexus_restore_drill_last_success_timestamp_seconds) > 8 * 86400
+        for: 1h
+        labels: { severity: P1 }
+        annotations: { summary: "No verified restore drill for > 8 days (T24 weekly sample restore)" }
+      - alert: BrainNexusRestoreDrillOverRto
+        expr: brain_nexus_restore_drill_duration_seconds > 2 * 3600
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Last restore drill took longer than the PROPOSED 2 h RTO (A10; target only after review)" }
+
+  - name: brain-nexus-workers
+    rules:
+      # Home lane D: role-separated workers (infra/deploy/topology). Probed through blackbox-app on the
+      # temporal-rpc network (job worker-health in prometheus.yml.example).
+      - alert: BrainNexusWorkerDown
+        expr: probe_success{job="worker-health"} == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "Temporal worker {{ $labels.instance }} not polling (worker_main /livez)" }
+      # Mission 38 lane H: alive but not polling (draining, stuck, or Temporal unreachable). Scheduled automations
+      # on proto-core and renders on proto-media do not run while this fires.
+      - alert: BrainNexusWorkerNotPolling
+        expr: probe_success{job="worker-ready"} == 0 and on(instance) label_replace(probe_success{job="worker-health"}, "instance", "$1/readyz", "instance", "(.*)/livez") == 1
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Worker {{ $labels.instance }} ({{ $labels.queue }}) is alive but not polling its task queue" }
+      - alert: BrainNexusTaskQueueWithoutWorker
+        expr: max by (queue) (probe_success{job="worker-ready"}) == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "No worker polls {{ $labels.queue }}: scheduled workflows / media renders are stalled" }
+      - alert: BrainNexusWorkerReadinessMetricMissing
+        expr: absent(probe_success{job="worker-ready"})
+        for: 15m
+        labels: { severity: P1 }
+        annotations: { summary: "Worker readiness probes absent: worker health unverified" }
+
+  - name: brain-nexus-watchdog
+    rules:
+      # Mission 38 lane H: the T22 watchdog's own status page (compose healthcheck probes the same :8090/). The
+      # external watchdog host (topology/compose.watchdog-host.yml) remains the independent alert path.
+      - alert: BrainNexusWatchdogDown
+        expr: probe_success{job="app-readiness", instance="http://watchdog:8090/"} == 0
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Application-host watchdog status page not answering (T22)" }
+
+  # Mission 39 lane I: metric-based rules from the backend /metrics, worker health-port /metrics and the watchdog
+  # /metrics (scraped by the `metrics-agent` profile of compose.monitoring.yml and remote-written to Prometheus).
+  # Labels are low-cardinality only (role, queue, provider, state): no client id is ever a label. Thresholds are
+  # PROPOSED starting points; tune after a measured baseline (T28).
+  - name: brain-nexus-m39-metrics
+    rules:
+      - alert: BrainNexusWorkerMetricsDown
+        expr: up{job="bn-workers"} == 0 or max by (role, queue) (bn_worker_up) == 0
+        for: 3m
+        labels: { severity: P0 }
+        annotations: { summary: "Worker {{ $labels.role }} ({{ $labels.queue }}) not polling or its /metrics is down" }
+      - alert: BrainNexusTaskQueueBacklog
+        expr: max by (queue, kind) (bn_temporal_task_queue_backlog) > 50
+        for: 10m
+        labels: { severity: P1 }
+        annotations: { summary: "Temporal {{ $labels.kind }} backlog on {{ $labels.queue }} above 50 for 10 min" }
+      - alert: BrainNexusTaskQueueStatsNotReported
+        expr: max by (queue, kind) (bn_temporal_task_queue_stats_reported) == 0
+        for: 1h
+        labels: { severity: P2 }
+        annotations: { summary: "Temporal does not report backlog stats for {{ $labels.queue }}: backlog is NOT REPORTED (not zero)" }
+      - alert: BrainNexusProviderCircuitOpen
+        expr: max by (provider) (bn_provider_circuit_open) == 1
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "Provider {{ $labels.provider }} circuit OPEN for 5 min (gateway refuses its calls)" }
+      - alert: BrainNexusMediaJobFailures
+        expr: delta(bn_media_jobs{state="FAILED"}[30m]) > 3
+        for: 0m
+        labels: { severity: P1 }
+        annotations: { summary: "More than 3 media jobs FAILED in 30 min" }
+      - alert: BrainNexusWatchdogSilent
+        expr: (time() - bn_watchdog_last_tick_timestamp_seconds) > 120 or absent(bn_watchdog_last_tick_timestamp_seconds)
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "The T22 watchdog has not completed a tick for > 2 min (or its metrics are absent)" }
+      - alert: BrainNexusMetricNotReported
+        expr: max by (metric, reason) (bn_metric_unavailable) == 1
+        for: 30m
+        labels: { severity: P3 }
+        annotations: { summary: "{{ $labels.metric }} not reported for 30 min ({{ $labels.reason }})" }

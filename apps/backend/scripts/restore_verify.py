@@ -12,7 +12,16 @@ What it does, in order (nothing else is touched: no host port is published, no e
     tables without FORCE RLS, and every tenant audit chain: linkage always; HMAC only when the operator's
     environment provides BN_PROTO_AUDIT_HMAC_KEY (+ BN_PROTO_AUDIT_KEY_ID); the key is never printed;
  5. with ``--expect-status FILE`` (``sandbox_db.py status --json`` captured when the backup was taken), compares
-    revision, per-table rows and digests, and audit chain heads; any difference fails.
+    revision, per-table rows and digests, and audit chain heads; any difference fails;
+ 6. with ``--tombstone-ledger FILE`` (M38 lane I, QA501-Q07-03): verifies the out-of-database tombstone ledger's HMAC
+    chain (needs BN_PROTO_AUDIT_HMAC_KEY + BN_PROTO_AUDIT_KEY_ID; an invalid or unverifiable ledger fails) and lists
+    the ledger tombstones the restored copy lacks (``tombstones_to_reapply``: expected when the backup predates a
+    revocation; ``deploy_db.py post-restore`` re-applies them before traffic, so they are reported, not failed);
+ 7. with ``--tombstone-offhost`` (Mission 39 lane I): the same for the OFF-HOST ledger copy (BN_TOMBSTONE_OFFHOST_*),
+    strictly verified (segments, signed heads, no truncation below the local ledger's record count).
+ 9. with ``--record`` (Mission 45, T24; only with ``--latest``): writes the result, good or bad, and the time it took to
+    ``<backups>/restore_checks/<UTC>.json``, which the application shows and warns about.
+ 8. ``--counts-only``: for the Temporal databases, steps 1 to 3 and the row counts of step 4 only.
 Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
 A W27 restore receipt is a human record made from this output; this tool does not write one.
 """
@@ -32,7 +41,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from brain_nexus.core import audit  # noqa: E402
 from brain_nexus.infra import deploy_safety  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
@@ -84,7 +92,7 @@ def compare(report: dict, expected: dict) -> list[str]:
     return diffs
 
 
-def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
+def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str, *, counts_only: bool = False) -> dict:
     name = f"bn-restore-verify-{secrets.token_hex(4)}"
     with tempfile.TemporaryDirectory() as td:
         envf = Path(td) / "pg.env"
@@ -117,6 +125,9 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
         for line in _psql(name, DIGEST_SQL).splitlines():
             t, n, d = line.split("|")
             tables[t] = {"rows": int(n), "digest": d}
+        if counts_only:  # not the application's database (Temporal): no revision, row security or audit trail in it
+            return {"container": name, "removed": True, "counts_only": True, "roles_created": roles, "tables": tables,
+                    "revision": None, "tables_without_force_rls": [], "audit_chains": {}, "tombstone_ids": []}
         revision = _psql(name, "SELECT version_num FROM alembic_version").strip() or None
         no_force = [ln for ln in _psql(name, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid ="
                                        " c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT"
@@ -126,8 +137,12 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
                           " chain_index, 'event', event, 'prev_hash', prev_hash, 'record_hash', record_hash,"
                           " 'key_id', key_id) ORDER BY tenant_id, chain_index), '[]'::json) FROM audit_log")
         rows = json.loads(raw.strip() or "[]")
+        tomb_ids: list[str] = []
+        if _psql(name, "SELECT to_regclass('public.revocation_tombstones') IS NOT NULL").strip() == "t":
+            tomb_ids = json.loads(_psql(name, "SELECT coalesce(json_agg(tombstone_id::text), '[]'::json)"
+                                              " FROM revocation_tombstones").strip() or "[]")
     finally:
-        _docker("rm", "-f", name, check=False)
+        _docker("rm", "-f", "-v", name, check=False)  # -v: also drop the anonymous PGDATA volume
     chains: dict[str, list[dict]] = {}
     for r in rows:
         chains.setdefault(r["tenant_id"], []).append(r)
@@ -136,6 +151,8 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
     audit_out = {}
     for t, rs in chains.items():
         if keys:
+            from brain_nexus.core import audit  # needs the application's packages; everything else here does not
+
             ok, reason = audit.verify_chain_keys(rs, keys)
             mode = "hmac"
         else:
@@ -143,7 +160,58 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
             mode = "linkage-only"
         audit_out[t] = {"rows": len(rs), "valid": ok, "mode": mode, "reason": reason, "head": rs[-1]["record_hash"]}
     return {"container": name, "removed": True, "roles_created": roles, "revision": revision, "tables": tables,
-            "tables_without_force_rls": no_force, "audit_chains": audit_out}
+            "tables_without_force_rls": no_force, "audit_chains": audit_out, "tombstone_ids": tomb_ids}
+
+
+def tombstone_check(ledger_path: str, present_ids: list[str], env: dict | None = None) -> tuple[dict, list[str]]:
+    """(report section, problems) for ``--tombstone-ledger``. Pure apart from reading the ledger file."""
+    from brain_nexus.memory import revocation
+
+    e = os.environ if env is None else env
+    key_hex, key_id = e.get("BN_PROTO_AUDIT_HMAC_KEY"), e.get("BN_PROTO_AUDIT_KEY_ID")
+    if not key_hex or not key_id:
+        return {"verified": False}, ["tombstone ledger: HMAC key unavailable (cannot verify the ledger)"]
+    try:
+        entries = revocation.TombstoneLedger(Path(ledger_path), bytes.fromhex(key_hex), key_id).entries()
+    except (revocation.LedgerError, ValueError) as ex:
+        return {"verified": False}, [f"tombstone ledger: {ex}"]
+    gaps = revocation.ledger_gaps(entries, present_ids)
+    return {"verified": True, "entries": len(entries), "present_in_restore": len(present_ids),
+            "tombstones_to_reapply": gaps}, []
+
+
+def offhost_check(present_ids: list[str], env: dict | None = None, *, min_seq: int = 0) -> tuple[dict, list[str]]:
+    """(report section, problems) for ``--tombstone-offhost`` (Mission 39 lane I): verifies the off-host ledger copy
+    configured by BN_TOMBSTONE_OFFHOST_* (strict: every record under a signed head) and lists the tombstones the
+    restored copy lacks. An unconfigured, unreachable, tampered or truncated copy is a problem (fail closed)."""
+    from brain_nexus.memory import revocation, revocation_offhost
+
+    e = dict(os.environ if env is None else env)
+    key_hex, key_id = e.get("BN_PROTO_AUDIT_HMAC_KEY"), e.get("BN_PROTO_AUDIT_KEY_ID")
+    if not key_hex or not key_id:
+        return {"verified": False}, ["off-host tombstone ledger: HMAC key unavailable (cannot verify)"]
+    try:
+        off = revocation_offhost.OffHostLedger.from_env(bytes.fromhex(key_hex), key_id, e)
+        if off is None:
+            return {"verified": False}, ["off-host tombstone ledger: not configured (BN_TOMBSTONE_OFFHOST_BACKEND)"]
+        rep = off.verify(min_seq=min_seq)
+    except (revocation.LedgerError, ValueError) as ex:
+        return {"verified": False}, [f"off-host tombstone ledger: {ex}"]
+    gaps = revocation.ledger_gaps(rep["entries"], present_ids)
+    return {"verified": True, "records": rep["total"], "segments": rep["segments"], "heads": rep["heads"],
+            "present_in_restore": len(present_ids), "tombstones_to_reapply": gaps}, []
+
+
+def write_record(root: Path, backup: str, started: float, *, verified: bool, problems: list[str]) -> Path:
+    """What this check found, for ``core.guardian.backups``. Written whole or not at all."""
+    d = root / "restore_checks"
+    d.mkdir(exist_ok=True)
+    out = d / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"backup": backup, "verified": verified, "seconds": round(time.monotonic() - started, 1),
+                               "problems": problems}, indent=2), encoding="utf-8")
+    tmp.replace(out)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -151,10 +219,19 @@ def main(argv: list[str] | None = None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
     src.add_argument("--latest", action="store_true", help="the newest verified dev backup (.local/backups/LATEST)")
+    ap.add_argument("--counts-only", action="store_true",
+                    help="a database that is not the application's (Temporal): checksum, restore and row counts only")
     ap.add_argument("--expect-status", help="JSON from `sandbox_db.py status --json` taken with the backup")
+    ap.add_argument("--tombstone-ledger", help="out-of-database tombstone ledger (BN_TOMBSTONE_LEDGER_PATH)")
+    ap.add_argument("--tombstone-offhost", action="store_true",
+                    help="also verify the off-host ledger copy (BN_TOMBSTONE_OFFHOST_*; Mission 39)")
     ap.add_argument("--image", default=PG_IMAGE)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--record", action="store_true", help="keep the result beside the dev backups (only with --latest)")
     a = ap.parse_args(argv)
+    if a.record and (not a.latest or a.counts_only):
+        ap.error("--record needs --latest and a full check")
+    started, root = time.monotonic(), None
     if a.latest:
         root = Path(__file__).resolve().parents[3] / ".local" / "backups"
         directory = root / (root / "LATEST").read_text(encoding="utf-8").strip()
@@ -164,17 +241,37 @@ def main(argv: list[str] | None = None) -> int:
         backup = deploy_safety.verify_backup_dir(directory)
     except deploy_safety.BackupRefused as e:
         print(f"refused: {e}", file=sys.stderr)
+        if a.record:
+            write_record(root, directory.name, started, verified=False, problems=[f"The backup is not complete: {e}"])
         return 1
-    report = {"backup": {"dump": backup.dump.name, "sha256": backup.dump_sha256, "files": backup.files},
-              **restore_and_check(backup, a.image)}
-    problems = []
+    try:
+        restored = restore_and_check(backup, a.image, counts_only=a.counts_only)
+    except Exception as e:  # noqa: BLE001 - kept as a failed check, then raised as before
+        if a.record:
+            write_record(root, directory.name, started, verified=False, problems=[f"The restore stopped: {type(e).__name__}"])
+        raise
+    report = {"backup": {"dump": backup.dump.name, "sha256": backup.dump_sha256, "files": backup.files}, **restored}
+    problems = [] if report["tables"] else ["the restored database has no tables"]
     if report["tables_without_force_rls"]:
         problems.append(f"tables without FORCE RLS after restore: {report['tables_without_force_rls']}")
     problems += [f"audit chain {t}: {c['reason']}" for t, c in report["audit_chains"].items() if not c["valid"]]
     if a.expect_status:
         problems += compare(report, json.loads(Path(a.expect_status).read_text(encoding="utf-8")))
+    present = report.pop("tombstone_ids", [])
+    if a.tombstone_ledger:
+        report["tombstone_ledger"], tprob = tombstone_check(a.tombstone_ledger, present)
+        problems += tprob
+    if a.tombstone_offhost:
+        report["tombstone_offhost"], oprob = offhost_check(
+            present, min_seq=int(os.environ.get("BN_TOMBSTONE_OFFHOST_MIN_RECORDS") or 0))
+        problems += oprob
+        local_n = (report.get("tombstone_ledger") or {}).get("entries")
+        if local_n is not None and report["tombstone_offhost"].get("verified"):
+            report["tombstone_offhost"]["behind_local"] = max(0, local_n - report["tombstone_offhost"]["records"])
     report["problems"] = problems
     report["verified"] = not problems
+    if a.record:
+        write_record(root, directory.name, started, verified=not problems, problems=problems)
     if a.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:

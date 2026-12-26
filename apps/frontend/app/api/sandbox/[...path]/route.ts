@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
-import { DEV_PRINCIPAL_COOKIE, tokenFor } from "../../../../src/lib/dev-principal";
+import { withClientAddress } from "../../../../src/lib/client-address";
+import { DEV_PRINCIPAL_COOKIE, sessionOnly, tokenFor } from "../../../../src/lib/dev-principal";
 import { proxyRange } from "../../../../src/lib/http-range";
 
 /**
@@ -56,6 +57,12 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
   // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
   const session = req.cookies.get("__Host-bn_session")?.value;
+  if (sessionOnly()) {
+    if (!session) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
+    if (!["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) {
+      return unavailable("Same-origin request required.", 403, "ORIGIN_REQUIRED");
+    }
+  }
   // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
   // labels fall back to the default token). Each token is pinned to its own scope by the backend.
   const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
@@ -71,7 +78,9 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   target.search = incoming.search;
 
   // Binary media reads (asset bytes, inline previews) accept any type; every other call is JSON.
-  const binary = req.method === "GET" && ["download", "content", "preview"].includes(path[path.length - 1]);
+  // Mission 44: the studio names the part after it (…/preview/image, /video, /audio).
+  const studioPreview = path[0] === "studio" && (path[path.length - 2] === "preview" || path[path.length - 1] === "preview");
+  const binary = req.method === "GET" && (studioPreview || ["download", "content", "preview"].includes(path[path.length - 1]));
   const headers: Record<string, string> = { accept: binary ? "*/*" : "application/json" };
   if (session) {
     headers.cookie = `__Host-bn_session=${session}`;
@@ -80,6 +89,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   } else {
     headers.Authorization = `Bearer ${token}`;
   }
+  withClientAddress(headers, req);
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
   // FM-6: media seeking. The Range header is forwarded on binary reads; a backend that already answers 206/416 is
@@ -94,7 +104,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   if (rawUpload) {
     headers["content-type"] = "application/octet-stream";
     body = await req.arrayBuffer();
-  } else if (req.method === "POST" || req.method === "PUT") {
+  } else if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
     headers["content-type"] = "application/json";
     body = await req.text();
   }
@@ -114,6 +124,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       const disp = res.headers.get("content-disposition");
       if (disp && /^(attachment|inline)(;[^\r\n]*)?$/i.test(disp)) outHeaders["Content-Disposition"] = disp;
       if (binary) {
+        for (const h of ["X-Preview-Source", "X-Preview-Stored-At"]) {
+          const v = studioPreview ? res.headers.get(h) : null;
+          if (v) outHeaders[h] = v;
+        }
         outHeaders["Accept-Ranges"] = "bytes";
         outHeaders["Cache-Control"] = "private, no-store, no-transform";
         const out = proxyRange(res.status, res.headers.get("content-range"), data, range);
@@ -134,4 +148,6 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 export const GET = proxy;
 export const POST = proxy;
 export const PUT = proxy;
+// Mission 37: client, brand and account updates are PATCH with an expected_version (optimistic concurrency).
+export const PATCH = proxy;
 export const dynamic = "force-dynamic";

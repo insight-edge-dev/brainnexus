@@ -18,6 +18,7 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from brain_nexus.config import generation_gate
 from brain_nexus.config.environment import (
     DEPLOYED,
     DEVELOPMENT,
@@ -143,7 +144,7 @@ def _deployed_checks(src: ConfigSources) -> None:
                     if (v or "").strip("[]").lower() in LOOPBACK]
         if loopback:
             raise SettingsError(f"production refuses loopback addresses for: {', '.join(loopback)}")
-        if src.get("BN_PROVIDER_REAL_ENABLED", "0") != "0":
+        if src.get("BN_PROVIDER_REAL_ENABLED", "0") != "0" and not generation_gate.real_allowed():
             raise SettingsError("production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0")
 
 
@@ -270,3 +271,99 @@ def load_settings() -> Settings:
 TEMPORAL_TARGET = os.environ.get("BN_TEMPORAL_TARGET", "127.0.0.1:7233")
 TEMPORAL_NAMESPACE = os.environ.get("BN_TEMPORAL_NAMESPACE", "brain-nexus-dev")
 TASK_QUEUE_PREFIX = "proto-"
+
+
+# ---- distributed workers (Mission 37 lane A2: I-2 / I-3) ------------------------------------------------------
+DISPATCH_MODES = frozenset({"inprocess", "queue"})
+DEFAULT_CORE_QUEUE = "proto-core"
+DEFAULT_PUBLISHER_QUEUE = "proto-publisher"
+DEFAULT_GENERATION_QUEUE = "proto-generation"
+DEFAULT_MEDIA_QUEUE = "proto-media"
+
+
+@dataclass(frozen=True)
+class WorkerConfig:
+    """Temporal task queues, API dispatch mode and worker limits. Non-secret; read from the environment only.
+
+    * ``dispatch`` ``inprocess``: the API runs a throwaway in-process worker per request (development/test default,
+      no separate worker process needed). ``queue``: the API only *starts* workflows on ``core_queue`` and waits for
+      the result; the long-lived ``worker_main --role core|media`` processes execute them (staging/production default).
+    * Queue names keep the enforced ``proto-`` prefix; core and media queues must differ (rendering never on core).
+    """
+
+    core_queue: str = DEFAULT_CORE_QUEUE
+    media_queue: str = DEFAULT_MEDIA_QUEUE
+    # Mission 44: publications run on a worker of their own, the only worker that may hold the token vault key. It is
+    # off until an operator sets BN_PUBLISHER_WORKER_ENABLED=1 (sandbox deliveries only, live publishing stays OFF).
+    publisher_queue: str = DEFAULT_PUBLISHER_QUEUE
+    publisher_enabled: bool = False
+    # Mission 44 (PROPOSED ADR-0073, development only): real orders run on a worker of their own, the only worker that may
+    # hold the provider keys. Off until an operator sets BN_GENERATION_WORKER_ENABLED=1.
+    generation_queue: str = DEFAULT_GENERATION_QUEUE
+    generation_enabled: bool = False
+    dispatch: str = "inprocess"
+    dispatch_timeout_s: float = 120.0  # API wait for a queue-dispatched result; the workflow keeps running after
+    max_concurrent_activities: int = 4
+    max_concurrent_workflow_tasks: int = 8
+    # Mission 38: scheduler fires run on their own queue ("<core>-scheduler") with their own slots and threads. A fire
+    # blocks for the whole automation run while the pipeline's own activities (Central Brain, media finalize) run on
+    # the core queue; sharing one slot pool deadlocks once fires >= slots.
+    max_scheduler_fires: int = 2
+    graceful_shutdown_s: float = 30.0  # SIGTERM/SIGINT: in-flight activities get this long to finish
+    media_heartbeat_s: float = 2.0  # media activity heartbeat interval
+    media_heartbeat_timeout_s: float = 30.0  # missed heartbeats -> Temporal retries the activity elsewhere
+
+
+def _bounded(get, key: str, default: float, lo: float, hi: float, *, integer: bool = False) -> float:
+    raw = (get(key) or "").strip()
+    if not raw:
+        return default
+    try:
+        v = int(raw) if integer else float(raw)
+    except ValueError:
+        raise SettingsError(f"{key} must be a {'whole ' if integer else ''}number") from None
+    if not (lo <= v <= hi):
+        raise SettingsError(f"{key} must be between {lo:g} and {hi:g}")
+    return v
+
+
+def load_worker_config(get=None, env_name: str | None = None, *, for_api: bool = True) -> WorkerConfig:
+    """Pure: ``get(name) -> str | None`` (default ``os.environ.get``). Fails closed with names only.
+
+    ``for_api=False`` (worker processes) skips the API-only dispatch-mode rule."""
+    get = get or os.environ.get
+    from brain_nexus.config.environment import canonical_env
+
+    env = canonical_env(env_name if env_name is not None else get("BN_ENV"))
+    core = (get("BN_TEMPORAL_CORE_QUEUE") or DEFAULT_CORE_QUEUE).strip()
+    media = (get("BN_TEMPORAL_MEDIA_QUEUE") or DEFAULT_MEDIA_QUEUE).strip()
+    publisher = (get("BN_TEMPORAL_PUBLISHER_QUEUE") or DEFAULT_PUBLISHER_QUEUE).strip()
+    generation = (get("BN_TEMPORAL_GENERATION_QUEUE") or DEFAULT_GENERATION_QUEUE).strip()
+    for key, q in (("BN_TEMPORAL_CORE_QUEUE", core), ("BN_TEMPORAL_MEDIA_QUEUE", media),
+                   ("BN_TEMPORAL_PUBLISHER_QUEUE", publisher), ("BN_TEMPORAL_GENERATION_QUEUE", generation)):
+        if not q.startswith(TASK_QUEUE_PREFIX) or len(q) > 200 or any(c.isspace() for c in q):
+            raise SettingsError(f"{key} must start with {TASK_QUEUE_PREFIX!r} and contain no whitespace")
+    if core == media:
+        raise SettingsError("BN_TEMPORAL_CORE_QUEUE and BN_TEMPORAL_MEDIA_QUEUE must differ")
+    if publisher in (core, media):
+        raise SettingsError("BN_TEMPORAL_PUBLISHER_QUEUE must differ from the core and media queues")
+    if generation in (core, media, publisher):
+        raise SettingsError("BN_TEMPORAL_GENERATION_QUEUE must differ from the core, media and publisher queues")
+    dispatch = (get("BN_TEMPORAL_DISPATCH") or ("queue" if env in DEPLOYED else "inprocess")).strip().lower()
+    if dispatch not in DISPATCH_MODES:
+        raise SettingsError(f"BN_TEMPORAL_DISPATCH must be one of {sorted(DISPATCH_MODES)}")
+    if for_api and env in DEPLOYED and dispatch != "queue":
+        raise SettingsError(f"{env} requires BN_TEMPORAL_DISPATCH=queue (no in-process workers in the API)")
+    acts = int(_bounded(get, "BN_WORKER_MAX_ACTIVITIES", 4, 1, 64, integer=True))
+    return WorkerConfig(
+        core_queue=core, media_queue=media, dispatch=dispatch, publisher_queue=publisher,
+        publisher_enabled=(get("BN_PUBLISHER_WORKER_ENABLED") or "0").strip() == "1", generation_queue=generation,
+        generation_enabled=(get("BN_GENERATION_WORKER_ENABLED") or "0").strip() == "1",
+        dispatch_timeout_s=_bounded(get, "BN_TEMPORAL_DISPATCH_TIMEOUT_S", 120.0, 1, 3600),
+        max_concurrent_activities=acts,
+        max_concurrent_workflow_tasks=int(_bounded(get, "BN_WORKER_MAX_WORKFLOW_TASKS", 8, 2, 256, integer=True)),
+        max_scheduler_fires=int(_bounded(get, "BN_WORKER_MAX_SCHEDULER_FIRES", 2, 1, 64, integer=True)),
+        graceful_shutdown_s=_bounded(get, "BN_WORKER_GRACEFUL_SHUTDOWN_S", 30.0, 0, 600),
+        media_heartbeat_s=_bounded(get, "BN_WORKER_HEARTBEAT_S", 2.0, 0.1, 60),
+        media_heartbeat_timeout_s=_bounded(get, "BN_WORKER_HEARTBEAT_TIMEOUT_S", 30.0, 1, 600),
+    )

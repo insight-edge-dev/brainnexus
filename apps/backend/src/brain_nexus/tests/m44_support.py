@@ -1,0 +1,92 @@
+"""Shared by the Mission 44 tests: records that by design cannot be deleted are taken out of the throwaway database."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from contextlib import contextmanager
+
+import pytest
+from sqlalchemy import text
+
+
+STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_collection_clients", "studio_collection_items",
+          "studio_collections")
+M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes")
+DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
+
+GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
+            "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
+            "guardian_alert_events", "guardian_alerts")  # Mission 45
+RELEASES = ("release_events", "release_decisions", "release_records")
+
+
+@contextmanager
+def cleared_build(engine, tenant: str, brand: str, places: list[tuple[str, str]]):
+    """A server on which named people cleared the installed build for these places (property, platform); without it a server
+    lets nothing go live (Mission 45, ``core.release_records``). The build, the people and the proofs are made up."""
+    from brain_nexus.core import release_manifest as RM
+
+    sha, mp = hashlib.sha256(uuid.uuid4().bytes).hexdigest(), pytest.MonkeyPatch()
+    ids = [uuid.uuid4() for _ in places]
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for i, (prop, platform) in zip(ids, places, strict=True):
+            c.execute(text(
+                "INSERT INTO release_records (release_id, tenant_id, name, scope_tenant, scope_brand, scope_property, platform, builder, qa,"
+                " human, expires_at, state, manifest_sha256, created_by, started_at, ended_at) VALUES (:i, 'platform-operator', 'Cleared for"
+                " tests', :t, :b, :p, :pl, 'cleared-builder', 'cleared-qa', 'cleared-human', now() + interval '2 days', 'passed', :m,"
+                " 'cleared-builder', now(), now())"), {"i": i, "t": tenant, "b": brand, "p": prop, "pl": platform, "m": sha})
+            for gate, by in (("T19", "cleared-qa"), ("T47", "cleared-human")):
+                c.execute(text(
+                    "INSERT INTO release_decisions (tenant_id, scope_tenant, release_id, gate, decision, manifest_sha256, evidence_sha256,"
+                    " evidence_name, intent, decided_by) VALUES ('platform-operator', :t, :i, :g, 'GO', :m, :e, 'made up report',"
+                    " 'only for tests', :by)"),
+                    {"t": tenant, "i": i, "g": gate, "m": sha, "e": hashlib.sha256(f"{i}{gate}".encode()).hexdigest(), "by": by})
+    mp.setattr(RM, "status", lambda: {"state": "VALID", "text": "", "manifest": {"manifest_sha256": sha}, "signed_at": None, "key_id": None})
+    try:
+        yield
+    finally:
+        mp.undo()
+        with engine.begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            for t in ("release_decisions", "release_records"):
+                c.execute(text(f"DELETE FROM {t} WHERE release_id = ANY(:i)"), {"i": ids})
+
+
+def drop_m45_conversions(engine) -> None:
+    """Journeys, sources and events: append-only, and the 0071 downgrade refuses while one exists."""
+    with engine.begin() as c:
+        if c.execute(text("SELECT to_regclass('conversion_events')")).scalar() is None:
+            return
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("conversion_events", "callback_accounts"):
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
+        c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
+
+
+def drop_m44_rows(engine) -> None:
+    """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
+    drop_m45_conversions(engine)
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        if c.execute(text("SELECT to_regclass('knowledge_entries')")).scalar() is not None:  # Mission 45: the library (0079)
+            for t in ("client_intelligence_items", "shared_knowledge_items"):
+                c.execute(text(f"DELETE FROM knowledge_chunks WHERE item_id IN (SELECT item_id FROM {t} WHERE entry_id IS NOT NULL)"))
+                c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+            for t in ("knowledge_tries", "knowledge_feed_jobs", "knowledge_entry_versions", "knowledge_entries"):
+                c.execute(text(f"DELETE FROM {t}"))
+        for t in (*RELEASES, *GUARDIAN, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT):
+            if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
+                c.execute(text(f"DELETE FROM {t}"))
+        if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:
+            c.execute(text("UPDATE provider_requests SET credits_reserved=NULL, credits_used=NULL WHERE credits_reserved IS NOT NULL"))
+            for t in ("provider_credit_readings", "provider_speech_models", "provider_library_voices"):
+                c.execute(text(f"DELETE FROM {t}"))
+        if c.execute(text("SELECT to_regclass('provider_people')")).scalar() is not None:  # what ``desk`` took in
+            c.execute(text("DELETE FROM provider_people WHERE person_id IN ('look_1', 'v_en', 'v_hi')"))
+            for t in ("provider_selection_versions", "provider_selection_rules"):
+                c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND"
+                       " max_microcredits > 5000000"))

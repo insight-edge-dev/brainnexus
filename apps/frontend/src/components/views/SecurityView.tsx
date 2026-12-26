@@ -8,6 +8,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
+import { countText } from "../../lib/reported";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -19,9 +20,9 @@ import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflo
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W23"
+      eyebrow="System"
       title="Security & Credentials"
-      subtitle="A46 checks each credential lifecycle event against least privilege, A45 plans the credential status, A44 runs the isolation probes, A47 plans containment for a suspected leak and A46 prepares recovery. Credentials are vault references only, shown as fingerprints. Containment is a plan for a human: nothing is applied to a vault, provider or connector, and the requester cannot approve their own event."
+      subtitle="Changes of access keys: new, renewed, withdrawn or possibly leaked, each checked against the least access needed. Only fingerprints are shown, never a key. A second person decides; nothing is changed at a provider from here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -59,7 +60,7 @@ function EventDetail({ e }: { e: CredentialEventResult }) {
         <dd data-testid="w23-isolation">
           {e.isolation_verdict ? (
             <>
-              <StatusBadge value={e.isolation_verdict === "PASS" ? "ok" : "failed"} label={e.isolation_verdict} /> {e.probes_passed ?? 0} / {e.probes_total ?? 0} passed
+              <StatusBadge value={e.isolation_verdict === "PASS" ? "ok" : "failed"} label={e.isolation_verdict} /> {countText(e.probes_passed)} / {countText(e.probes_total)} passed
             </>
           ) : (
             "not run"

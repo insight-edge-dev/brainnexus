@@ -210,6 +210,17 @@ def _sentences(s: str) -> list[str]:
     return parts or [s]
 
 
+_CLAUSE = re.compile(r",\s+|;\s+|:\s+|\s+(?:but|whereas|while|although|though)\s+|\s+[-\u2013\u2014]\s+", re.IGNORECASE)
+
+
+def _scoped_negation(claim_concepts: set[str], evidence: str, sentence_negated: bool) -> bool:
+    """Negation of the evidence clauses that share a concept with the claim (the whole sentence when none does)."""
+    if not sentence_negated:
+        return False
+    overlapping = [neg for w, neg, _ in (concepts(c) for c in _CLAUSE.split(evidence) if c.strip()) if w & claim_concepts]
+    return any(overlapping) if overlapping else sentence_negated
+
+
 def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, similarity_floor: float) -> SemanticResult:
     cw, cneg, cdir = concepts(claim)
     ew, eneg, edir = concepts(evidence)
@@ -220,7 +231,15 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
     e_units = {q.unit for q in eq}
     value_conflict = any(q not in eq and q.unit is not None and q.unit in e_units for q in cq)
     unit_conflict = any(q not in eq and any(x.value == q.value and x.unit != q.unit for x in eq) for q in cq)
-    negation_mismatch = cneg != eneg
+    # Home integration (2026-12-21): the evidence sentence's negation is read only from its clauses that share a
+    # concept with the claim, so an unrelated negated clause ("..., not from how confident you feel") does not make a
+    # claim about another clause of the same sentence a negation mismatch. Any overlapping negated clause still counts
+    # ("Returns, however, are not guaranteed" stays negated for a claim about guaranteed returns).
+    negation_mismatch = cneg != _scoped_negation(cw, evidence, eneg)
+    # Mission 43: the same reading on the claim's side, for a contradiction only. "Position size follows from your stop,
+    # not from how confident you feel" does not deny another approved sentence about position size. A match and the
+    # refusal of a lexical match still use the strict reading above: an unrelated denial never becomes support.
+    denies = _scoped_negation(ew, claim, cneg) != _scoped_negation(cw, evidence, eneg)
     direction_conflict = bool(cdir and edir and cdir.isdisjoint(edir))
     reasons: list[str] = []
     if negation_mismatch:
@@ -245,7 +264,7 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
         if embedding == "REFUSED":
             ok = False
             reasons.append("embedding similarity below the floor (verified space)")
-    contradicts = score >= CONTRADICTION_SUBJECT_MIN and (direction_conflict or negation_mismatch or value_conflict)
+    contradicts = score >= CONTRADICTION_SUBJECT_MIN and (direction_conflict or denies or value_conflict)
     return SemanticResult(score=score, numbers_match=numbers_match, negation_mismatch=negation_mismatch,
                           direction_conflict=direction_conflict, value_conflict=value_conflict,
                           unit_conflict=unit_conflict, matches=ok, contradicts=contradicts,

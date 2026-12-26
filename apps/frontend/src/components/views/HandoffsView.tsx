@@ -18,13 +18,22 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { countText, reported } from "../../lib/reported";
 
 type Target = ContextHandoffCreate["target_workflow_id"];
+
+/** W20 passport counts exactly as reported; an absent count reads "not reported", never 0. */
+export function handoffPassportSummary(r: ContextHandoffResult): string {
+  return (
+    `${countText(r.sources)} source(s), ${countText(r.hypotheses)} labelled hypothes(i/e)s, ${countText(r.decisions)} decision(s), ` +
+    `${countText(r.excluded)} excluded, ${countText(r.conflicts)} conflict ticket(s)`
+  );
+}
 const TARGETS: { value: Target; label: string }[] = [
-  { value: "W12", label: "W12 · WhatsApp text update" },
-  { value: "W09", label: "W09 · YouTube Short (specs only)" },
-  { value: "W10", label: "W10 · Static image / carousel (specs only)" },
-  { value: "W14", label: "W14 · Scheduling preparation (never publishes)" },
+  { value: "W12", label: "WhatsApp text" },
+  { value: "W09", label: "YouTube Short (plan only)" },
+  { value: "W10", label: "Image or carousel (plan only)" },
+  { value: "W14", label: "Preparing a date (never publishes)" },
 ];
 const STATUS_LABEL: Record<string, string> = {
   PENDING_ACCEPTANCE: "Pending acceptance",
@@ -51,9 +60,9 @@ function isoDay(offset: number): string {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Memory"
+      eyebrow="System"
       title="Context Handoffs"
-      subtitle="W20: before a calendar entry or an earlier run is handed to the next workflow, the Knowledge & Memory Agent builds a Context Passport of references (approved sources, labelled hypotheses, prior decisions, policy version). Security narrows it to a deny-by-default envelope for the registry owner of the next step. Orchestration writes a durable task record and checks the receipt. A human accepts each handoff. Nothing is published."
+      subtitle="What one workflow passes on to the next: the approved sources, earlier decisions and rules that belong to a piece. A person accepts each handover."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -154,7 +163,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
         </div>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !ready} data-testid="handoff-submit">
-            <Icon name="layers" size={14} /> {busy ? "Preparing…" : "Prepare handoff (W20)"}
+            <Icon name="layers" size={14} /> {busy ? "Preparing…" : "Prepare handoff"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -162,8 +171,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
           <div role="status" data-testid="handoff-result" data-status={result.status}>
             {result.status === "AWAITING_APPROVAL" ? (
               <Notice tone="ok" icon="layers">
-                Passport ready for {result.receiver_role_id} / {result.receiver_capability_id}: {result.sources ?? 0} source(s), {result.hypotheses ?? 0} labelled
-                hypothes(i/e)s, {result.decisions ?? 0} decision(s), {result.excluded ?? 0} excluded, {result.conflicts ?? 0} conflict ticket(s). Nothing was published.{" "}
+                Passport ready for {reported(result.receiver_role_id)} / {reported(result.receiver_capability_id)}: {handoffPassportSummary(result)}. Nothing was published.{" "}
                 <Link href="/approvals">Accept or reject the handoff in Approvals</Link>.
               </Notice>
             ) : (
@@ -393,7 +401,7 @@ export function HandoffsView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">Context handoffs and their task records are stored by the local backend. Offline Demo Mode has none to show.</Notice>
+        <Notice tone="warn">Context handoffs and their task records are stored by the system. Offline Demo Mode has none to show.</Notice>
       </>
     );
   }

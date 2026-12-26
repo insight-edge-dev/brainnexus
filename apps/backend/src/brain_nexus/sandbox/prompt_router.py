@@ -22,6 +22,7 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import prompt_release
 from brain_nexus.agents.central_brain.contracts import (
     PromptChangeIn,
     PromptDefectIn,
@@ -38,14 +39,14 @@ from brain_nexus.agents.central_brain.skills_prompt import W21_GATES, registered
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 from brain_nexus.sandbox.step_summary import execution_steps
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 ROLLBACK_ROLES = WRITE_ROLES | {"sandbox_approver"}
-NOTE = ("Sandbox prompt registry: versions are composed from the pinned registry snapshot and approved W21 releases. "
-        "No model is called and the sandbox runtime does not compose prompts from this registry, so an active "
-        "version has no runtime effect (production HOLD). Fixture results are synthetic, never gate evidence.")
+NOTE = ("An approved version is used from the next model call of this brand on: it is added to the fixed rules of the task and "
+        "never replaces them. A rollback counts from the next call on as well. The test results are typed in by a person and "
+        "are marked as synthetic; they never count as proof for a release.")
 
 
 def _ts(v: Any) -> str | None:
@@ -96,7 +97,7 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -120,6 +121,20 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
             return {str(a): d for a, d in conn.execute(
                 text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"), {"ids": ids}).all()}
 
+    @r.get("/targets", response_model=m.PromptTargetList)
+    def targets(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """The instructions a model call follows, with the version this brand uses now."""
+        p = svc.principal(authorization)
+        b = brand_of(p, brand_id)
+        reg, find = svc.brain.registry, prompt_release.PromptReleases(svc.db, svc.brain.registry)
+        out = []
+        for role, cap in dict.fromkeys(prompt_release.TARGET_OF.values()):
+            now = find.active(p.scope.tenant_id, b, role, cap)
+            out.append({"role_id": role, "capability_id": cap, "role_name": reg.agents[role].name,
+                        "used_for": [prompt_release.TITLES[k] for k in prompt_release.tasks_of(role, cap)],
+                        "active_version_id": now.version_id if now else None})
+        return {"items": out, "synthetic": True}
+
     @r.get("/registry", response_model=m.PromptRegistryOut)
     def get_registry(role_id: str, capability_id: str, brand_id: str | None = None,
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -133,13 +148,16 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
         baseline = registered_prompt(reg.snapshot, role_id, capability_id)
         releases = load_releases(svc.brain, p.scope.tenant_id, b, role_id, capability_id)
         active = resolve_active(baseline, releases)
-        items = [{k: x.get(k) for k in ("execution_id", "status", "state", "release_id", "version_id",
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            runs = prompt_release.uses(conn, b, [x["version_id"] for x in releases if x.get("version_id")])
+        items = [{"used_by_runs": runs.get(x.get("version_id") or "", 0)} | {k: x.get(k) for k in ("execution_id", "status", "state", "release_id", "version_id",
                                         "parent_version_id", "prompt_sha256", "rollback_target_version_id",
                                         "risk_class", "approval_id", "reason")} | {"created_at": _ts(x.get("created_at"))}
                  for x in releases]
         return {"role_id": role_id, "capability_id": capability_id, "registry_sha256": baseline.registry_sha256,
                 "baseline": _version(baseline), "active": _version(active), "releases": items,
-                "implemented": target["implemented"], "gates": list(W21_GATES), "note": NOTE, "synthetic": True}
+                "implemented": target["implemented"],
+                "used_for": [prompt_release.TITLES[k] for k in prompt_release.tasks_of(role_id, capability_id)], "gates": list(W21_GATES), "note": NOTE, "synthetic": True}
 
     @r.get("/optimizations", response_model=m.PromptOptimizationList)
     def list_optimizations(brand_id: str | None = None, limit: int = 50,

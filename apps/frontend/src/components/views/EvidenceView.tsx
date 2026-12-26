@@ -21,8 +21,26 @@ import { formatInt, formatUtc, humanize, platformLabel, shortId } from "../../li
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { VariantField, VariantOutcome, useLinkedVariant, useVariant } from "../forms/VariantField";
+import { NOT_REPORTED, countText, percentText, sumReportedLengths } from "../../lib/reported";
 
 type EvidencePlatform = "whatsapp" | "youtube";
+
+/** W23 snapshot counts exactly as reported; absent counts (or an absent counts map) read "not reported", never 0. */
+export function evidenceCountsSummary(counts: Record<string, number> | null | undefined): string {
+  if (!counts) return `counts ${NOT_REPORTED}`;
+  return (
+    `${countText(counts.accepted)} accepted, ${countText(counts.missing)} missing (kept missing, never zero), ` +
+    `${countText(counts.stale)} stale, ${countText(counts.rejected)} rejected, ${countText(counts.conflict)} in conflict`
+  );
+}
+/** Mission 43: the specific result a filing can ask for (its `variant`); the backend holds it on any other platform. */
+const W04_VARIANTS: Record<EvidencePlatform, readonly NonNullable<ManualEvidenceCreate["variant"]>[]> = {
+  whatsapp: ["whatsapp_channel_performance"],
+  youtube: ["youtube_search_diagnostics"],
+};
+const ALL_W04_VARIANTS = Object.values(W04_VARIANTS).flat();
+
 type AccessReason = ManualEvidenceCreate["access_reason"];
 type Method = ManualEvidenceCreate["method"];
 type Collector = ManualEvidenceCreate["collector_role"];
@@ -58,7 +76,7 @@ const COLLECTORS: { value: Collector; label: string }[] = [
 const PURPOSES: { value: Purpose; label: string }[] = [
   { value: "reporting", label: "Reporting" },
   { value: "ai_analysis", label: "AI analysis (separately authorized; never for restricted data)" },
-  { value: "retention", label: "Retention (90 sandbox days)" },
+  { value: "retention", label: "Kept for 90 days" },
 ];
 const ENTRY_LABEL: Record<string, string> = {
   COVERED_MANUAL: "Covered (manual)",
@@ -146,9 +164,9 @@ export function outcomeOf(r: ManualEvidenceResult): { tone: string; label: strin
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Analytics"
+      eyebrow="Insights"
       title="Manual Evidence"
-      subtitle="W04 permitted manual data fallback: when a connector is missing, out of quota, denied, delayed or restricted, an authorized person files what they read on the platform's own screens. Platform Compliance checks the method and purposes (scraping and API claims are blocked), Data Verification labels each observation manual (stale readings become refresh tickets, a gap stays missing and is never zero), Analytics updates coverage and Knowledge & Memory assembles a snapshot that a human approves. Nothing is fetched, scraped or published."
+      subtitle="When a platform gives no figures by itself, a person can enter what they read on the platform's own screens. Such figures stay marked as entered by hand, and a second person approves them before they count."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -168,7 +186,7 @@ function DefinitionsCard({ defs, offline }: { defs: Definitions; offline?: boole
           <h2>
             {platformLabel(defs.platform)} metric definitions <SyntheticLabel />
           </h2>
-          <p>{offline ? "Offline copy of the sandbox registry. " : ""}Native definitions only: never comparable with another platform, and people counts are never summed into unique people.</p>
+          <p>{offline ? "Offline copy. " : ""}Native definitions only: never comparable with another platform, and people counts are never summed into unique people.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -239,7 +257,6 @@ function TicketList({ title, tickets, testId }: { title: string; tickets: Eviden
 function Outcome({ result, defs }: { result: ManualEvidenceResult; defs: Definitions | null }) {
   const o = outcomeOf(result);
   const entries = result.entries ?? [];
-  const counts = result.counts ?? {};
   const refresh = result.refresh_tickets ?? [];
   const conflicts = result.conflict_tickets ?? [];
   return (
@@ -247,8 +264,7 @@ function Outcome({ result, defs }: { result: ManualEvidenceResult; defs: Definit
       {result.status === "AWAITING_APPROVAL" ? (
         <Notice tone="ok" icon="file">
           {o.label}: snapshot <code>{result.snapshot_id}</code> for {result.channel_id}, window {result.window.join(" to ")}. Coverage{" "}
-          {Math.round((result.coverage_ratio ?? 0) * 100)}% of the requested metrics; {counts.accepted ?? 0} accepted, {counts.missing ?? 0} missing (kept missing, never zero),{" "}
-          {counts.stale ?? 0} stale, {counts.rejected ?? 0} rejected, {counts.conflict ?? 0} in conflict. Manual observation: not live API data, not full-market data. AI index:{" "}
+          {percentText(result.coverage_ratio)} of the requested metrics; {evidenceCountsSummary(result.counts)}. Manual observation: not live API data, not full-market data. AI index:{" "}
           {result.ai_index_reason ?? (result.ai_index_eligible ? "eligible" : "not eligible")}. Nothing was fetched, scraped or published.{" "}
           <Link href="/approvals">Approve or reject the snapshot in Approvals</Link>.
         </Notice>
@@ -309,7 +325,8 @@ function EvidenceForm({
   offline: boolean;
   onDone: () => void;
 }) {
-  const ids = { reason: useId(), method: useId(), collector: useId(), source: useId(), start: useId(), end: useId(), restricted: useId() };
+  const ids = { variant: useId(), reason: useId(), method: useId(), collector: useId(), source: useId(), start: useId(), end: useId(), restricted: useId() };
+  const variant = useVariant(W04_VARIANTS[channel.platform]);
   const [reason, setReason] = useState<AccessReason>("connector_missing");
   const [method, setMethod] = useState<Method>((defs.permitted_methods[0]?.method as Method | undefined) ?? "native_ui_reading");
   const [collector, setCollector] = useState<Collector>("account_owner");
@@ -323,6 +340,7 @@ function EvidenceForm({
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [result, setResult] = useState<ManualEvidenceResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const [offlineDone, setOfflineDone] = useState(false);
   const permitted = new Set(defs.permitted_methods.map((m) => m.method));
   const valuesOk = rows.every((r) => parseValue(r.value) !== "invalid");
@@ -368,6 +386,7 @@ function EvidenceForm({
           note: r.note.trim(),
         };
       }),
+      ...(variant.value ? { variant: variant.value as ManualEvidenceCreate["variant"] } : {}),
     };
     setDialogError(null);
     setReview({ key: newKey(), body }); // one Idempotency-Key per reviewed intent: a double confirm cannot file twice
@@ -386,6 +405,7 @@ function EvidenceForm({
     try {
       const out = await sandboxApi.fileManualEvidence(review.body, review.key);
       setResult(out);
+      setAsked(review.body.variant ?? null);
       setOfflineDone(false);
       setReview(null);
       if (out.status === "AWAITING_APPROVAL") setRows(rowsFor(defs, start, end));
@@ -412,6 +432,7 @@ function EvidenceForm({
       </div>
       <div className="card-body stack">
         <div className="grid grid-3">
+          <VariantField id={ids.variant} options={W04_VARIANTS[channel.platform]} choice={variant} testId="w04-variant" disabled={busy} />
           <div className="field">
             <label htmlFor={ids.reason}>Why the connector cannot supply it</label>
             <select id={ids.reason} className="select" value={reason} disabled={busy} onChange={(e) => setReason(e.target.value as AccessReason)} data-testid="evidence-reason">
@@ -498,20 +519,21 @@ function EvidenceForm({
         </fieldset>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={openReview} disabled={busy || !brandId || !ready} data-testid="evidence-review">
-            <Icon name="file" size={14} /> Review before filing (W04)
+            <Icon name="file" size={14} /> Review before filing
           </button>
         </div>
         {offlineDone && (
           <div role="status" data-testid="evidence-result" data-status="NOT_FILED">
-            <Notice tone="warn">Offline Demo Mode: nothing was filed and no snapshot exists. Connect the local backend to run W04.</Notice>
+            <Notice tone="warn">Offline Demo Mode: nothing was filed and no snapshot exists. Open the connected application to file it.</Notice>
           </div>
         )}
         {result && <Outcome result={result} defs={defs} />}
+        {result && <VariantOutcome variant={asked} executionId={result.execution_id} />}
       </div>
       {review && (
         <ConfirmDialog
           title="File this manual evidence?"
-          confirmLabel={offline ? "Confirm (offline: nothing is filed)" : "File manual evidence (W04)"}
+          confirmLabel={offline ? "Confirm (offline: nothing is filed)" : "File manual evidence"}
           busy={busy}
           onConfirm={confirm}
           onCancel={() => setReview(null)}
@@ -521,6 +543,12 @@ function EvidenceForm({
             <dd>
               {channel.label} ({platformLabel(channel.platform)}) · <code>{channel.channel_id}</code>
             </dd>
+            {review.body.variant ? (
+              <>
+                <dt>Result</dt>
+                <dd>{humanize(review.body.variant)}</dd>
+              </>
+            ) : null}
             <dt>Window</dt>
             <dd>
               {review.body.window_start} to {review.body.window_end}
@@ -581,7 +609,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
           <h2>
             Snapshots and runs <SyntheticLabel />
           </h2>
-          <p>Every W04 run of this brand, newest first. Approving a snapshot keeps it as manual evidence; it is still never written to the AI index here.</p>
+          <p>All entries of this brand, newest first. Approving one keeps it as evidence entered by hand; the AI does not learn from it.</p>
         </div>
       </div>
       <div className="card-body">
@@ -605,7 +633,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
               <tbody>
                 {items.map((i) => {
                   const o = outcomeOf(i);
-                  const c = i.counts ?? {};
+                  const c = i.counts;
                   return (
                     <tr key={i.execution_id} data-testid="evidence-row" data-status={i.status} data-decision={i.approval_decision ?? ""}>
                       <td><StatusBadge value={o.tone} label={o.label} /></td>
@@ -617,7 +645,7 @@ function SnapshotList({ items }: { items: ManualEvidenceResult[] }) {
                       <td className="muted">
                         {i.status === "AWAITING_APPROVAL" ? (
                           <>
-                            snapshot <code title={i.snapshot_id ?? ""}>{shortId(i.snapshot_id)}</code> · {c.accepted ?? 0} accepted · {c.missing ?? 0} missing · {c.stale ?? 0} stale
+                            snapshot <code title={i.snapshot_id ?? ""}>{shortId(i.snapshot_id)}</code> · {countText(c?.accepted)} accepted · {countText(c?.missing)} missing · {countText(c?.stale)} stale
                             {(i.refresh_tickets?.length ?? 0) > 0 ? ` · ${i.refresh_tickets?.length} refresh ticket(s)` : ""}
                           </>
                         ) : (
@@ -661,7 +689,8 @@ function ConnectedEvidence() {
   const channels: ChannelOption[] = (channelsState.state.data?.items ?? [])
     .filter((c) => c.brand_id === brand && c.planning_scope && (c.platform === "whatsapp" || c.platform === "youtube"))
     .map((c) => ({ channel_id: c.channel_id, label: c.label, platform: c.platform as EvidencePlatform }));
-  const channel = channels.find((c) => c.channel_id === channelId) ?? channels[0] ?? null;
+  const linked = useLinkedVariant(ALL_W04_VARIANTS);
+  const channel = channels.find((c) => c.channel_id === channelId) ?? channels.find((c) => W04_VARIANTS[c.platform].some((v) => v === linked)) ?? channels[0] ?? null;
   const platform = channel?.platform ?? null;
   const loadDefs = useCallback(() => (platform ? sandboxApi.evidenceDefinitions(platform) : Promise.resolve(null)), [platform]);
   const defs = useSandbox<EvidenceDefinitionsOut | null>("connected-sandbox", loadDefs);
@@ -692,7 +721,7 @@ function ConnectedEvidence() {
   const pending = items.filter((i) => outcomeOf(i).tone === "pending").length;
   const approved = items.filter((i) => i.approval_decision === "GO").length;
   const stopped = items.filter((i) => i.status !== "AWAITING_APPROVAL").length;
-  const refresh = items.reduce((n, i) => n + (i.refresh_tickets?.length ?? 0), 0);
+  const refresh = sumReportedLengths(items.map((i) => i.refresh_tickets)); // Mission 40 PB: never a partial sum
   const d = defs.state.data && defs.state.data.platform === platform ? defs.state.data : null;
   return (
     <>
@@ -714,7 +743,7 @@ function ConnectedEvidence() {
           <KpiCard label="Pending human approval" value={pending} note="Snapshots wait for an independent approver" icon="clock" tone={pending ? "amber" : ""} testId="kpi-evidence-pending" />
           <KpiCard label="Approved snapshots" value={approved} note="Manual evidence, never live data" icon="check" testId="kpi-evidence-approved" />
           <KpiCard label="Blocked or held" value={stopped} note="Recorded with their reasons" icon="ban" testId="kpi-evidence-stopped" />
-          <KpiCard label="Refresh tickets" value={refresh} note="Stale readings to re-read" icon="refresh" testId="kpi-evidence-refresh" />
+          <KpiCard label="Refresh tickets" value={countText(refresh)} note="Stale readings to re-read" icon="refresh" testId="kpi-evidence-refresh" />
         </div>
         {!channel ? (
           <EmptyState icon="platforms" title="No WhatsApp or YouTube channel in planning scope" testId="evidence-no-channel">
@@ -751,8 +780,7 @@ function OfflineEvidence() {
       <Header />
       <div className="stack">
         <Notice tone="warn">
-          Offline Demo Mode: the definitions below are a synthetic offline copy of the sandbox registry for {brand.label}. Evidence is filed and snapshots are stored only by the local
-          backend; nothing is filed here.
+          Offline Demo Mode: the definitions below are a copy with test data for {brand.label}. Nothing is filed here.
         </Notice>
         <div className="grid grid-2">
           <ChannelPicker channels={channels} value={channel.channel_id} onChange={setChannelId} />
@@ -763,7 +791,7 @@ function OfflineEvidence() {
         ) : (
           <LoadingState label="Preparing the form…" rows={1} />
         )}
-        <Notice tone="info">Snapshots and runs are stored by the local backend. Offline Demo Mode has none to show.</Notice>
+        <Notice tone="info">Snapshots and runs are stored by the system. Offline Demo Mode has none to show.</Notice>
       </div>
     </>
   );

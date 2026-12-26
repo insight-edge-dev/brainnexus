@@ -77,7 +77,7 @@ def structure_check(statement: str, support: tuple[str, ...], kind: str,
 
 
 def _words(s: str) -> set[str]:
-    return {w for w in re.sub(r"[^a-z0-9 ]", " ", s.lower()).split() if len(w) > 2 and w not in STOPWORDS}
+    return {w for w in re.sub(r"[^a-z0-9\u0900-\u0963\u0966-\u097f ]", " ", s.lower()).split() if len(w) > 2 and w not in STOPWORDS}
 
 
 def coverage(sentence: str, texts: list[str]) -> float:

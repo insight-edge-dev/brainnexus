@@ -45,7 +45,8 @@ test.describe("B9-5 helpers", () => {
   });
 
   test("dev principals: labels map to server-only tokens; unknown or malformed labels fall back to the default", () => {
-    const env = { BN_SANDBOX_API_TOKEN: "t-default-0123456789", BN_SANDBOX_API_PRINCIPALS: JSON.stringify({ "demo-brand": "t-demo-0123456789abc", "Bad Label": "t-x-0123456789abcdef", short: "x", default: "t-override-0123456789" }) };
+    // Mission 38 (K-S1): dev principals need an explicit dev mode (unset BN_ENV fails closed; m38-auth-hardening.spec.ts).
+    const env = { BN_ENV: "dev", BN_SANDBOX_API_TOKEN: "t-default-0123456789", BN_SANDBOX_API_PRINCIPALS: JSON.stringify({ "demo-brand": "t-demo-0123456789abc", "Bad Label": "t-x-0123456789abcdef", short: "x", default: "t-override-0123456789" }) };
     expect([...configuredPrincipals(env).keys()]).toEqual(["default", "demo-brand"]);
     expect(tokenFor("demo-brand", env)).toEqual({ label: "demo-brand", token: "t-demo-0123456789abc" });
     expect(tokenFor("nope", env)?.label).toBe("default");
@@ -53,8 +54,8 @@ test.describe("B9-5 helpers", () => {
     expect(tokenFor(undefined, env)?.token).toBe("t-default-0123456789");
     expect(isValidLabel("demo-brand", env)).toBe(true);
     expect(isValidLabel("short", env)).toBe(false);
-    expect(tokenFor("demo-brand", { BN_SANDBOX_API_PRINCIPALS: "{not json" })).toBeNull();
-    expect([...configuredPrincipals({ BN_SANDBOX_API_PRINCIPALS: "[1,2]" }).keys()]).toEqual([]);
+    expect(tokenFor("demo-brand", { BN_ENV: "dev", BN_SANDBOX_API_PRINCIPALS: "{not json" })).toBeNull();
+    expect([...configuredPrincipals({ BN_ENV: "dev", BN_SANDBOX_API_PRINCIPALS: "[1,2]" }).keys()]).toEqual([]);
   });
 
   test("media helpers: preview URL, WAV preview kind, W10 design lookup, script segments", () => {
@@ -93,7 +94,7 @@ test.describe("B9-5 helpers", () => {
       { sha: SHA, mime: "image/png", publish: null },
       { sha: "b".repeat(64), mime: "audio/wav", publish: null },
     ]);
-    await expect(productionApi.start({ brand_id: "b", pipeline: "whatsapp", ai_mode: "real" }, "k")).rejects.toThrow(/owner verification/);
+    await expect(productionApi.start({ brand_id: "b", pipeline: "whatsapp", ai_mode: "real" }, "k")).rejects.toThrow(/a person confirms its highest cost/);
     expect(() => productionApi.get("../x")).toThrow();
     for (const f of [MOCK_PRODUCTION_RUN, MOCK_PRODUCTION_RUNS]) expect(validateWire(f, "$", opaqueFor("production/runs")).ok).toBe(true);
     expect(MOCK_PRODUCTION_RUN.stages).toHaveLength(19);
@@ -128,7 +129,7 @@ test.describe("B9-5 pages offline", () => {
     await expect(st).toBeVisible();
     await expect(st).toHaveAttribute("data-ready", "false");
     await expect(st).toHaveAttribute("data-real", "DISABLED");
-    await expect(page.getByTestId("staging-cap")).toContainText("0 µcr");
+    await expect(page.getByTestId("staging-cap")).toContainText("USD 0.00");
     await expect(page.getByTestId("staging-missing").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("staging-missing")).toContainText("REAL_EXECUTION_DISABLED");
     await expect(page.getByTestId("staging-purposes").locator("tbody tr")).toHaveCount(2);
@@ -164,7 +165,7 @@ test.describe("B9-5 pages offline", () => {
     await expect(page.getByTestId("production-disabled-reason")).toContainText("Offline Demo Mode");
     const real = page.getByTestId("production-ai-mode").locator("option[value=real]");
     await expect(real).toBeDisabled();
-    await expect(real).toContainText("requires owner verification, billing approval and a human GO (see /providers)");
+    await expect(real).toContainText("is started under Create content, where a person confirms its highest cost");
     const run = page.getByTestId("production-run");
     await expect(run).toHaveCount(1);
     await expect(run).toHaveAttribute("data-status", "AWAITING_APPROVAL");

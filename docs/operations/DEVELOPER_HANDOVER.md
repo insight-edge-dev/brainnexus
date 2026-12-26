@@ -13,9 +13,12 @@ Status: sandbox, pre-T00. Read `AGENTS.md`, `CURRENT_STATUS.md` and `TASK_QUEUE.
 Prerequisites:
 - Docker (Desktop) and Git;
 - Python 3.12 with `uv` (see `uv.lock`);
-- Node 24 with npm.
+- Node 24 with npm, first on `PATH` (the WhatsApp gateway refuses older versions).
+- Windows: enable long paths (`LongPathsEnabled=1`, administrator). Without it, files with very long names can fail to save.
 
 ## 2. First-time setup (development)
+
+Only for a new, empty environment. On a machine that already has a `bn_sandbox_dev` database, never run `sandbox init`.
 
 ```bash
 ./dev.sh setup                                   # backend .venv (uv sync --frozen) + frontend npm ci

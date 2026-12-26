@@ -1,9 +1,9 @@
 "use client";
+import Link from "next/link";
 import type { ReactNode } from "react";
-
 import { useId, useMemo, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { ChannelList } from "../../contracts/generated";
+import type { BrandList, ChannelList } from "../../contracts/generated";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { sandboxApi } from "../../lib/sandbox-client";
@@ -11,14 +11,14 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { PLATFORM_ROWS, type PlatformState } from "../../mock/data";
 import { platformLabel } from "../../lib/format";
 import { Icon } from "../ui/Icon";
-import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { APPROVED_SCOPE, platformCounts } from "../dashboard/sections";
+import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
+import { platformCounts } from "../dashboard/sections";
 import { PlatformsOps } from "./PlatformsOps";
 
 const STATE_TEXT: Record<PlatformState, string> = {
-  PLANNING_SCOPE_LIVE_OFF: "Planning scope / live OFF",
-  OFF: "OFF",
-  PENDING_OWNER_DECISION: "Pending owner decision",
+  PLANNING_SCOPE_LIVE_OFF: "Can be planned",
+  OFF: "Not available",
+  PENDING_OWNER_DECISION: "Waits for a decision",
 };
 
 interface Row {
@@ -33,16 +33,18 @@ interface Row {
 
 type Filter = "all" | "scope" | "disabled";
 
-function Header({ source }: { source: string }) {
+function Header({ offline = false }: { offline?: boolean }) {
   return (
     <PageHeader
-      eyebrow="Distribution"
+      eyebrow="Brand"
       title="Platforms & Channels"
-      subtitle={
-        <>
-          {source} Approved planning scope: 7 WhatsApp + 3 YouTube channels. Every other platform is OFF. Live publishing
-          is OFF for all rows. <SyntheticLabel />
-        </>
+      subtitle={<>The channels content can be planned for. Publishing is switched off everywhere. {offline ? <SyntheticLabel /> : null}</>}
+      actions={
+        offline ? undefined : (
+          <Link href="/workspace?tab=connections" className="btn btn-primary" data-testid="platforms-connect">
+            <Icon name="plug" size={14} /> Connect a channel
+          </Link>
+        )
       }
     />
   );
@@ -63,26 +65,25 @@ function PlatformSummary({ rows }: { rows: Row[] }) {
               </span>
               <div>
                 <h2 style={{ fontSize: "0.98rem" }}>{platformLabel(p)}</h2>
-                <span className="cell-sub">Authorized for planning · {APPROVED_SCOPE[p]} approved</span>
+                <span className="cell-sub">{s.configured} channel{s.configured === 1 ? "" : "s"}</span>
               </div>
             </div>
             <dl className="platform-stats">
               <div className="platform-stat">
-                <dt>Configured</dt>
+                <dt>Channels</dt>
                 <dd>{s.configured}</dd>
               </div>
               <div className="platform-stat">
-                <dt>In scope</dt>
+                <dt>Can be planned</dt>
                 <dd>{s.inScope}</dd>
               </div>
               <div className="platform-stat">
-                <dt>Live</dt>
+                <dt>Publishing</dt>
                 <dd>{s.live}</dd>
               </div>
             </dl>
             <div className="chip-row">
-              <span className="badge badge-warn">Live OFF</span>
-              <span className="badge badge-neutral">Sandbox delivery only</span>
+              <span className="badge badge-neutral">Publishing off</span>
             </div>
           </div>
         );
@@ -94,20 +95,17 @@ function PlatformSummary({ rows }: { rows: Row[] }) {
           </span>
           <div>
             <h2 style={{ fontSize: "0.98rem" }}>Other platforms</h2>
-            <span className="cell-sub">Not authorized · cannot deliver</span>
+            <span className="cell-sub">Not available yet</span>
           </div>
         </div>
         <div className="chip-row">
           {off.map((r) => (
             <span key={r.id} className={`badge ${r.state === "OFF" ? "badge-neutral" : "badge-warn"}`}>
-              {platformLabel(r.platform)} · {r.state === "OFF" ? "Off" : "Owner decision"}
+              {platformLabel(r.platform)} · {r.state === "OFF" ? "off" : "waits for a decision"}
             </span>
           ))}
         </div>
-        <p className="small muted">
-          {c.disabled} disabled · {c.pendingDecision} pending owner decision. The publish gate denies every disabled
-          platform server-side.
-        </p>
+        <p className="small muted">Nothing can be planned or published there.</p>
       </div>
     </div>
   );
@@ -151,8 +149,8 @@ function ChannelTable({ rows, caption }: { rows: Row[]; caption: string }) {
           {(
             [
               ["all", "All"],
-              ["scope", "Authorized"],
-              ["disabled", "Not authorized"],
+              ["scope", "Can be planned"],
+              ["disabled", "Not available"],
             ] as const
           ).map(([k, label]) => (
             <button key={k} type="button" role="tab" className="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>
@@ -171,11 +169,10 @@ function ChannelTable({ rows, caption }: { rows: Row[]; caption: string }) {
             <caption>{caption}</caption>
             <thead>
               <tr>
-                <th scope="col">Channel / platform</th>
+                <th scope="col">Channel</th>
                 <th scope="col">Platform</th>
                 <th scope="col">Status</th>
-                <th scope="col">Authorization</th>
-                <th scope="col">Live publishing</th>
+                <th scope="col">Publishing</th>
               </tr>
             </thead>
             <tbody>
@@ -188,7 +185,6 @@ function ChannelTable({ rows, caption }: { rows: Row[]; caption: string }) {
                     <th scope="row">
                       <span className="cell-title">
                         {r.label}
-                        <span className="cell-sub mono">{r.id}</span>
                       </span>
                     </th>
                     <td>
@@ -203,26 +199,9 @@ function ChannelTable({ rows, caption }: { rows: Row[]; caption: string }) {
                       <span className={`badge ${badge}`}>{STATE_TEXT[st] ?? r.state}</span>
                     </td>
                     <td>
-                      {r.planning_scope ? (
-                        <span className="row small">
-                          <span className="dot ok" aria-hidden="true" /> Authorized (sandbox)
-                        </span>
-                      ) : (
-                        <span className="row small muted">
-                          <span className="dot idle" aria-hidden="true" /> Not authorized
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled
-                        aria-label={`Enable live publishing for ${r.label} (disabled: live publishing OFF)`}
-                        data-testid="live-publish-control"
-                      >
-                        <Icon name="lock" size={13} /> Enable live
-                      </button>
+                      <span className="row small muted" data-testid="live-publish-state">
+                        <Icon name="lock" size={13} /> Off
+                      </span>
                     </td>
                   </tr>
                 );
@@ -232,8 +211,7 @@ function ChannelTable({ rows, caption }: { rows: Row[]; caption: string }) {
         </div>
       )}
       <div className="card-foot">
-        Showing {shown.length} of {rows.length} channel records. Channel records are not authorizations: only the
-        planning-scope rows may receive sandbox deliveries.
+        {shown.length} of {rows.length} channels shown.
       </div>
     </section>
   );
@@ -251,19 +229,20 @@ function OfflinePlatforms() {
   }));
   return (
     <>
-      <Header source="Offline demo rows (mock)." />
+      <Header offline />
       <PlatformSummary rows={rows} />
-      <ChannelTable rows={rows} caption="Platform and channel status (synthetic placeholders)" />
+      <ChannelTable rows={rows} caption="Channels (made-up examples)" />
     </>
   );
 }
 
 function ConnectedPlatforms({ after }: { after: ReactNode }) {
   const { state, retry } = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
+  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   if (state.status === "error" && state.error) {
     return (
       <>
-        <Header source="Channels from the local sandbox backend." />
+        <Header />
         <ConnectionError error={state.error} onRetry={retry} />
       </>
     );
@@ -271,8 +250,8 @@ function ConnectedPlatforms({ after }: { after: ReactNode }) {
   if (state.status !== "ok" || !state.data) {
     return (
       <>
-        <Header source="Channels from the local sandbox backend." />
-        <LoadingState label="Loading channels from the connected sandbox…" rows={2} />
+        <Header />
+        <LoadingState label="Loading channels…" rows={2} />
       </>
     );
   }
@@ -287,22 +266,18 @@ function ConnectedPlatforms({ after }: { after: ReactNode }) {
   }));
   return (
     <>
-      <Header source="Channels from the local sandbox backend for the authenticated scope." />
-      {rows.length === 0 ? (
+      <Header />
+      {rows.length === 0 && brands.state.data?.items.length === 0 ? null : rows.length === 0 ? ( // no brand selected: the selector below says so
         <section className="card">
-          <EmptyState icon="platforms" title="No channels in scope (empty state).">
-            The backend returned no channel records for this operator scope.
+          <EmptyState icon="platforms" title="No channel yet">
+            Channels appear here when an administrator adds them to the brand.
           </EmptyState>
         </section>
       ) : (
         <>
           <PlatformSummary rows={rows} />
-          <Notice tone="info" icon="lock">
-            Sandbox delivery restrictions: deliveries produce synthetic receipts (<code>SANDBOX_NO_EXTERNAL_CALL</code>) and
-            never call a platform API. Enabling live publishing is not possible from this console.
-          </Notice>
           <div className="mt-2">
-            <ChannelTable rows={rows} caption="Platform and channel status (connected sandbox, synthetic)" />
+            <ChannelTable rows={rows} caption="All channels" />
           </div>
         </>
       )}

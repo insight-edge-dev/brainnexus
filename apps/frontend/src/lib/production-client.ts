@@ -10,22 +10,25 @@ import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 export type { ProductionRecoveryOut, ProductionRecoveryRequest, ProductionRunActivity, ProductionRunCreate, ProductionRunList, ProductionRunOut, ProductionRunSummary, ProductionStageModel, StageOut };
 export type ProductionPipeline = ProductionRunCreate["pipeline"];
 export const PRODUCTION_PIPELINES: ProductionPipeline[] = ["whatsapp", "shorts", "longform", "static", "carousel"];
-/** The console offers only these AI modes; `real` is shown disabled (needs owner verification, billing approval, a human GO). */
+/** This page starts only these AI modes; a real piece is started and confirmed under "Create content" (`m45/RealRun`). */
 export const CONSOLE_AI_MODES = ["mock", "deterministic"] as const satisfies readonly NonNullable<ProductionRunCreate["ai_mode"]>[];
-export const REAL_MODE_REASON = "requires owner verification, billing approval and a human GO (see /providers)";
+export const REAL_MODE_REASON = "is started under Create content, where a person confirms its highest cost; the money is allowed under Spending approvals";
 
 const RUN_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 function rid(id: string): string {
-  if (!RUN_ID.test(id)) throw new SandboxApiError("Invalid run identifier.", 400, "VALIDATION_FAILED", null, false);
+  if (!RUN_ID.test(id)) throw new SandboxApiError("no run has this identifier", 404, "NOT_FOUND", null, false);
   return encodeURIComponent(id);
 }
 
+/** The newest runs this page lists; all of them are on /executions. */
+export const RUNS_SHOWN = 50;
+
 export const productionApi = {
   stages: (): Promise<Optional<ProductionStageModel>> => optionalGet<ProductionStageModel>("production/stages", "production stage model"),
-  list: (): Promise<Optional<ProductionRunList>> => optionalGet<ProductionRunList>("production/runs?limit=50", "production run"),
+  list: (): Promise<Optional<ProductionRunList>> => optionalGet<ProductionRunList>(`production/runs?limit=${RUNS_SHOWN}`, "production run"),
   get: (runId: string) => sandboxGet<ProductionRunOut>(`production/runs/${rid(runId)}`),
   start: (body: ProductionRunCreate, key: string) => {
-    if (body.ai_mode === "real") return Promise.reject(new SandboxApiError(`Real AI mode ${REAL_MODE_REASON}.`, 400, "REAL_MODE_NOT_OFFERED", null, false));
+    if (body.ai_mode === "real") return Promise.reject(new SandboxApiError(`A real piece ${REAL_MODE_REASON}.`, 400, "REAL_MODE_NOT_OFFERED", null, false));
     return sandboxPost<ProductionRunOut>("production/runs", body, key);
   },
   advance: (runId: string, key: string, body: ProductionAdvance = { observations: [] }) => sandboxPost<ProductionRunOut>(`production/runs/${rid(runId)}/advance`, body, key),
@@ -44,8 +47,8 @@ export const RECOVERY_ACTIONS: NonNullable<ProductionRecoveryRequest["requested_
 
 /** Why the Recovery action is unavailable (null = the backend may accept it). Mirrors production_b9c.recover. */
 export function recoveryBlock(run: Pick<ProductionRunOut, "status" | "requested_by" | "activity">, actorId: string | null, offline: boolean): string | null {
-  if (offline) return "Offline Demo Mode: recovery needs the backend";
-  if (run.status !== "FAILED" && run.status !== "HELD") return `Only a FAILED or HELD run is assessed by W24 (this run is ${run.status}; RUN_NOT_RECOVERABLE)`;
+  if (offline) return "Offline Demo Mode: recovery needs the system";
+  if (run.status !== "FAILED" && run.status !== "HELD") return `Only a FAILED or HELD run can be repaired (this run is ${run.status})`;
   if (actorId && actorId !== run.requested_by) return `Only the requester (${run.requested_by}) can ask for recovery (NOT_RUN_REQUESTER)`;
   if (!run.activity?.recovery_endpoint) return "The run has no generation execution to recover (NO_RECOVERY_SUBJECT: it stopped before stage 5)";
   return null;
@@ -61,7 +64,7 @@ export function provenanceKind(s: Pick<StageOut, "provenance">): "deterministic"
 
 export function provenanceText(kind: ReturnType<typeof provenanceKind>): string {
   if (kind === "real") return "AI-generated (real provider)";
-  if (kind === "mock") return "mock output (synthetic, not AI-generated)";
+  if (kind === "mock") return "simulated output (test data, not AI-generated)";
   if (kind === "deterministic") return "deterministic code (not AI-generated)";
   return "not reported";
 }
@@ -102,6 +105,8 @@ export function readMedia(s: Pick<StageOut, "media">): StageMedia[] {
 }
 
 /** A run waits on the requester's action (approval decision elsewhere, evidence or review); the backend decides. */
+export const isWorking = (status: string): boolean => status === "QUEUED" || status === "RUNNING";
+
 export function isAwaiting(status: ProductionRunOut["run_status"]): boolean {
   return status === "AWAITING_APPROVAL" || status === "AWAITING_EVIDENCE" || status === "AWAITING_REVIEW";
 }

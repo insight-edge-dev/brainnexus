@@ -1,7 +1,7 @@
 """Subtitles: cue timing from a script, SRT/WebVTT rendering, parsing and validation (Batch 6 lane D).
 
-Deterministic, stdlib only. Timing comes from caller-supplied segment timings or, when absent, from a fixed
-narration pace (``WORDS_PER_SECOND``, the existing W09 sandbox assumption). Readability limits are the existing
+Deterministic, stdlib only. Timing comes from measured words, from caller-supplied segment timings or, when absent, from
+the planning pace of the script stage (``SPEECH_WPS``); inside a segment always by the script stage's own cue times. Readability limits are the existing
 ``skills_video.CAPTION_RULES`` (sandbox configuration). No speech recognition, no machine translation.
 """
 
@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import re
 import textwrap
+import unicodedata
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, WORDS_PER_SECOND
+from brain_nexus.agents.central_brain.skills_video import CAPTION_RULES, SPEECH_WPS, cue_seconds, split_cues
 
 
 class ScriptSegment(BaseModel):
@@ -33,26 +35,129 @@ class Cue(BaseModel):
     lines: tuple[str, ...] = Field(min_length=1)
 
 
-def _split_lines(text: str, width: int) -> list[str]:
-    return textwrap.wrap(" ".join(text.split()), width=width, break_long_words=True) or [text.strip()]
+_DEVANAGARI = re.compile("[\u0900-\u097f]")
+# a figure and its unit are read together: "₹12 lakh", "8% a year", "10 years" never break across lines or cues
+_FIGURE = re.compile(r"^[^\w\s]*\d[\d,.]*%?$")
+UNITS = frozenset(("lakh", "crore", "thousand", "million", "billion", "percent", "per", "a", "year", "years", "month",
+                   "months", "week", "weeks", "day", "days", "hour", "hours", "minute", "minutes", "points", "rupees",
+                   "लाख", "करोड़", "करोड़", "हज़ार", "हजार", "प्रतिशत", "रुपये", "रुपए", "साल", "वर्ष", "महीने", "महीना", "दिन",
+                   "घंटे", "मिनट"))
+
+
+def visible_len(text: str) -> int:
+    """Length as a reader sees it: a Devanagari vowel sign or halant belongs to its letter (Latin text: ``len``)."""
+    return sum(1 for c in text if unicodedata.category(c) not in ("Mn", "Mc", "Cf"))
+
+
+def joined_to_next(word: str, following: str) -> bool:
+    """True when a line break between the two words would part a figure from its unit."""
+    return bool(_FIGURE.match(word)) and following.rstrip(".,;:?!।\"')").lower() in UNITS
+
+
+SENTENCE_END, CLAUSE_END = (".", "?", "!", "।", "॥"), (",", ";", ":", "–", "—")
+PASSAGE_GAP_MS = 700  # a longer pause ends a caption
+
+
+def _pack(words: list[str], width: int) -> list[str] | None:
+    """One or two lines of at most ``width`` visible characters, as even as possible; None when it does not fit."""
+    whole = " ".join(words)
+    if visible_len(whole) <= width:
+        return [whole]
+    best = None
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        n = max(visible_len(a), visible_len(b))
+        if n <= width and not joined_to_next(words[i - 1], words[i]) and (best is None or n < best[0]):
+            best = (n, [a, b])
+    return best[1] if best else None
+
+
+HOLD_MS = 180  # a caption may come this much before, or stay this much after, the words it shows
+
+
+def _held(cues: list[Cue]) -> list[Cue]:
+    """Cues spoken faster than they can be read get more time: first from the pause after them, then from the pause before,
+    then a moment from a neighbour that has time to spare."""
+    cps, min_ms = float(CAPTION_RULES["max_chars_per_second"]), int(CAPTION_RULES["min_cue_s"] * 1000)
+    at = [[c.start_ms, c.end_ms] for c in cues]
+    need = [max(min_ms, round(sum(visible_len(x) for x in c.lines) * 1000 / cps) + 5) for c in cues]
+
+    def short(i: int) -> int:
+        return max(0, need[i] - (at[i][1] - at[i][0]))
+    for i, c in enumerate(cues):
+        nxt = i + 1 < len(cues)
+        if nxt:
+            at[i][1] += min(short(i), max(0, at[i + 1][0] - at[i][1]))
+        prev = at[i - 1][1] if i else 0
+        at[i][0] -= min(short(i), HOLD_MS, max(0, at[i][0] - prev))
+        if nxt and short(i):
+            give = min(short(i), HOLD_MS, max(0, at[i + 1][1] - at[i + 1][0] - need[i + 1]))
+            at[i + 1][0] += give
+            at[i][1] += give
+        if i and short(i):
+            give = min(short(i), HOLD_MS - (c.start_ms - at[i][0]), max(0, at[i - 1][1] - at[i - 1][0] - need[i - 1]))
+            if at[i - 1][1] == at[i][0] and give > 0:
+                at[i - 1][1] -= give
+                at[i][0] -= give
+    return [Cue(index=c.index, start_ms=a, end_ms=b, lines=c.lines) for c, (a, b) in zip(cues, at, strict=True)]
+
+
+def cues_from_words(words: Sequence[tuple[str, int, int]]) -> list[Cue]:
+    """Cues of measured speech: ``(word, start ms, end ms)``. A cue starts with its first word and ends with its last
+    one (held a moment longer when nothing follows at once); it breaks at sentences, clauses and pauses."""
+    width, min_ms = int(CAPTION_RULES["max_chars_per_line"]), int(CAPTION_RULES["min_cue_s"] * 1000)
+    n = len(words)
+    best: list[tuple[float, int, list[str]]] = [(0.0, 0, [])]
+    for i in range(1, n + 1):
+        opts = []
+        for k in range(i - 1, -1, -1):
+            if k < i - 1 and words[k + 1][1] - words[k][2] >= PASSAGE_GAP_MS:
+                break  # a long pause never lies inside a cue
+            lines = _pack([w[0] for w in words[k:i]], width)
+            if lines is None and k < i - 1:
+                break
+            last = words[i - 1][0]
+            gap = words[i][1] - words[i - 1][2] if i < n else PASSAGE_GAP_MS
+            cost = 0.0 if i == n or last.endswith(SENTENCE_END) or gap >= 450 else 0.5 if last.endswith(
+                CLAUSE_END) else 1.6
+            if i < n and joined_to_next(last, words[i][0]):
+                cost += 3.0
+            cost += 1.4 * sum(w[0].endswith(SENTENCE_END) for w in words[k:i - 1])  # one sentence per cue
+            room = (words[i][1] if i < n else words[i - 1][2] + 600) - words[k][1]
+            if visible_len(" ".join(w[0] for w in words[k:i])) * 1000 > float(CAPTION_RULES["max_chars_per_second"]) * room:
+                cost += 1.5  # spoken fast: a longer cue may borrow the pause after it
+            if visible_len(" ".join(w[0] for w in words[k:i])) < 14 and not (k == 0 or words[k - 1][0].endswith(SENTENCE_END)):
+                cost += 0.6  # the last word or two of a sentence do not stand alone
+            opts.append((best[k][0] + 1.0 + cost + (4.0 if room < min_ms else 0.0), k,
+                         lines or textwrap.wrap(words[k][0], width=width)[:2]))
+        best.append(min(opts, key=lambda o: o[0]))
+    cuts, i = [], n
+    while i:
+        cuts.append((best[i][1], i, best[i][2]))
+        i = best[i][1]
+    out: list[Cue] = []
+    for k, i, lines in reversed(cuts):
+        start, end = words[k][1], words[i - 1][2]
+        nxt = words[i][1] if i < n else end + 600
+        end = min(nxt, max(end + 250, start + min_ms)) if nxt - end > 120 else nxt
+        out.append(Cue(index=len(out) + 1, start_ms=start, end_ms=max(start + 1, end), lines=tuple(lines)))
+    return _held(out)
 
 
 def cues_from_script(segments: list[ScriptSegment], *, offset_ms: int = 0) -> list[Cue]:
-    """One or more cues per segment; a segment longer than ``max_lines`` lines is split proportionally in time."""
-    width, max_lines = int(CAPTION_RULES["max_chars_per_line"]), int(CAPTION_RULES["max_lines"])
+    """One or more cues per segment, parted and timed as the script stage planned them (``skills_video.split_cues`` and
+    ``cue_seconds``): each cue gets the share of its segment that speaking and reading it takes, not its share of letters."""
     cues: list[Cue] = []
     t = offset_ms
     for seg in segments:
-        words = len(seg.text.split())
+        wps = SPEECH_WPS["hi" if _DEVANAGARI.search(seg.text) else "en"]
+        chunks = split_cues(seg.text) or [[seg.text.strip()]]
+        need = [cue_seconds(c, wps) for c in chunks]
         start = seg.start_ms if seg.start_ms is not None else t
-        end = seg.end_ms if seg.end_ms is not None else start + max(int(CAPTION_RULES["min_cue_s"] * 1000),
-                                                                    round(words / WORDS_PER_SECOND * 1000))
-        lines = _split_lines(seg.text, width)
-        chunks = [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
-        total = sum(len(" ".join(c)) for c in chunks) or 1
+        end = seg.end_ms if seg.end_ms is not None else start + round(sum(need) * 1000)
         cs = start
         for k, chunk in enumerate(chunks):
-            ce = end if k == len(chunks) - 1 else cs + round((end - start) * len(" ".join(chunk)) / total)
+            ce = end if k == len(chunks) - 1 else start + round((end - start) * sum(need[:k + 1]) / sum(need))
             cues.append(Cue(index=len(cues) + 1, start_ms=cs, end_ms=max(ce, cs), lines=tuple(chunk)))
             cs = ce
         t = end
@@ -136,9 +241,9 @@ def validate_cues(cues: list[Cue], *, media_duration_ms: int | None = None) -> l
         if len(c.lines) > max_lines:
             errs.append(f"{tag}: {len(c.lines)} lines > {max_lines}")
         for ln in c.lines:
-            if len(ln) > width:
+            if visible_len(ln) > width:
                 errs.append(f"{tag}: line longer than {width} chars")
-        chars = sum(len(x) for x in c.lines)
+        chars = sum(visible_len(x) for x in c.lines)
         if chars / ((c.end_ms - c.start_ms) / 1000) > cps:
             errs.append(f"{tag}: reading speed above {cps} chars/s")
         if media_duration_ms is not None and c.end_ms > media_duration_ms:
@@ -147,5 +252,5 @@ def validate_cues(cues: list[Cue], *, media_duration_ms: int | None = None) -> l
     return errs
 
 
-__all__ = ["Cue", "ScriptSegment", "cues_from_script", "parse_subtitles", "render_srt", "render_vtt",
-           "validate_cues"]
+__all__ = ["Cue", "ScriptSegment", "cues_from_script", "cues_from_words", "joined_to_next", "parse_subtitles", "render_srt", "render_vtt",
+           "validate_cues", "visible_len"]

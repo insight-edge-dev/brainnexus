@@ -85,9 +85,9 @@ export function mfaRequiredHeld(s: ReadSession): string[] {
   return s.roles.filter((r) => s.mfa_required_roles.includes(r));
 }
 
-/** Name shown in the shell for a signed-in session (the IdP user id, else the actor). */
+/** Name shown in the shell for a signed-in session: the account name; the internal user id only when there is none. */
 export function sessionDisplayName(s: ReadSession): string {
-  return s.user?.user_id ?? s.actor_id;
+  return s.actor_id || s.user?.user_id || "Signed in";
 }
 
 /** Remaining time as "12m" / "3h 5m" (display only; the backend enforces expiry). */

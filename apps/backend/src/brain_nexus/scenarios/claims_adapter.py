@@ -29,6 +29,11 @@ def extract(text: str, *, max_items: int = 30) -> dict[str, Any]:
             "knowledge_status": out["knowledge_status"], "synthetic": True}
 
 
-def policy_findings(text: str) -> list[dict[str, str]]:
-    """The deterministic content policy (the gate that blocks; the extraction above only proposes)."""
-    return [f.as_dict() for f in content_policy(text, financial=True, max_chars=20_000)]
+def policy_findings(text: str, *, financial: bool = True) -> list[dict[str, str]]:
+    """The deterministic content policy (the gate that blocks; the extraction above only proposes).
+
+    ``financial``: the run's own classification (Mission 41 Lane G, journey finding 11; ``runner.is_financial``):
+    the finance-only rules (educational disclaimer, regulated call to action) apply to financial content, as in the
+    Central Brain's own policy steps. The general rules (actionable signals, guaranteed outcomes, links, length)
+    always apply. The default stays financial: an unknown classification is treated as financial (fail closed)."""
+    return [f.as_dict() for f in content_policy(text, financial=financial, max_chars=20_000)]
