@@ -298,7 +298,7 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
             {c.brands.map((b) => (
               <li key={b.brand_id} className="list-row" data-testid="client-brand-row">
                 <div>
-                  <div className="list-title">{b.name}</div>
+                  <Link className="list-title" href={`/platform?client=${encodeURIComponent(c.tenant_id)}&brand=${encodeURIComponent(b.brand_id)}`} title="See the work of this brand">{b.name}</Link>
                   <div className="list-sub">
                     <code>{b.brand_id}</code> · version {b.version}
                   </div>

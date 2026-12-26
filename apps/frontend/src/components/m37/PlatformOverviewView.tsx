@@ -10,10 +10,11 @@
 import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useCallback } from "react";
+import { actionText } from "../../lib/command";
 import type { ApiMode } from "../../lib/mode";
 import { platformApi, microcredits, type PlatformOverview } from "../../lib/multiclient-client";
 import { NOT_REPORTED, countText, flagText, reported } from "../../lib/reported";
-import { formatUtc, humanize } from "../../lib/format";
+import { formatUtc } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
@@ -158,17 +159,17 @@ function Body({ o }: { o: PlatformOverview }) {
         </section>
         <section className="card" aria-labelledby="infra-h" data-testid="platform-infra">
           <div className="card-head">
-            <h2 id="infra-h">Infrastructure and workers</h2>
+            <h2 id="infra-h">The machines behind it</h2>
           </div>
           <div className="card-body">
             <dl className="kv">
-              {(["status", "database", "temporal", "objectstore", "worker_heartbeat"] as const).map((k) => (
+              {([["status", "All together"], ["database", "Database"], ["temporal", "Clock and order of the work"], ["objectstore", "Store of the files"], ["worker_heartbeat", "Programs that do the work"]] as const).map(([k, word]) => (
                 <div key={k} style={{ display: "contents" }}>
-                  <dt>{humanize(k)}</dt>
+                  <dt>{word}</dt>
                   <dd data-testid={`infra-${k}`}>{typeof infra?.[k] === "string" ? <StatusBadge value={infra[k] as string} /> : NOT_REPORTED}</dd>
                 </div>
               ))}
-              <dt>Watchdog last seen</dt>
+              <dt>Last look of the watch</dt>
               <dd data-testid="infra-watchdog">{typeof infra?.watchdog_last_seen === "string" ? formatUtc(infra.watchdog_last_seen) : NOT_REPORTED}</dd>
             </dl>
           </div>
@@ -187,7 +188,7 @@ function Body({ o }: { o: PlatformOverview }) {
                 {audit.slice(0, 15).map((a, i) => (
                   <li key={i} className="list-row" data-testid="audit-row">
                     <div>
-                      <div className="list-title">{reported(a.event_type as string | undefined)}</div>
+                      <div className="list-title">{typeof a.event_type === "string" ? actionText(a.event_type) : NOT_REPORTED}</div>
                       <div className="list-sub">
                         {reported(a.tenant_id as string | undefined)} · {reported(a.actor_id as string | undefined)} · {typeof a.created_at === "string" ? formatUtc(a.created_at) : NOT_REPORTED}
                       </div>

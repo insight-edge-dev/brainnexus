@@ -164,6 +164,8 @@ def test_trouble_is_found_repaired_checked_by_another_person_and_only_then_goes_
         refused(c.post(f"{G}/{i}/close", headers=H(who), json=act), 403, "SECOND_PERSON_REQUIRED")
     assert c.post(f"{G}/{i}/close", headers=H("author"), json=act).status_code == 403
     d = ok(c.get(f"{G}/{i}", headers=H("padmin"), params={"tenant_id": T1}))
+    row = next(x for x in ok(c.get(G, headers=H("padmin")))["items"] if x["incident_id"] == i)
+    assert d["scope_name"] and row["scope_name"] == d["scope_name"]  # a person reads the name, not the key
     assert (d["state"], d["work_stopped"], d["cause"]) == ("repaired", True, "software")
     stop = next(x for x in ok(c.get(f"{W}/stops", headers=H("padmin")))["active"] if x["key"] == BA)
     refused(c.post(f"{W}/stops/{stop['pause_id']}/end", headers=H("padmin"), json={"reason": "I just want it to run"}), 409,
