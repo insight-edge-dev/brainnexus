@@ -72,9 +72,9 @@ function WatchdogPanel({ w, canAcknowledge }: { w: WatchdogStateOut; canAcknowle
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations"
+      eyebrow="System"
       title="System Health"
-      subtitle="Service status, audit-chain integrity and sandbox delivery receipts, all read live from the backend."
+      subtitle="Whether the services work, whether the audit record is unbroken, and what the watchdog noticed."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -107,7 +107,7 @@ function ConnectedHealth() {
     return (
       <>
         <Header />
-        <LoadingState label="Checking backend services…" rows={2} />
+        <LoadingState label="Checking the services…" rows={2} />
       </>
     );
   }
@@ -145,8 +145,8 @@ function ConnectedHealth() {
           <section className="card">
             <div className="card-head">
               <div>
-                <h2>Safety flags (backend)</h2>
-                <p>Reported by the health endpoint; not configurable here</p>
+                <h2>Safety switches</h2>
+                <p>As reported by the system; they cannot be changed here</p>
               </div>
             </div>
             <div className="card-body chip-row">
@@ -162,7 +162,7 @@ function ConnectedHealth() {
         <div className="card-head">
           <div>
             <h2>Independent watchdog</h2>
-            <p>GET /sandbox/v1/watchdog/state · heartbeats, open incidents and freezes</p>
+            <p>Signs of life, open incidents and what is stopped</p>
           </div>
           <button type="button" className="btn btn-sm" onClick={watchdog.refresh}>
             <Icon name="refresh" size={14} /> Re-check watchdog
@@ -178,13 +178,13 @@ function ConnectedHealth() {
         <div className="card-head">
           <div>
             <h2>
-              Sandbox delivery receipts <SyntheticLabel />
+              Receipts of test deliveries <SyntheticLabel />
             </h2>
-            <p>Issued after sandbox approvals; every receipt records that no external call was made</p>
+            <p>Made after an approval; each one records that nothing left the system</p>
           </div>
         </div>
         {r.items.length === 0 ? (
-          <EmptyState icon="receipt" title="No receipts yet">Approving a sandbox item issues a synthetic receipt.</EmptyState>
+          <EmptyState icon="receipt" title="No receipts yet">An approval makes a test receipt.</EmptyState>
         ) : (
           <ul className="list">
             {r.items.map((x) => (
@@ -212,7 +212,7 @@ export function HealthView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">Offline Demo Mode: the backend is not connected, so no service health can be reported.</Notice>
+        <Notice tone="warn">Offline demonstration: there are no services to report on.</Notice>
       </>
     );
   }

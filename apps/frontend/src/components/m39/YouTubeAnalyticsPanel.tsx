@@ -51,7 +51,7 @@ export function YouTubeAnalyticsPanel({ mode, scope, brandId }: { mode: ApiMode;
       <div className="card-head">
         <div>
           <h2 id="yta-h">YouTube channel analytics</h2>
-          <p>Figures as YouTube reports them. While publishing is off they come from a stand-in and are marked synthetic. Comparisons only make proposals; a person decides.</p>
+          <p>Figures as YouTube reports them. While publishing is off they come from a stand-in and are marked test data. Comparisons only make proposals; a person decides.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -129,7 +129,7 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
               .run(async () => {
                 const a = await youtubeApi.ingest(accountId, { start: periods.current_start, end: periods.current_end });
                 const b = await youtubeApi.ingest(accountId, { start: periods.previous_start, end: periods.previous_end });
-                return `Ingested ${a.synthetic && b.synthetic ? "synthetic " : ""}snapshots for both periods (mock Analytics API).`;
+                return `The figures of both periods are stored${a.synthetic && b.synthetic ? " (test data)" : ""}.`;
               })
               .then(refresh)
           }
@@ -160,7 +160,7 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
           <div className="stack">
             <p className="small" data-testid="yta-compare-coverage">
               Current period {d.current ? "has a snapshot" : "has no snapshot (not reported)"} · previous period {d.previous ? "has a snapshot" : "has no snapshot (not reported)"}
-              {d.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
+              {d.synthetic ? <span className="badge badge-warn"> test data</span> : null}
             </p>
             <div className="table-wrap">
               <table data-testid="yta-compare">
@@ -249,7 +249,7 @@ function Snapshots({ items }: { items: YouTubeSnapshotView[] }) {
               </strong>{" "}
               · {s.level}
               {s.video_id ? ` ${s.title ? `“${s.title}”` : s.video_id}${s.job_id ? "" : " (not published by Brain Nexus)"}` : ""} · {humanize(s.source)}
-              {s.synthetic ? <span className="badge badge-warn"> synthetic</span> : null}
+              {s.synthetic ? <span className="badge badge-warn"> test data</span> : null}
               <span className="cell-sub">
                 {Object.entries(s.metrics as Record<string, unknown>)
                   .map(([k, v]) => `${YT_METRIC_LABEL[k] ?? k}: ${metricText(k, v)}`)

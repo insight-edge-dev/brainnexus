@@ -146,11 +146,19 @@ def default_real_gate(ai: "StageAI") -> list[dict[str, str]]:
 
 
 def _development(ai: "StageAI", model_ids: list[Any]) -> tuple[int, list[dict[str, str]]] | None:
-    """The limit of the owner's development authorization (PROPOSED ADR-0072) and what it still misses; ``None``: there is
-    none and the staging records decide, as for every media order (``benchmark.live``)."""
+    """The limit of the owner's development authorization (PROPOSED ADR-0072), or of a client's paid run (PROPOSED ADR-0076),
+    and what it still misses; ``None``: there is none and the staging records decide, as for every media order
+    (``benchmark.live``)."""
+    from brain_nexus.connectors import client_spend as cs
     from brain_nexus.connectors import development_mode as dev
 
     t, gw = ai.scope.tenant_id, ai.gateway
+    if getattr(gw, "paid_run", None) is not None:  # the amount of each order is checked when it is placed
+        with gw.db.scoped(t, ai.scope.brand_id) as conn:
+            no = [{"code": c.split(":")[0], "detail": cs.details([c])} for c in cs.order_problems(conn, gw, ai.principal, "openai", 0)]
+        if not gw.real_execution_enabled():
+            no = [{"code": "REAL_EXECUTION_DISABLED", "detail": "BN_PROVIDER_REAL_ENABLED is not 1"}, *no]
+        return int(cs.limit_of("openai")["max_microcredits"]), no
     with gw.db.scoped(t) as conn:
         a = gw.development(conn, t, "openai")
         if a is None:
