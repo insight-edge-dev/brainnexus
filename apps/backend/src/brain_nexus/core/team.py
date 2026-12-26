@@ -38,6 +38,8 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
+from brain_nexus.core import access_grants
+from brain_nexus.core.access_scope import Asked, Reading
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.contracts import Scope
@@ -50,7 +52,7 @@ TEAM_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_re
 APPROVAL_POWERS = frozenset({"sandbox_approver", "billing_approver", "financial_reviewer"})
 ADMIN = "tenant_admin"
 _COLS = ("actor_id, display_name, roles, brand_id, account_ids, status, status_reason, version, created_at,"
-         " updated_at")
+         " updated_at, access_mode, include_new_brands, access_expires_at")
 # Mission 39 lane H: member lifecycle (invited -> active -> suspended -> removed; Mission 38 "disabled" stays valid).
 LIFECYCLE: dict[str, frozenset[str]] = {
     "invited": frozenset({"removed"}),  # invited -> active happens only by accepting the invitation
@@ -105,18 +107,25 @@ def check_roles(roles: list[str] | frozenset[str], brand_id: str | None) -> list
     return sorted(rs)
 
 
-def overlay(db: Database, p: Principal) -> Principal:
-    """Narrow an authenticated session principal by the client's team roster (see module docstring)."""
+def overlay(db: Database, p: Principal, asked: Asked | None = None) -> Principal:
+    """``narrowed`` without what the request may read."""
+    return narrowed(db, p, asked)[0]
+
+
+def narrowed(db: Database, p: Principal, asked: Asked | None = None) -> tuple[Principal, Reading | None]:
+    """Narrow an authenticated session principal by the client's team roster (see module docstring), and, for a person with
+    chosen access, by the grants in force (Mission 45, ``core.access_grants``)."""
     with db.scoped(p.scope.tenant_id) as conn:
-        r = conn.execute(text("SELECT roles, brand_id, status, account_ids FROM client_team_members WHERE tenant_id=:t"
-                              " AND actor_id=:a"), {"t": p.scope.tenant_id, "a": p.actor_id}).mappings().first()
+        r = conn.execute(text("SELECT roles, brand_id, status, account_ids, access_mode, access_expires_at FROM"
+                              " client_team_members WHERE tenant_id=:t AND actor_id=:a"),
+                         {"t": p.scope.tenant_id, "a": p.actor_id}).mappings().first()
         required = r is None and conn.execute(text(
             "SELECT coalesce((settings->>'team_roster_required')::boolean, false) FROM tenants WHERE tenant_id=:t"),
             {"t": p.scope.tenant_id}).scalar()
     if r is None:
         if required:
             raise ClientError(403, "TEAM_MEMBER_REQUIRED", "this client requires a team roster entry")
-        return p
+        return p, None
     if r["status"] != "active":
         raise ClientError(403, STATUS_REFUSAL.get(r["status"], "TEAM_MEMBER_DISABLED"),
                           f"this team member is {r['status']} for the client")
@@ -133,7 +142,11 @@ def overlay(db: Database, p: Principal) -> Principal:
     if r["account_ids"] is not None:  # Mission 39 lane H: account scope only narrows
         mine = frozenset(r["account_ids"])
         accounts = mine if accounts is None else accounts & mine
-    return replace(p, roles=roles, scope=scope, accounts=accounts)
+    p = replace(p, roles=roles, scope=scope, accounts=accounts)
+    if r["access_mode"] != "selected" and r["access_expires_at"] is None:
+        return p, None
+    with db.scoped(p.scope.tenant_id) as conn:
+        return access_grants.resolve(conn, p, r, asked)
 
 
 @dataclass
@@ -203,11 +216,24 @@ class TeamStore:
             except IntegrityError:
                 raise ClientError(409, "MEMBER_EXISTS", "this actor is already on the team") from None
             self._event(conn, tid, body["actor_id"], None, "active", 0, p.actor_id, "added by an administrator")
+            self.first_access(conn, tid, body["actor_id"], roles, brand, p.actor_id, closed=bool(body.get("choose_access")))
             self._clients()._audit_both(conn, p, tid, "team.member_added",
                                         {"member": body["actor_id"], "roles": roles, "brand_id": brand,
                                          "account_ids": accts}, brand=brand)
             return _view(conn.execute(text(f"SELECT {_COLS} FROM client_team_members WHERE tenant_id=:t AND"
                                            f" actor_id=:a"), {"t": tid, "a": body["actor_id"]}).mappings().one())
+
+    @staticmethod
+    def first_access(conn: Connection, tid: str, actor_id: str, roles: list[str], brand: str | None, by: str, *,
+                     closed: bool = False) -> None:
+        """Mission 45: a new person for "all brands" gets the brands there are now; a later brand stays closed. An
+        administrator works for the whole client, and the record says that new brands are included. ``closed``: the person
+        starts with no brand at all, until somebody chooses them."""
+        if ADMIN in roles:
+            conn.execute(text("UPDATE client_team_members SET access_mode='all', include_new_brands=true, include_role=NULL,"
+                              " updated_at=now() WHERE tenant_id=:t AND actor_id=:a"), {"t": tid, "a": actor_id})
+        elif brand is None:
+            access_grants.start_all_of_today(conn, tid, actor_id, by, closed=closed)
 
     def update(self, p: Principal, tenant_id: str, actor_id: str, body: dict[str, Any]) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
@@ -250,11 +276,20 @@ class TeamStore:
             stays_admin = status == "active" and ADMIN in roles
             if actor_id in admins and not stays_admin and admins == {actor_id}:
                 raise ClientError(409, "LAST_ADMIN", "the last active tenant_admin cannot be removed or demoted")
+            chosen = cur["access_mode"] == "selected"
             conn.execute(text("UPDATE client_team_members SET roles=:r, brand_id=:b, account_ids=:acc, status=:s,"
+                              " access_mode = CASE WHEN :one THEN 'all' ELSE access_mode END, include_new_brands ="
+                              " CASE WHEN :one THEN false ELSE include_new_brands END,"
                               " version=version+1, updated_by=:by, updated_at=now() WHERE tenant_id=:t AND"
                               " actor_id=:a"),
                          {"r": roles, "b": brand, "acc": accts, "s": status, "by": p.actor_id, "t": tid,
-                          "a": actor_id})
+                          "a": actor_id, "one": brand is not None or ADMIN in roles})
+            if chosen and (brand is not None or ADMIN in roles):  # Mission 45: one brand, or the whole client, instead
+                access_grants.withdraw_all(conn, tid, actor_id, p.actor_id, "access changed in the team list")
+            if ADMIN in roles and ADMIN not in cur["roles"]:
+                self.first_access(conn, tid, actor_id, roles, None, p.actor_id)
+            elif not chosen and brand is None and ADMIN not in roles and (cur["brand_id"] is not None or ADMIN in cur["roles"]):
+                self.first_access(conn, tid, actor_id, roles, None, p.actor_id)
             if status != cur["status"]:
                 self._event(conn, tid, actor_id, cur["status"], status, cur["version"] + 1, p.actor_id, None)
             # (narrowing takes effect on the member's next request: ``overlay`` runs on every request)

@@ -25,6 +25,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.core import property_gate
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import BRAND_REQUIRED, is_platform_admin
 from brain_nexus.core.content_items import FORMAT_LABELS, REGEN_ROLES, ContentCenter, ContentError
@@ -249,9 +250,8 @@ class ContentRequests:
         with self.db.scoped(p.scope.tenant_id) as conn:
             row = self._row(conn, p, request_id)
             # the property an automation of this brand would produce for (workflows.automation.store)
-            row["property_id"] = p.scope.property_id or conn.execute(text(
-                "SELECT property_id FROM properties WHERE tenant_id = :t AND brand_id = :b ORDER BY property_id LIMIT 1"),
-                {"t": p.scope.tenant_id, "b": row["brand_id"]}).scalar()
+            row["property_id"] = p.scope.property_id or property_gate.check(
+                conn, p.scope.tenant_id, row["brand_id"], "content").property_id
             return row, self._started(conn, p.scope.tenant_id, row["request_id"])
 
     def _editor(self, p: Principal) -> None:

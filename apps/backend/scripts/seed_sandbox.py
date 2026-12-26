@@ -19,6 +19,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 
 from brain_nexus.agents.central_brain import seed_knowledge  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
+from brain_nexus.core.property_gate import ALL_ON  # noqa: E402
 from brain_nexus.memory.brand_memory import embed  # noqa: E402
 
 TENANTS = [("tenant-synthetic-1", "Tenant 1 (synthetic)"), ("tenant-synthetic-2", "Tenant 2 (synthetic)")]
@@ -59,9 +60,9 @@ def main() -> int:
             c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :n)"
                            " ON CONFLICT (brand_id) DO NOTHING"), {"b": bid, "t": tid, "n": name})
         for pid, tid, bid, slug, risk in PROPERTIES:
-            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
-                           " VALUES (:p, :t, :b, :s, :r) ON CONFLICT (property_id) DO NOTHING"),
-                      {"p": pid, "t": tid, "b": bid, "s": slug, "r": risk})
+            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class, status, switches)"
+                           " VALUES (:p, :t, :b, :s, :r, 'active', CAST(:on AS jsonb)) ON CONFLICT (property_id) DO NOTHING"),
+                      {"p": pid, "t": tid, "b": bid, "s": slug, "r": risk, "on": ALL_ON})
         for key, brand, prop, subject, sha, risk, title in APPROVALS:
             aid = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-sandbox-approval:{key}")
             subject_full = f"{subject}" if title.lower() in subject.lower() else f"{subject}:{title}"
