@@ -10,13 +10,36 @@ import { sameOrigin } from "../../../../src/lib/bff-origin";
  * - No bearer/dev token is ever attached here: auth is the opaque HttpOnly session cookie only.
  * - Only the backend session cookie (__Host-bn_session) is forwarded upstream; Set-Cookie from the backend is passed
  *   back so the browser stores it HttpOnly. Browser JavaScript never sees a token.
+ * - A sign-in is bound to the browser that started it: the `state` values this browser asked for are kept in an HttpOnly
+ *   cookie, and a callback with any other state is refused here. Without it a foreign callback link would sign a person
+ *   in to somebody else's account (login CSRF).
+ * - An invited person has no session yet, so the two invitation calls are forwarded here and not by the sandbox proxy.
  * - Same backend allowlist as the sandbox proxy: loopback, or hosts listed in server-only BN_SANDBOX_API_ALLOWED_HOSTS.
  */
 const BASE = /^http:\/\/([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:\d{1,5})?$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost"]);
 const SESSION_COOKIE = "__Host-bn_session";
-const ROUTES: Record<string, "GET" | "POST"> = { status: "GET", session: "GET", login: "POST", callback: "POST", logout: "POST", "session/rotate": "POST" };
+const ROUTES: Record<string, "GET" | "POST"> = { status: "GET", session: "GET", login: "POST", callback: "POST", logout: "POST", "session/rotate": "POST", "invitation/start": "POST", "invitation/complete": "POST" };
+const INVITATION: Record<string, string> = { "invitation/start": "/sandbox/v1/invitations/accept/start", "invitation/complete": "/sandbox/v1/invitations/accept/complete" };
+const STARTS = new Set(["login", "invitation/start"]);
+const ENDS = new Set(["callback", "invitation/complete"]);
+const LOGIN_COOKIE = "__Host-bn_login"; // the states of the sign-ins this browser started, newest last
+const LOGIN_TTL_S = 600; // the longest a state can live in the backend
+const STATES_KEPT = 4; // a few open tabs
 
+function stateOf(text: string | undefined): string | null {
+  try {
+    const v = (JSON.parse(text ?? "") as { state?: unknown } | null)?.state;
+    return typeof v === "string" && /^[A-Za-z0-9_-]{16,256}$/.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Appended as a header: NextResponse.cookies.set() would drop the backend's own Set-Cookie. */
+function setStates(out: NextResponse, states: string[]): void {
+  out.headers.append("set-cookie", `${LOGIN_COOKIE}=${states.join(".")}; Path=/; Max-Age=${states.length ? LOGIN_TTL_S : 0}; Secure; HttpOnly; SameSite=Lax`);
+}
 
 function backendBase(): string | null {
   const extra = (process.env.BN_SANDBOX_API_ALLOWED_HOSTS ?? "")
@@ -53,14 +76,26 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     headers["content-type"] = "application/json";
     body = await req.text();
   }
+  const mine = (req.cookies.get(LOGIN_COOKIE)?.value ?? "").split(".").filter(Boolean);
+  const returned = ENDS.has(name) ? stateOf(body) : null;
+  if (ENDS.has(name) && (!returned || !mine.includes(returned))) {
+    return fail("This sign-in was not started in this browser, or it took too long. Start it again.", 401, "LOGIN_NOT_STARTED_HERE");
+  }
   try {
-    const res = await fetch(`${base}/auth/v1/${name}${qs}`, { method, headers, body, cache: "no-store", redirect: "manual" });
-    const out = new NextResponse(await res.arrayBuffer(), {
+    const res = await fetch(`${base}${INVITATION[name] ?? `/auth/v1/${name}`}${qs}`, { method, headers, body, cache: "no-store", redirect: "manual" });
+    const data = await res.arrayBuffer();
+    const out = new NextResponse(data, {
       status: res.status,
       headers: { "content-type": res.headers.get("content-type") ?? "application/json" },
     });
     for (const c of res.headers.getSetCookie()) {
       if (c.startsWith(`${SESSION_COOKIE}=`)) out.headers.append("set-cookie", c);
+    }
+    if (STARTS.has(name) && res.ok) {
+      const state = stateOf(new TextDecoder().decode(data));
+      if (state) setStates(out, [...mine, state].slice(-STATES_KEPT));
+    } else if (returned) {
+      setStates(out, mine.filter((s) => s !== returned)); // single use
     }
     return out;
   } catch {

@@ -9,6 +9,7 @@
  * trusted channel; it is held only in this component's memory and discarded on dismiss (never stored or logged).
  */
 import { useCallback, useId, useState } from "react";
+import { invitationLink } from "../../lib/sign-in-link";
 import type { BrandOut, InvitationIn } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { EMAIL, INVITATION_STATUSES, INVITE_ROLES, MEMBER_TRANSITIONS, TTL_MAX_H, TTL_MIN_H, invitationsApi, memberLifecycleApi, type InvitationCreated, type InvitationOut } from "../../lib/onboarding-client";
@@ -89,7 +90,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
         </div>
       </div>
       <div className="card-body stack">
-        {created ? <TokenOnce inv={created} onDismiss={() => setCreated(null)} /> : null}
+        {created ? <TokenOnce client={tid} inv={created} onDismiss={() => setCreated(null)} /> : null}
         <SectionState state={list.state} retry={list.retry} what="Invitations" contract="GET /sandbox/v1/clients/{tenant_id}/invitations" testId="inv-state">
           {(d) =>
             d.items.length === 0 ? (
@@ -188,8 +189,8 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
   );
 }
 
-function TokenOnce({ inv, onDismiss }: { inv: InvitationCreated; onDismiss: () => void }) {
-  const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
+function TokenOnce({ client, inv, onDismiss }: { client: string; inv: InvitationCreated; onDismiss: () => void }) {
+  const [copied, setCopied] = useState<"no" | "yes" | "link" | "failed">("no");
   const token = inv.token;
   if (token == null) {
     // Idempotent replay of an earlier create: the backend never re-reveals a token (it keeps only its hash).
@@ -203,26 +204,32 @@ function TokenOnce({ inv, onDismiss }: { inv: InvitationCreated; onDismiss: () =
       </div>
     );
   }
+  const link = invitationLink(window.location.origin, { client, token });
+  const copy = (text: string, what: "yes" | "link") => {
+    const done = navigator.clipboard?.writeText(text);
+    if (!done) return setCopied("failed");
+    done.then(
+      () => setCopied(what),
+      () => setCopied("failed"),
+    );
+  };
   return (
     <div className="notice warn" role="region" aria-label="Invitation token, shown once" data-testid="inv-token-once">
       <div className="stack" style={{ gap: "0.5rem", width: "100%" }}>
-        <strong>Shown once: hand this invitation token to {inv.display_name} through a trusted channel.</strong>
+        <strong>Shown once: hand this invitation link to {inv.display_name} through a trusted channel.</strong>
         <span className="small">The backend keeps only its hash; it cannot be shown again. It works only for the identity it is bound to, and expires {formatUtc(inv.expires_at)}.</span>
+        <code className="mono" data-testid="inv-link" style={{ overflowWrap: "anywhere" }}>
+          {link}
+        </code>
+        <span className="small">The token in it, on its own:</span>
         <code className="mono" data-testid="inv-token" style={{ overflowWrap: "anywhere" }}>
           {token}
         </code>
         <div className="btn-row">
-          <button
-            type="button"
-            className="btn btn-sm"
-            data-testid="inv-token-copy"
-            onClick={() => {
-              navigator.clipboard?.writeText(token).then(
-                () => setCopied("yes"),
-                () => setCopied("failed"),
-              );
-            }}
-          >
+          <button type="button" className="btn btn-sm" data-testid="inv-link-copy" onClick={() => copy(link, "link")}>
+            {copied === "link" ? "Link copied" : "Copy link"}
+          </button>
+          <button type="button" className="btn btn-sm" data-testid="inv-token-copy" onClick={() => copy(token, "yes")}>
             {copied === "yes" ? "Copied" : copied === "failed" ? "Copy failed: select the text" : "Copy token"}
           </button>
           <button type="button" className="btn btn-sm btn-primary" data-testid="inv-token-dismiss" onClick={onDismiss}>

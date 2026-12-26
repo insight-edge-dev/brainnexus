@@ -362,8 +362,8 @@ function OnboardForm({ plans, plansState, onRetryPlans, onCreated }: { plans: { 
         <div className="form-grid">
           {(
             [
-              ["credit", "Credit allocation (credits)"],
-              ["spend", "Monthly spend limit (credits)"],
+              ["credit", "Credit allocation (credits; for information, stops nothing)"],
+              ["spend", "Monthly spend limit (credits; 0 = no limit)"],
               ["max_brands", "Max brands (blank = plan default)"],
               ["max_accounts", "Max accounts (blank = plan default)"],
               ["max_automations", "Max automations (blank = plan default)"],

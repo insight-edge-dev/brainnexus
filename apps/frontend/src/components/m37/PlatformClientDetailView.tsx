@@ -183,8 +183,8 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
 }
 
 const LIMIT_FIELDS = [
-  ["credit_allocation_microcredits", "Credit allocation (credits)", 10 ** 12],
-  ["spend_limit_microcredits", "Monthly spend limit (credits)", 10 ** 12],
+  ["credit_allocation_microcredits", "Credit allocation (credits; for information, stops nothing)", 10 ** 12],
+  ["spend_limit_microcredits", "Monthly spend limit (credits; 0 = no limit)", 10 ** 12],
   ["max_brands", "Max brands", 1000],
   ["max_accounts", "Max accounts", 10000],
   ["max_automations", "Max automations", 10000],

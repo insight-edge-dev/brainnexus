@@ -296,6 +296,19 @@ function Header() {
 export function SessionView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const ctx = useConsoleResource<ContextResponse>(mode, sandboxApi.context, MOCK_CONTEXT);
+  if (ctx.state.status === "error" && ctx.state.error?.status === 401) {
+    return (
+      <>
+        <Header />
+        <div className="stack" data-testid="session" data-state="SIGNED_OUT">
+          <Notice tone="info">
+            You are not signed in. <a href="/sign-in">Go to the sign-in page</a>.
+          </Notice>
+          <AuthPanel offline={offline} tenantId={null} brandId={null} />
+        </div>
+      </>
+    );
+  }
   return (
     <ResourceGate resources={[ctx]} header={<Header />} loadingLabel="Loading the current principal…" rows={1}>
       {() => {

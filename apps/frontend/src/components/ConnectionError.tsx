@@ -1,7 +1,18 @@
+import { usePathname } from "next/navigation";
 import { missingScope } from "../lib/scope-required";
 import type { SandboxErrorInfo } from "../lib/use-sandbox";
 import { ScopeRequired } from "./ScopeRequired";
 import { Icon } from "./ui/Icon";
+
+/** Goes to the sign-in page and comes back to this page afterwards. */
+function SignInButton() {
+  const here = usePathname();
+  return (
+    <a className="btn btn-primary" data-testid="go-sign-in" href={`/sign-in?next=${encodeURIComponent(here)}`}>
+      Sign in
+    </a>
+  );
+}
 
 /**
  * Visible connection error with a Retry action; used in Connected Sandbox Mode.
@@ -21,6 +32,20 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
       ) : null}
     </p>
   );
+  // Nobody is signed in (or the session ended): the way in, not a hint about the backend.
+  if (error.status === 401) {
+    return (
+      <section role="alert" data-testid="signed-out" data-state="SIGNED_OUT" className="connection-error">
+        <h2>
+          <Icon name="lock" size={18} /> Please sign in
+        </h2>
+        <p>You are not signed in, or your session has ended.</p>
+        <div>
+          <SignInButton />
+        </div>
+      </section>
+    );
+  }
   if (error.status === 403) {
     return (
       <section role="alert" data-testid="access-denied" data-state="FORBIDDEN" className="connection-error">

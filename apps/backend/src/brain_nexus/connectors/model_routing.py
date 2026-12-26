@@ -430,7 +430,7 @@ def purpose_readiness(data: dict[str, Any] | None, today: str | None = None,
         rows.append({
             "purpose": purpose, "operation": op.value, "complexity": (pr.complexity if pr else cx).value,
             "status": status, "model_id": pr.model_id if pr is not None and pr.usable else None,
-            "verified_at": pr.verified_at if pr is not None and pr.usable else None,
+            "verified_at": _wire_ts(pr.verified_at) if pr is not None and pr.usable else None,
             "candidates": [{"model_id": c.model_id, "status": c.status, "source_url": c.source_url,
                             "read_at": _wire_ts(c.read_at), "notes": c.notes, "deprecated": c.deprecated,
                             "shutdown_date": c.shutdown_date, "replacement": c.replacement,

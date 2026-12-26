@@ -3,7 +3,7 @@
 /**
  * /auth/callback: the allowlisted redirect URI for lane E OIDC sign-in. Reads `code` and `state` from the query
  * once and POSTs them through the BFF (/api/auth/callback). The session arrives only as an HttpOnly cookie; this
- * page never stores or displays a token or the code. In this build the backend always refuses (no verifier).
+ * page never stores or displays a token or the code. An invited person comes back here too; their invitation is then used.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,8 +14,7 @@ import { authApi } from "../../lib/auth-client";
 import { errText } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Notice, PageHeader } from "../ui/primitives";
-import { LOGIN_BUILD_NOTE } from "./SessionView";
-import { takeAsked, takeNext } from "../../lib/sign-in-link";
+import { rememberClient, takeAsked, takeInvitation, takeNext } from "../../lib/sign-in-link";
 import { sessionDisplayName } from "../../lib/session-reader";
 import { useShellStatus } from "../shell/ShellStatus";
 
@@ -32,6 +31,7 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
     ran.current = true;
     const q = new URLSearchParams(window.location.search);
     const asked = takeAsked();
+    const invited = takeInvitation();
     const code = q.get("code");
     const st = q.get("state");
     // Drop code/state from the address bar and history before anything else.
@@ -41,17 +41,19 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
       return;
     }
     queueMicrotask(() => setState({ kind: "working" }));
-    authApi.callback({ code, state: st, redirect_uri: `${window.location.origin}/auth/callback` }).then(
+    const back = { code, state: st, redirect_uri: `${window.location.origin}/auth/callback` };
+    (invited ? authApi.invitationComplete({ ...back, tenant_id: invited.client, token: invited.token }) : authApi.callback(back)).then(
       (s) => {
+        rememberClient(s.scope.tenant_id);
         setState({ kind: "done", actor: sessionDisplayName(s) });
         refreshAuth();
-        const next = takeNext();
+        const next = takeNext() ?? (invited ? "/" : null);
         if (next) router.replace(next);
       },
       (e: unknown) =>
         setState({
           kind: "error",
-          message: `${errText(e)}${asked && e instanceof SandboxApiError && e.status === 403 ? ` This person is not a member of ${asked}, the client this sign-in asked for.` : ""}`,
+          message: `${errText(e)}${!invited && asked && e instanceof SandboxApiError && e.status === 403 ? ` This person is not a member of ${asked}, the client this sign-in asked for.` : ""}`,
         }),
     );
   }, [offline, refreshAuth, router]);
@@ -68,9 +70,8 @@ export function AuthCallbackView({ mode }: { mode: ApiMode }) {
         ) : (
           <p className="muted" role="status">Completing sign-in…</p>
         )}
-        {state.kind !== "done" && state.kind !== "error" && <p className="muted">{LOGIN_BUILD_NOTE}</p>}
         <p>
-          <Link href="/session">Back to Session &amp; Sign-in</Link>
+          <Link href="/sign-in">Sign in again</Link> · <Link href="/session">Session &amp; Sign-in</Link>
         </p>
       </div>
     </>
