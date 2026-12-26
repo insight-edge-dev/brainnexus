@@ -320,6 +320,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
+    from brain_nexus.sandbox.commercial_router import build_commercial_router
+    from brain_nexus.sandbox.my_plan_router import build_my_plan_router
+    _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
+    app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
+    app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
 
     @app.get("/healthz")
     def healthz() -> dict:

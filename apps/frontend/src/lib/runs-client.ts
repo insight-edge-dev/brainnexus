@@ -9,13 +9,13 @@ import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type EvidenceWorkflow = "W13" | "W15" | "W25" | "W31" | "W32" | "W33" | "W34";
 
-export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[] }[] = [
+export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[]; /** the pages that do this with stored records; nothing is typed in here then */ pages?: { href: string; label: string }[] }[] = [
   { id: "W13", prefix: "seo-diagnostics", title: "Organic SEO diagnostics (analysis only; website scope HOLD)", required: [] },
   { id: "W15", prefix: "journeys", title: "Audience journey & CTA (preparation only)", required: ["asset_intent", "target_platform"] },
   // FM-6: W25 (Batch 7 lane E, /sandbox/v1/launch-readiness) was in the contract but not offered here.
   { id: "W25", prefix: "launch-readiness", title: "Launch gate preparation (go/no-go request only; canary BLOCKED; T47/T50/T51 stay with humans)", required: ["launch_lanes"] },
-  { id: "W31", prefix: "subscriptions", title: "Subscription & entitlements (sandbox calculation; inputs PENDING_OWNER)", required: [] },
-  { id: "W32", prefix: "tenancy", title: "Multi-tenant self-service (isolation and privacy evidence)", required: ["niche_config"] },
+  { id: "W31", prefix: "subscriptions", title: "Subscription & entitlements (sandbox calculation; inputs PENDING_OWNER)", required: [], pages: [{ href: "/platform/commercial", label: "Clients and credits" }, { href: "/platform/commercial/prices", label: "Prices and plans" }] },
+  { id: "W32", prefix: "tenancy", title: "Multi-tenant self-service (isolation and privacy evidence)", required: ["niche_config"], pages: [{ href: "/platform/commercial/applications", label: "Applications" }, { href: "/platform/commercial/data", label: "Clients' data" }] },
   { id: "W33", prefix: "monitoring", title: "Multiverse monitoring (cockpit, views, optimization proposals)", required: [] },
   { id: "W34", prefix: "certification", title: "Final engineering certification (checklists; gates PENDING)", required: [] },
 ];

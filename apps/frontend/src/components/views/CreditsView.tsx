@@ -26,6 +26,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { RealFigures } from "../m45/commercial/RealFigures";
 import { CreditRunForm } from "./UsageForms";
 import { Opt } from "./UsageView";
 
@@ -430,6 +431,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
     <>
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
+        {offline ? null : <RealFigures what="credits" />}
         {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and W30 runs" />}
         <Notice tone="info">
           Synthetic test credits are a sandbox unit with no monetary value. Usage evidence is on <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}

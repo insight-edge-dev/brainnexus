@@ -3,9 +3,9 @@
 /**
  * /platform/plans: subscription plan editor (Mission 37; PROPOSED beyond RC4; sandbox, pre-T00).
  * GET /sandbox/v1/platform/plans · PUT /sandbox/v1/platform/plans (expected_version for an existing plan).
- * Plans carry entitlements and numeric limits only. price_status is always PENDING_OWNER: no price is ever entered
- * or shown here (commercial activation is OFF).
+ * This page keeps the limits. Price, credits, trial and extras of a plan are versioned terms: /platform/commercial/prices.
  */
+import Link from "next/link";
 import { useId, useState } from "react";
 import type { PlanIn, PlanList, PlanOut } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
@@ -23,7 +23,7 @@ function Header() {
     <PageHeader
       eyebrow="Platform · Plans"
       title="Plans and entitlements"
-      subtitle="Plan limits applied to clients on onboarding. Prices are pending the owner and are never shown or entered here."
+      subtitle="The limits of each plan. What a plan costs and contains is entered under Prices and plans."
       actions={<PlatformTabs current="/platform/plans" />}
     />
   );
@@ -106,9 +106,9 @@ function Connected({ mode }: { mode: ApiMode }) {
                                   .join(" · ")}
                           </td>
                           <td>
-                            <span className="badge badge-hold" data-testid="plan-price-status">
-                              Pending owner
-                            </span>
+                            <Link href="/platform/commercial/prices" data-testid="plan-price-status">
+                              Under Prices and plans
+                            </Link>
                           </td>
                           <td>
                             <StatusBadge value={p.active ? "active" : "inactive"} />
@@ -180,7 +180,7 @@ function PlanForm({ plan, a, onDone, onCancel }: { plan: PlanOut | null; a: Acti
         void a.run(async () => {
           const r = await platformApi.savePlan(body);
           onDone();
-          return `Plan ${r.plan_id} saved (version ${r.version}); price ${r.price_status}.`;
+          return `Plan ${r.plan_id} saved (version ${r.version}).`;
         });
       }}
     >
@@ -208,7 +208,9 @@ function PlanForm({ plan, a, onDone, onCancel }: { plan: PlanOut | null; a: Acti
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (offered on onboarding)
         </label>
       </div>
-      <p className="small muted">There is no price field: pricing is pending the owner (price_status PENDING_OWNER).</p>
+      <p className="small muted">
+        The price, the credits and the trial of a plan are entered under <Link href="/platform/commercial/prices">Prices and plans</Link>.
+      </p>
       {errs.length ? (
         <ul className="muted" data-testid="plan-errors">
           {errs.map((x) => (

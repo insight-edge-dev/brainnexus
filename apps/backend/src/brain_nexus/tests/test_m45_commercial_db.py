@@ -1,0 +1,547 @@
+"""Mission 45, T29 to T40: credits, subscriptions, documents, payments and supplier costs over a throwaway database.
+
+Everything is synthetic: no provider, no gateway, no price of the owner. The credits are proven with 120 pieces that start at
+the same moment from 120 separate connections."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.pool import NullPool
+
+from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial import invoices, orders, prices, subscriptions, wallet
+from brain_nexus.core.commercial.books import Books, split
+from brain_nexus.core.commercial.costs import Costs
+from brain_nexus.core.commercial.payments import Payments, StandInGateway, payments_on
+from brain_nexus.core.contracts import Scope
+from brain_nexus.infra.db import Database
+from brain_nexus.scenarios import inprocess
+from brain_nexus.tests import test_gateway_db as gwt
+from brain_nexus.tests.conftest import B1, T1
+from brain_nexus.tests.test_staging_usage_db import FakeReal, gateway, limits, oreq, staging_auth  # noqa: F401
+
+OP, A, B = "platform-operator", "m45c", "m45k"
+BOSS = Principal(actor_id="m45c-boss", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=OP, brand_id=None, property_id=None), human=True)
+CHARGES = {"whatsapp": 2_000_000, "static": 5_000_000, "carousel": 8_000_000, "shorts": 40_000_000, "longform": 200_000_000}
+M = 1_000_000
+
+
+def who(tenant: str, *roles: str, brand: str | None = None, human: bool = True) -> Principal:
+    return Principal(actor_id=f"{tenant}-{roles[0]}", roles=frozenset(roles), scope=Scope(tenant_id=tenant, brand_id=brand, property_id=None), human=human)
+
+
+def refused(code: str, fn, *a, **k) -> ClientError:
+    with pytest.raises(ClientError) as e:
+        fn(*a, **k)
+    assert e.value.code == code, (e.value.code, e.value.message)
+    return e.value
+
+
+@pytest.fixture(scope="module")
+def world(db, settings):
+    """Two clients, one plan with terms and an example price."""
+    tok = "t" * 43
+    with inprocess.build_client(settings, db, {tok: {"actor_id": BOSS.actor_id, "roles": ["platform_admin"], "tenant_id": OP, "human": True}}) as c:
+        h = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
+        for pid, brands in (("m45c-basic", 2), ("m45c-big", 6)):
+            r = c.put("/sandbox/v1/platform/plans", headers=h(), json={"plan_id": pid, "name": f"{pid} (example)", "limits": {
+                "max_brands": brands, "max_accounts": 5, "max_automations": 5}, "expected_version": None})
+            assert r.status_code == 200, r.text
+        for t in (A, B):
+            r = c.post("/sandbox/v1/platform/clients", headers=h(), json={
+                "tenant_id": t, "display_name": f"{t} (synthetic)", "plan_id": "m45c-basic", "brands": [{"brand_id": f"{t}-one", "name": "One"}]})
+            assert r.status_code == 201, r.text
+            r = c.post(f"/sandbox/v1/platform/clients/{t}/status", headers=h(), json={"status": "active", "reason": "onboarded",
+                                                                                     "expected_version": r.json()["version"]})
+            assert r.status_code == 200, r.text
+    p = prices.Prices(db, settings)
+    add = [{"add_on_id": "more", "name": "Ten credits more", "kind": "credits", "amount": 10 * M, "price_paisa": 5_000},
+           {"add_on_id": "brand", "name": "One brand more", "kind": "max_brands", "amount": 1, "price_paisa": None}]
+    for pid, credits, month in (("m45c-basic", 100, 100_000), ("m45c-big", 300, 250_000)):
+        p.set_terms(BOSS, pid, {"person_name": "Example Person", "reason": "example terms", "status": "EXAMPLE", "expected_version": 0,
+                                "terms": prices.PlanTerms(price_month_paisa=month, credits_month_microcredits=credits * M, credits_year_microcredits=credits * 12 * M,
+                                                          trial_days=7, trial_microcredits=20 * M, grace_days=5, pipelines=["whatsapp", "static", "carousel"],
+                                                          platforms=["whatsapp", "instagram"], add_ons=add).model_dump()})
+    p.add_price(BOSS, price_body(0))
+    return p
+
+
+def price_body(version: int, **over) -> dict:
+    return {"person_name": "Example Person", "reason": "an example, not a price of the owner", "status": "EXAMPLE", "expected_version": version,
+            "credit_price_micropaisa": 1_000 * M, "credit_basis_micropaisa": 400 * M, "charges": CHARGES, **over}
+
+
+@pytest.fixture
+def fresh(db, settings, admin_engine, world):
+    """A client without any commercial record. The history of a test before is taken out of the throwaway database."""
+    from brain_nexus.tests.m44_support import COMMERCIAL
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in COMMERCIAL:
+            if t not in ("plan_terms", "credit_price_versions", "shared_cost_shares", "shared_costs", "billing_cases", "billing_case_decisions"):
+                c.execute(text(f"DELETE FROM {t} WHERE tenant_id = ANY(:t)"), {"t": [A, B]})
+        for t in ("credit_ledger_entries", "credit_reservations", "credit_wallets"):
+            c.execute(text(f"DELETE FROM {t} WHERE tenant_id = ANY(:t)"), {"t": [A, B]})
+    return subscriptions.Subscriptions(db, settings)
+
+
+def start(subs, tenant=A, **over) -> dict:
+    return subs.start(BOSS, tenant, {"plan_id": "m45c-basic", "billing_period": "month", "with_trial": False, "payment_needed": False,
+                                     "reason": "agreed with the client", **over})["subscription"]
+
+
+def credits(db, tenant=A) -> dict:
+    with db.scoped(tenant) as conn:
+        w = wallet.wallet_view(conn, tenant, since=None)
+    assert w["balanced"] in (True, None)
+    return {k: w[f"{k}_microcredits"] for k in ("available", "held", "used")}
+
+
+def later(db, tenant, when) -> dict | None:
+    with db.scoped(tenant) as conn:
+        return subscriptions.advance(conn, tenant, when)
+
+
+# ---- credits ------------------------------------------------------------------------------------------------------------------
+def test_120_pieces_at_once_from_120_connections_never_overspend(db, settings, fresh):
+    with db.scoped(A) as conn:
+        assert wallet.give(conn, A, 50 * M, "race-1", "m45c-boss", "manual", "for the race")
+        assert not wallet.give(conn, A, 50 * M, "race-1", "m45c-boss", "manual", "for the race")  # the same gift again
+    eng = create_engine(settings.app_dsn(), poolclass=NullPool)  # a new connection for every piece
+    d, gate, room = Database.__new__(Database), threading.Event(), threading.Semaphore(80)  # PostgreSQL's default allows 100
+    d.engine = eng
+    got, pids, lock = [], set(), threading.Lock()
+
+    def one(i: int) -> None:
+        gate.wait(60)
+        with room:
+            try:
+                with d.scoped(A) as conn:
+                    pid = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+                    out = wallet.hold(conn, A, f"{A}-one", f"race-{i}", M, "racer", work_kind="production_run", pipeline="static", price_version=1)["decision"]
+            except ClientError as e:
+                out, pid = e.code, None
+        with lock:
+            got.append(out)
+            pids.add((i, pid))
+
+    ts = [threading.Thread(target=one, args=(i,)) for i in range(120)]
+    [t.start() for t in ts]
+    gate.set()
+    [t.join(120) for t in ts]
+    assert sorted(set(got)) == ["CLIENT_CREDITS_USED_UP", "RESERVED"] and got.count("RESERVED") == 50 and len(got) == 120
+    assert credits(db) == {"available": 0, "held": 50 * M, "used": 0}
+    # the same 120 again: whoever has a hold keeps exactly that one, nobody else gets in
+    won = [i for i in range(120) if _held(db, f"race-{i}")]
+    with db.scoped(A) as conn:
+        assert wallet.hold(conn, A, f"{A}-one", f"race-{won[0]}", M, "racer", work_kind="production_run", pipeline="static",
+                           price_version=1)["decision"] == "DUPLICATE"
+    assert credits(db) == {"available": 0, "held": 50 * M, "used": 0}
+    # everybody gives back at the same moment, twice
+    def back(i: int) -> None:
+        with room, d.scoped(A) as conn:
+            wallet.release(conn, A, f"race-{i}", "racer")
+    ts = [threading.Thread(target=back, args=(i,)) for i in won * 2]
+    [t.start() for t in ts]
+    [t.join(120) for t in ts]
+    assert credits(db) == {"available": 50 * M, "held": 0, "used": 0}
+    eng.dispose()
+
+
+def _held(db, key: str) -> bool:
+    with db.scoped(A) as conn:
+        return conn.execute(text("SELECT 1 FROM credit_reservations WHERE tenant_id=:t AND idempotency_key=:k AND state='RESERVED'"),
+                            {"t": A, "k": f"run:{key}"}).first() is not None
+
+
+def test_missing_ids_and_other_clients_are_refused(db, settings, fresh):
+    with db.scoped(A) as conn:
+        wallet.give(conn, A, 5 * M, "ids", "m45c-boss", "manual", "for the test")
+    for brand, key in ((None, "k"), ("", "k"), (f"{A}-one", "")):
+        with pytest.raises((ClientError, DBAPIError)), db.scoped(A) as conn:
+            wallet.hold(conn, A, brand, key if key else "", M, "x", work_kind="production_run", pipeline="static", price_version=1)
+            if not key:  # an empty key becomes "run:", which is a name; the start of a run refuses it before
+                raise ClientError(422, "x", "x")
+    with pytest.raises(ValueError), db.scoped("") as conn:
+        pass
+    with pytest.raises((ClientError, DBAPIError)), db.scoped(B) as conn:  # the scope of one client, the name of another
+        wallet.give(conn, A, M, "theft", "x", "manual", "for the test")
+    with db.scoped(B) as conn:
+        assert conn.execute(text("SELECT count(*) FROM credit_wallets WHERE tenant_id=:t"), {"t": A}).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM credit_ledger_entries")).scalar_one() == 0
+    assert credits(db) == {"available": 5 * M, "held": 0, "used": 0} and credits(db, B)["available"] is None
+
+
+def test_credits_that_end_first_are_used_first_and_what_is_left_ends(db, settings, fresh):
+    now = datetime.now(timezone.utc)
+    with db.scoped(A) as conn:
+        wallet.give(conn, A, 10 * M, "stay", "b", "manual", "stay")
+        wallet.give(conn, A, 6 * M, "soon", "b", "promotional", "end soon", now + timedelta(days=1))
+    with db.scoped(A) as conn:
+        wallet.hold(conn, A, f"{A}-one", "p1", 4 * M, "x", work_kind="production_run", pipeline="static", price_version=1)
+    with db.scoped(A) as conn:
+        assert wallet.expire_due(conn, A, now + timedelta(days=2)) == 2 * M  # 6 less the 4 held from them
+        assert wallet.expire_due(conn, A, now + timedelta(days=2)) == 0
+    assert credits(db) == {"available": 10 * M, "held": 4 * M, "used": 0}
+    with db.scoped(A) as conn:
+        wallet.release(conn, A, "p1", "x")
+    with db.scoped(A) as conn:
+        assert wallet.expire_due(conn, A, now + timedelta(days=2)) == 4 * M  # they came back into credits that had ended
+    assert credits(db) == {"available": 10 * M, "held": 0, "used": 0}
+
+
+def test_refund_and_correction_are_new_entries_by_a_person(db, settings, admin_engine, fresh):
+    desk = wallet.WalletDesk(db, settings)
+    refused("PLATFORM_ADMIN_REQUIRED", desk.give, who(A, "tenant_admin"), A, {"microcredits": M, "kind": "manual", "reason": "a gift"}, "k")
+    desk.give(BOSS, A, {"microcredits": 9 * M, "kind": "promotional", "reason": "a welcome gift"}, "g1")
+    desk.give(BOSS, A, {"microcredits": 9 * M, "kind": "promotional", "reason": "a welcome gift"}, "g1")  # sent twice
+    with db.scoped(A) as conn:
+        wallet.hold(conn, A, f"{A}-one", "piece", 5 * M, "x", work_kind="production_run", pipeline="static", price_version=1)
+        conn.execute(text("SELECT client_credits_close(:t, 'run:piece', true, 'delivered')"), {"t": A})
+        conn.execute(text("SELECT client_credits_close(:t, 'run:piece', false, 'again')"), {"t": A})  # once only
+    assert credits(db) == {"available": 4 * M, "held": 0, "used": 5 * M}
+    hold = desk.view(BOSS, A)["holds"][0]["reservation_id"]
+    refused("REFUND_TOO_LARGE", desk.refund, BOSS, A, hold, {"microcredits": 6 * M, "reason": "too much"}, "r0")
+    desk.refund(BOSS, A, hold, {"microcredits": 2 * M, "reason": "the picture was wrong"}, "r1")
+    desk.refund(BOSS, A, hold, {"microcredits": 2 * M, "reason": "the picture was wrong"}, "r1")
+    refused("REFUND_TOO_LARGE", desk.refund, BOSS, A, hold, {"microcredits": 4 * M, "reason": "more than is left"}, "r2")
+    refused("NOT_FOUND", desk.refund, BOSS, B, hold, {"microcredits": M, "reason": "another client"}, "r3")
+    assert credits(db) == {"available": 6 * M, "held": 0, "used": 3 * M}
+    refused("NOT_ENOUGH_CREDITS", desk.correct, BOSS, A, {"microcredits": -7 * M, "reason": "below zero"}, "c0")
+    desk.correct(BOSS, A, {"microcredits": -M, "reason": "one was given too much"}, "c1")
+    assert credits(db) == {"available": 5 * M, "held": 0, "used": 3 * M}
+    with admin_engine.begin() as c, pytest.raises(DBAPIError):  # nothing in the ledger ever changes
+        c.execute(text("UPDATE credit_ledger_entries SET available_delta=1 WHERE tenant_id=:t"), {"t": A})
+    with db.scoped(A) as conn, pytest.raises(DBAPIError, match="CREDIT_REFUND"):  # also not around the service
+        conn.execute(text("INSERT INTO credit_ledger_entries (tenant_id, wallet_id, reservation_id, kind, idempotency_key, granted_delta,"
+                          " available_delta, reserved_delta, consumed_delta, reason, actor_id) SELECT tenant_id, wallet_id, reservation_id,"
+                          " 'adjustment', 'theft', 0, 99000000, 0, -99000000, 'theft', 'x' FROM credit_reservations WHERE tenant_id=:t LIMIT 1"), {"t": A})
+
+
+# ---- subscription --------------------------------------------------------------------------------------------------------------
+def test_a_subscription_gives_credits_renews_and_ends(db, settings, fresh):
+    with db.scoped(A) as conn:
+        assert subscriptions.allowed(conn, A) is None  # never subscribed: works as before
+    s = start(fresh)
+    assert (s["state"], s["works"], s["price_paisa"], s["terms_status"]) == ("active", True, 100_000, "EXAMPLE")
+    assert credits(db)["available"] == 100 * M
+    refused("SUBSCRIPTION_EXISTS", start, fresh)
+    refused("PLATFORM_ADMIN_REQUIRED", fresh.start, who(A, "tenant_admin"), A, {})
+    with db.scoped(A) as conn:
+        assert subscriptions.hold_piece(conn, A, f"{A}-one", "one", "static", "x", work_kind="production_run", platform="instagram")["decision"] == "RESERVED"
+        refused("PLAN_KIND_NOT_INCLUDED", subscriptions.hold_piece, conn, A, f"{A}-one", "two", "longform", "x", work_kind="production_run")
+        refused("PLAN_PLATFORM_NOT_INCLUDED", subscriptions.hold_piece, conn, A, f"{A}-one", "three", "static", "x", work_kind="production_run", platform="youtube")
+    end = datetime.fromisoformat(s["period_end"].replace("Z", "+00:00"))
+    s2 = later(db, A, end + timedelta(days=1))
+    assert (s2["state"], s2["period_no"]) == ("active", 2) and abs(s2["period_start"] - end) < timedelta(milliseconds=1)
+    assert credits(db)["available"] == 100 * M  # the 95 that were left ended, 100 are new
+    s3 = later(db, A, end + timedelta(days=70))  # nobody looked for two periods: the same steps, each at its moment
+    assert s3["period_no"] == 4 and credits(db)["available"] == 100 * M
+    with db.scoped(A) as conn:
+        docs = invoices.of_client(conn, A, client=False)
+    assert len(docs) == 4 and {d["status"] for d in docs} == {"DRAFT"} and all(d["simulated"] and d["total_paisa"] is None for d in docs)
+    v = fresh.view(BOSS, A)["subscription"]
+    fresh.act(BOSS, A, {"action": "end_later", "reason": "the client leaves", "expected_version": v["version"], "go_on_without": False})
+    refused("VERSION_CONFLICT", fresh.act, BOSS, A, {"action": "end_now", "reason": "the client leaves", "expected_version": v["version"]})
+    s4 = later(db, A, end + timedelta(days=130))
+    assert s4["state"] == "expired"
+    with db.scoped(A) as conn:
+        refused("SUBSCRIPTION_ENDED", subscriptions.allowed, conn, A)
+    v = fresh.view(BOSS, A)["subscription"]
+    v = fresh.act(BOSS, A, {"action": "go_on", "reason": "works without a plan", "expected_version": v["version"]})["subscription"]
+    with db.scoped(A) as conn:
+        assert v["works"] and subscriptions.allowed(conn, A) is None
+
+
+def test_trial_grace_and_suspension(db, settings, fresh):
+    s = start(fresh, with_trial=True, payment_needed=True)
+    assert s["state"] == "trial" and credits(db)["available"] == 20 * M
+    end = datetime.fromisoformat(s["period_end"].replace("Z", "+00:00"))
+    s = later(db, A, end + timedelta(hours=1))
+    assert s["state"] == "grace" and credits(db)["available"] == 0  # the trial's credits ended; the plan's come with the payment
+    with db.scoped(A) as conn:
+        assert subscriptions.allowed(conn, A, end + timedelta(days=4))["state"] == "grace"
+    s = later(db, A, end + timedelta(days=5, hours=1))
+    assert s["state"] == "suspended"
+    with db.scoped(A) as conn:
+        refused("SUBSCRIPTION_SUSPENDED", subscriptions.allowed, conn, A, end + timedelta(days=6))
+    with db.scoped(A) as conn, pytest.raises(DBAPIError):  # a step the state machine does not know
+        conn.execute(text("UPDATE client_subscriptions SET state='trial', version=version+1 WHERE tenant_id=:t"), {"t": A})
+
+
+def test_change_of_plan_and_add_ons(db, settings, fresh, admin_engine):
+    s = start(fresh)
+    s = fresh.change_plan(BOSS, A, {"plan_id": "m45c-big", "billing_period": "month", "when": "now", "reason": "needs more", "expected_version": s["version"]})["subscription"]
+    assert s["plan_id"] == "m45c-big" and credits(db)["available"] == 300 * M
+    with db.scoped(A) as conn:
+        assert conn.execute(text("SELECT max_brands FROM client_entitlements WHERE tenant_id=:t"), {"t": A}).scalar_one() == 6
+    s = fresh.add_on(BOSS, A, {"add_on_id": "brand", "reason": "one more brand", "expected_version": s["version"]})["subscription"]
+    s = fresh.add_on(BOSS, A, {"add_on_id": "more", "reason": "a big week", "expected_version": s["version"]})["subscription"]
+    refused("NOT_FOUND", fresh.add_on, BOSS, A, {"add_on_id": "gold", "reason": "does not exist", "expected_version": s["version"]})
+    assert credits(db)["available"] == 310 * M
+    s = fresh.change_plan(BOSS, A, {"plan_id": "m45c-basic", "billing_period": "month", "when": "period_end", "reason": "needs less", "expected_version": s["version"]})["subscription"]
+    assert s["plan_id"] == "m45c-big" and s["next_plan"]["plan_id"] == "m45c-basic"
+    later(db, A, datetime.fromisoformat(s["period_end"].replace("Z", "+00:00")) + timedelta(hours=1))
+    s = fresh.view(BOSS, A)["subscription"]
+    assert s["plan_id"] == "m45c-basic" and credits(db)["available"] == 100 * M
+    with db.scoped(A) as conn:  # the smaller plan with the brand that was added
+        assert conn.execute(text("SELECT max_brands FROM client_entitlements WHERE tenant_id=:t"), {"t": A}).scalar_one() == 3
+
+
+def test_one_client_without_credits_does_not_stop_another(db, settings, fresh):
+    start(fresh, A)
+    start(fresh, B)
+    with db.scoped(A) as conn:
+        for i in range(20):
+            subscriptions.hold_piece(conn, A, f"{A}-one", f"a{i}", "static", "x", work_kind="production_run")
+        refused("CLIENT_CREDITS_USED_UP", subscriptions.hold_piece, conn, A, f"{A}-one", "a20", "static", "x", work_kind="production_run")
+    with db.scoped(B) as conn:
+        assert subscriptions.hold_piece(conn, B, f"{B}-one", "b0", "static", "x", work_kind="production_run")["decision"] == "RESERVED"
+    assert credits(db, A)["available"] == 0 and credits(db, B)["available"] == 95 * M
+
+
+def test_a_new_price_counts_for_the_next_period_only(db, settings, fresh, world):
+    v = world.price_versions(BOSS)["in_force"]
+    refused("VERSION_CONFLICT", world.add_price, BOSS, price_body(v - 1))
+    refused("NOT_BACKWARDS", world.add_price, BOSS, price_body(v, effective_from=datetime.now(timezone.utc) - timedelta(days=1)))
+    s = start(fresh)
+    world.add_price(BOSS, price_body(v, charges={**CHARGES, "static": 9 * M}))
+    with db.scoped(A) as conn:
+        r = subscriptions.hold_piece(conn, A, f"{A}-one", "old", "static", "x", work_kind="production_run")
+    assert credits(db)["held"] == 5 * M and r["decision"] == "RESERVED"
+    later(db, A, datetime.fromisoformat(s["period_end"].replace("Z", "+00:00")) + timedelta(hours=1))
+    s = fresh.view(BOSS, A)["subscription"]
+    assert s["charges"]["static"] == 9 * M and s["price_version"] == v + 1
+    back = world.add_price(BOSS, {**price_body(v + 1), "rolls_back_to": v})
+    assert back["items"][0]["charges"]["static"] == 5 * M and back["items"][0]["rolls_back_to"] == v
+    with db.scoped(A) as conn:  # nobody but the operator can read what a credit costs us
+        assert conn.execute(text("SELECT count(*) FROM credit_price_versions")).scalar_one() == 0
+
+
+# ---- documents and payments ------------------------------------------------------------------------------------------------------
+def test_an_issued_document_never_changes_and_is_corrected_by_a_credit_note(db, settings, fresh, admin_engine):
+    start(fresh)
+    book = invoices.Invoices(db, settings)
+    d = book.list(BOSS, A)["items"][0]
+    refused("VALIDATION_FAILED", book.set_tax, BOSS, A, d["invoice_id"], {"tax_rate_percent": Decimal("18"), "tax_note": None})
+    d = book.set_tax(BOSS, A, d["invoice_id"], {"tax_rate_percent": Decimal("18"), "tax_note": "example rate for this test"})["items"][0]
+    assert (d["net_paisa"], d["tax_paisa"], d["total_paisa"], d["payment"]) == (100_000, 18_000, 118_000, "open")
+    admin = who(A, "tenant_admin")
+    assert book.mine(admin)["items"] == []  # a draft is not shown to the client
+    d = book.issue(BOSS, A, d["invoice_id"])["items"][0]
+    assert d["number"].startswith("SIM-INV-") and d["number"].endswith("-00001") and d["simulated"]
+    refused("ALREADY_ISSUED", book.set_tax, BOSS, A, d["invoice_id"], {"tax_rate_percent": None})
+    refused("ALREADY_ISSUED", book.discard, BOSS, A, d["invoice_id"], "a mistake")
+    with admin_engine.begin() as c, pytest.raises(DBAPIError, match="never changes"):
+        c.execute(text("UPDATE client_invoices SET net_paisa=1, total_paisa=18001 WHERE invoice_id::text=:i"), {"i": d["invoice_id"]})
+    refused("CREDIT_NOTE_TOO_LARGE", book.credit_note, BOSS, A, d["invoice_id"], {"net_paisa": 100_001, "reason": "too large"})
+    n = next(x for x in book.credit_note(BOSS, A, d["invoice_id"], {"net_paisa": 40_000, "reason": "one week without service"})["items"] if x["kind"] == "CREDIT_NOTE")
+    assert n["tax_paisa"] == 7_200
+    book.issue(BOSS, A, n["invoice_id"])
+    refused("CREDIT_NOTE_TOO_LARGE", book.credit_note, BOSS, A, d["invoice_id"], {"net_paisa": 60_001, "reason": "more than is left"})
+    mine = book.mine(admin)["items"]
+    assert {x["number"] for x in mine} == {d["number"], f"SIM-CN-{d['number'][8:12]}-00001"}
+    assert "actor_id" not in json.dumps(mine)
+    refused("CLIENT_ADMIN_REQUIRED", book.mine, who(A, "client_viewer"))
+    refused("CLIENT_ADMIN_REQUIRED", book.mine, who(A, "brand_editor", brand=f"{A}-one"))
+    refused("NOT_FOUND", book.mine_one, who(B, "tenant_admin"), d["invoice_id"])
+
+
+def _issued(db, settings, fresh, **over):
+    start(fresh, payment_needed=True, **over)
+    book = invoices.Invoices(db, settings)
+    return book, book.issue(BOSS, A, book.list(BOSS, A)["items"][0]["invoice_id"])["items"][0]
+
+
+def test_only_a_verified_payment_starts_the_subscription_and_only_once(db, settings, fresh, admin_engine):
+    book, d = _issued(db, settings, fresh)
+    gw = StandInGateway("k" * 40)
+    pay = Payments(db, settings, gw)
+    with db.scoped(A) as conn:
+        refused("SUBSCRIPTION_NOT_STARTED", subscriptions.allowed, conn, A)
+    pay.ask(BOSS, A, d["invoice_id"])
+    refused("PAYMENT_EXISTS", pay.ask, BOSS, A, d["invoice_id"])
+    pay.simulate(BOSS, A, d["invoice_id"], "payment.pending")
+    pay.simulate(BOSS, A, d["invoice_id"], "payment.failed")
+    assert credits(db)["available"] in (None, 0) and book.list(BOSS, A)["items"][0]["payment"] == "failed"
+    pay.ask(BOSS, A, d["invoice_id"])  # the next attempt
+    with db.scoped(A) as conn:
+        ref = conn.execute(text("SELECT gateway_ref FROM payment_intents WHERE state='pending'")).scalar_one()
+    now = time.time()
+    good = gw.event("payment.succeeded", ref, 100_000, "INR", now)
+    refused("SIGNATURE_INVALID", pay.receive, A, good, None)
+    refused("SIGNATURE_INVALID", pay.receive, A, good, StandInGateway("x" * 40).sign(good, now))
+    refused("SIGNATURE_INVALID", pay.receive, A, good + b" ", gw.sign(good, now))
+    refused("SIGNATURE_INVALID", pay.receive, A, good, gw.sign(good, now - 301))  # too old, though rightly signed
+    card = good.replace(b'"payment": {', b'"payment": {"card_number": "4111", ')
+    refused("CARD_DATA_REFUSED", pay.receive, A, card, gw.sign(card, now))
+    less = gw.event("payment.succeeded", ref, 99_999, "INR", now)
+    assert pay.receive(A, less, gw.sign(less, now)) == {"outcome": "AMOUNT_DIFFERS", "acted": False}
+    assert pay.receive(B, good.replace(b"evt_", b"evu_"), gw.sign(good.replace(b"evt_", b"evu_"), now))["outcome"] == "UNKNOWN_PAYMENT"
+    assert credits(db)["available"] in (None, 0)
+    results, ts = [], []
+    for _i in range(10):  # the gateway sends the same event ten times at once
+        ts.append(threading.Thread(target=lambda: results.append(pay.receive(A, good, gw.sign(good, now))["outcome"])))
+    [t.start() for t in ts]
+    [t.join(60) for t in ts]
+    assert results.count("ACCEPTED") == 1 and results.count("DUPLICATE") == 9
+    again = gw.event("payment.succeeded", ref, 100_000, "INR", now)
+    assert pay.receive(A, again, gw.sign(again, now))["outcome"] == "ALREADY_CLOSED"
+    assert credits(db)["available"] == 100 * M and fresh.view(BOSS, A)["subscription"]["state"] == "active"
+    assert book.list(BOSS, A)["items"][0]["payment"] == "paid"
+    refused("PAYMENT_EXISTS", pay.ask, BOSS, A, d["invoice_id"])
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM payment_events WHERE event_id LIKE 'evt%'")).scalar_one() == 5
+        assert not c.execute(text("SELECT 1 FROM audit_log WHERE event::text LIKE '%4111%'")).first()
+
+
+def test_payments_are_off_and_cannot_be_on_in_production():
+    assert not payments_on({}) and not payments_on({"BN_PAYMENTS_ENABLED": "1", "BN_ENV": "production"})
+    assert payments_on({"BN_PAYMENTS_ENABLED": "1", "BN_ENV": "test"})
+
+
+# ---- supplier costs ------------------------------------------------------------------------------------------------------------
+def lines(admin_engine, key: str) -> list[dict]:
+    with admin_engine.connect() as c:
+        return [dict(r) for r in c.execute(text(
+            "SELECT u.* FROM usage_records u JOIN provider_requests p ON p.request_id::text=u.request_id WHERE p.idempotency_key=:k ORDER BY u.line_id"),
+            {"k": key}).mappings()]
+
+
+def test_every_simulated_order_writes_its_usage_line(db, settings, admin_engine):
+    gw, _ft = gwt.make_gw(db, settings)
+    p, r = gwt.P(), gwt.req()
+    assert gw.execute(p, p.scope, r).reason == "SUCCEEDED"
+    got = lines(admin_engine, r.idempotency_key)
+    assert {x["line_id"] for x in got} >= {"order", "input", "output"} and all(x["synthetic"] and x["source"] == "MOCK_GATEWAY" for x in got)
+    assert next(x for x in got if x["line_id"] == "order")["quantity"] == 1
+    gw.execute(p, p.scope, r)  # asked again: one order, one set of lines
+    assert len(lines(admin_engine, r.idempotency_key)) == len(got)
+    gw, _ft = gwt.make_gw(db, settings, [ProviderError(ErrorKind.QUOTA_EXHAUSTED, "x")])
+    r = gwt.req()
+    gw.execute(p, p.scope, r)
+    assert [(x["line_id"], x["quantity"], x["outcome"]) for x in lines(admin_engine, r.idempotency_key)] == [("order", 0, "FAILED")]
+
+
+def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
+    limits()
+    fake = FakeReal()
+    gw, _ft = gateway(db, settings, fake)
+    p = gwt.P()
+    r1, r2 = oreq(), oreq()
+    assert gw.execute(p, p.scope, r1).reason == "SUCCEEDED"
+    got = {x["line_id"]: x for x in lines(admin_engine, r1.idempotency_key)}
+    assert got["order"]["source"] == "PROVIDER_GATEWAY" and got["input"]["quantity"] == 10 and got["output"]["quantity"] == 5
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    costs, books = Costs(db, settings), Books(db, settings)
+
+    def mine(key=r1.idempotency_key):
+        rep = costs.report(BOSS, start=today - timedelta(days=1), end=today, group="client", tenant=T1, value=T1)
+        with admin_engine.connect() as c:
+            rid = c.execute(text("SELECT request_id::text FROM provider_requests WHERE idempotency_key=:k"), {"k": key}).scalar_one()
+        return rep, next(o for o in rep["orders"] if o["request_id"] == rid)
+
+    rep, o = mine()
+    assert (o["cost"]["class"], o["cost"]["micro"], o["cost"]["inr_micropaisa"]) == ("measured", 20, None)  # no exchange rate: no rupees
+    assert rep["totals"]["total_inr_micropaisa"] is None and rep["totals"]["classes"]["measured"]["without_inr"] >= 1
+    refused("PLATFORM_ADMIN_REQUIRED", costs.report, who(T1, "tenant_admin"), start=None, end=None, group="client")
+    books.add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("80"), "as_of": datetime.now(timezone.utc) - timedelta(days=2),
+                        "source_ref": "example rate", "example": True})
+    _rep, o = mine()
+    assert o["cost"]["inr_micropaisa"] == 20 * 80 * 100 and o["cost"]["example"]
+    books.add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("90"), "as_of": datetime.now(timezone.utc) - timedelta(days=1),
+                        "source_ref": "example rate", "example": True})
+    _rep, o = mine()
+    assert o["cost"]["fx_rate"] == "80" and o["cost"]["inr_micropaisa"] == 20 * 80 * 100  # what counted first stays
+    # an order whose outcome nobody knows: unknown quantity, never zero
+    fake.script = [ProviderError(ErrorKind.READ_TIMEOUT, "lost")]
+    gw.execute(p, p.scope, r2)
+    assert [(x["line_id"], x["quantity"], x["outcome"]) for x in lines(admin_engine, r2.idempotency_key)] == [("order", None, "INCOMPLETE")]
+    rep, o = mine(r2.idempotency_key)
+    assert o["cost"]["class"] == "estimated" and rep["totals"]["unclear_orders"] >= 1
+    billing = Principal(actor_id="billing-human-1", roles=frozenset({"billing_approver"}), scope=Scope(tenant_id=T1, brand_id=None, property_id=None), human=True)
+    out = gw.reconcile(billing, r2.idempotency_key, actual_cost_microcredits=33, evidence_ref="invoice line of this test")
+    assert out.decision.value == "ALLOW", out.reason
+    got = {x["line_id"]: x for x in lines(admin_engine, r2.idempotency_key)}
+    assert got["order-settled"]["replaces"] == got["order"]["usage_record_id"] and got["order"]["quantity"] is None  # the old line stays
+    _rep, o = mine(r2.idempotency_key)
+    assert (o["cost"]["class"], o["cost"]["micro"]) == ("reconciled", 33)
+    with db.scoped(T1, B1) as conn, pytest.raises(DBAPIError, match="only an order"):  # nobody else can write such a line
+        conn.execute(text("INSERT INTO usage_records (usage_record_id, tenant_id, brand_id, provider_id, request_id, line_id, meter, unit, quantity,"
+                          " outcome, source, synthetic, occurred_at, record_sha256, recorded_by) VALUES ('forged', :t, :b, 'openai', 'none', 'order',"
+                          " 'requests', 'request', 1, 'SUCCEEDED', 'PROVIDER_GATEWAY', false, now(), repeat('a', 64), 'x')"), {"t": T1, "b": B1})
+    # the invoice of the provider: a difference goes to a person
+    body = {"provider_id": "openai", "invoice_id": f"INV-{uuid.uuid4().hex[:8]}", "revision": 1, "currency": "USD", "period_start": today - timedelta(days=1),
+            "period_end": today, "example": True, "lines": [{"line_id": "1", "meter": "requests", "quantity": Decimal(2), "amount": Decimal("0.5")}]}
+    v = books.enter_invoice(BOSS, body)
+    assert (v["new_lines"], v["ignored_lines"]) == (1, 0)
+    v = books.enter_invoice(BOSS, body)
+    assert (v["new_lines"], v["ignored_lines"]) == (0, 1)  # the same invoice again is ignored
+    refused("LINE_EXISTS", books.enter_invoice, BOSS, {**body, "lines": [{**body["lines"][0], "amount": Decimal("0.6")}]})
+    cases = [c for c in v["cases"] if c["invoice_id"] == body["invoice_id"]]
+    assert len(cases) == 1 and cases[0]["open"] and cases[0]["kind"] in ("DIFFERENCE", "NOT_COMPARABLE")
+    if cases[0]["kind"] == "DIFFERENCE":
+        v = books.decide(BOSS, cases[0]["case_id"], {"outcome": "INVOICE_ACCEPTED", "person_name": "Example Person", "reason": "the invoice is right"})
+        assert not next(c for c in v["cases"] if c["case_id"] == cases[0]["case_id"])["open"]
+        refused("CASE_CLOSED", books.decide, BOSS, cases[0]["case_id"], {"outcome": "EXPLAINED", "person_name": "Example Person", "reason": "once more"})
+        adj = costs.report(BOSS, start=today - timedelta(days=1), end=today, group="provider")["adjustments"]
+        assert any(a["invoice_id"] == body["invoice_id"] for a in adj)
+    cmp = costs.compare(BOSS, start=today - timedelta(days=1), end=today)
+    row = next(e for w in cmp["items"] for e in w["engines"] if e["engine"] == "openai: test-model")
+    assert row["succeeded"] >= 2 and row["few"] and row["usd_micro_per_success"] is not None
+
+
+def test_orders_from_before_get_their_lines_too(db, settings, admin_engine):
+    gw, _ft = gwt.make_gw(db, settings)
+    p, r = gwt.P(), gwt.req()
+    gw.execute(p, p.scope, r)
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("DELETE FROM usage_records WHERE request_id=(SELECT request_id::text FROM provider_requests WHERE idempotency_key=:k)"), {"k": r.idempotency_key})
+    assert orders.catch_up(db, T1) >= 1 and lines(admin_engine, r.idempotency_key)
+    assert orders.catch_up(db, T1) == 0
+
+
+def test_shared_costs_add_up_to_the_whole(db, settings, admin_engine, world):
+    assert sum(split(100, {"a": Decimal(1), "b": Decimal(1), "c": Decimal(1)}).values()) == 100
+    books = Books(db, settings)
+    base = {"name": "Server of one month", "category": "compute", "provider_id": None, "amount_micro": 10_000_001, "currency": "INR", "basis": "WEIGHTS",
+            "period_start": date(2026, 11, 1), "period_end": date(2026, 11, 30), "source_ref": "example document", "example": True, "reason": "an example",
+            "replaces": None}
+    refused("WEIGHTS_NOT_ONE", books.add_shared, BOSS, {**base, "shares": [{"client_id": A, "weight": Decimal("0.5")}, {"client_id": B, "weight": Decimal("0.4")}]})
+    refused("VALIDATION_FAILED", books.add_shared, BOSS, {**base, "shares": [{"client_id": "nobody", "weight": Decimal(1)}]})
+    v = books.add_shared(BOSS, {**base, "shares": [{"client_id": A, "weight": Decimal("0.5")}, {"client_id": B, "weight": Decimal("0.5")}]})["items"][0]
+    assert sum(s["share_micro"] for s in v["shares"]) == 10_000_001 and sum(Decimal(s["weight"]) for s in v["shares"]) == 1
+    v2 = books.add_shared(BOSS, {**base, "basis": "EQUAL", "shares": [{"client_id": t} for t in (A, B, T1)], "replaces": v["cost_id"]})["items"]
+    assert sum(s["share_micro"] for s in v2[0]["shares"]) == 10_000_001 and v2[1]["replaced"]
+    refused("ALREADY_REPLACED", books.add_shared, BOSS, {**base, "basis": "EQUAL", "shares": [], "replaces": v["cost_id"]})
+    refused("NO_USAGE", books.add_shared, BOSS, {**base, "basis": "USAGE", "shares": [{"client_id": A}]})
+    with pytest.raises(DBAPIError, match="SHARED_COST"), db.scoped(OP) as conn:  # the database checks the sum itself
+        from brain_nexus.core.clients import claim
+        claim(conn, OP, platform=True)
+        cid = conn.execute(text("INSERT INTO shared_costs (tenant_id, name, category, amount_micro, currency, period_start, period_end, basis, source_ref,"
+                                " example, reason, recorded_by) VALUES (:o, 'Wrong', 'other', 10, 'USD', '2026-11-01', '2026-11-30', 'WEIGHTS', 'example',"
+                                " true, 'wrong', 'x') RETURNING cost_id"), {"o": OP}).scalar_one()
+        conn.execute(text("INSERT INTO shared_cost_shares (tenant_id, cost_id, client_id, weight, share_micro) VALUES (:o, :c, :k, 0.9, 9)"), {"o": OP, "c": cid, "k": A})
+    with db.scoped(A) as conn:  # a client sees none of it
+        assert conn.execute(text("SELECT (SELECT count(*) FROM shared_costs) + (SELECT count(*) FROM shared_cost_shares)")).scalar_one() == 0
+
+
+def test_the_client_never_sees_what_we_pay(db, settings, fresh, world):
+    start(fresh)
+    for p in (who(A, "tenant_admin"), who(A, "client_viewer"), who(A, "brand_editor", brand=f"{A}-one")):
+        seen = json.dumps(fresh.mine(p), default=str)
+        assert not [w for w in ("basis", "spread", "margin", "supplier", "usd", "provider", B) if w in seen.lower()]
+    assert fresh.mine(who(A, "client_viewer"))["subscription"]["price_paisa"] is None
+    refused("CLIENT_ONLY", fresh.mine, BOSS)

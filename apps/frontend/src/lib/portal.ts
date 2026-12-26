@@ -46,7 +46,8 @@ const SUPER_ADMIN: Layout = [
   { label: "Intelligence & automation", items: ["/intelligence", "/intelligence/brain", "/research", "/automations", "/executions", "/workflows", "/memory", "/articles"] },
   // Mission 41 central merge: Lane D category intelligence pages (platform taxonomy and shared-knowledge review first)
   { label: "Category intelligence", items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
-  { label: "Insights & costs", items: ["/analytics", "/cockpit", "/spend", "/usage", "/credits", "/budget"] },
+  { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
+  { label: "Insights & costs", items: ["/analytics", "/cockpit", "/spend", "/budget"] },
   {
     label: "System",
     items: ["/providers", "/readiness", "/benchmark", "/factory", "/security", "/health", "/recovery", "/continuity", "/lifecycle", "/policy", "/handoffs", "/evidence", "/think-tank", "/prompts", "/pipeline", "/onboarding", "/studio", "/demo"],
@@ -63,7 +64,7 @@ const CLIENT: Layout = [
   { label: "Insights", items: ["/analytics", "/cockpit", "/budget"] },
 ];
 
-const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin"] }];
+const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/plan", "/my-data", "/session", "/admin"] }];
 
 /**
  * Read-only client accounts: only the pages whose endpoints accept a client principal (client_ok on the backend;
@@ -72,8 +73,11 @@ const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/a
 const VIEWER: Layout = [
   { label: "Workspace", items: ["/", "/content", "/content/requests", "/content/published"] },
   { label: "Brand", items: ["/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit"] },
-  { label: "Account", items: ["/session"] },
+  { label: "Account", items: ["/plan", "/session"] },
 ];
+
+/** Pages about the signed-in client itself: the backend answers them for a client only. */
+const CLIENT_ONLY: readonly string[] = ["/plan", "/my-data"];
 
 function build(layout: Layout, cat: Map<string, NavEntry>): NavGroup[] {
   return layout
@@ -93,7 +97,7 @@ export function portalNav(kind: PortalKind | null): NavGroup[] {
   if (kind === "super_admin") {
     const groups = build(SUPER_ADMIN, cat);
     const seen = new Set(groups.flatMap((g) => g.items.map((e) => e.href)));
-    const rest = [...cat.values()].filter((e) => !seen.has(e.href));
+    const rest = [...cat.values()].filter((e) => !seen.has(e.href) && !CLIENT_ONLY.includes(e.href ?? ""));
     return rest.length ? [...groups.slice(0, -1), { label: "More", items: rest }, groups[groups.length - 1]] : groups;
   }
   if (kind === "client_viewer") return build(VIEWER, cat);

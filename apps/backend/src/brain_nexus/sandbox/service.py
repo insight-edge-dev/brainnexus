@@ -747,13 +747,13 @@ class SandboxService:
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
         return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
 
-    def require_client_executable(self, tenant_id: str) -> None:
+    def require_client_executable(self, tenant_id: str, *, new_work: bool = True) -> None:
         """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""
         from brain_nexus.core.clients import ClientError, ClientStore
 
         try:
             with self.db.scoped(tenant_id) as conn:
-                ClientStore.require_executable(conn, tenant_id)
+                ClientStore.require_executable(conn, tenant_id, new_work=new_work)
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message) from None
 
