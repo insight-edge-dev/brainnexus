@@ -87,7 +87,9 @@ def core_worker(c):
                     TS.AutomationScheduleWorkflow, KS.KnowledgeCollectionScheduleWorkflow, AR.AutomationRunWorkflow]), \
                     Worker(client, task_queue=TS.scheduler_queue_for(QUEUE), activity_executor=ex,
                            activities=[sched.fire, kn.fire, ev.execute, ev.queue_event, ev.continue_decided],
-                           max_concurrent_activities=6):
+                           max_concurrent_activities=6), \
+                    Worker(client, task_queue=QUEUE + TS.APPROVALS_QUEUE_SUFFIX, activity_executor=ex,
+                           activities=[ev.continue_decided], max_concurrent_activities=2):
                 ready.set()
                 while not stop.is_set():
                     await asyncio.sleep(0.2)

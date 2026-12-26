@@ -71,7 +71,8 @@ def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
     desc, notes = sanitize(c.description)
     return {"event": c.event, "connector_id": c.connector_id, "credential_ref": c.credential_ref,
             "grantee_role_id": c.grantee_role_id, "operations": list(c.operations), "tools": list(c.tools),
-            "issued_at": c.issued_at, "expires_at": c.expires_at, "rotation_method": c.rotation_method,
+            "issued_at": c.issued_at, "expires_at": c.expires_at, "retention_days": c.retention_days,
+            "rotation_method": c.rotation_method,
             "exposure_surfaces": list(c.exposure_surfaces), "description": redact(desc)[:500],
             "description_notes": notes, "availability_overrides": list(c.availability_overrides)}
 
@@ -89,7 +90,7 @@ def history_from_rows(rows: list[dict[str, Any]], decisions: dict[str, str]) -> 
                     "connector_id": res.get("connector_id"), "credential_ref": g.get("credential_ref"),
                     "operations": list(g.get("operations") or []), "tools": list(g.get("tools") or []),
                     "grantee_role_id": g.get("grantee_role_id"), "issued_at": g.get("issued_at"),
-                    "expires_at": g.get("expires_at"), "decision": decisions.get(aid or "", "PENDING"),
+                    "expires_at": g.get("expires_at"), "retention_rule": g.get("retention_rule"), "decision": decisions.get(aid or "", "PENDING"),
                     "approval_id": aid, "created_at": str(r.get("created_at") or "")})
     return out
 
@@ -174,7 +175,7 @@ def w23_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
                execution_id: str = "") -> dict[str, Any]:
     req = dict(_val(ctx, "credential_request", {}))
     request = {k: req.get(k) for k in ("event", "connector_id", "credential_ref", "grantee_role_id", "operations",
-                                       "tools", "issued_at", "expires_at", "rotation_method", "exposure_surfaces",
+                                       "tools", "issued_at", "expires_at", "retention_days", "rotation_method", "exposure_surfaces",
                                        "description", "availability_overrides")}
     as_of = _val(ctx, "as_of", {}).get("utc", "")
     scope = {"tenant_id": ctx.scope.tenant_id, "brand_id": ctx.scope.brand_id or ""}

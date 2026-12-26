@@ -38,7 +38,7 @@ its own data, separated in the API and by forced row-level security in PostgreSQ
 | Topic | State on 2026-12-26 |
 |---|---|
 | Application, both dashboards | works on the development computer |
-| Database | head migration `0061_owner_test_budget` |
+| Database | head migration `0078_content_archive` |
 | API | prototype contract, prefix `/sandbox/v1`; `packages/contracts/openapi.json` |
 | Images | API, website and media worker built from commit `525d550`; checks under staging rules passed |
 | Real AI content | 4 test pieces, paid once by the owner, about USD 3.42. First versions **rejected**; new versions composed from the same paid voice and presenter files. **Owner acceptance: PENDING** |

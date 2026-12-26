@@ -1,0 +1,29 @@
+# BRAIN NEXUS checks of approved links and alerts to a person: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED,
+# IN NO DEFAULT COMMAND, OFF BY DEFAULT. PROPOSED (Mission 45): it gives the core worker a way out and therefore needs a named
+# security review first. Without it links stay "not checked" (posts with a link wait) and alerts are only shown in the app.
+#
+# What it changes, and nothing else (rule P17 of tools/ci/topology_check.py):
+#   - the core worker, which runs the Guardian checks, joins `guardian-egress`, a network of its own with a way out. Docker
+#     cannot limit it: the host or provider firewall must (443 only). In the process every address is checked before it is
+#     asked: an approved link or the address of a receiver, public addresses only;
+#   - BN_GUARDIAN_SECRETS_FILE (secrets/guardian.env.example) gives the values of the alert receivers to the worker and to the
+#     API, which sends the test message.
+x-guardian: &guardian
+  BN_DESTINATION_CHECKS_ENABLED: ${BN_DESTINATION_CHECKS_ENABLED:-0}
+  BN_ALERT_DELIVERY_ENABLED: ${BN_ALERT_DELIVERY_ENABLED:-0}
+  BN_PUBLIC_ORIGIN: ${BN_PUBLIC_ORIGIN:-}
+
+services:
+  backend:
+    environment: *guardian
+    env_file:
+      - ${BN_GUARDIAN_SECRETS_FILE:?path to the alert receivers env file (outside the repo)}
+  worker-core:
+    environment: *guardian
+    env_file:
+      - ${BN_GUARDIAN_SECRETS_FILE}
+    networks: [db, temporal-rpc, guardian-egress]
+
+networks:
+  guardian-egress:
+    name: brain-nexus-${BN_DEPLOY_ENV}-guardian-egress

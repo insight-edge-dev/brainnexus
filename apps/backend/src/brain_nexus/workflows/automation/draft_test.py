@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
@@ -121,6 +122,7 @@ def _prepare(store: Any, conn: Any, p: Principal, tid: str, brand: str, aid: str
     lim = store._limits(conn, tid)
     cap = _limit("BN_TEST_RUN_MAX_MICROCREDITS", 5_000_000, 50_000_000)
     plan = D.compile_plan(defn, res)
+    house_language(conn, tid, brand, defn, plan)
     ceiling = min(int(plan.get("budget_microcredits") or 1), cap)
     for chk in store._budget_checks(conn, tid, {"brand_id": brand, "automation_id": aid}, defn, ceiling, [], test=True,
                                     lim=lim):

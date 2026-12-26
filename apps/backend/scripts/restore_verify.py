@@ -19,6 +19,8 @@ What it does, in order (nothing else is touched: no host port is published, no e
     revocation; ``deploy_db.py post-restore`` re-applies them before traffic, so they are reported, not failed);
  7. with ``--tombstone-offhost`` (Mission 39 lane I): the same for the OFF-HOST ledger copy (BN_TOMBSTONE_OFFHOST_*),
     strictly verified (segments, signed heads, no truncation below the local ledger's record count).
+ 9. with ``--record`` (Mission 45, T24; only with ``--latest``): writes the result, good or bad, and the time it took to
+    ``<backups>/restore_checks/<UTC>.json``, which the application shows and warns about.
  8. ``--counts-only``: for the Temporal databases, steps 1 to 3 and the row counts of step 4 only.
 Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
 A W27 restore receipt is a human record made from this output; this tool does not write one.
@@ -200,6 +202,18 @@ def offhost_check(present_ids: list[str], env: dict | None = None, *, min_seq: i
             "present_in_restore": len(present_ids), "tombstones_to_reapply": gaps}, []
 
 
+def write_record(root: Path, backup: str, started: float, *, verified: bool, problems: list[str]) -> Path:
+    """What this check found, for ``core.guardian.backups``. Written whole or not at all."""
+    d = root / "restore_checks"
+    d.mkdir(exist_ok=True)
+    out = d / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"backup": backup, "verified": verified, "seconds": round(time.monotonic() - started, 1),
+                               "problems": problems}, indent=2), encoding="utf-8")
+    tmp.replace(out)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
@@ -213,7 +227,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="also verify the off-host ledger copy (BN_TOMBSTONE_OFFHOST_*; Mission 39)")
     ap.add_argument("--image", default=PG_IMAGE)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--record", action="store_true", help="keep the result beside the dev backups (only with --latest)")
     a = ap.parse_args(argv)
+    if a.record and (not a.latest or a.counts_only):
+        ap.error("--record needs --latest and a full check")
+    started, root = time.monotonic(), None
     if a.latest:
         root = Path(__file__).resolve().parents[3] / ".local" / "backups"
         directory = root / (root / "LATEST").read_text(encoding="utf-8").strip()
@@ -223,9 +241,16 @@ def main(argv: list[str] | None = None) -> int:
         backup = deploy_safety.verify_backup_dir(directory)
     except deploy_safety.BackupRefused as e:
         print(f"refused: {e}", file=sys.stderr)
+        if a.record:
+            write_record(root, directory.name, started, verified=False, problems=[f"The backup is not complete: {e}"])
         return 1
-    report = {"backup": {"dump": backup.dump.name, "sha256": backup.dump_sha256, "files": backup.files},
-              **restore_and_check(backup, a.image, counts_only=a.counts_only)}
+    try:
+        restored = restore_and_check(backup, a.image, counts_only=a.counts_only)
+    except Exception as e:  # noqa: BLE001 - kept as a failed check, then raised as before
+        if a.record:
+            write_record(root, directory.name, started, verified=False, problems=[f"The restore stopped: {type(e).__name__}"])
+        raise
+    report = {"backup": {"dump": backup.dump.name, "sha256": backup.dump_sha256, "files": backup.files}, **restored}
     problems = [] if report["tables"] else ["the restored database has no tables"]
     if report["tables_without_force_rls"]:
         problems.append(f"tables without FORCE RLS after restore: {report['tables_without_force_rls']}")
@@ -245,6 +270,8 @@ def main(argv: list[str] | None = None) -> int:
             report["tombstone_offhost"]["behind_local"] = max(0, local_n - report["tombstone_offhost"]["records"])
     report["problems"] = problems
     report["verified"] = not problems
+    if a.record:
+        write_record(root, directory.name, started, verified=not problems, problems=problems)
     if a.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:

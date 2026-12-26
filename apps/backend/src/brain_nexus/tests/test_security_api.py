@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from brain_nexus.app import create_app
+from brain_nexus.core import rc4_projection as rp
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.core.redaction import scan
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
@@ -92,7 +93,7 @@ def test_controls_are_labelled_sandbox_config(client):
 
 
 def test_onboarding_needs_an_independent_approver_then_is_active(client):
-    r = _post(client, H_BOTH)
+    r = _post(client, H_BOTH, retention_days=30)
     assert r.status_code == 202, r.text
     out = r.json()
     assert out["status"] == "AWAITING_APPROVAL" and out["spec_workflow_id"] == "W23", out
@@ -114,6 +115,10 @@ def test_onboarding_needs_an_independent_approver_then_is_active(client):
     ev = next(x for x in client.get(f"{SEC}/events", headers=H).json()["items"]
               if x["execution_id"] == out["execution_id"])
     assert ev["approval_decision"] == "GO"
+    # Mission 45 (contract K11): how long data read with this access may be kept, as the requester stated it
+    with client.app.state.sandbox.db.scoped(T1, B) as conn:
+        k11 = [x for x in rp.records(conn, T1, B, "K11", limit=50) if "delete_after_days:30" in str(x)]
+    assert len(k11) == 1
     dup = _post(client)  # the connector already has an approved credential
     assert dup.json()["status"] == "HELD" and dup.json()["grant_decision"] == "DENY"
 

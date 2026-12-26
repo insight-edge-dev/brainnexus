@@ -17,6 +17,7 @@ own brand. Client principals read nothing here (internal memory). Untrusted/mode
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header
@@ -57,6 +58,16 @@ class ItemIn(_In):
     source_ref: str = Field(min_length=3, max_length=300)
     topic: str | None = Field(default=None, min_length=3, max_length=200)
     tags: list[str] = Field(default_factory=list, max_length=30)
+    # Mission 45 (contract K03): what the person knows about the entry; all optional
+    confidence: Literal["low", "medium", "high"] | None = None
+    confidence_reason: str | None = Field(default=None, max_length=500)
+    expires_at: datetime | None = None
+    replaces: uuid.UUID | None = None
+
+
+class WithdrawIn(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class IngestOut(BaseModel):
@@ -96,7 +107,7 @@ def _tags(topic: str | None, tags: list[str]) -> tuple[str, ...]:
 
 
 def build_knowledge_router(svc: Any) -> APIRouter:
-    from brain_nexus.memory.brand_memory import BrandMemory
+    from brain_nexus.memory.brand_memory import BrandMemory, Facts
     from brain_nexus.memory.intelligence import MemoryIntelligence
 
     # a Super Admin reads one client's brand here (GET only, audited: core/client_read.py)
@@ -146,8 +157,23 @@ def build_knowledge_router(svc: Any) -> APIRouter:
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "trusted brand knowledge is added by a human editor")
         iid = run(BrandMemory(svc.db).add_knowledge, p, body.brand_id, kind=body.kind, title=body.title,
-                  content=body.content, source_ref=body.source_ref, tags=_tags(body.topic, body.tags))
+                  content=body.content, source_ref=body.source_ref, tags=_tags(body.topic, body.tags), supersedes=body.replaces,
+                  facts=Facts(body.confidence, body.confidence_reason, body.expires_at))
         return {"item_id": str(iid), "brand_id": body.brand_id, "kind": body.kind}
+
+    @r.post("/items/{item_id}/withdraw", response_model=ItemOut)
+    def withdraw(item_id: uuid.UUID, body: WithdrawIn, authorization: str | None = Header(default=None)):
+        """Mission 45: from this moment no new run reads the entry. It stays in the history, with the reason."""
+        p = brand_principal(authorization, body.brand_id)
+        if not p.human:
+            raise SandboxError(403, "HUMAN_REQUIRED", "brand knowledge is withdrawn by a person")
+        if "brand_editor" not in p.roles:
+            raise SandboxError(403, "FORBIDDEN", "withdrawing brand knowledge needs the brand editor role")
+        gone = run(BrandMemory(svc.db).retract_knowledge, p, body.brand_id, item_id=item_id, reason=body.reason,
+                   source_ref=f"withdrawn by {p.actor_id}"[:300])
+        if gone is None:
+            raise SandboxError(404, "NOT_FOUND", "no entry in force with this id in this brand")
+        return {"item_id": str(gone), "brand_id": body.brand_id, "kind": "withdrawn"}
 
     @r.get("", response_model=KnowledgeOut)
     def list_kb(brand_id: str, limit: int = 50, offset: int = 0, authorization: str | None = Header(default=None)):
@@ -155,8 +181,11 @@ def build_knowledge_router(svc: Any) -> APIRouter:
         lim, off = max(1, min(limit, 200)), max(0, offset)
         with svc.db.scoped(p.scope.tenant_id, brand_id) as conn:
             items = [row(x) for x in conn.execute(text(
-                "SELECT item_id, kind, title, status, trust, source_ref, created_at FROM memory_items WHERE"
-                " brand_id=:b AND kind IN ('knowledge','guideline','tone','audience') ORDER BY created_at DESC"
+                "SELECT m.item_id, m.kind, m.title, m.status, m.trust, m.source_ref, m.created_at, m.confidence,"
+                " m.confidence_reason, m.expires_at, m.retention_rule, left(m.content, 300) AS preview, m.version, CASE"
+                " WHEN m.status = 'retracted' THEN 'withdrawn' WHEN EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes ="
+                " m.item_id AND n.kind = m.kind) THEN 'replaced' WHEN m.expires_at <= now() THEN 'expired' ELSE 'in_use' END"
+                " AS state FROM memory_items m WHERE brand_id=:b AND kind IN ('knowledge','guideline','tone','audience') ORDER BY created_at DESC"
                 " LIMIT 200"), {"b": brand_id}).mappings()]
             total = conn.execute(text("SELECT count(*) FROM memory_chunks WHERE brand_id=:b"), {"b": brand_id}).scalar()
             pending = conn.execute(text("SELECT count(*) FROM memory_chunks c WHERE brand_id=:b AND approval_state="
