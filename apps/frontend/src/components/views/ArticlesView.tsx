@@ -13,16 +13,16 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, useActor } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W11"
+      eyebrow="Operations"
       title="Articles & Knowledge Hub"
-      subtitle="A17 builds the knowledge brief (a unique purpose; the brand's approved knowledge only), A15 drafts the structured article (every sentence keeps the ID of the approved item it restates), A16 fact-checks it, A25 derives title and description from the verified copy, A24 checks URL and canonical of the specification, A28 proposes distribution and A41 records the compliance disposition. A named human other than the requester decides in Approvals. Nothing is published, submitted, indexed or crawled."
+      subtitle="Turn approved knowledge of the brand into an article: each sentence keeps its source, facts are checked, and title and description come from the checked text. A second person approves the article. Nothing is published from here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -41,7 +41,7 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
       testId="w11-run"
       title={<>{a.title ?? "Article specification"} <SyntheticLabel /></>}
       approvalWhat="whether this article package is accepted (the website destination stays disabled)"
-      stepsFallback={<p className="muted">The W11 summary carries the brief, draft, checks and distribution below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">Below are the brief, the draft, the checks and where the article goes.</p>}
     >
       <dl className="kv">
         <dt>Purpose</dt>
@@ -186,10 +186,9 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
             {rules.duplicate_purpose_threshold}) is held. Website scope: {humanize(rules.website_scope)}.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-title`}>Title</label>
@@ -255,7 +254,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         {!offline && <FormErrors errors={errors} testId="w11-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w11-submit">
-            <Icon name="file" size={14} /> {busy ? "Running article workflow…" : "Run article workflow (W11)"}
+            <Icon name="file" size={14} /> {busy ? "Running article workflow…" : "Write the article"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

@@ -29,6 +29,7 @@ import type {
   CalendarEntryDetail,
   CalendarEntryList,
   CalendarEntryOut,
+  CalendarSlotCheck,
   CalendarExecutionSummary,
   CalendarList,
   CalendarPlanCreate,
@@ -117,6 +118,7 @@ import type {
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { clientPath } from "./client-read";
+import { openBrandHeader } from "./open-brand";
 
 export class SandboxApiError extends Error {
   constructor(
@@ -149,11 +151,11 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
       method: "GET",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...openBrandHeader() },
       cache: "no-store",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -255,7 +257,7 @@ export async function sandboxPatch<T>(path: string, body: unknown, fetchImpl: ty
 
 async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   let res: Response;
-  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json", ...openBrandHeader() };
   if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
@@ -266,7 +268,7 @@ async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, bo
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -338,6 +340,9 @@ export const sandboxApi = {
   calendarEntries: (brandId: string, start: string, end: string) =>
     sandboxGet<CalendarEntryList>(`calendar/entries?${new URLSearchParams({ brand_id: brandId, start, end })}`),
   calendarEntry: (entryId: string) => sandboxGet<CalendarEntryDetail>(`calendar/entries/${idSegment(entryId)}`),
+  /** What a time means before it is saved: the instant, what is too close, whether it has passed. */
+  calendarSlot: (q: { brand_id: string; channel_id: string; planned_date: string; slot_local: string; timezone?: string; entry_id?: string }) =>
+    sandboxGet<CalendarSlotCheck>(`calendar/slot?${new URLSearchParams(stripEmpty(q))}`),
   calendarSchedules: (brandId: string) =>
     sandboxGet<ScheduleIntentList>(`calendar/schedules?${new URLSearchParams({ brand_id: brandId })}`),
   calendarConfig: (brandId: string) => sandboxGet<ChannelConfigList>(`calendar/config?${new URLSearchParams({ brand_id: brandId })}`),

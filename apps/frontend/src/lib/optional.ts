@@ -12,7 +12,7 @@ export type Optional<T> = { available: true; data: T } | { available: false; rea
  */
 export function absentReason(e: unknown, what: string): string | null {
   if (e instanceof SandboxApiError && (e.status === 404 || e.status === 405) && e.errorCode === `HTTP_${e.status}`) {
-    return `the backend has no ${what} endpoint (HTTP ${e.status})`;
+    return `the system has no ${what} endpoint (HTTP ${e.status})`;
   }
   return null;
 }

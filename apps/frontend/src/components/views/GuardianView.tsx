@@ -22,22 +22,22 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
 const COPY: Record<GuardianWorkflow, { title: string; eyebrow: string; subtitle: string; nothing: string; what: string }> = {
   W27: {
     title: "Business Continuity",
-    eyebrow: "Operations · NEXUS Guardian (W27)",
+    eyebrow: "System",
     subtitle:
-      "Provider error classification, credit runway and billing health, the independent watchdog, provider failover and backup/restore evidence. Watchdog and backup state are read-only; nothing is retried, restored, recharged, switched, acknowledged or reset.",
+      "Is the platform prepared for a failure? Errors of the AI services, how long the credit lasts, the watchdog and the backups. This page records checks; it repairs, restores and buys nothing.",
     nothing: "Nothing was retried, restored, recharged or switched",
     what: "whether this continuity evidence is accepted",
   },
   W28: {
     title: "Asset & Provider Lifecycle",
-    eyebrow: "Operations · NEXUS Guardian (W28)",
+    eyebrow: "System",
     subtitle:
-      "Asset and renewal inventory, recorded TLS/DNS/endpoint observations (never probed), credential and subscription lifecycle (references only, never values) and capacity. Nothing is renewed, probed, granted or published.",
+      "What runs out and when: certificates, domains, access keys, subscriptions and capacity. Only references are shown, never a key. This page renews nothing.",
     nothing: "Nothing was probed, renewed, granted or published",
     what: "whether this lifecycle evidence is accepted",
   },
@@ -100,7 +100,7 @@ function GuardianRun({ wf, r }: { wf: GuardianWorkflow; r: GuardianRunResult }) 
           </div>
         ) : null}
         <div className="stack">
-          <h3>Backend summary</h3>
+          <h3>System summary</h3>
           <ItemList items={lines} none="No summary was produced (the run stopped before final validation)." testId="guardian-summary" />
         </div>
         {report ? (
@@ -162,16 +162,15 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
         <div>
           <h2>Run a {wf} check</h2>
           <p>
-            Submits manual or synthetic observations once (an Idempotency-Key per click). The outcome is evidence pending an independent human, or HELD. {COPY[wf].nothing}.
+            Sends what you observed, once per click. The result waits for a second person, or is stopped. {COPY[wf].nothing}.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a check" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
-            <label htmlFor={`${id}-obs`}>Observations (optional JSON object; keys: {keys.join(", ")})</label>
+            <label htmlFor={`${id}-obs`}>Observations (optional, for technicians; names: {keys.join(", ")})</label>
             <textarea id={`${id}-obs`} className="input" rows={4} value={obs} disabled={dis} onChange={(e) => setObs(e.target.value)} data-testid="guardian-observations" placeholder={`{"${keys[0]}": []}`} />
           </div>
           <div className="field span-2">

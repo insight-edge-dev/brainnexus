@@ -41,6 +41,21 @@ class Principal:
     # Mission 39 lane J (additive): the opaque, loggable session handle of a cookie session (never the token). Set
     # only by ``sandbox.auth_router.session_principal``; recorded on approval sign-offs. ``None`` for bearer/workload.
     session_id: str | None = None
+    # Mission 45 (T17): a person with chosen access. ``brands`` / ``properties``: what the grants in force name (None = not
+    # limited this way); ``access_role``: the role of the grant that applies; ``rostered``: a dev token judged by the client's
+    # team list like a real session (development/test only).
+    brands: frozenset[str] | None = None
+    properties: frozenset[str] | None = None
+    access_role: str | None = None
+    rostered: bool = False
+
+
+def sees_brand(principal: Principal, brand_id: str | None) -> bool:
+    """May this person see something of ``brand_id``? For records that are not in the database (its own policy judges those).
+    A record without a brand belongs to the whole client: a person with chosen brands does not see it."""
+    if principal.scope.brand_id is not None:
+        return brand_id == principal.scope.brand_id
+    return principal.brands is None or brand_id in principal.brands
 
 
 def _digest(token: str) -> bytes:
@@ -70,6 +85,7 @@ class DevTokenAuthenticator:
                 human=bool(spec.get("human", False)),
                 # Mission 39 lane J (dev/test only): an optional social-account scope, like a roster-narrowed session
                 accounts=frozenset(spec["accounts"]) if spec.get("accounts") is not None else None,
+                rostered=bool(spec.get("rostered", False)),
             )
             self._entries.append((_digest(token), principal))
 

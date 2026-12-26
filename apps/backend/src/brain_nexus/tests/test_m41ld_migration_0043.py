@@ -280,7 +280,7 @@ def test_downgrade_to_0042_with_rows_and_upgrade_restores(settings, admin_engine
         r = _rows(c, tag)
         before = c.execute(text("SELECT count(*) FROM brain_executions WHERE execution_id = :e"),
                            {"e": r["exe"]}).scalar_one()
-        pols_before = c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = ANY(:t)"),
+        pols_before = c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = ANY(:t) AND permissive = 'PERMISSIVE'"),
                                 {"t": list(TABLES)}).scalar_one()
     try:
         _alembic("downgrade", PREV)
@@ -306,7 +306,7 @@ def test_downgrade_to_0042_with_rows_and_upgrade_restores(settings, admin_engine
         flags = {x[0]: (x[1], x[2]) for x in c.execute(text(
             "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind = 'r' AND"
             " relname = ANY(:t)"), {"t": list(TABLES)})}
-        pols = c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = ANY(:t)"),
+        pols = c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = ANY(:t) AND permissive = 'PERMISSIVE'"),
                          {"t": list(TABLES)}).scalar_one()
         empty = c.execute(text("SELECT count(*) FROM taxonomy_nodes WHERE slug = :s"),
                           {"s": f"m41ld-{tag}"}).scalar_one()

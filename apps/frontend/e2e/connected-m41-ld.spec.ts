@@ -217,7 +217,7 @@ test.describe("Lane D · taxonomy manager (Super Admin)", () => {
     await expect(page.getByTestId("taxonomy-count-niche")).toContainText("1");
     await page.getByTestId("taxonomy-row").filter({ hasText: "Baking" }).getByTestId("taxonomy-select").click();
     await expect(page.getByTestId("taxonomy-detail")).toContainText("Food & Drink › Baking");
-    await expect(page.getByTestId("taxonomy-versions")).toContainText("sandbox seed");
+    await expect(page.getByTestId("taxonomy-versions")).toContainText("Created");
     await page.getByTestId("taxonomy-new-industry").click();
     await page.getByTestId("taxonomy-create-name").fill("Home & Garden");
     await expect(page.getByTestId("taxonomy-create-slug")).toHaveValue("home-and-garden");
@@ -277,7 +277,7 @@ test.describe("Lane D · brand niches (client)", () => {
   test("a client viewer reads the selection but every control is disabled with its reason", async ({ page }) => {
     const log = await open(page, "/workspace/niches", CTX_VIEWER);
     await expect(page.getByTestId("niche-option").first().getByRole("checkbox")).toBeDisabled();
-    await expect(page.getByTestId("niches-role-note")).toContainText("tenant_admin");
+    await expect(page.getByTestId("niches-role-note")).toContainText("needs this role: Administrator");
     await expect(page.getByTestId("niches-save")).toBeDisabled();
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });

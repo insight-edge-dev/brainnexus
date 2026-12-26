@@ -297,6 +297,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
+    from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)
+    app.include_router(build_overview_router(sandbox))  # command overview of both portals, activity history
     from brain_nexus.sandbox.content_strategy_router import build_content_strategy_router  # Mission 44: D-11, D-12, D-16
     app.include_router(build_content_strategy_router(sandbox))  # …/content-strategy, …/contract-records, …/platform/release
     from brain_nexus.sandbox.content_requests_router import build_content_requests_router  # Mission 43
@@ -307,6 +309,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
     for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
         app.include_router(_r)
+    from brain_nexus.sandbox.properties_router import build_properties_router  # Mission 45: T16, T17, T42
+    app.include_router(build_properties_router(sandbox))  # …/clients/{id}/launch, properties, team access, export
     from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
     app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
     from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)
@@ -315,6 +319,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_knowledge_router(sandbox))
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
+    from brain_nexus.sandbox.conversions_router import build_conversions_router  # Mission 45
+    app.include_router(build_conversions_router(sandbox))  # /sandbox/v1/conversions + …/webhooks/conversions (HMAC)
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
         app.include_router(_r)

@@ -165,6 +165,32 @@ export function overview(over: Record<string, unknown> = {}) {
   };
 }
 
+/** The backend's answer for the start page (core/command_overview.py), seven days. */
+export function command(admin: boolean, over: Record<string, unknown> = {}) {
+  const brand = (id: string, name: string, tenant: string, client: string, o: Record<string, unknown> = {}) => ({
+    brand_id: id, brand_name: name, client_name: client, ended: 5, health: 80, last_change_at: T2, made: 6, manual_by: null, running: 1, stuck: 1, tenant_id: tenant, waiting: 1, ...o,
+  });
+  const wait = (id: string, status: string, title: string, o: Record<string, unknown> = {}) => ({
+    brand_id: "fx-brand-a", brand_name: "Fixture Brand A", client_name: "Fixture Client A", content_id: id, level: status === "failed" ? "high" : "normal", since: T2, status, tenant_id: "fx-client-a", test_fixture: false, title, ...o,
+  });
+  const channel = (platform: string, o: Record<string, unknown> = {}) => ({ accounts: 0, active: 0, made: 0, platform, stuck: 0, ...o });
+  return {
+    brands: [brand("fx-brand-a", "Fixture Brand A", "fx-client-a", "Fixture Client A"), ...(admin ? [brand("fx-brand-c", "Fixture Brand C", "fx-client-b", "Fixture Client B", { ended: 0, health: null, made: 0, manual_by: "fx-operator", running: 0, stuck: 0, waiting: 0 })] : [])],
+    brands_total: admin ? 2 : 1, bucket: "day", buckets: Array.from({ length: 7 }, (_, i) => `2026-12-${15 + i}T00:00:00.000Z`),
+    channels: [channel("youtube", { accounts: 1, active: 1, made: 2 }), channel("instagram", { accounts: 1, made: 3, stuck: 1 }), channel("x"), channel("whatsapp", { accounts: 1 }), channel("telegram"), channel("google")],
+    clients: admin ? 2 : 1, days: 7, decisions: [wait(CID2, "failed", "Holiday opening hours (fixture)"), wait(CID, "awaiting_approval", "Budgeting basics (fixture)", { test_fixture: true })], decisions_total: 2,
+    from: "2026-12-15T00:00:00.000Z", health: { before: 75, ended: 5, good: 4, value: 80 },
+    made: { before: 4, series: [1, 0, 2, 0, 1, 1, 1], series_before: [0, 1, 0, 1, 0, 1, 1], test_fixture: 1, value: 6 },
+    now: { manual: admin ? 1 : 0, running: 1, scheduled: 1, silent: 0, stuck: 1, waiting: 1 }, reach: { before: null, reason: "No channel is connected that reports its figures; publishing is off.", value: null },
+    to: "2026-12-21T12:00:00.000Z", truncated: false, ...over,
+  };
+}
+
+export function activity(over: Record<string, unknown> = {}) {
+  const entry = (seq: number, action: string, o: Record<string, unknown> = {}) => ({ action, actor_id: "fx-editor", at: T2, brand_id: "fx-brand-a", client_name: "Fixture Client A", seq, subject: null, tenant_id: "fx-client-a", ...o });
+  return { days: 7, items: [entry(3, "content.approved", { actor_id: "fx-approver", subject: CID }), entry(2, "content_request.created"), entry(1, "automation.run.started", { actor_id: "fx-worker" })], people: ["fx-approver", "fx-editor", "fx-worker"], total: 3, ...over };
+}
+
 export const ADMIN_CLIENTS = [
   { awaiting_approval: 1, failed: 0, held: 0, items: 3, name: "Fixture Client A", pending_approvals: 1, published: 0, revision_required: 0, scheduled: 1, tenant_id: "fx-client-a" },
   { awaiting_approval: 0, failed: 1, held: 1, items: 2, name: "Fixture Client B", pending_approvals: 0, published: 0, revision_required: 0, scheduled: 0, tenant_id: "fx-client-b" },
@@ -173,7 +199,7 @@ export const ADMIN_CLIENTS = [
 export function published(over: Record<string, unknown> = {}) {
   return {
     explanation: "Live publishing is OFF in this sandbox, so no platform has published anything. Scheduled and synthetic deliveries are not publications.",
-    items: [], limit: 25, live_publishing: "OFF", not_publications: { prepared_schedules: 2, synthetic_deliveries: 1, synthetic_receipts: 1 }, offset: 0,
+    items: [], limit: 25, live_publishing: "OFF", not_publications: { prepared_schedules: 2, synthetic_deliveries: 1, synthetic_receipts: 1, private_uploads: 0 }, offset: 0,
     rule: "a non-synthetic job in state PUBLISHED with a platform reference and a receipt", total: 0, ...over,
   };
 }
@@ -183,6 +209,8 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
   return {
     ...m37Gets(ctx),
     "portal/me": portalMe(kind),
+    "command-overview": command(kind === "admin"),
+    activity: activity(),
     "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
     "content/items": list([summary()]),
     [`content/items/${CID}`]: detail(),

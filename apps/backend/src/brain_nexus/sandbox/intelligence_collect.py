@@ -37,6 +37,7 @@ from xml.etree import ElementTree
 
 from sqlalchemy import text
 
+from brain_nexus.core import property_gate
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import redact, secret_kinds
 
@@ -1097,6 +1098,10 @@ class CollectionRunner:
             if client in ("suspended", "archived"):
                 raise CollectionRefused(403, f"CLIENT_{client.upper()}",
                                         f"client is {client}: new collection is refused")
+            try:  # Mission 45: research is switched on for an active property of this brand
+                property_gate.require(conn, t, b, "research")
+            except property_gate.PropertyRefused as e:
+                raise CollectionRefused(e.status, e.code, e.message) from None
             status = src["status"]
             if status != "active":
                 code = {"paused": "SOURCE_PAUSED", "revoked": "SOURCE_REVOKED", "error": "SOURCE_IN_ERROR"}.get(

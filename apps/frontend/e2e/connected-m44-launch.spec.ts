@@ -63,7 +63,7 @@ test("open: a person without the reviewer role reads the release but cannot sign
   await page.getByTestId("wa-release-sha").fill("d".repeat(64));
   await page.getByTestId("wa-release-reason").fill("checked");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
-  await expect(page.getByTestId("wa-release-role-note")).toContainText("release_reviewer");
+  await expect(page.getByTestId("wa-release-role-note")).toContainText("needs this role: Release reviewer");
 });
 
 const approved = (approver_kind: string) => {

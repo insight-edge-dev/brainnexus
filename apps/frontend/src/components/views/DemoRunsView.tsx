@@ -33,7 +33,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Workspace"
       title="Demo Runs"
-      subtitle="End-to-end demonstration runs for the synthetic demo brand: login, research, Central Brain plan, content, claims, compliance, creative, local rendering, independent approval, scheduling preparation, synthetic receipt, recorded synthetic analytics and the optimization hold."
+      subtitle="One complete demonstration run for the demo brand, from sign-in and research to an approved piece and its planned time. Everything in it is made up."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh} data-testid="demo-refresh">

@@ -73,9 +73,9 @@ export function WhatsAppAccount({ mode, a, readiness, manage, onChanged }: { mod
         </div>
         <div className="chip-row">
           <span className={`badge ${connected ? "badge-ok" : "badge-neutral"}`} data-testid="wa-state">
-            {connected ? "Connected (as reported by the backend)" : a.connection_state ? `Not connected · ${humanize(a.connection_state)}` : "Not connected"}
+            {connected ? "Connected" : a.connection_state ? `Not connected · ${humanize(a.connection_state)}` : "Not connected"}
           </span>
-          {a.synthetic ? <span className="badge badge-warn">synthetic</span> : null}
+          {a.synthetic ? <span className="badge badge-warn">test data</span> : null}
         </div>
       </div>
       <dl className="kv small">
@@ -150,7 +150,7 @@ export function WhatsAppAccount({ mode, a, readiness, manage, onChanged }: { mod
             void act.run(async () => {
               const r = await whatsappApi.status(a.account_id);
               setGateway(r.gateway ?? null);
-              return done("Status refreshed from the backend and gateway.");
+              return done("Status refreshed.");
             })
           }
         >
@@ -290,7 +290,7 @@ function Gateway({ g }: { g: WaGatewayView }) {
   if (g.error) {
     return (
       <p className="small" data-testid="wa-gateway-error" data-code={g.error}>
-        Gateway did not answer: <code>{g.error}</code>. The account&apos;s state above is the backend&apos;s record.
+        Gateway did not answer: <code>{g.error}</code>. The account&apos;s state above is the system&apos;s record.
       </p>
     );
   }
@@ -298,7 +298,7 @@ function Gateway({ g }: { g: WaGatewayView }) {
     <p className="small" data-testid="wa-gateway" data-state={g.state ?? "none"}>
       Gateway: {reported(g.engine)} · {g.state ? humanize(g.state) : NOT_REPORTED} · healthy {flagText(g.healthy)} · restarts {reported(g.restarts)} · last error {reported(g.last_error)} · fence{" "}
       {reported(g.fence)}
-      {g.synthetic ? " · synthetic" : ""}
+      {g.synthetic ? " · test data" : ""}
     </p>
   );
 }
@@ -328,7 +328,7 @@ function QrBox({ qr, onDrop }: { qr: WaQr; onDrop: () => void }) {
           <code className="mono" data-testid="wa-qr-text" style={{ wordBreak: "break-all" }}>
             {qr.qr}
           </code>
-          <p className="small muted">This console has no QR renderer: the code is shown as text{qr.synthetic ? " (synthetic, from the mock gateway)" : ""}.</p>
+          <p className="small muted">This console has no QR renderer: the code is shown as text{qr.synthetic ? " (test data, from the simulated gateway)" : ""}.</p>
         </>
       )}
       <div className="btn-row">
@@ -525,7 +525,7 @@ function Details({ mode, id, manage }: { mode: ApiMode; id: string; manage: stri
                     {r.code === "FENCE_STALE" ? " A newer lease fenced this holder out; the send was refused, never retried blindly." : ""}
                   </span>
                   <span className="muted">
-                    {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED} · {r.synthetic ? "synthetic" : "synthetic flag not set"}
+                    {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED} · {r.synthetic ? "synthetic" : "not marked as test data"}
                   </span>
                 </li>
               ))}

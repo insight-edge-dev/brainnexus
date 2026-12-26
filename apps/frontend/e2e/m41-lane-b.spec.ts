@@ -43,7 +43,7 @@ test("/media offline: the storage card says it needs the backend; no provider ob
   await expect(page.locator("h1")).toHaveText("Media Tools");
   const s = page.getByTestId("media-storage");
   await expect(s.getByTestId("media-storage-state")).toHaveAttribute("data-state", "OFFLINE");
-  await expect(s).toContainText("not available in Offline Demo Mode");
+  await expect(s).toContainText("not part of the offline demonstration");
   await expect(s.getByTestId("storage-object")).toHaveCount(0);
   expect(calls).toEqual([]);
 });
