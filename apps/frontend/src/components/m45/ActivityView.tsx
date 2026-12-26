@@ -42,13 +42,14 @@ export function ActivityView({ mode }: { mode: ApiMode }) {
   usePoll(r.poll, pollMs(admin), !!r.state.data);
   const title = view === "client" ? "Updates" : "Activity";
   const people = r.state.data?.people ?? [];
+  const names = r.state.data?.names ?? {};
   if (mode !== "connected-sandbox") return (<><PageHeader title="Activity" subtitle="Who did what and when." /><ConnectedOnly what="The activity history" /></>);
   return (
     <div className="stack" data-testid="activity-page">
       <PageHeader eyebrow={tenant ? (chosen.client ?? tenant) : admin ? "All clients" : "Your organization"} title={title} subtitle="Who did what and when. Entries are only ever added, never changed or removed." actions={<ScopeBar mode={mode} admin={admin} brand={false} />} />
       <section className="card" aria-label={title}>
           <FilterRow testId="activity-filters" count={r.state.data ? `${r.state.data.total} ${r.state.data.total === 1 ? "entry" : "entries"}` : undefined} onReset={actor || technical ? () => (setActor(""), setTechnical(false)) : undefined}>
-            <FilterSelect label="Person" value={actor} testId="activity-person" onChange={setActor} options={[{ value: "", label: "Everybody" }, ...(actor && !people.includes(actor) ? [actor] : []).concat(people).map((p) => ({ value: p, label: p }))]} />
+            <FilterSelect label="Person" value={actor} testId="activity-person" onChange={setActor} options={[{ value: "", label: "Everybody" }, ...(actor && !people.includes(actor) ? [actor] : []).concat(people).map((p) => ({ value: p, label: names[p] ?? p }))]} />
             {team ? <label className="check-row"><input type="checkbox" checked={technical} data-testid="activity-technical" onChange={(e) => setTechnical(e.target.checked)} /> With technical entries</label> : null}
           </FilterRow>
         <SectionGate state={r.state} retry={r.retry} what="Activity" testId="activity-state" rows={5}>
@@ -58,7 +59,7 @@ export function ActivityView({ mode }: { mode: ApiMode }) {
                 none={<p className="muted" data-testid="activity-none">{actor ? "This person did nothing that is recorded in these days." : "Nothing was done in these days."}</p>}
                 columns={[
                   { id: "what", head: "What", cell: (e) => (e.subject && isContentId(e.subject) ? <Link href={contentHref(e.subject, admin ? e.tenant_id : null)}>{actionText(e.action)}</Link> : actionText(e.action)) },
-                  { id: "who", head: "Who", cell: (e) => e.actor_id ?? "the system" },
+                  { id: "who", head: "Who", cell: (e) => (e.actor_name ? <span title={e.actor_id ?? undefined}>{e.actor_name}</span> : (e.actor_id ?? "the system")) },
                   ...(admin && !tenant ? [{ id: "client", head: "Client", cell: (e: ActivityEntry) => e.client_name }] : []),
                   { id: "when", head: "When", cell: (e) => <time dateTime={e.at} title={relativeTime(e.at)}>{formatUtc(e.at)}</time> },
                 ]} />

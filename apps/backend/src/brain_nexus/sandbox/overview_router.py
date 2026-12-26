@@ -142,6 +142,7 @@ class ActivityEntry(_Out):
     client_name: str
     action: str
     actor_id: str | None
+    actor_name: str | None
     brand_id: str | None
     subject: str | None
     at: str
@@ -151,6 +152,7 @@ class ActivityList(_Out):
     items: list[ActivityEntry]
     total: int
     people: list[str]
+    names: dict[str, str]
     days: int
 
 

@@ -14,6 +14,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { SectionGate } from "../m41/common";
 import { MediaBadge } from "../m44/MediaBadge";
 import { Icon } from "../ui/Icon";
+import { useModal } from "../../lib/use-modal";
 
 export interface ViewerItem {
   id: string;
@@ -270,14 +271,10 @@ export function Lightbox({ items, index, onIndex, onClose, full: startFull = fal
   const item = items[Math.max(0, Math.min(items.length - 1, index))];
   const go = useCallback((by: number) => onIndex((index + by + items.length) % items.length), [index, items.length, onIndex]);
   const swipe = useSwipe(go);
+  useModal(ref);
   useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
     // The press that opened this viewer still counts for the browser. Refused or not supported: the window view stays.
     if (startFull && !document.fullscreenElement) void frame.current?.requestFullscreen?.().catch(() => undefined);
-    return () => {
-      if (d?.open) d.close();
-    };
   }, [startFull]);
   if (!item) return null;
   const many = items.length > 1;

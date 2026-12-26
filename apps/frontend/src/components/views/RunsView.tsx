@@ -32,10 +32,10 @@ const OTHER_CONSOLES: { href: string; label: string }[] = [
   { href: "/pipeline", label: "Content Pipeline (W06)" },
   { href: "/onboarding", label: "Brand Onboarding (W01)" },
   { href: "/research", label: "Research & Signals" },
-  { href: "/recovery", label: "Failure Recovery (W24)" },
-  { href: "/continuity", label: "Business Continuity (W27)" },
-  { href: "/lifecycle", label: "Asset Lifecycle (W28)" },
-  { href: "/workflows", label: "Temporal executions" },
+  { href: "/recovery", label: "Failure recovery" },
+  { href: "/continuity", label: "Business continuity" },
+  { href: "/lifecycle", label: "Asset lifecycle" },
+  { href: "/workflows", label: "Technical runs" },
 ];
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -196,7 +196,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
   const meta = EVIDENCE_WORKFLOWS.find((w) => w.id === wf);
   const parsed = parseRunInput(wf, input);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (note) {
     const e = lenErr("Note", note, 3, 500);
     if (e) errors.push(e);
@@ -261,6 +261,7 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
   const offline = mode === "offline-demo";
   const id = useId();
   const [wf, setWf] = useState<EvidenceWorkflow>("W34");
+  const pages = EVIDENCE_WORKFLOWS.find((w) => w.id === wf)?.pages;
   const load = useCallback(() => (brand ? runsApi.evidenceRuns(wf, brand) : Promise.resolve(EMPTY)), [brand, wf]);
   const runs = useConsoleResource<B6FRunList>(mode, load, MOCK_EVIDENCE_RUNS);
   return (
@@ -277,7 +278,22 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
           </select>
         </div>
       </section>
-      <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+      {pages ? (
+        <Notice tone="info">
+          <span data-testid="evidence-pages">
+            This is done with stored records on its own pages, by the Super Admin:{" "}
+            {pages.map((p, i) => (
+              <span key={p.href}>
+                {i ? ", " : ""}
+                <Link href={p.href}>{p.label}</Link>
+              </span>
+            ))}
+            . Earlier runs stay readable below.
+          </span>
+        </Notice>
+      ) : (
+        <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+      )}
       <ResourceGate resources={[runs]} header={null} loadingLabel={`Loading ${wf} runs…`} rows={2}>
         {() => {
           const items = runs.state.data?.items ?? [];

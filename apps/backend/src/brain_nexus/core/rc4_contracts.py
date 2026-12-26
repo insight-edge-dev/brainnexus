@@ -388,35 +388,40 @@ class K19UsageRecord(_Contract):
     capability_id: str | None
     asset_sha256: str | None
     reservation_id: str | None
-    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
+    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC", "PROVIDER_GATEWAY"]
     synthetic: bool
     occurred_at: str
     record_sha256: str
     recorded_by: str
+    replaces: str | None = None
     provider_account_ref: str | None = None
     created_at: str
 
 
 # ---- K20: a credit ledger entry (credit_ledger_entries row) ---------------------------------------------------------
 class K20CreditLedgerEntry(_Contract):
-    """One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only."""
+    """One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only.
+    ``brand_id`` null: the client's own wallet."""
 
     transaction_id: str
     tenant_id: str
-    brand_id: str
+    brand_id: str | None
     wallet_id: str
     reservation_id: str | None
-    kind: Literal["grant", "reserve", "settle", "release"]
+    kind: Literal["grant", "reserve", "settle", "release", "adjustment", "expiry"]
     idempotency_key: str
     granted_delta: int
     available_delta: int
     reserved_delta: int
-    consumed_delta: int = Field(ge=0)
+    consumed_delta: int
     reason: str
     actor_id: str
     execution_id: str | None
     synthetic: Literal[True]
     created_at: str
+    grant_kind: str | None = None
+    expires_at: str | None = None
+    expires_grant: str | None = None
 
 
 # ---- K21: a client entitlement (client_entitlements row) ------------------------------------------------------------
@@ -865,8 +870,8 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
     "K20": (
         _m("event_id", "transaction_id", "string", "the append-only entry is the event (same id as payload entry_id)"),
         _m("tenant_id", "tenant_id", "string"),
-        _m("brand_id", "brand_id", "string"),
-        _na("property_id", "credit wallets are brand-level by design; an entry is never property-scoped"),
+        _m("brand_id", "brand_id", "string|null", "null = the client's own wallet"),
+        _na("property_id", "credit wallets belong to a client or a brand by design; an entry is never property-scoped"),
         _m("task_id", "execution_id", "string|null", "the originating Central Brain execution (null for operator "
            "grants)"),
         _x("version"),
@@ -875,11 +880,11 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("payload", "$", "object", "the ledger entry is the typed domain record"),
         _m("entry_id", "transaction_id", "string", tier=_P),
         _m("reservation_id", "reservation_id", "string|null", tier=_P),
-        _m("kind", "kind", "string", "grant/reserve/settle/release; adjustment and expiry entries do not exist",
+        _m("kind", "kind", "string", "grant/reserve/settle/release/adjustment/expiry",
            tier=_P),
         _m("delta_microcredits", ("granted_delta", "available_delta", "reserved_delta", "consumed_delta"), "integer",
            "four balance deltas instead of one signed delta", tier=_P),
-        _x("price_version", "price book entries are versioned; an entry does not reference the version used",
+        _x("price_version", "on the reservation row (credit_reservations.price_version)",
            tier=_P),
         _m("idempotency_key", "idempotency_key", "string", tier=_P),
         _x("policy_version", tier=_P), _x("approval_ref", tier=_P),
@@ -902,7 +907,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("brand_limit", "max_brands", "integer", tier=_P),
         _m("included_microcredits", "credit_allocation_microcredits", "integer", tier=_P),
         _x("valid_from", tier=_P), _x("valid_until", tier=_P),
-        _x("payment_verification_ref", "no payment gateway exists (commercial inputs PENDING_OWNER)", tier=_P),
+        _x("payment_verification_ref", "payments are simulated only (commercial inputs PENDING_OWNER)", tier=_P),
         _x("checkout_enabled", "no checkout exists (commercial OFF)", tier=_P),
     ),
     "K22": (

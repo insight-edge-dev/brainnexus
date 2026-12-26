@@ -46,7 +46,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0068_work_control"
+SCHEMA_REVISION = "0081_creative_references"
 
 
 def run_root(key: str) -> str:
@@ -103,9 +103,8 @@ REGENERATE_FROM = frozenset({"revision_required", "failed", "held"})
 ARCHIVE_FROM = frozenset({"revision_required", "approved", "published", "failed", "held", "cancelled"})
 MAX_LIST = 100
 IN_ARCHIVE = "This piece is in the archive. Bring it back first."
-LIVE_OFF = ("Live publishing is OFF in this sandbox: publication jobs are constrained to live_enabled = false, so no "
-            "verified platform receipt can exist. Scheduled content is a prepared schedule intent, never a "
-            "publication.")
+LIVE_OFF = ("Live publishing is switched off, so no platform has published anything and none can have confirmed it. "
+            "A planned time is a plan, not a publication.")
 
 
 class ContentError(ClientError):

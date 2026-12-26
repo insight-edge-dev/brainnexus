@@ -170,7 +170,7 @@ def test_only_the_three_periods(overview, days):
     assert e.value.status == 422
 
 
-def test_activity_names_person_and_time_and_stays_in_the_organization(overview, settings):
+def test_activity_names_person_and_time_and_stays_in_the_organization(overview, settings, admin_engine):
     from brain_nexus.core import audit
 
     def write(tenant: str, brand: str, actor: str, kind: str) -> None:
@@ -184,7 +184,12 @@ def test_activity_names_person_and_time_and_stays_in_the_organization(overview, 
     write(A, A2, "ravi", "client.brand_renamed")
     write(B, B1, "zoe", "approval.decided")
     write(A, A1, "worker", "provider.reserved")  # the machinery about itself: never for a client
+    with admin_engine.begin() as c:  # "ravi" of the other client is somebody else
+        for t, name in ((A, "Ravi of One"), (B, "Ravi of Two")):
+            c.execute(text("INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, created_by, updated_by) VALUES"
+                           " (:t, 'ravi', :n, ARRAY['viewer'], 'm45', 'm45')"), {"t": t, "n": name})
     got = overview.activity(who(A))
+    assert [i["actor_name"] for i in got["items"]] == ["Ravi of One", None] and got["names"] == {"ravi": "Ravi of One"}
     assert [(i["actor_id"], i["action"]) for i in got["items"]] == [("ravi", "client.brand_renamed"), ("asha", "approval.decided")]
     assert got["total"] == 2 and got["people"] == ["asha", "ravi"] and got["items"][0]["at"]
     assert [i["actor_id"] for i in overview.activity(who(A), actor="asha")["items"]] == ["asha"]

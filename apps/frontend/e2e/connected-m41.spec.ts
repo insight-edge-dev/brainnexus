@@ -62,7 +62,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("portal-label")).toHaveText("Client · read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.locator("a").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/universe", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/session"]);
+    expect(await nav.locator("a").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/universe", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/plan", "/session"]);
     await expect(page.getByTestId("pulse-strip")).toContainText("with your team");
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
     await page.goto("/approvals");
@@ -278,7 +278,7 @@ test.describe("Published Library (Mission 41 LA)", () => {
   test("nothing published: an honest empty state that says what exists instead", async ({ page }) => {
     await installM37(page, m41Gets("editor"));
     await page.goto("/content/published");
-    await expect(page.getByTestId("published-empty")).toContainText("Live publishing is OFF");
+    await expect(page.getByTestId("published-empty")).toContainText("Live publishing is switched off");
     await expect(page.getByTestId("published-not-publications")).toContainText("2 prepared schedule(s)");
     await expect(page.getByTestId("published-not-publications")).toContainText("1 test receipt(s)");
     await expect(page.getByTestId("published-table")).toHaveCount(0);

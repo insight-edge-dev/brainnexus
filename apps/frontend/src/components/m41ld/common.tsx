@@ -131,7 +131,7 @@ export function LabelLine() {
 export function NoBrandInScope({ loading, testId, children }: { loading: boolean; testId: string; children?: ReactNode }) {
   if (loading) return <LoadingState label="Loading the client's brands…" rows={1} />;
   return (
-    <EmptyState icon="brand" title="No brand in scope." testId={testId}>
+    <EmptyState icon="brand" title="No brand to show" testId={testId}>
       {children}
     </EmptyState>
   );

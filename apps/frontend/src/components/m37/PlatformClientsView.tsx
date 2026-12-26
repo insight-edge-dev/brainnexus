@@ -28,7 +28,7 @@ const LIMIT = 25;
 function Header() {
   return (
     <PageHeader
-      eyebrow="Platform · Super Admin"
+      eyebrow="Platform"
       title="Clients"
       subtitle="Every client with its status, plan and use. Adding a client creates its organization and brand here; it starts no billing and publishes nothing."
       actions={<PlatformTabs current="/platform/clients" />}

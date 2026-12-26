@@ -24,6 +24,7 @@ import { rolesText } from "../../lib/role-names";
 import { useConsoleResource } from "../../lib/use-workflow";
 import { MOCK_AUTH_STATUS, MOCK_CONTEXT } from "../../mock/session";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
+import { OwnProfile } from "../m45/OwnProfile";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
@@ -317,7 +318,7 @@ export function SessionView({ mode }: { mode: ApiMode }) {
           <>
             <Header />
             <div className="stack" data-testid="session">
-              {offline && <OfflineSampleNotice what="principal values" />}
+              {offline && <OfflineSampleNotice what="data of the account" />}
               <DevPrincipalSwitch mode={mode} />
               <section className="card" data-testid="session-principal" data-actor={c.actor_id}>
                 <div className="card-head">
@@ -329,49 +330,52 @@ export function SessionView({ mode }: { mode: ApiMode }) {
                   </div>
                 </div>
                 <div className="card-body stack">
-                  <dl className="kv">
-                    <dt>Name</dt>
-                    <dd>
-                      <code data-testid="session-actor">{c.actor_id}</code>
-                    </dd>
-                    <dt>Roles</dt>
-                    <dd data-testid="session-roles">{rolesText(c.roles) || "None"}</dd>
-                  </dl>
-                  {c.scopes.length === 0 ? (
-                    <EmptyState icon="lock" title="Nothing assigned yet" testId="session-no-scope">
-                      No client and no brand belong to this account, so it cannot open anything.
-                    </EmptyState>
-                  ) : (
-                    <div className="table-wrap">
-                      <table data-testid="session-scopes">
-                        <caption>What this account may see</caption>
-                        <thead>
-                          <tr>
-                            <th scope="col">Client</th>
-                            <th scope="col">Brand</th>
-                            <th scope="col">Property</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {c.scopes.map((s, i) => (
-                            <tr key={`${s.tenant_id}-${s.brand_id ?? ""}-${s.property_id ?? ""}-${i}`} data-testid="session-scope">
-                              <td>
-                                <code>{s.tenant_id}</code>
-                              </td>
-                              <td>{s.brand_id ? <code>{s.brand_id}</code> : "All brands"}</td>
-                              <td>{s.property_id ? <code>{s.property_id}</code> : "All properties"}</td>
+                  {offline ? (
+                    <>
+                    <dl className="kv">
+                      <dt>Name</dt>
+                      <dd>
+                        <code data-testid="session-actor">{c.actor_id}</code>
+                      </dd>
+                      <dt>Roles</dt>
+                      <dd data-testid="session-roles">{rolesText(c.roles) || "None"}</dd>
+                    </dl>
+                    {c.scopes.length === 0 ? (
+                      <EmptyState icon="lock" title="Nothing assigned yet" testId="session-no-scope">
+                        No client and no brand belong to this account, so it cannot open anything.
+                      </EmptyState>
+                    ) : (
+                      <div className="table-wrap">
+                        <table data-testid="session-scopes">
+                          <caption>What this account may see</caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">Client</th>
+                              <th scope="col">Brand</th>
+                              <th scope="col">Property</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {c.scopes.map((s, i) => (
+                              <tr key={`${s.tenant_id}-${s.brand_id ?? ""}-${s.property_id ?? ""}-${i}`} data-testid="session-scope">
+                                <td>
+                                  <code>{s.tenant_id}</code>
+                                </td>
+                                <td>{s.brand_id ? <code>{s.brand_id}</code> : "All brands"}</td>
+                                <td>{s.property_id ? <code>{s.property_id}</code> : "All properties"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    </>
+                  ) : (
+                    <OwnProfile roles={rolesText(c.roles)} />
                   )}
                 </div>
               </section>
               <AuthPanel offline={offline} tenantId={c.scopes[0]?.tenant_id ?? null} brandId={c.scopes[0]?.brand_id ?? null} />
-              <p className="muted">
-                <Icon name="info" size={13} /> A development account: its decisions never count as those of a real person.
-              </p>
             </div>
           </>
         );

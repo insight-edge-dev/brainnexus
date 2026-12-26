@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { T, err, installM37, type Call } from "./fixtures/m37-backend";
-import { CID, CID2, RUN, activity, command, m41Gets, portalMe, serveMedia, universe } from "./fixtures/m41-backend";
+import { CID, CID2, RUN, activity, command, list, m41Gets, portalMe, serveMedia, statusCounts, summary, universe } from "./fixtures/m41-backend";
 
 const asked = (calls: Call[], path: string) => calls.filter((c) => c.path === path).map((c) => Object.fromEntries(new URLSearchParams(c.search)));
 const operator = { ...portalMe("admin"), actor_id: "fx-operator", platform_role: "platform_operator", roles: ["operator"], permissions: [] };
@@ -324,6 +324,44 @@ test.describe("the shell", () => {
   }
 });
 
+test("with the keyboard alone: past the menu, to the piece that waits, open it, close it, and stand where one was", async ({ page }) => {
+  await installM37(page, m41Gets("editor"));
+  await serveMedia(page);
+  await page.goto("/");
+  const review = page.getByTestId("activity-review").getByTestId("content-quick").first();
+  await expect(review).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".skip-link")).toBeFocused();
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 40 && !(await review.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(review).toBeFocused();
+  // the place where one stands can be seen
+  expect(await review.evaluate((e) => { const s = getComputedStyle(e); return (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 2) || s.boxShadow !== "none"; })).toBe(true);
+  await page.keyboard.press("Enter");
+  const view = page.getByTestId("quick-view");
+  await expect(view).toBeVisible();
+  await expect.poll(() => view.evaluate((e) => e.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await expect(review).toBeFocused();
+});
+
+for (const width of [1440, 390]) {
+  test(`sixty brands stay readable at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const o = command(true) as { brands: Record<string, unknown>[] };
+    const brands = Array.from({ length: 60 }, (_, i) => ({ ...o.brands[0], brand_id: `fx-many-${i}`, brand_name: `Brand number ${i + 1}` }));
+    const parts = brands.map((b, i) => ({ accounts: null, at: "2026-12-21T10:00:00.000Z", id: b.brand_id, kind: "brand", made: 60 - i, name: b.brand_name, running: 0, status: null, status_label: null, stuck: 0, tenant_id: "fx-client-a", test_fixture: false, waiting: 0 }));
+    await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands, brands_total: 60 } }), (c) => (c.path === "universe" ? { status: 200, body: { days: 7, level: "brand", parts, path: [{ id: null, kind: "all", name: null }, { id: "fx-client-a", kind: "client", name: "Fixture Client A" }], total: 60, truncated: false } } : undefined));
+    await page.goto("/");
+    await expect(page.getByTestId("brand-health-row").first()).toBeVisible();
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    await page.goto("/universe?client=fx-client-a");
+    await expect(page.getByRole("link", { name: "Brand number 60" })).toBeVisible(); // the list names all, the map the first ones
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+  });
+}
+
 test.describe("the activity history", () => {
   test("names person, action and time; person and days are asked of the server", async ({ page }) => {
     const log = await installM37(page, m41Gets("admin"));
@@ -377,4 +415,75 @@ test("a run with a broken order of steps fails safe: no picture, no success, no 
   await broken.getByRole("button", { name: "Load again" }).click();
   await expect(page.getByTestId("execution")).toBeVisible();
   expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+});
+
+test.describe("the own account", () => {
+  test("the own name is changed, a refusal is no success, and what is stored stands after a reload", async ({ page }) => {
+    const base = m41Gets("editor")["me/profile"] as Record<string, unknown>;
+    let stored = base;
+    let taken = true;
+    const log = await installM37(page, m41Gets("editor"), (c) => {
+      if (c.path !== "me/profile") return undefined;
+      if (c.method === "GET") return { body: stored };
+      if (taken) return err(409, "NAME_TAKEN", "Another person of your client has this name.");
+      stored = { ...base, display_name: (c.body as { display_name: string }).display_name, version: 4 };
+      return { body: stored };
+    });
+    await page.goto("/session");
+    const own = page.getByTestId("own-profile");
+    await expect(page.getByTestId("own-name")).toHaveText("Fixture Editor");
+    await expect(page.getByTestId("own-brands")).toHaveText("All brands: Fixture Brand A");
+    await expect(page.getByTestId("own-name-save")).toBeDisabled(); // nothing to store yet
+    await own.getByLabel("Name that others see").fill("Fixture Person");
+    await page.getByTestId("own-name-save").click();
+    await expect(page.getByTestId("own-name-error")).toContainText("Another person of your client has this name.");
+    await expect(page.getByTestId("own-name-done")).toHaveCount(0);
+    await expect(own.getByLabel("Name that others see")).toHaveValue("Fixture Person"); // what was typed is not lost
+    taken = false;
+    await page.getByTestId("own-name-save").click();
+    await expect(page.getByTestId("own-name-done")).toContainText("Fixture Person");
+    expect(log.calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({ display_name: "Fixture Person", expected_version: 3 });
+    await page.reload();
+    await expect(page.getByTestId("own-name")).toHaveText("Fixture Person");
+  });
+
+  test("an account without an entry says why its name cannot be changed", async ({ page }) => {
+    await installM37(page, m41Gets("admin"));
+    await page.goto("/session");
+    await expect(page.getByTestId("own-name")).toHaveText("not entered");
+    await expect(page.getByTestId("own-name-why")).toContainText("not in the team list");
+    await expect(page.getByTestId("own-name-save")).toHaveCount(0);
+  });
+});
+
+test("the old list of runs leads to the one with a search", async ({ page }) => {
+  await installM37(page, m41Gets("admin"));
+  await page.goto("/workflows");
+  await expect(page).toHaveURL(/\/executions$/);
+});
+
+test("what was made in a period is asked for that period and the one before it", async ({ page }) => {
+  const log = await installM37(page, m41Gets("admin"), (c) => {
+    const q = new URLSearchParams(c.search);
+    if (c.path !== "content/items" || !q.get("created_from")) return undefined;
+    const current = q.get("created_to")! > new Date().toISOString().slice(0, 10);
+    return { body: list([], { status_counts: statusCounts(current ? { awaiting_approval: 2, failed: 1 } : { awaiting_approval: 5 }) }) };
+  });
+  await page.goto("/analytics");
+  await expect(page.getByTestId("period-all")).toContainText("3");
+  await expect(page.getByTestId("period-all")).toContainText("2 fewer than in the 7 days before");
+  await expect(page.getByTestId("period-stopped")).toContainText("1 more than in the 7 days before");
+  await page.getByTestId("period-30").click();
+  await expect(page.getByTestId("period-all")).toContainText("the 30 days before");
+  const days = asked(log.calls, "content/items").filter((q) => q.created_from).map((q) => (Date.parse(q.created_to) - Date.parse(q.created_from)) / 86_400_000);
+  expect([...new Set(days)]).toEqual([7, 30]);
+});
+
+test("while nothing is published, the ready pieces stand there with what each of them needs next", async ({ page }) => {
+  const ready = summary({ status: "approved", status_label: "Approved", required_action: "Choose the time when it is published.", title: "A ready piece" });
+  await installM37(page, m41Gets("editor"), (c) => (c.path === "content/items" ? { body: list(new URLSearchParams(c.search).getAll("status").includes("approved") ? [ready] : []) } : undefined));
+  await page.goto("/content/published");
+  await expect(page.getByTestId("ready-row")).toHaveCount(1);
+  await expect(page.getByTestId("ready-row")).toContainText("Choose the time when it is published.");
+  await expect(page.getByTestId("ready-row").getByRole("link", { name: "A ready piece" })).toHaveAttribute("href", `/content/${CID}`);
 });

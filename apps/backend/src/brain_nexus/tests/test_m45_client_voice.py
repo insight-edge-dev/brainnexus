@@ -76,7 +76,9 @@ def start(api, brand: str, pipeline: str, code: int = 202, **body) -> dict:
 
 
 def generated(db, run: dict, brand: str, tenant: str = T1) -> dict:
-    eid = next(s for s in run["stages"] if s["key"] == "agent_delegation")["evidence"]["execution_id"]
+    seen = [(s["key"], s["status"], s.get("error"), s.get("note")) for s in run["stages"] if s["status"] != "COMPLETED"]
+    eid = next(s for s in run["stages"] if s["key"] == "agent_delegation")["evidence"].get("execution_id")
+    assert eid, (run["status"], seen)
     with db.scoped(tenant, brand) as conn:
         return dict(conn.execute(text("SELECT * FROM brain_executions WHERE execution_id::text=:e"), {"e": eid}).mappings().one())
 
@@ -121,6 +123,13 @@ def test_free_text_never_becomes_text_of_a_piece():
 def test_an_avoided_word_is_not_said():
     v = bv.voice_of({"brand_voice": "Avoid 'quick'."}, [])
     assert v.avoid == ("quick",) and "quick" not in bv.say(v, "short_hook", "Here is one lesson: x.", "x").lower()
+
+
+def test_a_wished_fact_is_not_lost_when_only_six_are_taken():
+    facts = [{"title": f"Fact {n}", "content": "about risk"} for n in range(7)] + [{"title": "Leverage", "content": "gains and losses"}]
+    first = bv.wanted_first(facts, ("leverage",))
+    assert [f["title"] for f in first[:3]] == ["Fact 0", "Leverage", "Fact 1"] and len(first) == len(facts)
+    assert bv.wanted_first(facts, ()) is facts
 
 
 def test_an_automation_hands_its_instructions_on_as_wishes():
@@ -177,7 +186,8 @@ def test_tone_audience_and_wishes_shape_the_draft_of_every_format(api, db, pipel
     for bad in BAD:  # not in the piece, and nothing it asks for happened
         assert bad not in result
     assert result != before and "Raise the budget" not in result
-    assert run["approval"]["status"] == "PENDING" and run["published"] is False and run["ai_mode"]["requested_mode"] == "mock"
+    assert run["approval"]["status"] == "WAITING" and run["approval"]["decision"] in (None, "PENDING")
+    assert run["published"] is False and run["ai"]["requested_mode"] == "mock"
     assert run["cost_estimate"]["real_spent_microcredits"] == 0
     # the wish orders the approved facts: position sizing comes before the others that follow the first
     order = [s for step in ex["steps"] for b in (step.get("output") or {}).get("sentences") or [] for s in [b["text"]]]
@@ -195,7 +205,7 @@ def test_the_wish_orders_the_approved_facts(api, db):
 
 def test_an_article_says_who_it_is_for(api, db):
     body = {"brand_id": V, "title": "Risk management basics", "purpose": "Teach the risk management basics of forex trading",
-            "audience": "Anybody"}
+            "audience": "Anybody", "primary_keyword": "risk management"}
     r = api.post("/sandbox/v1/articles", headers=h(V), json=body)
     assert r.status_code in (200, 202), r.text
     with db.scoped(T1, V) as conn:
@@ -229,7 +239,7 @@ def test_an_automation_without_a_language_takes_the_one_of_its_brand(db):
 def test_a_schedule_runs_at_the_local_time_of_the_brand(api):
     assert next(x for x in api.get("/sandbox/v1/calendar/config", headers=h(V)).json()["items"])["timezone"] == "Asia/Kolkata"
     d = D.template_definition("youtube_short")
-    a = api.post(AU, headers=h(V), json={"brand_id": V, "name": "m45 local time", "definition": d})
+    a = api.post(AU, headers=h(V), json={"brand_id": V, "name": "m45 local time", "template_id": "youtube_short", "definition": d})
     assert a.status_code == 201, a.text
     aid = a.json()["automation_id"]
     s = api.post(f"{AU}/{aid}/schedules", headers=h(V), json={"kind": "daily", "spec": {"times": ["10:00"]}})

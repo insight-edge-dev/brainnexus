@@ -5,6 +5,7 @@
  * take, and a success is said only after the server stored it.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { err, installM37, posts, type Handler } from "./fixtures/m37-backend";
 import { CID, m41Gets, portalMe, serveMedia } from "./fixtures/m41-backend";
 import * as w from "./fixtures/work";
@@ -28,6 +29,7 @@ async function fits(page: Page, name: string) {
     expect(over, `${name} at ${width}: the page scrolls sideways`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${width}.png`, fullPage: true });
   }
+  await usable(page, name);
 }
 /** What a person never has to read. */
 const CODES = /\b(backend|sandbox|POST|R-\d{2}|C-?\d{3}|W\d{2}|tenant)\b/;
