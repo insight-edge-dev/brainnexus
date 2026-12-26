@@ -21,6 +21,8 @@ Verdict = Literal["VALID", "VALID_WITH_PENDING_LIMITS", "INVALID"]
 YT_VIDEOS = "https://developers.google.com/youtube/v3/docs/videos"
 YT_INSERT = "https://developers.google.com/youtube/v3/docs/videos/insert"
 YT_SHORTS = "https://support.google.com/youtube/answer/10059070"
+YT_THUMB = "https://support.google.com/youtube/answer/72431"
+SHORT_S = 180
 WA_FAQ = "https://faq.whatsapp.com/"
 
 
@@ -98,9 +100,16 @@ class YouTubeMetadata(BaseModel):
     captions_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     captions_language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
     captions_name: str = Field(default="", max_length=150)
+    # facts of the files. In a publication job the YouTube adapter measures them (Mission 44); a typed value is dropped there
     duration_seconds: float | None = Field(default=None, gt=0, le=86400 * 2)
     file_size_bytes: int | None = Field(default=None, gt=0)
     mime_type: str | None = Field(default=None, max_length=100)
+    width: int | None = Field(default=None, gt=0)
+    height: int | None = Field(default=None, gt=0)
+    thumbnail_width: int | None = Field(default=None, gt=0)
+    thumbnail_height: int | None = Field(default=None, gt=0)
+    # Mission 44: the video of an approved piece. The job's own hash is then the hash of the approval (words and files)
+    media_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class WhatsAppUpdate(BaseModel):
@@ -166,16 +175,48 @@ def validate_youtube(m: YouTubeMetadata, *, now: datetime | None = None) -> Form
     if (m.captions_sha256 is None) != (m.captions_language is None):
         err("CAPTIONS_INCOMPLETE", "captions_sha256", "a caption track needs both its file hash and its language",
             "https://developers.google.com/youtube/v3/docs/captions/insert")
+    return _verdict("youtube", [*out, *youtube_file_issues(m)])
+
+
+def is_short(m: YouTubeMetadata) -> bool:
+    """YouTube decides by the file, not by a field: square or vertical and at most 3 minutes is a Short."""
+    if m.width and m.height and m.duration_seconds:
+        return m.width <= m.height and m.duration_seconds <= SHORT_S
+    return m.format == "short_video"
+
+
+def youtube_file_issues(m: YouTubeMetadata) -> list[Issue]:
+    """What the facts about the files say (asked when the job is made and again for the bytes that are sent)."""
+    out: list[Issue] = []
+
+    def err(code: str, f: str, msg: str, url: str | None = YT_VIDEOS, sev: Severity = "error") -> None:
+        out.append(Issue(code=code, field=f, severity=sev, message=msg, source_url=url))
+
+    shape = m.width / m.height if m.width and m.height else None
     if m.format == "short_video":
         if m.duration_seconds is None:
             err("DURATION_UNKNOWN", "duration_seconds", "a Short needs a known duration", YT_SHORTS)
-        elif m.duration_seconds > 180:
+        elif m.duration_seconds > SHORT_S:
             err("TOO_LONG", "duration_seconds", f"a Short is at most 180 s (got {m.duration_seconds:g})", YT_SHORTS)
+        if shape is not None and shape > 1:
+            err("SHORT_NOT_VERTICAL", "width", f"a Short is square or vertical (the file is {m.width}x{m.height})", YT_SHORTS)
+    elif shape is not None and is_short(m):
+        err("WILL_BE_A_SHORT", "format", "YouTube shows a square or vertical video of at most 3 minutes as a Short", YT_SHORTS,
+            "warning")
     if m.file_size_bytes is not None and m.file_size_bytes > 256 * 1024 ** 3:
         err("TOO_LARGE", "file_size_bytes", "file exceeds 256 GiB", YT_INSERT)
     if m.mime_type is not None and not YT_MIME.match(m.mime_type):
         err("MIME_NOT_ACCEPTED", "mime_type", "videos.insert accepts video/* or application/octet-stream", YT_INSERT)
-    return _verdict("youtube", out)
+    if shape is not None and is_short(m) and m.thumbnail_sha256 is None:
+        err("COVER_MISSING", "thumbnail_sha256", "this Short has no 9:16 cover: YouTube picks a frame", YT_THUMB, "warning")
+    if m.thumbnail_width and m.thumbnail_height:
+        want, name = (9 / 16, "9:16") if is_short(m) else (16 / 9, "16:9")
+        if abs(m.thumbnail_width / m.thumbnail_height - want) > 0.02:
+            err("COVER_SHAPE", "thumbnail_sha256", f"the cover is {m.thumbnail_width}x{m.thumbnail_height}, not {name}",
+                YT_THUMB, "warning")
+        if m.thumbnail_width < 640:
+            err("COVER_SMALL", "thumbnail_sha256", "the cover is less than 640 pixels wide", YT_THUMB, "warning")
+    return out
 
 
 def validate_whatsapp(u: WhatsAppUpdate) -> FormatResult:
@@ -206,4 +247,4 @@ def validate_whatsapp(u: WhatsAppUpdate) -> FormatResult:
 
 
 __all__ = ["LIMITS", "Limit", "Issue", "FormatResult", "YouTubeMetadata", "WhatsAppUpdate", "validate_youtube",
-           "validate_whatsapp"]
+           "validate_whatsapp", "is_short", "youtube_file_issues"]

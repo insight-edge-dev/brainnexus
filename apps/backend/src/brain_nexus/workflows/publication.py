@@ -10,6 +10,8 @@ Loop (bounded by ``max_rounds``):
   * ``FAILED_RETRYABLE`` -> durable sleep until ``next_attempt_at`` -> attempt again
   * ``RECONCILE_REQUIRED`` -> ``publication_reconcile`` (provider lookup, never a blind retry); still unresolved
     after ``reconcile_tries`` -> the workflow ends and a human resolves it
+  * ``VIDEO_PROCESSING`` (Mission 44): the video exists and YouTube is not finished with it. The workflow waits and asks
+    again (``processing_tries``, about 4 hours at most); the lookup then sets the cover of a Short and closes the job
   * a worker that dies stops heartbeating: the workflow does not start a second upload. It waits until the attempt is
     stale (``stale_wait_s``) and then asks the platform (``publication_reconcile``)
   * ``PUBLISHED`` / ``HELD`` / ``DENIED`` / ``FAILED_TERMINAL`` / ``CANCELLED`` -> end
@@ -37,6 +39,8 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PUBLICATION_ACTIVITY_NAMES = frozenset({"publication_attempt", "publication_reconcile"})
 HEARTBEAT_S, HEARTBEAT_TIMEOUT_S = 10.0, 60.0
 LOOKUP = ("RECONCILE_REQUIRED", "DELIVERING")  # the outcome is not known (yet): look it up, never send again
+PROCESSING = "VIDEO_PROCESSING"  # publishing.youtube.adapter.PROCESSING
+MAX_PROCESSING_WAIT_S = 600.0
 FINAL = frozenset({"PUBLISHED", "HELD", "DENIED", "FAILED_TERMINAL", "CANCELLED"})
 
 
@@ -50,6 +54,8 @@ class PublicationInput:
     reconcile_tries: int = 3
     reconcile_backoff_s: float = 60.0
     stale_wait_s: float = 960.0  # longer than the engine's STALE_DELIVERY
+    processing_wait_s: float = 60.0
+    processing_tries: int = 30
 
 
 @dataclass
@@ -87,8 +93,14 @@ class PublicationWorkflow:
         for _ in range(max(1, inp.max_rounds)):
             res = await self._step("publication_attempt", step, opts)
             history.append({"step": "attempt", "state": res.state, "code": res.code})
-            tries = 0
+            tries = waits = 0
             while res.state in LOOKUP and tries < inp.reconcile_tries:
+                if res.code == PROCESSING and waits < inp.processing_tries:
+                    waits += 1
+                    await workflow.sleep(min(inp.processing_wait_s * waits, MAX_PROCESSING_WAIT_S))
+                    res = await self._step("publication_reconcile", step, opts)
+                    history.append({"step": "reconcile", "state": res.state, "code": res.code})
+                    continue
                 tries += 1
                 if res.state == "DELIVERING":
                     await workflow.sleep(inp.stale_wait_s)

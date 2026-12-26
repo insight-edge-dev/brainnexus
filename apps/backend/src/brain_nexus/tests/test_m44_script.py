@@ -96,6 +96,19 @@ def test_a_wrong_form_is_sent_back_once(bad):
         ask(bad, bad)
 
 
+def test_a_repair_says_which_field_missed_which_limit():
+    """D-57: the provider never sees our length limits, and the first real thumbnail was held for one it was not told."""
+    res, m = ask(changed(pictures={**GOOD["pictures"], "opening": "A desk"}), GOOD)
+    told = m.asked[1].messages[-1].parts[-1].text
+    assert res.output.title == GOOD["title"] and "pictures.opening: string_too_short (at least 20 characters)" in told
+
+
+def test_a_picture_too_many_costs_no_piece():
+    extra = [*GOOD["pictures"]["points"], "none"]
+    res, m = ask(changed(pictures={**GOOD["pictures"], "points": extra}))
+    assert len(m.asked) == 1 and list(res.output.pictures.points) == GOOD["pictures"]["points"]
+
+
 def test_a_presenter_says_little_on_camera():
     short = changed(key_message={**GOOD["key_message"], "text": "A written limit keeps one bad trade small."},
                     closing="Write the limit down before you begin.")

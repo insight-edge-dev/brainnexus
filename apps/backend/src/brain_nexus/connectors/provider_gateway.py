@@ -164,6 +164,7 @@ class ProviderGateway:
     # independent BILLING_APPROVE record as the only spend limit, a live GO). Never relaxed by configuration.
     activation_required: bool = False
     provider_config_sha256: str | None = None
+    paid_files: Any = field(default=None, repr=False)  # the files real providers answered with (``PaidFileStore``)
     _factories: dict[str, Callable[[], ProviderAdapter]] = field(default_factory=dict, repr=False)
     _factory_ops: dict[str, frozenset[Operation]] = field(default_factory=dict, repr=False)
     _real_adapters: dict[str, ProviderAdapter] = field(default_factory=dict, repr=False)

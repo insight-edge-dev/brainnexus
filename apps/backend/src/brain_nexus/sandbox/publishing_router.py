@@ -46,7 +46,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.platforms.limits import quota_day
-from brain_nexus.publishing.youtube import quota
+from brain_nexus.publishing.youtube import from_approved, quota
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
@@ -427,6 +427,13 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     @pub.post("/jobs", status_code=201, response_model=PublicationJobView)
     def submit(body: PublicationJobCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
+        if body.approval_id and "title" not in body.content and body.format in from_approved.FORMATS:
+            # Mission 44: YouTube content without words asks for exactly the approved piece; it holds only the decisions
+            created, view = call(from_approved.plan, S(request).engine, p, approval_id=body.approval_id,
+                                 account_id=body.account_id, idempotency_key=key(request), decisions=body.content,
+                                 expect=(body.asset_sha256, body.format), not_before=body.not_before)
+            return JSONResponse(status_code=201 if created else 200,
+                                content=PublicationJobView.model_validate(view).model_dump(mode="json"))
         created, view = call(S(request).engine.submit, p, idempotency_key=key(request), account_id=body.account_id,
                              asset_sha256=body.asset_sha256, fmt=body.format, content=body.content,
                              content_version=body.content_version, not_before=body.not_before,

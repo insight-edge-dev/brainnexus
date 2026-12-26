@@ -188,6 +188,46 @@ def _wav(b: bytes) -> dict[str, Any]:
     return out
 
 
+_MP3_KBPS = {  # ISO 11172-3 / 13818-3, by (MPEG 1, layer)
+    (True, 1): (0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448),
+    (True, 2): (0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384),
+    (True, 3): (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+    (False, 1): (0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
+    (False, 2): (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+    (False, 3): (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)}
+_MP3_HZ = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+
+
+def _mp3(b: bytes) -> dict[str, Any]:
+    """The length by counting the frames (Mission 44, D-58: a presenter clip is planned by the length of its speech). A file
+    that is not frames from end to end gets no length: it is never guessed."""
+    i, frames, ms, first = 0, 0, 0.0, None
+    if b[:3] == b"ID3" and len(b) > 10:
+        i = 10 + (b[6] << 21 | b[7] << 14 | b[8] << 7 | b[9]) + (10 if b[5] & 0x10 else 0)
+    while i + 4 <= len(b) and b[i:i + 3] != b"TAG":
+        v, layer, rate, hz = b[i + 1] >> 3 & 3, 4 - (b[i + 1] >> 1 & 3), b[i + 2] >> 4, b[i + 2] >> 2 & 3
+        if b[i] != 0xFF or b[i + 1] & 0xE0 != 0xE0 or v == 1 or layer == 4 or rate in (0, 15) or hz == 3:
+            return {} if first is None or len(b) - i > 4096 else _mp3_out(first, ms)  # at most a trailing tag
+        per_s, one = _MP3_HZ[v][hz], v == 3
+        n = 384 if layer == 1 else 576 if layer == 3 and not one else 1152
+        kbps, pad = _MP3_KBPS[(one, layer)][rate], b[i + 2] >> 1 & 1
+        size = (12000 * kbps // per_s + pad) * 4 if layer == 1 else n // 8 * 1000 * kbps // per_s + pad
+        body = b[i:i + min(size, 200)]
+        if first is None:
+            first = (per_s, 1 if b[i + 3] >> 6 == 3 else 2)
+            if b"Xing" in body or b"Info" in body or b"VBRI" in body:  # the encoder's own index, no sound
+                i += size
+                continue
+        if i + size > len(b):
+            break
+        frames, ms, i = frames + 1, ms + n * 1000 / per_s, i + size
+    return _mp3_out(first, ms) if first and frames else {}
+
+
+def _mp3_out(first: tuple[int, int], ms: float) -> dict[str, Any]:
+    return {"duration_ms": int(ms), "sample_rate_hz": first[0], "channels": first[1], "audio_codec": "mp3"}
+
+
 def _boxes(b: bytes, start: int, end: int, budget: list[int]):
     i = start
     while i + 8 <= end and budget[0] > 0:
@@ -266,9 +306,9 @@ _SNIFF = (
     (lambda b: b[:4] == b"RIFF" and b[8:12] == b"WAVE", "wav", "audio/wav", "audio", _wav),
     (lambda b: b[4:8] == b"ftyp", "mp4", "video/mp4", "video", _mp4),
     (lambda b: _SVG_ROOT.search(b[:65536]) is not None, "svg", "image/svg+xml", "image", _svg),
-    # Batch 9 lane 4: provider speech (MP3). Header only: the duration is measured after decoding with FFmpeg.
+    # Batch 9 lane 4: provider speech (MP3)
     (lambda b: b[:3] == b"ID3" or (len(b) > 1 and b[0] == 0xFF and b[1] & 0xE0 == 0xE0 and b[1] & 0x06 != 0),
-     "mp3", "audio/mpeg", "audio", lambda b: {}),
+     "mp3", "audio/mpeg", "audio", _mp3),
     # final mission fm-4-media: WebM delivery profiles (EBML magic; header only, codecs come from the FFmpeg probe)
     (lambda b: b[:4] == b"\x1a\x45\xdf\xa3" and b"webm" in b[:64], "webm", "video/webm", "video", lambda b: {}),
 )

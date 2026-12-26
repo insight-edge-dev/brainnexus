@@ -32,7 +32,10 @@ from brain_nexus.media.rights import Provenance
 
 _SCOPE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
-MAX_ASSET_BYTES = 64 * 1024 * 1024  # sandbox bound per asset
+MAX_ASSET_BYTES = 64 * 1024 * 1024  # sandbox bound per asset that comes in from outside or goes out to a managed store
+# what the own renderer keeps between two steps: the joined shots of a Short with real photographs are nearly lossless
+# and larger than anything that is uploaded or delivered (Mission 44, D-61)
+MAX_WORK_BYTES = 512 * 1024 * 1024
 
 
 class AssetNotFound(LookupError):
@@ -89,7 +92,7 @@ class LocalAssetStore:
 
     def put(self, tenant_id: str, brand_id: str, data: bytes, provenance: Provenance, *, label: str = "",
             _fail_after_temp: bool = False) -> StoredAsset:
-        if len(data) > MAX_ASSET_BYTES:
+        if len(data) > MAX_WORK_BYTES:
             raise ValueError("asset exceeds the sandbox size bound")
         info = inspect_bytes(data)
         obj, meta = self._paths(tenant_id, brand_id, info.sha256)
@@ -205,5 +208,5 @@ def write_json_atomic(path: Path, obj: object) -> None:
     os.replace(tmp, path)
 
 
-__all__ = ["AssetCorrupted", "AssetNotFound", "LocalAssetStore", "MAX_ASSET_BYTES", "MediaStoreError", "StoreScopeError",
+__all__ = ["AssetCorrupted", "AssetNotFound", "LocalAssetStore", "MAX_ASSET_BYTES", "MAX_WORK_BYTES", "MediaStoreError", "StoreScopeError",
            "StoredAsset", "write_json_atomic"]

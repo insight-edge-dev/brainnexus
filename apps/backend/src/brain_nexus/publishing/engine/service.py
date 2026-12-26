@@ -255,6 +255,8 @@ class PublishingEngine:
             raise EngineError(422, "FORMAT_NOT_SUPPORTED", f"{platform} adapter does not declare format {fmt!r}",
                               {"declared": list(caps.formats)})
         now = self.clock()
+        if (measured := getattr(ad, "measured", None)) is not None:  # Mission 44: facts about a file are read, never typed
+            content = measured(tenant, brand, content, asset_sha256)
         if not_before is not None:
             nb = not_before if not_before.tzinfo else not_before.replace(tzinfo=timezone.utc)
             if nb <= now:
@@ -274,8 +276,9 @@ class PublishingEngine:
         if content.get("contains_synthetic_media") is False:
             from brain_nexus.media import media_status
 
+            file = content.get("media_sha256") or asset_sha256  # a piece's job carries the hash of its approval
             with self.db.scoped(tenant, brand) as conn:
-                made = media_status.of(conn, tenant, brand, [asset_sha256]).get(asset_sha256)
+                made = media_status.of(conn, tenant, brand, [file]).get(file)
             if made and made["origin"] == "REAL_AI_GENERATED":  # Mission 44: the declaration may never contradict the record
                 raise EngineError(422, "SYNTHETIC_MEDIA_NOT_DECLARED", "this file contains AI-generated media: declare "
                                   "altered or synthetic content")
@@ -285,6 +288,10 @@ class PublishingEngine:
                 aid = uuid.UUID(approval_id)
             except ValueError:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
+        with self.db.scoped(tenant, brand) as conn:
+            if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
+                                             "asset_sha256": asset_sha256, "content": content})):
+                raise EngineError(409, *bad)
         bkey = billable_key(platform, account_id, asset_sha256, content_version)
         rsha = _sha({"account": account_id, "asset": asset_sha256, "format": fmt, "content": content,
                      "version": content_version, "not_before": not_before, "approval": approval_id})
@@ -381,7 +388,7 @@ class PublishingEngine:
         return DeliveryContext(tenant_id=job["tenant_id"], brand_id=job["brand_id"], property_id=job["property_id"],
                                account_id=job["account_id"], job_id=str(job["job_id"]), attempt=attempt,
                                asset_sha256=job["asset_sha256"], content=dict(job["content"]), format=job["format"],
-                               actor_id=actor, synthetic=job["synthetic"])
+                               actor_id=actor, synthetic=job["synthetic"], receipt=job["receipt"])
 
     def _delivery_principal(self, p: Principal, job: dict[str, Any]) -> Principal:
         """The caller's authority narrowed to the job's exact scope (never widened): the gate checks exact scope."""
@@ -420,19 +427,51 @@ class PublishingEngine:
                             {"t": job["tenant_id"], "a": job["account_id"]}).scalar()
         if acct in ("suspended", "disabled", "archived"):
             return f"ACCOUNT_{str(acct).upper()}"
-        if job["platform"] == "whatsapp" and job["approval_id"] and conn.execute(text(
-                "SELECT approver_kind FROM approvals WHERE approval_id=:a"), {"a": job["approval_id"]}
-                ).scalar() == "HUMAN_PUBLICATION":
-            return "WAITS_FOR_RELEASE"  # Mission 44: a real update is never used up by a rehearsal delivery
-        return self._approval_reason(conn, job, p.actor_id)
+        if conn.execute(text(
+                "SELECT 1 FROM approvals WHERE tenant_id=:t AND brand_id=:b AND approver_kind='HUMAN_PUBLICATION'"
+                " AND (approval_id=:a OR asset_sha256=:h) LIMIT 1"),
+                {"t": job["tenant_id"], "b": job["brand_id"], "a": job["approval_id"], "h": job["asset_sha256"]}).first():
+            # Mission 44: a real piece is never used up by a rehearsal delivery, on no platform and also not by a job that
+            # names its hash without its approval
+            return "WAITS_FOR_RELEASE"
+        if (why := self._approval_reason(conn, job, p.actor_id)):
+            return why
+        bad = self._material(conn, job)
+        return bad[0] if bad else None
+
+    def _material(self, conn: Connection, job: dict[str, Any]) -> tuple[str, str] | None:
+        """The adapter's own check of every file a job would send (Mission 44): (code, sentence) or ``None``."""
+        fn = getattr(self.adapter(job["platform"]), "material", None)
+        return fn(conn, job) if fn is not None else None
 
     @staticmethod
     def _destination(ad: PlatformAdapter, job: dict[str, Any]) -> str | None:
         fn = getattr(ad, "destination", None)
         return fn(job["tenant_id"], job["account_id"]) if fn is not None else None
 
+    @staticmethod
+    def _request(dp: Principal, job: dict[str, Any], key: str) -> PublishRequest:
+        return PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
+                                          format=job["format"]),
+                              asset_sha256=job["asset_sha256"], idempotency_key=key, config_generation=1,
+                              mode=PublishMode.sandbox, author_id=job["created_by"], approval_id=job["approval_id"])
+
+    def _lookup_ctx(self, p: Principal, job: dict[str, Any], ad: PlatformAdapter) -> DeliveryContext:
+        """For a lookup. It never makes a publication; what it may still add to one that exists (the cover of a Short) needs
+        the same check as a delivery. A caller who may only look gets no guard: the adapter then adds nothing."""
+        attempt = max(1, job["attempts"])
+        ctx = self._ctx(job, p.actor_id, attempt)
+        try:
+            if "publisher" in p.roles:
+                dp = self._delivery_principal(p, job)
+                ctx.guard = self._guard(p, dp, job, ad, self._request(dp, job, f"pub:{job['job_id']}:{attempt}"),
+                                        job["attempts"], state="RECONCILE_REQUIRED")
+        except EngineError:
+            pass
+        return ctx
+
     def _guard(self, p: Principal, dp: Principal, job: dict[str, Any], ad: PlatformAdapter, req: PublishRequest,
-               attempt: int) -> Callable[[], None]:
+               attempt: int, state: str = "DELIVERING") -> Callable[[], None]:
         """The check made right before every request that could make the publication exist (Mission 44). Everything is
         read again: gate decision (kill switch, owner toggle, regulated and independent approval), the job itself, the
         approval of this hash, the account and its channel, the live flag. Also marks the attempt as alive."""
@@ -450,7 +489,7 @@ class PublishingEngine:
                 raise SendRefused("HOLD", "DESTINATION_CHANGED")
             with self.db.scoped(job["tenant_id"], job["brand_id"]) as conn:
                 cur = self._job(conn, job["tenant_id"], str(job["job_id"]), lock=True)
-                if cur["state"] != "DELIVERING" or cur["attempts"] != attempt:
+                if cur["state"] != state or cur["attempts"] != attempt:
                     raise SendRefused("HOLD", "ATTEMPT_SUPERSEDED")
                 if any(cur[k] != job[k] for k in same):
                     raise SendRefused("HOLD", "JOB_CHANGED")
@@ -522,11 +561,7 @@ class PublishingEngine:
             job = self._set(conn, job, p.actor_id, "DELIVERING", None, "attempt_started", attempts=attempt,
                             gate_key=gate_key, destination_ref=job["destination_ref"] or dest,
                             detail={"attempt": attempt})
-        req = PublishRequest(route=Route(scope=dp.scope, platform=job["platform"], account_id=job["account_id"],
-                                         format=job["format"]),
-                             asset_sha256=job["asset_sha256"], idempotency_key=gate_key, config_generation=1,
-                             mode=PublishMode.sandbox, author_id=job["created_by"],
-                             approval_id=job["approval_id"])
+        req = self._request(dp, job, gate_key)
         ctx.guard = self._guard(p, dp, job, ad, req, attempt)
         delivery = _GateDelivery(ad, ctx)
         outcome = self.gate.publish(dp, req, delivery=delivery)  # the sole delivery gateway
@@ -610,7 +645,7 @@ class PublishingEngine:
         if job["state"] != "RECONCILE_REQUIRED":
             raise EngineError(409, "NOT_RECONCILABLE", f"publication job is {job['state']}")
         ad = self.adapter(job["platform"])
-        ctx = self._ctx(job, p.actor_id, max(1, job["attempts"]))
+        ctx = self._lookup_ctx(p, job, ad)
         r = ad.reconcile(ctx, platform_ref=job["platform_ref"])
         extra: dict[str, Any] = {}
         if r.found is True:
@@ -657,7 +692,7 @@ class PublishingEngine:
                 raise EngineError(409, "MANUAL_RELEASE_OPEN", "a person holds the work order of this update: record its "
                                   "receipt, or that it was not posted")
         ad = self.adapter(job["platform"])
-        ctx = self._ctx(job, p.actor_id, max(1, job["attempts"]))
+        ctx = self._lookup_ctx(p, job, ad)
         extra: dict[str, Any] = {}
         if published:
             if not platform_ref:

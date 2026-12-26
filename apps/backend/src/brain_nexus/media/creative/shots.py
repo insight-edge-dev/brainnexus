@@ -372,8 +372,12 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
     wide = _aspect(s) == "16:9"
     dark = _dark(s)
     tones = s.under_tones or GREY
+    ground = ""
+    if s.presenter_framed:  # the clip fills the upper part, the brand's deep colour carries the words
+        ground = (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:'
+                  f'{_colours(s, 0)[0]}"></div>')
     if not sh.head:
-        return _shade(s, a.low, _strength(tones, dark), fade=260 * u) + quiet(s, a, WHITE)
+        return ground + ("" if ground else _shade(s, a.low, _strength(tones, dark), fade=260 * u)) + quiet(s, a, WHITE)
     tw = min(a.w, s.width * 0.42) if wide else a.w
     top = s.height * (H_FRAMED if s.presenter_framed else min(0.52, s.face_low or FACE_LOW)) + 30 * u
     room = (a.low - a.y) * 0.8 if wide else a.low - 26 * u - top
@@ -384,10 +388,6 @@ def presenter(s: PageSpec, a: Area, sh: Shot) -> str:
         s, "headline", sh.head, px, lines=4, highlight=sh.highlight), just="center" if wide or s.presenter_framed else "flex-end", gap=20 * u)
     shade = "" if s.presenter_framed else _side_shade(s, a.x + tw, _strength(tones, dark), fade=s.width * 0.24) if wide else \
         _shade(s, y + 30 * u, _strength(tones, dark), fade=380 * u)
-    ground = ""
-    if s.presenter_framed:  # the clip fills the upper part, the brand's deep colour carries the words
-        ground = (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:'
-                  f'{_colours(s, 0)[0]}"></div>')
     return ground + shade + _on_dark(s, words) + quiet(s, a, WHITE)
 
 

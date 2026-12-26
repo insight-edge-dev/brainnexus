@@ -37,15 +37,16 @@ def script() -> dict:
 
 
 def piece(env, admin_engine, *, kind="HUMAN_PUBLICATION", decision="GO", files=1, synthetic=False, source="provider_generated",
-          words_kind="real", approved_sha=None, account_brand=B, cleared=True, mime="image/png", with_script=True, late=False):
+          words_kind="real", approved_sha=None, account_brand=B, cleared=True, mime="image/png", with_script=True, late=False,
+          data=None, also=()):
     """(approval id, channel, script, file bytes) of a finished production run."""
     s = script() if with_script else None
     aid, eid, made = uuid.uuid4(), uuid.uuid4(), []
     for _ in range(files):
-        data = b"\x89PNG " + uuid.uuid4().bytes
-        R._file(admin_engine, synthetic=synthetic, source=source, cleared=cleared, sha=env["assets"].add(data), mime=mime,
+        one = data or b"\x89PNG " + uuid.uuid4().bytes
+        R._file(admin_engine, synthetic=synthetic, source=source, cleared=cleared, sha=env["assets"].add(one), mime=mime,
                 prov={"provider_id": "openai", "request_id": "req-1"} if source == "provider_generated" else {})
-        made.append(data)
+        made.append(one)
     shas = [hashlib.sha256(d).hexdigest() for d in made]
     sha = approved_sha or (piece_sha(s["sha256"], shas) if s else "1" * 64)
     account = WA._wa_account(admin_engine, f"m44from-{uuid.uuid4().hex[:8]}", brand=account_brand, prop=PROP if account_brand == B else None)
@@ -53,7 +54,7 @@ def piece(env, admin_engine, *, kind="HUMAN_PUBLICATION", decision="GO", files=1
               "stages": [{"index": 6, "key": "script_generation", "status": "PASS", "provenance": {"kind": words_kind}},
                          {"index": 14, "key": "video_composition", "status": "PASS",
                           "evidence": {"design": {"main_sha256": shas, "media_origin": "REAL_AI_GENERATED"}},
-                          "media": [{"asset_sha256": x, "synthetic": synthetic} for x in shas]}]}
+                          "media": [{"asset_sha256": x, "synthetic": synthetic} for x in [*shas, *also]]}]}
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text(

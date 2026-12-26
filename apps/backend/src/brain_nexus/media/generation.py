@@ -19,6 +19,7 @@ Each piece is one gateway run (``run_id``), so its requests, their cost and thei
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -204,8 +205,10 @@ def _avatar(choices: Choices, consents: Mapping[str, Any], brand: str, use: str,
 
 def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, selection: Any, choices: Choices,
             correlation_id: str, retakes: Mapping[str, int] | None = None, long_form: bool = False,
-            gw: Any = None, content_type: str = "", max_microcredits: int | None = None) -> dict[str, Any]:
-    """One prepared request per need (``benchmark.live.PreparedSample``), or the reason it cannot be prepared."""
+            gw: Any = None, content_type: str = "", max_microcredits: int | None = None, same: str | None = None
+            ) -> dict[str, Any]:
+    """One prepared request per need (``benchmark.live.PreparedSample``), or the reason it cannot be prepared. ``same``: the
+    name of the piece by its words (``piece_name``), so that another try of it asks for its pictures under the same order."""
     from brain_nexus.connectors.provider_gateway import estimate_request
     from brain_nexus.media import clip_tasks as ct
     from brain_nexus.media import provider_routing as pr
@@ -213,6 +216,7 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
     from brain_nexus.media import provider_tasks as pt
     from brain_nexus.media import video_tasks as vt
     from brain_nexus.media import voice_tasks as vo
+    from brain_nexus.media.benchmark import live as L
     from brain_nexus.media.benchmark.live import PreparedSample
     from brain_nexus.media.render import presenter_video as pv
 
@@ -268,11 +272,21 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
                 held(n, prov, "PROMPT_TOO_LONG")
                 continue
             w, h = pt.provider_image_size(n.width or 1024, n.height or 1024)
-            p = pt.prepare_image(pt.ImageTask(
-                task_id=_task(brief_id, n) + (f"-v{variant}" if variant else ""), brief=n.text, width=w, height=h,
-                quality=QUALITY, purpose="thumbnail" if n.purpose == "thumbnail" else
-                "scene_still" if n.purpose in ("scene", "b_roll") else "feed_visual"), provider_id=prov, run_id=run,
-                **about)
+
+            def picture(name: str, n: AssetNeed = n, w: int = w, h: int = h, prov: str = prov) -> Any:
+                return pt.prepare_image(pt.ImageTask(
+                    task_id=name + (f"-v{variant}" if variant else ""), brief=n.text, width=w, height=h,
+                    quality=QUALITY, purpose="thumbnail" if n.purpose == "thumbnail" else
+                    "scene_still" if n.purpose in ("scene", "b_roll") else "feed_visual"), provider_id=prov, run_id=run,
+                    **about)
+
+            # like speech and clips (``billable_key``): a picture of the same piece is one order, whichever try asks for it;
+            # where that order failed for another try, this one asks in its own name (its own failure stays a failure)
+            p = picture(_task(same or brief_id, n))
+            if same and gw is not None and L._priors(gw, tenant, brand, {n.need_id: PreparedSample(
+                    n.need_id, prov, p.request, p.status, p.reason)}).get(n.need_id, "").startswith(("FAILED", "RECONCILED")) \
+                    and p.request.idempotency_key not in {x["request_key"] for x in links(gw.db, tenant, brand, brief_ids=[brief_id])}:
+                p = picture(_task(brief_id, n))
             out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, {
                 "route": pr.choose(pr.Ask("artwork", content_type), selection).record()})
         elif n.role == "narration":
@@ -370,6 +384,12 @@ def _with_speech(gw: Any, tenant: str, brand: str, clip: Any, said: Any, *, agai
     return PreparedSample(clip.sample_id, clip.provider_id, p.request, p.status, p.reason, p.spec_sha256, clip.detail)
 
 
+def piece_name(needs: Iterable[Need], brand: str) -> str:
+    """The piece by everything it orders: the same words, voices and picture ideas are the same piece."""
+    said = sorted((n.need_id, n.role, n.text) for n in needs)
+    return f"piece-{hashlib.sha256(json.dumps([brand, said], ensure_ascii=False).encode()).hexdigest()[:24]}"
+
+
 def _task(brief_id: str, n: Need) -> str:
     return f"{brief_id}-{n.need_id.replace(':', '-')}"[:58]
 
@@ -458,7 +478,7 @@ def plan(gw: Any, principal: Any, needs: Sequence[Need], *, brief_id: str, max_m
     prepared = prepare(needs, tenant=t, brand=b, brief_id=brief_id, selection=sel, choices=choices,
                        correlation_id=correlation_id, retakes=retakes,
                        long_form=str(content_type or "").startswith("longform"), gw=gw,
-                       content_type=str(content_type or ""), max_microcredits=max_microcredits)
+                       content_type=str(content_type or ""), max_microcredits=max_microcredits, same=piece_name(needs, b))
     prior = L._priors(gw, t, b, prepared)
     est = _estimates(gw, prepared, prior)
     kept, dropped = _fit(needs, prepared, est, max_microcredits, prior)
@@ -590,9 +610,10 @@ def _keep(gw: Any, principal: Any, store: Any, asset: Any, it: Item, role: str) 
         if reader is None:
             raise LookupError("no reader")
         ing = pa.ingest_gateway_asset(store, t, b, asset, reader, as_of=format_utc(utc_now_ms()), role=ASSET_ROLE[role])
-    except (LookupError, ValueError, OSError, pa.ProviderMediaError) as e:
+    except Exception as e:  # noqa: BLE001 - whatever refuses the file, the order is paid: it is said, never raised
         it.status = "FAILED"
-        it.reason = f"PAID_BUT_NOT_STORED: {getattr(e, 'code', type(e).__name__)}; a new purchase needs a person"
+        it.reason = (f"PAID_BUT_NOT_STORED: {getattr(e, 'code', type(e).__name__)}; the file {asset.sha256[:12]} is kept with the "
+                     "paid files if it arrived; the same order reads it again and pays nothing")
         return
     it.status, it.asset_sha256, it.duration_ms = "READY", ing.sha256, ing.duration_ms
 
@@ -622,7 +643,8 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
                                 roles={speech.asset_sha256: ASSET_ROLE["narration"]})
         if speech.status != "READY" or not speech.duration_ms:
             it.status = "UNCERTAIN" if speech.status == "UNCERTAIN" else "FAILED"
-            it.reason = f"SPEECH_{speech.status}: {speech.reason or 'its length could not be measured'}"
+            it.reason = "SPEECH_LENGTH_UNKNOWN: the finished speech is stored, but its length could not be measured" \
+                if speech.status == "READY" else f"SPEECH_{speech.status}: {speech.reason}"
             return
         if vt.audio_duration_bound_s(speech.duration_ms, billing_increment_s=pv._increment()) > \
                 plan.prepared[n.need_id].request.max_output_units:

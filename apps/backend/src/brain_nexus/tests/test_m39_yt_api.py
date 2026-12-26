@@ -59,7 +59,7 @@ CFG = {"GOOGLE_CLIENT_ID": "m39-test-client.apps.googleusercontent.com", "GOOGLE
 U = "https://www.googleapis.com/auth/"
 VIDEO = os.urandom(CHUNK_QUANTUM * 2 + 777)
 VIDEO_SHA = hashlib.sha256(VIDEO).hexdigest()
-THUMB = os.urandom(5000)
+THUMB = b"\xff\xd8\xff\xc0\x00\x11\x08\x02\xd0\x05\x00" + os.urandom(5000)  # JPEG frame header: 1280x720
 THUMB_SHA = hashlib.sha256(THUMB).hexdigest()
 
 
@@ -200,10 +200,10 @@ def test_oauth_state_replay_actor_expiry_and_redirect_checks(env, admin_engine):
     assert st2["purpose"] == "reconnect"
     r2 = c.post("/sandbox/v1/youtube/oauth/callback", headers=H2, json={"state": st2["state"], "code": "x"})
     assert r2.status_code == 403 and r2.json()["error_code"] == "OAUTH_ACTOR_MISMATCH"
-    # expired
+    # expired (by a minute: the clocks of the database container and of the application may differ by a second)
     st3 = c.post(f"/sandbox/v1/youtube/accounts/{aid}/oauth/start", headers=H, json={}).json()
     with admin_engine.begin() as a:
-        a.execute(text("UPDATE youtube_oauth_sessions SET expires_at=now() - interval '1 second'"
+        a.execute(text("UPDATE youtube_oauth_sessions SET expires_at=now() - interval '1 minute'"
                        " WHERE session_id=:i"), {"i": st3["session_id"]})
     r3 = c.post("/sandbox/v1/youtube/oauth/callback", headers=H, json={"state": st3["state"], "code": "x"})
     assert r3.status_code == 400 and r3.json()["error_code"] == "OAUTH_STATE_EXPIRED"

@@ -1464,7 +1464,12 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
 
     style = resolve_style(brand_id, template_id)
     hue_for = {s: hue_bucket(derive_palette(style.palette, s).background) for s in SCHEMES}
-    designs = plan_variations(len(requests), eligible, seed=f"{batch_id}|{seed}", hue_for=hue_for)
+    look = batch_id
+    if len(requests) == 1 and requests[0].copy_override and requests[0].copy_override.script_ref.startswith("production-run:"):
+        # the look follows from the words, not from the number of the run that shows them: another try is the same piece
+        same = requests[0].copy_override.model_copy(update={"script_ref": "production-run"})
+        look = "bt-" + _h(tenant_id, brand_id, seed, requests[0].model_copy(update={"copy_override": same}).identity())
+    designs = plan_variations(len(requests), eligible, seed=f"{look}|{seed}", hue_for=hue_for)
     used_hooks: dict[str, set[str]] = {}
     briefs: list[StructuredCreativeBrief] = []
     hs = int(_h(seed, n=8), 16)

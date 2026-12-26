@@ -254,6 +254,34 @@ export interface DeliverableRow {
   heldStages: string[];
   repair: string | null;
   humanAcceptance: "PENDING";
+  /** Why it was not finished, and the words that were written for it. */
+  blocked: string | null;
+  /** Put together after the run, from the files the run had bought. */
+  finishedLater: boolean;
+  words: PieceWords | null;
+}
+
+export interface PieceWords {
+  title: string;
+  hook: string | null;
+  keyMessage: string | null;
+  points: { heading: string | null; text: string }[];
+  closing: string | null;
+  notice: string | null;
+  pictures: string[];
+}
+
+function wordsOf(v: unknown): PieceWords | null {
+  if (!isObj(v) || !str(v.title)) return null;
+  return {
+    title: str(v.title) as string,
+    hook: str(v.hook),
+    keyMessage: str(v.key_message),
+    points: (Array.isArray(v.points) ? v.points.filter(isObj) : []).map((x) => ({ heading: str(x.heading), text: str(x.text) ?? "" })),
+    closing: str(v.closing),
+    notice: str(v.notice),
+    pictures: (Array.isArray(v.pictures) ? v.pictures : []).flatMap((x) => (str(x) ? [str(x) as string] : [])),
+  };
 }
 
 function criteriaOf(v: unknown): Criterion[] {
@@ -285,7 +313,7 @@ export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> |
     const held = content && Array.isArray(content.held_stages) ? content.held_stages.filter(isObj) : [];
     return {
       deliverableId: d.deliverable_id,
-      title: d.title,
+      title: (s ? str(s.title) : null) ?? d.title,
       category: d.category,
       formatKey: d.format_key,
       platform: d.platform,
@@ -316,6 +344,9 @@ export function deliverableRows(def: Pick<BenchmarkDefinition, "deliverables"> |
       heldStages: held.map((h) => `${String(h.index ?? "?")}: ${str(h.status) ?? NOT_REPORTED}${str(h.reason) ? ` (${str(h.reason)})` : ""}`),
       repair: repair ? (num(repair.attempts_used) !== null ? `${num(repair.attempts_used)} of ${num(repair.max_attempts) ?? NOT_REPORTED} attempt(s)` : `repair ${str(repair.status) ?? NOT_REPORTED}`) : null,
       humanAcceptance: "PENDING",
+      blocked: s && s.status === "BLOCKED" ? (str(s.message) ?? str(s.error_code)) : null,
+      finishedLater: !!s && s.finished_after_run === true,
+      words: s ? wordsOf(s.words) : null,
     };
   });
 }

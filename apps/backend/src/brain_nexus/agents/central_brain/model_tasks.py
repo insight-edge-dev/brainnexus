@@ -296,6 +296,16 @@ def provenance_errors(output: BaseModel, allowed: set[str]) -> list[str]:
     return errs
 
 
+def _limit(err: Any) -> str:
+    """The limit of our own schema that was missed: the provider's schema subset does not carry the length limits, so a
+    repair would otherwise ask for something it cannot know (D-57). Never a value of the answer."""
+    c = err.get("ctx") or {}
+    said = [f"{word} {c[k]}" for k, word in (("min_length", "at least"), ("max_length", "at most"), ("ge", "at least"),
+                                             ("le", "at most")) if isinstance(c.get(k), int)]
+    unit = " characters" if str(err.get("type")).startswith("string_") else " items" if "length" in str(c) else ""
+    return f" ({', '.join(said)}{unit})" if said else ""
+
+
 def validate_output(task: ModelTask, resp: ProviderResponse, allowed: set[str]) -> tuple[BaseModel | None, list[str]]:
     """Schema + provenance validation. Error strings carry locations/types only (no output values)."""
     data: Any = resp.output_json
@@ -309,7 +319,7 @@ def validate_output(task: ModelTask, resp: ProviderResponse, allowed: set[str]) 
     try:
         out = task.output_model.model_validate(data)
     except ValidationError as e:
-        return None, [f"{'.'.join(str(x) for x in err['loc']) or '$'}: {err['type']}" for err in e.errors()]
+        return None, [f"{'.'.join(str(x) for x in err['loc']) or '$'}: {err['type']}{_limit(err)}" for err in e.errors()]
     errs = provenance_errors(out, allowed)
     return (None, errs) if errs else (out, [])
 
@@ -444,8 +454,9 @@ def _problem(err: str) -> so.Problem:
     """An error string of our own validator (``"<location>: <type>"``) as a structured_output problem (no values)."""
     path, _, rule = err.partition(": ")
     rule = rule or err
-    cls: so.ProblemClass = _PYDANTIC_CLASS.get(rule, "WRONG_TYPE" if rule.endswith("_type") or
-                                               rule.endswith("_parsing") else "OTHER")
+    name = rule.split(" (", 1)[0]
+    cls: so.ProblemClass = _PYDANTIC_CLASS.get(name, "WRONG_TYPE" if name.endswith("_type") or
+                                               name.endswith("_parsing") else "OTHER")
     if "not valid JSON" in rule:
         cls = "MALFORMED_JSON"
     elif "not a JSON object" in rule:

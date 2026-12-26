@@ -203,10 +203,11 @@ class OpenAIAdapter:
     supported_operations = SUPPORTED
 
     def __init__(self, config: OpenAIAdapterConfig | None = None, *, client_factory: ClientFactory | None = None,
-                 asset_sink: AssetSink | None = None, asset_reader: AssetReader | None = None):
+                 asset_sink: AssetSink | None = None, asset_reader: AssetReader | None = None,
+                 asset_store: MockAssetStore | None = None):
         self.config = config or OpenAIAdapterConfig()
         self.provider_id = self.config.provider_id
-        store = MockAssetStore(synthetic=False) if asset_sink is None or asset_reader is None else None
+        store = (asset_store or MockAssetStore(synthetic=False)) if asset_sink is None or asset_reader is None else None
         self._sink: AssetSink = asset_sink or store.sink  # type: ignore[union-attr]
         self._reader: AssetReader = asset_reader or store.reader  # type: ignore[union-attr]
         self._literals = _sdk_literals()
@@ -242,6 +243,11 @@ class OpenAIAdapter:
         raise TypeError("OpenAIAdapter is not serialisable (holds a credentialed client)")
 
     # ---- protocol -------------------------------------------------------------------------------------------------
+    @property
+    def asset_reader(self) -> AssetReader:
+        """The bytes behind an answer's ``asset`` (the same name on every real adapter, D-56)."""
+        return self._reader
+
     def health(self) -> dict[str, Any]:
         """Static self-report; no network call."""
         return {
