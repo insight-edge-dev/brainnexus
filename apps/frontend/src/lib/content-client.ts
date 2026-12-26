@@ -8,8 +8,11 @@
  * this module adds is display: the lifecycle tone, the portal navigation and the route guard are UX, never security.
  */
 import type {
+  PaidOffer,
   ContentActionOut,
+  ContentArchiveIn,
   ContentAsset,
+  ContentBoard,
   ContentDecisionIn,
   ContentItemDetail,
   ContentItemList,
@@ -23,7 +26,7 @@ import type {
   PortalMe,
   PublishedList,
 } from "../contracts/generated";
-import { qs } from "./multiclient-client";
+import { intentKey, qs } from "./multiclient-client";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type { ContentActionOut, ContentAsset, ContentItemDetail, ContentItemList, ContentItemSummary, ContentOverview, PortalMe, PublishedList };
@@ -107,12 +110,27 @@ export interface ContentFilters {
   /** YYYY-MM-DD (exclusive, UTC). */
   created_to?: string;
   q?: string;
+  /** One step of the lifecycle (content-view.ts STEPS). */
+  phase?: string;
+  /** Only archived pieces; without it only the others. */
+  archived?: boolean;
   limit?: number;
   offset?: number;
 }
 
 /** The list query string: repeated `status`, dates validated before any request is made. */
 export function listQuery(f: ContentFilters): string {
+  const u = filterParams(f);
+  for (const s of f.status ?? []) if ((CONTENT_STATUSES as readonly string[]).includes(s)) u.append("status", s);
+  if (f.phase) u.set("phase", f.phase);
+  if (f.archived) u.set("archived", "true");
+  u.set("limit", String(Math.max(1, Math.min(100, f.limit ?? 25))));
+  u.set("offset", String(Math.max(0, f.offset ?? 0)));
+  return `?${u.toString()}`;
+}
+
+/** What narrows the list and the steps alike. */
+function filterParams(f: ContentFilters): URLSearchParams {
   const u = new URLSearchParams();
   const t = tenant(f.tenant_id);
   if (t) u.set("tenant_id", t);
@@ -120,7 +138,6 @@ export function listQuery(f: ContentFilters): string {
     const v = f[k]?.trim();
     if (v) u.set(k, v);
   }
-  for (const s of f.status ?? []) if ((CONTENT_STATUSES as readonly string[]).includes(s)) u.append("status", s);
   for (const k of ["created_from", "created_to"] as const) {
     const v = f[k]?.trim();
     if (!v) continue;
@@ -129,17 +146,40 @@ export function listQuery(f: ContentFilters): string {
   }
   const q = f.q?.trim();
   if (q) u.set("q", q.slice(0, 200));
-  u.set("limit", String(Math.max(1, Math.min(100, f.limit ?? 25))));
-  u.set("offset", String(Math.max(0, f.offset ?? 0)));
-  return `?${u.toString()}`;
+  return u;
 }
 
 const T = (t: string | null | undefined) => ({ tenant_id: tenant(t) });
+
+/**
+ * The next version of a piece, made for real. `run`: only as long as this run is the piece's current version, so that a page
+ * that is out of date never replaces a newer version.
+ */
+export function nextVersionApi(contentId: string, tenant: string | null, run?: string) {
+  let version = 0;
+  return {
+    offer: async () => {
+      const d = await contentApi.get(contentId, tenant);
+      if (run && d.production_run_id !== run) throw new SandboxApiError(`This piece has a newer version (${d.version}). Open the piece to go on from there.`, 409, "NEWER_VERSION", null, false);
+      version = d.actions.expected_version;
+      return contentApi.regenerateOffer(contentId, tenant, version);
+    },
+    start: async ({ confirm, max_microcredits, code }: { confirm: boolean; max_microcredits: number; code?: string | null }, key: string) => {
+      const r = await contentApi.regenerate(contentId, tenant, { expected_version: version, paid: { confirm, max_microcredits, code } }, key);
+      return { run_id: r.production_run_id ?? "" };
+    },
+  };
+}
 
 export const contentApi = {
   /** Portal and permission summary of the calling principal (the shell; every endpoint still enforces its own rule). */
   portalMe: () => sandboxGet<PortalMe>("portal/me"),
   list: (f: ContentFilters) => sandboxGet<ContentItemList>(`content/items${listQuery(f)}`),
+  /** Every step from the idea to what was learned, with the newest pieces of each. */
+  board: (f: ContentFilters) => {
+    const s = filterParams(f).toString();
+    return sandboxGet<ContentBoard>(`content/board${s ? `?${s}` : ""}`);
+  },
   get: (contentId: string, tenantId: string | null, version?: number | null) =>
     sandboxGet<ContentItemDetail>(`content/items/${cid(contentId)}${qs({ ...T(tenantId), version: version ?? undefined })}`),
   /** The one lifecycle of a content item, or of a content request (`rq-<request id>`). */
@@ -158,8 +198,15 @@ export const contentApi = {
     sandboxPost<ContentActionOut>(`content/items/${cid(contentId)}/reject${qs(T(tenantId))}`, body, key),
   requestRevision: (contentId: string, tenantId: string | null, body: ContentRevisionIn, key: string) =>
     sandboxPost<ContentActionOut>(`content/items/${cid(contentId)}/revision${qs(T(tenantId))}`, body, key),
+  /** What the next version costs at most when real providers make it. Orders nothing. */
+  regenerateOffer: (contentId: string, tenantId: string | null, expectedVersion: number) =>
+    sandboxPost<PaidOffer>(`content/items/${cid(contentId)}/regenerate/offer${qs(T(tenantId))}`, { expected_version: expectedVersion }, intentKey("paid-version-offer")),
   regenerate: (contentId: string, tenantId: string | null, body: ContentRegenerateIn, key: string) =>
     sandboxPost<ContentActionOut>(`content/items/${cid(contentId)}/regenerate${qs(T(tenantId))}`, body, key),
+  archive: (contentId: string, tenantId: string | null, body: ContentArchiveIn, key: string) =>
+    sandboxPost<ContentActionOut>(`content/items/${cid(contentId)}/archive${qs(T(tenantId))}`, body, key),
+  restore: (contentId: string, tenantId: string | null, body: ContentArchiveIn, key: string) =>
+    sandboxPost<ContentActionOut>(`content/items/${cid(contentId)}/restore${qs(T(tenantId))}`, body, key),
 };
 
 /** Same-origin BFF URL of one asset of one item (the backend serves it only if the item in scope records it). */

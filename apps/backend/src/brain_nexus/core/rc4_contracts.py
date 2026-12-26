@@ -147,6 +147,10 @@ class K03MemoryRecord(_Contract):
     tags: tuple[str, ...]
     content_sha256: str | None
     created_by: str | None
+    confidence: Literal["low", "medium", "high"] | None
+    confidence_reason: str | None
+    expires_at: str | None
+    retention_rule: Literal["until_replaced", "until_end_date"] | None
 
 
 # ---- K07: a decision / approval record (approvals row) --------------------------------------------------------------
@@ -196,6 +200,7 @@ class K09Links(_Contract):
     evaluation_sha256: str
     governance_receipt_sha256: str
     dossier_sha256: str
+    memory_scope: dict[str, str]
 
 
 class K09ActivePointer(_Contract):
@@ -388,6 +393,7 @@ class K19UsageRecord(_Contract):
     occurred_at: str
     record_sha256: str
     recorded_by: str
+    provider_account_ref: str | None = None
     created_at: str
 
 
@@ -614,16 +620,16 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _x("owner", "created_by records the author; there is no reviewer/owner field"),
         _m("version", "version", "integer"),
         _m("source_refs", "source_ref", "string", "one source reference per row"),
-        _x("confidence"),
+        _m("confidence", ("confidence", "confidence_reason"), "string|null", "stated by the person who added the entry"),
         _m("valid_from", "created_at", "string", "creation time; no separate validity start"),
-        _x("expires_at"),
-        _x("retention_rule"),
+        _m("expires_at", "expires_at", "string|null", "null: the entry has no end date"),
+        _m("retention_rule", "retention_rule", "string|null", "until_replaced or until_end_date"),
         _x("acl", "access is enforced server-side by forced RLS on tenant and brand, not by a per-record ACL"),
         _m("supersedes", "supersedes", "string|null"),
     ),
     "K04": (
         _m("opportunity_id", "opportunity_id", "string"),
-        _x("stream"),
+        _m("stream", ("stream", "stream_reason"), "string|null", "from the kind and the lifetime of the signal"),
         _x("keyword_cluster", "topic is a single verified topic, not a cluster of intents and phrases"),
         _x("demand_window"),
         _x("sources", "the opportunity references its verified dossier (dossier_id, signal_id), which holds the "
@@ -708,7 +714,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("platform", "platform", "string"),
         _x("metric_name", "the catalog key is the only name; no official definition name is carried"),
         _m("unit", "unit", "string"),
-        _x("numerator_denominator"),
+        _m("numerator_denominator", ("numerator", "denominator"), "number|null", "of a rate, when its source gives them"),
         _m("scope", ("channel_id", "window_start_at", "window_end_at"), "string",
            "channel (account) plus period; no property or asset scope"),
         _m("observation_time", ("window_start_at", "window_end_at"), "string", "bounds of the observed period"),
@@ -721,7 +727,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
            "fact does not"),
         _x("coverage", "missing_reason explains a missing value only"),
         _m("formula_version", "definition_version", "integer"),
-        _x("confidence"),
+        _m("confidence", ("confidence", "confidence_reason"), "string|null", "of an estimate only"),
         _m("source_ref", ("evidence_ref", "record_id"), "string"),
         _x("conversion_event_id"),
     ),
@@ -731,7 +737,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _m("prompt_version", ("version_id", "prompt_sha256"), "string"),
         _m("model_profile", "links.model_route", "string", "always the zero-spend mock route in the sandbox"),
         _m("tools_allowlist", "links.tools", "array"),
-        _x("memory_scope", "the prompt's scope section is text; no typed memory read/write policy"),
+        _m("memory_scope", "links.memory_scope", "object", "the engine's rule for every step"),
         _m("input_schema", "links.input_schema", "string|null"),
         _m("output_schema", "links.output_schema", "string|null"),
         _m("evaluation_suite", "links.evaluation_sha256", "string", "digest of the independent evaluation record"),
@@ -768,7 +774,7 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _x("ai_use_allowed"),
         _m("credential_ref", ("grant.credential_ref", "grant.ref_fingerprint"), "string|null",
            "a vault reference only; the secret value is never seen"),
-        _x("retention_rule"),
+        _m("retention_rule", "grant.retention_rule", "string|null", "stated in the request, covered by its approval"),
         _x("revocation_state", "the grant is PROPOSED or DENY; the current grant's ACTIVE/REVOKED status is an "
            "input, not on this record"),
     ),
@@ -853,7 +859,8 @@ ENTRIES: dict[str, tuple[Entry, ...]] = {
         _x("inr_cost_micropaisa", "computed from FX evidence at read time, not stored", tier=_P),
         _x("rate_version", tier=_P), _x("fx_ref", tier=_P),
         _m("outcome", "outcome", "string", "SUCCEEDED/FAILED/INCOMPLETE", tier=_P),
-        _x("valuation", tier=_P), _x("provider_account_ref", tier=_P),
+        _x("valuation", tier=_P), _m("provider_account_ref", "provider_account_ref", "string|null",
+                                              "a reference to the account, never a key", tier=_P),
     ),
     "K20": (
         _m("event_id", "transaction_id", "string", "the append-only entry is the event (same id as payload entry_id)"),

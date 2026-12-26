@@ -32,7 +32,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import (
     CTA_PATTERNS,
     FINANCE_DISCLAIMER,
@@ -403,6 +403,7 @@ class CopyInput(SkillModel):
     points: tuple[CopyPoint, ...] = Field(min_length=1)
     financial: bool
     caption_limit_chars: int = Field(ge=200, le=5000)
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class CopyOutput(SkillModel):
@@ -425,6 +426,7 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
     rt.use_tool("native format templates")
     by_id = {p.item_id: p for p in inp.points}
     n = len(inp.slide_plan)
+    last_words = brand_voice.say(inp.voice, "note_closing", CLOSING_BODY)
     footer_full = FINANCE_DISCLAIMER if inp.financial else ""
     slides: list[SlideCopy] = []
     dropped: list[str] = []
@@ -449,7 +451,7 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
             headline, body, support = inp.title, wording.line(COVER_BODY.format(n=n), inp.topic), ("template:cover",)
         else:
             headline, body, support = (wording.line(CLOSING_HEADLINE, wording.label("recap") or inp.title),
-                                       wording.line(CLOSING_BODY, wording.closing(inp.topic)), ("template:closing",))
+                                       wording.line(last_words, wording.closing(inp.topic)), ("template:closing",))
         gen = rt.generate(f"Copy for slide {item.slide_no}/{n}: {headline}")
         refs.append("mock:" + hashlib.sha256(gen.output.encode()).hexdigest()[:16])
         alt = wording.line(f"Image {item.slide_no} of {n}. Text: {headline}. {body} Simple flat illustration, no people.",
@@ -471,8 +473,9 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
     if inp.format == "carousel" and slides and slides[0].role == "cover":
         sentences = [DraftSentence(text=wording.line(COVER_BODY.format(n=total), inp.topic), support=("template:cover",))
                      if d.support == ("template:cover",) else d for d in sentences]
-    intro = wording.line(f"A short learning note on {inp.topic}.", inp.topic)
-    closing = wording.line(CLOSING_BODY if inp.format == "carousel" else "Save this note and review it before your next session.",
+    intro = wording.line(brand_voice.say(inp.voice, "note_intro", f"A short learning note on {inp.topic}.", inp.topic), inp.topic)
+    closing = wording.line(last_words if inp.format == "carousel" else brand_voice.say(
+        inp.voice, "note_closing", "Save this note and review it before your next session."),
                            wording.closing(inp.topic))
     if inp.format == "static_post":
         tail = len(f"\n\n_{FINANCE_DISCLAIMER}_") if inp.financial else 0

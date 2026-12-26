@@ -31,7 +31,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.compliance import (
     FINANCE_DISCLAIMER,
     brand_policy_findings,
@@ -71,6 +71,7 @@ class BriefInput(SkillModel):
     history_titles: tuple[str, ...]
     guidelines: tuple[str, ...]
     max_ideas: int = Field(default=4, ge=2, le=6)
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class IdeaScore(SkillModel):
@@ -172,7 +173,8 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
         task_kind="editorial_brief", role_id="A14", capability_id="C018", output_model=BriefModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=600, parameters={"platform": inp.platform[:120], "selected_idea_id": best.idea_id,
-                                          "financial": inp.financial, **wording.parameters()},
+                                          "financial": inp.financial, **wording.parameters(),
+                                          **brand_voice.model_parameters(inp.voice)},
         # Mission 38 lane C: owner-authorized bounded repair; the brief feeds the draft, so an answer still invalid
         # after the repairs HOLDs (never the template); financial briefs get the financial claim gate.
         on_invalid="hold", claim_gate="financial" if inp.financial else "standard",
@@ -180,10 +182,11 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
         evidence=evidence_from_points(points, tenant_id=tenant, brand_id=brand) + _style_evidence(
             "brand.guidelines", inp.guidelines, "db:memory_items guideline/tone (approved)", tenant, brand) + (
             EvidenceItem(evidence_id="request.selected_title", text=best.title, provenance="request:objective topic",
-                         trusted=False, tenant_id=tenant, brand_id=brand),))
+                         trusted=False, tenant_id=tenant, brand_id=brand),) + brand_voice.model_evidence(inp.voice, tenant, brand))
+    how = brand_voice.in_words(inp.voice)
     mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
         brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
-               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions."),
+               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions.{how}"),
         key_claims=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in points)))
     out = BriefOutput(
         ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,
@@ -222,6 +225,7 @@ class DraftInput(SkillModel):
     tone: tuple[str, ...]
     platform: str
     max_graph_steps: int = Field(default=4, ge=2, le=6)
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class DraftOutput(SkillModel):
@@ -260,18 +264,20 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
         task_kind="draft_copy", role_id="A15", capability_id="C096", output_model=DraftModelOutput,
         purpose="structured_output",  # final mission: routing purpose (fm-2/fm-3 purpose routes)
         max_output_units=800, parameters={"platform": inp.platform[:120], "points": len(inp.key_points),
-                                          **wording.parameters()},
+                                          **wording.parameters(), **brand_voice.model_parameters(inp.voice)},
         on_invalid="hold", claim_gate="standard",  # Mission 38 lane C: the copy feeds adaptation/review
         style_ids=_style_ids(inp.tone, "brand.tone"),
         evidence=evidence_from_points(inp.key_points, tenant_id=tenant, brand_id=brand) + _style_evidence(
             "brand.tone", inp.tone, "db:memory_items tone (approved)", tenant, brand) + tuple(
             EvidenceItem(evidence_id=eid, text=txt, provenance=prov, trusted=False, tenant_id=tenant, brand_id=brand)
             for eid, txt, prov in (("request.title", inp.title, "step:A14 selected idea title"),
-                                   ("request.topic", inp.topic, "request:objective topic")) if txt))
+                                   ("request.topic", inp.topic, "request:objective topic")) if txt)
+        + brand_voice.model_evidence(inp.voice, tenant, brand))
     mt = run_model_task(rt, task, fallback=lambda: DraftModelOutput(
-        intro=wording.line(f"A short learning note on {inp.topic}.", inp.topic),
+        intro=wording.line(brand_voice.say(inp.voice, "note_intro", f"A short learning note on {inp.topic}.", inp.topic), inp.topic),
         points=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in inp.key_points),
-        closing=wording.line("Save this note and review it before your next session.", wording.closing(inp.topic))))
+        closing=wording.line(brand_voice.say(inp.voice, "note_closing", "Save this note and review it before your next session."),
+                             wording.closing(inp.topic))))
     copy: DraftModelOutput = mt.output  # type: ignore[assignment]
     intro, closing = copy.intro, copy.closing
 

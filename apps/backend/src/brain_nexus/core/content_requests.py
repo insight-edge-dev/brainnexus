@@ -272,6 +272,16 @@ class ContentRequests:
         return lambda key: str(uuid.UUID(str(start(p, p.scope.tenant_id, row["brand_id"], automation_id, row["topic"],
                                                    row["language"], row["format"], key))))
 
+    def waiting(self, p: Principal, request_id: str) -> dict[str, Any]:
+        """The request as an editor may still accept it; refuses when it is answered or already in production."""
+        self._editor(p)
+        row, run = self._open(p, request_id)
+        if row["state"] != "SUBMITTED":
+            raise ContentError(409, "REQUEST_ANSWERED", f"the content request is already {row['state'].lower()}")
+        if run is not None:
+            raise ContentError(409, "REQUEST_IN_PRODUCTION", "production has already started for this request")
+        return row
+
     def accept(self, p: Principal, request_id: str, start: Callable[[dict[str, Any], str], str],
                automation_id: str | None = None) -> dict[str, Any]:
         """``start(request, idempotency key)`` starts one production run and returns its id. With ``automation_id`` the
