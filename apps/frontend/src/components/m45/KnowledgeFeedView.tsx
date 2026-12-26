@@ -20,7 +20,7 @@ import { ActionStatus, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
-import { DetailsFields, KnowledgePage, emptyDetails, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
+import { BrandAccess, DetailsFields, KnowledgePage, emptyDetails, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
 
 type Chosen = { id: number; file: File; title: string; description: string; key: string; state: "ready" | "sending" | "refused"; problem: string | null };
 
@@ -54,6 +54,19 @@ function Feed({ mode, area, place }: { mode: ApiMode; area: Area; place: Knowled
   const libraryHref = area === "platform" ? "/platform/library" : "/intelligence/library";
   return (
     <div className="stack section">
+      {jobs.state.data?.jobs.length === 0 && m && (m.all || m.brand_id) ? (
+        <section className="card" aria-labelledby="feed-start-h" data-testid="feed-start">
+          <div className="card-body">
+            <h2 id="feed-start-h">Start here: nothing is known yet</h2>
+            <ol className="small" style={{ margin: "0.5rem 0 0", paddingLeft: "1.2rem" }}>
+              <li>Drop a document below. A price list, a handbook or answers to frequent questions are a good start.</li>
+              <li>Say whom it is for. {place.owner === null ? "“Shared” means every client; choose one client above for private knowledge." : "All brands, or only one."} Everything else can stay as it is.</li>
+              <li>Press the button and watch it being read below. Then ask something about it on the page “Ask”.</li>
+            </ol>
+          </div>
+        </section>
+      ) : null}
+      {may.state.data ? <BrandAccess place={place} d={may.state.data} onChanged={may.refresh} /> : null}
       <SectionGate state={may.state} retry={may.retry} what="your rights" testId="feed-may">
         {() =>
           m && (m.all || m.brand_id) ? (
@@ -278,17 +291,19 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
               <div className="field">
                 <label htmlFor={`${id}-u`}>Address of the page</label>
                 <input id={`${id}-u`} className="input" type="url" inputMode="url" placeholder="https://" value={url} maxLength={2048} onChange={(e) => setUrl(e.target.value)} data-testid="feed-url" />
-                <span className="field-hint">Only this one page is read, only if the platform allows its website, and only if the website allows programs to read it.</span>
+                <span className="field-hint">
+                  Only this one page is read, once, only if the platform allows its website and the website allows programs to read it. To have a place read again and again, <Link href={libraryHref.replace("/library", "/sources")}>add it as a source</Link>.
+                </span>
+                {place.options.reads_web_pages ? null : (
+                  <Notice tone="warn">
+                    <span data-testid="feed-no-web">Reading web pages is switched off in this installation. Copy the text of the page into the part “Text”, or ask the platform administrator to switch it on.</span>
+                  </Notice>
+                )}
               </div>
             )}
           </>
         )}
-        <details className="card fold" open data-testid="feed-details">
-          <summary>For whom, how far trusted, how long valid</summary>
-          <div className="card-body">
-            <DetailsFields place={place} value={details} onChange={setDetails} fixedBrand={fixedBrand} disabled={a.busy} />
-          </div>
-        </details>
+        <DetailsFields short place={place} value={details} onChange={setDetails} fixedBrand={fixedBrand} disabled={a.busy} />
         {datesWrong ? <p className="field-error small">The last day must be after the first day.</p> : null}
         {undescribed && way === "files" ? <p className="small muted">{undescribed === 1 ? "One picture still needs" : `${undescribed} pictures still need`} a sentence about what it shows.</p> : null}
         <div className="btn-row">
@@ -301,7 +316,7 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
               {a.busy ? "Sending…" : "Hand over"}
             </button>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={blocked || !/^https?:\/\/\S+\.\S+/i.test(url.trim())} onClick={() => sendOne({ url: url.trim() }, () => setUrl(""))} data-testid="feed-send">
+            <button type="button" className="btn btn-primary" disabled={blocked || !place.options.reads_web_pages || !/^https?:\/\/\S+\.\S+/i.test(url.trim())} onClick={() => sendOne({ url: url.trim() }, () => setUrl(""))} data-testid="feed-send">
               {a.busy ? "Sending…" : "Hand over"}
             </button>
           )}
