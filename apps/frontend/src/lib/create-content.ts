@@ -20,11 +20,10 @@ export const PIECES: readonly Piece[] = [
   { v: "motion_graphic", t: "Short video with moving graphics", pipeline: "shorts", design: "motion_graphic", ask: "youtube_short", presenter: false },
   { v: "youtube_longform", t: "Long video", pipeline: "longform", design: "longform_education", ask: "youtube_longform" },
   { v: "educational_graphic", t: "Picture that explains", pipeline: "static", design: "educational_graphic", ask: "static", presenter: false },
-  { v: "social_static", t: "Picture for a post", pipeline: "static", design: "social_static", ask: "static", presenter: false },
   { v: "youtube_thumbnail", t: "YouTube thumbnail", pipeline: "static", design: "youtube_thumbnail", ask: "static", presenter: false },
   { v: "carousel", t: "Carousel", pipeline: "carousel", design: "carousel", ask: "carousel", presenter: false },
 ];
-export const DEFAULT_PIECE = "presenter_short";
+export const DEFAULT_PIECE = "faceless_short";
 export const pieceOf = (v: string | null | undefined): Piece | undefined => PIECES.find((p) => p.v === v);
 
 /** Names of earlier choices that are no longer offered as such. */

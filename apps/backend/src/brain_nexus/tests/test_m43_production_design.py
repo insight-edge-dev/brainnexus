@@ -214,3 +214,12 @@ def test_an_engine_without_languages_never_gets_a_hindi_order(monkeypatch):
     ("What leverage does", "Leverage makes gains and losses larger.", "What a trading journal does for you.")])
 def test_small_words_never_decide_whether_a_script_is_about_its_topic(topic, about, other):
     assert pd._covers(topic, [about]) and not pd._covers(topic, [other])
+
+
+@pytest.mark.parametrize("key,want", [(k, w) for k, ws in pd.MAKES.items() for w in ws])
+def test_a_simulated_piece_is_ordered_in_the_format_the_run_asks_for(key, want):
+    from types import SimpleNamespace
+
+    form = pd.format_of(SimpleNamespace(req={"design": {"format": want}}, spec=SimpleNamespace(key=key)))
+    o = pd.order(key, "how to bake bread", _exec(SENTS), {B: "Rest the dough"}, financial=False, run_id="r1", form=form)
+    assert (o["format_key"], o["platform"], o["aspect"]) == form and form[0] == want
