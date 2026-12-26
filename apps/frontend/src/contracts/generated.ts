@@ -5596,6 +5596,8 @@ export interface GuardianIncident {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -5622,6 +5624,8 @@ export interface GuardianIncidentDetail {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -7644,6 +7648,8 @@ export interface MapNode {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
@@ -7700,6 +7706,8 @@ export interface MapPlatform {
   "label": string;
   "last_news": string | null;
   "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
 }
