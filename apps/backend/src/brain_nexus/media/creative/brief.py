@@ -368,6 +368,10 @@ class ContentUnit(_M):
     narration: str = ""
     presenter: bool = False
     picture_idea: str = Field(default="", max_length=300)  # the script's own idea for the picture of this unit
+    # Creative Director (``director``): how this scene is told. Empty: a piece without its direction (as before)
+    treatment: Literal["", "presenter", "diagram", "place"] = ""  # what carries the scene
+    diagram: str = Field(default="", max_length=40)  # ``diagrams.KINDS``
+    setting: str = Field(default="", max_length=300)  # the place or background, in the category's own world
 
 
 class TimingPlan(_M):
@@ -470,6 +474,9 @@ def brief_digest(b: StructuredCreativeBrief) -> str:
     for u in doc["units"]:  # a later field counts only when set: the digests of older briefs stay the same
         if not u["picture_idea"]:
             del u["picture_idea"]
+        for k in ("treatment", "diagram", "setting"):  # an undirected brief keeps its identity
+            if not u.get(k):
+                u.pop(k, None)
     return hashlib.sha256(_canon(doc).encode("utf-8")).hexdigest()
 
 
