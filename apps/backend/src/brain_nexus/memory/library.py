@@ -35,7 +35,7 @@ from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
 from brain_nexus.core.taxonomy import (audit_both, audit_event, authorized_roots, authorized_set, clean_keywords, decorate,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.memory import withdrawals
-from brain_nexus.memory.enrichment import ITEM_TABLE
+from brain_nexus.memory.enrichment import ITEM_TABLE, NOT_REPORTED, language_of, suggest
 
 UTC = timezone.utc
 MB = 1024 * 1024
@@ -63,7 +63,7 @@ BASES = ("own_property", "public_api_terms", "licensed", "client_supplied", "ope
 OPEN = ("uploaded", "queued", "extracting", "checking", "indexing")
 ENTRY = ("e.entry_id, e.tenant_id, e.level, e.brand_id, e.node_id, e.kind, e.title, e.description, e.tags, e.agents, e.owner, e.trust,"
          " e.permission_basis, e.source_url, e.valid_from, e.valid_until, e.status, e.current_version, e.synthetic, e.created_by,"
-         " e.created_at, e.updated_at, e.ended_by, e.ended_at, e.end_reason")
+         " e.created_at, e.updated_at, e.ended_by, e.ended_at, e.end_reason, e.purpose")
 VERSION = ("v.version, v.filename, v.media_type, v.byte_size, v.sha256, v.original IS NOT NULL AS has_original, v.extractor,"
            " v.char_count, v.truncated, v.measured, v.status, v.review_state, v.reviewed_by, v.reviewed_at, v.review_note, v.note,"
            " v.created_by, v.created_at, jsonb_array_length(v.sections) AS section_count")
@@ -86,6 +86,7 @@ REMEDY = {
     "WORKER_STOPPED": "The work stopped several times. Try again; if it happens again, save the file in another format.",
 }
 NOT_APPROVED = "not approved"
+WAITS = ("guide", "competitors")  # a new version is used only after another person approved it
 OTHERWISE = "Try again. If it fails again, add the text of the file as a text entry."
 
 
@@ -255,18 +256,19 @@ class Library:
             same = conn.execute(text(
                 "SELECT e.entry_id, v.version, v.status, e.status FROM knowledge_entry_versions v JOIN knowledge_entries e"
                 " USING (entry_id) WHERE v.tenant_id=:t AND v.level=:l AND v.sha256=:h AND e.status <> 'deleted' AND v.status <> 'erased'"
-                " AND e.brand_id IS NOT DISTINCT FROM :b AND e.node_id IS NOT DISTINCT FROM CAST(:n AS uuid)"
+                " AND e.brand_id IS NOT DISTINCT FROM :b AND e.node_id IS NOT DISTINCT FROM CAST(:n AS uuid) AND e.purpose=:pu"
                 " ORDER BY v.created_at LIMIT 1"),
-                {"t": at.tenant, "l": at.level, "h": sha, "b": f["brand"], "n": f["node"]}).first()
+                {"pu": d.get("purpose") or "facts", "t": at.tenant, "l": at.level, "h": sha, "b": f["brand"], "n": f["node"]}).first()
             if same is not None:
                 return self._answer(conn, at, str(same[0]), None, existed=True)
             eid = str(conn.execute(text(
                 "INSERT INTO knowledge_entries (tenant_id, level, brand_id, node_id, kind, title, description, tags, agents, owner,"
-                " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by) VALUES (:t, :l, :b, :n, :k,"
-                " :ti, :de, :tg, :ag, :ow, :tr, :pb, :u, :vf, :vu, :syn, :a) RETURNING entry_id"),
+                " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by, purpose) VALUES (:t, :l, :b, :n, :k,"
+                " :ti, :de, :tg, :ag, :ow, :tr, :pb, :u, :vf, :vu, :syn, :a, :pu) RETURNING entry_id"),
                 {"t": at.tenant, "l": at.level, "b": f["brand"], "n": f["node"], "k": got["kind"], "ti": f["title"],
                  "de": f["description"], "tg": f["tags"], "ag": f["agents"], "ow": f["owner"], "tr": f["trust"], "pb": f["basis"],
-                 "u": got["url"], "vf": f["from"], "vu": f["until"], "syn": bool(d.get("synthetic")), "a": p.actor_id}).scalar_one())
+                 "u": got["url"], "vf": f["from"], "vu": f["until"], "syn": bool(d.get("synthetic")), "a": p.actor_id,
+                 "pu": d.get("purpose") or "facts"}).scalar_one())
             jid = self._version(conn, p, at, eid, f["brand"], got, sha, action="add", batch=d.get("batch_id"), key=request_key)
             self.audit(conn, p, at, "entry_fed", eid, {"entry_id": eid, "kind": got["kind"], "sha256": sha, "brand_id": f["brand"],
                                                        "node_id": f["node"]})
@@ -357,7 +359,8 @@ class Library:
 
     def entries(self, p: Principal, level: str, tenant_id: str | None, *, q: str = "", state: str | None = None, kind: str | None = None,
                 node_id: str | None = None, brand_id: str | None = None, agent: str | None = None, tag: str | None = None,
-                trust: str | None = None, review: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+                trust: str | None = None, review: str | None = None, purpose: str | None = None, changed_from: str | None = None,
+                changed_until: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
         at = self._read(p, level, tenant_id)
         where, par = ["e.tenant_id=:t", "e.level=:l"], {"t": at.tenant, "l": at.level}
         with self.scope(at) as conn:
@@ -375,7 +378,12 @@ class Library:
             states = {"in_use": f"{ready} AND (e.valid_until IS NULL OR e.valid_until > now()) AND (e.valid_from IS NULL OR e.valid_from <= now())",
                       "expired": f"{ready} AND e.valid_until <= now()", "not_yet_valid": f"{ready} AND e.valid_from > now()",
                       "archived": "e.status = 'archived'", "deleted": "e.status = 'deleted'",
-                      "not_ready": "e.status = 'preparing'"}
+                      "not_ready": "e.status = 'preparing'",
+                      "to_approve": "e.status IN ('preparing', 'active') AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id ="
+                                    " e.entry_id AND v.review_state = 'unreviewed' AND v.status IN ('review', 'current'))",
+                      "failed": "e.status = 'preparing' AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id AND"
+                                " v.status = 'failed') AND NOT EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id"
+                                " AND v.status IN ('preparing', 'review', 'current'))"}
             if state:
                 if state not in states:
                     raise ClientError(422, "VALIDATION_FAILED", "state must be one of: " + ", ".join(states))
@@ -385,6 +393,9 @@ class Library:
             for name, value, sql in (("kind", kind, "e.kind = :kind"), ("brand", brand_id, "e.brand_id = :brand"),
                                      ("agent", agent, "(cardinality(e.agents) = 0 OR :agent = ANY(e.agents))"),
                                      ("tag", (tag or "").strip().lower(), ":tag = ANY(e.tags)"), ("trust", trust, "e.trust = :trust"),
+                                     ("purpose", purpose, "e.purpose = :purpose"),
+                                     ("since", _when(changed_from, "changed_from"), "e.updated_at >= :since"),
+                                     ("before", _when(changed_until, "changed_until"), "e.updated_at <= :before"),
                                      ("review", review, "EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id"
                                                         " AND v.version = e.current_version AND v.review_state = :review)")):
                 if value:
@@ -401,7 +412,14 @@ class Library:
             out = self._show(rows, index, conn)
             counts = {k: conn.execute(text(f"SELECT count(*) FROM knowledge_entries e WHERE e.tenant_id=:t AND e.level=:l AND {v}"),
                                       {"t": at.tenant, "l": at.level}).scalar_one() for k, v in states.items()}
-        return {"level": level, "tenant_id": at.tenant, "entries": out, "total": total, "counts": counts,
+            shut = []
+            if at.level == "client":  # a brand uses what was fed for the whole client only after the client's administrator allowed it
+                shut = [dict(r) for r in conn.execute(text(
+                    "SELECT b.brand_id, b.name, EXISTS (SELECT 1 FROM brand_knowledge_grants g WHERE g.brand_id = b.brand_id AND g.status = 'active')"
+                    " AS partly FROM brands b WHERE b.tenant_id=:t AND (CAST(:own AS text) IS NULL OR b.brand_id = :own) AND NOT EXISTS (SELECT 1"
+                    " FROM brand_knowledge_grants g WHERE g.brand_id = b.brand_id AND g.status = 'active' AND g.node_id IS NULL)"
+                    " ORDER BY b.name LIMIT 200"), {"t": at.tenant, "own": p.scope.brand_id}).mappings()]
+        return {"brands_without_access": shut, "level": level, "tenant_id": at.tenant, "entries": out, "total": total, "counts": counts,
                 "may_feed": {"all": self._may(p, level, tenant_id, None), "brand_id": p.scope.brand_id if p.scope.brand_id and self._may(
                     p, level, tenant_id, p.scope.brand_id) else None}}
 
@@ -429,7 +447,8 @@ class Library:
         """One entry with all versions, the sections of one of them and what used it."""
         at = self._read(p, level, tenant_id)
         with self.scope(at) as conn:
-            e = self._show([self._entry(conn, at, entry_id)], node_index(conn), conn)[0]
+            index = node_index(conn)
+            e = self._show([self._entry(conn, at, entry_id)], index, conn)[0]
             eid = e["entry_id"]
             e["history"] = [row(v) for v in conn.execute(text(
                 f"SELECT {VERSION} FROM knowledge_entry_versions v WHERE v.entry_id=:e ORDER BY v.version DESC"), {"e": eid}).mappings()]
@@ -442,6 +461,11 @@ class Library:
                 " ORDER BY i.section"), {"e": eid, "v": shown}).mappings()]
             e["jobs"] = self._jobs(conn, at, "j.entry_id = CAST(:e AS uuid)", {"e": eid}, 20)
             may_write = self._may(p, level, tenant_id, e["brand_id"])
+            body = "\n".join([e["title"], *(x["content"] for x in e["sections"])])[:200_000]
+            e["language"] = None if (lang := language_of(body)) == NOT_REPORTED else lang
+            may_be = sorted(index) if level == "shared" else authorized_set(index, authorized_roots(conn, at.tenant))
+            e["may_belong_to"] = [] if e["node_id"] or e["status"] == "deleted" else [
+                {**s, "path": path_label(index, s["node_id"])} for s in suggest(index, may_be, body)]
         e["used_by"] = self.uses(at, eid, p)
         v = next(x for x in e["history"] if x["version"] == shown)
         e["may"] = {"edit": may_write and e["status"] != "deleted", "review": may_write and p.human and v["status"] in ("current", "review")
@@ -663,7 +687,9 @@ class Library:
             if v["status"] not in ("current", "review") or v["review_state"] != "unreviewed":
                 raise ClientError(409, "INVALID_STATE", "this version is not waiting for a decision")
             held, good = v["status"] == "review", decision == "approve"
-            if held and good and len((note or "").strip()) < 10:
+            odd = held and conn.execute(text(f"SELECT 1 FROM {at.table} WHERE entry_id=:e AND entry_version=:v AND status='quarantined' LIMIT 1"),
+                                        {"e": e["entry_id"], "v": version}).first() is not None
+            if odd and good and len((note or "").strip()) < 10:
                 raise ClientError(422, "NOTE_REQUIRED", "say why this text may be used although it reads like an instruction")
             state = "approved" if good else "rejected"
             par = {"s": state, "a": p.actor_id, "n": (note or "").strip()[:1000] or None, "e": e["entry_id"], "v": version}

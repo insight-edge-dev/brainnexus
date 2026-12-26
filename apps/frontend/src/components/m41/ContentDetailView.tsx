@@ -521,6 +521,12 @@ function ScriptPanel({ d }: { d: ContentItemDetail }) {
         <pre className="mono" style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "0.85rem", lineHeight: 1.5 }} data-testid="content-script-text">
           {s.text || "The script is empty."}
         </pre>
+        {s.measured_link ? (
+          <p className="small" data-testid="content-script-link" data-code={s.measured_link.code}>
+            {s.measured_link.text} {s.measured_link.page ? <span className="mono">{s.measured_link.page}</span> : null}
+            {["NO_PAGE", "NOT_FITTING", "SWITCHED_OFF"].includes(s.measured_link.code) ? <Link href="/policy">Open consent and pages</Link> : null}
+          </p>
+        ) : null}
         <dl className="kv">
           <Kv label="Caption" value={s.caption} testId="content-script-caption" />
           <Kv label="Metadata title" value={s.metadata_title} />

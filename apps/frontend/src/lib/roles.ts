@@ -37,6 +37,8 @@ export const ROLE_REQUIREMENTS = {
   teamAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Adding, changing or disabling a team member" },
   /** sandbox/calendar_router.py WRITE_ROLES. */
   calendarWriter: { anyOf: ["publisher", "brand_editor"], what: "Planning, moving or cancelling an entry" },
+  /** memory/learning_center.py PROPOSER_ROLES. */
+  learningProposer: { anyOf: ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"], what: "Creating a learning proposal" },
   /** media/rights_records.py decide (human approver, never the person who registered the asset). */
   mediaRights: { anyOf: ["sandbox_approver"], what: "Deciding media rights" },
 } as const;

@@ -10,8 +10,8 @@ import { sandboxGet, sandboxPost } from "./sandbox-client";
 export type RegistryName = RegistryEntryView["registry"];
 export const REGISTRIES: { id: RegistryName; title: string; subject: string; hint: string }[] = [
   { id: "consent", title: "Consent", subject: "Subject key (e.g. audience or contact list reference)", hint: "Needs a lawful basis and a purpose (3-200 characters each)." },
-  { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "Marks whether the destination is regulated." },
-  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Records whether links are allowed on that platform." },
+  { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "The text of a real piece leads to the page that fits its topic. A page without a purpose fits every topic; a regulated page is never put in by itself." },
+  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Links are put into real pieces unless the rule of the platform says no: youtube or whatsapp, without the tick, switches them off." },
   { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
   { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
 ];
@@ -70,6 +70,7 @@ export function registryDraftErrors(d: RegistryDraft): string[] {
     }
     if (!ok) e.push("A destination subject is an https URL without credentials.");
   }
+  if (d.registry === "destination" && d.action === "RECORD" && d.purpose.trim() && (d.purpose.trim().length < 3 || d.purpose.trim().length > 200)) e.push("What the page is for: 3-200 characters (or leave it empty).");
   if (d.registry === "link_rule" && s && !PLATFORM.test(s)) e.push("A link-rule subject is a platform id (lowercase).");
   if ((d.registry === "callback_source" || d.registry === "journey") && s && !NAME.test(s)) e.push("Name: 3-60 small letters, digits and hyphens.");
   if (d.action === "RECORD" && (d.registry === "callback_source" || d.registry === "journey") && !d.destination) e.push("Choose the page.");
@@ -99,7 +100,7 @@ export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCr
   let value: Record<string, unknown> = {};
   if (d.action === "RECORD") {
     if (d.registry === "consent") value = { basis: d.basis.trim(), purpose: d.purpose.trim() };
-    else if (d.registry === "destination") value = { regulated: d.regulated };
+    else if (d.registry === "destination") value = { regulated: d.regulated, ...(d.purpose.trim() ? { purpose: d.purpose.trim() } : {}) };
     else if (d.registry === "callback_source") value = { provider: d.provider.trim(), provider_account: d.providerAccount.trim(), destination: d.destination, key_ref: d.keyRef.trim() };
     else if (d.registry === "journey") value = { name: d.title.trim(), job_id: d.jobId, destination: d.destination, source: d.source || null, consent: d.consent, expires_on: d.expiresOn };
     else value = { links_allowed: d.linksAllowed };

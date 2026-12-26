@@ -33,6 +33,7 @@ HIGHER_IS_BETTER = frozenset({
 BASIS = {
     "synthetic_observations": "rests on synthetic numbers (sandbox): shown as such, never evidence",
     "recorded_observations": "rests on recorded observations of an approved report",
+    "results_seen": "rests on visits and results of published pieces that were seen together, not on a comparison",
     "human_judgement": "a person's proposal, approved by another person; no measurement cited"}
 
 
@@ -44,6 +45,8 @@ def _basis(payload: dict[str, Any]) -> str:
     src = payload.get("source") or {}
     if not src:
         return "human_judgement"
+    if src.get("kind") == "results" and not src.get("evidence_synthetic_only", True):  # Mission 45
+        return "results_seen"
     return "synthetic_observations" if src.get("evidence_synthetic_only", True) else "recorded_observations"
 
 

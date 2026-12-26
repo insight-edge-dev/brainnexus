@@ -46,7 +46,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0068_work_control"
+SCHEMA_REVISION = "0081_creative_references"
 
 
 def run_root(key: str) -> str:
@@ -1228,7 +1228,19 @@ class ContentCenter:
                 "caption": str(cap)[:4000] if cap else None,
                 "metadata_title": str(meta.get("title"))[:200] if meta.get("title") else None,
                 "metadata_description": str(meta.get("description"))[:5000] if meta.get("description") else None,
-                "tags": tags, "alt_texts": alts, "synthetic": not real}
+                "tags": tags, "alt_texts": alts, "synthetic": not real, "measured_link": self._link(real)}
+
+    @staticmethod
+    def _link(real: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Which registered page the text of a real piece leads to, or why it leads nowhere (Mission 45)."""
+        from brain_nexus.agents.central_brain.production_script import text_of
+        from brain_nexus.publishing import destinations
+
+        if real and real.get("edited_by"):  # what the fixed rule did before no longer says anything
+            found = destinations.links(text_of(real))
+            return {"code": "BY_PERSON", "page": destinations.norm(found[0]) if found else None,
+                    "text": "A person wrote these words" + (" and their link." if found else "; they have no link.")}
+        return real.get("link") if real else None
 
     @staticmethod
     def _quality(stages: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:

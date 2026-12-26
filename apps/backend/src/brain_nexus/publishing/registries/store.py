@@ -66,7 +66,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
         return {}
-    allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated"}, "link_rule": {"links_allowed"},
+    allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated", "purpose"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
                "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"}}[registry]
     extra = set(value) - allowed
@@ -83,7 +83,10 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         reg = value.get("regulated", False)
         if not isinstance(reg, bool):
             raise RegistryError(422, "VALIDATION_FAILED", "regulated is a boolean")
-        return {"regulated": reg}
+        why = value.get("purpose")  # Mission 45: what the page is for; the text of a fitting piece leads to it
+        if why is not None and not (isinstance(why, str) and 3 <= len(why.strip()) <= 200):
+            raise RegistryError(422, "VALIDATION_FAILED", "what the page is for has 3-200 characters")
+        return {"regulated": reg, **({"purpose": why.strip()} if why else {})}
     la = value.get("links_allowed")
     if not isinstance(la, bool):
         raise RegistryError(422, "VALIDATION_FAILED", "links_allowed is a boolean")
