@@ -151,11 +151,11 @@ test("change control: hold reasons, lineage verdicts and the recheck are shown a
 
 test("replay and self-heal isolation: the replay's own writes are the fact shown; another session's change is named", () => {
   const cc = { replayed: true, replay_wrote_live_state: false, live_state_unchanged: true, concurrent_change: false };
-  expect(replayText(cc)).toBe("sandbox replay · wrote no live state");
+  expect(replayText(cc)).toBe("test replay · wrote no live state");
   expect(replayText({ ...cc, live_state_unchanged: false, concurrent_change: true })).toBe(
-    "sandbox replay · wrote no live state · another session changed the live state meanwhile (not this replay; the recheck and promotion check again)",
+    "test replay · wrote no live state · another session changed the live state meanwhile (not this replay; the recheck and promotion check again)",
   );
-  expect(replayText({ replayed: true, replay_wrote_live_state: null, live_state_unchanged: null, concurrent_change: null })).toBe("sandbox replay · not reported");
+  expect(replayText({ replayed: true, replay_wrote_live_state: null, live_state_unchanged: null, concurrent_change: null })).toBe("test replay · not reported");
   expect(replayText({ replayed: false })).toBe("not replayed");
   expect(replayText(null)).toBe("not replayed");
   const iso = { live_patch_applied: false, live_state_unchanged: true, authority_unchanged: true, concurrent_change: false, own_writes: {} };

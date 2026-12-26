@@ -233,6 +233,7 @@ class EvidenceReceipt(CanonicalModel):
     synthetic: bool
     observed_at: UtcTimestamp
     digest: Sha256Hex
+    expires_at: UtcTimestamp | None = None  # Mission 45: after this the receipt proves nothing
 
 
 class PublishMode(str, Enum):
@@ -249,6 +250,7 @@ class PublishRequest(CanonicalModel):
     author_id: NonEmpty
     approval_id: UUID | None = None
     evidence: tuple[EvidenceReceipt, ...] = ()
+    destinations: tuple[NonEmpty, ...] = ()  # every link of the words (Mission 45)
 
 
 class ConfigureRouteRequest(CanonicalModel):

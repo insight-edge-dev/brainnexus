@@ -182,7 +182,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
               })
           }
         >
-          <p>A revoked invitation is final; the roster entry it created is removed. Version {revoking.version} is sent so a concurrent change is refused (VERSION_CONFLICT).</p>
+          <p>A revoked invitation is final; the roster entry it created is removed. Version {revoking.version} is sent so a concurrent change is refused.</p>
         </ReasonDialog>
       ) : null}
     </section>
@@ -217,7 +217,7 @@ function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Invitation
     <div className="notice warn" role="region" aria-label="Invitation token, shown once" data-testid="inv-token-once">
       <div className="stack" style={{ gap: "0.5rem", width: "100%" }}>
         <strong>Shown once: hand this invitation link to {inv.display_name} through a trusted channel.</strong>
-        <span className="small">The backend keeps only its hash; it cannot be shown again. It works only for the identity it is bound to, and expires {formatUtc(inv.expires_at)}.</span>
+        <span className="small">The system keeps only its hash; it cannot be shown again. It works only for the identity it is bound to, and expires {formatUtc(inv.expires_at)}.</span>
         <code className="mono" data-testid="inv-link" style={{ overflowWrap: "anywhere" }}>
           {link}
         </code>
@@ -240,6 +240,9 @@ function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Invitation
     </div>
   );
 }
+
+/** The person starts without any brand; an administrator then chooses them under Access. */
+const CHOOSE = "*choose";
 
 function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; onSubmit: (b: InvitationIn) => void }) {
   const id = useId();
@@ -265,7 +268,8 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           actor_id: actor.trim(),
           display_name: name.trim(),
           roles,
-          brand_id: brand || null,
+          brand_id: brand === CHOOSE ? null : brand || null,
+          ...(brand === CHOOSE ? { choose_access: true } : {}),
           ...(acc ? { account_ids: acc } : {}),
           ...(email.trim() ? { email: email.trim() } : {}),
           ...(subject.trim() ? { subject: subject.trim() } : {}),
@@ -296,6 +300,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           <label htmlFor={`${id}-b`}>Brand scope</label>
           <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">All brands (tenant-wide)</option>
+            <option value={CHOOSE}>None yet: I choose the brands afterwards</option>
             {brands.map((b) => (
               <option key={b.brand_id} value={b.brand_id}>
                 {b.name} ({b.brand_id})
@@ -436,7 +441,7 @@ function MemberEvents({ tid, actorId }: { tid: string; actorId: string }) {
 export function AccountScopeNote() {
   return (
     <Notice tone="info">
-      Brand and account scope only ever narrow access: an account-scoped member sees and acts only on the listed accounts (publishing accounts and automations); the backend
+      Brand and account scope only ever narrow access: an account-scoped member sees and acts only on the listed accounts (publishing accounts and automations); the system
       re-checks every request.
     </Notice>
   );

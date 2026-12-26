@@ -23,7 +23,7 @@ test.describe("seed from an approved analytics report", () => {
   test("malformed input is refused before any request; uneven shares only warn (the evaluation fails)", () => {
     const bad = fromExecutionForm({ executionId: "not-an-id", mix: "Squat Basics: 0.5", cadence: "30", note: "no" });
     expect(bad.body).toBeNull();
-    expect(bad.errors.some((e) => e.startsWith("Execution id"))).toBe(true);
+    expect(bad.errors.some((e) => e.startsWith("The number of a performance report"))).toBe(true);
     expect(bad.errors.some((e) => e.includes("snake_case"))).toBe(true);
     expect(bad.errors).toContain("Cadence: 1–21 per week.");
     expect(bad.errors).toContain("Note: 3–500 characters, or leave it empty.");
@@ -48,7 +48,7 @@ test.describe("seed from an approved analytics report", () => {
         result_synthetic: true,
       },
     };
-    expect(seedSourceText(w16)).toBe("cites W16 0f8b7c1e · SYNTHETIC_ONLY · GO by acme-approver · 7 knowledge reference(s) · synthetic, never evidence");
+    expect(seedSourceText(w16)).toBe("cites W16 0f8b7c1e · SYNTHETIC_ONLY · GO by acme-approver · 7 knowledge reference(s) · test data, no evidence");
     const w18 = { source: { execution_id: SRC, workflow: "W18", verdict: "COMPARABLE", approval: { decision: "GO" }, result_synthetic: false } };
     expect(seedSourceText(w18)).toBe("cites W18 6a1d2c3b · COMPARABLE · GO by not reported · knowledge references not reported");
     expect(seedSourceText({ topic_mix: { a: 1 } })).toBeNull();
@@ -59,8 +59,8 @@ test.describe("seed from an approved analytics report", () => {
 
   test("the refusal codes of the seed route are explained", () => {
     expect(LD_ERROR_TEXT.SOURCE_NOT_APPROVED).toContain("independent GO");
-    expect(LD_ERROR_TEXT.NOT_CONVERTIBLE).toContain("W16");
-    expect(LD_ERROR_TEXT.NOT_CONVERTIBLE).toContain("reinforce_topic");
+    expect(LD_ERROR_TEXT.NOT_CONVERTIBLE).toContain("performance report");
+    expect(LD_ERROR_TEXT.NOT_CONVERTIBLE).toContain("learned about a topic");
     expect(LD_ERROR_TEXT.NOT_FOUND).toBe("Not found in this scope.");
   });
 });

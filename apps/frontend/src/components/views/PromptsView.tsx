@@ -33,9 +33,9 @@ function num(v: unknown): string {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W21"
+      eyebrow="System"
       title="Prompt Optimization"
-      subtitle="A50 records the hypothesis (permitted evaluation data only), A51 builds a challenger with a limited, defect-mapped diff, A52 compares it with the incumbent on the same held-out fixtures (any regression or safety failure rejects), A53 classifies risk and holds it, A54 writes an immutable release with its rollback target and A40 the learning record. Nothing is promoted automatically: a human other than the requester approves in Approvals. Fixture results are synthetic; the sandbox runtime does not compose prompts from this registry."
+      subtitle="Improve the instructions an agent works with: a new version is compared with the present one on the same test cases, and a worse one is rejected. A person approves each release, and it can be taken back."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -74,7 +74,7 @@ function Scorecard({ s }: { s: Record<string, unknown> | null | undefined }) {
           </tr>
         </tbody>
       </table>
-      <p className="muted">{typeof s.note === "string" ? s.note : "Synthetic sandbox harness results; never gate evidence."}</p>
+      <p className="muted">{typeof s.note === "string" ? s.note : "Results of tests; no evidence."}</p>
     </div>
   );
 }
@@ -107,7 +107,7 @@ function OptimizationDetail({ o }: { o: PromptOptimizationResult }) {
           )}
         </dd>
         <dt>Active pointer</dt>
-        <dd>{o.active_pointer_moved ? "moved" : "unchanged by this run (a human approval moves it; it has no runtime effect in the sandbox)"}</dd>
+        <dd>{o.active_pointer_moved ? "moved" : "not changed by this run (an approval changes it; it has no effect yet)"}</dd>
       </dl>
       <Scorecard s={o.scorecard} />
       <div className="stack">
@@ -212,13 +212,13 @@ function RegistryCard({ reg, brandId, offline, onDone }: { reg: PromptRegistryOu
       {target && (
         <ConfirmDialog
           title="Roll back an approved prompt release"
-          confirmLabel="Roll back (W21)"
+          confirmLabel="Roll back"
           confirmTone="danger"
           busy={busy}
           onConfirm={rollback}
           onCancel={() => setTarget(null)}
         >
-          <p>This quarantines the release and moves the sandbox active pointer back to its rollback target. It changes no runtime prompt (production HOLD) and is recorded with your identity.</p>
+          <p>The version is withdrawn and the one before it becomes the approved one again. It is recorded with your name.</p>
           <div className="field">
             <label htmlFor={reasonId}>Reason (required)</label>
             <input id={reasonId} className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="w21-rollback-reason" />
@@ -294,12 +294,12 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
           </div>
         )}
         <div className="grid grid-kpi">
-          <KpiCard label="Runs listed" value={items.length} note="W21 runs of this brand" icon="refresh" />
+          <KpiCard label="Runs listed" value={items.length} note="Comparisons of this brand" icon="refresh" />
           <KpiCard label="Releases pending a human" value={pending} note="Never promoted automatically" icon="clock" tone={pending ? "amber" : ""} testId="kpi-w21-pending" />
           <KpiCard label="Held" value={items.filter((i) => i.status === "HELD").length} note="Disallowed data, regression or protected edit" icon="ban" />
         </div>
         <Notice tone="info">
-          Submitting an optimization needs fixture results recorded by a sandbox harness for both versions (form below); this console never computes a score and offers only the human rollback of an approved release.{" "}
+          A comparison needs the results of both versions for the same cases (form below).{" "}
           <KindBadge kind="NOT_ACTIVE" label="No runtime effect" />
         </Notice>
         {targets.map((t) => {

@@ -94,7 +94,7 @@ test("evidence: a YouTube result opens on a YouTube channel, is reviewed by name
   await page.getByTestId("evidence-source").fill("Studio reach screen, read by the owner");
   await page.getByTestId("evidence-review").click();
   await expect(page.getByTestId("evidence-review-summary")).toContainText("Youtube search diagnostics");
-  await page.getByRole("button", { name: "File manual evidence (W04)" }).click();
+  await page.getByRole("button", { name: "File manual evidence" }).click();
   await shown(page, "youtube_search_diagnostics");
   const [c] = log.calls.filter((x) => x.method === "POST");
   expect(c.body).toMatchObject({ channel_id: `${BRAND}-youtube-1`, variant: "youtube_search_diagnostics" });

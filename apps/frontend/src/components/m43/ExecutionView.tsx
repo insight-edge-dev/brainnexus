@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ExecutionGraphOut, NodeInspector, RunTotals, StepAsset } from "../../contracts/generated";
 import { contentHref, contentMediaUrl, contentPackageUrl } from "../../lib/content-client";
-import { collapseGroups, flowState, groupNodeId } from "../../lib/flow-graph";
+import { collapseGroups, flowState, groupNodeId, orderFault } from "../../lib/flow-graph";
 import { KIND_LABEL, durationText, executionHref, executionsApi, pollEvery, ranTogether, replayEdge, replayStates, stepTime, usdText, type ExecutionKind, type GraphView, reasonText } from "../../lib/executions-client";
 import { formatTimeUtc, formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -27,6 +27,8 @@ import { Reconnecting } from "../m44/Reconnecting";
 import { StepIO } from "../m44/StepIO";
 import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
+import { automationHref } from "../../lib/multiclient-client";
+import { useTrail } from "../shell/Trail";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { StateChip } from "./ExecutionHistoryView";
@@ -51,6 +53,7 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
   const res = useSandbox<ExecutionGraphOut>(scope.settled ? mode : "offline-demo", load);
   const g = res.state.data;
   const every = g ? pollEvery(g.state, g.moving) : null;
+  const fault = g ? orderFault(g.nodes, g.edges) : null;
   usePoll(res.poll, res.lost ? Math.min(30_000, 3_000 * res.lost.tries) : (every ?? 5_000), every !== null);
   return (
     <ResourceGate
@@ -64,12 +67,36 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       loadingLabel="Loading the execution…"
       rows={3}
     >
-      {() => <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} onChanged={res.refresh} />}
+      {() => fault ? <BrokenOrder g={g as ExecutionGraphOut} fault={fault} onRetry={res.retry} /> : <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} onChanged={res.refresh} />}
     </ResourceGate>
   );
 }
 
+/** An execution whose steps contradict each other: what was reported as a plain list, no picture, no result, no action. */
+function BrokenOrder({ g, fault, onRetry }: { g: ExecutionGraphOut; fault: string; onRetry: () => void }) {
+  return (
+    <div className="stack" data-testid="execution-broken">
+      <PageHeader eyebrow={KIND_LABEL[g.kind]} title={g.title} subtitle={`started ${formatUtc(g.created_at)}`} actions={<Link className="btn" href="/executions">All executions</Link>} />
+      <Notice tone="bad" icon="alert">
+        <strong>The order of the steps does not add up: {fault}.</strong> The run is not shown as finished or successful, and nothing can be decided, repeated or continued here. Nothing was changed. Load it again; if it stays like this, tell the platform team.
+      </Notice>
+      <section className="card">
+        <div className="card-head"><h2>What was reported</h2><button type="button" className="btn btn-sm" onClick={onRetry}>Load again</button></div>
+        <ul className="list">
+          {g.nodes.map((n, i) => <li key={`${n.id}-${i}`} className="list-row" data-testid="broken-step"><span className="grow cell-title">{n.label}</span><span className="muted small">reported as: {n.state.replace(/_/g, " ")}</span></li>)}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
 function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, onChanged }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void; onChanged: () => void }) {
+  useTrail([
+    tenant && { level: "client", label: tenant, href: `/platform/clients/${encodeURIComponent(tenant)}` },
+    { level: "brand", label: g.brand_id },
+    g.automation_id && { level: "workflow", label: "Automation", href: automationHref(g.automation_id, tenant) },
+    { level: "task", label: g.title },
+  ]);
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -150,6 +177,11 @@ function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, on
             {g.content_id && !g.test_run ? (
               <Link className="btn btn-primary" href={contentHref(g.content_id, tenant)} data-testid="ex-content">
                 Open the content
+              </Link>
+            ) : null}
+            {!tenant && !g.client_view && productionRun(g) && (g.state === "failed" || g.state === "held") ? (
+              <Link className="btn" href={`/recovery?execution=${encodeURIComponent(productionRun(g)!)}&brand=${encodeURIComponent(g.brand_id)}`} data-testid="ex-repair">
+                Repair this run
               </Link>
             ) : null}
             <Link className="btn" href="/executions">

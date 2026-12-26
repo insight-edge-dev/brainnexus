@@ -65,12 +65,12 @@ test("estimateText: per clip and per video; unknown stays unknown", () => {
   const base: PresenterEstimate = { provider_id: "heygen", clips: [{ index: 0, chars: 100, bound_seconds: 60 }], chunk_limit_chars: 2376, cost_note: "PENDING_OWNER: no verified rate", spend_limits: { state: "NONE" }, blockers: [], synthetic: false, per_video_microcredits: null };
   expect(estimateText(base)).toBe("1 clip (≤ 2376 chars each); cost unknown (PENDING_OWNER: no verified rate)");
   expect(estimateText({ ...base, per_clip_max_microcredits: 1_500_000, per_video_microcredits: 3_000_000 })).toBe("1 clip (≤ 2376 chars each); per clip ≤ $1.50; per video ≤ $3.00 worst case");
-  expect(estimateText({ ...base, synthetic: true, per_clip_max_microcredits: 60, per_video_microcredits: 120 })).toContain("mock; no spend");
+  expect(estimateText({ ...base, synthetic: true, per_clip_max_microcredits: 60, per_video_microcredits: 120 })).toContain("simulated; no spend");
 });
 
 test("jobView is deterministic per backend state and never invents success", () => {
   const base = { synthetic: true, failure_code: null, hold_reason: null, cancel_requested_at: null };
-  expect(jobView({ ...base, state: "COMPLETED" }).label).toContain("synthetic placeholder");
+  expect(jobView({ ...base, state: "COMPLETED" }).label).toContain("test placeholder");
   expect(jobView({ ...base, synthetic: false, state: "COMPLETED" }).detail).toContain("publish BLOCKED");
   expect(jobView({ ...base, state: "HELD", hold_reason: "AVATAR_CONSENT_MISSING: x" })).toMatchObject({ tone: "warn", detail: "AVATAR_CONSENT_MISSING: x", cancellable: true });
   expect(jobView({ ...base, state: "UNCERTAIN", failure_code: "RENDERER_UNAVAILABLE" }).detail).toContain("never re-sent");
@@ -83,7 +83,7 @@ test("jobView is deterministic per backend state and never invents success", () 
 test("costText: unknown stays unknown; synthetic is labelled; real is a worst-case bound", () => {
   expect(costText(null, false, "PENDING_OWNER: no verified rate")).toBe("unknown (PENDING_OWNER: no verified rate)");
   expect(costText(undefined, true)).toBe("unknown");
-  expect(costText(60, true)).toContain("synthetic");
+  expect(costText(60, true)).toContain("test credits (simulated; no spend)");
   expect(costText(3_000_000, false)).toBe("≤ $3.00 worst case (bound × configured rate)");
 });
 

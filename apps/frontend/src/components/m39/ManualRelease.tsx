@@ -118,7 +118,7 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
         >
           {step === "request" ? field("link", "Link of the channel", { placeholder: say.channel }) : null}
           {step === "review" || step === "go" ? field("ref", "Where the signed record is kept") : null}
-          {step === "review" || step === "go" ? field("sha", "SHA-256 of the signed record") : null}
+          {step === "review" || step === "go" ? field("sha", "Checksum of the signed record") : null}
           {step === "receipt" ? field("link", say.link, { placeholder: say.example(r?.channel_url) }) : null}
           {step === "receipt" ? field("at", say.seen, { type: "datetime-local" }) : null}
           {step === "receipt" && platform === "youtube" ? (

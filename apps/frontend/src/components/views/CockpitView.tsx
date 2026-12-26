@@ -51,13 +51,13 @@ const STREAM_BADGE: Record<CockpitStream["stream_status"], string> = {
 function Header({ actions }: { actions?: React.ReactNode }) {
   return (
     <PageHeader
-      eyebrow="W19 · Decision cockpit and scoped reporting"
+      eyebrow="Insights"
       title={
         <>
           Decision cockpit <SyntheticLabel />
         </>
       }
-      subtitle="Counts of recorded rows in your brand scope, decision cards that point to the real approval, hold or escalation, and a reporting view a human approves before any client sees it. Recommendations only: the cockpit never approves, releases, retries or publishes."
+      subtitle="The numbers of this brand, what needs a decision now, and the report a person approves before the client sees it. The page recommends; it never approves or publishes."
       actions={actions}
     />
   );
@@ -372,7 +372,7 @@ function PrepareReport({ windowDays, brandId, onDone, disabled }: { windowDays: 
       {error && <Notice tone="bad">{error}</Notice>}
       {result && (
         <Notice tone={result.status === "AWAITING_APPROVAL" ? "info" : "warn"}>
-          W19 run <code>{shortId(result.execution_id)}</code> ended <strong>{humanize(result.status)}</strong>
+          Report <code>{shortId(result.execution_id)}</code> ended <strong>{humanize(result.status)}</strong>
           {result.status === "AWAITING_APPROVAL" ? (
             <>
               : pending an independent human in <Link href="/approvals">Approvals</Link>. Nothing was shared or published.
@@ -458,9 +458,9 @@ function ConnectedCockpit() {
           <section className="card" data-testid="cockpit-reporting">
             <div className="card-head">
               <div>
-                <h2>Reporting run (W19)</h2>
+                <h2>Reporting run</h2>
                 <p>
-                  Runs the five W19 steps on the same scoped rows and holds the client view for an independent human approval.
+                  Makes the report from the same figures; the view for the client waits for the approval of a second person.
                   {snap.last_report ? ` Last run ${humanize(snap.last_report.status)}${snap.last_report.approval_decision ? ` · approval ${humanize(snap.last_report.approval_decision)}` : ""}.` : ""}
                 </p>
               </div>
@@ -484,8 +484,7 @@ export function CockpitView({ mode }: { mode: ApiMode }) {
         <Header />
         <div className="stack" data-testid="cockpit-demo">
           <Notice tone="warn">
-            Demonstration only: no connected backend. The cockpit shows recorded rows from the local sandbox backend and never invents measures, so nothing is shown here and the
-            controls below are non-operative.
+            Demonstration only. This page shows stored figures and never invents any, so it is empty here and its buttons do nothing.
           </Notice>
           <PrepareReport windowDays={7} onDone={() => undefined} disabled />
         </div>

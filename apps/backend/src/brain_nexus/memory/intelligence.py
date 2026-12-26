@@ -31,6 +31,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.embeddings import (
     Embedder,
@@ -222,7 +223,7 @@ class MemoryIntelligence:
                                {"c": chunk_id, "b": brand_id}).first()
             if row is None:
                 raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
-            if row[0] == p.actor_id:
+            if is_same_person(conn, p.scope.tenant_id, p, row[0]):
                 raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the author cannot review their own memory")
             conn.execute(text(
                 "INSERT INTO memory_chunk_reviews (review_id, tenant_id, brand_id, chunk_id, decision, reviewer_id,"
