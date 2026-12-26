@@ -254,7 +254,7 @@ test.describe("Automation Studio: budget, takeover and approval policy (Mission 
     await installM37(page, pbGets(CTX_VIEWER));
     await page.goto("/automations/fx-auto-1");
     await expect(page.getByTestId("takeover-take")).toBeDisabled();
-    await expect(page.getByTestId("takeover-role-note")).toContainText("client_viewer");
+    await expect(page.getByTestId("takeover-role-note")).toContainText("You have: Read-only");
   });
 
   test("the publication approval policy is shown: dual independent needs two different humans for every produced item", async ({ page }) => {

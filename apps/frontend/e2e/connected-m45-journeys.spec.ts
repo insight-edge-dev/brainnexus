@@ -1,0 +1,92 @@
+/**
+ * Mission 45: registering a page's source and journey, and the results of published pieces. Fixture backend: these tests show
+ * what the pages say and send; what counts is decided and tested in the backend.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { baseFixtures } from "./fixtures/connected-backend";
+import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+
+const JOB = "11111111-2222-4333-8444-555555555555";
+const PAGE = "https://shop.example/course";
+const T = "2026-12-26T09:00:00.000Z";
+const SHOTS = process.env.BN_E2E_SHOTS;
+const total = (how: string, clicks: number, conversions: number, taken_back = 0) => ({ how, clicks, conversions, taken_back, last_at: null });
+const event = (id: string, kind: string, visit: string) => ({ event_id: id, journey: "course", visit, kind, occurred_at: T, recorded_via: "person", practice: false, evidence_ref: `export ${id}` });
+const REPORT = {
+  brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
+  totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
+  journeys: [
+    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
+    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", figures: [] },
+  ],
+  sources: [{ source: "shop-site", provider: "own-website", provider_account: "shop.example", destination: PAGE, key_ref: "BN_CALLBACK_KEY_SHOP", key_present: false }],
+  events: [event("e-1", "click", "visit-one"), event("e-2", "click", "visit-two"), event("e-3", "conversion", "visit-two")],
+};
+const CHOICES = { pieces: [{ job_id: JOB, platform: "whatsapp", title: "Three budgeting rules (fixture)", practice: false, destinations: [PAGE] }], destinations: [PAGE], sources: [{ source: "shop-site", destination: PAGE }], consents: ["website-visitors"] };
+
+async function analytics(page: Page, ctx: Parameters<typeof m37Gets>[0], report: unknown, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: report, "conversions/choices": CHOICES, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, handler);
+  await page.goto("/analytics");
+  return log;
+}
+
+test("results: reported, by hand and practice stand apart, and a missing key is said", async ({ page }) => {
+  const log = await analytics(page, CTX_EDITOR, REPORT);
+  await expect(page.locator('[data-testid=journey-total][data-how="reported"]')).toContainText("12 clicks · 3 results · 1 taken back");
+  await expect(page.locator('[data-testid=journey-total][data-how="practice"]')).toContainText("Practice, not real");
+  await expect(page.getByTestId("journey-forecast")).toContainText("No forecast is made");
+  const rows = page.getByTestId("journey-row");
+  await expect(rows.nth(1)).toContainText("Not counting now: the journey has ended.");
+  await expect(page.getByTestId("journey-source")).toContainText("no key named BN_CALLBACK_KEY_SHOP, so nothing is accepted");
+  await page.getByTestId("journey-days").selectOption("7");
+  await expect.poll(() => new Set(log.calls.filter((c) => c.path === "conversions").map((c) => new URLSearchParams(c.search).get("start"))).size).toBe(2);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const over = await page.getByTestId("journey-results").evaluate((e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - window.innerWidth]);
+    if (width === 390) expect(Math.max(...over)).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/journeys-${width}.png` });
+  }
+});
+
+test("by hand: a result belongs to a click that is still open; a person never types the code of a visit", async ({ page }) => {
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.path === "conversions/events" ? { body: { event_id: JOB, kind: "conversion", counted: true, duplicate: false, practice: false } } : undefined));
+  await page.getByTestId("journey-record").locator("summary").click();
+  await page.getByTestId("journey-record-kind").selectOption("conversion");
+  await expect(page.getByTestId("journey-record-before").locator("option")).toHaveCount(2); // the second click already has its result
+  await page.getByTestId("journey-record-before").selectOption("e-1");
+  await page.getByTestId("journey-record-at").fill("2026-12-26T12:00");
+  await expect(page.getByTestId("journey-record-go")).toBeDisabled();
+  await page.getByTestId("journey-record-evidence").fill("shop export, week 52");
+  await page.getByTestId("journey-record-go").click();
+  await expect(page.getByTestId("journey-record-done")).toContainText("Recorded and counted once.");
+  expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ journey: "course", visit: "visit-one", kind: "conversion", evidence_ref: "shop export, week 52", reverses: null });
+});
+
+test("nothing registered: the page says what a journey is; a client viewer gets no form", async ({ page }) => {
+  await analytics(page, CTX_EDITOR, { ...REPORT, journeys: [], sources: [], events: [], totals: [total("reported", 0, 0), total("by_hand", 0, 0), total("practice", 0, 0)] });
+  await expect(page.getByTestId("journey-empty")).toContainText("No journey is registered.");
+  await expect(page.getByTestId("journey-record")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await analytics(page, CTX_VIEWER, REPORT);
+  await expect(page.getByTestId("journey-record-go")).toHaveCount(0);
+});
+
+test("a journey is put together from what is published and registered", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "conversions/choices": CHOICES, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/journey/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/journey/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "journey", subject_key: "course", action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-journey").click();
+  await page.getByTestId("registry-subject").fill("course");
+  await page.getByTestId("registry-title").fill("Course page");
+  await page.getByTestId("registry-jobId").selectOption(JOB);
+  await page.getByTestId("registry-destination").selectOption(PAGE);
+  await page.getByTestId("registry-source").selectOption("shop-site");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-consent").selectOption("website-visitors");
+  await page.getByTestId("registry-expiresOn").fill("2027-01-31");
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  expect(posts(log.calls, "registries/journey/entries")[0].body).toMatchObject({ subject_key: "course", action: "RECORD", value: { name: "Course page", job_id: JOB, destination: PAGE, source: "shop-site", consent: "website-visitors", expires_on: "2027-01-31" } });
+});

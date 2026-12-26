@@ -42,7 +42,7 @@ test("content list and home: every card has its status, both filters ask the bac
   await page.getByTestId("content-filter-release").selectOption("APPROVED_FOR_PUBLICATION");
   await expect.poll(() => log.calls.filter((c) => c.path === "content/items").map((c) => `${q(c).get("origin")}/${q(c).get("release")}`).at(-1)).toBe("REAL_AI_GENERATED/APPROVED_FOR_PUBLICATION");
   await page.goto("/");
-  await expect(page.getByTestId("content-kpi-items")).toContainText("3 TEST FIXTURE");
+  await expect(page.getByTestId("figure-made")).toContainText("1 is a test piece");
 });
 
 test("the player and the full view carry the badge over the picture, and a fixture can only be approved in the rehearsal", async ({ page }) => {

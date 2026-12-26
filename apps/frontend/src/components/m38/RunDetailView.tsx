@@ -304,7 +304,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
         </div>
         {stages === null ? (
           <p className="card-body muted" data-testid="run-stages-missing">
-            Stage progress not reported by the backend.
+            Stage progress not reported by the system.
           </p>
         ) : stages.length === 0 ? (
           <EmptyState title="No stages yet" testId="run-stages-empty">

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
@@ -11,9 +12,18 @@ import type {
   CalendarExecutionSummary,
   ChannelConfigItem,
   ChannelConfigList,
+  ContextResponse,
   PublicationJobList,
+  PublicationJobView,
 } from "../../contracts/generated";
 import { MediaBadge } from "../m44/MediaBadge";
+import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
+import { NO_FILTER, STANDS, VIEWS, ZONES, clockIn, matches, myZone, shownAt, writeAddress, type EntryFilter, type View, type Zone } from "../../lib/calendar-view";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
+import { FilterRow, FilterSelect } from "../ui/kit";
+import { CalendarList, EntryWarnings, type Placed } from "./CalendarList";
+import { MonthGrid } from "./MonthGrid";
+import { MoveEntry, SlotMeaning } from "./MoveEntry";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
@@ -47,12 +57,6 @@ function newKey(): string {
 
 function isoDay(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-}
-
-function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return isoDay(d);
 }
 
 function errText(e: unknown): string {
@@ -106,7 +110,7 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   );
 }
 
-function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string; onDone: () => void }) {
+function PlanPanel({ brandId, start, block, onDone }: { brandId: string; start: string; block: string | null; onDone: () => void }) {
   const ids = { horizon: useId(), research: useId() };
   const [horizon, setHorizon] = useState(7);
   const [research, setResearch] = useState("");
@@ -168,10 +172,11 @@ function PlanPanel({ brandId, start, onDone }: { brandId: string; start: string;
           </div>
         </div>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId} data-testid="plan-button">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !!block} data-testid="plan-button">
             <Icon name="zap" size={14} /> {busy ? "Planning…" : "Propose plan"}
           </button>
         </div>
+        {block ? <p className="small muted" style={{ margin: 0 }}>{block}</p> : null}
         {error && <Notice tone="bad">{error}</Notice>}
         {result && <ExecutionOutcome ex={result} />}
       </div>
@@ -196,7 +201,7 @@ const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long
 const ALL_ENTRY_FORMATS = [...new Set(Object.values(ENTRY_FORMATS).flatMap((l) => l.map((f) => f.value as string)))];
 
 /** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09, W08 or W10 later. */
-function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; onDone: () => void }) {
+function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
   const ids = { channel: useId(), date: useId(), slot: useId(), topic: useId(), format: useId() };
   const [channelId, setChannelId] = useState("");
   const [day, setDay] = useState(start);
@@ -271,15 +276,17 @@ function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; st
               placeholder="e.g. Risk management for forex beginners (educational; no signals or promises)" />
           </div>
         </div>
+        {channel ? <SlotMeaning brandId={brandId} channelId={channel.channel_id} date={day} slot={slot.slice(0, 5)} zone={null} /> : null}
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3} data-testid="add-entry-button">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3 || !!block} data-testid="add-entry-button">
             <Icon name="calendar" size={14} /> {busy ? "Adding…" : "Add entry"}
           </button>
         </div>
+        {block ? <p className="small muted" style={{ margin: 0 }}>{block}</p> : null}
         {error && <Notice tone="bad">{error}</Notice>}
         {created && (
           <Notice tone="info" icon="calendar">
-            Added {created.topic} · {created.workflow_id} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the grid to draft it.
+            Added {created.topic} · {created.workflow_id} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the calendar to draft it.
           </Notice>
         )}
       </div>
@@ -287,15 +294,14 @@ function AddEntryPanel({ brandId, start, config, onDone }: { brandId: string; st
   );
 }
 
-function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChanged: () => void; onClose: () => void }) {
-  const ids = { date: useId(), slot: useId(), tz: useId() };
+function EntryDetail({ entryId, block, topics, onChanged, onClose }: { entryId: string; block: string | null; topics: Record<string, string>; onChanged: () => void; onClose: () => void }) {
   const [detail, setDetail] = useState<CalendarEntryDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<CalendarExecutionSummary | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [move, setMove] = useState<{ date: string; slot: string; tz: string } | null>(null);
+  const [move, setMove] = useState(false);
 
   const load = useCallback(() => {
     sandboxApi.calendarEntry(entryId).then(
@@ -345,6 +351,7 @@ function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChang
         <div className="row">
           <EntryBadge status={e.status} />
           <ProgressBadge p={e.publication_progress} />
+          <EntryWarnings e={e} />
           <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close entry"><Icon name="x" size={14} /></button>
         </div>
       </div>
@@ -354,74 +361,62 @@ function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChang
           {e.financial ? " · financial topic (L4 human approval)" : ""} · version {e.version} {e.media_status ? <MediaBadge of={e} long /> : <SyntheticLabel />}
         </p>
         {e.last_error && <Notice tone="warn">Last attempt: {e.last_error}</Notice>}
+        {e.conflicts?.length ? (
+          <Notice tone="warn"><span data-testid="detail-conflict">Closer than the smallest gap of this channel to: {e.conflicts.map((id) => topics[id] ?? `another entry (${shortId(id)})`).join("; ")}. Move one of them.</span></Notice>
+        ) : null}
+        {e.publication_planned_for ? (
+          <p className="small" style={{ margin: 0 }} data-testid="detail-publication">
+            Its publication is planned for {formatUtc(e.publication_planned_for)}{e.publication_planned_for === e.scheduled_at_utc ? "" : ", which is not the time of this entry"}. {e.publication_progress?.text}
+          </p>
+        ) : null}
         {e.status === "PROPOSED" && <Notice tone="warn" icon="approvals">Waiting for the portfolio approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
         {e.status === "AWAITING_APPROVAL" && <Notice tone="warn" icon="approvals">Draft is waiting for human approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
         {prepared && (
           <Notice tone="info" icon="lock">
             <span data-testid="prepared-schedule">
-              Schedule prepared for {formatUtc(prepared.scheduled_at_utc)} ({prepared.local_time} {prepared.timezone}) · state {prepared.state} ·
-              publish state <strong>{prepared.publish_state}</strong>. Nothing has been sent: live publishing is OFF and the retry plan is not armed.
+              Time prepared: {formatUtc(prepared.scheduled_at_utc)} ({prepared.local_time} {prepared.timezone}). Nothing is published and nothing goes out by itself.
             </span>
           </Notice>
         )}
         <div className="btn-row">
           {(e.status === "PLANNED" || e.status === "REJECTED") && (
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} data-testid="generate-button"
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!block} data-testid="generate-button"
               onClick={() => act(() => sandboxApi.generateEntry(e.entry_id, newKey()))}>
               <Icon name="studio" size={14} /> {busy ? "Working…" : `Draft with ${e.workflow_id}`}
             </button>
           )}
           {e.status === "APPROVED" && (
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy} data-testid="schedule-button"
+            <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!block} data-testid="schedule-button"
               onClick={() => act(() => sandboxApi.scheduleEntry(e.entry_id, newKey()))}>
               <Icon name="clock" size={14} /> {busy ? "Working…" : "Prepare schedule"}
             </button>
           )}
           {prepared && (
-            <button type="button" className="btn btn-sm" disabled={busy} data-testid="cancel-schedule-button"
+            <button type="button" className="btn btn-sm" disabled={busy || !!block} data-testid="cancel-schedule-button"
               onClick={() => act(() => sandboxApi.cancelSchedule(prepared.intent_id, { reason: "cancelled from calendar" }, newKey()))}>
               Cancel prepared schedule
             </button>
           )}
           {canMove && (
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setMove({ date: e.planned_date, slot: e.slot_local, tz: e.timezone })}>
+            <button type="button" className="btn btn-sm" disabled={busy || !!block} aria-expanded={move} onClick={() => setMove(!move)} data-testid="move-button">
               Reschedule
             </button>
           )}
           {ACTIVE.has(e.status) && (
-            <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setConfirmCancel(true)} data-testid="cancel-entry-button">
+            <button type="button" className="btn btn-sm btn-danger" disabled={busy || !!block} onClick={() => setConfirmCancel(true)} data-testid="cancel-entry-button">
               Cancel entry
             </button>
           )}
         </div>
-        {move && (
-          <div className="grid grid-3">
-            <div className="field">
-              <label htmlFor={ids.date}>Date</label>
-              <input id={ids.date} className="input" type="date" value={move.date} onChange={(ev) => setMove({ ...move, date: ev.target.value })} />
-            </div>
-            <div className="field">
-              <label htmlFor={ids.slot}>Local time</label>
-              <input id={ids.slot} className="input" type="time" value={move.slot} onChange={(ev) => setMove({ ...move, slot: ev.target.value })} />
-            </div>
-            <div className="field">
-              <label htmlFor={ids.tz}>Timezone (IANA)</label>
-              <input id={ids.tz} className="input" type="text" value={move.tz} onChange={(ev) => setMove({ ...move, tz: ev.target.value })} />
-            </div>
-            <div className="btn-row">
-              <button type="button" className="btn btn-sm btn-primary" disabled={busy}
-                onClick={() => act(async () => {
-                  const r = await sandboxApi.rescheduleEntry(e.entry_id, { planned_date: move.date, slot_local: move.slot.slice(0, 5), timezone: move.tz, expected_version: e.version }, newKey());
-                  setMove(null);
-                  return r;
-                })}>
-                Save new slot
-              </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMove(null)}>Cancel</button>
-            </div>
-            {e.status === "SCHEDULE_PREPARED" && <p className="small muted">Rescheduling supersedes the prepared schedule; prepare it again afterwards.</p>}
-          </div>
-        )}
+        {block ? <p className="small muted" style={{ margin: 0 }} data-testid="detail-block">{block}</p> : null}
+        {move ? (
+          <MoveEntry key={e.version} e={e} busy={busy} onClose={() => setMove(false)}
+            onSave={(v) => act(async () => {
+              const r = await sandboxApi.rescheduleEntry(e.entry_id, v, newKey());
+              setMove(false);
+              return r;
+            })} />
+        ) : null}
         {error && <Notice tone="bad">{error}</Notice>}
         {outcome && <ExecutionOutcome ex={outcome} />}
         <details>
@@ -450,14 +445,14 @@ function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChang
             act(() => sandboxApi.cancelEntry(e.entry_id, { reason: "cancelled from calendar" }, newKey()));
           }}
         >
-          The entry and any prepared schedule are cancelled. The history stays in the append-only trail.
+          The entry, its prepared time{e.publication_planned_for || e.publication_progress ? " and the open publication of its piece" : ""} are cancelled. The history stays.
         </ConfirmDialog>
       )}
     </section>
   );
 }
 
-function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: ChannelConfigItem[]; onSaved: () => void }) {
+function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; config: ChannelConfigItem[]; block: string | null; onSaved: () => void }) {
   const ids = { tz: useId(), ppw: useId(), slots: useId(), gap: useId() };
   const [editing, setEditing] = useState<ChannelConfigItem | null>(null);
   const [form, setForm] = useState({ tz: "", ppw: 0, slots: "", gap: 60 });
@@ -494,7 +489,7 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
       <div className="card-head">
         <div>
           <h2>Posting frequency</h2>
-          <p>Per channel. Defaults are documented sandbox values until you save a configuration.</p>
+          <p>Per channel. Until you save your own, the usual values are used.</p>
         </div>
       </div>
       <div className="table-wrap">
@@ -522,8 +517,8 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
                 <td className="num">{c.posts_per_week}</td>
                 <td className="mono">{c.slots.join(", ")}</td>
                 <td className="num">{c.min_gap_minutes} min</td>
-                <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "sandbox default"}</td>
-                <td><button type="button" className="btn btn-sm btn-ghost" onClick={() => edit(c)}>Edit</button></td>
+                <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
+                <td><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
               </tr>
             ))}
           </tbody>
@@ -561,39 +556,110 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
   );
 }
 
-/** Publications planned for this week, also those of pieces without a calendar entry. A plan is not a publication. */
-function PlannedPublications({ brandId, start }: { brandId: string; start: string }) {
+/** A publication without a calendar entry gets its new time here; one with an entry moves with its entry (the backend says so). */
+function MovePublication({ job, onDone }: { job: PublicationJobView; onDone: () => void }) {
+  const id = useId();
+  const [at, setAt] = useState(() => {
+    const c = clockIn(job.not_before ?? new Date().toISOString(), myZone());
+    return `${c.day}T${c.time}`;
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await publishingApi.moveJob(job.job_id, new Date(at).toISOString());
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="stack" style={{ flexBasis: "100%" }} data-testid="move-publication">
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <label className="small" htmlFor={id}>New time on your clock ({myZone()})</label>
+        <input id={id} className="input" style={{ width: "auto" }} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy || !at} onClick={save}>{busy ? "Saving…" : "Save new time"}</button>
+      </div>
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+    </div>
+  );
+}
+
+const MOVABLE: readonly string[] = ["PENDING", "HELD", "FAILED_RETRYABLE"];
+
+/** Publications of the shown days, also those of pieces without a calendar entry, open and closed. A plan is not a publication. */
+function PlannedPublications({ brandId, from, to, period, block, onChanged }: { brandId: string; from: string; to: string; period: string; block: string | null; onChanged: () => void }) {
   const load = useCallback(() => (brandId ? publishingApi.jobs({ brand_id: brandId, limit: 500 }) : Promise.resolve({ items: [] })), [brandId]);
-  const { state } = useSandbox<PublicationJobList>("connected-sandbox", load);
-  const end = addDays(start, 7);
+  const { state, refresh } = useSandbox<PublicationJobList>("connected-sandbox", load);
+  const [open, setOpen] = useState<string | null>(null);
+  const [cancel, setCancel] = useState<PublicationJobView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const when = (j: PublicationJobView) => j.not_before ?? j.updated_at;
   const rows = (state.data?.items ?? [])
-    .filter((j) => j.not_before && j.not_before.slice(0, 10) >= start && j.not_before.slice(0, 10) < end)
-    .sort((a, b) => (a.not_before ?? "").localeCompare(b.not_before ?? ""));
+    .filter((j) => when(j).slice(0, 10) >= from && when(j).slice(0, 10) <= to)
+    .sort((a, b) => when(a).localeCompare(when(b)));
+  const done = () => {
+    setOpen(null);
+    refresh();
+    onChanged();
+  };
+  async function stop(j: PublicationJobView) {
+    setCancel(null);
+    setBusy(true);
+    setError(null);
+    try {
+      await publishingApi.cancel(j.job_id, "cancelled from the calendar");
+      done();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className="card" data-testid="calendar-publications" aria-labelledby="calendar-publications-h">
       <div className="card-head">
         <div>
-          <h2 id="calendar-publications-h">Publications planned for this week</h2>
-          <p>Approved pieces with a planned time (UTC). Nothing goes out by itself: people release each one by hand.</p>
+          <h2 id="calendar-publications-h">Publications of this {period}</h2>
+          <p>Planned, open and finished ones, times in UTC. Nothing goes out by itself: people release each one by hand.</p>
         </div>
+        <Link className="btn btn-sm" href="/platforms">Open publishing</Link>
       </div>
-      <div className="card-body">
-        {state.error ? <Notice tone="warn">The planned publications could not be read. {errText(state.error)}</Notice> : null}
-        {!state.data && !state.error ? <p className="small muted" role="status">Loading the planned publications…</p> : null}
-        {state.data && !rows.length ? <p className="small muted" style={{ margin: 0 }}>No publication is planned for this week.</p> : null}
+      <div className="card-body stack">
+        {state.error ? <Notice tone="warn">The publications could not be read. {errText(state.error)}</Notice> : null}
+        {error ? <Notice tone="bad">{error}</Notice> : null}
+        {!state.data && !state.error ? <p className="small muted" role="status">Loading the publications…</p> : null}
+        {state.data && !rows.length ? <p className="small muted" style={{ margin: 0 }}>There is no publication for this {period}.</p> : null}
         {rows.length ? (
           <ul className="list" style={{ margin: 0, padding: 0 }}>
             {rows.map((j) => (
-              <li key={j.job_id} className="list-row" data-testid="calendar-publication">
-                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                  {formatUtc(j.not_before)} · {platformLabel(j.platform)} · {String(j.content.title ?? j.content.text ?? "").slice(0, 90) || humanize(j.format)}
+              <li key={j.job_id} className="list-row" style={{ flexWrap: "wrap" }} data-testid="calendar-publication">
+                <span style={{ flex: "1 1 14rem", minWidth: 0, overflowWrap: "anywhere" }}>
+                  {j.not_before ? formatUtc(j.not_before) : `no planned time, last change ${formatUtc(j.updated_at)}`} · {platformLabel(j.platform)} · {String(j.content.title ?? j.content.text ?? "").slice(0, 90) || humanize(j.format)}
                 </span>
                 <ProgressBadge p={j.progress} />
+                {MOVABLE.includes(j.state) ? (
+                  <span className="row">
+                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block} title={block ?? undefined} aria-expanded={open === j.job_id} onClick={() => setOpen(open === j.job_id ? null : j.job_id)} data-testid="publication-move">Move</button>
+                    <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block} title={block ?? undefined} onClick={() => setCancel(j)} data-testid="publication-cancel">Cancel</button>
+                  </span>
+                ) : null}
+                {open === j.job_id ? <MovePublication job={j} onDone={done} /> : null}
               </li>
             ))}
           </ul>
         ) : null}
       </div>
+      {cancel ? (
+        <ConfirmDialog title="Cancel this publication?" confirmLabel="Cancel publication" confirmTone="danger" busy={busy} onCancel={() => setCancel(null)} onConfirm={() => stop(cancel)}>
+          It will not be published. To publish the piece later, plan it again.
+        </ConfirmDialog>
+      ) : null}
     </section>
   );
 }
@@ -605,26 +671,26 @@ export function shownRows(config: ChannelConfigList["items"], entries: CalendarE
   return used.length ? used : config.filter((c, i) => config.findIndex((x) => x.platform === c.platform) === i);
 }
 
-function WeekGrid({ days, config, entries, selected, onSelect }: {
+function WeekGrid({ days, config, rows, selected, onSelect }: {
   days: string[];
   config: ChannelConfigItem[];
-  entries: CalendarEntryOut[];
+  rows: Placed[];
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
   const byCell = useMemo(() => {
-    const m = new Map<string, CalendarEntryOut[]>();
-    for (const e of entries) {
-      const k = `${e.channel_id}|${e.planned_date}`;
-      m.set(k, [...(m.get(k) ?? []), e]);
+    const m = new Map<string, Placed[]>();
+    for (const r of rows) {
+      const k = `${r.entry.channel_id}|${r.day}`;
+      m.set(k, [...(m.get(k) ?? []), r]);
     }
-    for (const list of m.values()) list.sort((a, b) => a.slot_local.localeCompare(b.slot_local));
+    for (const list of m.values()) list.sort((a, b) => a.time.localeCompare(b.time));
     return m;
-  }, [entries]);
+  }, [rows]);
   return (
     <div className="table-wrap">
       <table data-testid="calendar-grid">
-        <caption>Calendar entries by channel and day (local slot times)</caption>
+        <caption className="sr-only">Calendar entries by channel and day</caption>
         <thead>
           <tr>
             <th scope="col">Channel</th>
@@ -639,7 +705,7 @@ function WeekGrid({ days, config, entries, selected, onSelect }: {
               </th>
               {days.map((d) => (
                 <td key={d} style={{ verticalAlign: "top", minWidth: 120 }}>
-                  {(byCell.get(`${c.channel_id}|${d}`) ?? []).map((e) => (
+                  {(byCell.get(`${c.channel_id}|${d}`) ?? []).map(({ entry: e, time }) => (
                     <button
                       key={e.entry_id}
                       type="button"
@@ -649,8 +715,8 @@ function WeekGrid({ days, config, entries, selected, onSelect }: {
                       data-testid="calendar-entry"
                       data-status={e.status}
                     >
-                      <span className="mono small">{e.slot_local}</span> {e.topic}
-                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /> {e.media_status ? <MediaBadge of={e} /> : null} <ProgressBadge p={e.publication_progress} /></span>
+                      <span className="mono small">{time}</span> {e.topic}
+                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /> {e.media_status ? <MediaBadge of={e} /> : null} <ProgressBadge p={e.publication_progress} /> <EntryWarnings e={e} /></span>
                     </button>
                   ))}
                 </td>
@@ -663,18 +729,37 @@ function WeekGrid({ days, config, entries, selected, onSelect }: {
   );
 }
 
+const PERIOD: Record<View, string> = { week: "week", month: "month", list: "30 days" };
+
 function ConnectedCalendar() {
-  const [start, setStart] = useState(() => isoDay(new Date()));
+  const [today] = useState(() => isoDay(new Date()));
+  const asked = useSearchParams();
+  const one = <T extends string>(k: string, of: readonly T[], d: T): T => (of.includes(asked.get(k) as T) ? (asked.get(k) as T) : d);
+  const [view, setView] = useState<View>(() => one("view", VIEWS, "week"));
+  const [zone, setZone] = useState<Zone>(() => one("times", ZONES, "channel"));
+  const [start, setStart] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(asked.get("day") ?? "") ? (asked.get("day") as string) : today));
+  const [filter, setFilter] = useState<EntryFilter>(() => ({ platform: asked.get("platform") ?? "", format: asked.get("format") ?? "", channel: asked.get("channel") ?? "", stand: one("show", STANDS.map((s) => s.value), "" as never) }));
   const [selected, setSelected] = useState<string | null>(null);
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
-  const [brandId, setBrandId] = useState("");
+  const context = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
+  const [brandId, setBrandId] = useState(() => asked.get("brand") ?? "");
   const [all, setAll] = useState(false);
-  const brand = brandId || brands.state.data?.items[0]?.brand_id || "";
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
+  const known = brands.state.data?.items ?? [];
+  const brand = (known.some((b) => b.brand_id === brandId) ? brandId : known[0]?.brand_id) ?? "";
+  const mine = myZone();
+  const month = view === "month";
+  useEffect(() => {
+    writeAddress({ view, times: zone, day: start, brand: brandId, platform: filter.platform, format: filter.format, channel: filter.channel, show: filter.stand }, { view: "week", times: "channel", day: today });
+  }, [view, zone, start, brandId, filter, today]);
 
+  const days = useMemo(() => (month ? monthDays(start) : Array.from({ length: view === "list" ? 30 : 7 }, (_, i) => addDays(start, i))), [month, view, start]);
+  const from = days[0], to = days[days.length - 1];
+  const move = (n: number) => setStart(month ? monthStart(start, n) : addDays(start, days.length * n));
+  // On another clock an entry can fall on the day before or after: one more day on each side is read.
+  const edge = zone === "channel" ? 0 : 1;
   const loadEntries = useCallback(
-    () => (brand ? sandboxApi.calendarEntries(brand, start, addDays(start, 6)) : Promise.resolve<CalendarEntryList>({ items: [], counts: {}, next_cursor: null })),
-    [brand, start],
+    () => (brand ? sandboxApi.calendarEntries(brand, addDays(from, -edge), addDays(to, edge)) : Promise.resolve<CalendarEntryList>({ items: [], counts: {}, next_cursor: null })),
+    [brand, from, to, edge],
   );
   const loadConfig = useCallback(
     () => (brand ? sandboxApi.calendarConfig(brand) : Promise.resolve<ChannelConfigList>({ items: [] })),
@@ -684,6 +769,7 @@ function ConnectedCalendar() {
   const config = useSandbox<ChannelConfigList>("connected-sandbox", loadConfig);
   const retryAll = useRetryAll(brands.retry, entries.retry, config.retry);
   const refreshAll = useRetryAll(entries.refresh, config.refresh);
+  const block = roleBlock(context.state.data?.roles, ROLE_REQUIREMENTS.calendarWriter);
 
   const failed = [brands, entries, config].find((s) => s.state.status === "error");
   if (failed?.state.error) {
@@ -702,58 +788,81 @@ function ConnectedCalendar() {
       </>
     );
   }
-  const items = entries.state.data.items;
+  const channels = config.state.data.items;
+  const placed: Placed[] = entries.state.data.items.map((entry) => ({ entry, ...shownAt(entry, zone, mine) })).filter((r) => r.day >= from && r.day <= to);
+  const rows = placed.filter((r) => matches(r.entry, filter));
+  const items = rows.map((r) => r.entry);
   const count = (s: string) => items.filter((e) => e.status === s).length;
+  const filtered = Object.values(filter).some(Boolean);
+  const formats = [...new Set(placed.map((r) => r.entry.format).concat(ALL_ENTRY_FORMATS))];
+  const topics = Object.fromEntries(entries.state.data.items.map((e) => [e.entry_id, `${e.slot_local} ${e.topic}`]));
+  const set = (over: Partial<EntryFilter>) => setFilter({ ...filter, ...over });
   return (
     <>
       <Header onRefresh={refreshAll} />
       <div className="stack">
         <Notice tone="info" icon="lock">
-          Planning and scheduling preparation only. A prepared schedule is never sent: live publishing is OFF, paid usage is OFF and
-          production is on HOLD. Approvals here are sandbox decisions, not the human release GO.
+          This page plans. Nothing is sent from it, also not a piece with a publishing time.
         </Notice>
         <div className="grid grid-kpi">
-          <KpiCard label="Entries this week" value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${start} → ${addDays(start, 6)}`} icon="calendar" />
-          <KpiCard label="Waiting for a human" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="Portfolio or draft approvals" icon="approvals" tone="amber" />
-          <KpiCard label="Approved" value={count("APPROVED")} note="Ready to prepare a schedule" icon="check" tone="green" />
+          <KpiCard label={month ? "Entries this month" : view === "week" ? "Entries this week" : "Entries in 30 days"} value={items.filter((e) => ACTIVE.has(e.status)).length} note={`${from} → ${to}`} icon="calendar" />
+          <KpiCard label="Waiting for a decision" value={count("PROPOSED") + count("AWAITING_APPROVAL")} note="A plan or a draft" icon="approvals" tone="amber" />
+          <KpiCard label="Approved" value={count("APPROVED")} note="Ready for a publishing time" icon="check" tone="green" />
           <KpiCard label="Prepared — not published" value={count("SCHEDULE_PREPARED")} note="Time is set; publishing is off" icon="lock" testId="kpi-prepared" />
         </div>
 
         <section className="card">
           <div className="card-head">
             <div>
-              <h2>Week of {start} <SyntheticLabel /></h2>
-              <p>WhatsApp and YouTube. Times are the local times of each channel.</p>
+              <h2>{month ? monthName(start) : view === "week" ? `Week of ${start}` : `30 days from ${start}`}</h2>
+              <p>{zone === "channel" ? "Times are the local times of each channel." : `All times in ${zone === "utc" ? "UTC" : mine}.`}</p>
             </div>
-            <div className="row" style={{ flexWrap: "nowrap" }}>
-              {brands.state.data.items.length > 1 && (
-                <select className="select" aria-label="Brand" value={brand} onChange={(e) => { setBrandId(e.target.value); setSelected(null); }}>
-                  {brands.state.data.items.map((b) => <option key={b.brand_id} value={b.brand_id}>{b.name}</option>)}
+            <div className="row">
+              <div className="tabs" role="group" aria-label="What to show">
+                {VIEWS.map((v) => (
+                  <button key={v} type="button" className="tab" aria-pressed={view === v} onClick={() => setView(v)} data-testid={`calendar-${v}-tab`}>{humanize(v)}</button>
+                ))}
+              </div>
+              {known.length > 1 && (
+                <select className="select" aria-label="Brand" value={brand} onChange={(e) => { setBrandId(e.target.value); setSelected(null); set({ channel: "" }); }}>
+                  {known.map((b) => <option key={b.brand_id} value={b.brand_id}>{b.name}</option>)}
                 </select>
               )}
-              <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week">←</button>
-              <input className="input" type="date" style={{ width: "10.5rem" }} aria-label="Week start" value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
-              <button type="button" className="btn btn-sm" onClick={() => setStart(addDays(start, 7))} aria-label="Next week">→</button>
+              <button type="button" className="btn btn-sm" onClick={() => move(-1)} aria-label={`Previous ${PERIOD[view]}`}>←</button>
+              <button type="button" className="btn btn-sm" onClick={() => setStart(today)} disabled={start === today}>Today</button>
+              <input className="input" type="date" style={{ width: "10.5rem" }} aria-label={month ? "A day of the month" : view === "week" ? "Week start" : "First day"} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
+              <button type="button" className="btn btn-sm" onClick={() => move(1)} aria-label={`Next ${PERIOD[view]}`}>→</button>
             </div>
           </div>
-          {config.state.data.items.length === 0 ? (
-            <EmptyState icon="calendar" title="No authorized channels">No WhatsApp or YouTube channel is in the planning scope for this brand.</EmptyState>
+          <FilterRow testId="calendar-filters" count={filtered ? `${rows.length} of ${placed.length} entries` : `${placed.length} ${placed.length === 1 ? "entry" : "entries"}`} onReset={filtered ? () => setFilter(NO_FILTER) : undefined}>
+            <FilterSelect label="State" testId="calendar-filter-show" value={filter.stand} onChange={(stand) => set({ stand })} options={[{ value: "", label: "Every state" }, ...STANDS]} />
+            <FilterSelect label="Platform" testId="calendar-filter-platform" value={filter.platform} onChange={(platform) => set({ platform, channel: "" })} options={[{ value: "", label: "Every platform" }, ...[...new Set(channels.map((c) => c.platform))].map((p) => ({ value: p, label: platformLabel(p) }))]} />
+            <FilterSelect label="Channel" testId="calendar-filter-channel" value={filter.channel} onChange={(channel) => set({ channel })} options={[{ value: "", label: "Every channel" }, ...channels.filter((c) => !filter.platform || c.platform === filter.platform).map((c) => ({ value: c.channel_id, label: `${platformLabel(c.platform)} · ${c.label ?? c.channel_id}` }))]} />
+            <FilterSelect label="Kind of content" testId="calendar-filter-format" value={filter.format} onChange={(format) => set({ format })} options={[{ value: "", label: "Every kind" }, ...formats.map((f) => ({ value: f, label: humanize(f) }))]} />
+            <FilterSelect label="Times shown in" testId="calendar-zone" value={zone} onChange={(z) => setZone(z as Zone)} options={[{ value: "channel", label: "Times of each channel" }, { value: "mine", label: `Your time (${mine})` }, { value: "utc", label: "UTC" }]} />
+          </FilterRow>
+          {channels.length === 0 ? (
+            <EmptyState icon="calendar" title="No channels yet">This brand has no WhatsApp or YouTube channel to plan for. Connect one under Platforms &amp; Channels.</EmptyState>
+          ) : month ? (
+            <MonthGrid day={start} today={today} rows={rows} selected={selected} onSelect={setSelected} />
+          ) : view === "list" ? (
+            <CalendarList rows={rows} zone={zone} config={channels} labels={ENTRY_STATUS_LABEL} selected={selected} onSelect={setSelected} />
           ) : (
             <>
-              <WeekGrid days={days} config={shownRows(config.state.data.items, items, all)} entries={items} selected={selected} onSelect={setSelected} />
+              <WeekGrid days={days} config={shownRows(channels.filter((c) => (!filter.platform || c.platform === filter.platform) && (!filter.channel || c.channel_id === filter.channel)), items, all)} rows={rows} selected={selected} onSelect={setSelected} />
               <label className="check-row small card-pad">
-                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="calendar-all" /> Show the empty channels too ({config.state.data.items.length} in all)
+                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="calendar-all" /> Show the empty channels too ({channels.length} in all)
               </label>
             </>
           )}
-          {items.length === 0 && <p className="small muted card-pad">No entries in this week yet. Propose a plan below or move to another week.</p>}
+          {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let Brain Nexus propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
         </section>
 
-        <PlannedPublications brandId={brand} start={start} />
-        {selected && <EntryDetail key={selected} entryId={selected} onChanged={refreshAll} onClose={() => setSelected(null)} />}
-        <PlanPanel brandId={brand} start={start} onDone={refreshAll} />
-        <AddEntryPanel brandId={brand} start={start} config={config.state.data.items} onDone={refreshAll} />
-        <ConfigPanel brandId={brand} config={config.state.data.items} onSaved={refreshAll} />
+        {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} onChanged={refreshAll} onClose={() => setSelected(null)} />}
+        <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} onChanged={refreshAll} />
+        <PlanPanel brandId={brand} start={start} block={block} onDone={refreshAll} />
+        <AddEntryPanel brandId={brand} start={start} config={channels} block={block} onDone={refreshAll} />
+        <ConfigPanel brandId={brand} config={channels} block={block} onSaved={refreshAll} />
       </div>
     </>
   );
@@ -764,7 +873,7 @@ export function CalendarView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">The content calendar is stored by the local backend. Offline Demo Mode has no calendar to show.</Notice>
+        <Notice tone="warn">The offline demonstration has no calendar.</Notice>
       </>
     );
   }

@@ -1,6 +1,6 @@
 /** Mission 43: pure checks of the shared workflow-graph helpers (src/lib/flow-graph.ts). Synthetic nodes only. */
 import { expect, test } from "@playwright/test";
-import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, collapseGroups, combineStates, fittedLayout, flowState, foldedLayout, groupBoxes, matchNodes, type FlowNodeData } from "../src/lib/flow-graph";
+import { FLOW_NODE_H, FLOW_NODE_W, FLOW_STATES, autoLayout, collapseGroups, combineStates, fittedLayout, flowState, foldedLayout, groupBoxes, matchNodes, orderFault, type FlowNodeData } from "../src/lib/flow-graph";
 
 const n = (id: string, o: Partial<FlowNodeData> = {}): FlowNodeData => ({ id, label: id, kind: "media", ...o });
 const nodes = [n("start"), n("voice", { group: "Media" }), n("picture", { group: "Media" }), n("render"), n("check", { kind: "control", state: "waiting_approval", tags: ["qa"] })];
@@ -14,6 +14,17 @@ test("automatic layout: steps follow their predecessors, branches run side by si
   list.forEach((a, i) => list.slice(i + 1).forEach((b) => expect(Math.abs(a.x - b.x) >= FLOW_NODE_W || Math.abs(a.y - b.y) >= FLOW_NODE_H).toBe(true)));
   expect(autoLayout(nodes, edges)).toEqual(at); // same graph, same picture
   expect(Object.keys(autoLayout([n("a")], [{ source: "a", target: "gone" }]))).toEqual(["a"]);
+});
+
+test("a broken order is found: twice, to nowhere, to itself, in a circle; a sound one passes", () => {
+  const n = (...ids: string[]) => ids.map((id) => ({ id }));
+  const e = (...p: string[]) => p.map((x) => ({ source: x[0], target: x[1] }));
+  expect(orderFault(n("a", "b", "c", "d"), e("ab", "ac", "bd", "cd"))).toBeNull();
+  expect(orderFault([], [])).toBeNull();
+  expect(orderFault(n("a", "a"), [])).toContain("twice");
+  expect(orderFault(n("a"), e("ab"))).toContain("not in the list");
+  expect(orderFault(n("a"), e("aa"))).toContain("itself");
+  expect(orderFault(n("a", "b", "c", "d"), e("ab", "bc", "cb", "cd"))).toContain("circle");
 });
 
 test("a group frame encloses exactly its own steps", () => {

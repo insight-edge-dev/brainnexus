@@ -71,7 +71,7 @@ test.describe("platform administrators", () => {
     await installM37(page, { ...m38Gets(CTX_ADMIN), "admin/access": { ...ACCESS, auth_method: "dev_token", mfa: false } }, (c) =>
       c.path === "admin/platform-administrators" ? err(403, "ADMIN_SESSION_REQUIRED", "a session is needed") : undefined);
     await page.goto("/admin");
-    await expect(page.locator('[data-testid="padmins-error"][data-code="ADMIN_SESSION_REQUIRED"]')).toContainText("signed-in");
+    await expect(page.locator('[data-testid="padmins-error"][data-code="ADMIN_SESSION_REQUIRED"]')).toContainText("signed in with a personal account");
     await expect(page.getByTestId("padmins-table")).toHaveCount(0);
     const log = await installM37(page, { ...m38Gets(CTX_EDITOR), "admin/access": { ...ACCESS, tenant_id: "fx-client-a" } });
     await page.goto("/admin");

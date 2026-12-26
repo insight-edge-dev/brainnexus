@@ -103,7 +103,7 @@ export function CreativePackage({ media }: { media: CreativeMedia }) {
             {failedChecks.length > 0 ? ` (failing: ${failedChecks.join(", ")})` : ""}
           </li>
           <li>
-            Palette {media.palette_from_brand ? "from the brand style registry" : "sandbox neutral (not brand-approved)"} ·{" "}
+            Palette {media.palette_from_brand ? "from the brand style registry" : "test neutral (not brand-approved)"} ·{" "}
             {Object.entries(media.palette ?? {}).map(([role, hex]) => (
               <span key={role} title={`${role} ${hex}`} style={{ display: "inline-block", width: 12, height: 12, background: hex, border: "1px solid var(--border)", marginRight: 3, verticalAlign: "middle" }} />
             ))}

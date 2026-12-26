@@ -78,7 +78,7 @@ export function jobView(job: Pick<PresenterJob, "state" | "synthetic" | "failure
   const fail = job.failure_code ?? "";
   switch (job.state) {
     case "COMPLETED":
-      return { tone: job.synthetic ? "info" : "ok", label: job.synthetic ? "Completed (synthetic placeholder)" : "Completed (provider video)", detail: job.synthetic ? "Mock path: a locally rendered stand-in clip; no avatar and no AI video." : "Provider video stored with provenance; rights UNKNOWN, publish BLOCKED.", terminal: true, cancellable: false };
+      return { tone: job.synthetic ? "info" : "ok", label: job.synthetic ? "Completed (test placeholder)" : "Completed (provider video)", detail: job.synthetic ? "Simulated path: a locally rendered stand-in clip; no avatar and no AI video." : "Provider video stored with provenance; rights UNKNOWN, publish BLOCKED.", terminal: true, cancellable: false };
     case "HELD":
       return { tone: "warn", label: "Held", detail: job.hold_reason ?? "held", terminal: false, cancellable: true };
     case "REFUSED":
@@ -100,7 +100,7 @@ export function jobView(job: Pick<PresenterJob, "state" | "synthetic" | "failure
 /** Cost bound text. Microcredits: 1,000,000 = 1 USD (the gateway's unit). Null => unknown, never guessed. */
 export function costText(micro: number | null | undefined, synthetic: boolean, note?: string | null): string {
   if (micro === null || micro === undefined) return `unknown${note ? ` (${note})` : ""}`;
-  if (synthetic) return `${micro.toLocaleString("en-US")} synthetic microcredits (mock; no spend)`;
+  if (synthetic) return `$${(micro / 1_000_000).toFixed(2)} in test credits (simulated; no spend)`;
   return `≤ $${(micro / 1_000_000).toFixed(2)} worst case (bound × configured rate)`;
 }
 
@@ -136,6 +136,6 @@ export function avatarLabel(a: CatalogAvatar): string {
 export function estimateText(e: PresenterEstimate): string {
   const clips = `${e.clips.length} clip${e.clips.length === 1 ? "" : "s"} (≤ ${e.chunk_limit_chars} chars each)`;
   if (e.per_video_microcredits === null || e.per_video_microcredits === undefined) return `${clips}; cost unknown (${e.cost_note})`;
-  const per = (m: number) => (e.synthetic ? `${m.toLocaleString("en-US")} synthetic microcredits` : `≤ $${(m / 1_000_000).toFixed(2)}`);
-  return `${clips}; per clip ${per(e.per_clip_max_microcredits ?? 0)}; per video ${per(e.per_video_microcredits)}${e.synthetic ? " (mock; no spend)" : " worst case"}`;
+  const per = (m: number) => (e.synthetic ? `$${(m / 1_000_000).toFixed(2)} in test credits` : `≤ $${(m / 1_000_000).toFixed(2)}`);
+  return `${clips}; per clip ${per(e.per_clip_max_microcredits ?? 0)}; per video ${per(e.per_video_microcredits)}${e.synthetic ? " (simulated; no spend)" : " worst case"}`;
 }
