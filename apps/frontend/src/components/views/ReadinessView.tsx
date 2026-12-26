@@ -50,9 +50,9 @@ const registryApi = {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · Central Brain"
+      eyebrow="System"
       title="AI Execution & Readiness"
-      subtitle="Whether anything can reach a real AI provider, how steps are routed, and which agents and capabilities are executable versus blocked (with the reason), read from the backend registry."
+      subtitle="Whether real AI services can be used now, how the work is divided, and which agents and abilities are ready or still blocked, with the reason."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -138,7 +138,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
                   </dl>
                   {!pr.available && <ApiUnavailable what="Provider readiness" reason={pr.reason} contract="GET /sandbox/v1/providers" testId="readiness-providers-unavailable" />}
                   <p className="muted">
-                    Per-provider detail: <Link href="/providers">Provider Readiness</Link>. Synthetic mock output is never real evidence.
+                    Per-provider detail: <Link href="/providers">Provider Readiness</Link>. A simulated result is never evidence.
                   </p>
                 </div>
               </section>
@@ -148,7 +148,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
                     <h2>
                       Intelligence tasks: model readiness <SyntheticLabel />
                     </h2>
-                    <p>Each task&apos;s template, schemas and budgets. &quot;Model ready&quot; means the mock path and deterministic fallback are tested; no task is live-validated against a real model.</p>
+                    <p>Each task&apos;s template, schemas and budgets. &quot;Model ready&quot; means it was tested with simulated answers, not with a real model.</p>
                   </div>
                 </div>
                 <div className="card-body stack">
@@ -196,7 +196,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
                                       <code>{x.output_schema}</code>
                                     </td>
                                     <td>{humanize(x.fallback)}</td>
-                                    <td>{x.model_ready ? "Yes (mock path)" : "No"}</td>
+                                    <td>{x.model_ready ? "Yes (simulated answers)" : "No"}</td>
                                     <td data-testid="task-live">{String(x.live_validated) === "true" ? "Yes" : "No"}</td>
                                     <td data-testid="task-blockers">{x.blockers.length ? x.blockers.join("; ") : "None"}</td>
                                   </tr>
@@ -218,7 +218,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
               </div>
               <ApiUnavailable
                 what="A per-workflow executable/blocked list"
-                reason="the registry endpoint reports workflow counts and per-agent status only"
+                reason="only the number of workflows and the state of each agent are reported"
                 contract="GET /sandbox/v1/brain/workflows → {items: [{workflow_id, executable, blocked_reason, steps}]}"
                 testId="workflow-status-unavailable"
               />
@@ -264,7 +264,7 @@ export function ReadinessView({ mode }: { mode: ApiMode }) {
                       Recent Central Brain executions <SyntheticLabel />
                     </h2>
                     <p>
-                      Latest {ex.length} returned by the backend. Decisions happen only in <Link href="/approvals">Approvals</Link>.
+                      Latest {ex.length} returned by the system. Decisions happen only in <Link href="/approvals">Approvals</Link>.
                     </p>
                   </div>
                 </div>

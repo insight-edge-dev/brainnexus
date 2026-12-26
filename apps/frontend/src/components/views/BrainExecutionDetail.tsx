@@ -48,7 +48,7 @@ export function AiActivityPanel({ a, status }: { a: AiActivity; status: string }
             : a.steps
                 .map((x) => `${x.role_id}${x.capability_id ? `/${x.capability_id}` : ""} → ${x.output_fields.length ? x.output_fields.join(", ") : "no output fields"}${x.tools_used.length ? ` (tools: ${x.tools_used.join(", ")})` : ""}${x.confidence !== null ? ` · confidence ${x.confidence}` : ""}`)
                 .join(" · ")}
-          . Synthetic sandbox output; never published.
+          . Test output; never published.
         </li>
         <li data-testid="ai-activity-approval">Approval: {a.approval}</li>
         <li data-testid="ai-activity-held">Why held: {a.held.length ? a.held.join("; ") : "nothing recorded."}</li>

@@ -18,23 +18,26 @@ test.describe("Two portals (Mission 41 LA)", () => {
       c.path.startsWith("platform/") ? err(403, "PLATFORM_ADMIN_REQUIRED", "platform administration needs a platform administrator") : undefined,
     );
     await page.goto("/");
-    await expect(page.getByTestId("portal-label")).toContainText("Client portal");
-    await expect(page.getByTestId("portal-indicator")).toContainText("Client portal");
+    await expect(page.getByTestId("portal-label")).toHaveText("Client");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client");
-    await expect(nav.getByRole("link", { name: "Content Command Center" })).toHaveAttribute("href", "/content");
-    await expect(nav.getByRole("link", { name: "Published Library" })).toHaveAttribute("href", "/content/published");
+    // Mission 45: pages about one subject are one entry; their tabs stand above the page
+    await expect(nav.getByRole("link", { name: "Content", exact: true })).toHaveAttribute("href", "/content");
+    await expect(nav.locator('a[href="/content/published"]')).toHaveCount(0);
+    expect(await nav.locator("[data-area]").evaluateAll((l) => l.map((x) => x.getAttribute("data-area")))).toEqual(["overview", "content", "performance", "universe", "updates", "settings"]);
     await expect(nav.locator('a[href="/platform"], a[href^="/platform/"]')).toHaveCount(0);
-    // the console dashboard stays, with the content overview after its KPIs
-    await expect(page.getByTestId("kpi-grid")).toBeVisible();
+    // Mission 45: a start page of its own, not the platform's with parts taken away
+    await expect(page.getByTestId("client-home")).toHaveAttribute("data-read-only", "false");
+    await expect(page.getByTestId("command-home")).toHaveCount(0);
+    await expect(page.getByTestId("figure-published")).toContainText("publishing is switched off");
+    await expect(page.getByTestId("figure-reach")).toHaveAttribute("data-measured", "false");
+    await expect(page.getByTestId("activity-review").getByTestId("content-row")).toHaveCount(1);
+    await page.goto("/content");
     await expect(page.getByTestId("content-kpi-approval")).toContainText("1 open approval request(s)");
     await expect(page.getByTestId("content-kpi-scheduled")).toContainText("not published");
     await expect(page.getByTestId("content-kpi-published")).toContainText("live publishing is OFF");
     await expect(page.getByTestId("content-kpi-performance")).toContainText("not reported");
     await expect(page.getByTestId("content-clients")).toHaveCount(0); // per-client counts are Super Admin only
-    await expect(page.getByTestId("content-quick-approval")).toHaveAttribute("href", "/content?status=awaiting_approval");
-    await expect(page.getByTestId("home-recent-row")).toHaveCount(1);
-    await expect(page.getByTestId("home-recent-row").getByRole("link")).toHaveAttribute("href", `/content/${CID}`);
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
     // platform administration is not part of the client portal: the guard explains, the page shows the backend's refusal
     await page.goto("/platform/clients");
@@ -55,13 +58,12 @@ test.describe("Two portals (Mission 41 LA)", () => {
     });
     const log = await installM37(page, m41Gets("viewer", { [`content/items/${CID}`]: viewerDetail }));
     await page.goto("/");
-    await expect(page.getByTestId("viewer-home")).toBeVisible();
-    await expect(page.getByTestId("portal-label")).toContainText("read-only");
+    await expect(page.getByTestId("client-home")).toHaveAttribute("data-read-only", "true");
+    await expect(page.getByTestId("portal-label")).toHaveText("Client · read-only");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "client_viewer");
-    expect(await nav.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))).toEqual(["/", "/content", "/content/requests", "/content/published", "/workspace", "/settings/content", "/avatar-studio", "/automations", "/executions", "/cockpit", "/session"]);
-    await expect(page.getByTestId("content-kpi-items")).toContainText("5");
-    await expect(page.getByTestId("viewer-links").getByRole("link")).toHaveCount(5);
+    expect(await nav.getByRole("link").evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")))])).toEqual(["/", "/content", "/automations", "/executions", "/cockpit", "/workspace", "/settings/content", "/avatar-studio", "/activity", "/session"]);
+    await expect(page.getByTestId("pulse-strip")).toContainText("with your team");
     expect(log.calls.some((c) => c.path === "receipts" || c.path === "audit")).toBe(false); // console dashboard never mounted
     await page.goto("/approvals");
     await expect(page.getByTestId("portal-guard")).toContainText("read-only");
@@ -95,7 +97,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
     const log = await installM37(page, m41Gets("admin", { "content/items": list(items, { facets }) }));
     await serveMedia(page);
     await page.goto("/content");
-    await expect(page.getByTestId("portal-label")).toContainText("Super Admin");
+    await expect(page.getByTestId("portal-label")).toHaveText("Owner");
     const nav = page.getByRole("navigation", { name: "Primary" });
     await expect(nav).toHaveAttribute("data-portal", "super_admin");
     await expect(nav.locator('a[href="/platform/clients"]')).toHaveCount(1);

@@ -27,6 +27,8 @@ import { Reconnecting } from "../m44/Reconnecting";
 import { StepIO } from "../m44/StepIO";
 import { UnfinishedRun } from "../m44/UnfinishedRun";
 import { ConnectedOnly, ScopeOnNotFound, useWorkspaceScope } from "../m37/common";
+import { automationHref } from "../../lib/multiclient-client";
+import { useTrail } from "../shell/Trail";
 import { Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { StateChip } from "./ExecutionHistoryView";
@@ -70,6 +72,12 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
 }
 
 function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, onChanged }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void; onChanged: () => void }) {
+  useTrail([
+    tenant && { level: "client", label: tenant, href: `/platform/clients/${encodeURIComponent(tenant)}` },
+    { level: "brand", label: g.brand_id },
+    g.automation_id && { level: "workflow", label: "Automation", href: automationHref(g.automation_id, tenant) },
+    { level: "task", label: g.title },
+  ]);
   const [sel, setSel] = useState<string | null>(null);
   const [upto, setUpto] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);

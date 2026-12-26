@@ -43,6 +43,7 @@ import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useTrail } from "../shell/Trail";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -85,6 +86,8 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
   const ready = scope.settled;
   const load = useCallback(() => automationsApi.get(tp, automationId), [tp, automationId]);
   const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
+  const at = auto.state.data;
+  useTrail(at ? [tp && { level: "client", label: tp, href: `/platform/clients/${encodeURIComponent(tp)}` }, { level: "brand", label: at.brand_id }, { level: "workflow", label: at.name }] : []);
   return (
     <ResourceGate
       resources={[scope.ctx, auto]}
@@ -191,7 +194,7 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
         >
           <p>
             {confirm === "active"
-              ? `Activation runs approved version v${a.approved_version ?? "?"} on its schedules, synthetic only; every output still waits for an independent human approval.`
+              ? `Activation runs approved version v${a.approved_version ?? "?"} on its schedules; every piece still waits for the approval of a second person.`
               : confirm === "paused"
                 ? "Paused automations keep their schedules but start no runs."
                 : "Archiving is terminal: the automation can no longer change or run."}
@@ -399,7 +402,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
               })
           }
         >
-          <p>Approval lets this version run (synthetic only). Every produced item still needs its own independent human approval before anything is scheduled; publication stays held.</p>
+          <p>Approval lets this version run. Every piece still needs the approval of a second person before anything is planned; nothing is published.</p>
           {a.approval_policy?.policy === "dual_independent" ? (
             <p className="small" data-testid="ver-dual-note">
               This brand uses <strong>dual independent</strong> approval: every item this automation produces needs two different human approvers, neither the author, before it can be scheduled.
@@ -646,7 +649,7 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
       const r = await automationsApi.startRun(tp, a.automation_id, trigger, k, account || null);
       delete keys.current[`${trigger}|${account}`];
       onStarted();
-      return `${humanize(trigger)} run ${shortId(r.run_id)} recorded with status ${humanize(r.status)} (synthetic; nothing is published).`;
+      return `${humanize(trigger)} run ${shortId(r.run_id)} recorded with status ${humanize(r.status)} (nothing is published).`;
     });
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="auto-run-now">
@@ -809,7 +812,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
         </div>
       )}
       <div className="card-body">
-        <p className="small muted">This automation&apos;s latest 100 runs (filtered by the backend). Open a run for stage-level progress and recovery.</p>
+        <p className="small muted">This automation&apos;s latest 100 runs. Open one to see its steps and to repair it.</p>
         <ActionStatus a={act} testId="runs" />
       </div>
       {cancelling ? (

@@ -27,7 +27,7 @@ test("offline: the console navigation lists the Command Center and the Published
   await expect(nav.getByRole("link", { name: "Published Library" })).toHaveAttribute("href", "/content/published");
   await expect(nav.locator('a[href="/platform/clients"]')).toHaveCount(1); // no portal offline: the full console
   await expect(page.getByTestId("portal-label")).toHaveCount(0);
-  await expect(page.getByTestId("portal-indicator")).toHaveCount(0);
-  await expect(page.getByTestId("home-content")).toHaveCount(0);
-  await expect(page.getByText("Offline demo: local mock data, backend not connected")).toBeVisible();
+  await expect(page.getByTestId("command-home")).toHaveCount(0);
+  await expect(page.getByTestId("client-home")).toHaveCount(0);
+  await expect(page.getByText("Offline demonstration: sample data, system not connected")).toBeVisible();
 });
