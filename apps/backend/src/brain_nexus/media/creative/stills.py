@@ -218,7 +218,7 @@ def _pull(line: str) -> int:
 
 
 def short_line(*sources: str, topic: str = "") -> str:
-    """The line of a thumbnail: 2 to 5 words that stand together in the approved words, an article aside. Either a whole
+    """The line of a thumbnail: 2 to 5 words that stand together in the approved words, without a leading article. Either a whole
     clause, or the end of a longer one from a noun or question word on, when nothing that is left out turns the meaning
     (a "not", "never", "without"). It has to hold a tension: a question, a risk, an order; the one that holds most wins.
     A line that only names a thing ("trade size") is no cover line: then the topic's own name stands there."""
@@ -235,8 +235,10 @@ def short_line(*sources: str, topic: str = "") -> str:
                 if tail and (_FLIPS.search(part) or _bare(words[i]) not in _STARTS):
                     continue
                 t = words[i + 1:] if _bare(words[i]) in _ARTICLES else words[i:]
+                if len(t) > hi:  # as a poster says it: "before trade"
+                    t = [w for w in t if _bare(w) not in _ARTICLES]
                 n, line = sum(_bare(w) not in _ARTICLES for w in t), " ".join(t)
-                if not (max(lo, 3) if tail else lo) <= n <= hi or lang.visible_len(line) > 34 or _bare_line(line) in names:
+                if n < (max(lo, 3) if tail else lo) or len(t) > hi or lang.visible_len(line) > 34 or _bare_line(line) in names:
                     continue
                 pull = _pull(line)
                 if pull >= (2 if tail else 1):
@@ -247,6 +249,23 @@ def short_line(*sources: str, topic: str = "") -> str:
     if not line:
         line = topic.strip() if topic and len(topic.split()) <= 6 else next((s.strip() for s in sources if s), topic)
     return line[:1].upper() + line[1:]
+
+
+_FITS = {"fits": "fit", "works": "work", "holds": "hold", "pays": "pay", "lasts": "last", "helps": "help", "matters": "matter", "covers": "cover"}
+
+
+def open_question(*sources: str) -> str:
+    """The question a sentence itself leaves open: "... determine whether the planned loss fits the limit" asks "Does the
+    planned loss fit?". Only the brief's own words, and "does"; at most five of them. "" when no sentence holds one."""
+    for src in sources:
+        m = re.search(rf"\bwhether ((?:the|a|an|your) (?:[\w-]+ ){{1,2}})({'|'.join(_FITS)})\b([^.,;:?!]*)", src or "", re.I)
+        if m and not _FLIPS.search(m[0]):
+            line = f"Does {m[1]}{_FITS[m[2].lower()]}"
+            whole = f"{line}{m[3].rstrip()}?"
+            line = whole if len(whole.split()) <= THUMB_WORDS[1] else line + "?"
+            if len(line.split()) <= THUMB_WORDS[1]:
+                return line
+    return ""
 
 
 def _bare_line(t: str) -> str:
@@ -441,6 +460,7 @@ class Still:
     cta: str = ""
     presenter: Cut | None = None
     low: bool = False  # set while drawing: the visual found no room
+    art: str = ""  # an object drawn here, without figures ("size_fit"), instead of a diagram
 
 
 def of(s: PageSpec) -> Still | None:
@@ -491,6 +511,8 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
     if thumb:
         m = brief.messaging
         line = short_line(title, m.hook, m.takeaway, m.key_message, topic=brief.topic) if unit.index == 0 else short_line(title)
+        if unit.index == 0 and not line.endswith(("?", "？")):  # a question the words themselves leave open pulls more than a statement
+            line = open_question(title, m.key_message, *m.supporting_points) or line
         spec.headline = line
         spec.kicker = kicker if _bare_line(kicker) not in _bare_line(line) and len(kicker) <= 36 else ""
         if not _supplied(brief):
@@ -507,6 +529,9 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
         params = _params(kind, words)
     if not kind and spec.image is None and len(listed) >= 2 and _knows("checklist_ticks") and max(map(lang.visible_len, listed)) <= 26:
         kind, params, points = "checklist_ticks", {"labels": listed}, []  # nothing truly fits: the piece's own points, drawn
+    art = ""
+    if thumb and spec.image is None and _sized(unit, said, cat, brief.topic):
+        art, kind, params = "size_fit", "", None  # the topic is the size: a trade that has to go into its limit
     if kind and thumb and kind not in _LISTS:
         short = {"distance_label": "स्टॉप" if spec.language == "hi" else "Stop"} if kind == "position_size" else {}
         params = {**short, **(params or {}), "thumb": True}
@@ -516,8 +541,20 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
     comp = composition or ("cover" if thumb else "photo" if spec.image is not None or presenter else COMPOSITIONS[n % len(COMPOSITIONS)])
     spec.family, spec.cards, spec.flip = FAMILY, False, False
     spec.still = Still("thumbnail" if thumb else "graphic", comp, cat, deep, seed, kind, params, points,  # type: ignore[attr-defined]
-                       "" if thumb else brief.messaging.cta, cut_presenter(presenter, face) if presenter else None)
+                       "" if thumb else brief.messaging.cta, cut_presenter(presenter, face) if presenter else None, art=art)
     return spec
+
+
+_SIZING = re.compile(r"\b(position|trade|lot)[- ]siz(e|ing)\b|(पो\S{1,3}िशन|ट्रेड|लॉट) (का )?सा[इई]ज", re.I)
+
+
+def _sized(unit: Any, text: str, category: str, topic: str = "") -> bool:
+    """The piece is about how large a trade may be."""
+    if _knows(unit.diagram):
+        return bool(unit.diagram == "position_size")
+    from brain_nexus.media.creative import diagrams
+
+    return bool(_SIZING.search(topic)) or str(diagrams.pick(text, category)) == "position_size"
 
 
 def _supplied(brief: Any) -> bool:
@@ -571,8 +608,9 @@ def _shade(s: PageSpec, css: str, el: str = "shade") -> str:
     return f'<div class="art" data-layer="artwork" data-el="{el}" style="{_box(0, 0, s.width, s.height)}background:{css}"></div>'
 
 
-def _visual(s: PageSpec, st: Still, box: Box, *, size: float, css: str = "", glow: bool = True) -> str:
-    """The dominant visual: the diagram, or the verified figure, drawn for its own box. ``size``: unit of its labels."""
+def _visual(s: PageSpec, st: Still, box: Box, *, size: float, css: str = "", glow: bool = True, flush: bool = False) -> str:
+    """The dominant visual: the diagram, or the verified figure, drawn for its own box. ``size``: unit of its labels.
+    ``flush``: its own inner margin stands outside the box, so that its first letter is on the page's left edge."""
     x, y, w, h = box
     if not st.diagram:
         return ""
@@ -584,9 +622,138 @@ def _visual(s: PageSpec, st: Still, box: Box, *, size: float, css: str = "", glo
         return ""
     if h < 470 * u and st.diagram not in _LISTS:  # a low picture says it with fewer words
         size, st.params = min(size, 1.05), {"thumb": True, **(st.params or {})}
+    if flush and st.diagram not in _LISTS:  # the panels of a list have no margin of their own
+        x, w = x - 14 * size * u, w + 14 * size * u
     r = diagrams.render(st.diagram, s.palette, round(w), round(h), unit_px=size * u, dark=st.dark, params=st.params, language=s.language)
     lit = (f"filter:drop-shadow(0 {_px(10 * u)} {_px(18 * u)} rgba(0,0,0,{0.55 if st.dark else 0.16}));" if glow else "")
-    return (f'<div class="art still_dia" data-layer="artwork" data-el="diagram" style="{_box(x, y, w, h)}overflow:visible;{lit}{css}">{r.svg}</div>')
+    return (f'<div class="art still_dia" data-layer="artwork" data-el="diagram" style="{_box(x, y, w, h)}overflow:visible;{lit}{css}">{_quiet_mark(r.svg, _mark_px(s))}</div>')
+
+
+def _mark_px(s: PageSpec) -> float:
+    """The "Illustrative" mark: readable, but smaller than the required notice of a cover and never larger than it elsewhere."""
+    return (H.notice_px(s) * 0.74 if s.thumb else FINE) * _u(s)
+
+
+_MARK = re.compile(r'<rect x="([\d.-]+)" y="[\d.-]+" width="[\d.-]+" height="[\d.-]+" rx="[\d.-]+" (fill="[^"]+") ?/>'
+                   r'<text x="[\d.-]+" y="([\d.-]+)"([^>]*?)font-size:([\d.]+)px([^>]*data-mark="illustrative"[^>]*)>')
+
+
+def _quiet_mark(svg: str, px: float) -> str:
+    """The same mark on the same line, at most ``px`` tall."""
+    def small(m: re.Match[str]) -> str:
+        q = min(px, float(m[5]))
+        x, y = float(m[1]), float(m[3])
+        return (f'<rect x="{_f(x)}" y="{_f(y - q * 0.735)}" width="{_f(q * 0.2)}" height="{_f(q * 0.76)}" rx="{_f(q * 0.1)}" {m[2]}/>'
+                f'<text x="{_f(x + q * 0.55)}" y="{_f(y)}"{m[4]}font-size:{_f(q)}px{m[6]}>')
+    return _MARK.sub(small, svg)
+
+
+def _size_fit(s: PageSpec, box: Box) -> str:
+    """A trade that has to go into its loss limit: a lit solid block half way into a box of glass. No figure, no path."""
+    x, y, w, h = box
+    p, hi = s.palette, s.language == "hi"
+    k = min(w / 1.70, h / 1.96)  # one edge of the box
+    ox, oy = w / 2, h - k * 1.0  # the far corner of the floor
+    hue, _l, sat = hls(p.primary)
+    glass, rim = from_hls(hue, 0.55, min(0.8, sat + 0.1)), from_hls(hue, 0.86, 0.85)
+
+    def at(a: float, b: float, c: float) -> tuple[float, float]:
+        return ox + (a - b) * 0.866 * k, oy + (a + b) * 0.5 * k - c * k
+
+    def face(*q: tuple[float, float, float], fill: str, extra: str = "") -> str:
+        return f'<path d="M{"L".join(f"{_f(i)} {_f(j)}" for i, j in (at(*c) for c in q))}Z" fill="{fill}" {extra}/>'
+
+    def words(text: str, a: float, b: float, c: float, side: float, size: float, fill: str) -> str:
+        """Set on the left face, in its perspective; (a, b, c): the upper left corner of the words."""
+        i, j = at(a, b, c)
+        rows = text.split(" ", 1) if hi or " " in text else [text]
+        px = min(size * k, *(side * k / _em(s, q if hi else q.upper(), 850, -0.02) for q in rows))
+        body = "".join(f'<tspan x="0" y="{_f(px * (0.74 + n * (1.12 if hi else 0.96)))}">{H.E(q if hi else q.upper())}</tspan>' for n, q in enumerate(rows))
+        return (f'<text transform="matrix(0.866 0.5 0 1 {_f(i)} {_f(j)})" style="font-family:\'BN Sans\',sans-serif;font-size:{_f(px)}px;'
+                f'font-weight:850;letter-spacing:{0 if hi else -0.02}em" fill="{fill}">{body}</text>')
+
+    m, e, lo, up, top = 0.12, 0.88, 0.40, 1.10, 0.62  # the block, its lower and upper side; the rim of the box
+    acc, dark = p.accent, "#0B0F14" if contrast("#0B0F14", p.accent) > 4.5 else "#FFFFFF"
+    size_w, limit_w = ("ट्रेड साइज़", "नुकसान सीमा") if hi else ("Trade size", "Loss limit")
+    rim_w = f'stroke="{rim}" stroke-width="{_f(k * 0.014)}" stroke-linejoin="round"'
+    gx, gy = at(0.5, 0.5, 0.3)
+    defs = (f'<linearGradient id="sfl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{mix(acc, "#FFFFFF", 0.18)}"/><stop offset="1" stop-color="{acc}"/></linearGradient>'
+            f'<linearGradient id="sfr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{mix(acc, "#000000", 0.30)}"/><stop offset="1" stop-color="{mix(acc, "#000000", 0.62)}"/></linearGradient>'
+            f'<linearGradient id="sfg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{glass}" stop-opacity="0.42"/><stop offset="1" stop-color="{mix(glass, "#000000", 0.45)}" stop-opacity="0.94"/></linearGradient>'
+            f'<radialGradient id="sfa"><stop offset="0" stop-color="{acc}" stop-opacity="0.55"/><stop offset="1" stop-color="{acc}" stop-opacity="0"/></radialGradient>')
+    body = (f'<ellipse cx="{_f(gx)}" cy="{_f(gy)}" rx="{_f(k * 1.25)}" ry="{_f(k * 1.0)}" fill="url(#sfa)"/>'
+            + face((0, 0, 0), (1, 0, 0), (1, 0, top), (0, 0, top), fill=mix(glass, "#000000", 0.6), extra=f'fill-opacity="0.85" {rim_w}')
+            + face((0, 0, 0), (0, 1, 0), (0, 1, top), (0, 0, top), fill=mix(glass, "#000000", 0.5), extra=f'fill-opacity="0.85" {rim_w}')
+            + face((m, e, lo), (e, e, lo), (e, e, up), (m, e, up), fill="url(#sfl)")
+            + face((e, e, lo), (e, m, lo), (e, m, up), (e, e, up), fill="url(#sfr)")
+            + face((m, m, up), (e, m, up), (e, e, up), (m, e, up), fill=mix(acc, "#FFFFFF", 0.55))
+            + words(size_w, m + 0.06, e, up - 0.09, 0.62, 0.19 if hi else 0.27, dark)
+            + face((0, 1, 0), (1, 1, 0), (1, 1, top), (0, 1, top), fill="url(#sfg)", extra=rim_w)
+            + face((1, 1, 0), (1, 0, 0), (1, 0, top), (1, 1, top), fill="url(#sfg)", extra=rim_w)
+            + words(limit_w, 0.08, 1, 0.40, 0.8, 0.17 if hi else 0.2, "#FFFFFF"))
+    return (f'<div class="art" data-layer="artwork" data-el="size_fit" style="{_box(x, y, w, h)}overflow:visible;filter:drop-shadow(0 {_px(k * 0.05)} {_px(k * 0.09)} rgba(0,0,0,.6))">'
+            f'<svg style="overflow:visible" width="100%" height="100%" viewBox="0 0 {_f(w)} {_f(h)}"><defs>{defs}</defs>{body}</svg></div>')
+
+
+def _tag_size(s: PageSpec, size: float, room: float, least: float) -> float:
+    """The size of the topic's tag so that it leaves ``room``; where even ``least`` is too wide the brand's name stands alone."""
+    if not s.kicker:
+        return size
+    up = s.language != "hi"
+    got = min(size, room / (_em(s, s.kicker.upper() if up else s.kicker, 750, 0.05 if up else 0) * 1.03 + 1.3))
+    if got < least:
+        s.kicker = ""
+    return max(got, least)
+
+
+def _brand(s: PageSpec, size: float, x: float | None = None, mid: float | None = None,
+           on: tuple[str, str] | None = None) -> tuple[str, float]:
+    """The brand's own name, always small in the first row: at the right margin, or from ``x`` on, its
+    middle at ``mid``; ``on``: the ink and the field it stands on; (html, width). Nothing where the page carries none."""
+    name = s.brand_name.strip()
+    if not name:
+        return "", 0.0
+    p = s.palette
+    size = min(size, (s.width * 0.34) / (_em(s, name, 720, 0) * 1.03 + 0.6))
+    w = _em(s, name, 720, 0) * size * 1.03 + size * 0.6
+    left = x is not None
+    x = s.width - s.safe["right_px"] - w if x is None else x
+    side, just = ("left", "flex-start") if left else ("right", "flex-end")
+    st = of(s)
+    chip = st is not None and st.kind == "graphic" and (st.presenter is not None or s.image is not None)  # a picture lies under it
+    if chip:
+        x, w = x - size * 0.5, w + size * 0.5
+    ink, ground = on or (p.ink, p.background)
+    glow = f"text-shadow:0 0 {_px(size * 0.5)} {ground},0 0 {_px(size * 0.2)} {ground};"
+    return (f'<div class="still_pill" data-layer="{'surface' if chip else 'furniture'}" style="{f'background:{p.background};' if chip else ''}{_box(x, max(float(s.safe["top_px"]), (mid or 0) - size * 0.875), w, size * 1.75)}justify-content:{just};border-radius:0;border-{side}:{_px(size * 0.2)} solid {ink if on else p.accent};padding-{side}:{_px(size * 0.4)}">'
+            + _t("brand", "caption", name, fit=False, layer="furniture", style=f"font-size:{_px(size)};line-height:1.2;font-weight:720;color:{ink};white-space:nowrap;{glow}") + "</div>"), w
+
+
+def _poster(s: PageSpec, x: float, y: float, w: float, h: float, *, top: float, most: int = 3, just: str = "center") -> tuple[str, float]:
+    """The line of a cover in two scales: the words that lead in small, the ones that count as large as the place allows."""
+    ws, hl = s.headline.split(), s.highlight.split()
+    i = next((k for k in range(len(ws)) if hl and _bare(ws[k]) == _bare(hl[0])), 0)
+    if not 0 < i <= 3 or len(ws) - i > 3:
+        return _headline(s, x, y, w, h, most=most + 1, top=top * 0.8, upper=True, just=just)
+    hi = s.language == "hi"
+    lead, punch = " ".join(ws[:i]), " ".join(ws[i:])
+    lh, track, weight = (1.16, 0.0, 800) if hi else (0.95, -0.018, 850)
+    up = (lambda q: q) if hi else str.upper
+    k = 0.46  # the first line against the others
+    rows, px = set_lines(s, punch, w, h / 1.25, weight=weight, lh=lh, track=track, most=most, top=top * s.type_k, upper=not hi)
+    each = punch.split()
+    if len(each) <= most:  # one word on a line, where that makes them clearly larger
+        big = min(w * 0.975 / max(_em(s, up(q), weight, track) for q in each), h / ((len(each) + k * 1.12) * lh), top * s.type_k)
+        if big > px * 1.1:
+            rows, px = each, big
+    small = min(px * k, w * 0.97 / _em(s, up(lead), weight, 0))
+    need = small * lh * 1.12 + len(rows) * px * lh
+    inner = (f'<span style="display:block;font-size:{small / px:.4f}em;line-height:{lh * 1.12:.3f};letter-spacing:0">{H.E(lead)} </span>'
+             + "<br>".join(H._headline_html(q, s.highlight) for q in rows))
+    body = _t("headline", "display", s.headline, max_lines=len(rows) + 1, inner=inner, style=(
+        f"font-size:{_px(px)};line-height:{lh};letter-spacing:{track}em;font-weight:{weight};white-space:nowrap;" + ("" if hi else "text-transform:uppercase;")))
+    pad = px * (0.16 if hi else 0.06)
+    return (f'<div class="col" data-fit-box="text" style="{_box(x, y - pad, w, h + 2 * pad)}padding:{_px(pad)} 0;justify-content:{just}">{body}</div>', need)
 
 
 def _pill(s: PageSpec, el: str, text: str, x: float, y: float, size: float, *, solid: bool = True) -> tuple[str, float, float]:
@@ -625,7 +792,7 @@ def _cover_wide(s: PageSpec, st: Still) -> str:
     p, bg = s.palette, s.palette.background
     face = st.presenter is not None
     out = [_place(s, st)]
-    tw = W * (0.475 if st.diagram or face else 0.74) - x0
+    tw = W * (0.475 if st.diagram or st.art or face else 0.74) - x0
     if s.image is not None and not face:
         from brain_nexus.media.creative import photo as PH
 
@@ -637,24 +804,32 @@ def _cover_wide(s: PageSpec, st: Still) -> str:
         out.append(_presenter(s, st, (W * 0.585, 0, W * 0.415, H_), face=0.4, at=(0.56, 0.33), shape="slant"))
         if st.diagram:
             out.append(_visual(s, st, (W * 0.53, H_ * 0.55, W * 0.445, H_ * 0.425), size=1.6))
+        elif st.art:
+            out.append(_size_fit(s, (W * 0.53, H_ * 0.5, W * 0.25, H_ * 0.52)))
+    elif st.art:  # larger than its place: the edges of the frame cut it
+        out.append(_size_fit(s, (W * 0.53, H_ * 0.02, W * 0.52, H_ * 1.05)))
     elif st.diagram:
         out.append(_visual(s, st, (W * 0.485, H_ * 0.05, W * 0.5, H_ * 0.9), size=1.9,
                            css=f"transform:perspective({_px(W * 1.3)}) rotateY(-9deg);transform-origin:100% 50%;"))
     out.append(_shade(s, f"linear-gradient(90deg,color-mix(in srgb,{bg} 78%,transparent) 0%,color-mix(in srgb,{bg} 45%,transparent) 34%,transparent 50%)", "shade_words"))
     foot, fh = _notice(s, x0, y1, W * 0.47, H.notice_px(s) * u, badge=False)
-    ty = y0
+    ty, bx = y0, x0
+    bw = _brand(s, 30 * u)[1]
+    ks = _tag_size(s, 34 * u, min(tw, W * 0.545 - x0 - bw - 20 * u) if bw else tw, 24 * u)
     if s.kicker:
-        k, _kw, kh = _pill(s, "kicker", s.kicker, x0, y0, min(44 * u, tw / (_em(s, s.kicker.upper(), 750, 0.05) * 1.03 + 1.4)))
+        k, kw, kh = _pill(s, "kicker", s.kicker, x0, y0, ks)
         out.append(k)
-        ty = y0 + kh
+        ty, bx = y0 + kh, x0 + kw + 20 * u
+    elif bw:
+        ty = y0 + 52 * u
     if s.badge:  # who made the picture: small, on its own, above the notice
         bh = H.FINE_COVER_PX * u * 1.3
         out.append(f'<div class="col" style="{_box(x0, y1 - fh - bh - 4 * u, tw, bh)}">' + _t("badge", "caption", s.badge, fit=False, layer="furniture", style=(
             f"font-size:{_px(H.FINE_COVER_PX * u)};line-height:1.25;font-weight:680;color:{p.ink}")) + "</div>")
         fh += bh + 4 * u
     top, low = ty + 26 * u, y1 - fh - 30 * u
-    head, _n = _headline(s, x0, top, tw, low - top, most=4, top=H_ * 0.205, upper=True, just="center")
-    return "".join(out) + head + foot
+    head, _n = _poster(s, x0, top, tw, low - top, top=H_ * 0.27)
+    return "".join(out) + head + foot + _brand(s, 30 * u, bx, (y0 + ty) / 2 if s.kicker else None)[0]  # on the right stand the object and YouTube's own marks
 
 
 def _cover_tall(s: PageSpec, st: Still) -> str:
@@ -663,10 +838,14 @@ def _cover_tall(s: PageSpec, st: Still) -> str:
     bg = s.palette.background
     foot, fh = _notice(s, x0, y1, x1 - x0, H.FINE_VIDEO_PX * u * (1.1 if s.language == "hi" else 1))
     ty, kick = y0, ""
+    bw = _brand(s, 30 * u)[1]
+    ks = _tag_size(s, 40 * u, x1 - x0 - (bw + 24 * u if bw else 0), 28 * u)
     if s.kicker:
-        kick, _kw, kh = _pill(s, "kicker", s.kicker, x0, y0, 40 * u)
+        kick, _kw, kh = _pill(s, "kicker", s.kicker, x0, y0, ks)
         ty += kh + 22 * u
-    head, need = _headline(s, x0, ty, x1 - x0, H_ * 0.3, most=4, top=H_ * 0.1, upper=True)
+    elif bw:
+        ty += 60 * u
+    head, need = _poster(s, x0, ty, x1 - x0, H_ * 0.3, top=H_ * 0.125, just="flex-start")
     out = [_place(s, st)]
     if st.presenter is not None:
         py = ty + need + 8 * u  # the head starts under the last line of the headline
@@ -681,7 +860,10 @@ def _cover_tall(s: PageSpec, st: Still) -> str:
     if st.diagram:
         dy = ty + need + 40 * u if st.presenter is None and s.image is None else y1 - fh - 40 * u - LEAST * W
         out.append(_visual(s, st, (x0 * 0.6, dy, W - x0 * 1.2, y1 - fh - 40 * u - dy), size=1.5))
-    return "".join(out) + kick + head + foot
+    elif st.art and st.presenter is None:
+        dy = ty + need + 30 * u
+        out.append(_size_fit(s, (0, dy, W, y1 - fh - 30 * u - dy)))
+    return "".join(out) + kick + head + foot + _brand(s, 30 * u, None, y0 + ks * 0.9)[0]
 
 
 # ---- graphics ----------------------------------------------------------------------------------------------------------
@@ -808,7 +990,10 @@ def _composed(s: PageSpec, st: Still) -> str:
     most, share = (2, 0.175) if square else (3, 0.24)  # the headline leaves the larger part to the visual
     kick, kh = "", 0.0
     fall = f"linear-gradient(180deg,transparent {(end - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 78%,transparent) {(end + 40 * u) / H_ * 100:.1f}%)"
-    ksize = 32 * u
+    bw, name_on, row = _brand(s, 26 * u)[1], None, float(s.safe["top_px"])  # row: where the tag and the brand's name stand
+    ksize = _tag_size(s, 32 * u, w - (bw + 24 * u if bw else 0), 24 * u)
+    if bw and not s.kicker:
+        y0 += 56 * u  # the brand's name has the first row to itself
     out = [_place(s, st), _shade(s, fall, "shade_foot")]
     if st.composition == "photo":
         ph = y0 + ch * (0.5 if square else 0.56)
@@ -829,9 +1014,11 @@ def _composed(s: PageSpec, st: Still) -> str:
             st.diagram, st.params = "", None  # the record names only what is shown
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize) if s.kicker else ("", 0, 0)
         ph += 30 * u
-        if kh and st.presenter is not None:  # over the headline, never on the head
+        if (kh or bw) and st.presenter is not None:  # over the headline, never on the head
+            kh = kh or 46 * u
             ph -= 0 if st.diagram else kh
-            kick = _pill(s, "kicker", s.kicker, x0, ph, ksize)[0]
+            row = ph
+            kick = _pill(s, "kicker", s.kicker, x0, ph, ksize)[0] if s.kicker else ""
             ph += kh + 20 * u
         rest = end - ph
         rows = min(rest * 0.6, _point_h(s, st, w, u)) if pts else 0
@@ -845,8 +1032,7 @@ def _composed(s: PageSpec, st: Still) -> str:
         _probe, need = _headline(s, x0, 0, w, ch * share, most=most, top=122 * u)
         hy = end - rows - (26 * u if pts else 0) - need
         dy = y0 + kh + 24 * u if kh else y0
-        side = x0 if st.diagram in _LISTS else x0 * 0.55
-        out.append(_visual(s, st, (side, dy, W - side - (W - x1 if st.diagram in _LISTS else 26 * u), hy - dy - 26 * u), size=1.45))
+        out.append(_visual(s, st, (x0, dy, W - x0 - (W - x1 if st.diagram in _LISTS else 26 * u), hy - dy - 26 * u), size=1.45, flush=True))
         out.append(_shade(s, f"linear-gradient(180deg,transparent {(hy - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 80%,transparent) {(hy + 30 * u) / H_ * 100:.1f}%)"))
         head, _n = _headline(s, x0, hy, w, need + 2, most=most, top=122 * u)
         out += [head, "" if not pts else (_line_up if square else _columns)(s, st, x0, end - rows, w, rows)]
@@ -868,6 +1054,7 @@ def _composed(s: PageSpec, st: Still) -> str:
     else:  # diagonal: a field of the brand's strong colour cuts through the frame and carries the headline
         field_c = p.accent if not st.dark else from_hls(hls(p.primary)[0], 0.34, min(0.85, max(0.55, hls(p.primary)[2])))
         on = "#0B0F14" if contrast("#0B0F14", field_c) > contrast("#FFFFFF", field_c) else "#FFFFFF"
+        name_on = (on, field_c)
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize, solid=st.dark) if s.kicker else ("", 0, 0)
         hy = y0 + kh + (24 * u if kh else 0)
         head, need = _headline(s, x0, hy, w, ch * share, most=most, top=122 * u, colour=on, mark=p.accent if st.dark and contrast(p.accent, field_c) >= 3 else on)
@@ -878,9 +1065,9 @@ def _composed(s: PageSpec, st: Still) -> str:
                    f'<path d="M0 {_f(a - 5 * u)}L{_f(W)} {_f(b - 5 * u)}" stroke="{p.accent if st.dark else p.display}" stroke-width="{_f(10 * u)}"/></svg></div>')
         rows = (88 if square else 108) * u if pts else 0
         dy = hy + need + (60 if square else 108) * u
-        out.append(_visual(s, st, (x0, dy, w, end - rows - (16 * u if pts else 0) - dy), size=1.4))
+        out.append(_visual(s, st, (x0, dy, w, end - rows - (16 * u if pts else 0) - dy), size=1.4, flush=True))
         out += [head, _flow(s, st, x0, end - rows, w, rows) if pts else ""]
-    return "".join(out) + kick + low
+    return "".join(out) + kick + low + _brand(s, 26 * u, None, row + ksize * 0.9, name_on)[0]
 
 
 def _point_h(s: PageSpec, st: Still, w: float, u: float) -> float:
@@ -920,7 +1107,7 @@ def _graphic_wide(s: PageSpec, st: Still) -> str:
     end = y1 - lh - 30 * u
     rows = min(300 * u, (end - y0) * 0.42) if st.points else 0
     head, _n = _headline(s, x0, y0 + kh + 24 * u, tw, end - rows - y0 - kh - 60 * u, most=4, top=118 * u, just="center")
-    return "".join(out) + kick + head + (_rows(s, st, x0, end - rows, tw, rows) if rows else "") + low
+    return "".join(out) + kick + head + (_rows(s, st, x0, end - rows, tw, rows) if rows else "") + low + _brand(s, 26 * u)[0]
 
 
 def _glass(s: PageSpec, box: Box, tilt: float = 0) -> str:
