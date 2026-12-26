@@ -3,7 +3,7 @@
 ``bn-guardian-checks`` starts one short workflow every few minutes; its one activity runs on the queue of
 what follows a decision, so a full server still says that it is full. A pass that
 still runs is not started twice. ``bn-guardian-endings`` does the same every minute for approvals and rights that ended; after an
-outage its next pass finds everything that ended meanwhile. The core worker creates or corrects the schedule when it starts (``ensure``).
+outage its next pass finds everything that ended meanwhile; the same pass brings open corrections up to date. The core worker creates or corrects the schedule when it starts (``ensure``).
 
 Module-level imports are stdlib + temporalio only: the workflow sandbox re-imports this module.
 """
@@ -59,7 +59,23 @@ class GuardianActivities:
 
     @activity.defn(name=ENDINGS_ACTIVITY)
     def guardian_endings(self) -> dict[str, Any]:
-        return self._run(lambda c: c.endings.run)
+        return self._run(lambda c: lambda: {**c.endings.run(), "corrections": self._corrections()})
+
+    def _corrections(self) -> dict[str, int]:
+        """What happened to the posts of an open correction since the last pass, also after an outage. A brand that fails is an alert."""
+        from brain_nexus.config.settings import load_settings
+        from brain_nexus.core.corrections import Corrections
+        from brain_nexus.core.guardian import alerts
+        from brain_nexus.core.clients import operator_tenant
+
+        db = self._db()
+        done, op = Corrections(db, load_settings()).run(), operator_tenant()
+        with db.scoped(op) as conn:
+            alerts.settle(conn, op, "correction_sweep", [alerts.Finding(
+                "correction_sweep", "correction.sweep_failed", "correction:sweep", "critical", "Open corrections are not followed",
+                f"{done['failed']} of {done['brands']} brands failed. Nothing of the piece is sent while its correction is open.",
+                "Look at the log of the core worker.", "/platform/guardian")] if done["failed"] else [], how="the pass runs again")
+        return done
 
 
 def build_schedule(core_queue: str, every_minutes: int, name: str = WORKFLOW_NAME, schedule_id: str = SCHEDULE_ID) -> Any:

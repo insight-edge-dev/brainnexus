@@ -100,7 +100,7 @@ function OfBrand({ mode, brand }: { mode: ApiMode; brand: string }) {
                 <Kv label="Because" value={d.current ? `approved by ${d.current.decided_by} on ${localText(d.current.since)} (before: ${d.current.places_before})` : "this is the limit of the client; the brand has no number of its own"} />
                 <Kv label="Limit of the client" value={String(d.client_limit)} />
                 <Kv label="Running now / waiting" value={`${d.running} / ${d.waiting}`} />
-                <Kv label="One place makes in an hour" value={d.per_place_hour === null ? "not known: nothing was finished in this time" : `${d.per_place_hour} pieces`} />
+                <Kv label="One place makes in an hour" value={d.per_place_hour === null ? "not known: nothing was finished in this time" : `${d.per_place_hour} ${d.per_place_hour === 1 ? "piece" : "pieces"}`} />
               </dl>
               <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
                 <h3 style={{ margin: 0 }}>Measured work</h3>
