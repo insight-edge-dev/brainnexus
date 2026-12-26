@@ -123,7 +123,7 @@ function RecordsTable({ items }: { items: UsageRecordOut[] }) {
       <div className="card-head">
         <div>
           <h2>Usage records</h2>
-          <p>Append-only request and meter lines for this brand plus tenant-shared lines. Failed and incomplete usage is listed, not hidden.</p>
+          <p>Every counted request of this brand and of the whole organization. Failed and unfinished ones are listed too.</p>
         </div>
       </div>
       {items.length === 0 ? (
@@ -257,7 +257,7 @@ function UsageRun({ r }: { r: UsageRunResult }) {
         </>
       }
       approvalWhat="whether this cost DNA and allocation are accepted (approval commits no spend)"
-      stepsFallback={<p className="muted">The W29 summary carries capture, pricing, cost DNA, allocation and invoice review below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">What was counted, its price and how it was shared out stand below; single steps are not recorded.</p>}
     >
       <dl className="kv">
         <Opt label="Unique lines" value={r.unique_lines} />

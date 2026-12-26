@@ -65,7 +65,7 @@ from brain_nexus.connectors.provider_types import (
     Usage,
 )
 from brain_nexus.core.redaction import redact, secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 
 
 class RealProviderDisabled(RuntimeError):
@@ -201,8 +201,9 @@ class ProviderGateway:
             text(
                 "SELECT level, key FROM kill_switches WHERE enabled = false AND ("
                 " (level='global' AND key='*') OR (level='tenant' AND key=:t) OR"
+                " (level='brand' AND key=current_setting('app.brand_id', true)) OR"  # Mission 45: the transaction's brand
                 " (level='provider' AND key=:p) OR (level='worker' AND key=:w))"
-                " ORDER BY array_position(ARRAY['global','tenant','provider','platform','worker'], level) LIMIT 1"
+                " ORDER BY array_position(ARRAY['global','tenant','brand','provider','platform','worker'], level) LIMIT 1"
             ),
             {"t": tenant_id, "p": provider_id, "w": self.worker_id},
         ).first()
@@ -1258,7 +1259,7 @@ class ProviderGateway:
                 text("SELECT event->'detail' FROM audit_log WHERE event->'envelope'->>'event_type'='provider.requested'"
                      " AND event->'envelope'->>'idempotency_key' = :k ORDER BY seq LIMIT 1"), {"k": key}).first()
             requester = (req[0] or {}) if req else {}
-            if requester.get("requester_human") and is_self_decision(requester.get("requester_id"), actor.actor_id):
+            if requester.get("requester_human") and is_same_person(conn, s.tenant_id, actor, requester.get("requester_id")):
                 return deny(SELF_APPROVAL, "the requester cannot reconcile its own request (R16-02)", conn)
             rid = row["reservation_id"]
             if actual_cost_microcredits is None:

@@ -655,6 +655,11 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         p = svc.principal(authorization)
         return call(S(request).engine.reconcile, p, job_id)
 
+    @pub.post("/jobs/{job_id}/hold", response_model=PublicationJobView)
+    def mark_unknown(job_id: str, body: PublicationReasonBody, request: Request, authorization: str | None = Header(default=None)):
+        """A person says that a running send does not come back: its result is unknown until it is checked."""
+        return call(S(request).engine.mark_unknown, svc.principal(authorization), job_id, body.reason)
+
     @pub.post("/jobs/{job_id}/resolve", response_model=PublicationJobView)
     def resolve(job_id: str, body: PublicationResolveBody, request: Request,
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:

@@ -77,6 +77,12 @@ function Connected({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
             <p className="small">
               <Link href="/platform/clients">← All clients</Link>
             </p>
+            <nav className="btn-row" aria-label="What this client has" data-testid="client-ways">
+              <Link className="btn btn-sm" href={`/platform?client=${encodeURIComponent(c.tenant_id)}`}>Its work, step by step</Link>
+              <Link className="btn btn-sm" href={`/content?client=${encodeURIComponent(c.tenant_id)}`}>Its content</Link>
+              <Link className="btn btn-sm" href={`/content?client=${encodeURIComponent(c.tenant_id)}&status=published`}>What was published</Link>
+              <Link className="btn btn-sm" href={`/content?client=${encodeURIComponent(c.tenant_id)}&status=awaiting_approval`}>What waits for a decision</Link>
+            </nav>
             <section className="card" aria-labelledby="cl-h" data-testid="client-detail" data-status={c.status} data-version={c.version}>
               <div className="card-head">
                 <h2 id="cl-h">
@@ -336,6 +342,11 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
           <Link href="/workspace" data-testid="client-open-workspace" onClick={() => rememberScope(c.tenant_id)}>
             Open the client workspace
           </Link> to manage accounts, knowledge and activity.
+        </p>
+        <p style={{ margin: 0 }}>
+          <Link className="btn btn-primary" href={`/onboarding?tenant=${encodeURIComponent(c.tenant_id)}`} data-testid="client-open-launch" onClick={() => rememberScope(c.tenant_id)}>
+            Set up brands, properties and people
+          </Link>
         </p>
       </div>
     </section>

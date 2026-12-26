@@ -95,7 +95,7 @@ test("platforms: only WhatsApp/YouTube in planning scope; nothing live; website 
   for (const row of await page.locator('[data-testid=platform-row][data-platform=whatsapp], [data-testid=platform-row][data-platform=youtube]').all()) {
     await expect(row).toContainText(/Can be planned\s*Off/);
   }
-  await expect(page.locator('[data-platform=website]')).toContainText("Pending owner decision");
+  await expect(page.locator('[data-platform=website]')).toContainText("Waits for a decision");
   // Mission 43: live publishing has no endpoint, so the page states it and offers no control for it at all.
   await expect(page.getByTestId("live-publish-state")).toHaveCount(19);
   for (const s of await page.getByTestId("live-publish-state").all()) await expect(s).toHaveText("Off");

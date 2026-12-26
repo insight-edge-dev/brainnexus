@@ -37,13 +37,15 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import access_grants, audit, property_gate
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
+from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
+from brain_nexus.core.work_control import PAUSED, STOP_STAGES, TAKEN_OVER
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.accounts import INELIGIBLE_STATUSES  # Mission 38 lane E: suspended accounts too
 from brain_nexus.workflows.automation import definition as D
@@ -92,6 +94,10 @@ EXPLAIN = {
     "SCHEDULING_HELD": "the content is approved, but its scheduling preparation is held; see the run's stages",
     "CONTINUATION_FAILED": "the run failed after the approval; see the run's stages",
     "EXECUTION_ERROR": "the production pipeline raised an unexpected error; the run can be retried",
+    "WORK_PAUSED": "a platform administrator stopped this work; it goes on by itself when the stop ends",
+    "PIECE_TAKEN_OVER": "a person has taken over this piece; it goes on when it is handed back",
+    "PIECE_EDITED": "a person edited the piece; the edited version replaces what this run made",
+    "PIECE_STOPPED": "a person took over this piece and stopped it",
     "TAKEOVER_ACTIVE": "a human has taken manual control of this brand; automation is blocked until hand-back",
     "TAKEOVER_FENCED": "a manual takeover happened after this run was queued; its result and approval request are void",
     "TOPIC_ALREADY_PLANNED": "this topic is already in the brand's calendar, so nothing was made twice. Give the automation "
@@ -294,6 +300,17 @@ class AutomationStore:
         automation or this automation."""
         if (off := OT.off_ref(conn, tid, brand, "automation", str(automation_id))) is not None:
             raise ClientError(409, OT.OFF_CODE, OT.refusal(off), {"toggle": off["event_id"], "scope": off["scope"]})
+
+    @staticmethod
+    def _property_guard(conn: Connection, tid: str, brand: str, account_id: str | None, *, test: bool) -> str:
+        """Mission 45: the property this automation works for must be active with "content" switched on. The property is the
+        account's; without one, the first of the brand that is ready. Returns it."""
+        prop = conn.execute(text("SELECT property_id FROM social_accounts WHERE tenant_id=:t AND brand_id=:b AND"
+                                 " account_id=:a"), {"t": tid, "b": brand, "a": account_id}).scalar() if account_id else None
+        try:
+            return property_gate.require(conn, tid, brand, "content", prop, rehearsal=test)
+        except property_gate.PropertyRefused as e:
+            raise ClientError(e.status, e.code, e.message, e.details) from None
 
     def owner_toggle_off(self, conn: Connection, tid: str, brand: str | None, automation_id: str | None,
                          toggle: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -647,7 +664,7 @@ class AutomationStore:
             if to == "active":
                 if not a["approved_version"]:
                     raise ClientError(409, "APPROVAL_REQUIRED", "activate needs an approved version")
-                ClientStore.require_executable(conn, tid)
+                ClientStore.require_executable(conn, tid, brand=a["brand_id"])
                 self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H
             conn.execute(text("UPDATE automations SET status=:s, version=version+1, updated_at=now()"
                               " WHERE automation_id=:a"), {"s": to, "a": uuid.UUID(aid)})
@@ -1125,7 +1142,7 @@ class AutomationStore:
         if dup is not None:
             return row(dup), False
         test = trigger == "test"
-        ClientStore.require_executable(conn, tid, synthetic_test=test)
+        ClientStore.require_executable(conn, tid, synthetic_test=test, brand=a["brand_id"])
         bst = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": a["brand_id"]}).scalar()
         if bst != "active":
             raise ClientError(409, "BRAND_NOT_ACTIVE", f"brand is {bst}")
@@ -1135,6 +1152,7 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
+        self._property_guard(conn, tid, a["brand_id"], account_id, test=test)
         if not test and (why := ran_out(conn, tid, a["brand_id"])) is not None:  # Mission 45 (T25)
             raise ClientError(409, why, "something this client's work depends on ran out and its renewal is not recorded")
         if test and version is not None:
@@ -1391,8 +1409,10 @@ class AutomationStore:
             if not resumed and self._others_first(conn, tid, r["brand_id"], lim["max_concurrent_runs"] - running):
                 return row(r)  # Mission 44: a place another brand of the client waits for
             try:
-                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test")
+                ClientStore.require_executable(conn, tid, synthetic_test=r["trigger"] == "test", brand=r["brand_id"])
             except ClientError as e:
+                if e.code == PAUSED:  # Mission 45: it waits in the queue until a person ends the stop
+                    return self._wait_for_resume(conn, r["run_id"])
                 if not resumed:
                     raise
                 conn.execute(text("UPDATE automation_runs SET status='held', error_code=:e, finished_at=now()"
@@ -1401,6 +1421,8 @@ class AutomationStore:
                             {"at": "resume", "code": e.code})
                 return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                         {"r": r["run_id"]}).mappings().one())
+            if piece_control.held_by(conn, tid, automation_run_id=r["run_id"]) is not None:  # Mission 45
+                return self._wait_for_resume(conn, r["run_id"], code=TAKEN_OVER)
             if TK.is_stale(conn, tid, r["brand_id"], dict(r), lock="share"):  # queued before a takeover: never runs
                 conn.execute(text("UPDATE automation_runs SET status='held', error_code=:e, finished_at=now()"
                                   " WHERE run_id=:r"), {"e": TK.FENCED, "r": r["run_id"]})
@@ -1416,18 +1438,35 @@ class AutomationStore:
                             {"at": "start", "code": OT.OFF_CODE, "toggle": off["event_id"], "scope": off["scope"]})
                 return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                         {"r": r["run_id"]}).mappings().one())
-            conn.execute(text("UPDATE automation_runs SET status='running', started_at = CASE WHEN :again THEN started_at"
-                              " ELSE now() END WHERE run_id=:r"), {"r": r["run_id"], "again": resumed})
+            # Mission 45: the property was switched off, or the person who started this lost the brand, while it waited
+            stop, prop = None, None
+            try:
+                prop = self._property_guard(conn, tid, r["brand_id"], r["account_id"], test=r["trigger"] == "test")
+                if not access_grants.still_has_brand(conn, tid, r["created_by"], r["brand_id"]):
+                    stop = "ACCESS_WITHDRAWN"
+            except ClientError as e:
+                stop = e.code
+            if stop:
+                conn.execute(text("UPDATE automation_runs SET status=:s, error_code=:e, finished_at=now() WHERE run_id=:r"),
+                             {"s": "held" if resumed else "cancelled", "e": stop, "r": r["run_id"]})
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_cancelled", str(r["run_id"]),
+                            {"at": "start", "code": stop})
+                return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                        {"r": r["run_id"]}).mappings().one())
+            conn.execute(text("UPDATE automation_runs SET status='running', error_code=NULL, started_at = CASE WHEN :again"
+                              " THEN started_at ELSE now() END WHERE run_id=:r"),
+                         {"r": r["run_id"], "again": resumed or r["started_at"] is not None})
             if resumed:
                 self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_resumed", str(r["run_id"]),
                             {"reason": "the worker that had started this run stopped"})
             run = row(r)
-        prop = None
         try:
-            with self.db.scoped(tid, run["brand_id"]) as conn:
-                prop = conn.execute(text("SELECT property_id FROM properties WHERE tenant_id=:t AND brand_id=:b"
-                                         " ORDER BY property_id LIMIT 1"), {"t": tid, "b": run["brand_id"]}).scalar()
             result = executor(p, run["detail"]["plan"], {**run, "property_id": prop})
+            if (halt := (result.get("waiting_for") or {}).get("stage")) in STOP_STAGES:  # it goes on from there afterwards
+                with self.db.scoped(tid) as conn:
+                    self._audit(conn, tid, run["brand_id"], p.actor_id, "automation.run_paused", run_id,
+                                {"production_run_id": result.get("run_id")})
+                    return self._wait_for_resume(conn, run_id, result, PAUSED if halt == "paused" else TAKEN_OVER)
             status = RUN_STATUS.get(result.get("run_status", "FAILED"), "failed")
             err = None if status != "failed" else result.get("error_code") or result.get("run_status")
         except RunBusy:
@@ -1474,6 +1513,15 @@ class AutomationStore:
             if followed:
                 out["detail"] = {**out["detail"], "after_run": followed}
         return out
+
+    @staticmethod
+    def _wait_for_resume(conn: Connection, run_id: Any, result: dict[str, Any] | None = None, code: str = PAUSED
+                         ) -> dict[str, Any]:
+        conn.execute(text("UPDATE automation_runs SET status='queued', error_code=:e, detail = detail || CAST(:d AS jsonb)"
+                          " WHERE run_id=:r AND status IN ('queued', 'running')"),
+                     {"e": code, "d": _json({"result": result} if result else {}), "r": uuid.UUID(str(run_id))})
+        return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                {"r": uuid.UUID(str(run_id))}).mappings().one())
 
     def _failure_bookkeeping(self, conn: Connection, tid: str, run: dict[str, Any], status: str, err: str | None,
                              actor: str) -> dict[str, Any] | None:
@@ -1544,6 +1592,7 @@ class AutomationStore:
             self._require_brand_principal(p, executor)
             if r["status"] not in ("failed", "held"):
                 raise ClientError(409, "NOT_RETRYABLE", "only failed or held runs can be retried")
+            piece_control.require_free(conn, tid, automation_run_id=r["run_id"])  # Mission 45
             if r["attempt"] >= MAX_ATTEMPTS:
                 raise ClientError(409, "RETRY_EXHAUSTED", f"at most {MAX_ATTEMPTS} attempts; escalate to a human")
             a = self._automation(conn, tid, str(r["automation_id"]))
@@ -1572,7 +1621,7 @@ class AutomationStore:
                                "missed": 0, "executed": [], "refused": None}
         with self.db.scoped(tid) as conn:
             try:
-                ClientStore.require_executable(conn, tid)
+                ClientStore.require_executable(conn, tid, brand=brand)
             except ClientError as e:
                 out["refused"] = e.code
                 return out
@@ -1725,7 +1774,7 @@ class AutomationStore:
                     out["retry_in_s"] = EV.retry_delay(r)  # Mission 43: the workflow retries after this delay
                 out.update(run_status=r.get("status"), outcome=_fire_outcome(r.get("status")),
                            reason=r.get("error_code") if r.get("status") == "failed" else
-                           ("CONCURRENCY_LIMIT" if r.get("status") == "queued" else None))
+                           (r.get("error_code") or "CONCURRENCY_LIMIT" if r.get("status") == "queued" else None))
                 if r.get("escalation"):
                     out["escalated"] = True
                 if fire_timing is not None:  # Mission 40 PB: the run's own start delay and duration

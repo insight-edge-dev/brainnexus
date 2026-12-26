@@ -6,6 +6,7 @@
  */
 import type { Page, Request } from "@playwright/test";
 import { baseFixtures } from "./connected-backend";
+import { workGets } from "./work";
 
 export const T = "2026-12-21T10:00:00.000Z";
 
@@ -179,6 +180,7 @@ export const VALID = { valid: true, issues: [], warnings: [], order: [], estimat
 export function m37Gets(ctx: unknown = CTX_EDITOR): Record<string, unknown> {
   return {
     ...baseFixtures(),
+    ...workGets(),
     context: ctx,
     "platform/overview": OVERVIEW,
     "platform/clients": { items: [summary(1), summary(2, "suspended")], total: 2, limit: 25, offset: 0 },

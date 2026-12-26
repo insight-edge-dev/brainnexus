@@ -50,7 +50,7 @@ function CapPanel({
       <div className="card-head">
         <div>
           <h2>Spend cap</h2>
-          <p>Enforced by the backend provider gateway (ADR-0017, PROPOSED); this page only displays it.</p>
+          <p>The server keeps these limits before every paid call; this page only shows them.</p>
         </div>
         <span className={`pill ${allowed === false ? "ok" : "warn"}`} data-testid="zero-spend-state">
           <Icon name="shield" size={13} /> Zero-spend {allowed === null ? "not reported" : allowed ? "not enforced" : "enforced"}
@@ -208,7 +208,7 @@ function ConnectedSpend() {
               <h2>
                 Provider access &amp; usage (connected sandbox, mock) <SyntheticLabel />
               </h2>
-              <p>From the spend ledger at GET /sandbox/v1/spend</p>
+              <p>From the stored record of spending</p>
             </div>
           </div>
           {s.providers.length === 0 ? (

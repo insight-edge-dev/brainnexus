@@ -178,11 +178,15 @@ def requirement(conn: Connection, row: dict[str, Any], *, regulated_slugs: froze
         if run_min is not None:
             n = max(n, min(run_min, 3))
     regulated = (row.get("risk_class") == "regulated" or str(row.get("level") or "").startswith("L4"))
-    if not regulated and row.get("property_id"):
-        pr = conn.execute(text("SELECT slug, risk_class FROM properties WHERE property_id=:p"),
+    own_rule = False
+    if row.get("property_id"):
+        pr = conn.execute(text("SELECT slug, risk_class, carried_over FROM properties WHERE property_id=:p"),
                           {"p": row["property_id"]}).first()
-        regulated = pr is not None and (pr[1] == "REGULATED" or pr[0] in regulated_slugs)
+        regulated = regulated or (pr is not None and (pr[1] == "REGULATED" or pr[0] in regulated_slugs))
+        own_rule = pr is not None and pr[1] == "REGULATED" and not pr[2]
     financial = regulated and (policy == "dual_independent" or client_regulated)
+    if own_rule:  # Mission 45: regulated topics of a property set up in the product need two people, one of them qualified
+        n, financial = max(n, 2), True
     return Requirement(policy=policy, policy_source=src, min_signers=n, financial_required=financial,
                        human_required=policy == "dual_independent" or financial or n > 1,
                        regulated_content=regulated, client_regulated=client_regulated, run_min_approvers=run_min)
@@ -210,6 +214,9 @@ def forbidden_keys(conn: Connection, row: dict[str, Any], run: dict[str, Any] | 
     ids |= {str(a) for a in conn.execute(text(
         "SELECT actor_id FROM brain_executions WHERE tenant_id=:t AND objective->>'kind'='production_run_b9c'"
         " AND result->'state'->>'approval_id'=:a"), {"t": tid, "a": str(row["approval_id"])}).scalars() if a}
+    from brain_nexus.core import piece_control  # Mission 45: whoever held or edited the piece never decides about it
+
+    ids |= piece_control.makers(conn, tid, str(row["approval_id"]))
     keys = {k for k in (human_key(conn, tid, a) for a in ids) if k}
     return keys | {f"actor:{a}" for a in ids}
 
@@ -430,6 +437,10 @@ def publish_authorization(conn: Connection, row: dict[str, Any] | None, asset_ha
 
         if TK.is_stale(conn, tid, run["brand_id"], run):
             return "APPROVAL_FENCED"
+    from brain_nexus.core import piece_control
+
+    if piece_control.held_by(conn, tid, approval_id=aid) is not None:
+        return "PIECE_TAKEN_OVER"  # Mission 45
     # Sign-off expiry bounds the time to reach GO; once GO, evaluate as of the completing sign-off.
     version = int(row.get("content_version") or 1)
     times = [s["created_at"] for s in _signoffs(conn, row) if s["decision"] == "approve"

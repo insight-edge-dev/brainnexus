@@ -96,6 +96,11 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // passed through, and a full 200 is sliced here (the proxy buffers the body anyway) so <video>/<audio> can seek.
   const range = binary ? req.headers.get("range") : null;
   if (range) headers.Range = range;
+  // Mission 45: the brand and property that are open on the page. The backend checks them; they never give a right.
+  for (const h of ["X-BN-Brand", "X-BN-Property"]) {
+    const v = req.headers.get(h);
+    if (v && /^[A-Za-z0-9_.:-]{1,128}$/.test(v)) headers[h] = v;
+  }
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
   let body: string | ArrayBuffer | undefined;

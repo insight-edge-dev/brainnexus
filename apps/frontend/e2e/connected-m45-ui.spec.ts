@@ -91,15 +91,24 @@ test.describe("pages about one subject", () => {
       expect(new Set(menu).size).toBe(menu.length);
     }
     expect(joinMenu(portalNav("super_admin")).flatMap((g) => g.items).length).toBeLessThanOrEqual(38);
-    const twice = JOINED.flatMap((j) => j.pages.map((p) => p.href));
-    expect(new Set(twice).size).toBe(twice.length);
+    // every page of a set is found under one row of tabs only, in every navigation
+    for (const kind of ["super_admin", "client", "client_viewer"] as const) {
+      const rows = new Map(JOINED.flatMap((j) => j.pages).map((p) => tabsFor(portalNav(kind), p.href)).filter((t) => t !== null).map((t) => [t.label, t.pages.map((p) => p.href)]));
+      const all = [...rows.values()].flat();
+      expect(new Set(all).size, kind).toBe(all.length);
+    }
   });
 
   test("tabs show only what the account may open, and none stay for a page on its own", () => {
-    expect(tabsFor(portalNav("client"), "/credits")).toBeNull(); // the other money pages are the platform's
+    expect(tabsFor(portalNav("client"), "/credits")?.pages.map((p) => p.href)).toEqual(["/spending", "/credits"]); // the other money pages are the platform's
     expect(tabsFor(portalNav("client_viewer"), "/content")?.pages.map((p) => p.href)).toEqual(["/content", "/content/requests", "/content/published"]);
     expect(tabsFor(portalNav("super_admin"), "/platform/clients/fx-client-a")).toBeNull();
     expect(tabsFor(portalNav("super_admin"), "/budget")?.active).toBe("/budget");
+    // what the agents know and are told is one subject for the platform; a client has its own knowledge only
+    expect(tabsFor(portalNav("super_admin"), "/platform/library")).toMatchObject({ label: "Intelligence", active: "/platform/library" });
+    expect(tabsFor(portalNav("super_admin"), "/learning")?.label).toBe("Intelligence");
+    expect(tabsFor(portalNav("client"), "/learning")?.label).toBe("Knowledge");
+    expect(tabsFor(portalNav("client"), "/intelligence/feed")?.pages.some((p) => p.href.startsWith("/platform/"))).toBe(false);
   });
 
   test("a tab opens its page, the menu keeps its entry marked and the browser tab names the page", async ({ page }) => {

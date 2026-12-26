@@ -52,7 +52,7 @@ export function SchedulePanel({
   if (d.state.status === "error" && d.state.error && d.state.error.status === 404)
     return (
       <div className="notice warn small" data-testid="sched-detail-not-found" data-code={d.state.error.error_code}>
-        <div>Schedule not found: it no longer exists or is outside this principal&apos;s brand scope (<code>{d.state.error.error_code}</code>).</div>
+        <div>This schedule does not exist any more, or your account may not see it (<code>{d.state.error.error_code}</code>).</div>
       </div>
     );
   if (d.state.status === "error" && d.state.error)

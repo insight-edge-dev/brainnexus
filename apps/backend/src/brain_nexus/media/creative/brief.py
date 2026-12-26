@@ -1299,13 +1299,13 @@ def _claims_and_policy(text: str, topic: Topic, calc: fin.VerifiedCalculation | 
 def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: DesignChoice, slot: int, batch_id: str,
                 topic: Topic, calc: fin.VerifiedCalculation | None, research: dict[str, Any] | None = None,
                 dna_refs: tuple[str, ...] = (), dna_influence: tuple[str, ...] = (), hook_pattern: HookPattern,
-                template_id: str | None = None) -> StructuredCreativeBrief:
+                template_id: str | None = None, colours: dict[str, str] | None = None) -> StructuredCreativeBrief:
     from brain_nexus.media.composer.brand import resolve_style
     from brain_nexus.media.creative import artwork as art
 
     fmt, spec = resolve(req.format_key, req.platform)
     brief_id = "bf-" + _h(tenant_id, brand_id, batch_id, slot, req.identity())
-    style = resolve_style(brand_id, template_id)
+    style = resolve_style(brand_id, template_id, colours)
     palette = derive_palette(style.palette, design.palette_scheme)
     aspects = ((req.aspect,) + tuple(a for a in fmt.aspects if a != req.aspect)) if req.aspect in fmt.aspects \
         else fmt.aspects
@@ -1458,8 +1458,10 @@ def _dup(briefs: list[StructuredCreativeBrief], x: dict[str, Any]) -> DuplicateF
 
 def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], seed: str,
                 research_for: Callable[[str], dict[str, Any] | None] | None = None,
-                dna_hints: dict[str, Any] | None = None, template_id: str | None = None) -> BatchPlan:
-    """``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library."""
+                dna_hints: dict[str, Any] | None = None, template_id: str | None = None,
+                colours: dict[str, str] | None = None) -> BatchPlan:
+    """``colours``: the brand's own palette by role (``core.brand_basics.look``).
+    ``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library."""
     if not 1 <= len(requests) <= MAX_BATCH:
         raise BriefRefused("BATCH_SIZE_OUT_OF_RANGE", f"a batch holds 1..{MAX_BATCH} items")
     batch_id = "bt-" + _h(tenant_id, brand_id, seed, *[r.identity() for r in requests])
@@ -1498,7 +1500,7 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
     from brain_nexus.media.composer.brand import resolve_style
     from brain_nexus.media.creative.palette import SCHEMES
 
-    style = resolve_style(brand_id, template_id)
+    style = resolve_style(brand_id, template_id, colours)
     hue_for = {s: hue_bucket(derive_palette(style.palette, s).background) for s in SCHEMES}
     look = batch_id
     if len(requests) == 1 and requests[0].copy_override and requests[0].copy_override.script_ref.startswith("production-run:"):
@@ -1519,7 +1521,7 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         briefs.append(build_brief(tenant_id=tenant_id, brand_id=brand_id, req=r, design=d, slot=i,
                                   batch_id=batch_id, topic=t, calc=c, research=research,
                                   dna_refs=tuple((dna_hints or {}).get("refs") or ())[:12],
-                                  dna_influence=infl[i], hook_pattern=pat, template_id=template_id))
+                                  dna_influence=infl[i], hook_pattern=pat, template_id=template_id, colours=colours))
     dups = near_duplicates([b.design_fingerprint for b in briefs])
     design_dups = tuple(_dup(briefs, x) for x in dups)
     copy_dups = []

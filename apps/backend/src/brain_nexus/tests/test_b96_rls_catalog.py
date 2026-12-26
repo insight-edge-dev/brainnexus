@@ -16,7 +16,7 @@ TENANT_PREDICATE = "current_setting('app.tenant_id'"
 # the exact privilege set the app role may hold on it).
 RLS_EXEMPT = {
     "alembic_version": ("migration bookkeeping (schema revision only); no tenant data", set()),
-    "kill_switches": ("operator-wide fail-closed switches (global/tenant/provider/platform/worker); the app may only "
+    "kill_switches": ("operator-wide fail-closed switches (global/tenant/brand/provider/platform/worker); the app may only "
                       "READ them, changes are owner/operator actions", {"SELECT"}),
 }
 # Reviewed policies that legitimately do not use the tenant predicate (0013 identity). Value: (cmd, roles that the
@@ -85,12 +85,18 @@ POLICY_EXCEPTIONS = {
     ("manual_releases", "manual_releases_sweep"): ("SELECT", "{" + OWNER_ROLE + "}", "app.manual_release_sweep"),
     ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                       "app.development_total"),
+    # Mission 45 (0068): a stop of the whole installation concerns every client, so everyone may read that it exists. The
+    # rows name no client; the API leaves out the reason and the person. Writing stays with the platform administrator.
+    ("work_pauses", "work_pauses_everyone"): ("SELECT", "{public}", "'global'"),
     # Mission 45 (0062): the spending limits of real client work count against the same wallets as the development tests. Owner-role
     # only SELECTs used solely inside SECURITY DEFINER functions: they return the caller's own sums (client_spend_used filters by the
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
 }
+# Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
+# that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).
+RESTRICTIVE = {"access_scope": ("SELECT", "{public}", "current_setting('app.access_scope'")}
 TENANT_COLUMN_EXEMPT = {"users": "identity table; tenancy via tenant_memberships",
                         "subscription_plans": "platform-owned plan catalogue (Mission 37); no tenant data"}
 
@@ -118,11 +124,23 @@ def test_every_rls_table_has_tenant_column_and_tenant_predicate_policies(admin_e
             "SELECT table_name FROM information_schema.columns"
             " WHERE table_schema = 'public' AND column_name = 'tenant_id'")).all()}
         pols: dict[str, list[tuple]] = {}
-        for t, name, roles, qual, check, cmd in c.execute(text(
-                "SELECT tablename, policyname, roles::text, qual, with_check, cmd FROM pg_policies"
+        narrowing: list[tuple] = []
+        for t, name, roles, qual, check, cmd, kind in c.execute(text(
+                "SELECT tablename, policyname, roles::text, qual, with_check, cmd, permissive FROM pg_policies"
                 " WHERE schemaname = 'public'")).all():
-            pols.setdefault(t, []).append((name, roles, qual, check, cmd))
-    problems = []
+            if kind == "RESTRICTIVE":
+                narrowing.append((t, name, roles, qual, check, cmd))
+            else:
+                pols.setdefault(t, []).append((name, roles, qual, check, cmd))
+    problems = [f"{t}.{name}: unknown restrictive policy ({cmd}, {roles}, {qual!r})" for t, name, roles, qual, check, cmd in narrowing
+                if name not in RESTRICTIVE or (cmd, roles) != RESTRICTIVE[name][:2] or RESTRICTIVE[name][2] not in (qual or "") or check]
+    # it stands on every table with rows of a brand: a table added later must not forget it (``apply_access_scope()``)
+    with admin_engine.connect() as c:
+        of_brands = {r[0] for r in c.execute(text("SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t"
+                                                  " USING (table_schema, table_name) WHERE c.table_schema = 'public' AND c.column_name ="
+                                                  " 'brand_id' AND t.table_type = 'BASE TABLE'"))}
+    problems += [f"{t}: no access_scope policy (end the migration with SELECT apply_access_scope())"
+                 for t in sorted(of_brands - set(RLS_EXEMPT) - {x[0] for x in narrowing})]
     for t in sorted(set(tables) - set(RLS_EXEMPT)):
         if t not in cols and t not in TENANT_COLUMN_EXEMPT:
             problems.append(f"{t}: no tenant_id column")

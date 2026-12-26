@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import type { ContextResponse } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi, explainError, platformApi, type ClientOut } from "../../lib/multiclient-client";
+import { setOpenBrand } from "../../lib/open-brand";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
@@ -289,6 +290,8 @@ export function useWorkspaceScope(mode: ApiMode) {
     return pinned.includes(null) || pinned.includes(b.brand_id);
   });
   const brandId = allowedBrands.find((b) => b.brand_id === chosen?.brand_id)?.brand_id ?? allowedBrands[0]?.brand_id ?? null;
+  // Mission 45: requests that name no brand say which one is open here (a person may hold different roles per brand)
+  useEffect(() => setOpenBrand(brandId), [brandId]);
   /** Only a platform administrator addressing another client names it; everyone else is pinned by the backend. */
   const tenantParam = admin && tenantId && !(ctx.state.data?.scopes ?? []).some((s) => s.tenant_id === tenantId) ? tenantId : null;
 
@@ -338,8 +341,13 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
   // The operator's own organization has no brands: for an administrator it stands for "no client chosen yet".
   const own = (o: ScopeOption) => scope.admin && scope.options.length > 1 && scope.ctx.state.data?.scopes.some((s) => s.tenant_id === o.tenant_id);
   const noBrand = ctxStatus === "ok" && !scope.tenantId ? "No brand" : clientStatus === "error" ? "Not available" : scope.client.state.data ? "No brand" : "Loading…";
+  // Mission 45: with one organization and one brand there is nothing to choose, so nothing looks like a choice
+  const known = !scope.admin && ctxStatus === "ok" && !!scope.client.state.data;
+  const oneTenant = known && scope.options.length === 1, oneBrand = known && scope.brands.length === 1;
+  if (oneTenant && oneBrand) return <p className="scope-one small muted" data-testid={testId}>Brand <strong>{scope.brands[0].name}</strong></p>;
   return (
     <div className="toolbar" data-testid={testId} role="group" aria-label="Organization and brand">
+      {oneTenant ? null : (
       <div className="field">
         <label htmlFor={ids.t}>{scope.admin ? "Client" : "Organization"}</label>
         <select
@@ -358,6 +366,7 @@ export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScop
           ))}
         </select>
       </div>
+      )}
       <div className="field">
         <label htmlFor={ids.b}>Brand</label>
         <select
