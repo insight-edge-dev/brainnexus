@@ -23,7 +23,7 @@ at new volumes as a shortcut for the in-place transition.
 ## Release lock
 
 The production readiness workflow is manual and only accepts a current main SHA with a
-successful push run of all five CI jobs. It checks for independent backup-readiness and
+successful push run of all six CI jobs. It checks for independent backup-readiness and
 rollback-readiness GitHub checks from a trusted app on that SHA within 24 hours. No such
 app is assumed. Configure the repository variable PRODUCTION_RECOVERY_APP_ID only after
 reviewing the attestation source. A missing app or missing checks must block the workflow.

@@ -1,7 +1,8 @@
 # BRAIN NEXUS worker -> Temporal mutual TLS: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED.
 # Required in production (worker_main refuses production workers without the three TLS files; T13 "service identity").
-# The Temporal frontend must be configured for mTLS with the same private CA (T13/D-8; server side not templated here
-# because the Temporal server image and its config format are an open decision).
+# The bundled Temporal (profile bundled-temporal) gets its server side here: one private CA signs its two server
+# certificates and every client certificate, and a client without one is refused. host/internal_certs.example.sh makes
+# all of them. An external Temporal must be set up the same way by its operator.
 #
 #   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
 #     -f infra/deploy/topology/compose.workers-mtls.yml --env-file /etc/brain-nexus/deploy.env config --quiet
@@ -14,12 +15,33 @@ x-mtls-env: &mtls-env
   BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:?server name in the Temporal frontend certificate}
 
 services:
+  # Setting names of the config template inside temporalio/server 1.32. server.crt: between the Temporal services;
+  # frontend.crt: what the API and the workers see (BN_TEMPORAL_TLS_SERVER_NAME must be a name in it).
+  temporal:
+    environment:
+      TEMPORAL_TLS_REQUIRE_CLIENT_AUTH: "true"
+      TEMPORAL_TLS_SERVER_CA_CERT: /run/brain-nexus/temporal-server-tls/ca.crt
+      TEMPORAL_TLS_SERVER_CERT: /run/brain-nexus/temporal-server-tls/server.crt
+      TEMPORAL_TLS_SERVER_KEY: /run/brain-nexus/temporal-server-tls/server.key
+      TEMPORAL_TLS_INTERNODE_SERVER_NAME: temporal-internode
+      TEMPORAL_TLS_FRONTEND_CERT: /run/brain-nexus/temporal-server-tls/frontend.crt
+      TEMPORAL_TLS_FRONTEND_KEY: /run/brain-nexus/temporal-server-tls/frontend.key
+      TEMPORAL_TLS_FRONTEND_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME}
+      TEMPORAL_TLS_CLIENT1_CA_CERT: /run/brain-nexus/temporal-server-tls/ca.crt
+      TEMPORAL_TLS_CLIENT2_CA_CERT: /run/brain-nexus/temporal-server-tls/ca.crt
+    volumes:
+      - ${BN_TEMPORAL_SERVER_TLS_DIR:?ca.crt, server.crt/key, frontend.crt/key of the bundled Temporal (uid 1000)}:/run/brain-nexus/temporal-server-tls:ro
   # Mission 39 lane I: the API's Temporal client (workflows.worker.connect) uses the same mTLS settings; production
   # refuses to start the backend without them (app.create_app -> config.temporal_tls). Its own client identity.
   backend:
     environment: *mtls-env
     volumes:
       - ${BN_BACKEND_TLS_DIR:?ca.crt, client.crt, client.key of the backend (API) Temporal client identity}:/run/brain-nexus/temporal-tls:ro
+  # The namespace job calls the Temporal frontend with the backend identity.
+  temporal-namespace:
+    environment: *mtls-env
+    volumes:
+      - ${BN_BACKEND_TLS_DIR}:/run/brain-nexus/temporal-tls:ro
   worker-core:
     environment: *mtls-env
     volumes:

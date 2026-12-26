@@ -19,6 +19,7 @@ What it does, in order (nothing else is touched: no host port is published, no e
     revocation; ``deploy_db.py post-restore`` re-applies them before traffic, so they are reported, not failed);
  7. with ``--tombstone-offhost`` (Mission 39 lane I): the same for the OFF-HOST ledger copy (BN_TOMBSTONE_OFFHOST_*),
     strictly verified (segments, signed heads, no truncation below the local ledger's record count).
+ 8. ``--counts-only``: for the Temporal databases, steps 1 to 3 and the row counts of step 4 only.
 Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
 A W27 restore receipt is a human record made from this output; this tool does not write one.
 """
@@ -38,7 +39,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from brain_nexus.core import audit  # noqa: E402
 from brain_nexus.infra import deploy_safety  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
@@ -90,7 +90,7 @@ def compare(report: dict, expected: dict) -> list[str]:
     return diffs
 
 
-def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
+def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str, *, counts_only: bool = False) -> dict:
     name = f"bn-restore-verify-{secrets.token_hex(4)}"
     with tempfile.TemporaryDirectory() as td:
         envf = Path(td) / "pg.env"
@@ -123,6 +123,9 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
         for line in _psql(name, DIGEST_SQL).splitlines():
             t, n, d = line.split("|")
             tables[t] = {"rows": int(n), "digest": d}
+        if counts_only:  # not the application's database (Temporal): no revision, row security or audit trail in it
+            return {"container": name, "removed": True, "counts_only": True, "roles_created": roles, "tables": tables,
+                    "revision": None, "tables_without_force_rls": [], "audit_chains": {}, "tombstone_ids": []}
         revision = _psql(name, "SELECT version_num FROM alembic_version").strip() or None
         no_force = [ln for ln in _psql(name, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid ="
                                        " c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT"
@@ -146,6 +149,8 @@ def restore_and_check(backup: deploy_safety.VerifiedBackup, image: str) -> dict:
     audit_out = {}
     for t, rs in chains.items():
         if keys:
+            from brain_nexus.core import audit  # needs the application's packages; everything else here does not
+
             ok, reason = audit.verify_chain_keys(rs, keys)
             mode = "hmac"
         else:
@@ -200,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
     src.add_argument("--latest", action="store_true", help="the newest verified dev backup (.local/backups/LATEST)")
+    ap.add_argument("--counts-only", action="store_true",
+                    help="a database that is not the application's (Temporal): checksum, restore and row counts only")
     ap.add_argument("--expect-status", help="JSON from `sandbox_db.py status --json` taken with the backup")
     ap.add_argument("--tombstone-ledger", help="out-of-database tombstone ledger (BN_TOMBSTONE_LEDGER_PATH)")
     ap.add_argument("--tombstone-offhost", action="store_true",
@@ -218,8 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     report = {"backup": {"dump": backup.dump.name, "sha256": backup.dump_sha256, "files": backup.files},
-              **restore_and_check(backup, a.image)}
-    problems = []
+              **restore_and_check(backup, a.image, counts_only=a.counts_only)}
+    problems = [] if report["tables"] else ["the restored database has no tables"]
     if report["tables_without_force_rls"]:
         problems.append(f"tables without FORCE RLS after restore: {report['tables_without_force_rls']}")
     problems += [f"audit chain {t}: {c['reason']}" for t, c in report["audit_chains"].items() if not c["valid"]]

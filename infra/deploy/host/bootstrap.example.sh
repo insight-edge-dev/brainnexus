@@ -43,7 +43,7 @@ export DEBIAN_FRONTEND=noninteractive
 # ---- base packages and security updates -------------------------------------------------------------------------------
 apt-get update
 apt-get -y upgrade
-apt-get -y install ca-certificates curl gnupg ufw unattended-upgrades apt-listchanges chrony wireguard-tools
+apt-get -y install ca-certificates curl gnupg ufw unattended-upgrades apt-listchanges chrony wireguard-tools age rclone
 
 # Unattended upgrades: security pocket only (Ubuntu default origins); no automatic reboot (reboots are scheduled).
 cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'

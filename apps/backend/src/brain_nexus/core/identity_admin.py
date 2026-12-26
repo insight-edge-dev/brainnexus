@@ -149,6 +149,42 @@ def _membership_view(r: Any, privileged: frozenset[str]) -> dict[str, Any]:
             "mfa_required_roles": sorted(set(roles) & privileged)}
 
 
+def bootstrap_platform_admin(db: Any, settings: Any, *, issuer: str, subject: str, actor_id: str) -> dict[str, Any]:
+    """The first platform administrator of a server (``scripts/deploy_identity.py``; no API reaches this).
+
+    One time only: refused (``PLATFORM_ADMIN_EXISTS``) as soon as the operator tenant holds, or ever held, a
+    ``platform_admin`` membership. One transaction, serialized by an advisory lock, on the application role under
+    forced RLS: membership and audit record are written together or not at all. It grants no session and no sign-in:
+    the person still signs in at the identity provider, which must assert the role and prove MFA."""
+    from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, ClientStore, operator_tenant
+    from brain_nexus.core.oidc import Membership
+
+    op, by = operator_tenant(), "deploy-identity-bootstrap"
+    Membership(issuer=issuer, subject=subject, actor_id=actor_id, tenant_id=op, brand_id=None, property_id=None,
+               roles=frozenset({PLATFORM_ADMIN_ROLE}))  # same validation as every other grant
+    ClientStore(db, settings).ensure_operator()  # idempotent: the operator tenant row only
+    with db.engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('platform-admin-bootstrap'))"))
+        _scope(conn, op)
+        if conn.execute(text("SELECT 1 FROM tenant_memberships WHERE tenant_id = :t AND :r = ANY(roles) LIMIT 1"),
+                        {"t": op, "r": PLATFORM_ADMIN_ROLE}).first() is not None:
+            raise AdminError(409, "PLATFORM_ADMIN_EXISTS", "this server already had its first platform administrator")
+        _identity(conn, issuer, subject)
+        conn.execute(text("INSERT INTO users (issuer, subject) VALUES (:i, :s) ON CONFLICT (issuer, subject)"
+                          " DO NOTHING"), {"i": issuer, "s": subject})
+        uid = conn.execute(text("SELECT user_id FROM users WHERE issuer = :i AND subject = :s"),
+                           {"i": issuer, "s": subject}).scalar_one()
+        mid = conn.execute(text(
+            "INSERT INTO tenant_memberships (user_id, tenant_id, actor_id, roles, kind, human, created_by)"
+            " VALUES (:u, :t, :a, :r, 'internal', true, :c) RETURNING membership_id"),
+            {"u": uid, "t": op, "a": actor_id, "r": [PLATFORM_ADMIN_ROLE], "c": by}).scalar_one()
+        _audit(conn, settings, tenant_id=op, actor_id=by, event_type="identity.platform_admin_bootstrapped",
+               ref=str(mid), detail={"membership_id": str(mid), "granted_actor_id": actor_id,
+                                     "roles": [PLATFORM_ADMIN_ROLE],
+                                     "subject_hash": subject_hash(settings.audit_hmac_key, issuer, subject)})
+    return {"membership_id": str(mid), "tenant_id": op, "actor_id": actor_id, "roles": [PLATFORM_ADMIN_ROLE]}
+
+
 class IdentityAdmin:
     def __init__(self, db: Any, settings: Any, sessions: Any, policy: AdminPolicy):
         self.db, self.settings, self.sessions, self.policy = db, settings, sessions, policy

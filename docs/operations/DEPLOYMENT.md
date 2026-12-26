@@ -51,7 +51,7 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
 2. **Build:** CI builds the images from a reviewed commit. Record the image **digests**.
 3. **Variables:** write `/etc/brain-nexus/deploy.env` from `infra/deploy/deploy.env.example`, with digests and addresses.
 4. **Secret files:** the secret manager writes the env files named there, mode 0600, outside the repository. Names are in CONFIGURATION.md §3.
-   - `app.env`: `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, and later `OPENAI_API_KEY`.
+   - `app.env`: `BN_PROTO_APP_PASSWORD`, `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_MEDIA_ACCESS_SIGNING_KEY`, and later `OPENAI_API_KEY`.
    - `migration.env`: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (migration job only).
    - `frontend.env`: no secret (keep `BN_SANDBOX_API_TOKEN` empty: the production image refuses a development token, K-S1).
 5. **Validate:**
@@ -66,11 +66,24 @@ The certificate, domain and proxy choice are owner decisions (website scope pend
    ```bash
    docker compose ... --profile migrate run --rm migrate
    ```
-7. **Start:**
+   `backup.example.sh` puts a copy the migration job can read at `<backup root>/premigrate/CURRENT`.
+7. **Bundled Temporal only** (once; tried locally with the proposed version 1.32.4, T13). A database administrator makes the role and its two databases first (`secrets/temporal.env.example`). Then:
+   ```bash
+   docker compose ... run --rm temporal-schema
+   docker compose ... --profile bundled-temporal up -d temporal
+   docker compose ... run --rm temporal-namespace     # needs BN_TEMPORAL_RETENTION
+   ```
+8. **Start:**
    ```bash
    docker compose ... up -d --wait
    ```
    Check `/readyz` through the proxy and the watchdog status.
+9. **First administrator** (works once per server; the person's exact `sub` comes from the identity provider, and `BN_OIDC_ROLE_MAP` must map one of their groups to `platform_admin`):
+   ```bash
+   docker compose ... run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin \
+     --issuer <BN_OIDC_ISSUER> --subject <sub> --actor <actor id> --confirm-first-admin
+   ```
+   It writes one audited membership and no session. The person still signs in at the provider, with two steps.
 
 Staging and production use the **same images**. Only `deploy.env` and the secret files differ.
 
@@ -157,5 +170,5 @@ Volumes are named `brain-nexus-<env>-*` and are never removed by any command her
 4. **First-time database provisioning on managed PostgreSQL.** This needs a DBA review of roles, forced RLS and grants. `deploy_db.py provision` mirrors the sandbox bootstrap.
 5. **Alerting channel for the watchdog** (B-13: mock sinks only); **backup storage and retention** policy; the reverse proxy, domain and certificate.
 6. Container images were built, started read-only and scanned locally in FM-7 (non-root, healthchecks, no secret files, fail-closed start, `/livez` 200 and `/readyz` 503 without dependencies). The `orjson` advisories (no upstream fix) need an owner decision on the `meteorjson` replacement (`SECURITY_VERIFICATION.md`).
-7. **FFmpeg licensing** for any media rendering in images (dev uses GPLv3 `imageio-ffmpeg`; not in the production image). No FFmpeg build stage was added: an LGPL-only build (no `--enable-gpl`/`--enable-nonfree`, no x264/x265/fdk-aac) is technically possible, but which codecs the product needs and the patent/licence position are an **owner decision** (T01 licence review).
+7. **FFmpeg licensing** for any media rendering in images (dev uses GPLv3 `imageio-ffmpeg`; not in the production image). The media image (target `media` of `apps/backend/Dockerfile`, Mission 44) builds FFmpeg from source without GPL or nonfree parts and encodes H.264 with OpenH264, so that the media worker can render. Which codecs the product uses and the patent/licence position stay an **owner decision** (D-9, T01 licence review), to be taken before that image is distributed.
 8. **Formal gates:** T19 staging authorization, T47 independent gate, T50 named human GO, T51 single canary.

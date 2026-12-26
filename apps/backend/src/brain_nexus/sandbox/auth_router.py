@@ -330,11 +330,12 @@ def _origins_from_env(src: Any, authenticator: OidcAuthenticator | None) -> froz
     return frozenset(val)
 
 
-def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None) -> AuthRuntime:
+def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None,
+                 signs_in: bool = True) -> AuthRuntime:
     """Mount /auth/v1, register the cookie middleware and attach the runtime to the sandbox service.
 
     Sessions and memberships are DB-backed (migration 0013). Staging/production without an IdP raise
-    ``IDP_DECISION_PENDING`` at startup (unchanged)."""
+    ``IDP_DECISION_PENDING`` at startup (unchanged). ``signs_in=False``: see ``core.oidc.build_authenticator``."""
     from brain_nexus.config.environment import bootstrap_environment, canonical_env
     from brain_nexus.core.identity_store import DbMembershipStore, DbSessionStore
     from brain_nexus.core.oidc import build_authenticator
@@ -350,7 +351,7 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
 
         raise ConfigError("BN_AUTH_SESSION_IDLE_S / BN_AUTH_SESSION_ABSOLUTE_S must be integers") from None
     sessions = DbSessionStore(sandbox.db, sandbox.settings, idle_timeout_s=idle, absolute_timeout_s=absolute)
-    auth = build_authenticator(src, memberships=memberships, transport=transport)
+    auth = build_authenticator(src, memberships=memberships, transport=transport, signs_in=signs_in)
     rt = AuthRuntime(env=env, sessions=sessions, authenticator=auth, memberships=memberships,
                      origins=_origins_from_env(src, auth))
     sandbox.auth_runtime = rt

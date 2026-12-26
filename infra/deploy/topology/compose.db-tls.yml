@@ -1,10 +1,12 @@
 # BRAIN NEXUS bundled PostgreSQL hardening: OVERLAY on infra/deploy/compose.yml (profile bundled-db). PREPARED, NOT
 # DEPLOYED. Forced RLS is unaffected (it lives in the migrations; ADR-0049 catalog test). What this adds:
 #   - TLS for every TCP connection (hostssl only; plain `host` connections are rejected by pg_hba), TLS 1.3 minimum;
-#   - SCRAM-SHA-256 only; connection/statement guards from the SV01 limits (max_connections 50, A7);
+#   - SCRAM-SHA-256 only; connection/statement guards from the SV01 limits (A7 starts at 50
+#     connections for the application; the bundled Temporal needs up to 60 more, so 50 left the API without a database);
 #   - resource limits already set by compose.yml; a read-only config mount (cert, key, CA, pg_hba).
-# Clients: libpq honours PGSSLMODE / PGSSLROOTCERT (no application change): set BN_PG_SSLMODE=verify-full for the
-# workers (compose.workers.yml) and PGSSLMODE/PGSSLROOTCERT in backend.config.env for the API (integration I-6).
+# Clients: BN_PG_SSLMODE=verify-full, BN_PG_CA_FILE and BN_PG_SSLROOTCERT (topology.env.example) set libpq in the API,
+# the migration job and the workers. The bundled Temporal and its schema job get theirs here. The server certificate
+# must name the host the clients use (`postgres` for the bundled database).
 #
 # Host preparation (owner/L01; D-5 secret manager): BN_PG_TLS_DIR contains server.crt, server.key (owner uid 999 =
 # image user `postgres`, mode 0600), ca.crt, and pg_hba.conf (copy of infra/deploy/topology/pg_hba.conf.example).
@@ -28,7 +30,7 @@ services:
       - -c
       - password_encryption=scram-sha-256
       - -c
-      - max_connections=${BN_PG_MAX_CONNECTIONS:-50}
+      - max_connections=${BN_PG_MAX_CONNECTIONS:-150}
       - -c
       - idle_in_transaction_session_timeout=60s
       - -c
@@ -37,3 +39,18 @@ services:
       - log_disconnections=on
     volumes:
       - ${BN_PG_TLS_DIR:?directory with server.crt, server.key (0600, uid 999), ca.crt, pg_hba.conf}:/etc/brain-nexus/pg-tls:ro
+
+  # Setting names of the config template inside temporalio/server 1.32.
+  temporal:
+    environment:
+      SQL_TLS_ENABLED: "true"
+      SQL_CA: /run/brain-nexus/pg-ca/ca.crt
+      SQL_HOST_VERIFICATION: "true"
+      SQL_HOST_NAME: ${BN_PG_HOST:?}
+    volumes:
+      - ${BN_PG_TLS_DIR}/ca.crt:/run/brain-nexus/pg-ca/ca.crt:ro
+  temporal-schema:
+    environment:
+      BN_TEMPORAL_DB_CA_FILE: /run/brain-nexus/pg-ca/ca.crt
+    volumes:
+      - ${BN_PG_TLS_DIR}/ca.crt:/run/brain-nexus/pg-ca/ca.crt:ro

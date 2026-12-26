@@ -21,9 +21,13 @@ staging and production templates, then checks statically:
       variables (templates point outside the repository: /etc/brain-nexus/...)
   P7  BN_PROVIDER_REAL_ENABLED is "0" wherever the backend image runs; images are digest-pinned
   P8  no Docker socket mount in an application/worker project
+  P12 a service that verifies the database certificate has the CA mounted
+  P13 with every name of secrets/app.env.example filled in, the workers still pass their role guard
   P9  production workers on another host (media host) carry Temporal mTLS settings
   P11 the publisher worker (Mission 44; compose.publisher.yml): only with the profile, off unless switched on, no egress,
       no network shared with backend/frontend/proxy, real transport pinned off, and its secrets file loaded by it alone
+  P14 the media-store overlay (compose.media-egress.yml, in no default command): only the two workers get the way out,
+      and the media worker gets the Cloudinary keys and nothing else; without the overlay P3 holds unchanged
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -51,7 +55,7 @@ from brain_nexus.workflows import worker_main  # noqa: E402  (stdlib-only module
 
 DATA_SERVICES = {"postgres", "temporal"}
 EDGE_SERVICES = {"backend", "frontend", "proxy", "watchdog"}
-JOBS = {"migrate"}  # one-shot jobs: no healthcheck/limits requirement beyond hardening
+JOBS = {"migrate", "temporal-schema", "temporal-namespace"}  # one-shot jobs: no healthcheck/limits requirement beyond hardening
 # Reasoned exceptions (service -> {check: reason}). Anything not listed must comply.
 EXCEPTIONS: dict[str, dict[str, str]] = {
     "postgres": {
@@ -59,14 +63,10 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
         "cap_drop": "entrypoint needs CHOWN/SETUID/SETGID/DAC_OVERRIDE/FOWNER to drop to the postgres user (gosu)",
         "non_root": "entrypoint starts as root and drops to uid 999 (postgres) before the server starts",
     },
-    "temporal": {
-        "healthcheck": "PENDING D-8/T13: probe command depends on the chosen digest-pinned temporalio/server image",
-        "read_only": "PENDING D-8/T13: writable paths depend on the chosen Temporal image",
-        "cap_drop": "PENDING D-8/T13: verify with the chosen Temporal image",
-        "non_root": "PENDING D-8/T13: verify the image user of the chosen Temporal image",
-    },
 }
-OWN_IMAGES = re.compile(r"^brain-nexus-(backend|frontend)@sha256:")
+# with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
+OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend|media)@sha256:")
+MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -98,7 +98,7 @@ def _exc(name: str, check: str) -> bool:
 
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
-                  env_name: str = "staging") -> list[str]:
+                  env_name: str = "staging", media_egress: bool = False) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -162,11 +162,18 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             if SECRET_NAME.search(k) and not SECRET_NAME_OK.search(k) and (val or "") != "":
                 v.append(f"P6 {name} sets secret-like {k} inline (use an env_file written by the secret manager)")
         # P7 provider flag + digests
-        if image.startswith("brain-nexus-backend@") or name.startswith("worker"):
+        if (own and own.group(1) == "backend") or name.startswith("worker"):
             if env.get("BN_PROVIDER_REAL_ENABLED") != "0":
                 v.append(f"P7 {name} does not pin BN_PROVIDER_REAL_ENABLED=0")
         if image and "@sha256:" not in image:
             v.append(f"P7 {name} image is not digest-pinned")
+        # P12 database TLS: verify-* without a mounted CA can never connect
+        if str(env.get("PGSSLMODE") or "").startswith("verify-"):
+            ca = str(env.get("PGSSLROOTCERT") or "")
+            mounted = {str(vol.get("target")): str(vol.get("source")) for vol in s.get("volumes") or []
+                       if isinstance(vol, dict)}
+            if not ca or mounted.get(ca, "/dev/null").replace("\\", "/").endswith("/dev/null"):
+                v.append(f"P12 {name} verifies the database certificate but mounts no CA at PGSSLROOTCERT")
         # P8 docker socket
         for vol in s.get("volumes") or []:
             src = vol.get("source", "") if isinstance(vol, dict) else str(vol)
@@ -180,9 +187,10 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for other in ("postgres", "backend", "frontend", "proxy", "watchdog", "migrate"):
             if other in services and mnets & _nets(services[other]):
                 v.append(f"P3 worker-media shares network(s) {sorted(mnets & _nets(services[other]))} with {other}")
-        if kind == "app" and mnets - internal:
+        egress = media_egress and kind == "app"
+        if kind == "app" and mnets - internal - ({MEDIA_EGRESS} if egress else set()):
             v.append(f"P3 worker-media is on non-internal network(s) {sorted(mnets - internal)} (egress)")
-        if m.get("env_file"):
+        if m.get("env_file") and not egress:
             v.append("P3 worker-media loads an env_file (it must hold no secret)")
         for g in worker_main.guard("media", {k: str(x) for k, x in (m.get("environment") or {}).items()}):
             v.append(f"P3 worker-media guard: {g}")
@@ -191,6 +199,16 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             missing = [k for k in worker_main.TLS_FILES if not (m.get("environment") or {}).get(k)]
             if missing:
                 v.append(f"P9 worker-media (media host, production) lacks {missing}")
+    # P14 the media-store overlay: the way out belongs to the two workers and carries only the media keys
+    if media_egress:
+        on = sorted(n for n, s in services.items() if MEDIA_EGRESS in _nets(s))
+        if on != ["worker-core", "worker-media"]:
+            v.append(f"P14 {MEDIA_EGRESS} must hold exactly the two workers, found {on}")
+        held = {k for k, x in ((m or {}).get("environment") or {}).items() if SECRET_NAME.search(k) and x}
+        if held - set(worker_main.MEDIA_CLOUDINARY_CREDENTIALS):
+            v.append(f"P14 worker-media holds more than the media keys: {sorted(held)}")
+    elif MEDIA_EGRESS in networks:
+        v.append(f"P14 {MEDIA_EGRESS} exists outside its overlay")
     # P4 core worker
     c = services.get("worker-core")
     if c is not None:
@@ -236,11 +254,18 @@ def check_dockerfiles(root: Path = ROOT) -> list[str]:
         for m in re.finditer(r"^ARG (\w+_IMAGE)=(\S+)$", text, re.M):
             if "@sha256:" not in m.group(2):
                 v.append(f"D1 {rel}: {m.group(1)} not pinned by digest")
+        stages = set(re.findall(r"^FROM \S+ AS (\S+)$", text, re.M))  # another stage of the same file
         for m in re.finditer(r"^FROM (\S+)", text, re.M):
             ref = m.group(1)
-            if not ref.startswith("${") and "@sha256:" not in ref:
+            if ref != "scratch" and ref not in stages and not ref.startswith("${") and "@sha256:" not in ref:
                 v.append(f"D1 {rel}: FROM {ref} not pinned by digest")
         final = text[text.rfind("\nFROM "):]
+        # the second image of this file: what worker-media runs (deployment gap B2)
+        media = re.search(r"^FROM \S+ AS media\n.*?(?=^FROM )", text, re.M | re.S)
+        if rel.startswith("apps/backend/"):
+            m = media.group(0) if media else ""
+            if not re.search(r"^USER [1-9]\d*:[1-9]\d*$", m, re.M) or "HEALTHCHECK" not in m or "/usr/local/bin/pip*" not in m:
+                v.append(f"D1 {rel}: the media stage needs a non-root USER, a HEALTHCHECK and no pip")
         users = re.findall(r"^USER (\S+)", final, re.M)
         if not users or users[-1].split(":")[0] in ("root", "0"):
             v.append(f"D1 {rel}: final stage has no non-root USER")
@@ -299,6 +324,37 @@ def compose_config(files: list[Path], env_file: Path, profiles: list[str]) -> di
     return json.loads(r.stdout)
 
 
+def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[str], tmp: Path) -> list[str]:
+    """P13: with EVERY name of app.env.example filled in (fake values), each worker that loads the file still passes its
+    role guard, and the API still gets the names that are withheld from the workers. One render per media store."""
+    text = (DEPLOY / "secrets" / "app.env.example").read_text(encoding="utf-8")
+    names = sorted(set(re.findall(r"^#? ?([A-Z][A-Z0-9_]+)=$", text, re.M)))
+    app, conf = tmp / "BN_APP_SECRETS_FILE.placeholder", tmp / "BN_BACKEND_CONFIG_FILE.placeholder"
+    v: list[str] = [] if len(names) >= 10 else [f"P13 app.env.example names not recognised ({len(names)})"]
+    try:
+        for store, other in (("s3", "CLOUDINARY_"), ("cloudinary", "BN_MEDIA_S3_")):
+            held = [n for n in names if not n.startswith(other)]
+            app.write_text("".join(f"{n}={'x' * 40}\n" for n in held), encoding="utf-8")
+            conf.write_text(f"BN_MEDIA_STORE_BACKEND={store}\nBN_MEDIA_ARTIFACT_STORE_SCOPE=media-artifacts\n",
+                            encoding="utf-8")
+            services = compose_config(files, env_file, profiles)["services"]
+            for name, role in (("worker-core", "core"), ("worker-publisher", "publisher")):
+                if name not in services:
+                    continue
+                env = {k: str(x or "") for k, x in (services[name].get("environment") or {}).items()}
+                v += [f"P13 {name} receives {n}, which it must not hold" for n in held if env.get(n)
+                      and n.startswith(("BN_TOMBSTONE_", "BN_IDP_", "CLOUDINARY_", "OPENAI_"))]
+                if role == "publisher":  # its own switch and key are off in the template on purpose
+                    env.update({worker_main.PUBLISHER_ENABLED_ENV: "1", worker_main.VAULT_KEY: "x" * 40})
+                v += [f"P13 {name} ({store}, secrets filled in): {g}" for g in worker_main.guard(role, env)]
+            api = services["backend"].get("environment") or {}
+            v += [f"P13 backend does not receive {n}" for n in held if not api.get(n)]
+    finally:
+        for f in (app, conf):
+            f.write_text("", encoding="utf-8")
+    return v
+
+
 def template_paths_outside_repo() -> list[str]:
     v = []
     for tpl in [DEPLOY / "deploy.env.example", DEPLOY / "deploy.production.env.example",
@@ -319,7 +375,7 @@ def run_all() -> dict[str, Any]:
         tmp = Path(t)
         base = DEPLOY / "compose.yml"
         workers, proxy, dbtls = TOPO / "compose.workers.yml", TOPO / "compose.proxy.yml", TOPO / "compose.db-tls.yml"
-        profiles = ["migrate", "bundled-db", "bundled-temporal"]
+        profiles = ["migrate", "bundled-db", "bundled-temporal", "temporal-setup"]
         for env_tpl, env_name in (("deploy.env.example", "staging"), ("deploy.production.env.example", "production")):
             extra = [TOPO / "topology.env.example"]
             if env_name == "production":
@@ -339,6 +395,25 @@ def run_all() -> dict[str, Any]:
             found = check_project(cfg, kind="app", env_name=env_name)
             if "worker-publisher" not in cfg["services"]:
                 found.append("P11 worker-publisher is not in the rendered project")
+            found += filled_secrets_violations([base, workers, *mtls, TOPO / "compose.publisher.yml"], env,
+                                               [*profiles, "publisher"], tmp)
+            report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                           "violations": found})
+            report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # the managed media store (opt-in overlay), with its three keys filled in (fake values)
+            label = "app: compose + workers + media egress (opt-in)"
+            menv, keys = tmp / f"media-{env_name}.env", tmp / "BN_MEDIA_SECRETS_FILE.placeholder"
+            keys.write_text("".join(f"{n}={'x' * 40}\n" for n in worker_main.MEDIA_CLOUDINARY_CREDENTIALS), encoding="utf-8")
+            menv.write_text(env.read_text(encoding="utf-8") + f"BN_MEDIA_SECRETS_FILE={keys.as_posix()}\n"
+                            f"BN_MEDIA_CLOUDINARY_CONFIG_FILE={keys.as_posix()}\n", encoding="utf-8")
+            cfg = compose_config([base, workers, TOPO / "compose.media-egress.yml", *mtls], menv, profiles)
+            names = worker_main.MEDIA_CLOUDINARY_CREDENTIALS
+            # P6 looks for values written into the compose files; these three come from their own file
+            found = [x for x in check_project(cfg, kind="app", env_name=env_name, media_egress=True)
+                     if not (x.startswith("P6 ") and any(f"secret-like {n} " in x for n in names))]
+            for name in ("backend", "worker-core", "worker-media"):
+                got = cfg["services"][name].get("environment") or {}
+                found += [f"P14 {name} does not receive {n}" for n in names if not got.get(n)]
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]

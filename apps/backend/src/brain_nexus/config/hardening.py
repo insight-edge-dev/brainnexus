@@ -10,6 +10,7 @@ Refusals (make ``config.check`` exit 1) - insecure combinations:
 * ``/metrics`` enabled in staging/production without ``BN_METRICS_TOKEN`` (or an invalid metrics setting);
 * production without the local tombstone ledger (``BN_TOMBSTONE_LEDGER_PATH``) or without an off-host copy
   (``BN_TOMBSTONE_OFFHOST_BACKEND``); an off-host backend configured incompletely (any environment);
+* staging/production without ``BN_MEDIA_ACCESS_SIGNING_KEY``, or with one under 32 characters (no protected media opens);
 * a provider whose real execution is enabled (``BN_PROVIDER_REAL_ENABLED=1``) without its credential
   ("present-or-disabled"); production with real execution enabled at all (Production HOLD).
 
@@ -98,6 +99,14 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
         if backend in ("off", "none", "0"):
             refusals.append("production requires an off-host tombstone ledger copy (BN_TOMBSTONE_OFFHOST_BACKEND)")
     out["tombstone_ledger"] = led
+
+    # key of the short-lived links to protected media (media/artifacts.py answers 503 without it)
+    signing = (env.get("BN_MEDIA_ACCESS_SIGNING_KEY") or "").strip()
+    out["media_access_signing_key"] = "absent" if not signing else ("present" if len(signing) >= 32 else "too_short")
+    if name in DEPLOYED and not signing:
+        refusals.append(f"{name} requires BN_MEDIA_ACCESS_SIGNING_KEY (protected media cannot be opened without it)")
+    elif signing and len(signing) < 32:
+        refusals.append("BN_MEDIA_ACCESS_SIGNING_KEY must be at least 32 characters")
 
     # providers: present-or-disabled
     real = (env.get("BN_PROVIDER_REAL_ENABLED") or "0").strip()

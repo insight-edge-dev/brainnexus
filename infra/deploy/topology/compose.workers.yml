@@ -53,8 +53,26 @@ services:
       BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_CORE_MAX_ACTIVITIES:-4}
       # DB TLS (libpq): verify-full against the CA file mounted below (compose.db-tls.yml enables the server side).
       PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
+      PGSSLROOTCERT: ${BN_PG_SSLROOTCERT:-}
+      # Same volumes as the API: it shows what this worker makes.
+      BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
+      BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
+      # Names the shared app secrets file may hold but this worker must not: an empty value here wins over the file, so
+      # the process never receives them (off-host ledger, provider, Cloudinary and sign-in secrets; the role guard stays).
+      BN_TOMBSTONE_S3_ACCESS_KEY_ID: ""
+      BN_TOMBSTONE_S3_SECRET_ACCESS_KEY: ""
+      OPENAI_API_KEY: ""
+      CLOUDINARY_CLOUD_NAME: ""
+      CLOUDINARY_API_KEY: ""
+      CLOUDINARY_API_SECRET: ""
+      BN_IDP_CLIENT_SECRET_VALUE: ""
+    volumes:
+      - media:/var/lib/brainnexus/media
+      - production-runs:/var/lib/brainnexus/production-runs
+      - ${BN_MEDIA_CLOUDINARY_CONFIG_FILE:-/dev/null}:/run/brain-nexus/cloudinary_store.json:ro
+      - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       # app role password + audit key only; NEVER the migration (admin) secrets file.
@@ -68,26 +86,31 @@ services:
 
   worker-media:
     <<: *worker
-    # Same image as the API today (ADR-0027). The SV03 render image (FFmpeg build, D-9 licence) replaces it later.
-    image: ${BN_MEDIA_WORKER_IMAGE:-${BN_BACKEND_IMAGE:?set to brain-nexus-backend@sha256:...}}
+    # The `media` target of apps/backend/Dockerfile: the API's code plus FFmpeg, Node, Chromium and the layout fonts. With the
+    # backend image here the worker starts, but it answers RENDERER_UNAVAILABLE. FFmpeg build: LGPL, decision D-9 is open.
+    image: ${BN_MEDIA_WORKER_IMAGE:?set to brain-nexus-media@sha256:... (target media of apps/backend/Dockerfile)}
     command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "media", "--health-host", "0.0.0.0"]
-    # Render scratch is bounded tmpfs; nothing persists on the media worker.
-    tmpfs: ["/tmp:size=${BN_MEDIA_SCRATCH_SIZE:-512m}"]
+    # Render scratch is bounded tmpfs and counts towards the memory limit below; only finished media goes to the shared volume.
+    tmpfs: ["/tmp:size=${BN_MEDIA_SCRATCH_SIZE:-1536m}"]
     environment:
       BN_ENV: ${BN_DEPLOY_ENV}
       BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?}
       BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
       BN_PROVIDER_REAL_ENABLED: "0"
-      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_MEDIA_MAX_ACTIVITIES:-2}
+      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_MEDIA_MAX_ACTIVITIES:-1}
       BN_MEDIA_FFMPEG_LICENSE_POLICY: lgpl_only
+      BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
     # No env_file on purpose: the media worker holds no secret at all on a single host (no DB, no provider, no
     # publish credential). Temporal mTLS files are added in compose.media-host.yml (SV03).
+    volumes:
+      - media:/var/lib/brainnexus/media
     networks: [temporal-rpc]
     deploy:
       resources:
-        limits: { cpus: "${BN_WORKER_MEDIA_CPUS:-2.0}", memory: "${BN_WORKER_MEDIA_MEMORY:-2g}", pids: 256 }
+        # one job at a time: Chromium, then FFmpeg, plus the scratch files
+        limits: { cpus: "${BN_WORKER_MEDIA_CPUS:-2.0}", memory: "${BN_WORKER_MEDIA_MEMORY:-4g}", pids: 512 }
 
   # The bundled Temporal (profile bundled-temporal) additionally joins the RPC network so the media worker can reach
   # it without joining `data` (PostgreSQL). With an external Temporal (T13) this has no effect.

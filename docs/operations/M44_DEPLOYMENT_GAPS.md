@@ -3,7 +3,26 @@
 2026-12-26, based on `41a6b0b`. AI review by reading and light checks. Nothing was built, started or deployed. **Production stays HOLD**
 (T19, T47, T50, T51). This page claims no readiness. Every proposed change is **PROPOSED** and needs a developer and a human review.
 
-**Answer first:** the templates are valid, but the installation would not work if you bought the server today. `./dev.sh deploy check`
+**Update 2026-12-26 (branch `feat/M44-deploy-gaps`, human review pending).** The steps to install are in
+[M44_DEPLOY_RUNBOOK.md](M44_DEPLOY_RUNBOOK.md). The tables below keep the original finding.
+
+| Gap | State now |
+|---|---|
+| A1, A2, A3, A4, A6, A7, A9, B1 | Closed in code and templates (commits `f25fb02`, `956c188`) |
+| A5 | Prepared: `topology/compose.media-egress.yml`, in no default command. It gives the workers a way out and the Cloudinary keys, so it needs a named security review (rule P14). Until then media stays on the volume |
+| A8 | Closed for one server: Temporal 1.32.4 (proposed, T13), its two setup jobs, health check, database pools and client certificates; `host/internal_certs.example.sh` makes the certificates |
+| A10 | Prepared: `.github/workflows/release-images.yml` pushes the three images and prints the digests; started by hand, off until the owner sets a variable. Never run |
+| B3, B4 | Restore test accepts the Temporal databases; `age`, `rclone` and the volumes are in the backup. Never run against real storage |
+| B5 | Closed: six CI jobs |
+| B2 | Closed in code: target `media` of `apps/backend/Dockerfile`, for `worker-media` only. FFmpeg is built from the signed 9.0.3 source without GPL parts and encodes with OpenH264. **The licence decision D-9 (H.264 patent fees included) is still the owner's**, before the image leaves this project. Proof: `tools/ci/media_image_check.sh`. Rest: the API process itself has no FFmpeg, so it stores new provider speech without decoding or measuring it, and `/render/renderer` there says "unavailable" |
+| B10 | Prepared, off: webhook and e-mail receivers in `alertmanager.yml.example`. The owner chooses the channel (B-13). The watchdog still has test receivers only |
+| B6 to B9, B11 | Open |
+
+New faults found by starting the images: the backend image did not build with the current Docker (a folder copied onto the link
+`/lib`); 50 database connections were too few for the bundled Temporal, so the API never became ready (now 150, and smaller Temporal
+pools); Temporal 1.32 needs a settings file that its image does not contain. All three are fixed.
+
+**Answer first (original text):** the templates are valid, but the installation would not work if you bought the server today. `./dev.sh deploy check`
 passes because it checks the shape of the files, not whether the services can do their job together. Fix group A before T19 starts.
 
 How it was checked: **[R]** read in the code. **[S]** also reproduced on this computer without network or containers.

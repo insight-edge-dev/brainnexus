@@ -68,7 +68,7 @@ def _err(code: ErrorCode, msg: str, trace: str) -> JSONResponse:
 
 
 def create_app(settings: Settings | None = None, db: Database | None = None,
-               authn: DevTokenAuthenticator | None = None) -> FastAPI:
+               authn: DevTokenAuthenticator | None = None, *, signs_in: bool = True) -> FastAPI:
     settings = settings or load_settings()
     db = db or Database(settings.app_dsn())
     # Batch 7 lane B: staging/production never build dev tokens; principals come from the session cookie only.
@@ -234,7 +234,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         app.include_router(_r)
     app.include_router(build_memory_router(sandbox))  # Batch 6 lane H: /sandbox/v1/memory (read-only)
     app.include_router(build_brain_intelligence_router(sandbox))  # Batch 6 lane B: intelligence task readiness
-    install_auth(app, sandbox)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
+    install_auth(app, sandbox, signs_in=signs_in)  # Batch 7 lane B: /auth/v1 + DB sessions/memberships + session-cookie principals
     from brain_nexus.sandbox.media_production_router import build_media_production_router  # Mission 39 lane F
     app.include_router(build_media_production_router(sandbox))  # /sandbox/v1/creative/production
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----

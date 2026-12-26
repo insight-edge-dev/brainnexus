@@ -10,9 +10,10 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
+from brain_nexus.config.environment import REPO_ROOT
+
 _SCREENSHOT_JS = Path(__file__).parent / "screenshot.js"
-_REPO_ROOT = Path(__file__).resolve().parents[7]
-_FRONTEND_DIR = _REPO_ROOT / "apps" / "frontend"
+_FRONTEND_DIR = REPO_ROOT / "apps" / "frontend"
 
 def _find_node() -> str | None:
     return shutil.which("node")
@@ -22,7 +23,7 @@ def _node_path() -> str:
     """Return NODE_PATH so the screenshot script can find playwright."""
     candidates = [
         _FRONTEND_DIR / "node_modules",
-        _REPO_ROOT / "node_modules",
+        REPO_ROOT / "node_modules",
     ]
     return os.pathsep.join(str(c) for c in candidates if c.is_dir())
 

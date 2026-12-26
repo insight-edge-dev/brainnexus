@@ -9,13 +9,13 @@
 # port except its health endpoint on the PRIVATE mesh address (external watchdog + Prometheus). Egress beyond the
 # Temporal frontend (and later the object-store endpoint) is denied by the host/provider firewall (bootstrap rules,
 # VPS_DEPLOYMENT_PLAN.md §6): Docker cannot filter egress per destination.
-# Render image: until the FFmpeg licence decision (D-9) the backend image is used and renderers report
-# RENDERER_UNAVAILABLE (no FFmpeg in the production image).
+# Render image: the `media` target of apps/backend/Dockerfile (FFmpeg as an LGPL build with OpenH264; decision D-9 is open).
+# With the backend image instead, renderers report RENDERER_UNAVAILABLE.
 name: brain-nexus-${BN_DEPLOY_ENV:?set BN_DEPLOY_ENV=staging|production}-media
 
 services:
   worker-media:
-    image: ${BN_MEDIA_WORKER_IMAGE:?set a digest-pinned media worker image (backend image until D-9)}
+    image: ${BN_MEDIA_WORKER_IMAGE:?set a digest-pinned media worker image (brain-nexus-media)}
     command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "media", "--health-host", "0.0.0.0"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]

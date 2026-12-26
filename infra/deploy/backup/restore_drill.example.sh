@@ -81,7 +81,8 @@ rc=0
 for db in $BN_BACKUP_DATABASES; do
   case "$db" in *[!A-Za-z0-9_]*|"") echo "restore-drill: invalid DB name $db" >&2; exit 2 ;; esac
   echo "== restore-drill: $db"
-  python3 -I "$BN_RESTORE_DRILL_REPO/apps/backend/scripts/restore_verify.py" --backup "$ts_dir/$db" --json \
+  kind=(); [ "$db" = "${BN_BACKUP_DATABASES%% *}" ] || kind=(--counts-only)  # the first is the application database
+  python3 -I "$BN_RESTORE_DRILL_REPO/apps/backend/scripts/restore_verify.py" --backup "$ts_dir/$db" "${kind[@]}" --json \
     >"$work/$db.verify.json" || rc=$?
   cat "$work/$db.verify.json"
   [ "$rc" -eq 0 ] || { echo "restore-drill: $db FAILED (exit $rc)" >&2; break; }

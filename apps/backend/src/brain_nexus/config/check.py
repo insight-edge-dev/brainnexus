@@ -42,6 +42,8 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_TOMBSTONE_LEDGER_PATH": False, "BN_TOMBSTONE_OFFHOST_BACKEND": False, "BN_TOMBSTONE_OFFHOST_DIR": False,
     "BN_TOMBSTONE_S3_ENDPOINT": False, "BN_TOMBSTONE_S3_BUCKET": False, "BN_TOMBSTONE_S3_ACCESS_KEY_ID": True,
     "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY": True, "BN_LOG_FORMAT": False,
+    # Mission 44: signs the short-lived links to protected media (media/artifacts.py).
+    "BN_MEDIA_ACCESS_SIGNING_KEY": True,
 }
 
 

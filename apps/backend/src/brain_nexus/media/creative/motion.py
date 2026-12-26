@@ -1,7 +1,8 @@
 """How a real picture and a real presenter move in a scene (Mission 44, operator OP-11, beyond RC4; sandbox, pre-T00).
 
 * ``PictureMotion``: the picture moves slowly inside its own box (a push, a pull or a drift, another one in every scene)
-  while the words stand still. FFmpeg's ``perspective`` filter samples between pixels, so the movement never steps.
+  while the words stand still. FFmpeg's ``perspective`` filter samples between pixels, so the movement never steps. That
+  filter is GPL-only: a build without it (the server's) moves an enlarged picture with ``zoompan`` instead.
 * ``screen_colour``: a presenter filmed on a plain green or blue screen is recognised by the clip's own border and keyed
   out over the unit's picture; any other clip is shown as it is.
 * ``cutaway``: when a presenter talks for long, the unit's picture takes over for a while and the voice goes on.
@@ -33,8 +34,10 @@ class PictureMotion:
     kind: str
     towards: tuple[float, float] = (0.5, 0.42)  # where a push or pull closes in (0: left/top border, 1: right/bottom)
 
-    def filter(self, frames: int) -> str:
+    def filter(self, frames: int, fps: int = 30) -> str:
         """The movement over ``frames`` output frames, as an FFmpeg filter."""
+        from brain_nexus.media.render import engine
+
         t = f"(on/{max(1, frames)})"
         lo, hi = f"{1 / ZOOM:.5f}", 1.0
         flat = f"{1 - 1 / ZOOM:.5f}"
@@ -49,6 +52,10 @@ class PictureMotion:
             s, ox, oy = lo, f"({flat}*(1-{t}))", f"({flat}/2)"
         else:
             s, ox, oy = lo, f"({flat}/2)", f"({flat}*(1-{t}))"
+        if not engine.capabilities().filters.get("perspective", True):
+            # whole pixels of a picture four times as large: steps of a quarter of a pixel
+            return (f"trim=end_frame=1,scale=iw*4:ih*4:flags=bicubic,zoompan=z='1/{s}':x='iw*{ox}':y='ih*{oy}':"
+                    f"d={max(1, frames)}:s={self.w}x{self.h}:fps={fps}")
         x0, x1, y0, y1 = f"W*{ox}", f"W*({ox}+{s})", f"H*{oy}", f"H*({oy}+{s})"
         return (f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}':"
                 "interpolation=cubic:sense=source:eval=frame")
