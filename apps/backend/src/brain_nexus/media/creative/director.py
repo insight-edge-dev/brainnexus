@@ -87,7 +87,8 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
     used: frozenset[str] = frozenset()
     for u in brief.units:
         says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
-        kind = u.diagram if u.diagram in dia.KINDS else dia.pick(f"{u.diagram} {says}" if u.diagram else says, name, used)
+        kind = u.diagram if u.diagram in dia.KINDS else dia.pick(f"{u.diagram} {says}" if u.diagram else says, name, used) or (
+            dia.pick(says, name))  # the same diagram again, from another side, rather than none
         if kind and not u.diagram and u.role == "takeaway" and not u.presenter:
             kind = ""  # the last line stands alone
         fits = cat.relevance(look, u.picture_idea, says) if u.picture_idea else None
@@ -102,8 +103,8 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
     kinds = [s.diagram for s in scenes.values() if s.diagram]
     people = any(s.treatment == "presenter" for s in scenes.values())
     concept = (("A presenter leads through the idea" if people else "The idea is shown rather than told")
-               + (", with " + ", ".join(dict.fromkeys(dia.KINDS[k].label.lower() for k in kinds[:3])) if kinds else "")
-               + (f"; it plays in {home[:1].lower()}{home[1:]}" if home else ""))
+               + (" with animated diagrams: " + ", ".join(dict.fromkeys(k.replace("_", " ") for k in kinds)) if kinds else "")
+               + (f"; it plays in {home.split(',')[0]}" if home else ""))
     return Direction(name, look, home, concept[:400], scenes, tuple(look.unrelated)[:24])
 
 

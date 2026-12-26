@@ -35,7 +35,7 @@ WHOLE: Box = (0.0, 0.0, 1.0, 1.0)
 ENLARGED = 2.2  # a presenter filmed smaller than this never fills a tall frame: it would be soft
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
 DIAGRAM_FPS = 15  # of an animated diagram, which builds up while the voice explains it
-SPLIT, ALONE = 0.46, 0.60  # share of a tall frame for a framed presenter: beside a diagram, and alone
+SPLIT, ALONE = 0.35, 0.58  # share of a tall frame for a framed presenter: beside a diagram, and alone
 RISE_S = 0.16  # words arrive quickly and then stand still
 
 
@@ -148,7 +148,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.source_line = ""
     spec.shot, spec.presenter, spec.lower_third = t.shot, None, None
     spec.presenter_full = False
-    spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip) and (
+    spec.presenter_framed = face and wide_clip and aspect != "16:9" and (t.shot.kind == "wide" or small_clip or t.shot.graphic) and (
         overrides.get("presenter_look") != "full")
     if t.shot.kind != "figure":
         spec.chart_svg, chart = "", None
@@ -177,12 +177,14 @@ def _diagram(brief: StructuredCreativeBrief, scene: Any, shot: D.Shot, spec: H.P
 
     u = min(fr) / 1080
     dark = shot.kind != "diagram" or shot.tone % 2 == 0
+    # beside a presenter there is room for the picture and its few names only
+    params = {**scene.params, **({"thumb": True} if shot.kind in D.FACE else {})} or None
 
     def draw(w: int, h: int) -> str:
-        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=scene.params or None,
+        return DIA.render(scene.diagram, brief.visual.palette, max(w, 2), max(h, 2), unit_px=u, dark=dark, params=params,
                           language=brief.audience.language).svg
     got = DIA.render(scene.diagram, brief.visual.palette, round(936 * u), round(900 * u), unit_px=u, dark=dark,
-                     params=scene.params or None, language=brief.audience.language)
+                     params=params, language=brief.audience.language)
     spec.chart_svg, spec.chart_draw = got.svg, draw
     return got
 
