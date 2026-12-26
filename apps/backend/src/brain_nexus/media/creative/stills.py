@@ -191,6 +191,7 @@ _FLIPS = re.compile(r"\b(not?|never|without|avoid|don'?t|do not|cannot|can'?t|is
 _WEIGHTY = frozenset("loss risk limit cost mistake price pain sleep heart sugar safety home loan rent fees debt tax trap stress habit goal plan size sizing "
                      "नुकसान जोखिम लक्ष्य बचत समय सेहत घर आदत".split())
 _WHEN = frozenset("two three four five six seven eight nine ten week today day days night year years month months hour hours minute minutes time times now first last once ever really आज दिन साल महीने हफ़्ते पहले".split())
+_ASKS = frozenset("how what why when which क्यों कितना कैसे कब क्या".split())
 _STARTS = frozenset("the a an your how what why when which every one".split())
 
 
@@ -228,11 +229,16 @@ def short_line(*sources: str, topic: str = "") -> str:
     plain: list[tuple[int, str]] = []
     for rank, src in enumerate(sources):
         for part in re.split(r"(?<=[.?!।])\s+|\s*[:;–—|]\s+|,\s+", src or ""):
+            aside = part != (src or "") and not (src or "").startswith(part)
             part = part.strip().rstrip(".,:;।")
             words = part.split()
             for i in range(len(words)):
                 tail = i > 0
                 if tail and (_FLIPS.search(part) or _bare(words[i]) not in _STARTS):
+                    continue
+                if not tail and aside and _bare(words[0]) not in _STARTS and not part[:1].isupper():
+                    continue  # the words after a comma ("slowly and without any hurry") do not stand alone
+                if tail and part.endswith(("?", "？")) and _bare(words[i]) not in _ASKS:  # the end of a question asks nothing without its question word
                     continue
                 t = words[i + 1:] if _bare(words[i]) in _ARTICLES else words[i:]
                 if len(t) > hi:  # as a poster says it: "before trade"
@@ -510,7 +516,8 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
         spec.source_line = ""  # that note belongs to another picture; a diagram with an invented path says so itself
     if thumb:
         m = brief.messaging
-        line = short_line(title, m.hook, m.takeaway, m.key_message, topic=brief.topic) if unit.index == 0 else short_line(title)
+        own = title.strip().rstrip(".") if 3 <= len(title.split()) <= THUMB_WORDS[1] and lang.visible_len(title) <= 34 and _pull(title) else ""
+        line = own if own and _bare_line(own) != _bare_line(brief.topic) else short_line(title, m.hook, m.takeaway, m.key_message, topic=brief.topic) if unit.index == 0 else short_line(title)
         if unit.index == 0 and not line.endswith(("?", "？")):  # a question the words themselves leave open pulls more than a statement
             line = open_question(title, m.key_message, *m.supporting_points) or line
         spec.headline = line
@@ -792,7 +799,7 @@ def _cover_wide(s: PageSpec, st: Still) -> str:
     p, bg = s.palette, s.palette.background
     face = st.presenter is not None
     out = [_place(s, st)]
-    tw = W * (0.475 if st.diagram or st.art or face else 0.74) - x0
+    tw = W * (0.475 if st.diagram or st.art or face or s.image is not None else 0.74) - x0  # beside whatever stands on the right
     if s.image is not None and not face:
         from brain_nexus.media.creative import photo as PH
 

@@ -106,6 +106,11 @@ def test_a_cover_says_two_to_five_words_from_the_copy(key):
     assert ST._bare_line(s.headline) in said and s.highlight and s.highlight in s.headline and not s.source_line
 
 
+def test_a_cover_never_says_the_torn_off_end_of_a_question_or_an_aside():
+    got = ST.short_line("One idea before you begin", "What would a careful person look at first?", "Read it again, slowly and without any hurry.", topic="Size")
+    assert got == "One idea before you begin"
+
+
 def test_a_question_is_asked_only_where_a_sentence_leaves_it_open():
     said = "Trade size and stop-loss distance together determine whether the planned loss fits the limit."
     assert ST.open_question("Position sizing", said) == "Does the planned loss fit?"

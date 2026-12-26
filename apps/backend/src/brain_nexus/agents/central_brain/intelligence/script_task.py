@@ -30,7 +30,7 @@ from brain_nexus.connectors.provider_types import Complexity, Operation
 TASK = "brain_script_writing"
 PURPOSE = "script_writing"
 TEMPLATE = (
-    "cb.script_writing", "1.2.0",
+    "cb.script_writing", "1.3.0",
     "Task: write the finished script of one piece for the format, language and platform parameters, like an experienced "
     "editor of its subject: concrete, warm, in plain spoken sentences, one thought per point, no filler, no repeated sentence, "
     "no greeting. The words are shown and, in a video, spoken as written. hook: one line that makes a beginner curious, a "
@@ -58,7 +58,9 @@ TEMPLATE = (
     "opening and the closing at least), 'diagram' when a relation, a level, a sequence or a comparison has to be understood, "
     "'place' when the scene itself tells it. A piece with three points or more has at least one diagram. diagram: for a diagram, "
     "three to twelve plain English words for what it shows, without figures or prices (for example: price falls to the stop level "
-    "and the trade closes); otherwise an empty text. title: at most eight words.")
+    "and the trade closes); otherwise an empty text. title: at most title_words_max words. For the format youtube_thumbnail the title is the one line that "
+    "stands large on the cover and is read in half a second: a whole, natural question or contrast with a real tension for a "
+    "beginner, three to five short words, true to the evidence; never the name of the topic, never a fragment, no promise.")
 BRAIN_TEMPLATES.setdefault(TASK, TEMPLATE)
 TASK_INSTRUCTIONS.setdefault(TASK, f"{_BRAIN_COMMON} {TEMPLATE[2]}")
 
@@ -74,6 +76,7 @@ class Shape:
     words: tuple[int, int]
     per_point: int
     spoken: bool = True
+    title: int = 8  # words of the title; on a thumbnail it is the line of the cover
     on_camera: tuple[int, int] | None = None  # words the presenter says: the opening (hook and message), the closing
 
 
@@ -83,7 +86,7 @@ SHAPES: dict[str, Shape] = {
     "longform_education": Shape((6, 8), (330, 620), 70),
     "carousel": Shape((3, 4), (50, 120), 24, False), "educational_graphic": Shape((3, 4), (30, 90), 14, False),
     "social_static": Shape((3, 4), (30, 90), 14, False), "financial_infographic": Shape((3, 4), (30, 90), 14, False),
-    "youtube_thumbnail": Shape((3, 3), (25, 80), 14, False)}
+    "youtube_thumbnail": Shape((3, 3), (25, 80), 14, False, title=5)}
 
 
 class ScriptIn(SkillModel):
@@ -183,7 +186,7 @@ def _prepare(i: ScriptIn, ctx: BrainContext):
     s = SHAPES[i.format]
     return ({"format": i.format, "platform": i.platform, "language": i.language, "spoken": s.spoken,
              "points_min": s.points[0], "points_max": s.points[1], "words_min": s.words[0], "words_max": s.words[1],
-             "words_per_point": s.per_point, **_world(i),
+             "words_per_point": s.per_point, "title_words_max": s.title, **_world(i),
              **({"words_opening_max": s.on_camera[0], "words_closing_max": s.on_camera[1]} if s.on_camera else {})},
             (*_knowledge_ev(ctx, i.knowledge), _user_ev(ctx, "input.topic", i.topic)))
 
@@ -224,6 +227,8 @@ def _checks(o: ScriptOut, i: ScriptIn, ctx: BrainContext) -> list[str]:
     n = sum(len(x.split()) for x in (o.hook, o.key_message.text, *(p.text for p in o.points), o.closing))
     if not s.words[0] <= n <= s.words[1]:
         errs.append(f"$: {n} words in hook, key_message, point texts and closing; {s.words[0]} to {s.words[1]} are asked for")
+    if len(o.title.split()) > s.title and s.title < 8:
+        errs.append(f"$.title: {len(o.title.split())} words on a cover, three to {s.title} are asked for")
     if s.on_camera:  # every second on camera is paid for, and a face that talks for long tires the eye
         for part, said_, most in (("hook and key_message together", f"{o.hook} {o.key_message.text}", s.on_camera[0]),
                                   ("closing", o.closing, s.on_camera[1])):

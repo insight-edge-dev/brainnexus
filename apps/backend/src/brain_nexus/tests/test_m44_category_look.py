@@ -311,7 +311,7 @@ def test_an_answer_recorded_before_1_2_0_is_still_read():
     del old["scenes"], old["pictures"]["place"]
     got = sc.ScriptOut.model_validate(old)
     assert got.scenes == () and got.pictures.place == "" and list(got.pictures.points) == old["pictures"]["points"]
-    assert sc.TEMPLATE[1] == "1.2.0"
+    assert sc.TEMPLATE[1] == "1.3.0"
 
 
 def test_the_provider_accepts_the_new_answer_form():
