@@ -191,6 +191,25 @@ export interface AdminSessionOut {
   "user_id": string | null;
 }
 
+export interface AgencyFigure {
+  /** where the counted records are */
+  "href": string;
+  "key": string;
+  "label": string;
+  /** what exactly is counted */
+  "meaning": string;
+  "needs_somebody": boolean;
+  /** null: it could not be counted completely yet */
+  "value": number | null;
+}
+
+export interface AgencyFigures {
+  "clients": number;
+  "complete": boolean;
+  "figures": AgencyFigure[];
+  "read_at": string;
+}
+
 export interface AgentFactoryCreate {
   "brand_id": string;
   "limits": CapacityLimitsCreate;
@@ -210,7 +229,8 @@ export interface AgentFactoryList {
 
 export interface AgentFactoryResult {
   "action"?: string | null;
-  "activated"?: false;
+  /** the approved number is in force in the queue of the brand */
+  "activated"?: boolean;
   "alternatives"?: FactoryAlternativeOut[];
   "approval_decision"?: string | null;
   "approval_id": string | null;
@@ -230,6 +250,8 @@ export interface AgentFactoryResult {
   "lifecycle_state"?: string | null;
   "load_pattern"?: string | null;
   "measured"?: Record<string, unknown>;
+  /** this server counted the figures; an approval then takes effect */
+  "measured_here"?: boolean;
   "problems"?: string[];
   "proposal_decision"?: string | null;
   "proposal_kind"?: string | null;
@@ -260,6 +282,11 @@ export interface AgentList {
   "items": AgentItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
+}
+
+export interface Allowed {
+  "allowed": boolean;
+  "reason": string | null;
 }
 
 export interface AnalysisRequest {
@@ -347,6 +374,14 @@ export interface AnalyticsRunResult {
   "synthetic"?: true;
   "verdict"?: string | null;
   "workflow"?: string | null;
+}
+
+export interface AnswerIn {
+  "answer": "accept" | "done" | "return";
+  "assignment_id": string;
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "reason"?: string | null;
+  "ref": string;
 }
 
 export interface ApprovalAbout {
@@ -588,6 +623,28 @@ export interface AssetValidateResponse {
   "asset_sha256": string;
   "report": ValidationReport;
   "synthetic": true;
+}
+
+export interface AssignIn {
+  "assignee": string;
+  "due_at"?: UtcTimestamp | null;
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "note"?: string | null;
+  "ref": string;
+  /** the open assignment this page showed; null: none */
+  "replaces"?: string | null;
+}
+
+export interface AssignmentList {
+  "items": WorkAssignment[];
+}
+
+export interface AssignmentView {
+  "current": WorkAssignment | null;
+  "history": WorkAssignment[];
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "people": WorkPerson[];
+  "ref": string;
 }
 
 export interface AudioClearanceBody {
@@ -1191,6 +1248,21 @@ export interface BrandOut {
   "version": number;
 }
 
+export interface BrandPlaces {
+  "brand_id": string;
+  "client_limit": number;
+  /** the approved number in force; null: only the limit of the client counts */
+  "current": PlacesEntry | null;
+  "earlier": PlacesEntry[];
+  "hours": number;
+  "in_force": number;
+  /** pieces one place makes in an hour, from how long the finished runs took */
+  "per_place_hour": number | null;
+  "running": number;
+  "waiting": number;
+  "windows": PlacesWindow[];
+}
+
 export interface BrandPolicies {
   "approval_policy": string;
   "brand_id": string;
@@ -1273,6 +1345,13 @@ export interface BudgetOut {
   "reservation": string;
   "synthetic": true;
   "version": number | null;
+}
+
+export interface BuildOut {
+  "built_at": UtcTimestamp | null;
+  "changed": boolean | null;
+  "commit": string | null;
+  "source": "release" | "checkout" | "unknown";
 }
 
 export interface Cadence {
@@ -2261,6 +2340,7 @@ export interface CommandOverviewOut {
   "health": HealthFigure;
   "made": MadeFigure;
   "now": RightNow;
+  "oldest_waiting_at": string | null;
   "reach": ReachFigure;
   "to": string;
   "truncated": boolean;
@@ -2693,7 +2773,7 @@ export interface ContentItemDetail {
   "live_publishing": "OFF";
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
-  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "performance": ContentPerformance;
   "phase"?: "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning" | null;
   "phase_label"?: string | null;
@@ -2769,7 +2849,7 @@ export interface ContentItemSummary {
   "language"?: string | null;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
-  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "phase"?: "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning" | null;
   "phase_label"?: string | null;
   "platform": string | null;
@@ -3027,7 +3107,7 @@ export interface ContentRevisionIn {
 export interface ContentRevisionOut {
   "created_at": string | null;
   "feedback": string | null;
-  "kind": "revision_requested" | "regeneration";
+  "kind": "revision_requested" | "regeneration" | "manual_edit";
   "new_version": number | null;
   "requested_by": string;
   "requested_human": boolean;
@@ -3158,7 +3238,7 @@ export interface ContentVersion {
   "asset_count": number;
   "automation_run_id": string | null;
   "created_at": string | null;
-  "origin": "automation" | "retry" | "manual" | "regeneration";
+  "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "package_complete": boolean | null;
   "payload_sha256": string | null;
   "production_run_id": string | null;
@@ -3247,6 +3327,7 @@ export interface ContextHandoffResult {
 
 export interface ContextResponse {
   "actor_id": string;
+  "build"?: BuildOut | null;
   "roles": string[];
   "scopes": Scope[];
   "synthetic"?: true;
@@ -4059,6 +4140,100 @@ export interface DataUseIn {
   "use_id": string;
 }
 
+export interface DecisionAdvice {
+  "because": string[];
+  "headline": string;
+  "option": "approve" | "look" | "wait" | "request_revision" | "reject" | null;
+}
+
+export interface DecisionBinding {
+  "asset_hash": string | null;
+  "brand": string | null;
+  /** when an earlier decision about it became invalid */
+  "changed_since": string | null;
+  "client": string | null;
+  "files": number | null;
+  "piece_version": number | null;
+  "property": string | null;
+  "version": number;
+}
+
+export interface DecisionCard {
+  "approval_id": string;
+  "bound_to": DecisionBinding;
+  "content_id": string | null;
+  "deadline": DecisionDeadline;
+  "decided_by": string | null;
+  /** about this piece first, then the last ones of the brand */
+  "earlier": EarlierDecision[];
+  "effect": string;
+  "evidence": DecisionPoint[];
+  "for_publication": boolean;
+  "group": "content" | "draft" | "working_step";
+  "note": string | null;
+  "nothing_happened": string;
+  /** what happens with the piece at this moment */
+  "now": DecisionNow | null;
+  "options": DecisionOption[];
+  "owner": DecisionOwner;
+  "recommendation": DecisionAdvice;
+  "requested_at": string;
+  "requested_by": string;
+  "risk": DecisionRisk;
+  "signatures": DecisionSignatures;
+  "state": "open" | "approved" | "rejected" | "withdrawn" | "expired" | "superseded";
+  "state_reason": string;
+  "tenant_id": string;
+  "title": string;
+  "uncertainty": string[];
+  "worst": "ok" | "warn" | "bad" | "unknown";
+}
+
+export interface DecisionDeadline {
+  "assigned": string | null;
+  "expires_at": string | null;
+  "planned_for": string | null;
+}
+
+export interface DecisionNow {
+  "detail": string;
+  "label": string;
+}
+
+export interface DecisionOption {
+  "allowed": boolean;
+  "effect": string;
+  "key": "approve" | "approve_for_publication" | "request_revision" | "reject" | "wait";
+  "label": string;
+  "reason": string | null;
+  "undo": string;
+}
+
+export interface DecisionOwner {
+  "assignment": WorkAssignment | null;
+  /** people who may decide this one */
+  "people": WorkPerson[];
+}
+
+export interface DecisionPoint {
+  "detail": string;
+  "key": string;
+  "label": string;
+  "link": string | null;
+  "state": "ok" | "warn" | "bad" | "unknown";
+}
+
+export interface DecisionRisk {
+  "because": string[];
+  "level": "low" | "medium" | "high";
+}
+
+export interface DecisionSignatures {
+  "have": number;
+  "missing": string[];
+  "needed": number;
+}
+
 export interface DecisionSummary {
   "approval_level": string | null;
   "approval_reasons": string[];
@@ -4231,6 +4406,28 @@ export interface DrillIn {
   "real_side_effect"?: boolean;
   "ref"?: string | null;
   "result": "PASS" | "FAIL" | "NOT_RUN";
+}
+
+export interface EarlierDecision {
+  "approval_id": string;
+  "approved": boolean;
+  "at": string;
+  "by": string;
+  /** this decision is still the one in force; false: replaced, withdrawn or for an earlier version */
+  "counts": boolean;
+  "note": string | null;
+  "same_piece": boolean;
+  "title": string;
+}
+
+export interface EditIn {
+  "call_to_action"?: string;
+  "expected_version": number;
+  "fence": number;
+  /** for the reviewer: what was changed and why */
+  "note"?: string | null;
+  "text": string;
+  "title": string;
 }
 
 export interface EffectiveRights {
@@ -5054,6 +5251,8 @@ export interface GuardianIncident {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -5080,6 +5279,8 @@ export interface GuardianIncidentDetail {
   "repaired_by": string | null;
   "scope_key": string;
   "scope_level": string;
+  /** name of the client or brand; null: read the key */
+  "scope_name"?: string | null;
   "severity": "warning" | "critical";
   "state": "open" | "repaired" | "closed";
   "tenant_id": string;
@@ -5169,6 +5370,19 @@ export interface HTTPValidationError {
   "detail"?: ValidationError[];
 }
 
+export interface HandBackIn {
+  "fence": number;
+  /** what the person saw */
+  "note": string;
+  "outcome": "go_on" | "stop";
+}
+
+export interface HandedBack {
+  "decided": number;
+  "productions": number;
+  "runs": number;
+}
+
 export interface HandoffConflictOut {
   "item_ids": string[];
   "kind": string;
@@ -5235,6 +5449,28 @@ export interface HeldPieceOut {
   "execution_id": string;
   "status": string;
   "title"?: string | null;
+}
+
+export interface HoldList {
+  "complete": boolean;
+  "items": HoldOut[];
+  "total": number;
+}
+
+export interface HoldOut {
+  "assignment": WorkAssignment | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string | null;
+  "content_id": string;
+  "hours": number;
+  "label": string;
+  "reason": string;
+  "required_action": string | null;
+  "since": string | null;
+  "status": string;
+  "tenant_id": string;
+  "title": string;
 }
 
 export interface IdpReadiness {
@@ -6855,6 +7091,163 @@ export interface ManualObservationCreate {
   "window_start": string;
 }
 
+export interface MapAdvice {
+  "headline": string;
+  "may_go_on": boolean;
+  "text": string;
+}
+
+export interface MapAlert {
+  "action": string;
+  "at": string;
+  /** null: it concerns the whole client */
+  "brand_id": string | null;
+  "client_name": string | null;
+  "detail": string;
+  "kind": "alert" | "incident";
+  "link": string | null;
+  "ref": string;
+  /** somebody has seen it; it is still open */
+  "seen": boolean;
+  "severity": "info" | "warning" | "critical";
+  /** repaired: a second person has not confirmed it yet */
+  "state": "open" | "repaired";
+  "tenant_id": string;
+  "title": string;
+}
+
+export interface MapAlerts {
+  /** the worst and newest first, not all */
+  "items": MapAlert[];
+  "serious": number;
+  "total": number;
+}
+
+export interface MapCounts {
+  "approved": number;
+  "decision": number;
+  "ended": number;
+  "person": number;
+  "published": number;
+  "scheduled": number;
+  /** in the making, but without news for 30 minutes */
+  "silent": number;
+  "working": number;
+  "wrong": number;
+}
+
+export interface MapMoney {
+  "estimated_microcredits": number | null;
+  "real_requests": number;
+  "requests_without_cost": number;
+  "runs": number;
+  "runs_without_estimate": number;
+  "used_microcredits": number | null;
+}
+
+export interface MapNode {
+  "counts": MapCounts;
+  "id": string;
+  "label": string;
+  "last_news": string | null;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
+  "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
+  "status"?: string | null;
+}
+
+export interface MapPerson {
+  "part": string;
+  "who": string;
+}
+
+export interface MapPiece {
+  "approval_id": string | null;
+  /** the stored steps contradict each other; nothing about the piece is then taken as known */
+  "broken": string | null;
+  "content_id": string;
+  "costs_visible": boolean;
+  "execution": string | null;
+  /** who has to do with it now; null: not shown to a client account */
+  "people": MapPerson[] | null;
+  "reason": string;
+  /** null: not shown to a client account */
+  "requests": MapRequest[] | null;
+  "required_action": string | null;
+  "status": string;
+  "status_label": string;
+  "steps": MapPieceStep[];
+  "version": number;
+}
+
+export interface MapPieceStep {
+  "at": string | null;
+  "key": string;
+  "label": string;
+  "reason": string;
+  "status": string;
+}
+
+export interface MapPlan {
+  "accepted": number;
+  "approved": number;
+  "brand_id": string;
+  "brand_name": string;
+  "live": number;
+  /** planned pieces this month; null: nothing is planned */
+  "planned": number | null;
+  "proposed": number;
+  "staged": number;
+}
+
+export interface MapPlatform {
+  /** connected or planned accounts; null: not counted on this level */
+  "accounts": number | null;
+  "counts": MapCounts;
+  "id": string;
+  "label": string;
+  "last_news": string | null;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  /** a client that takes no part now: nothing starts for it and it is not counted above */
+  "standing"?: "suspended" | "archived" | null;
+  "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
+  "status"?: string | null;
+}
+
+export interface MapRequest {
+  "at": string | null;
+  "cost_microcredits": number | null;
+  "model": string | null;
+  "note": string | null;
+  "provider": string;
+  "real": boolean;
+  "reserved_microcredits": number | null;
+  "state": string;
+  "what": string | null;
+}
+
+export interface MapStep {
+  /** '-' where nothing is recorded for this level */
+  "id": string;
+  "label": string;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+}
+
+export interface MapStop {
+  "level": string;
+  "message": string;
+}
+
+export interface MeasuredReviewIn {
+  "brand_id": string;
+  "hours"?: 6 | 24 | 72;
+  /** how long a piece may wait before the work on it begins */
+  "longest_wait_minutes": number;
+  /** what the accounts at the providers allow, from the contract; not known: the number is never raised */
+  "provider_pieces_per_hour"?: number | null;
+}
+
 export interface MediaAssetRecord {
   "asset_id": string;
   "asset_role"?: string | null;
@@ -7893,6 +8286,12 @@ export interface PaidStartBody {
   "topic"?: string | null;
 }
 
+export interface PassOnIn {
+  "fence": number;
+  "reason": string;
+  "to": string;
+}
+
 export interface PassedOver {
   "engine": string;
   "reason": string;
@@ -7921,6 +8320,13 @@ export interface PersonConsent {
   "status": string;
 }
 
+export interface PieceActions {
+  "edit": Allowed;
+  "hand_back": Allowed;
+  "reassign": Allowed;
+  "take": Allowed;
+}
+
 export interface PieceContext {
   "median": number | null;
   "metric": string;
@@ -7931,6 +8337,44 @@ export interface PieceContext {
   /** 1 is the highest; null while there are too few videos to compare with */
   "place": number | null;
   "value": number | null;
+}
+
+export interface PieceControlOut {
+  "actions": PieceActions;
+  "active": boolean;
+  "brand_id": string;
+  "content_id": string;
+  "edited": boolean;
+  "events": PieceEvent[];
+  "fence": number;
+  "holder": string | null;
+  "holder_name": string | null;
+  "limits": PieceLimits;
+  "mine": boolean;
+  "people": WorkPerson[];
+  "reason": string | null;
+  "since": string | null;
+  "tenant_id": string;
+  "version": number;
+  "words": PieceWords | null;
+}
+
+export interface PieceEvent {
+  "actor": string;
+  "actor_name": string;
+  "at": string;
+  "detail": Record<string, unknown>;
+  "event": "taken" | "edited" | "reassigned" | "handed_back";
+  "fence": number;
+  "reason": string | null;
+  "to_actor": string | null;
+  "to_name": string | null;
+}
+
+export interface PieceLimits {
+  "call_to_action": number;
+  "text": number;
+  "title": number;
 }
 
 export interface PiecePerformanceItem {
@@ -7975,6 +8419,12 @@ export interface PieceStoryboard {
 export interface PieceWindowBody {
   /** days after the publication of each video: 7 or 28 */
   "days": number;
+}
+
+export interface PieceWords {
+  "call_to_action": string;
+  "text": string;
+  "title": string;
 }
 
 export interface Pillar {
@@ -8086,6 +8536,42 @@ export interface PipelineStepOut {
   "role_id": string;
   "status": string;
   "step_id": string;
+}
+
+export interface Place {
+  "id": string | null;
+  "kind": "all" | "client" | "brand" | "channel";
+  "name": string | null;
+}
+
+export interface PlacesEndIn {
+  "brand_id": string;
+  "reason": string;
+}
+
+export interface PlacesEntry {
+  "approval_id": string;
+  "decided_by": string;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "execution_id": string;
+  "places": number;
+  "places_before": number;
+  "places_id": string;
+  "since": string;
+}
+
+export interface PlacesWindow {
+  "arrivals": number;
+  "backlog_end": number;
+  "completed": number;
+  "failed": number;
+  "minutes": number;
+  /** work on them began more than two hours after they arrived */
+  "sla_misses": number;
+  "window_start": string;
+  "workers": number;
 }
 
 export interface PlanCatalogue {
@@ -10455,6 +10941,7 @@ export interface RegistryEntryView {
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
   "synthetic": boolean;
+  "used_by"?: RegistryUses | null;
   "value": Record<string, unknown>;
 }
 
@@ -10468,6 +10955,13 @@ export interface RegistryReviewView {
   "decision": "APPROVED" | "REJECTED";
   "reviewed_at": string;
   "reviewer_id": string;
+}
+
+export interface RegistryUses {
+  "journeys": number;
+  "published": number;
+  "sources": number;
+  "waiting": number;
 }
 
 export interface RejectedAgent {
@@ -11559,6 +12053,11 @@ export interface ServerRequest {
   "units": number;
 }
 
+export interface ServerStop {
+  "key": string;
+  "level": string;
+}
+
 export interface SessionMembership {
   "brand_id": string | null;
   "current": boolean;
@@ -12176,6 +12675,43 @@ export interface StepSource {
   "source": string | null;
   "status": string | null;
   "trust": string | null;
+}
+
+export interface StopAffected {
+  "publications": number;
+  /** runs in progress: they finish the step they are in, then wait */
+  "running": number;
+  /** active schedules: their slots are skipped during a stop */
+  "schedules": number;
+  "waiting": number;
+}
+
+export interface StopEndIn {
+  "reason": string;
+}
+
+export interface StopEnded {
+  "handed_back": HandedBack;
+  "pause_id": string;
+  "resumed_at": string;
+}
+
+export interface StopIn {
+  "brand_id"?: string | null;
+  /** what the client may read */
+  "client_message"?: string | null;
+  /** ALL, or the id of the client or brand that is stopped */
+  "confirm": string;
+  "level": "global" | "tenant" | "brand";
+  "reason": string;
+  "tenant_id"?: string | null;
+}
+
+export interface StopPreview {
+  "affected": StopAffected;
+  "brand_id": string | null;
+  "level": "global" | "tenant" | "brand";
+  "tenant_id": string | null;
 }
 
 export interface StoredAsset {
@@ -13156,6 +13692,11 @@ export interface TagRequest {
   "params": string[];
 }
 
+export interface TakeIn {
+  "expected_version": number;
+  "reason": string;
+}
+
 export interface TakeoverIn {
   "reason": string;
 }
@@ -13786,6 +14327,32 @@ export interface Unfinished {
   "text": string;
 }
 
+export interface UniverseOut {
+  "days": number;
+  "level": "client" | "brand" | "channel" | "piece";
+  "parts": UniversePart[];
+  "path": Place[];
+  "total": number;
+  "truncated": boolean;
+}
+
+export interface UniversePart {
+  /** connected or prepared accounts of a channel; null where it has no meaning */
+  "accounts": number | null;
+  "at": string | null;
+  "id": string;
+  "kind": "client" | "brand" | "channel" | "piece";
+  "made": number;
+  "name": string | null;
+  "running": number;
+  "status": string | null;
+  "status_label": string | null;
+  "stuck": number;
+  "tenant_id": string;
+  "test_fixture": boolean;
+  "waiting": number;
+}
+
 export interface UploadedAssetResponse {
   "brand_id": string;
   "byte_size": number;
@@ -14394,6 +14961,107 @@ export interface WithdrawalRestoreOut {
   "item_id": string;
   "review_state": string;
   "status": string;
+}
+
+export interface WorkAssignment {
+  "accepted_at": string | null;
+  "assigned_at": string;
+  "assigned_by": string;
+  "assignee": string;
+  "assignee_name"?: string | null;
+  "assignment_id": string;
+  "brand_id": string | null;
+  "due_at": string | null;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "kind": "approval" | "incident" | "alert" | "hold" | "task";
+  "note": string | null;
+  "outcome": "reassigned" | "done" | "returned" | null;
+  "ref": string;
+  "tenant_id": string;
+}
+
+export interface WorkEvent {
+  "actor": string;
+  "at": string;
+  "brand_id": string | null;
+  /** written by a program, not by a person */
+  "by_program": boolean;
+  "client_name": string | null;
+  "event": string;
+  "link": string | null;
+  "note": string;
+  "part": "alert" | "incident" | "stop" | "piece" | "given";
+  "ref": string;
+  "severity": "info" | "warning" | "critical";
+  "tenant_id": string;
+  "title": string;
+}
+
+export interface WorkMapOut {
+  "advice": MapAdvice;
+  /** open alerts and unfinished incidents of this place; null: not shown to a client account */
+  "alerts": MapAlerts | null;
+  "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
+  "children": MapNode[];
+  /** false: the list of a client is still being built */
+  "complete": boolean;
+  "counts": MapCounts;
+  "last_news": string | null;
+  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "money": MapMoney | null;
+  "path": MapStep[];
+  "piece": MapPiece | null;
+  "plan": MapPlan[] | null;
+  "platforms": MapPlatform[];
+  "read_at": string;
+  "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
+  "stop": MapStop | null;
+}
+
+export interface WorkPerson {
+  "actor_id": string;
+  "name": string;
+  "roles"?: string[] | null;
+}
+
+export interface WorkStop {
+  "affected"?: StopAffected | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_message": string | null;
+  "client_name": string | null;
+  "key": string;
+  "level": "global" | "tenant" | "brand" | "platform" | "provider";
+  "may_end": boolean;
+  "pause_id": string;
+  "paused_at": string;
+  "paused_by": string | null;
+  /** only for the platform administrator */
+  "reason": string | null;
+  /** incident:<id> when an incident holds this stop */
+  "ref": string | null;
+  "resume_reason": string | null;
+  "resumed_at": string | null;
+  "resumed_by": string | null;
+  "tenant_id": string;
+}
+
+export interface WorkStopList {
+  "active": WorkStop[];
+  "may_stop": boolean;
+  /** stopped on the server; only the server starts these again */
+  "on_the_server": ServerStop[];
+  "recent": WorkStop[];
+}
+
+export interface WorkTimelineOut {
+  "days": number;
+  "items": WorkEvent[];
+  /** true: there are older entries in this period that are not listed */
+  "more": boolean;
+  "read_at": string;
 }
 
 export interface WorkflowExecutionItem {

@@ -13,6 +13,7 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { BrandPlacesView } from "../m45/BrandPlacesView";
 import { FactoryProposalForm } from "../forms/FactoryProposalForm";
 import { useActor } from "../forms/shared";
 import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
@@ -116,7 +117,12 @@ function ProposalDetail({ p }: { p: AgentFactoryResult }) {
   );
 }
 
+/** Connected: only stored figures (Mission 45). The sample below stays for the offline demonstration. */
 export function FactoryView({ mode }: { mode: ApiMode }) {
+  return mode === "connected-sandbox" ? <BrandPlacesView mode={mode} /> : <OfflineFactory mode={mode} />;
+}
+
+function OfflineFactory({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);

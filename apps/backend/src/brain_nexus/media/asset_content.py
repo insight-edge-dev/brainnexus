@@ -36,7 +36,7 @@ SELECT DISTINCT ON (h.sha) h.sha, r.execution_id, r.title,
                 CASE WHEN r.idempotency_key LIKE :prefix || '%' THEN NULL ELSE 'pr-' || r.execution_id::text END)
          AS content_id
   FROM hit h JOIN runs r ON r.execution_id = h.execution_id
-  LEFT JOIN LATERAL (SELECT c.content_id FROM content_revisions c WHERE c.tenant_id = :t AND c.kind = 'regeneration'
+  LEFT JOIN LATERAL (SELECT c.content_id FROM content_revisions c WHERE c.tenant_id = :t AND c.kind IN ('regeneration', 'manual_edit')
                       AND c.new_run_id = r.execution_id LIMIT 1) rev ON true
   LEFT JOIN automation_runs own ON own.tenant_id = :t AND r.idempotency_key = :prefix || own.run_id::text
   LEFT JOIN automation_runs root ON root.tenant_id = :t

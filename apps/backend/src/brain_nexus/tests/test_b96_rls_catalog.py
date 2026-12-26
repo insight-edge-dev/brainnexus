@@ -16,7 +16,7 @@ TENANT_PREDICATE = "current_setting('app.tenant_id'"
 # the exact privilege set the app role may hold on it).
 RLS_EXEMPT = {
     "alembic_version": ("migration bookkeeping (schema revision only); no tenant data", set()),
-    "kill_switches": ("operator-wide fail-closed switches (global/tenant/provider/platform/worker); the app may only "
+    "kill_switches": ("operator-wide fail-closed switches (global/tenant/brand/provider/platform/worker); the app may only "
                       "READ them, changes are owner/operator actions", {"SELECT"}),
 }
 # Reviewed policies that legitimately do not use the tenant predicate (0013 identity). Value: (cmd, roles that the
@@ -85,6 +85,9 @@ POLICY_EXCEPTIONS = {
     ("manual_releases", "manual_releases_sweep"): ("SELECT", "{" + OWNER_ROLE + "}", "app.manual_release_sweep"),
     ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                       "app.development_total"),
+    # Mission 45 (0068): a stop of the whole installation concerns every client, so everyone may read that it exists. The
+    # rows name no client; the API leaves out the reason and the person. Writing stays with the platform administrator.
+    ("work_pauses", "work_pauses_everyone"): ("SELECT", "{public}", "'global'"),
     # Mission 45 (0062): the spending limits of real client work count against the same wallets as the development tests. Owner-role
     # only SELECTs used solely inside SECURITY DEFINER functions: they return the caller's own sums (client_spend_used filters by the
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.

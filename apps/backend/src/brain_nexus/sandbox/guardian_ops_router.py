@@ -416,6 +416,7 @@ class GuardianIncident(BaseModel):
     what_happened: str
     scope_level: str
     scope_key: str
+    scope_name: str | None = Field(default=None, description="name of the client or brand; null: read the key")
     alert_id: str | None
     state: Literal["open", "repaired", "closed"]
     work_stopped: bool
