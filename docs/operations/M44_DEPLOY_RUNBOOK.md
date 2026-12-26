@@ -113,6 +113,11 @@ for u in service timer; do sudo cp $D/backup/brain-nexus-backup.$u.example /etc/
 BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/backup/restore_drill.example.sh $E/backup.env   # on another computer; note the time
 ```
 
+- **The pages under Watch & Alerts** show the age of the backup and of the last restore check. Set `BN_BACKUP_METRICS_HOST_DIR` in
+  `deploy.env` to the folder `BN_NODE_TEXTFILE_DIR`, and after a drill on another computer copy its `brain_nexus_restore_drill.prom` there.
+- **Link checks and alerts to a person (PROPOSED, off):** they need a way out for the core worker. After a security review add
+  `topology/compose.guardian-egress.yml` after the workers file, fill in `secrets/guardian.env`, and set the two switches in
+  `deploy.env`. Until then every post that carries a link waits, and alerts are seen only in the application.
 - **Real restore:** into a **new** database; `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in.
 - **Stop everything for visitors:** `bn stop proxy`. **Stop all automation:** `bn stop worker-core worker-media`. **Stop all:** `bn stop`. Never `down -v`: it deletes the data.
   In the app: Owner switches, and the WhatsApp kill switch. A leaked provider key is revoked at the provider.

@@ -93,6 +93,7 @@ services:
       # Media files and the artifacts of production runs, shared with the workers (compose.workers.yml).
       BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
       BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
+      BN_BACKUP_METRICS_DIR: /var/lib/brainnexus/backup-metrics
       # Mission 45: a visitor's address counts for the rate limit only as told by the frontend, on this network.
       BN_RATE_LIMIT_TRUSTED_PROXIES: ${BN_EDGE_SUBNET:-172.30.240.0/24}
     env_file:
@@ -107,6 +108,8 @@ services:
       - ${BN_MEDIA_CLOUDINARY_CONFIG_FILE:-/dev/null}:/run/brain-nexus/cloudinary_store.json:ro
       # CA that signed the database certificate; /dev/null (no CA) unless BN_PG_CA_FILE is set
       - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
+      # The records of the backup and restore scripts (BN_NODE_TEXTFILE_DIR); /dev/null = none, the page says "not known"
+      - ${BN_BACKUP_METRICS_HOST_DIR:-/dev/null}:/var/lib/brainnexus/backup-metrics:ro
     networks: [edge, data]
     expose: ["8000"]
     healthcheck:

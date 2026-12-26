@@ -318,6 +318,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
         app.include_router(_r)
+    from brain_nexus.sandbox.guardian_ops_router import build_guardian_ops_router  # Mission 45 (T09, T20 to T28)
+    app.include_router(build_guardian_ops_router(sandbox))  # /sandbox/v1/guardian: measured, stored, enforced
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
 

@@ -4,6 +4,7 @@
  * and consent stay with the backend's gateway.
  */
 import type { PeopleOut, PersonConsent, ProviderChoice, ProviderOptionsOut, ProviderOptionsUpdate, ProviderSelectionCreate, ProviderSelectionList, ProviderSelectionOut, ProviderSelectionPreview, ProviderSelectionUpdate } from "../contracts/generated";
+import { serviceName } from "./audience";
 import { intentKey, qs, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPatch, sandboxPost, sandboxPut } from "./sandbox-client";
 
@@ -61,6 +62,13 @@ const NAMES: Record<string, string> = {
   avatar_3: "Avatar 3 (economical)",
   auto: "Automatic, by length and quality",
   picture: "Our animated pictures",
+  automatic: "Automatic",
+  manual: "Exactly the named ones",
+  eleven_multilingual_v2: "Multilingual v2",
+  eleven_v4: "Eleven v4",
+  eleven_v3: "Eleven v3",
+  eleven_flash_v2_5: "Flash v2.5",
+  eleven_flash_v2: "Flash v2",
   video_1: "Generated video scenes (HeyGen Video 1)",
   own: "Our own motion graphics",
   hyperframes: "HyperFrames",
@@ -68,7 +76,7 @@ const NAMES: Record<string, string> = {
   standard: "Standard",
   premium: "Premium",
 };
-export const choiceName = (v: string | null | undefined): string => (v ? NAMES[v] ?? v : "No change");
+export const choiceName = (v: string | null | undefined): string => (v ? serviceName(v) ?? NAMES[v] ?? v : "No change");
 
 export const LANGUAGES = [
   { value: "en", label: "English" },
@@ -108,6 +116,8 @@ export function selectionText(s: ProviderChoice): string {
 /** The settings a client can have, in the words of both settings pages. */
 const SETTING: Record<string, { name: string; help: string }> = {
   narration: { name: "Narration voice", help: "Who speaks when no presenter is on screen." },
+  presenter_audio: { name: "Voice of the presenter", help: "Whether the presenter speaks with the chosen voice or with its own." },
+  speech_model: { name: "Way of speaking", help: "The model that turns the script into speech." },
   presenter: { name: "Presenter", help: "Whether a presenter appears in your videos." },
   presenter_engine: { name: "Presenter engine", help: "The premium engine looks most natural; the economical one costs less." },
   broll: { name: "Background scenes", help: "What moves behind the words." },

@@ -56,7 +56,7 @@ export function EvidenceClass({ evidenceClass, synthetic }: { evidenceClass: unk
   if (evidenceClass === "synthetic") {
     return (
       <span data-testid="evidence-class" data-class="synthetic">
-        <SyntheticLabel /> <span className="cell-sub">synthetic test data</span>
+        <SyntheticLabel /> <span className="cell-sub">test data</span>
       </span>
     );
   }
@@ -89,7 +89,7 @@ export function EvidenceClass({ evidenceClass, synthetic }: { evidenceClass: unk
   if (synthetic === true) {
     return (
       <span data-testid="evidence-class" data-class="synthetic">
-        <SyntheticLabel /> <span className="cell-sub">synthetic test data</span>
+        <SyntheticLabel /> <span className="cell-sub">test data</span>
       </span>
     );
   }
@@ -184,7 +184,7 @@ export function MetricReport({ report }: { report: Rec }) {
       <h3>Metric entitlements</h3>
       <Table
         testId="w16-entitlements"
-        caption="Which channels may report which evidence (as decided by A42)"
+        caption="Which channels may report which evidence (as agreed)"
         none="No entitlement rows recorded."
         head={["Platform", "Channel", "Status", "Allowed sources", "AI memory", "Reason"]}
         rows={entitlements.map((e) => [
@@ -274,7 +274,7 @@ export function AttributionReport({ report }: { report: Rec }) {
   return (
     <div className="stack" data-testid="w17-report">
       <p className="muted">
-        First-party scope is PENDING: every event is manual evidence or synthetic. {txt(report.causality, "")}
+        First-party scope is PENDING: every event was entered by hand or is test data. {txt(report.causality, "")}
       </p>
       <Table
         testId="w17-funnels"
@@ -354,7 +354,7 @@ export function OptimizationProposal({ report }: { report: Rec }) {
     <div className="stack" data-testid="w18-report">
       <Table
         testId="w18-signals"
-        caption="Diagnosed signals from approved W16/W17 facts (values and changes as returned)"
+        caption="What stands out in the approved reports"
         none="No signal."
         head={["Platform · channel", "Metric", "Current", "Previous", "Change", "Evidence", "Note"]}
         rows={signals.map((s) => [

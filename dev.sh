@@ -24,6 +24,7 @@
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
+#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, compares it, keeps the result
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
 #   ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]
@@ -201,7 +202,8 @@ with_backend_env() {
   ( load_sandbox_env
     export BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
       BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_COMPOSE_ENV_FILE="$(compose_env)" \
-      BN_SANDBOX_STATE_FILE="$STATE_FILE" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" PYTHONPATH="$BACKEND/src"
+      BN_SANDBOX_STATE_FILE="$STATE_FILE" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" PYTHONPATH="$BACKEND/src" \
+      BN_BACKUP_DIR="${BN_BACKUP_DIR:-$BACKUP_DIR}"
     unset BN_TEST_PG_DISPOSABLE
     native_env_paths
     cd "$BACKEND" && "$@" )
@@ -301,6 +303,7 @@ cmd_backend() {
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
     BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" \
     BN_WATCHDOG_STATE="$WATCHDOG_STATE" BN_WATCHDOG_URL="http://127.0.0.1:$WATCHDOG_PORT/" \
+    BN_BACKUP_DIR="${BN_BACKUP_DIR:-$BACKUP_DIR}" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
       --timeout-graceful-shutdown 20
   wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
@@ -541,6 +544,9 @@ cmd_sandbox() {
     migrate) sandbox_db migrate ;;
     status) sandbox_db status ;;
     guard-check) sandbox_db guard-check ;;
+    restore-check)  # Mission 45 (T24): the page Backups reads the kept result
+      [ -f "$BACKUP_DIR/LATEST" ] || die "no backup yet: ./dev.sh sandbox backup"
+      with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;;
     backup) local d; d="$(backup_sandbox)"; say "backup written to ${d#"$ROOT"/}" ;;
     reset)
       [ -t 0 ] || die "reset needs an interactive terminal (explicit confirmation)"
@@ -552,7 +558,7 @@ cmd_sandbox() {
       [ -f "$STATE_FILE" ] && mv "$STATE_FILE" "$d/sandbox_state.reset-moved.json"
       BN_SANDBOX_RESET_CONFIRMED="$ans" sandbox_db reset --confirm "$ans" ;;
     --yes) die "'sandbox --yes' was removed: it reset data. Use ./dev.sh up (keeps data) or ./dev.sh sandbox reset." ;;
-    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|guard-check|reset" ;;
+    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|guard-check|reset" ;;
   esac
 }
 
@@ -794,6 +800,15 @@ worker_env_lines() { # role
         [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
       done
     fi
+  fi
+  # Mission 45: the core worker runs the Guardian checks. Outside addresses are asked only with the two switches; the names
+  # BN_ALERT_* are the settings of the alert receivers (chat, sender), taken from this shell only.
+  if [ "$role" = core ]; then
+    printf 'BN_BACKUP_DIR=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}"
+    for k in BN_BACKUP_METRICS_DIR BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
+             BN_RESERVED_URGENT_RUNS BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT $(compgen -e BN_ALERT_ || true); do
+      [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
+    done
   fi
   if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ]; then
     load_sandbox_env

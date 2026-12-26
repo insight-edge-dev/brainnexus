@@ -42,7 +42,7 @@ test.describe("Channel connections: YouTube", () => {
     await expect(yt.getByTestId("yt-live-off")).toHaveText("Live uploads OFF");
     const a1 = yt.locator('[data-testid=yt-account][data-account="fx-acc-yt"]');
     await expect(a1).toHaveAttribute("data-status", "connected");
-    await expect(a1.getByTestId("yt-transport")).toHaveText("SANDBOX MOCK transport");
+    await expect(a1.getByTestId("yt-transport")).toHaveText("SIMULATED transport");
     await expect(a1.locator('[data-testid=yt-scopes-row][data-scope="youtube.upload"]')).toHaveAttribute("data-granted", "true");
     await expect(a1.getByTestId("yt-scopes")).toHaveAttribute("data-complete", "true");
     const a2 = yt.locator('[data-testid=yt-account][data-account="fx-acc-yt2"]');
@@ -57,7 +57,7 @@ test.describe("Channel connections: YouTube", () => {
     await expect(page.getByTestId("caps-disabled")).toContainText("instagram");
     // WhatsApp: experimental, disabled by default; the manual admin work order is the default path.
     await expect(page.getByTestId("wa-readiness")).toHaveAttribute("data-status", "EXPERIMENTAL_DISABLED_BY_DEFAULT");
-    await expect(page.getByTestId("wa-default-path")).toHaveText("Manual admin work order (RC4)");
+    await expect(page.getByTestId("wa-default-path")).toHaveText("Order for a person");
     expect(log.external).toEqual([]);
     expect(log.calls.some((c) => c.path === "youtube/connections" && c.search.includes("brand_id=fx-brand-a"))).toBe(true);
   });
@@ -72,14 +72,14 @@ test.describe("Channel connections: YouTube", () => {
     await page.goto("/workspace?tab=connections");
     const row = page.locator('[data-testid=yt-account][data-account="fx-acc-yt3"]');
     await row.getByTestId("yt-connect").click();
-    await expect(row.getByTestId("yt-mock-consent")).toContainText("SANDBOX MOCK");
+    await expect(row.getByTestId("yt-mock-consent")).toContainText("SIMULATED");
     const start = posts(log.calls, "youtube/accounts/fx-acc-yt3/oauth/start")[0];
     expect(start.body).toEqual({ redirect_uri: `${baseURL}/oauth/youtube/callback` });
     expect(start.headers["idempotency-key"]).toMatch(/^yt-oauth-start-/);
     await row.getByTestId("yt-mock-consent-go").click();
     await expect(page).toHaveURL(/\/oauth\/youtube\/callback$/);
     await expect(page.getByTestId("yt-cb-done")).toHaveAttribute("data-status", "connected");
-    await expect(page.getByTestId("yt-cb-mock")).toHaveText("SANDBOX MOCK consent");
+    await expect(page.getByTestId("yt-cb-mock")).toHaveText("SIMULATED consent");
     await expect(page.getByTestId("yt-cb-channel")).toHaveText("Fixture Third Channel");
     await expect(page.getByTestId("yt-cb-scopes")).toHaveAttribute("data-complete", "true");
     expect(posts(log.calls, "youtube/oauth/mock-consent")[0].body).toEqual({ state: "fxstate0123456789abcdef" });
@@ -95,7 +95,7 @@ test.describe("Channel connections: YouTube", () => {
     await page.goto("/workspace?tab=connections");
     const row = page.locator('[data-testid=yt-account][data-account="fx-acc-yt3"]');
     await row.getByTestId("yt-connect").click();
-    await expect(row.getByTestId("yt-action-error")).toContainText("not Google's consent endpoint");
+    await expect(row.getByTestId("yt-action-error")).toContainText("not one of Google");
     await expect(page).toHaveURL(/\/workspace/);
     expect(log.external).toEqual([]);
   });
@@ -106,7 +106,7 @@ test.describe("Channel connections: YouTube", () => {
     await page.locator('[data-testid=yt-account][data-account="fx-acc-yt3"]').getByTestId("yt-connect").click();
     const e = page.getByTestId("yt-action-error");
     await expect(e).toHaveAttribute("data-code", "REDIRECT_URI_NOT_ALLOWLISTED");
-    await expect(e).toContainText("exact-match redirect allowlist");
+    await expect(e).toContainText("not registered");
   });
 
   test("health, refresh and revoke (reason) reach the backend", async ({ page }) => {
@@ -193,13 +193,13 @@ test.describe("Channel connections: WhatsApp experimental", () => {
     );
     await page.goto("/workspace?tab=connections");
     await expect(page.getByTestId("wa-credentials")).toHaveText("BN_WA_GATEWAY_SECRET: absent");
-    await expect(page.getByTestId("wa-transport")).toContainText("SANDBOX MOCK");
+    await expect(page.getByTestId("wa-transport")).toContainText("SIMULATED");
     const manual = row(page, "fx-acc-wa");
     await expect(manual.getByTestId("wa-mode")).toContainText("Manual admin work order (default)");
     await expect(manual.getByTestId("wa-state")).toHaveText("Not connected · None");
     await expect(manual.getByTestId("wa-connect")).toBeDisabled(); // configure experimental mode first
     await expect(row(page, "fx-acc-wa2").getByTestId("wa-state")).toHaveText("Not connected · Qr pending");
-    await expect(row(page, "fx-acc-wa3").getByTestId("wa-state")).toHaveText("Connected (as reported by the backend)");
+    await expect(row(page, "fx-acc-wa3").getByTestId("wa-state")).toHaveText("Connected");
     await expect(page.locator("[data-testid=wa-state]", { hasText: /^Connected/ })).toHaveCount(1);
     await manual.getByTestId("wa-settings-open").click();
     await manual.getByTestId("wa-set-mode").selectOption("experimental");
@@ -337,7 +337,7 @@ test.describe("Channel connections: WhatsApp experimental", () => {
     await page.goto("/workspace?tab=publishing");
     await page.locator('[data-testid=pub-row][data-job="fx-job-wa"]').getByTestId("pub-open").click();
     const f = page.getByTestId("wa-receipt");
-    await expect(f.getByTestId("wa-receipt-hash")).toContainText("synthetic: yes");
+    await expect(f.getByTestId("wa-receipt-hash")).toContainText("test data: yes");
     await f.getByTestId("wa-receipt-url").fill("https://example.test/channel/abc");
     await expect(f.getByTestId("wa-receipt-errors")).toContainText("WhatsApp Channel update URL");
     await expect(f.getByTestId("wa-receipt-submit")).toBeDisabled();

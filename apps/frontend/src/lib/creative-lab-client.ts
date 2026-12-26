@@ -136,7 +136,7 @@ export function verdictView(v: string | null | undefined): VerdictView {
     case null:
     case undefined:
     case "":
-      return { tone: "neutral", label: NOT_REPORTED, detail: "The backend reported no verdict." };
+      return { tone: "neutral", label: NOT_REPORTED, detail: "The system reported no verdict." };
     default:
       return { tone: "neutral", label: v.replace(/_/g, " "), detail: "A verdict this console does not recognise; shown as reported." };
   }
@@ -177,8 +177,8 @@ export function originView(qc: Pick<CreativeQcReport, "synthetic" | "output_orig
   const prodSynthetic = production ? production.synthetic : undefined;
   if (qc.synthetic === false && prodSynthetic === false && qc.output_origin !== "synthetic_sandbox")
     return { synthetic: false, text: "Made from recorded AI provider media (each input has a provider request on record). Rights need a human decision before any use." };
-  if (qc.synthetic === undefined && prodSynthetic === undefined) return { synthetic: true, text: `Origin ${NOT_REPORTED}: treated as SYNTHETIC (never as real output).` };
-  return { synthetic: true, text: "SYNTHETIC sandbox output (mock provider and local renderer); not real AI output and not publishable." };
+  if (qc.synthetic === undefined && prodSynthetic === undefined) return { synthetic: true, text: `Origin ${NOT_REPORTED}: treated as test data (never as real output).` };
+  return { synthetic: true, text: "TEST DATA (simulated AI service); not real AI output and not for publishing." };
 }
 
 /* ---- production outputs ------------------------------------------------------------------------------------- */
@@ -691,6 +691,6 @@ export function dnaStatusView(status: string | null | undefined): { tone: Tone; 
     case "REFERENCE_UNAVAILABLE":
       return { tone: "warn", label: "Reference unavailable", detail: "The reference or its source is no longer present: it no longer informs any brief." };
     default:
-      return { tone: "neutral", label: status ? status.replace(/_/g, " ") : NOT_REPORTED, detail: "Status as reported by the backend." };
+      return { tone: "neutral", label: status ? status.replace(/_/g, " ") : NOT_REPORTED, detail: "Status as reported by the system." };
   }
 }

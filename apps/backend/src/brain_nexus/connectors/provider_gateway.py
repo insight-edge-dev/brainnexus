@@ -42,6 +42,7 @@ from brain_nexus.core import audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
+from brain_nexus.core.guardian import inventory as renewals
 from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
@@ -204,6 +205,8 @@ class ProviderGateway:
             ),
             {"t": tenant_id, "p": provider_id, "w": self.worker_id},
         ).first()
+        if row is None and self._is_real(provider_id) and renewals.blocked(conn, tenant_id, None, provider=provider_id):
+            return f"ran_out:{provider_id}"  # Mission 45 (T25): its plan or key ran out and no renewal is recorded
         return f"{row[0]}:{row[1]}" if row else None
 
     def _approved_cap(self, conn: Connection, tenant_id: str, provider_id: str) -> int:
@@ -583,6 +586,16 @@ class ProviderGateway:
     def _pr_update(conn: Connection, request_id: uuid.UUID, **cols: Any) -> None:
         sets = ", ".join(f"{k} = :{k}" for k in cols)
         conn.execute(text(f"UPDATE provider_requests SET {sets} WHERE request_id = :rid"), {"rid": request_id, **cols})
+
+    @staticmethod
+    def _provider_said(err: ProviderError | None) -> dict[str, Any]:
+        """Mission 45 (T20): what tells an empty account from a busy minute. Codes only, never the provider's text."""
+        if err is None:
+            return {}
+        code = gp.safe_text(err.provider_code)[:80] if err.provider_code else None
+        ok = isinstance(err.http_status, int) and 100 <= err.http_status <= 599
+        return {"provider_code": code, "http_status": err.http_status if ok else None,
+                "retry_after_s": max(0.0, float(err.retry_after_s)) if err.retry_after_s is not None else None}
 
     def _stored_response(self, conn: Connection, key: str) -> ProviderResponse | None:
         row = conn.execute(
@@ -1025,7 +1038,8 @@ class ProviderGateway:
                 resp = adapter.execute(request, timeout_s=timeout, cancel=cancel)
             except ProviderError as e:
                 err = ProviderError(e.kind, gp.safe_text(e.message), charge=e.charge, retry_after_s=e.retry_after_s,
-                                    http_status=e.http_status, provider_request_ref=e.provider_request_ref)
+                                    http_status=e.http_status, provider_request_ref=e.provider_request_ref,
+                                    provider_code=e.provider_code)
             except Exception as e:  # noqa: BLE001 - an unclassified failure after send is an uncertain charge
                 err = ProviderError(ErrorKind.SERVER_ERROR, f"unclassified adapter failure ({type(e).__name__})",
                                     charge=ChargeStatus.UNKNOWN)
@@ -1052,7 +1066,7 @@ class ProviderGateway:
             if uncertain:
                 return self._finish_uncertain(p, scope, request, req_id, rid, attempts, err)
             with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
-                self._pr_update(conn, req_id, error_kind=err.kind.value)
+                self._pr_update(conn, req_id, error_kind=err.kind.value, **self._provider_said(err))
                 self._audit_req(conn, p, request, "provider.attempt_failed", EventStatus.rejected,
                                 {"request_id": str(req_id), "attempt": attempts, "error_kind": err.kind.value,
                                  "retryable": err.retryable, "message": err.message})
@@ -1097,7 +1111,7 @@ class ProviderGateway:
         """Every attempt failed without a possible charge (or nothing was sent): release, record, refuse."""
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
             self._pr_update(conn, req_id, state="FAILED_NOT_CHARGED", error_kind=kind.value, charge_status="NONE",
-                            attempts=attempts)
+                            attempts=attempts, **self._provider_said(error))
             released = self._release(conn, rid) if own else False
             self._staging(conn, p, scope, request, "RELEASED", req_id, rid, charge_status="NONE", reason=reason)
             self._audit_req(conn, p, request, "provider.cancelled" if reason == "CANCELLED" else "provider.failed",
@@ -1116,7 +1130,7 @@ class ProviderGateway:
         charge = err.charge if err.charge is not ChargeStatus.NONE else ChargeStatus.UNKNOWN
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
             self._pr_update(conn, req_id, state="UNCERTAIN", error_kind=err.kind.value, charge_status=charge.value,
-                            attempts=attempts, provider_request_ref=err.provider_request_ref)
+                            attempts=attempts, provider_request_ref=err.provider_request_ref, **self._provider_said(err))
             self._mark_uncertain(conn, rid)
             self._staging(conn, p, scope, request, "UNCERTAIN", req_id, rid, charge_status=charge.value,
                           reason=err.kind.value)
