@@ -95,7 +95,7 @@ test.describe("shell sign-in and media offline", () => {
   test("/session offline: build note shown while login is unavailable; sign-in and sign-out disabled", async ({ page }) => {
     await noBackend(page);
     await page.goto("/session");
-    await expect(page.getByTestId("auth-build-note")).toContainText("cannot complete in this build");
+    await expect(page.getByTestId("auth-build-note")).toContainText("not possible until a sign-in service is set up");
     await expect(page.getByTestId("auth-sign-in")).toBeDisabled();
     await expect(page.getByTestId("auth-sign-out")).toBeDisabled();
   });

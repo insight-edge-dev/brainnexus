@@ -51,9 +51,20 @@ def faults(b, res):
         c.check_id.split(":")[0]: c.detail for c in _report(b, res).checks if not c.passed and c.severity in ("blocker", "major")}
 
 
+def wider(monkeypatch, share: float) -> None:
+    """Every letter a little wider, as another computer's text engine sets it (Linux against Windows)."""
+    from brain_nexus.media.creative.fonts import FontSet
+
+    css = FontSet.css
+    monkeypatch.setattr(FontSet, "css", lambda self, **kw: css(self, **kw).replace("font-display:block;", f"font-display:block;size-adjust:{100 + share}%;"))
+
+
 @needs_render
-@pytest.mark.parametrize("size", [(960, 540), (540, 960)], ids=["filmed_wide", "filmed_tall"])
-def test_a_presenter_piece_is_made_from_either_kind_of_clip(tmp_path, size):
+@pytest.mark.parametrize("size,more", [((960, 540), 0), ((540, 960), 0), ((960, 540), 3), ((540, 960), 3)],
+                         ids=["filmed_wide", "filmed_tall", "filmed_wide_wider_text", "filmed_tall_wider_text"])
+def test_a_presenter_piece_is_made_from_either_kind_of_clip(tmp_path, monkeypatch, size, more):
+    if more:
+        wider(monkeypatch, more)
     b = directed("presenter_short", face=True)
     res = made(tmp_path, b, size=size)
     assert sum(u.presenter for u in b.units) == 3

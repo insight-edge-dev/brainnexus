@@ -28,7 +28,7 @@ function Header() {
     <LdHeader
       area="client"
       title="Why this topic"
-      subtitle="The knowledge the Central Brain actually used for one execution, step by step, with each reference's level, source, permission basis and freshness, and a rationale built only from those records."
+      subtitle="Why a topic was chosen: the knowledge that was used for it, step by step, with its source and age."
       actions={<LdTabs area="client" current="/intelligence/why" />}
     />
   );
@@ -161,7 +161,7 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
           <li key={g}>Writing guidance: {g}</li>
         ))}
         {x.measured_results.length ? <li>Measured earlier pieces used: {x.measured_results.length}</li> : null}
-        {x.synthetic_numbers_ignored ? <li>Synthetic numbers left out: {x.synthetic_numbers_ignored}</li> : null}
+        {x.synthetic_numbers_ignored ? <li>Numbers from test data left out: {x.synthetic_numbers_ignored}</li> : null}
       </ul>
     </div>
   );

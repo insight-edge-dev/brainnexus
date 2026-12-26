@@ -13,7 +13,6 @@ import { humanize } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey } from "./shared";
 
 type Op = NonNullable<CredentialEventCreate["operations"]>[number];
@@ -53,8 +52,8 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
   const errors: string[] = [];
   if (!brandId) errors.push("No brand in scope");
   if (!PATTERNS.connector.test(connector)) errors.push("Connector ID: letters, digits, _ . - only");
-  if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Credential reference: a sandbox vault reference (tenant/brand/connector/name, lowercase), never a secret");
-  if (!PATTERNS.role.test(grantee)) errors.push("Grantee role: a registry role ID A01–A65");
+  if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Where the credential is kept (client/brand/connection/name, lowercase), never the secret itself");
+  if (!PATTERNS.role.test(grantee)) errors.push("Who receives it: the number of an agent, A01 to A65");
   if (toolList.length > 10 || toolList.some((t) => !TOOL.test(t))) errors.push("Tools: up to 10 names (letters, digits, spaces, hyphens)");
   if (expires && !PATTERNS.utcMinute.test(expires)) errors.push("Expires at: UTC like 2027-03-01T00:00Z");
   const d = lenErr("Description", description, 3, 500);
@@ -96,12 +95,11 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
       <div className="card-head">
         <div>
           <h2>Record a credential lifecycle event</h2>
-          <p>Runs W23 once. Supply a vault reference, never a secret value. Publishing and account administration are never granted: choosing them records a denied attempt.</p>
+          <p>Records one event. Enter where the secret is kept, never the secret itself. Publishing and account administration are never granted: choosing them records a denied attempt.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-event`}>Event</label>
@@ -180,7 +178,7 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
         {!offline && <FormErrors errors={errors} testId="w23-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w23-submit">
-            <Icon name="lock" size={14} /> {busy ? "Running security workflow…" : "Run credential workflow (W23)"}
+            <Icon name="lock" size={14} /> {busy ? "Running security workflow…" : "Record this event"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

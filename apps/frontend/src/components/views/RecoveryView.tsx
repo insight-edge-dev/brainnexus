@@ -13,7 +13,7 @@ import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, useActor } from "../forms/shared";
 
 type Trigger = RecoveryEventCreate["trigger"];
@@ -22,9 +22,9 @@ const ACTIONS: NonNullable<RecoveryEventCreate["requested_action"]>[] = ["assess
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W24"
+      eyebrow="Operations"
       title="Failure Recovery"
-      subtitle="For one failed or held execution: A45 claims the failure event idempotently (a duplicate is a no-op), A03 checkpoints the subject, A47 classifies it (bounded backoff for transient failures only, dead-letter when repeated, block when permanent, reconcile when a side effect is possible), A29 reconciles receipts (never a re-publish), A47 plans the resume or rollback and A44 writes the incident report. A named human other than the requester decides in Approvals; nothing is retried automatically."
+      subtitle="When a run failed or stopped: what went wrong, whether anything left the platform, and a plan to continue or go back. A second person decides about the plan in Approvals; nothing is repeated by itself."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -87,7 +87,7 @@ function EventDetail({ r, brandId, offline, onDone }: { r: RecoveryEventResult; 
       testId="w24-run"
       title={<>Recovery of {r.subject_workflow_id ?? "execution"} <code>{shortId(r.subject_execution_id)}</code> <SyntheticLabel /></>}
       approvalWhat="whether this recovery plan goes ahead (approval applies nothing by itself)"
-      stepsFallback={<p className="muted">The W24 summary carries the claim, checkpoint, disposition, reconciliation, plan and incident below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">Below are the state of the run, what was already done and the plan.</p>}
     >
       <dl className="kv">
         <dt>Trigger</dt>
@@ -189,12 +189,11 @@ function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId
       <div className="card-head">
         <div>
           <h2>Report a failure event</h2>
-          <p>Runs W24 once for a failed or held execution of this brand. The same event twice is a recorded no-op. The outcome is a plan pending a human; nothing is retried here.</p>
+          <p>Looks at one failed or stopped run of this brand. The result is a plan for a person; nothing is started again here.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-subject`}>Subject execution ID</label>
@@ -236,7 +235,7 @@ function RecoveryForm({ brandId, offline, triggers, actorId, onDone }: { brandId
         {!offline && <FormErrors errors={errors} testId="w24-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w24-submit">
-            <Icon name="activity" size={14} /> {busy ? "Running recovery…" : "Run recovery assessment (W24)"}
+            <Icon name="activity" size={14} /> {busy ? "Running recovery…" : "Look at this run"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -292,7 +291,7 @@ export function RecoveryView({ mode }: { mode: ApiMode }) {
           <div className="card-head">
             <div>
               <h2>
-                Classification and backoff (sandbox configuration) <SyntheticLabel />
+                Kinds of failures and waiting times <SyntheticLabel />
               </h2>
               <p>{c.note}</p>
             </div>

@@ -15,6 +15,7 @@ import { executionHref } from "../../lib/executions-client";
 import { formatUtc } from "../../lib/format";
 import { accountsApi, automationsApi, intentKey } from "../../lib/multiclient-client";
 import { productionApi } from "../../lib/production-client";
+import { forAudience, useClientAudience } from "../../lib/audience";
 import { choiceName } from "../../lib/provider-selection-client";
 
 import { amountText, languageText, optionText, priceText, providerName, studioApi, totalText, unitsText, type Kind } from "../../lib/studio-client";
@@ -105,6 +106,7 @@ export function Proposal({ desk, p, onUse, busy = false, onBrowse }: { desk: Des
 }
 
 function Cost({ e }: { e: StudioEstimate }) {
+  const client = useClientAudience();
   const t = totalText(e);
   return (
     <div className="stack" data-testid="estimate">
@@ -116,14 +118,14 @@ function Cost({ e }: { e: StudioEstimate }) {
       {e.within_budget === false ? <Notice tone="warn">More than the limit given for this piece.</Notice> : null}
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Cost by step">
         <table>
-          <thead><tr><th scope="col">Step</th><th scope="col">Engine</th><th scope="col">Amount</th><th scope="col">Price</th><th scope="col">Expected</th><th scope="col">At most</th></tr></thead>
+          <thead><tr><th scope="col">Step</th><th scope="col">Engine</th><th scope="col">Amount</th>{client ? null : <th scope="col">Price</th>}<th scope="col">Expected</th><th scope="col">At most</th></tr></thead>
           <tbody>
             {e.lines.map((l, i) => (
               <tr key={i} data-testid="estimate-line" data-status={l.price.status}>
-                <td>{l.label}</td>
+                <td>{forAudience(l.label)}</td>
                 <td>{l.engine ? optionText(l.engine) : providerName(l.provider_id)}</td>
                 <td>{l.price.status === "NO_REQUEST" ? "none" : unitsText(l.units, l.unit)}</td>
-                <td>{priceText(l.price)}</td>
+                {client ? null : <td>{priceText(l.price)}</td>}
                 <td>{amountText(l.expected_microcredits, l.price.status, "expected")}</td>
                 <td>{amountText(l.highest_microcredits, l.price.status, "highest")}</td>
               </tr>
@@ -133,7 +135,7 @@ function Cost({ e }: { e: StudioEstimate }) {
       </div>
       {e.credits ? (
         <p className="small" data-testid="estimate-credits">
-          ElevenLabs credits: up to {e.credits.highest.toLocaleString("en-US")} needed, {e.credits.left === null ? "the remaining credits are not known" : `${e.credits.left.toLocaleString("en-US")} left${e.credits.enough === false ? ", not enough" : ""}`}.
+          {providerName("elevenlabs")} credits: up to {e.credits.highest.toLocaleString("en-US")} needed, {e.credits.left === null ? "the remaining credits are not known" : `${e.credits.left.toLocaleString("en-US")} left${e.credits.enough === false ? ", not enough" : ""}`}.
         </p>
       ) : null}
       {e.not_confirmed.length ? <p className="small muted">Price not confirmed by the provider: {e.not_confirmed.join(", ")}.</p> : null}

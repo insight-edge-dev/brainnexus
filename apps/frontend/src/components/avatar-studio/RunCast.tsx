@@ -5,6 +5,7 @@
 import { MediaBadge } from "../m44/MediaBadge";
 import { useCallback, useState } from "react";
 import type { StudioCandidate, StudioPerson, StudioSelection } from "../../contracts/generated";
+import { useClientAudience } from "../../lib/audience";
 import { previewPath, providerName, studioApi, type Kind } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus } from "../m37/common";
@@ -15,6 +16,7 @@ import { PersonPicture, PlayPreview } from "./Previews";
 import "./studio.css";
 
 function Person({ desk, kind, c, id }: { desk: Desk; kind: Kind; c: StudioCandidate | null | undefined; id: string | null }) {
+  useClientAudience();
   const { tenant, brand } = desk.at;
   const provider = (c?.provider_id ?? "mock") as StudioPerson["provider_id"];
   const load = useCallback(() => (id && provider !== "mock" ? studioApi.person({ provider_id: provider, kind, person_id: id }, { tenant, brand }) : Promise.resolve(null)), [id, provider, kind, tenant, brand]);

@@ -1538,6 +1538,19 @@ export interface ChannelList {
   "synthetic"?: true;
 }
 
+export interface Characteristic {
+  "origin": "measured" | "recorded" | "unknown";
+  "part": string;
+  "value": string;
+}
+
+export interface CharacteristicsIn {
+  "accent_colour"?: string | "" | null;
+  "brand_id"?: string | null;
+  "primary_colour"?: string | "" | null;
+  "recorded": Record<string, string>;
+}
+
 export interface Check {
   "name": string;
   "ok": boolean;
@@ -2990,6 +3003,7 @@ export interface CreativeLabBatchBody {
   "items": CreativeLabItem[];
   "seed": string;
   "use_dna"?: boolean;
+  "use_references"?: boolean;
   "use_research"?: boolean;
 }
 
@@ -3637,6 +3651,12 @@ export interface DataUseIn {
   "approval_ref"?: string | null;
   "kind": "prompt_context" | "analytics_aggregate" | "client_data_to_provider" | "cross_brand_memory";
   "use_id": string;
+}
+
+export interface DecisionIn {
+  "brand_id"?: string | null;
+  "reason": string;
+  "verdict": "approved" | "rejected";
 }
 
 export interface DecisionSummary {
@@ -4495,6 +4515,11 @@ export interface GuardianRunResult {
   "status": string;
   "synthetic"?: true;
   "workflow"?: string | null;
+}
+
+export interface GuideOut {
+  "format_kind": string;
+  "guide": ReferenceGuide | null;
 }
 
 export interface HTTPValidationError {
@@ -8969,6 +8994,73 @@ export interface ReferenceCandidate {
   "target": string;
 }
 
+export interface ReferenceEvent {
+  "actor": string;
+  "at": UtcTimestamp;
+  "event": string;
+}
+
+export interface ReferenceGuide {
+  "accent"?: string;
+  "density"?: "" | "low" | "medium" | "high";
+  "families"?: string[];
+  "light"?: "" | "dark" | "light";
+  "notes"?: string[];
+  "pace"?: "" | "fast" | "medium" | "slow";
+  "primary"?: string;
+  "refs"?: string[];
+}
+
+export interface ReferenceIn {
+  "accent_colour"?: string | null;
+  "asset_sha256"?: string | null;
+  "brand_id"?: string | null;
+  "expires_on"?: string | null;
+  "kind": "logo" | "palette" | "typography" | "guideline" | "social_post" | "carousel" | "infographic" | "thumbnail" | "video" | "presenter" | "example";
+  "primary_colour"?: string | null;
+  "rights": "own" | "licensed" | "permission" | "public_example";
+  "rights_note"?: string;
+  "title": string;
+}
+
+export interface ReferenceOut {
+  "accent_colour": string | null;
+  "archived": boolean;
+  "asset_sha256": string | null;
+  "brand_id": string;
+  "characteristics": Characteristic[];
+  "created_at": UtcTimestamp;
+  "created_by": string;
+  "decided_at": UtcTimestamp | null;
+  "decided_by": string | null;
+  "expires_on": string | null;
+  "guides": boolean;
+  "guides_not_because": string;
+  "history"?: ReferenceEvent[];
+  "kind": string;
+  "measured": Record<string, unknown>;
+  "mime_type": string | null;
+  "primary_colour": string | null;
+  "reference_id": string;
+  "rights": string;
+  "rights_note": string;
+  "title": string;
+  "used_in_briefs": number;
+  "verdict": string;
+  "verdict_reason": string | null;
+}
+
+export interface ReferencesOut {
+  "analyzer": string;
+  "guides": GuideOut[];
+  "items": ReferenceOut[];
+  "may_add": boolean;
+  "may_decide": boolean;
+  "note"?: string;
+  "synthetic"?: boolean;
+  "vocabulary": Record<string, string[]>;
+}
+
 export interface RegistryEntryCreate {
   "action"?: "RECORD" | "REVOKE";
   "brand_id"?: string | null;
@@ -12890,6 +12982,10 @@ export interface YouTubeSnapshotView {
 }
 
 export interface _Body {
+  "brand_id"?: string | null;
+}
+
+export interface _In {
   "brand_id"?: string | null;
 }
 

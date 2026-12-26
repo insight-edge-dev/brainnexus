@@ -22,6 +22,7 @@ import { PageHeader } from "../ui/primitives";
 export const LAB_TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/creative/briefs", label: "Creative briefs", icon: "file" },
   { href: "/creative/qc", label: "QC & output", icon: "check" },
+  { href: "/creative/references", label: "References", icon: "file" },
   { href: "/creative/dna", label: "Creative DNA", icon: "layers" },
 ];
 
@@ -62,8 +63,8 @@ export function OfflineLab({ what }: { what: string }) {
     <div className="notice warn" data-testid="creative-lab-offline" data-state="OFFLINE">
       <Icon name="info" size={16} />
       <div>
-        <strong>{what} is not available in Offline Demo Mode.</strong> Briefs, renders, QC reports and Creative DNA profiles are stored by the sandbox backend; no sample
-        output is shown in their place. Connect the sandbox backend to use the creative production lab.
+        <strong>{what} is not available in Offline Demo Mode.</strong> Briefs, renders, QC reports and Creative DNA profiles are stored by the system; no sample
+        output is shown in their place. Open the connected application to use the creative tools.
       </div>
     </div>
   );
@@ -74,7 +75,7 @@ export function LaneNotice() {
     <div className="notice info" data-testid="creative-lab-scope">
       <Icon name="shield" size={16} />
       <div>
-        Outputs are labelled <strong>SYNTHETIC</strong> unless they were made from recorded provider media. Nothing is published (publish BLOCKED),
+        Outputs are labelled <strong>TEST DATA</strong> unless they were made from recorded provider media. Nothing is published (publish BLOCKED),
         approved (approval effect NONE) or accepted: a QC pass reads &quot;pending human review&quot; and human acceptance is a separate, independent step.
       </div>
     </div>
@@ -125,7 +126,7 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
   const poster = posterSha ? assetPreviewUrl(brand, posterSha) : null;
   const dl = assetDownloadUrl(brand, asset.sha);
   const label = `${asset.role}${asset.aspect ? ` ${asset.aspect}` : ""}${asset.unitId ? ` · ${asset.unitId}` : ""}`;
-  const what = (n: string) => (asset.synthetic ? `(SYNTHETIC ${n})` : `(includes AI-generated media)`);
+  const what = (n: string) => (asset.synthetic ? `(TEST DATA ${n})` : `(includes AI-generated media)`);
   let media: ReactNode;
   if (!src) media = <span className="muted small">no preview (invalid asset hash)</span>;
   else if (asset.kind === "image")

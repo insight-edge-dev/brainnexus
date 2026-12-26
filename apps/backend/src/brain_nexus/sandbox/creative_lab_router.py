@@ -132,6 +132,7 @@ class CreativeLabBatchBody(BaseModel):
     items: list[CreativeLabItem] = Field(min_length=1, max_length=12)
     use_research: bool = True
     use_dna: bool = True
+    use_references: bool = True
 
 
 class CreativeLabDnaBody(BaseModel):
@@ -655,7 +656,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
 
     @r.post("/briefs", response_model=CreativeLabBatchOut)
     def create_briefs(body: CreativeLabBatchBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        from brain_nexus.media.creative import dna
+        from brain_nexus.media.creative import dna, references
         from brain_nexus.media.creative.brief import BriefRefused, BriefRequest, build_batch
 
         p, b = scope(authorization, body.brand_id, write=True)
@@ -691,6 +692,11 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         try:
             plan = build_batch(tenant_id=t, brand_id=b, requests=reqs, seed=body.seed,
                                research_for=research_for if body.use_research else None, dna_hints=hints or None)
+            if body.use_references:  # approved references of the brand; a brief that exists keeps the guide it was made with
+                of = references.guide_for(svc.db, t, b, [x.brief_id for x in plan.briefs], utc_now_ms().date())
+                if any(of(x.brief_id, x.format_kind) is not None for x in plan.briefs):
+                    plan = build_batch(tenant_id=t, brand_id=b, requests=reqs, seed=body.seed, guide_for=of,
+                                       research_for=research_for if body.use_research else None, dna_hints=hints or None)
         except BriefRefused as e:
             raise SandboxError(422, e.code, e.message[:400], details=e.details or None) from e
         stored, existing, changed = [], [], []

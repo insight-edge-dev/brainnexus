@@ -37,7 +37,7 @@ export function BenchmarkReadinessPanel({ mode }: { mode: ApiMode }) {
       <section className="card" data-testid="benchmark-readiness" data-state="OFFLINE">
         {head}
         <div className="card-body">
-          <p className="muted small">The readiness matrix is served by the sandbox backend; it is not shown in Offline Demo Mode.</p>
+          <p className="muted small">This table is not part of the offline demonstration.</p>
         </div>
       </section>
     );

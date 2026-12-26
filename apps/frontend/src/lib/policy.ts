@@ -22,13 +22,13 @@ export type ApprovalDecision =
 
 export function approvalDecision(item: ApprovalItem, approver: string | null): ApprovalDecision {
   if (item.kind === "signal") {
-    return { approvable: false, reason: "HOLD — buy/sell signal content is not approvable (ADR-0020, pending owner decision)" };
+    return { approvable: false, reason: "HOLD — buy/sell signal content is not approvable (not decided by the owner yet)" };
   }
   if (approver === null) {
     return { approvable: false, reason: "No named human approver configured" };
   }
   if (item.synthetic) {
-    return { approvable: false, reason: "Synthetic item — cannot be approved as real evidence" };
+    return { approvable: false, reason: "Test item — cannot be approved as real evidence" };
   }
   return { approvable: true };
 }

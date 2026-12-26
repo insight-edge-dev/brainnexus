@@ -40,9 +40,10 @@ from brain_nexus.media.creative.design import (
     plan_variations,
 )
 from brain_nexus.media.creative.formats import FORMATS, FRAMES, THUMB_FRAMES, FormatRefused, resolve, safe_zone
-from brain_nexus.media.creative.palette import Palette, derive_palette, hue_bucket
+from brain_nexus.media.creative.palette import Palette, derive_palette, hue_bucket, mix
 from brain_nexus.media.creative.playbook import STATUS as PLAYBOOK_STATUS
 from brain_nexus.media.creative.playbook import SCRIPT_FIRST, TOPICS, Point, Topic, match_topic
+from brain_nexus.media.creative.references import ReferenceGuide
 
 SCHEMA_ID = "bn.creative_brief.v2"
 BRIEF_STATUS = "BRIEF_READY_PENDING_HUMAN_REVIEW"
@@ -437,6 +438,7 @@ class StructuredCreativeBrief(_M):
     dna_refs: tuple[str, ...]
     design_fingerprint: dict[str, str]
     timing: TimingPlan | None = None
+    guide: ReferenceGuide | None = None  # what the brand's approved references say about this piece
     synthetic: bool = True
     status: Literal["BRIEF_READY_PENDING_HUMAN_REVIEW"] = BRIEF_STATUS
     approval_effect: Literal["NONE"] = "NONE"
@@ -485,7 +487,7 @@ def _canon(obj: Any) -> str:
 
 
 def brief_digest(b: StructuredCreativeBrief) -> str:
-    doc = b.model_dump(mode="json", exclude={"brief_sha256"})
+    doc = b.model_dump(mode="json", exclude={"brief_sha256"} if b.guide is not None else {"brief_sha256", "guide"})
     for u in doc["units"]:  # a later field counts only when set: the digests of older briefs stay the same
         if not u["picture_idea"]:
             del u["picture_idea"]
@@ -1299,14 +1301,19 @@ def _claims_and_policy(text: str, topic: Topic, calc: fin.VerifiedCalculation | 
 def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: DesignChoice, slot: int, batch_id: str,
                 topic: Topic, calc: fin.VerifiedCalculation | None, research: dict[str, Any] | None = None,
                 dna_refs: tuple[str, ...] = (), dna_influence: tuple[str, ...] = (), hook_pattern: HookPattern,
-                template_id: str | None = None) -> StructuredCreativeBrief:
+                template_id: str | None = None, guide: ReferenceGuide | None = None) -> StructuredCreativeBrief:
     from brain_nexus.media.composer.brand import resolve_style
     from brain_nexus.media.creative import artwork as art
 
     fmt, spec = resolve(req.format_key, req.platform)
     brief_id = "bf-" + _h(tenant_id, brand_id, batch_id, slot, req.identity())
     style = resolve_style(brand_id, template_id)
-    palette = derive_palette(style.palette, design.palette_scheme)
+    if guide is not None and guide.light and (guide.light == "dark") != (design.palette_scheme in ("brand_dark", "ink_contrast")):
+        design = design.model_copy(update={"palette_scheme": f"brand_{guide.light}"})
+    colours = style.palette
+    if guide is not None and guide.primary and not style.brand_approved:  # an approved brand kit stands above a reference
+        colours = {**colours, "primary": guide.primary, "secondary": mix(guide.primary, "#FFFFFF", 0.3), "accent": guide.accent or colours["accent"]}
+    palette = derive_palette(colours, design.palette_scheme)
     aspects = ((req.aspect,) + tuple(a for a in fmt.aspects if a != req.aspect)) if req.aspect in fmt.aspects \
         else fmt.aspects
     if req.aspect and req.aspect not in fmt.aspects:
@@ -1415,7 +1422,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                       f"{design.motion_language} motion; hero = {lay.hero}; composition {design.composition}",
         design=design, layout_label=lay.label, hero=lay.hero, density=lay.density, reading_path=lay.reading_path,
         palette=palette, typography=_typography(design, brand_id, template_id), artwork=artwork, chart=chart,
-        primary_aspect=aspects[0], aspects=aspects, dna_influence=dna_influence)
+        primary_aspect=aspects[0], aspects=aspects, dna_influence=dna_influence + tuple(f"reference: {n}" for n in (guide.notes if guide is not None else ())))
     disclaimers = [Disclaimer(kind=notice[0], text=notice[1], placement="footer of every unit; caption "  # type: ignore[arg-type]
                               "text of every post", status="SANDBOX_TEXT_PENDING_OWNER_COMPLIANCE_REVIEW")]
     if calc is not None and shows_figures:
@@ -1447,7 +1454,7 @@ def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: Des
                                    tuple(style.findings), fmt.kind, lo, hi),
         disclaimers=tuple(disclaimers), calculation=calc, units=units, claims=claims, policy=policy,
         dna_refs=tuple(dna_refs), design_fingerprint=design.fingerprint(hue_map[design.palette_scheme]),
-        timing=timing, synthetic=True)  # sandbox copy and mock provider: never real evidence
+        timing=timing, guide=guide, synthetic=True)  # sandbox copy and mock provider: never real evidence
     return b.model_copy(update={"brief_sha256": brief_digest(b)})
 
 
@@ -1458,8 +1465,10 @@ def _dup(briefs: list[StructuredCreativeBrief], x: dict[str, Any]) -> DuplicateF
 
 def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], seed: str,
                 research_for: Callable[[str], dict[str, Any] | None] | None = None,
-                dna_hints: dict[str, Any] | None = None, template_id: str | None = None) -> BatchPlan:
-    """``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library."""
+                dna_hints: dict[str, Any] | None = None, template_id: str | None = None,
+                guide_for: Callable[[str, str], ReferenceGuide | None] | None = None) -> BatchPlan:
+    """``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library.
+    ``guide_for(brief_id, format_kind)``: what the brand's approved references say about one piece (``references``)."""
     if not 1 <= len(requests) <= MAX_BATCH:
         raise BriefRefused("BATCH_SIZE_OUT_OF_RANGE", f"a batch holds 1..{MAX_BATCH} items")
     batch_id = "bt-" + _h(tenant_id, brand_id, seed, *[r.identity() for r in requests])
@@ -1498,6 +1507,13 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
     from brain_nexus.media.composer.brand import resolve_style
     from brain_nexus.media.creative.palette import SCHEMES
 
+    guides: list[ReferenceGuide | None] = [None] * len(requests)
+    if guide_for is not None:
+        guides = [guide_for("bf-" + _h(tenant_id, brand_id, batch_id, i, r.identity()), resolve(r.format_key, r.platform)[0].kind) for i, r in enumerate(requests)]
+        for i, g in enumerate(guides):
+            liked = [f for f in eligible[i] if g is not None and f in g.families]
+            if liked and requests[i].copy_override is None:  # a finished script keeps the layouts that hold all its words
+                eligible[i] = liked
     style = resolve_style(brand_id, template_id)
     hue_for = {s: hue_bucket(derive_palette(style.palette, s).background) for s in SCHEMES}
     look = batch_id
@@ -1519,7 +1535,7 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         briefs.append(build_brief(tenant_id=tenant_id, brand_id=brand_id, req=r, design=d, slot=i,
                                   batch_id=batch_id, topic=t, calc=c, research=research,
                                   dna_refs=tuple((dna_hints or {}).get("refs") or ())[:12],
-                                  dna_influence=infl[i], hook_pattern=pat, template_id=template_id))
+                                  dna_influence=infl[i], hook_pattern=pat, template_id=template_id, guide=guides[i]))
     dups = near_duplicates([b.design_fingerprint for b in briefs])
     design_dups = tuple(_dup(briefs, x) for x in dups)
     copy_dups = []
