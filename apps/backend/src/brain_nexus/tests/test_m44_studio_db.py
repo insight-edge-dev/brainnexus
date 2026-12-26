@@ -488,7 +488,9 @@ def reading(env, db, settings, tmp_path, monkeypatch):
     root = tmp_path / "root"
     root.mkdir()
     environ = {"BN_ENV": "dev", "HEYGEN_API_KEY": "hk-test-value", "ELEVENLABS_API_KEY": "el-test-value",
-               "BN_STUDIO_PREVIEW_CACHE": str(tmp_path / "cache")}
+               "BN_STUDIO_PREVIEW_CACHE": str(tmp_path / "cache"),
+               # never the reading a person has stored on this computer
+               "BN_PROVIDER_ACCOUNTS": str(tmp_path / "accounts.json"), "BN_HEYGEN_CATALOG": str(tmp_path / "looks.json")}
     r = cat.Reader(db, dataclasses.replace(settings, env="dev") if dataclasses.is_dataclass(settings) else settings.model_copy(
         update={"env": "dev"}), environ=environ, transport=net)
     app = FastAPI()
