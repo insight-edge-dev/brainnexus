@@ -724,6 +724,8 @@ class ProductionCoordinator:
         of a workflow definition tests (``workflows.automation.draft_test``); mock providers only."""
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
         from brain_nexus.agents.central_brain.store import IdempotencyConflict
+        from brain_nexus.core.clients import ClientError
+        from brain_nexus.core.commercial import run_credits as CR
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
@@ -749,15 +751,22 @@ class ProductionCoordinator:
         if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
             objective["design"] = {k: v for k, v in objective["design"].items() if k != "background"}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
+        key = f"production-b9c:{idem}"
+        try:
+            credits = CR.hold_for_run(self.svc.db, p, body.brand_id, key, body.pipeline, test=test is not None)
+        except ClientError as e:
+            raise ProductionError(e.status, e.code, e.message) from None
         try:
             row, created = self.store.create(
                 tenant_id=p.scope.tenant_id, brand_id=body.brand_id, property_id=body.property_id,
-                actor_id=p.actor_id, correlation_id=correlation_id, idempotency_key=f"production-b9c:{idem}",
+                actor_id=p.actor_id, correlation_id=correlation_id, idempotency_key=key,
                 request_sha256=sha, objective=objective)
         except IdempotencyConflict as e:
             raise ProductionError(409, "IDEMPOTENCY_CONFLICT", str(e)) from e
         except Exception as e:  # noqa: BLE001 - RLS/scope refusal surfaces as a scope error
             raise ProductionError(403, "SCOPE_DENIED", f"brand not writable in this scope ({type(e).__name__})") from e
+        finally:
+            CR.keep_or_release(self.svc.db, p, key, credits)
         if not created:
             row = self.store.get(p.scope.tenant_id, body.brand_id, str(row["execution_id"])) or row
             if durable and row["status"] == "PLANNED" and HO.waits_for_worker(row):

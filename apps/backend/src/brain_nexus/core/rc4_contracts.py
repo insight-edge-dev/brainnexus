@@ -383,34 +383,39 @@ class K19UsageRecord(_Contract):
     capability_id: str | None
     asset_sha256: str | None
     reservation_id: str | None
-    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
+    source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC", "PROVIDER_GATEWAY"]
     synthetic: bool
     occurred_at: str
     record_sha256: str
     recorded_by: str
+    replaces: str | None = None
     created_at: str
 
 
 # ---- K20: a credit ledger entry (credit_ledger_entries row) ---------------------------------------------------------
 class K20CreditLedgerEntry(_Contract):
-    """One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only."""
+    """One persisted, append-only credit ledger entry (``credit_ledger_entries``), as JSON. Synthetic credits only.
+    ``brand_id`` null: the client's own wallet."""
 
     transaction_id: str
     tenant_id: str
-    brand_id: str
+    brand_id: str | None
     wallet_id: str
     reservation_id: str | None
-    kind: Literal["grant", "reserve", "settle", "release"]
+    kind: Literal["grant", "reserve", "settle", "release", "adjustment", "expiry"]
     idempotency_key: str
     granted_delta: int
     available_delta: int
     reserved_delta: int
-    consumed_delta: int = Field(ge=0)
+    consumed_delta: int
     reason: str
     actor_id: str
     execution_id: str | None
     synthetic: Literal[True]
     created_at: str
+    grant_kind: str | None = None
+    expires_at: str | None = None
+    expires_grant: str | None = None
 
 
 # ---- K21: a client entitlement (client_entitlements row) ------------------------------------------------------------

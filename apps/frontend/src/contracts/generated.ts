@@ -141,6 +141,31 @@ export interface ActivationPhaseIn {
   "phase": "P0" | "P1" | "P2" | "P3";
 }
 
+export interface AddOn {
+  "add_on_id": string;
+  /** microcredits, or how much the limit grows */
+  "amount": number;
+  "kind": string;
+  "name": string;
+  /** null: not decided yet */
+  "price_paisa"?: number | null;
+}
+
+export interface AddOnOrder {
+  "add_on_id": string;
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface AdjustmentOut {
+  "adjustment_micro": number;
+  "currency": string;
+  "decided_at": string;
+  "invoice_id": string;
+  "person_name": string;
+  "provider_id": string;
+}
+
 export interface AdminAccess {
   "actor_id": string;
   "assignable_roles": string[];
@@ -964,6 +989,26 @@ export interface BenchmarkStep {
   "step": "copy" | "artwork" | "narration" | "presenter" | "composition" | "qc" | "store";
 }
 
+export interface BillingCase {
+  /** differences that a person accepted before; not counted again */
+  "booked_micro": number;
+  "case_id": string;
+  "currency": string;
+  "decisions": CaseDecision[];
+  "difference_micro": number | null;
+  "estimated_micro": number | null;
+  "invoice_id": string;
+  "invoiced_micro": number | null;
+  "kind": "MATCH" | "DIFFERENCE" | "NOT_COMPARABLE";
+  "latest": boolean;
+  "measured_micro": number | null;
+  "open": boolean;
+  "opened_at": string;
+  "opened_by": string;
+  "provider_id": string;
+  "unknown_orders": number;
+}
+
 export interface Box {
   "h": number;
   "w": number;
@@ -1443,6 +1488,26 @@ export interface CaptionOutput {
   "srt": string;
 }
 
+export interface CarryOut {
+  /** the id of the client, typed again */
+  "confirm": string;
+}
+
+export interface CaseDecision {
+  "adjustment_micro": number | null;
+  "decided_at": string;
+  "decided_by": string;
+  "outcome": "INVOICE_ACCEPTED" | "ASKED_PROVIDER" | "EXPLAINED";
+  "person_name": string;
+  "reason": string;
+}
+
+export interface CaseDecisionIn {
+  "outcome": "INVOICE_ACCEPTED" | "ASKED_PROVIDER" | "EXPLAINED";
+  "person_name": string;
+  "reason": string;
+}
+
 export interface CatalogAvatar {
   "approved_voice_ids": string[];
   "avatar_id": string;
@@ -1549,6 +1614,14 @@ export interface ChunkView {
   "sha256": string;
 }
 
+export interface ClassSum {
+  "inr_micropaisa": number;
+  "orders": number;
+  "usd_micro": number;
+  /** orders of this class without an amount in rupees */
+  "without_inr": number;
+}
+
 export interface ClearanceItem {
   "asset_sha256": string;
   "role"?: "music" | "sfx" | "voice" | "ambience";
@@ -1559,6 +1632,21 @@ export interface ClientAnalytics {
   "brands": BrandAnalytics[];
   "month": string;
   "totals": AnalyticsFigures;
+}
+
+export interface ClientCommercial {
+  "available_microcredits": number | null;
+  "client_status": string;
+  "draft_documents": number;
+  "held_microcredits": number | null;
+  "name": string;
+  "period_end": string | null;
+  "plan_name": string | null;
+  "state": "draft" | "trial" | "active" | "grace" | "suspended" | "expired" | null;
+  "tenant_id": string;
+  "unpaid_documents": number;
+  "used_this_period_microcredits": number | null;
+  "works": boolean;
 }
 
 export interface ClientContentRequest {
@@ -1649,6 +1737,15 @@ export interface ClientCreate {
   "tenant_id": string;
 }
 
+export interface ClientData {
+  "client_status": string;
+  "holds": LegalHold[];
+  "name": string;
+  "on_hold": boolean;
+  "requests": PrivacyRequest[];
+  "tenant_id": string;
+}
+
 export interface ClientIntelItem {
   "collected_at"?: string | null;
   "content": string;
@@ -1721,6 +1818,11 @@ export interface ClientOut {
   "version": number;
 }
 
+export interface ClientRef {
+  "name": string;
+  "tenant_id": string;
+}
+
 export interface ClientSummary {
   "counts": ClientCounts;
   "created_at": string;
@@ -1752,6 +1854,17 @@ export interface ClientUpdate {
   "expected_version": number;
   "plan_id"?: string | null;
   "settings"?: Record<string, unknown> | null;
+}
+
+export interface ClientsCommercial {
+  "items": ClientCommercial[];
+}
+
+export interface ClientsData {
+  "items": ClientData[];
+  "not_reached": string[];
+  "rules": PrivacyRule[];
+  "waiting_days": number[];
 }
 
 export interface CloneIn {
@@ -2935,6 +3048,60 @@ export interface ContractRecords {
   "version": string;
 }
 
+export interface CostGroup {
+  "classes": Record<string, ClassSum>;
+  "client_name": string | null;
+  "examples": boolean;
+  "failed_orders": number;
+  "name": string | null;
+  "orders": number;
+  "real_orders": number;
+  /** only when every real order has an amount in rupees */
+  "total_inr_micropaisa": number | null;
+  "total_usd_micro": number | null;
+  "unclear_orders": number;
+  "value": string | null;
+}
+
+export interface CostOut {
+  "class": "reconciled" | "measured" | "estimated" | "unknown" | "not_charged" | "simulated";
+  "currency": string;
+  /** a rate that is only an example was used */
+  "example": boolean;
+  "fx_rate": string | null;
+  "fx_ref": string | null;
+  /** null: no exchange rate was entered */
+  "inr_micropaisa": number | null;
+  /** millionths of the currency; null: not known */
+  "micro": number | null;
+  "rate_ref": string | null;
+}
+
+export interface CostReport {
+  "adjustments": AdjustmentOut[];
+  "end": string;
+  "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part";
+  "group_count": number;
+  "groups": CostGroup[];
+  "order_count": number | null;
+  "orders": OrderOut[] | null;
+  "pieces": PiecesOut;
+  "start": string;
+  "totals": CostSum;
+}
+
+export interface CostSum {
+  "classes": Record<string, ClassSum>;
+  "examples": boolean;
+  "failed_orders": number;
+  "orders": number;
+  "real_orders": number;
+  /** only when every real order has an amount in rupees */
+  "total_inr_micropaisa": number | null;
+  "total_usd_micro": number | null;
+  "unclear_orders": number;
+}
+
 export interface CoverConcept {
   "asset_sha256"?: string | null;
   "concept_id": string;
@@ -3431,6 +3598,37 @@ export interface CreditDiscrepancyOut {
   "ledger_sum"?: number | null;
 }
 
+export interface CreditEntry {
+  "available_change": number;
+  "brand_id": string | null;
+  "created_at": string;
+  "ends_at": string | null;
+  "entry_id": string;
+  "grant_kind": string | null;
+  "held_change": number;
+  "hold_id": string | null;
+  "kind": "grant" | "reserve" | "settle" | "release" | "adjustment" | "expiry";
+  "piece": string | null;
+  "price_version": number | null;
+  "reason": string | null;
+  "used_change": number;
+}
+
+export interface CreditHold {
+  "amount_microcredits": number;
+  "closed_at": string | null;
+  "created_at": string;
+  "piece": string | null;
+  "pipeline": string | null;
+  "price_version": number | null;
+  "refunded_microcredits": number;
+  "reservation_id": string;
+  "settled_microcredits": number | null;
+  "state": "RESERVED" | "SETTLED" | "RELEASED";
+  "used_by_brand_id": string | null;
+  "work_kind": string | null;
+}
+
 export interface CreditLedgerEntryOut {
   "actor_id": string;
   "available_delta": number;
@@ -3454,6 +3652,11 @@ export interface CreditLedgerOut {
   "synthetic"?: true;
 }
 
+export interface CreditNoteIn {
+  "net_paisa": number;
+  "reason": string;
+}
+
 export interface CreditOperationCreate {
   "amount_microcredits"?: number | null;
   "op": "grant" | "reserve" | "settle" | "release";
@@ -3462,6 +3665,13 @@ export interface CreditOperationCreate {
   "reservation_op_key"?: string | null;
   "spend_reservation_id"?: string | null;
   "usage_record_id"?: string | null;
+}
+
+export interface CreditPrice {
+  "currency": string;
+  "micropaisa": number;
+  "status": "EXAMPLE" | "OWNER_SET";
+  "version": number;
 }
 
 export interface CreditPriceBookOut {
@@ -3569,6 +3779,23 @@ export interface CreditWalletOut {
   "wallet_exists": boolean;
 }
 
+export interface CreditsCorrect {
+  "microcredits": number;
+  "reason": string;
+}
+
+export interface CreditsGive {
+  "ends_at"?: UtcTimestamp | null;
+  "kind": "promotional" | "manual";
+  "microcredits": number;
+  "reason": string;
+}
+
+export interface CreditsRefund {
+  "microcredits": number;
+  "reason": string;
+}
+
 export interface CtaDestinationIn {
   "cta_id": string;
   "regulated_destination"?: boolean;
@@ -3656,6 +3883,24 @@ export interface DefinitionCheck {
   "automation_id"?: string | null;
   "brand_id": string;
   "definition": Record<string, unknown>;
+}
+
+export interface DeletionDecision {
+  "approve": boolean;
+  "reason": string;
+  /** null: not decided; the records stay */
+  "records_kept_to"?: string | null;
+  "waiting_days"?: number;
+}
+
+export interface DeletionPreview {
+  "files_elsewhere": number;
+  "folders": number;
+  "problems": Problem[];
+  "request_id": string;
+  "rows": number;
+  "tables": Record<string, number>;
+  "undecided": Record<string, number>;
 }
 
 export interface DeletionRequest {
@@ -3858,6 +4103,44 @@ export interface EncodingQABody {
 
 export interface EndRunIn {
   "reason": string;
+}
+
+export interface EndingCredits {
+  "ends_at": string;
+  "kind": string | null;
+  "microcredits": number;
+}
+
+export interface EngineReport {
+  "end": string;
+  "items": EngineWork[];
+  "start": string;
+}
+
+export interface EngineRow {
+  "checks_failed": number;
+  "checks_passed": number;
+  "cost_classes": ("reconciled" | "measured" | "estimated" | "unknown" | "not_charged" | "simulated")[];
+  "engine": string;
+  "failed": number;
+  "few": boolean;
+  "inr_micropaisa_per_success": number | null;
+  "median_seconds": number | null;
+  "orders": number;
+  "pieces": number;
+  "pieces_accepted": number;
+  "pieces_refused": number;
+  "repeats": number;
+  "succeeded": number;
+  "unclear": number;
+  "usd_micro_per_success": number | null;
+}
+
+export interface EngineWork {
+  "comparable": boolean;
+  "engines": EngineRow[];
+  "operation": string;
+  "part": string | null;
 }
 
 export interface EntitlementsOut {
@@ -4098,6 +4381,10 @@ export interface ExecutionStepOut {
   "step_id": string;
 }
 
+export interface ExportIn {
+  "with_files"?: boolean;
+}
+
 export interface ExportRequest {
   "assets": string[];
   "request_id": string;
@@ -4262,6 +4549,26 @@ export interface FunnelEvent {
   "count": number | null;
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
   "stage_id": string;
+}
+
+export interface FxIn {
+  "as_of": UtcTimestamp;
+  "example": boolean;
+  "from_currency": string;
+  "rate": number | string;
+  "source_ref": string;
+}
+
+export interface FxRate {
+  "as_of": string;
+  "created_at": string;
+  "example": boolean;
+  "from_currency": string;
+  "fx_id": string;
+  "in_force": boolean;
+  "rate": string | null;
+  "recorded_by": string;
+  "source_ref": string | null;
 }
 
 export interface GateChecklistIn {
@@ -4547,6 +4854,12 @@ export interface HealthResponse {
   "worker_heartbeat": string;
 }
 
+export interface HoldIn {
+  "lifts"?: string | null;
+  "person_name": string;
+  "reason": string;
+}
+
 export interface IdpReadiness {
   "checks": ReadinessCheck[];
   "env": string;
@@ -4746,6 +5059,51 @@ export interface Invoice {
 export interface InvoiceChange {
   "invoice_id": string;
   "new_content_sha256": string;
+}
+
+export interface InvoiceEvent {
+  "actor_id"?: string | null;
+  "created_at": string;
+  "detail"?: Record<string, unknown> | null;
+  "event": string;
+}
+
+export interface InvoiceLine {
+  "amount_paisa": number;
+  "quantity": number;
+  "text": string;
+  "unit_paisa": number;
+}
+
+export interface InvoiceList {
+  "items": InvoiceOut[];
+}
+
+export interface InvoiceOut {
+  "amount_due_paisa": number;
+  "corrects": string | null;
+  "created_at": string;
+  "credited_paisa": number;
+  "currency": string;
+  "due_on": string | null;
+  "events": InvoiceEvent[];
+  "invoice_id": string;
+  "issued_at": string | null;
+  "kind": "INVOICE" | "CREDIT_NOTE";
+  "lines": InvoiceLine[];
+  "net_paisa": number;
+  "number": string | null;
+  "payment": "not_needed" | "open" | "waiting" | "failed" | "paid";
+  "period_end": string | null;
+  "period_start": string | null;
+  "price_version": number | null;
+  "simulated": boolean;
+  "status": "DRAFT" | "ISSUED" | "DISCARDED";
+  "tax_note": string | null;
+  "tax_paisa": number | null;
+  /** null: nobody decided a tax rate */
+  "tax_rate_percent": string | null;
+  "total_paisa": number | null;
 }
 
 export interface ItemIn {
@@ -5324,6 +5682,13 @@ export interface LearningTransitionIn {
   "tenant_id"?: string | null;
 }
 
+export interface LegalHold {
+  "entry_id": string;
+  "person_name": string;
+  "reason": string;
+  "recorded_at": string;
+}
+
 export interface LibraryAsset {
   "asset_id": string;
   "asset_role": string | null;
@@ -5673,6 +6038,14 @@ export interface LifecycleListResponse {
   "storage_usage"?: MediaStorageUsage | null;
   "store_backend": "local" | "s3" | "cloudinary";
   "synthetic"?: true;
+}
+
+export interface LimitUse {
+  "allowed": number | null;
+  /** null: not counted here */
+  "in_use": number | null;
+  "limit": string;
+  "text": string;
 }
 
 export interface LineageEdge {
@@ -6100,6 +6473,12 @@ export interface MemoryList {
   "synthetic": boolean;
 }
 
+export interface Meter {
+  "meter": string;
+  "provider_id": string;
+  "unit": string;
+}
+
 export interface MetricDefinitionOut {
   "aggregation": "sum" | "latest" | "ratio";
   "denominator": string | null;
@@ -6343,6 +6722,26 @@ export interface MonitoringRunCreate {
   "viewer"?: "client" | "team";
 }
 
+export interface MyData {
+  "holds": LegalHold[];
+  "not_reached": string[];
+  "on_hold": boolean;
+  "requests": PrivacyRequest[];
+  "rules": PrivacyRule[];
+  "waiting_days": number[];
+}
+
+export interface MyPlan {
+  "credit_price": CreditPrice | null;
+  "credits": WalletOut;
+  "history": SubscriptionEvent[];
+  "limits": LimitUse[];
+  "monthly_credit_limit_microcredits": number | null;
+  "payments_on": boolean;
+  "sees_documents": boolean;
+  "subscription": SubscriptionOut | null;
+}
+
 export interface NewAssetRequest {
   "checks": string[];
   "need": AssetNeed;
@@ -6353,6 +6752,12 @@ export interface NewAssetRequest {
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
+}
+
+export interface NextPlan {
+  "billing_period": "month" | "year";
+  "plan_id": string;
+  "plan_name": string | null;
 }
 
 export interface NicheSelection {
@@ -6454,6 +6859,13 @@ export interface Observation {
   "value": number;
   "window_end_at": string;
   "window_start_at": string;
+}
+
+export interface OfferedPlan {
+  "name": string;
+  "plan_id": string;
+  "price_month_paisa": number | null;
+  "trial_days": number;
 }
 
 export interface OnboardingCheckOut {
@@ -6631,6 +7043,46 @@ export interface OrchestrationSegment {
   "task_id": string;
 }
 
+export interface OrderEnded {
+  "state": "CANCELLED";
+}
+
+export interface OrderOut {
+  "attempt": number | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "checked": string | null;
+  "client_name": string | null;
+  "content_id": string | null;
+  "content_title": string | null;
+  "cost": CostOut;
+  "created_at": string;
+  "day": string;
+  "decision": string | null;
+  "delivered": boolean | null;
+  "department": string | null;
+  "execution_id": string | null;
+  "format": string | null;
+  "input_units": number | null;
+  "model_id": string | null;
+  "operation": string;
+  "output_units": number | null;
+  "part": string | null;
+  "platform": string | null;
+  "provider_credits": number | null;
+  "provider_id": string;
+  "request_id": string;
+  "role_id": string | null;
+  "role_name": string | null;
+  "seconds": number | null;
+  "state": string;
+  "synthetic": boolean;
+  "tenant_id": string;
+  "tries": number;
+  "workflow_id": string | null;
+  "workflow_name": string | null;
+}
+
 export interface OverviewClient {
   "awaiting_approval": number;
   "failed": number;
@@ -6799,6 +7251,15 @@ export interface PatternCount {
   "share": number;
 }
 
+export interface PaymentAnswer {
+  "answer": "payment.pending" | "payment.failed" | "payment.succeeded";
+}
+
+export interface PaymentEventOut {
+  "acted": boolean;
+  "outcome": string;
+}
+
 export interface PeopleOut {
   "accounts_read_at": UtcTimestamp | null;
   "brand_id": string | null;
@@ -6819,6 +7280,12 @@ export interface PersonConsent {
 export interface PieceStoryboard {
   "direction": StoryboardDirection;
   "scenes": StoryboardScene[];
+}
+
+export interface PiecesOut {
+  "delivered": number;
+  "inr_micropaisa_per_delivered": number | null;
+  "with_real_orders": number;
 }
 
 export interface Pillar {
@@ -6945,6 +7412,14 @@ export interface PlanCatalogueOut {
   "price_status": "PENDING_OWNER";
 }
 
+export interface PlanChange {
+  "billing_period": "month" | "year";
+  "expected_version": number;
+  "plan_id": string;
+  "reason": string;
+  "when": "now" | "period_end";
+}
+
 export interface PlanChangeIn {
   /** the new values of plan-preview, exactly */
   "confirmed_limits": Record<string, number>;
@@ -6999,6 +7474,56 @@ export interface PlanOut {
   "plan_id": string;
   "price_status": "PENDING_OWNER";
   "version": number;
+}
+
+export interface PlanTerms {
+  "add_ons"?: AddOn[];
+  "credits_month_microcredits": number;
+  "credits_year_microcredits": number;
+  "grace_days"?: number;
+  /** kinds of content; null: all */
+  "pipelines"?: string[] | null;
+  /** null: all */
+  "platforms"?: string[] | null;
+  "price_month_paisa"?: number | null;
+  "price_year_paisa"?: number | null;
+  "trial_days"?: number;
+  "trial_microcredits"?: number;
+  /** what happens to them at the end of a period */
+  "unused_credits"?: string;
+}
+
+export interface PlanTermsIn {
+  "expected_version": number;
+  "person_name": string;
+  "reason": string;
+  "status": "EXAMPLE" | "OWNER_SET";
+  "terms": PlanTerms;
+}
+
+export interface PlanVersion {
+  "person_name": string;
+  "reason": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "status": "EXAMPLE" | "OWNER_SET";
+  "terms": PlanTerms;
+  "version": number;
+}
+
+export interface PlanWithTerms {
+  "active": boolean;
+  "history": PlanVersion[];
+  "limits": Record<string, number>;
+  "name": string;
+  "plan_id": string;
+  "terms": PlanVersion | null;
+  "version": number;
+}
+
+export interface PlansWithTerms {
+  "items": PlanWithTerms[];
+  "pipelines": Record<string, string>;
 }
 
 export interface PlatformAdminDecision {
@@ -7828,6 +8353,67 @@ export interface PresenterVideoResponse {
   "task_id": string;
   "used_in_render": false;
   "workflow_id"?: string | null;
+}
+
+export interface PriceIn {
+  "charges"?: Record<string, number> | null;
+  "credit_basis_micropaisa"?: number | null;
+  "credit_price_micropaisa"?: number | null;
+  "effective_from"?: UtcTimestamp | null;
+  "expected_version": number;
+  "person_name": string;
+  "reason": string;
+  "rolls_back_to"?: number | null;
+  "status"?: "EXAMPLE" | "OWNER_SET";
+}
+
+export interface PriceVersion {
+  "charges": Record<string, number>;
+  "credit_basis_micropaisa": number | null;
+  "credit_price_micropaisa": number;
+  "currency": string;
+  "effective_from": string;
+  "in_force": boolean;
+  "person_name": string;
+  "reason": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "rolls_back_to": number | null;
+  "spread_micropaisa": number | null;
+  "status": "EXAMPLE" | "OWNER_SET";
+  "version": number;
+}
+
+export interface PriceVersions {
+  "in_force": number | null;
+  "items": PriceVersion[];
+  "pipelines": Record<string, string>;
+  "spread_note": string;
+}
+
+export interface PrivacyRequest {
+  "decided_at": string | null;
+  "decision_reason": string | null;
+  "done_at": string | null;
+  "kind": "EXPORT" | "DELETION";
+  "not_before": string | null;
+  "reason": string;
+  "records_kept_to": string | null;
+  "request_id": string;
+  "requested_at": string;
+  "requested_by": string;
+  "result": Record<string, unknown> | null;
+  "state": "requested" | "approved" | "refused" | "withdrawn" | "done";
+}
+
+export interface PrivacyRule {
+  "rule": "ERASE" | "KEEP";
+  "what": string;
+}
+
+export interface Problem {
+  "code": string;
+  "text": string;
 }
 
 export interface ProductionActivityAction {
@@ -8802,6 +9388,40 @@ export interface QueryRow {
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
 }
 
+export interface RateCard {
+  "created_at": string;
+  "currency": string;
+  "effective_from": string;
+  "example": boolean;
+  "in_force": boolean;
+  "meter": string;
+  "provider_id": string;
+  "rate_card_id": string;
+  "rate_per_unit": string | null;
+  "recorded_by": string;
+  "source_ref": string | null;
+  "unit": string;
+  "version": number;
+}
+
+export interface RateIn {
+  "currency": "USD" | "INR";
+  "effective_from": UtcTimestamp;
+  "example": boolean;
+  "expected_version": number;
+  "meter": string;
+  "provider_id": string;
+  "rate_per_unit": number | string;
+  "source_ref": string;
+  "unit": string;
+}
+
+export interface Rates {
+  "cards": RateCard[];
+  "fx": FxRate[];
+  "meters": Meter[];
+}
+
 export interface RawEvidenceView {
   "collection_id": string;
   "collector": string;
@@ -8820,6 +9440,10 @@ export interface ReadinessCheck {
   "check_id": string;
   "reason": string;
   "status": string;
+}
+
+export interface ReasonIn {
+  "reason": string;
 }
 
 export interface ReceiptItem {
@@ -9942,6 +10566,61 @@ export interface ShadowOut {
   "verdict": "no_regression" | "regression" | "insufficient_data";
 }
 
+export interface ShareIn {
+  "client_id": string;
+  "weight"?: number | string | null;
+}
+
+export interface ShareOut {
+  "client_id": string;
+  "client_name": string;
+  "share_inr_micropaisa": number | null;
+  "share_micro": number;
+  "weight": string | null;
+}
+
+export interface SharedCost {
+  "amount_micro": number;
+  "basis": "EQUAL" | "USAGE" | "WEIGHTS" | "NOT_SHARED_YET";
+  "category": string;
+  "cost_id": string;
+  "currency": string;
+  "example": boolean;
+  "inr_micropaisa": number | null;
+  "name": string;
+  "period_end": string;
+  "period_start": string;
+  "provider_id": string | null;
+  "reason": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "replaced": boolean;
+  "replaces": string | null;
+  "shares": ShareOut[];
+  "source_ref": string;
+}
+
+export interface SharedCostIn {
+  "amount_micro": number;
+  "basis": "EQUAL" | "USAGE" | "WEIGHTS" | "NOT_SHARED_YET";
+  "category": "subscription" | "compute" | "storage" | "research" | "other";
+  "currency": string;
+  "example": boolean;
+  "name": string;
+  "period_end": string;
+  "period_start": string;
+  "provider_id"?: string | null;
+  "reason": string;
+  "replaces"?: string | null;
+  "shares"?: ShareIn[];
+  "source_ref": string;
+}
+
+export interface SharedCosts {
+  "clients": ClientRef[];
+  "items": SharedCost[];
+}
+
 export interface SharedKnowledgeIn {
   "content": string;
   "expires_at"?: string | null;
@@ -10027,6 +10706,102 @@ export interface SignoffsOut {
   "publish_authorization": PublishAuthorizationView;
   "requirement": SignoffRequirement;
   "synthetic": true;
+}
+
+export interface SignupAnswers {
+  "about"?: string | null;
+  "language"?: string | null;
+  "platforms"?: string[] | null;
+  "proof"?: string | null;
+  "timezone"?: string | null;
+  "words_to_avoid"?: string[] | null;
+  "words_to_use"?: string[] | null;
+}
+
+export interface SignupDecision {
+  "accounts_proved"?: boolean;
+  "approve": boolean;
+  "client_id"?: string | null;
+  "person_name": string;
+  "reason": string;
+}
+
+export interface SignupIn {
+  "about": string;
+  "agreed": boolean;
+  "brand_name": string;
+  "company": string;
+  "contact_email": string;
+  "contact_name": string;
+  "language"?: string | null;
+  "plan_id"?: string | null;
+  "platforms"?: string[];
+  /** how the applicant can show that the accounts are its own */
+  "proof": string;
+  "timezone"?: string | null;
+  "website"?: string | null;
+  "words_to_avoid"?: string[];
+  "words_to_use"?: string[];
+}
+
+export interface SignupInvitation {
+  "client_id": string;
+  "email": string;
+  "expires_at": string;
+  "invitation_id": string;
+  /** shown once; null when the invitation was made before */
+  "token": string | null;
+}
+
+export interface SignupItem {
+  "accounts_proved": boolean | null;
+  "answers": SignupAnswers;
+  "brand_name": string;
+  "client_id": string | null;
+  "company": string;
+  "contact_email": string | null;
+  "contact_name": string | null;
+  "created_at": string;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decision_reason": string | null;
+  "person_name": string | null;
+  "plan_id": string | null;
+  "request_id": string;
+  "state": "waiting" | "approved" | "refused";
+  "suggested_client_id": string | null;
+  "website": string | null;
+}
+
+export interface SignupLook {
+  "request_id": string;
+  "secret": string;
+}
+
+export interface SignupOffer {
+  "open": boolean;
+  "plans": OfferedPlan[];
+}
+
+export interface SignupQueue {
+  "invitation"?: SignupInvitation | null;
+  "items": SignupItem[];
+  "open": boolean;
+}
+
+export interface SignupReceipt {
+  "request_id": string;
+  /** shown once; it opens the state of this application */
+  "secret": string;
+  "state": "waiting";
+}
+
+export interface SignupState {
+  "created_at": string;
+  "decided_at": string | null;
+  "reason": string | null;
+  "request_id": string;
+  "state": "waiting" | "approved" | "refused";
 }
 
 export interface SlideLayout {
@@ -11308,6 +12083,57 @@ export interface Subscription {
   "status": "active" | "expired" | "cancelled";
 }
 
+export interface SubscriptionAct {
+  "action": "end_later" | "keep" | "end_now" | "suspend" | "restore" | "go_on" | "stop";
+  "expected_version": number;
+  /** after the end the client works on under its own limits */
+  "go_on_without"?: boolean;
+  "reason": string;
+}
+
+export interface SubscriptionEvent {
+  "actor_id"?: string | null;
+  "detail"?: Record<string, unknown> | null;
+  "event": string;
+  "from_state": string | null;
+  "happened_at": string;
+  "recorded_at"?: string | null;
+  "to_state": string;
+}
+
+export interface SubscriptionOut {
+  "add_ons": AddOn[];
+  "after_end": "STOP" | "GO_ON";
+  "billing_period": "month" | "year";
+  "charges": Record<string, number | null>;
+  "created_at": string;
+  "credits_per_period_microcredits": number;
+  "ends_at_period_end": boolean;
+  "grace_days": number;
+  "grace_until": string | null;
+  "next_plan": NextPlan | null;
+  "offered_add_ons": AddOn[];
+  "payment_needed": boolean;
+  "period_end": string | null;
+  "period_no": number;
+  "period_start": string | null;
+  "pipelines": string[] | null;
+  "plan_id": string;
+  "plan_name": string;
+  "plan_version": number;
+  "platforms": string[] | null;
+  /** null: not decided, or this person does not see it */
+  "price_paisa": number | null;
+  "price_version": number;
+  "simulated": boolean;
+  "state": "draft" | "trial" | "active" | "grace" | "suspended" | "expired";
+  "subscription_id": string;
+  "terms_status": string | null;
+  "unused_credits": "end" | "stay";
+  "version": number;
+  "works": boolean;
+}
+
 export interface SubscriptionRunCreate {
   "brand_id"?: string | null;
   "invoice_changes"?: InvoiceChange[];
@@ -11317,6 +12143,19 @@ export interface SubscriptionRunCreate {
   "requests"?: ServerRequest[];
   "subscription"?: Subscription | null;
   "webhooks"?: Webhook[];
+}
+
+export interface SubscriptionStart {
+  "billing_period": "month" | "year";
+  "payment_needed"?: boolean;
+  "plan_id": string;
+  "reason": string;
+  "with_trial"?: boolean;
+}
+
+export interface SubscriptionView {
+  "history": SubscriptionEvent[];
+  "subscription": SubscriptionOut | null;
 }
 
 export interface SubtitleCheckBody {
@@ -11369,6 +12208,72 @@ export interface SubtitlesResponse {
   "srt": string;
   "synthetic": true;
   "vtt": string;
+}
+
+export interface SupplierInvoice {
+  /** the newest comparison of all invoices of this provider and period */
+  "case_id": string | null;
+  "currency": string;
+  "example": boolean;
+  "invoice_id": string;
+  "lines": SupplierInvoiceLine[];
+  "period_end": string;
+  "period_start": string;
+  "provider_id": string;
+  "revision": number;
+}
+
+export interface SupplierInvoiceIn {
+  "currency": "USD" | "INR";
+  "example": boolean;
+  "invoice_id": string;
+  "lines": SupplierLineIn[];
+  "period_end": string;
+  "period_start": string;
+  "provider_id": string;
+  "revision": number;
+}
+
+export interface SupplierInvoiceLine {
+  "amount": string | null;
+  "line_id": string;
+  "meter": string;
+  "quantity": string | null;
+  "replaced": boolean;
+  "revision": number;
+}
+
+export interface SupplierInvoiceRef {
+  "invoice_id": string;
+  "provider_id": string;
+}
+
+export interface SupplierInvoices {
+  "cases": BillingCase[];
+  "ignored_lines": number | null;
+  "invoices": SupplierInvoice[];
+  "new_lines": number | null;
+  "waiting": WaitingInvoice[];
+}
+
+export interface SupplierLineIn {
+  /** negative: the provider gives it back */
+  "amount"?: number | string | null;
+  "line_id": string;
+  "meter": string;
+  "quantity"?: number | string | null;
+}
+
+export interface SupportEntry {
+  "at": string;
+  "read_only": boolean;
+  "reason": string | null;
+  "what": string;
+}
+
+export interface SupportLog {
+  "items": SupportEntry[];
+  "limit": number;
 }
 
 export interface SupportingRunIn {
@@ -11460,6 +12365,12 @@ export interface TaskRouteOut {
   "purpose": string;
   "refused": string | null;
   "task_kind": string;
+}
+
+export interface TaxIn {
+  "due_on"?: string | null;
+  "tax_note"?: string | null;
+  "tax_rate_percent"?: number | string | null;
 }
 
 export interface TaxonomyAuthorizationCell {
@@ -12398,6 +13309,24 @@ export interface VoiceoverBody {
   "task_id": string;
   "voice_id"?: string | null;
   "workflow_id"?: "W06" | "W08" | "W09" | "W10" | "W12" | null;
+}
+
+export interface WaitingInvoice {
+  "month": string;
+  "orders": number;
+  "provider_id": string;
+}
+
+export interface WalletOut {
+  "available_microcredits": number | null;
+  "balanced": boolean | null;
+  "ending": EndingCredits[];
+  "entries": CreditEntry[];
+  "exists": boolean;
+  "held_microcredits": number | null;
+  "holds": CreditHold[];
+  "used_microcredits": number | null;
+  "used_this_period_microcredits": number | null;
 }
 
 export interface WatchdogFreezeOut {

@@ -71,6 +71,21 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/executions", label: "Executions", icon: "activity" },
     ],
   },
+  // Mission 45 (T29 to T43): works completely, commercially switched off.
+  {
+    label: "Commercial",
+    items: [
+      { href: "/platform/commercial", label: "Clients & Credits", icon: "users" },
+      { href: "/platform/commercial/prices", label: "Prices & Plans", icon: "receipt" },
+      { href: "/platform/commercial/costs", label: "Supplier Costs", icon: "spend" },
+      { href: "/platform/commercial/rates", label: "Supplier Rates", icon: "database" },
+      { href: "/platform/commercial/supplier-bills", label: "Supplier Bills", icon: "file" },
+      { href: "/platform/commercial/applications", label: "Applications", icon: "inbox" },
+      { href: "/platform/commercial/data", label: "Clients' Data", icon: "shield" },
+      { href: "/plan", label: "Plan & Credits", icon: "receipt" },
+      { href: "/my-data", label: "Your Data", icon: "shield" },
+    ],
+  },
   // ---- Mission 41 Lane D (operator-approved beyond RC4): category intelligence. Begin. ----
   {
     label: "Category Intelligence",

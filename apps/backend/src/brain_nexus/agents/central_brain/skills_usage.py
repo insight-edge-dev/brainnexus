@@ -81,7 +81,8 @@ def usage_capture(rt: StepRuntime, inp: CaptureInput) -> HandlerResult:
         if ln.get("tenant_id") != inp.scope.tenant_id or ln.get("brand_id") not in (None, inp.scope.brand_id):
             problems.append(f"{ln['usage_record_id']}: outside the run scope")
         ok, why = um.spend_cap_decision(bool(ln.get("synthetic")), ln.get("quantity"))
-        if not ok:
+        # the gateway decided about its own orders before they were sent; the database accepts such a line from nobody else
+        if not ok and ln.get("source") != "PROVIDER_GATEWAY":
             problems.append(f"{ln['usage_record_id']}: {why}")
         rid = ln.get("reservation_id")
         if rid:
