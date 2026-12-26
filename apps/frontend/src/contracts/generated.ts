@@ -1246,6 +1246,7 @@ export interface CalendarEntryOut {
   "platform": string;
   "priority": number;
   "property_id": string | null;
+  "publication_progress"?: JobProgress | null;
   "schedule_execution_id": string | null;
   "scheduled_at_utc": string | null;
   "slot_local": string;
@@ -2381,6 +2382,7 @@ export interface ContentItemDetail {
   "providers"?: string[] | null;
   "publication": ContentPublication;
   "publication_note": string;
+  "publication_progress"?: JobProgress | null;
   "published_at": string | null;
   "quality": ContentQuality;
   "real_asset_count": number;
@@ -2444,6 +2446,7 @@ export interface ContentItemSummary {
   "production_run_id": string | null;
   "property_id": string | null;
   "providers"?: string[] | null;
+  "publication_progress"?: JobProgress | null;
   "published_at": string | null;
   "real_asset_count": number;
   "required_action": string | null;
@@ -2565,7 +2568,9 @@ export interface ContentPublicationJob {
   "attempts": number;
   "job_id": string;
   "last_code": string | null;
+  "planned_for": string | null;
   "platform": string;
+  "progress": JobProgress;
   "state": string;
   "synthetic": boolean;
   "updated_at": string | null;
@@ -2786,6 +2791,7 @@ export interface ContentVerifiedPublication {
   "job_id": string;
   "platform": string;
   "platform_ref": string;
+  "progress": JobProgress;
   "published_at": string | null;
 }
 
@@ -4739,6 +4745,12 @@ export interface ItemSourceRef {
   "status": string;
 }
 
+export interface JobProgress {
+  "key": string;
+  "label": string;
+  "text": string;
+}
+
 export interface JourneyRunCreate {
   "allowed_hosts"?: string[];
   "asset_intent": "informational" | "navigational" | "commercial";
@@ -6372,6 +6384,7 @@ export interface NodeInspector {
 
 export interface NotPublications {
   "prepared_schedules": number;
+  "private_uploads": number;
   "synthetic_deliveries": number;
   "synthetic_receipts": number;
 }
@@ -8502,6 +8515,7 @@ export interface PublicationJobView {
   "not_before": string | null;
   "platform": string;
   "platform_ref": string | null;
+  "progress"?: JobProgress | null;
   "property_id": string | null;
   "receipt": Record<string, unknown> | null;
   "request_sha256": string;
@@ -8563,6 +8577,7 @@ export interface PublishedItem {
   "media_status": MediaStatus;
   "platform": string;
   "platform_ref": string;
+  "progress": JobProgress;
   "published_at": string | null;
   "tenant_id": string;
 }
@@ -8922,11 +8937,16 @@ export interface ReleaseReason {
   "message": string;
 }
 
+export interface ReleaseReasonBody {
+  "reason": string;
+}
+
 export interface ReleaseReceiptBody {
   "asset_sha256": string;
   "note": string;
   "observed_at": UtcTimestamp;
   "placement_url": string;
+  "visibility"?: "private" | "unlisted" | "public" | null;
 }
 
 export interface ReleaseRequestBody {
@@ -8973,6 +8993,7 @@ export interface ReleaseView {
   "outcome": "PUBLISHED" | "NOT_PLACED" | null;
   "placed_by": string | null;
   "placement_url": string | null;
+  "platform": "whatsapp" | "youtube";
   "release_id": string;
   "requested_by": string;
   "reviewed_by": string | null;
@@ -12367,6 +12388,7 @@ export interface WhatsAppPackage {
   "characters": number;
   "content_sha256": string;
   "file": PackageFile | null;
+  "files": PackageFile[];
   "job_id": string;
   "may_post": boolean;
   "notes": string[];
@@ -12474,6 +12496,17 @@ export interface YouTubeAnalyticsIngestBody {
   "video_id"?: string | null;
 }
 
+export interface YouTubeCaptions {
+  "mime_type": string;
+  "sha256": string;
+}
+
+export interface YouTubeChoices {
+  "captions": YouTubeCaptions[];
+  "covers": YouTubeCover[];
+  "language": string | null;
+}
+
 export interface YouTubeCompareRow {
   "current": number | null;
   "delta": number | null;
@@ -12517,6 +12550,38 @@ export interface YouTubeConnectionView {
   "updated_at": string;
   "version": number;
   "youtube_channel_id": string;
+}
+
+export interface YouTubeCover {
+  "height": number | null;
+  "of_this_piece": boolean;
+  "sha256": string;
+  "title": string | null;
+  "width": number | null;
+}
+
+export interface YouTubeDecisions {
+  "account_id": string;
+  "approval_id": string;
+  "captions_sha256"?: string | null;
+  "category_id"?: string | null;
+  "contains_synthetic_media": boolean;
+  "not_before"?: UtcTimestamp | null;
+  "paid_promotion": boolean;
+  "self_declared_made_for_kids": boolean;
+  "thumbnail_sha256"?: string | null;
+}
+
+export interface YouTubeFile {
+  "bytes": number | null;
+  "height": number | null;
+  "in_library": boolean;
+  "mime": string | null;
+  "name": string;
+  "role": "video" | "cover" | "captions";
+  "seconds": number | null;
+  "sha256": string;
+  "width": number | null;
 }
 
 export interface YouTubeHealthView {
@@ -12571,6 +12636,54 @@ export interface YouTubeOAuthStartView {
 
 export interface YouTubeObservationList {
   "items": (Record<string, unknown>)[];
+}
+
+export interface YouTubePackage {
+  "approval_id": string | null;
+  "asset_sha256": string;
+  "channel_id": string | null;
+  "channel_name": string | null;
+  "channel_url": string | null;
+  "content_sha256": string;
+  "description": string;
+  "files": YouTubeFile[];
+  "format": "short_video" | "long_video";
+  "job_id": string;
+  "may_post": boolean;
+  "notes": string[];
+  "settings": YouTubeSetting[];
+  "steps": string[];
+  "test_material": boolean;
+  "title": string;
+}
+
+export interface YouTubePlanBody {
+  "account_id": string;
+  "approval_id": string;
+  "captions_sha256"?: string | null;
+  "category_id"?: string | null;
+  "contains_synthetic_media": boolean;
+  "content_sha256": string;
+  "not_before"?: UtcTimestamp | null;
+  "paid_promotion": boolean;
+  "self_declared_made_for_kids": boolean;
+  "thumbnail_sha256"?: string | null;
+}
+
+export interface YouTubePreview {
+  "account_id": string;
+  "approval_id": string;
+  "asset_sha256": string;
+  "channel_id": string | null;
+  "channel_name": string | null;
+  "content_sha256": string;
+  "description": string;
+  "files": YouTubeFile[];
+  "format": "short_video" | "long_video";
+  "planned_at": UtcTimestamp | null;
+  "settings": YouTubeSetting[];
+  "title": string;
+  "warnings": string[];
 }
 
 export interface YouTubeProposalList {
@@ -12636,6 +12749,11 @@ export interface YouTubeReadinessView {
 export interface YouTubeReason {
   "code": string;
   "detail": string;
+}
+
+export interface YouTubeSetting {
+  "label": string;
+  "value": string;
 }
 
 export interface YouTubeSnapshotList {

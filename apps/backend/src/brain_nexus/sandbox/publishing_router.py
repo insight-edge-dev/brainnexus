@@ -11,6 +11,11 @@
 | POST | ``/publishing/jobs/{job_id}/resolve`` | human ``publisher`` |
 | POST | ``/publishing/jobs/{job_id}/cancel`` | ``publisher`` / ``brand_editor`` |
 | POST | ``/publishing/jobs/{job_id}/start`` (Idempotency-Key 8-200) | human ``publisher`` / ``tenant_admin``: preflight + approval decision, then ``PublicationWorkflow`` on Temporal (Mission 39 lane J) |
+| GET | ``/youtube/pieces/{approval_id}/choices`` | internal: covers and caption files that may go with an approved piece |
+| POST | ``/youtube/jobs/preview`` | signed-in ``publisher``: exactly what a job would send; makes nothing |
+| POST | ``/youtube/jobs/from-approval`` (Idempotency-Key 8-200) | signed-in ``publisher``: job from an approved piece |
+| GET | ``/youtube/jobs/{job_id}/package`` · ``/package/download`` | internal: words, files, settings, instructions |
+| … | ``/youtube/jobs/{job_id}/release`` · ``/youtube/releases/{release_id}/…`` | release by hand (``release_routes``; closed by default) |
 | GET | ``/youtube/readiness`` · ``/youtube/quota`` · ``/youtube/connections`` | internal |
 | POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
 | POST | ``/youtube/oauth/callback`` | the same human that started the flow |
@@ -38,16 +43,21 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
+from brain_nexus.publishing import progress
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.platforms.limits import quota_day
+from brain_nexus.publishing.progress import JobProgress
+from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube import from_approved, quota
+from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
+from brain_nexus.sandbox.release_routes import release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
 
@@ -124,6 +134,7 @@ class PublicationJobView(_M):
     version: int
     created_at: str
     updated_at: str
+    progress: JobProgress | None = None  # in plain words; read with GET (Mission 45)
 
 
 class PublicationJobList(_M):
@@ -173,6 +184,89 @@ class PublicationStartView(_M):
     live_publishing_enabled: Literal[False] = False
 
 
+# ---- youtube planning (Mission 45) ------------------------------------------------------------------------
+class YouTubeDecisions(_M):
+    """What a person decides about an approved piece. Words, files and facts are read from the records."""
+    approval_id: str = Field(min_length=36, max_length=36)
+    account_id: str = Field(min_length=1, max_length=64)
+    self_declared_made_for_kids: bool
+    contains_synthetic_media: bool
+    paid_promotion: bool
+    thumbnail_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    captions_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    category_id: str | None = Field(default=None, pattern=r"^[0-9]{1,4}$")
+    not_before: datetime | None = None
+
+
+class YouTubePlanBody(YouTubeDecisions):
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")  # the fingerprint of the preview the person agreed to
+
+
+class YouTubeSetting(_M):
+    label: str
+    value: str
+
+
+class YouTubeFile(_M):
+    role: Literal["video", "cover", "captions"]
+    name: str
+    sha256: str
+    mime: str | None
+    bytes: int | None
+    width: int | None
+    height: int | None
+    seconds: float | None
+    in_library: bool
+
+
+class _YouTubeShown(_M):
+    channel_name: str | None
+    channel_id: str | None  # null: the account does not say which channel it stands for; the reviewers check it
+    format: Literal["short_video", "long_video"]
+    title: str
+    description: str
+    files: list[YouTubeFile]
+    settings: list[YouTubeSetting]
+    asset_sha256: str
+    content_sha256: str
+
+
+class YouTubePreview(_YouTubeShown):
+    approval_id: str
+    account_id: str
+    planned_at: datetime | None
+    warnings: list[str]
+
+
+class YouTubePackage(_YouTubeShown):
+    job_id: str
+    approval_id: str | None
+    channel_url: str | None
+    may_post: bool
+    notes: list[str]
+    test_material: bool
+    steps: list[str]
+
+
+class YouTubeCover(_M):
+    sha256: str
+    width: int | None
+    height: int | None
+    title: str | None
+    of_this_piece: bool
+
+
+class YouTubeCaptions(_M):
+    sha256: str
+    mime_type: str
+
+
+class YouTubeChoices(_M):
+    language: str | None
+    covers: list[YouTubeCover]
+    captions: list[YouTubeCaptions]
+
+
 # ---- youtube models ----------------------------------------------------------------------------------------
 class YouTubeReason(_M):
     code: str
@@ -192,6 +286,7 @@ class YouTubeReadinessView(_M):
     credentials: dict[str, Literal["present", "absent"]]
     redirect_uris: list[str]
     real_transport_flag: bool
+    connect_enabled: bool = False  # Mission 45: real channels may be connected here; never publishing
     real_transport_usable: Literal[False]
     quota: YouTubeQuotaConfig
     chunk_bytes: int
@@ -273,7 +368,7 @@ class YouTubeHealthView(_M):
     account_status: str
     connection: YouTubeConnectionView | None
     healthy: bool
-    readiness: Literal["SANDBOX_PUBLISH_READY", "UNHEALTHY", "NOT_CONNECTED"]
+    readiness: Literal["SANDBOX_PUBLISH_READY", "CONNECTED_PUBLISHING_OFF", "UNHEALTHY", "NOT_CONNECTED"]
     live_enabled: Literal[False]
     blockers: list[YouTubeReason]
     config: Literal["READY_FOR_SANDBOX", "NOT_READY"]
@@ -298,6 +393,9 @@ class YouTubeSnapshotView(_M):
     availability: dict[str, Literal["REPORTED", "NOT_REPORTED", "REPORTING_API_ONLY"]]
     synthetic: bool
     content_sha256: str
+    job_id: str | None = None  # the publication this video belongs to (Mission 45); null: a channel total or a foreign video
+    approval_id: str | None = None
+    title: str | None = None
 
 
 class YouTubeSnapshotList(_M):
@@ -378,7 +476,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     def call(fn, *a, **kw):
         try:
             return fn(*a, **kw)
-        except (EngineError, YouTubeError) as e:
+        except (EngineError, YouTubeError, ReleaseError) as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details) from None
 
     def key(request: Request) -> str:
@@ -441,19 +539,25 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return JSONResponse(status_code=201 if created else 200,
                             content=PublicationJobView.model_validate(view).model_dump(mode="json"))
 
+    def told(p: Principal, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Each job with where it stands in plain words."""
+        with svc.db.scoped(p.scope.tenant_id) as conn:
+            found = progress.of_jobs(conn, p.scope.tenant_id, [r["job_id"] for r in rows])
+        return [{**r, "progress": found.get(str(r["job_id"]))} for r in rows]
+
     @pub.get("/jobs", response_model=PublicationJobList)
     def jobs(request: Request, brand_id: str | None = None, account_id: str | None = None,
              state: PublicationState | None = None, limit: int = 100, tenant_id: str | None = None,
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = acting(svc.principal(authorization), tenant_id, "jobs.list")
-        return {"items": call(S(request).engine.list, p, brand_id=brand_ok(p, brand_id), account_id=account_id,
-                              state=state, limit=limit)}
+        return {"items": told(p, call(S(request).engine.list, p, brand_id=brand_ok(p, brand_id), account_id=account_id,
+                                      state=state, limit=limit))}
 
     @pub.get("/jobs/{job_id}", response_model=PublicationJobView)
     def job(job_id: str, request: Request, tenant_id: str | None = None,
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = acting(svc.principal(authorization), tenant_id, "jobs.get", job_id)
-        return call(S(request).engine.get, p, job_id)
+        return told(p, [call(S(request).engine.get, p, job_id)])[0]
 
     @pub.get("/jobs/{job_id}/history", response_model=PublicationEventList)
     def history(job_id: str, request: Request, tenant_id: str | None = None,
@@ -505,6 +609,40 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
             if out["status"] != "HELD":  # a HELD preflight is re-evaluable: the same key may be retried later
                 svc._save_idem(p, "publication_start", k, body_hash, code, out)
             return JSONResponse(status_code=code, content=out)
+
+    # ---- youtube: from an approved piece to its job (Mission 45) -----------------------------------------------
+    def decided(b: YouTubeDecisions) -> dict[str, Any]:
+        return b.model_dump(exclude={"approval_id", "account_id", "not_before", "content_sha256"}, exclude_none=True)
+
+    @yt.get("/pieces/{approval_id}/choices", response_model=YouTubeChoices)
+    def piece_choices(approval_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(from_approved.choices, S(request).engine, svc.principal(authorization), approval_id)
+
+    @yt.post("/jobs/preview", response_model=YouTubePreview)
+    def preview(body: YouTubeDecisions, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return call(from_approved.preview, S(request).engine, svc.principal(authorization), approval_id=body.approval_id,
+                    account_id=body.account_id, decisions=decided(body), not_before=body.not_before)
+
+    @yt.post("/jobs/from-approval", status_code=201, response_model=PublicationJobView)
+    def from_approval(body: YouTubePlanBody, request: Request, authorization: str | None = Header(default=None)):
+        created, view = call(from_approved.plan, S(request).engine, svc.principal(authorization), approval_id=body.approval_id,
+                             account_id=body.account_id, idempotency_key=key(request), decisions=decided(body),
+                             not_before=body.not_before, seen=body.content_sha256)
+        return JSONResponse(status_code=201 if created else 200,
+                            content=PublicationJobView.model_validate(view).model_dump(mode="json"))
+
+    @yt.get("/jobs/{job_id}/package", response_model=YouTubePackage)
+    def package(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        pack, job = call(S(request).release.package, svc.principal(authorization), job_id)
+        if job["platform"] != "youtube":
+            raise SandboxError(409, "NOT_A_YOUTUBE_JOB", "this publication job is not a YouTube job")
+        return pack
+
+    @yt.get("/jobs/{job_id}/package/download", response_class=Response)
+    def package_zip(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> Response:
+        return zipped(S(request), svc.principal(authorization), job_id, "youtube", yt_package.archive, call)
+
+    release_routes(yt, svc, S, call)
 
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)

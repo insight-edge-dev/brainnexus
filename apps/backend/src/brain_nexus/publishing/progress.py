@@ -1,0 +1,124 @@
+"""Where a publication job stands, in words a client understands (Mission 45).
+
+A planned time is never called a publication, a test run never either, and a private upload on YouTube says that nobody else
+can see it. Pure: the caller brings the job, the kind of its approval and its newest release; ``of_jobs`` reads the last two.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import datetime, timezone
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import Connection, text
+
+HUMAN = "HUMAN_PUBLICATION"
+WORDS: dict[str, tuple[str, str]] = {
+    "PLANNED": ("Planned", "A time is planned. Nothing is published, and a release by hand is needed first."),
+    "WAITING_FOR_RELEASE": ("Waiting for release", "The piece is approved. People still have to release it. Nothing is published."),
+    "RELEASED": ("Released", "Released for one post by hand. It is not recorded as published."),
+    "PUBLISHED_BY_HAND": ("Published by hand", "A person posted it and recorded the link."),
+    "UPLOADED_PRIVATE": ("Uploaded by hand, private", "A person uploaded it as a private video. The public cannot see it."),
+    "PUBLISHED": ("Published", "The platform confirmed the publication."),
+    "SENDING": ("Being sent", "The result is not known yet."),
+    "UNKNOWN": ("Result not known", "It is not known whether this arrived. A person has to look at the channel."),
+    "NOT_POSTED": ("Not posted", "A person stopped before posting. Nothing was published."),
+    "FAILED": ("Failed", "This was not published."),
+    "CANCELLED": ("Cancelled", "This will not be published."),
+    "TEST_ONLY": ("Test run, not published", "This job goes to a stand-in. Nothing reaches a platform."),
+}
+
+
+class JobProgress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str
+    label: str
+    text: str
+
+
+OPEN = ("REQUESTED", "REVIEWED", "GO", "PLACED")
+
+
+def private(receipt: Any) -> bool:
+    return isinstance(receipt, dict) and receipt.get("privacy_status") == "private"
+
+
+def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, now: datetime) -> str:
+    state, stand_in, r = job["state"], bool(job["synthetic"]), release or {}
+    if r.get("state") in ("REQUESTED", "REVIEWED", "GO") and r["expires_at"] <= now:
+        r = {}  # ran out: it has to be asked for again
+    if state == "PUBLISHED":
+        if stand_in or not job.get("platform_ref") or not job.get("receipt"):
+            return "TEST_ONLY" if stand_in else "UNKNOWN"
+        return "UPLOADED_PRIVATE" if private(job["receipt"]) else "PUBLISHED_BY_HAND" if r.get("outcome") == "PUBLISHED" else "PUBLISHED"
+    if state == "CANCELLED":
+        return "CANCELLED"
+    if r.get("outcome") == "NOT_PLACED":
+        return "NOT_POSTED"
+    if state in ("FAILED_TERMINAL", "DENIED"):
+        return "FAILED"
+    if r.get("state") in ("GO", "PLACED"):
+        return "RELEASED"
+    if kind != HUMAN:  # a rehearsal: whatever it says on the way, it ends at the stand-in
+        return "TEST_ONLY" if stand_in else "UNKNOWN" if state == "RECONCILE_REQUIRED" else "SENDING"
+    if state == "RECONCILE_REQUIRED":
+        return "UNKNOWN"
+    if state == "DELIVERING":
+        return "SENDING"
+    if r.get("state") not in OPEN and job.get("not_before") and job["not_before"] > now:
+        return "PLANNED"
+    return "WAITING_FOR_RELEASE"
+
+
+def of(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None = None, now: datetime | None = None) -> dict[str, str]:
+    key = _key(job, kind, release, now or datetime.now(timezone.utc))
+    return {"key": key, "label": WORDS[key][0], "text": WORDS[key][1]}
+
+
+def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime | None = None) -> dict[str, dict[str, str]]:
+    """``{job_id: {key, label, text}}``. An id of another client is left out."""
+    ids = sorted({str(j) for j in job_ids})
+    rows = conn.execute(text(
+        "SELECT j.job_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, a.approver_kind,"
+        " r.state AS r_state, r.outcome, r.expires_at FROM publication_jobs j"
+        " LEFT JOIN approvals a ON a.tenant_id = j.tenant_id AND a.approval_id = j.approval_id"
+        " LEFT JOIN LATERAL (SELECT state, outcome, expires_at FROM manual_releases m WHERE m.tenant_id = j.tenant_id"
+        "  AND m.job_id = j.job_id ORDER BY m.created_at DESC LIMIT 1) r ON true"
+        " WHERE j.tenant_id = :t AND j.job_id = ANY(CAST(:j AS uuid[]))"), {"t": tenant, "j": ids}).mappings().all() if ids else []
+    return {str(r["job_id"]): of(dict(r), r["approver_kind"], {"state": r["r_state"], "outcome": r["outcome"], "expires_at": r["expires_at"]}
+                                 if r["r_state"] else None, now) for r in rows}
+
+
+# what the client should see first when a piece has several jobs: what went out, then what is nearest to it
+FIRST = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED", "WAITING_FOR_RELEASE", "PLANNED",
+         "FAILED", "NOT_POSTED", "CANCELLED", "TEST_ONLY")
+
+
+def leading(found: Iterable[dict[str, str]]) -> dict[str, str] | None:
+    return min(found, key=lambda x: FIRST.index(x["key"]), default=None)
+
+
+def of_approvals(conn: Connection, tenant: str, approval_ids: Iterable[Any]) -> dict[str, dict[str, str]]:
+    """``{approval_id: the leading one of its jobs}``."""
+    ids = sorted({str(a) for a in approval_ids if a})
+    jobs = conn.execute(text("SELECT job_id, approval_id FROM publication_jobs WHERE tenant_id = :t AND approval_id ="
+                             " ANY(CAST(:a AS uuid[]))"), {"t": tenant, "a": ids}).all() if ids else []
+    found = of_jobs(conn, tenant, [j for j, _ in jobs])
+    by: dict[str, list[dict[str, str]]] = {}
+    for j, a in jobs:
+        if str(j) in found:
+            by.setdefault(str(a), []).append(found[str(j)])
+    return {a: x for a, xs in by.items() if (x := leading(xs)) is not None}
+
+
+def of_entries(conn: Connection, tenant: str, brand: str, entry_ids: Iterable[Any]) -> dict[str, dict[str, str]]:
+    """``{entry_id: the leading job of the newest piece made for this calendar entry}``."""
+    ids = sorted({str(e) for e in entry_ids if e})
+    rows = conn.execute(text(
+        "SELECT DISTINCT ON (1) result->'state'->'entry'->>'entry_id' AS entry, result->'state'->>'approval_id' AS approval"
+        " FROM brain_executions WHERE tenant_id = :t AND brand_id = :b AND objective->>'kind' = 'production_run_b9c'"
+        " AND result->'state'->'entry'->>'entry_id' = ANY(:e) ORDER BY 1, created_at DESC"),
+        {"t": tenant, "b": brand, "e": ids}).all() if ids else []
+    found = of_approvals(conn, tenant, [a for _, a in rows])
+    return {e: found[a] for e, a in rows if a in found}

@@ -35,7 +35,7 @@ from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa
 
 B, PROP = R.B, R.PROP
 SRT = b"1\n00:00:00,000 --> 00:00:02,000\nWrite it down. %s\n"
-DECIDED = {"self_declared_made_for_kids": False, "contains_synthetic_media": True}
+DECIDED = {"self_declared_made_for_kids": False, "contains_synthetic_media": True, "paid_promotion": False}
 
 
 def box(kind: bytes, body: bytes) -> bytes:

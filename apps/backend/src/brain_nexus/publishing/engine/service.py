@@ -105,6 +105,20 @@ def job_view(r: Any) -> dict[str, Any]:
     return {k: (list(v) if isinstance(v, (list, tuple)) else _iso(v)) for k, v in dict(r).items() if k not in NOT_SHOWN}
 
 
+@dataclass(frozen=True)
+class Prepared:
+    """A submission that passed every check and is not stored yet."""
+    brand: str
+    platform: str
+    property_id: str | None
+    adapter: Any
+    capabilities: Any
+    content: dict[str, Any]
+    not_before: datetime | None
+    approval_id: uuid.UUID | None
+    issues: list[Any]
+
+
 class _GateDelivery:
     """The adapter wrapped as the gate's per-call sandbox delivery. Captures the adapter result for the engine.
 
@@ -231,9 +245,10 @@ class PublishingEngine:
         return [self.registry.resolve(pl).capabilities().model_dump() for pl in self.registry.platforms()]
 
     # ---- submit ------------------------------------------------------------------------------------------
-    def submit(self, p: Principal, *, idempotency_key: str, account_id: str, asset_sha256: str, fmt: str,
-               content: dict[str, Any], content_version: int = 1, not_before: datetime | None = None,
-               approval_id: str | None = None) -> tuple[bool, dict[str, Any]]:
+    def prepare(self, p: Principal, *, account_id: str, asset_sha256: str, fmt: str, content: dict[str, Any],
+                not_before: datetime | None = None, approval_id: str | None = None) -> Prepared:
+        """Every check of a submission, with the content as the job would hold it. Writes nothing (Mission 45: also the
+        preview asks here, so a preview never promises what a submission refuses)."""
         self._internal(p)
         if not p.roles & SUBMIT_ROLES:
             raise EngineError(403, "FORBIDDEN", f"one of the roles {sorted(SUBMIT_ROLES)} is required")
@@ -292,6 +307,15 @@ class PublishingEngine:
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
                                              "asset_sha256": asset_sha256, "content": content})):
                 raise EngineError(409, *bad)
+        return Prepared(brand, platform, acct["property_id"], ad, caps, content, not_before, aid, issues)
+
+    def submit(self, p: Principal, *, idempotency_key: str, account_id: str, asset_sha256: str, fmt: str,
+               content: dict[str, Any], content_version: int = 1, not_before: datetime | None = None,
+               approval_id: str | None = None) -> tuple[bool, dict[str, Any]]:
+        ready = self.prepare(p, account_id=account_id, asset_sha256=asset_sha256, fmt=fmt, content=content, not_before=not_before,
+                             approval_id=approval_id)
+        tenant, brand, platform, ad, aid = p.scope.tenant_id, ready.brand, ready.platform, ready.adapter, ready.approval_id
+        content, not_before = ready.content, ready.not_before
         bkey = billable_key(platform, account_id, asset_sha256, content_version)
         rsha = _sha({"account": account_id, "asset": asset_sha256, "format": fmt, "content": content,
                      "version": content_version, "not_before": not_before, "approval": approval_id})
@@ -326,15 +350,15 @@ class PublishingEngine:
                     " approval_id, not_before, state, automated, takeover_fence, synthetic, created_by, destination_ref)"
                     " VALUES (:j, :t, :b, :p, :pl, :a, :k, :bk, :rs, :h, :cv, :f, CAST(:c AS jsonb), :ap, :nb,"
                     " 'PENDING', :au, :fe, :syn, :u, :dest)"),
-                    {"j": jid, "t": tenant, "b": brand, "p": acct["property_id"], "pl": platform, "a": account_id,
+                    {"j": jid, "t": tenant, "b": brand, "p": ready.property_id, "pl": platform, "a": account_id,
                      "k": idempotency_key, "bk": bkey, "rs": rsha, "h": asset_sha256, "cv": content_version, "f": fmt,
                      "c": json.dumps(content, default=str), "ap": aid, "nb": not_before, "au": automated,
-                     "fe": int(tk["fence"]), "syn": caps.synthetic, "u": p.actor_id, "dest": dest})
+                     "fe": int(tk["fence"]), "syn": ready.capabilities.synthetic, "u": p.actor_id, "dest": dest})
                 job = self._job(conn, tenant, str(jid))
                 self._event(conn, job, "submitted", p.actor_id, state="PENDING",
                             detail={"account_id": account_id, "format": fmt, "asset_sha256": asset_sha256,
                                     "billable_key": bkey, "automated": automated,
-                                    "warnings": [i.code for i in issues if i.severity == "warning"]})
+                                    "warnings": [i.code for i in ready.issues if i.severity == "warning"]})
         except IntegrityError:
             raise EngineError(409, "IDEMPOTENCY_CONFLICT", "a concurrent submission holds this key") from None
         return True, job_view({k: v for k, v in job.items() if k != "tenant_id"})
@@ -409,8 +433,6 @@ class PublishingEngine:
 
     @staticmethod
     def _released(conn: Connection, job: dict[str, Any]) -> bool:
-        if job["platform"] != "whatsapp":
-            return False
         from brain_nexus.publishing.manual_release import open_release
 
         return open_release(conn, job["tenant_id"], job["job_id"]) is not None
@@ -644,6 +666,9 @@ class PublishingEngine:
                     job = self._set(conn, cur, p.actor_id, "RECONCILE_REQUIRED", "STALE_DELIVERY", "ambiguous")
         if job["state"] != "RECONCILE_REQUIRED":
             raise EngineError(409, "NOT_RECONCILABLE", f"publication job is {job['state']}")
+        with self.db.scoped(tenant, job["brand_id"]) as conn:
+            if self._released(conn, job):  # Mission 45: a lookup must never settle what a person is posting right now
+                return job_view({k: v for k, v in job.items() if k != "tenant_id"})
         ad = self.adapter(job["platform"])
         ctx = self._lookup_ctx(p, job, ad)
         r = ad.reconcile(ctx, platform_ref=job["platform_ref"])

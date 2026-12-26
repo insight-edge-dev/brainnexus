@@ -11,11 +11,14 @@ import type {
   CalendarExecutionSummary,
   ChannelConfigItem,
   ChannelConfigList,
+  PublicationJobList,
 } from "../../contracts/generated";
 import { MediaBadge } from "../m44/MediaBadge";
+import { ProgressBadge } from "../m44/ProgressBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
+import { publishingApi } from "../../lib/publishing-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
@@ -341,6 +344,7 @@ function EntryDetail({ entryId, onChanged, onClose }: { entryId: string; onChang
         </div>
         <div className="row">
           <EntryBadge status={e.status} />
+          <ProgressBadge p={e.publication_progress} />
           <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close entry"><Icon name="x" size={14} /></button>
         </div>
       </div>
@@ -557,6 +561,43 @@ function ConfigPanel({ brandId, config, onSaved }: { brandId: string; config: Ch
   );
 }
 
+/** Publications planned for this week, also those of pieces without a calendar entry. A plan is not a publication. */
+function PlannedPublications({ brandId, start }: { brandId: string; start: string }) {
+  const load = useCallback(() => (brandId ? publishingApi.jobs({ brand_id: brandId, limit: 500 }) : Promise.resolve({ items: [] })), [brandId]);
+  const { state } = useSandbox<PublicationJobList>("connected-sandbox", load);
+  const end = addDays(start, 7);
+  const rows = (state.data?.items ?? [])
+    .filter((j) => j.not_before && j.not_before.slice(0, 10) >= start && j.not_before.slice(0, 10) < end)
+    .sort((a, b) => (a.not_before ?? "").localeCompare(b.not_before ?? ""));
+  return (
+    <section className="card" data-testid="calendar-publications" aria-labelledby="calendar-publications-h">
+      <div className="card-head">
+        <div>
+          <h2 id="calendar-publications-h">Publications planned for this week</h2>
+          <p>Approved pieces with a planned time (UTC). Nothing goes out by itself: people release each one by hand.</p>
+        </div>
+      </div>
+      <div className="card-body">
+        {state.error ? <Notice tone="warn">The planned publications could not be read. {errText(state.error)}</Notice> : null}
+        {!state.data && !state.error ? <p className="small muted" role="status">Loading the planned publications…</p> : null}
+        {state.data && !rows.length ? <p className="small muted" style={{ margin: 0 }}>No publication is planned for this week.</p> : null}
+        {rows.length ? (
+          <ul className="list" style={{ margin: 0, padding: 0 }}>
+            {rows.map((j) => (
+              <li key={j.job_id} className="list-row" data-testid="calendar-publication">
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  {formatUtc(j.not_before)} · {platformLabel(j.platform)} · {String(j.content.title ?? j.content.text ?? "").slice(0, 90) || humanize(j.format)}
+                </span>
+                <ProgressBadge p={j.progress} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 /** Every channel with something in it; without any, the first of each platform. The rest open on request. */
 export function shownRows(config: ChannelConfigList["items"], entries: CalendarEntryList["items"], all: boolean): ChannelConfigList["items"] {
   if (all) return config;
@@ -609,7 +650,7 @@ function WeekGrid({ days, config, entries, selected, onSelect }: {
                       data-status={e.status}
                     >
                       <span className="mono small">{e.slot_local}</span> {e.topic}
-                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /> {e.media_status ? <MediaBadge of={e} /> : null}</span>
+                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /> {e.media_status ? <MediaBadge of={e} /> : null} <ProgressBadge p={e.publication_progress} /></span>
                     </button>
                   ))}
                 </td>
@@ -708,6 +749,7 @@ function ConnectedCalendar() {
           {items.length === 0 && <p className="small muted card-pad">No entries in this week yet. Propose a plan below or move to another week.</p>}
         </section>
 
+        <PlannedPublications brandId={brand} start={start} />
         {selected && <EntryDetail key={selected} entryId={selected} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlanPanel brandId={brand} start={start} onDone={refreshAll} />
         <AddEntryPanel brandId={brand} start={start} config={config.state.data.items} onDone={refreshAll} />

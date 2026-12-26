@@ -147,6 +147,13 @@ class YouTubeConnectionStore:
             raise YouTubeError(409, "REAL_CONNECTION_OFF", "connecting a YouTube channel is switched off on this server:"
                                " the connection to Google is not open yet, and nothing is simulated in production")
 
+    def _own_kind(self, c: dict[str, Any] | None) -> None:
+        """A real grant is never handed to the stand-in for Google, and a stand-in's grant never to Google."""
+        if c is not None and c["synthetic"] != self.transport.synthetic:
+            raise YouTubeError(409, "CONNECTION_OF_ANOTHER_KIND", "this channel was connected to the stand-in for Google; connect"
+                               " it again" if c["synthetic"] else "this channel is really connected, but connections to Google"
+                               " are switched off on this server")
+
     # ---- 1. start -------------------------------------------------------------------------------------------
     def start(self, p: Principal, account_id: str, *, redirect_uri: str | None,
               scopes: list[str] | None = None) -> dict[str, Any]:
@@ -154,7 +161,10 @@ class YouTubeConnectionStore:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
             acct = self._account(conn, tenant, account_id, p)
+            now = self._live_conn(conn, tenant, account_id)
         self._manager(p, acct["brand_id"])
+        if self.transport.synthetic:
+            self._own_kind(now)  # the stand-in never replaces a real connection
         if acct["status"] in ("disabled", "archived", "suspended"):
             raise YouTubeError(409, "ACCOUNT_NOT_CONNECTABLE", f"account is {acct['status']}")
         allow = self.redirect_allowlist()
@@ -177,6 +187,8 @@ class YouTubeConnectionStore:
         client_id = self.api().client_id
         if not client_id:
             raise YouTubeError(409, "GOOGLE_CLIENT_ID_ABSENT", "GOOGLE_CLIENT_ID is not configured (NOT READY)")
+        if not self.transport.synthetic and not self.config.present("GOOGLE_CLIENT_SECRET"):
+            raise YouTubeError(409, "GOOGLE_CLIENT_SECRET_ABSENT", "GOOGLE_CLIENT_SECRET is not configured (NOT READY)")
         self.vault()  # refuse early when tokens could not be stored
         pk, state = prepared.pkce_pair(), prepared.new_state()
         sid = uuid.uuid4()
@@ -315,6 +327,11 @@ class YouTubeConnectionStore:
             with self.db.scoped(tenant, brand) as conn:
                 acct = self._account(conn, tenant, account_id)
                 cur = self._live_conn(conn, tenant, account_id, lock=True)
+                if self.transport.synthetic:
+                    self._own_kind(cur)
+                elif cur and cur["synthetic"]:  # the stand-in's connection proves nothing about the real channel
+                    self._end(conn, vault, {**cur, "tenant_id": tenant}, p.actor_id, "REPLACED_BY_REAL_CONNECTION")
+                    cur = None
                 expected = cur["youtube_channel_id"] if cur else (
                     acct["handle"] if str(acct["handle"]).startswith("UC") and len(acct["handle"]) == 24 else None)
                 if expected and expected != ch["id"]:
@@ -346,12 +363,12 @@ class YouTubeConnectionStore:
                              "ti": (ch.get("title") or "")[:200] or None, "sc": sorted(granted), "rt": rt_ref,
                              "at": at_ref, "e": exp, "syn": self.transport.synthetic,
                              "tr": "mock" if self.transport.synthetic else "real", "u": p.actor_id})
-                # the account now carries the vault reference; synthetic authorization only (live OFF)
+                # the account now carries the vault reference. A real grant is an authorization, never a permission to publish.
                 conn.execute(text(
                     "UPDATE social_accounts SET credential_ref=:r, authorization_state=:au, status=CASE WHEN status IN"
                     " ('draft','pending_authorization') AND :syn THEN 'connected_synthetic' ELSE status END,"
                     " version=version+1, updated_at=now() WHERE tenant_id=:t AND account_id=:a"),
-                    {"r": rt_ref, "au": "authorized_synthetic" if self.transport.synthetic else "pending",
+                    {"r": rt_ref, "au": "authorized_synthetic" if self.transport.synthetic else "authorized",
                      "syn": self.transport.synthetic, "t": tenant, "a": account_id})
                 conn.execute(text("UPDATE youtube_oauth_sessions SET outcome='CONNECTED' WHERE session_id=:i"),
                              {"i": sid})
@@ -391,6 +408,7 @@ class YouTubeConnectionStore:
             c = self._live_conn(conn, tenant, account_id)
             if c is None:
                 raise YouTubeError(409, "ACCOUNT_NOT_CONNECTED", "no YouTube connection for this account")
+            self._own_kind(c)
             if c["status"] != "connected":
                 raise YouTubeError(409, "ACCOUNT_NEEDS_REAUTH", "the YouTube authorization must be renewed (reconnect)")
             if not force_refresh and c["access_expires_at"] and c["access_expires_at"] - REFRESH_SKEW > self.clock():
@@ -476,7 +494,8 @@ class YouTubeConnectionStore:
                                          b["code"].startswith("ACCOUNT_") for b in blockers)
         return {"account_id": account_id, "brand_id": acct["brand_id"], "account_status": acct["status"],
                 "connection": c, "healthy": healthy,
-                "readiness": "SANDBOX_PUBLISH_READY" if sandbox_ok else ("UNHEALTHY" if c else "NOT_CONNECTED"),
+                "readiness": "CONNECTED_PUBLISHING_OFF" if healthy and not c["synthetic"] else
+                "SANDBOX_PUBLISH_READY" if sandbox_ok else ("UNHEALTHY" if c else "NOT_CONNECTED"),
                 "live_enabled": False, "blockers": blockers, "config": self.config.readiness()["status"],
                 "transport": self.transport.name}
 
@@ -492,6 +511,15 @@ class YouTubeConnectionStore:
                     if account_in_scope(p, r["account_id"])]  # Mission 39 lane J
 
     # ---- 4. revoke ------------------------------------------------------------------------------------------
+    @staticmethod
+    def _end(conn: Connection, vault: TokenVault, c: dict[str, Any], actor: str, code: str) -> None:
+        for ref in (c["refresh_token_ref"], c["access_token_ref"]):
+            vault.destroy(conn, tenant_id=c["tenant_id"], ref=ref)
+        conn.execute(text(
+            "UPDATE youtube_connections SET status='revoked', refresh_token_ref=NULL, access_token_ref=NULL,"
+            " access_expires_at=NULL, revoked_by=:u, revoked_at=now(), last_health_code=:c, version=version+1,"
+            " updated_at=now() WHERE connection_id=:i"), {"u": actor, "c": code, "i": c["connection_id"]})
+
     def revoke(self, p: Principal, account_id: str, reason: str) -> dict[str, Any]:
         tenant = p.scope.tenant_id
         with self.db.scoped(tenant) as conn:
@@ -507,7 +535,7 @@ class YouTubeConnectionStore:
             except VaultError:
                 rt = None
         remote = "NOT_ATTEMPTED"
-        if rt:
+        if rt and c["synthetic"] == self.transport.synthetic:  # else only the stored grant is destroyed, and the record says so
             try:
                 remote = "REVOKED" if self.api().revoke(rt) else "REFUSED_BY_PROVIDER"
             except GoogleApiError as e:
@@ -516,13 +544,7 @@ class YouTubeConnectionStore:
             c = self._live_conn(conn, tenant, account_id, lock=True)
             if c is None:
                 raise YouTubeError(409, "CONCURRENT_UPDATE", "connection changed; reload")
-            vault.destroy(conn, tenant_id=tenant, ref=c["refresh_token_ref"])
-            vault.destroy(conn, tenant_id=tenant, ref=c["access_token_ref"])
-            conn.execute(text(
-                "UPDATE youtube_connections SET status='revoked', refresh_token_ref=NULL, access_token_ref=NULL,"
-                " access_expires_at=NULL, revoked_by=:u, revoked_at=now(), last_health_code=:c, version=version+1,"
-                " updated_at=now() WHERE connection_id=:i"),
-                {"u": p.actor_id, "c": f"REVOKED_{remote}"[:64], "i": c["connection_id"]})
+            self._end(conn, vault, {**c, "tenant_id": tenant}, p.actor_id, f"REVOKED_{remote}"[:64])
             conn.execute(text("UPDATE social_accounts SET authorization_state='revoked', credential_ref=NULL,"
                               " version=version+1, updated_at=now() WHERE tenant_id=:t AND account_id=:a"),
                          {"t": tenant, "a": account_id})

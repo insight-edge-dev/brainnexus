@@ -38,7 +38,7 @@ def script() -> dict:
 
 def piece(env, admin_engine, *, kind="HUMAN_PUBLICATION", decision="GO", files=1, synthetic=False, source="provider_generated",
           words_kind="real", approved_sha=None, account_brand=B, cleared=True, mime="image/png", with_script=True, late=False,
-          data=None, also=()):
+          data=None, also=(), state=None):
     """(approval id, channel, script, file bytes) of a finished production run."""
     s = script() if with_script else None
     aid, eid, made = uuid.uuid4(), uuid.uuid4(), []
@@ -50,7 +50,7 @@ def piece(env, admin_engine, *, kind="HUMAN_PUBLICATION", decision="GO", files=1
     shas = [hashlib.sha256(d).hexdigest() for d in made]
     sha = approved_sha or (piece_sha(s["sha256"], shas) if s else "1" * 64)
     account = WA._wa_account(admin_engine, f"m44from-{uuid.uuid4().hex[:8]}", brand=account_brand, prop=PROP if account_brand == B else None)
-    result = {"state": {"approval_id": str(aid), "payload_sha256": sha, "draft_wording": [], **({"script": s} if s else {})},
+    result = {"state": {"approval_id": str(aid), "payload_sha256": sha, "draft_wording": [], **({"script": s} if s else {}), **(state or {})},
               "stages": [{"index": 6, "key": "script_generation", "status": "PASS", "provenance": {"kind": words_kind}},
                          {"index": 14, "key": "video_composition", "status": "PASS",
                           "evidence": {"design": {"main_sha256": shas, "media_origin": "REAL_AI_GENERATED"}},
@@ -154,7 +154,10 @@ def test_a_file_without_rights_is_stopped_by_the_release(env, admin_engine):  # 
     ({"approved_sha": "9" * 64}, "OTHER_WORDS"),
     ({"words_kind": "deterministic"}, "SAMPLE_WORDS"),
     ({"with_script": False}, "SAMPLE_WORDS"),
-    ({"files": 2}, "NOT_ONE_FILE"),
+    ({"files": 0}, "ORIGIN_NOT_RECORDED"),  # a run that lost its files is not a text-only piece
+    ({"files": 2, "mime": "video/mp4"}, "FILES_NOT_A_CAROUSEL"),
+    ({"files": 21}, "FILES_NOT_A_CAROUSEL"),
+    ({"mime": "application/pdf"}, "FILE_TYPE_NOT_SUPPORTED"),
     ({"late": True}, "NOT_APPROVED_FOR_PUBLICATION"),
     ({"mime": "text/vtt"}, "FILE_TYPE_NOT_SUPPORTED"),
 ])

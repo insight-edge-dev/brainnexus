@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -61,7 +61,7 @@ LIMITS: tuple[Limit, ...] = (
 LIMIT = {(x.platform, x.field): x for x in LIMITS}
 YT_PRIVACY = ("public", "unlisted", "private")
 YT_MIME = re.compile(r"^(video/[a-z0-9.+-]+|application/octet-stream)$")
-WA_MEDIA = ("none", "image", "video", "document", "audio", "poll")  # sandbox work-order kinds; support PENDING
+WA_MEDIA = ("none", "image", "album", "video", "document", "audio", "poll")  # sandbox work-order kinds; support PENDING
 
 
 class Issue(BaseModel):
@@ -94,6 +94,10 @@ class YouTubeMetadata(BaseModel):
     # 2026-12-22): the channel owner's disclosure of realistic altered or synthetic content. The engine requires an
     # explicit decision before upload (policy), the format check only warns.
     contains_synthetic_media: bool | None = None
+    # Mission 45: paidProductPlacementDetails.hasPaidProductPlacement. A person decides; without a decision nothing is sent
+    # about it. ``language``: the language of the words and the voice (snippet.defaultLanguage, defaultAudioLanguage)
+    paid_promotion: bool | None = None
+    language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
     thumbnail_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     thumbnail_mime: Literal["image/jpeg", "image/png"] | None = None
     # Mission 43: a caption track (SRT or WebVTT file in the media store), added with captions.insert after the upload
@@ -115,8 +119,10 @@ class YouTubeMetadata(BaseModel):
 class WhatsAppUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(default="", max_length=20000)
-    media_type: Literal["none", "image", "video", "document", "audio", "poll"] = "none"
+    media_type: Literal["none", "image", "album", "video", "document", "audio", "poll"] = "none"
     media_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    # Mission 45: the pictures of a carousel in their order; only with media_type "album"
+    media_sha256s: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=20)
     poll_question: str | None = Field(default=None, max_length=2000)
     poll_options: list[str] = Field(default_factory=list, max_length=100)
 
@@ -227,6 +233,10 @@ def validate_whatsapp(u: WhatsAppUpdate) -> FormatResult:
     if u.media_type in ("image", "video", "document", "audio") and not u.media_sha256:
         out.append(Issue(code="MEDIA_HASH_REQUIRED", field="media_sha256", severity="error",
                          message="a media update references the exact asset hash"))
+    if (u.media_type == "album") != bool(u.media_sha256s) or (u.media_type == "album" and (
+            u.media_sha256 or len(set(u.media_sha256s)) != len(u.media_sha256s) or len(u.media_sha256s) < 2)):
+        out.append(Issue(code="ALBUM_FILES", field="media_sha256s", severity="error",
+                         message="an album names two or more different pictures in order; nothing else names several files"))
     if u.media_type == "poll":
         if not (u.poll_question or "").strip():
             out.append(Issue(code="REQUIRED", field="poll_question", severity="error", message="a poll needs a question"))

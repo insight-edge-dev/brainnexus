@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.core.contracts import Scope, UtcTimestamp
 
 Sha256 = str
@@ -542,6 +543,7 @@ class CalendarEntryOut(ResponseModel):
     language: str | None = None  # Mission 44
     test_run: bool = False  # Mission 44
     media_status: MediaStatus | None = None  # Mission 44: of the files made for it; None: none yet
+    publication_progress: JobProgress | None = None  # Mission 45: the publication job of its piece, in plain words; None: none yet
     synthetic: Literal[True] = True
 
 

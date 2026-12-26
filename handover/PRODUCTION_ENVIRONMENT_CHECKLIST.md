@@ -184,9 +184,11 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `BN_YOUTUBE_TOKEN_KEY_ID` | name of the grant key | O | config | no | installer | short name | `yt-token-k1` | `yt-token-k1` |
 | `BN_YOUTUBE_DAILY_UNITS`, `BN_YOUTUBE_DAILY_UPLOADS` | daily quota of the Google project | O | config | no | quota page of the project | numbers | `10000, 100` | `10000`, `100` |
 | `BN_YOUTUBE_REAL_TRANSPORT` | real calls to Google | OFF | config | no | nobody | `0` or absent | `0` | correct; `1` changes nothing while real calls are off |
+| `BN_YOUTUBE_CONNECT_ENABLED` | a person may connect a real channel | OFF | deploy | no | named security review first | `0` or `1`, only with `compose.youtube-connect.yml` | `0` | connecting is refused; publishing stays off with `1` too |
+| `BN_YOUTUBE_CONNECT_SECRETS_FILE` | where the API finds the Google client and the grant key | O | deploy | no | template | path of `youtube-connect.env` | `/etc/brain-nexus/secrets/youtube-connect.env` | the overlay does not start |
 | `BN_PUBLISHER_SECRETS_FILE` | where the publisher finds its key | O | deploy | no | template | path of `publisher.env` | `/etc/brain-nexus/secrets/publisher.env` | `/etc/brain-nexus/secrets/publisher.env` |
 
-Credentials: groups 1 and 2. **No channel can be connected on production today**, and no file yet gives the token key to the API alone.
+Credentials: groups 1 and 2. **No channel can be connected on production today**: the switch `BN_YOUTUBE_CONNECT_ENABLED` is off. `youtube-connect.env` gives the token key to the API alone.
 
 ## 8. Workers
 

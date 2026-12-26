@@ -1,9 +1,12 @@
 """From a piece a person approved for publication to its WhatsApp job (Mission 44; PROPOSED, beyond RC4).
 
-The job carries exactly the approved words and the one finished file: nothing is typed, shortened or chosen here. Its hash is
+The job carries exactly the approved words and the finished files: nothing is typed, shortened or chosen here. Its hash is
 the hash of the approval, which covers the words of the script and the finished files (``production_script.piece_sha``). Making
 the job opens nothing: it waits, the engine keeps its hands off it, and only a manual release (ADR-0075, closed by default) can
 let a person post it.
+
+Mission 45: a carousel is one job with its pictures in the order of the piece; a piece that was made as text only
+(``media_status.TEXT_ONLY``) is a job without a file. A run that merely lost its files is neither.
 """
 
 from __future__ import annotations
@@ -22,7 +25,8 @@ from brain_nexus.memory import revocation
 from brain_nexus.publishing.engine.service import EngineError, PublishingEngine
 
 FORMAT = "channel_update"
-KIND = {"image": "image", "video": "video", "audio": "audio", "application/pdf": "document"}
+KIND = {"image": "image", "video": "video", "audio": "audio"}  # no PDF: WhatsApp does not let one be shared to a channel
+MAX_PICTURES = 20
 NOT_POSTED = ("CANCELLED", "FAILED_TERMINAL")  # such a job ended without a post: the piece may be planned again
 
 
@@ -34,9 +38,10 @@ def piece(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[s
         "SELECT execution_id, result->'state'->'script' AS script, jsonb_path_query_first(result,"
         " '$.stages[*].evidence.design.chapters') AS chapters, jsonb_path_query_first(result,"
         " '$.stages[*].evidence.design.main_sha256') AS main, jsonb_path_exists(result, '$.stages[*] ? (@.key =="
-        " \"script_generation\").provenance ? (@.kind == \"real\")') AS real_words FROM brain_executions WHERE tenant_id=:t"
+        " \"script_generation\").provenance ? (@.kind == \"real\")') AS real_words, result->'state'->>:x = 'true' AS text_only FROM brain_executions WHERE tenant_id=:t"
         " AND brand_id=:b AND objective->>'kind'='production_run_b9c' AND result->'state'->>'approval_id'=:a"
-        " ORDER BY created_at DESC LIMIT 1"), {"t": tenant, "b": brand, "a": str(approval_id)}).mappings().first()
+        " ORDER BY created_at DESC LIMIT 1"), {"t": tenant, "b": brand, "a": str(approval_id), "x": media_status.TEXT_ONLY}
+        ).mappings().first()
     script, main = (json.loads(x) if isinstance(x, str) else x for x in (r["script"], r["main"])) if r else (None, None)
     if not isinstance(script, dict) or not r["real_words"]:
         return None
@@ -44,12 +49,13 @@ def piece(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[s
     sha = hashlib.sha256(words.encode("utf-8")).hexdigest()
     chapters = json.loads(r["chapters"]) if isinstance(r["chapters"], str) else r["chapters"]
     return {"run_id": str(r["execution_id"]), "text": words, "text_sha256": sha, "files": files, "sha256": piece_sha(sha, files),
-            "script": script, "chapters": [(int(a), str(t)) for a, t in chapters or []]}
+            "text_only": bool(r["text_only"]) and not files, "script": script, "chapters": [(int(a), str(t)) for a, t in chapters or []]}
 
 
-def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sha: str, file_sha: str | None,
-            post: str = "WhatsApp update") -> tuple[str, str] | None:
-    """Why these words and this file are not the approved piece. Asked when the job is made and by every step of a release."""
+def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sha: str, files: list[str],
+            one_file: str | None = None) -> tuple[str, str] | None:
+    """Why these words and these files, in this order, are not the approved piece. Asked when the job is made and by every
+    step of a release. ``one_file``: the name of a post that carries exactly one file."""
     p = piece(conn, tenant, brand, approval_id)
     if p is None:
         return "SAMPLE_WORDS", "The words of this piece are sample text. Only words written for a real piece can be posted."
@@ -57,19 +63,23 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, text_sh
                             {"a": uuid.UUID(str(approval_id))}).scalar()
     if text_sha != p["text_sha256"] or p["sha256"] != approved:
         return "CONTENT_CHANGED", "The words changed after the approval. The piece must be approved again."
-    if len(p["files"]) != 1:
-        return "NOT_ONE_FILE", (f"This piece has {len(p['files'])} finished files. One {post} carries one file."
-                                if p["files"] else "This piece has no finished file.")
-    if file_sha != p["files"][0]:
-        return "CONTENT_CHANGED", "The file is not the finished file that was approved. The piece must be approved again."
-    st = media_status.of(conn, tenant, brand, [file_sha], run_id=p["run_id"])[file_sha]
-    if st["release"] != "APPROVED_FOR_PUBLICATION":
-        return st["code"] or "NOT_APPROVED_FOR_PUBLICATION", st["reason"] or media_status.WAITING
+    if not p["files"] and (one_file or not p["text_only"]):
+        return "NOT_ONE_FILE" if one_file else "FILES_MISSING", "This piece has no finished file."
+    if one_file and len(p["files"]) != 1:
+        return "NOT_ONE_FILE", f"This piece has {len(p['files'])} finished files. One {one_file} carries one file."
+    if files != p["files"]:
+        return "CONTENT_CHANGED", ("The files are not the finished files that were approved, in their order. The piece must be"
+                                   " approved again.")
+    found = media_status.of(conn, tenant, brand, files, run_id=p["run_id"])
+    for st in (found[f] for f in files) if files else [media_status.of_approval(conn, tenant, brand, approval_id)]:
+        if st is None or st["release"] != "APPROVED_FOR_PUBLICATION":
+            st = st or {"code": None, "reason": None}
+            return st["code"] or "NOT_APPROVED_FOR_PUBLICATION", st["reason"] or media_status.WAITING
     return None
 
 
-def approved(conn: Connection, engine: PublishingEngine, tenant: str, brand: str, row: dict[str, Any], post: str
-             ) -> dict[str, Any]:
+def approved(conn: Connection, engine: PublishingEngine, tenant: str, brand: str, row: dict[str, Any],
+             one_file: str | None = None) -> dict[str, Any]:
     """The approved piece, or the first reason in plain words why it cannot become a job on any platform."""
     aid = row["approval_id"]
 
@@ -89,20 +99,25 @@ def approved(conn: Connection, engine: PublishingEngine, tenant: str, brand: str
     if AD.publish_authorization(conn, row, row["asset_sha256"], regulated_slugs=engine.settings.regulated_properties):
         no("APPROVAL_NOT_VALID", "The approval expired or is not complete. The piece must be approved again.")
     p = piece(conn, tenant, brand, aid)
-    if (bad := refusal(conn, tenant, brand, aid, p["text_sha256"] if p else "", p["files"][0] if p and p["files"] else None, post)):
+    if (bad := refusal(conn, tenant, brand, aid, p["text_sha256"] if p else "", p["files"] if p else [], one_file)):
         no(*bad)
     assert p is not None
     return p
 
 
 def _check(conn: Connection, engine: PublishingEngine, tenant: str, brand: str, row: dict[str, Any]) -> dict[str, Any]:
-    p = approved(conn, engine, tenant, brand, row, "WhatsApp update")
-    mime = str(conn.execute(text("SELECT mime_type FROM media_assets WHERE tenant_id=:t AND brand_id=:b AND sha256=:s LIMIT 1"),
-                            {"t": tenant, "b": brand, "s": p["files"][0]}).scalar() or "")
-    kind = KIND.get(mime) or KIND.get(mime.split("/", 1)[0])
-    if kind is None:
-        raise EngineError(409, "FILE_TYPE_NOT_SUPPORTED", "WhatsApp cannot show a file of this kind.")
-    return {**p, "file": p["files"][0], "media_type": kind}
+    p = approved(conn, engine, tenant, brand, row)
+    mimes = {r[0]: str(r[1] or "") for r in conn.execute(text("SELECT sha256, mime_type FROM media_assets WHERE tenant_id=:t"
+                                                              " AND brand_id=:b AND sha256 = ANY(:s)"),
+                                                         {"t": tenant, "b": brand, "s": p["files"]})}
+    kinds = [KIND.get(mimes.get(f, "").split("/", 1)[0]) for f in p["files"]]
+    if None in kinds:
+        raise EngineError(409, "FILE_TYPE_NOT_SUPPORTED", "WhatsApp cannot show a file of this kind in a channel.")
+    if len(kinds) > 1 and (set(kinds) != {"image"} or len(kinds) > MAX_PICTURES or len(set(p["files"])) != len(kinds)):
+        raise EngineError(409, "FILES_NOT_A_CAROUSEL", f"Several files are only possible as a carousel of 2 to {MAX_PICTURES}"
+                          " different pictures.")
+    return {**p, "media": {"media_type": "none"} if not kinds else {"media_type": "album", "media_sha256s": p["files"]}
+            if len(kinds) > 1 else {"media_type": kinds[0], "media_sha256": p["files"][0]}}
 
 
 def read(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str, platform: str,
@@ -154,7 +169,7 @@ def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
                              platform="whatsapp", channel="WhatsApp", check=_check)
     return engine.submit(
         p, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=got["sha256"], fmt=FORMAT,
-        content={"text": got["text"], "media_type": got["media_type"], "media_sha256": got["file"]},
+        content={"text": got["text"], **got["media"]},
         content_version=version, approval_id=str(row["approval_id"]))
 
 

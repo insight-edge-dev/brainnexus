@@ -1,33 +1,50 @@
 "use client";
 
 /**
- * Manual release of one WhatsApp update (Mission 44; PROPOSED ADR-0075; closed by default). Three people take part: an
- * independent reviewer, the person who gives the GO, and the person who posts. The backend decides everything; this page
- * shows where the release stands and offers the one next step.
+ * Release by hand of one WhatsApp update or one private YouTube upload (Mission 44, 45; PROPOSED ADR-0075; closed by default).
+ * Three people take part: an independent reviewer, the person who gives the GO, and the person who posts. The backend decides
+ * everything; this page shows where the release stands and offers the one next step.
  */
 import { useCallback, useState } from "react";
 import type { ReleaseStatus } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { releaseApi, whatsappApi } from "../../lib/whatsapp-client";
+import { youtubeApi } from "../../lib/publishing-client";
+import { releaseApi, whatsappApi, type ReleasePlatform } from "../../lib/whatsapp-client";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { Notice } from "../ui/primitives";
 
+/** What is said differently for each platform. */
+const SAYS = {
+  whatsapp: {
+    title: "Release for one real post", closed: "Real posting is closed here.", done: "Posted.", not: "Not posted",
+    channel: "https://whatsapp.com/channel/…", link: "Link of the new update", example: (channel?: string) => `${channel}/…`,
+    seen: "When you saw it in the channel", record: "Record the post", recorded: "The post is recorded.", go: "Give the GO for one post",
+  },
+  youtube: {
+    title: "Release for one private upload", closed: "Real uploads are closed here.", done: "Uploaded as a private video.", not: "Not uploaded",
+    channel: "https://www.youtube.com/channel/UC…", link: "Link of the uploaded video", example: () => "https://youtu.be/…",
+    seen: "When you saw it in YouTube Studio", record: "Record the upload", recorded: "The upload is recorded. The video is private.", go: "Give the GO for one upload",
+  },
+} as const;
 const STAGE: Record<string, string> = {
   REQUESTED: "Waiting for the independent reviewer.",
   REVIEWED: "Reviewed. Waiting for the GO of the release approver.",
   GO: "GO given. The publisher can open the work order.",
-  PLACED: "The work order is open. Post once, then record the link.",
+  PLACED: "The work order is open. Publish once, then record the link.",
   CLOSED: "Closed.",
   REVOKED: "Stopped by a person.",
   EXPIRED: "Expired. Start again.",
 };
-const STEP: Record<string, string> = { REQUEST: "Asked for", REVIEW: "Reviewed", GO: "GO given", PLACE: "Work order opened", RECEIPT: "Posted, link recorded", NOT_PLACED: "Not posted", REVOKE: "Stopped" };
+const STEP: Record<string, string> = { REQUEST: "Asked for", REVIEW: "Reviewed", GO: "GO given", PLACE: "Work order opened", RECEIPT: "Published by hand, link recorded", NOT_PLACED: "Not published", REVOKE: "Stopped" };
 
-export function ManualRelease({ jobId, version, roles, onDone }: { jobId: string; version: number; roles: string[] | null; onDone: () => void }) {
+export function ManualRelease({ platform, jobId, version, roles, onDone }: { platform: ReleasePlatform; jobId: string; version: number; roles: string[] | null; onDone: () => void }) {
   const act = useAction();
-  const load = useCallback(() => releaseApi.status(jobId), [jobId, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const api = releaseApi(platform);
+  const say = SAYS[platform];
+  const [hidden, setHidden] = useState(false); // YouTube: the person confirms that the video is private
+  const load = useCallback(() => releaseApi(platform).status(jobId), [platform, jobId, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const { state: st, refresh: reload } = useSandbox<ReleaseStatus>("connected-sandbox", load);
   const [f, setF] = useState({ link: "", ref: "", sha: "", reason: "", at: "" });
   if (st.error) return <ActionError error={st.error} testId="wa-release-error" />;
@@ -47,38 +64,39 @@ export function ManualRelease({ jobId, version, roles, onDone }: { jobId: string
   const done = (ok: boolean) => {
     if (!ok) return;
     setF({ link: "", ref: "", sha: "", reason: "", at: "" });
+    setHidden(false);
     reload();
     onDone();
   };
   const go = () =>
     act
       .run(async () => {
-        if (step === "request") return void (await releaseApi.request(jobId, { channel_url: f.link.trim(), reason: f.reason.trim() }));
+        if (step === "request") return void (await api.request(jobId, { channel_url: f.link.trim(), reason: f.reason.trim() }));
         if (!r) return;
         if (step === "receipt") {
-          await releaseApi.receipt(r.release_id, { placement_url: f.link.trim(), observed_at: new Date(f.at).toISOString(), asset_sha256: r.asset_sha256, note: f.reason.trim() });
-          return "The post is recorded.";
+          await api.receipt(r.release_id, { placement_url: f.link.trim(), observed_at: new Date(f.at).toISOString(), asset_sha256: r.asset_sha256, note: f.reason.trim(), visibility: platform === "youtube" ? "private" : null });
+          return say.recorded;
         }
         // what the person saw is what gets signed: the package is read again and compared by the backend
-        const p = await whatsappApi.contentPackage(jobId);
+        const p = await (platform === "youtube" ? youtubeApi : whatsappApi).contentPackage(jobId);
         const seen = { asset_sha256: p.asset_sha256, content_sha256: p.content_sha256, reason: f.reason.trim() };
-        if (step === "place") await releaseApi.place(r.release_id, seen);
-        else await releaseApi.sign(r.release_id, step === "go" ? "go" : "review", { ...seen, evidence_ref: f.ref.trim(), evidence_sha256: f.sha.trim() });
+        if (step === "place") await api.place(r.release_id, seen);
+        else await api.sign(r.release_id, step === "go" ? "go" : "review", { ...seen, evidence_ref: f.ref.trim(), evidence_sha256: f.sha.trim() });
       })
       .then(done);
-  const missing = f.reason.trim().length < 3 || ((step === "request" || step === "receipt") && !f.link.trim()) || (step === "receipt" && !f.at) || ((step === "review" || step === "go") && (!f.ref.trim() || !/^[0-9a-f]{64}$/.test(f.sha.trim())));
+  const missing = f.reason.trim().length < 3 || ((step === "request" || step === "receipt") && !f.link.trim()) || (step === "receipt" && (!f.at || (platform === "youtube" && !hidden))) || ((step === "review" || step === "go") && (!f.ref.trim() || !/^[0-9a-f]{64}$/.test(f.sha.trim())));
   return (
     <section className="stack" data-testid="wa-release" data-open={s.open} data-state={state ?? "NONE"} aria-labelledby={`wa-rl-${jobId}`}>
-      <h3 id={`wa-rl-${jobId}`}>Release for one real post</h3>
+      <h3 id={`wa-rl-${jobId}`}>{say.title}</h3>
       {s.open ? null : (
         <div data-testid="wa-release-closed">
-          <Notice tone="info">Real posting is closed here. {s.reasons.map((x) => x.message).join(" ")}</Notice>
+          <Notice tone="info">{say.closed} {s.reasons.map((x) => x.message).join(" ")}</Notice>
         </div>
       )}
       {r ? (
         <>
           <p>
-            {r.outcome === "PUBLISHED" ? "Posted. " : r.outcome === "NOT_PLACED" ? "Not posted. " : ""}
+            {r.outcome === "PUBLISHED" ? `${say.done} ` : r.outcome === "NOT_PLACED" ? `${say.not}. ` : ""}
             {STAGE[r.state]} {["REQUESTED", "REVIEWED", "GO"].includes(r.state) ? `Valid until ${formatUtc(r.expires_at)}.` : ""}
           </p>
           <ul className="small">
@@ -98,19 +116,24 @@ export function ManualRelease({ jobId, version, roles, onDone }: { jobId: string
             if (!missing && !block && !act.busy) void go();
           }}
         >
-          {step === "request" ? field("link", "Link of the channel", { placeholder: "https://whatsapp.com/channel/…" }) : null}
+          {step === "request" ? field("link", "Link of the channel", { placeholder: say.channel }) : null}
           {step === "review" || step === "go" ? field("ref", "Where the signed record is kept") : null}
           {step === "review" || step === "go" ? field("sha", "SHA-256 of the signed record") : null}
-          {step === "receipt" ? field("link", "Link of the new update", { placeholder: `${r?.channel_url}/…` }) : null}
-          {step === "receipt" ? field("at", "When you saw it in the channel", { type: "datetime-local" }) : null}
+          {step === "receipt" ? field("link", say.link, { placeholder: say.example(r?.channel_url) }) : null}
+          {step === "receipt" ? field("at", say.seen, { type: "datetime-local" }) : null}
+          {step === "receipt" && platform === "youtube" ? (
+            <label className="check-row">
+              <input type="checkbox" data-testid="wa-release-private" checked={hidden} onChange={(e) => setHidden(e.target.checked)} /> I looked in YouTube Studio: the video is set to Private
+            </label>
+          ) : null}
           {field("reason", step === "receipt" ? "Note" : "Reason")}
           <div className="btn-row">
             <button type="submit" className="btn btn-sm btn-primary" data-testid="wa-release-next" disabled={act.busy || missing || !!block}>
-              {step === "request" ? "Ask for the release" : step === "review" ? "Record my independent review" : step === "go" ? "Give the GO for one post" : step === "place" ? "Open the work order" : "Record the post"}
+              {step === "request" ? "Ask for the release" : step === "review" ? "Record my independent review" : step === "go" ? say.go : step === "place" ? "Open the work order" : say.record}
             </button>
             {r && (step === "receipt" || step === "review" || step === "go" || step === "place") ? (
-              <button type="button" className="btn btn-sm btn-danger" data-testid="wa-release-stop" disabled={act.busy || f.reason.trim().length < 3} onClick={() => void act.run(async () => void (await releaseApi.stop(r.release_id, step === "receipt" ? "not-placed" : "revoke", f.reason.trim()))).then(done)}>
-                {step === "receipt" ? "Not posted" : "Stop this release"}
+              <button type="button" className="btn btn-sm btn-danger" data-testid="wa-release-stop" disabled={act.busy || f.reason.trim().length < 3} onClick={() => void act.run(async () => void (await api.stop(r.release_id, step === "receipt" ? "not-placed" : "revoke", f.reason.trim()))).then(done)}>
+                {step === "receipt" ? say.not : "Stop this release"}
               </button>
             ) : null}
           </div>

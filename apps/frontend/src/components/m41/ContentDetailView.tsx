@@ -30,7 +30,7 @@ import {
   versionAssets,
 } from "../../lib/content-client";
 import { captionFile } from "../../lib/captions";
-import { formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
+import { formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
 import { roleName } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
 import { automationsApi, intentKey, microcredits, registerErrorText } from "../../lib/multiclient-client";
@@ -43,7 +43,11 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { MediaBadge } from "../m44/MediaBadge";
+import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
+import { YT_METRIC_LABEL } from "../../lib/publishing-client";
+import { PlanYouTube } from "../m44/PlanYouTube";
+import { ProgressBadge } from "../m44/ProgressBadge";
 import { ProviderOrders } from "../m44/ProviderOrders";
 import { StoryboardPanel } from "../m44/Storyboard";
 import { LifecycleStrip } from "../m43/Lifecycle";
@@ -187,6 +191,7 @@ function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: st
         <div className="stack" style={{ gap: "0.35rem", minWidth: 0 }}>
           <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
             <LifecycleBadge status={d.selected_status} label={d.selected_status_label} testId="content-status-badge" />
+            {latest ? <ProgressBadge p={d.publication_progress} /> : null}
             {d.stalled && latest ? <span className="badge badge-warn">stalled</span> : null}
             <MediaBadge of={d} long />
             <span className="small muted">
@@ -940,18 +945,6 @@ function ApprovalCard({ d }: { d: ContentItemDetail }) {
   );
 }
 
-const JOB_WORDS: Record<string, string> = {
-  PENDING: "Waiting to be delivered",
-  DELIVERING: "Being delivered",
-  PUBLISHED: "Delivered",
-  FAILED_RETRYABLE: "Failed, will be tried again",
-  FAILED_TERMINAL: "Failed",
-  RECONCILE_REQUIRED: "Result not known: checked with the platform before anything is sent again",
-  DENIED: "Refused by a safety check",
-  HELD: "On hold",
-  CANCELLED: "Cancelled",
-};
-
 /** Every attempt to deliver this version, newest first. A simulated delivery never counts as a publication. */
 function PublicationHistory({ jobs }: { jobs: ContentItemDetail["publication"]["jobs"] }) {
   const rows = [...jobs].sort((x, y) => (y.updated_at ?? "").localeCompare(x.updated_at ?? ""));
@@ -962,8 +955,8 @@ function PublicationHistory({ jobs }: { jobs: ContentItemDetail["publication"]["
         <ol className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
           {rows.map((j) => (
             <li key={j.job_id} data-testid="content-publication-job" data-state={j.state} data-synthetic={j.synthetic}>
-              {humanize(j.platform)}: {JOB_WORDS[j.state] ?? humanize(j.state)}
-              {j.synthetic ? " (simulated, not a publication)" : ""}
+              {platformLabel(j.platform)}: <strong>{j.progress.label}</strong>. {j.progress.text}
+              {j.planned_for ? ` Planned for ${formatUtc(j.planned_for)}.` : ""}
               <span className="muted">
                 {" "}
                 · {j.updated_at ? formatUtc(j.updated_at) : "time not reported"} · {j.attempts} attempt{j.attempts === 1 ? "" : "s"}
@@ -1010,7 +1003,7 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
             <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
               {p.verified.map((v) => (
                 <li key={v.job_id}>
-                  Published on {v.platform} ({v.platform_ref}) · {formatUtc(v.published_at)}
+                  {v.progress.label} on {platformLabel(v.platform)} ({v.platform_ref}) · {formatUtc(v.published_at)}
                 </li>
               ))}
             </ul>
@@ -1022,12 +1015,25 @@ function ScheduleCard({ d, own, onDone }: { d: ContentItemDetail; own: boolean; 
           )}
         </div>
         {own ? <PlanWhatsApp d={d} onDone={onDone} /> : null}
+        {own ? <PlanYouTube d={d} onDone={onDone} /> : null}
         <PublicationHistory jobs={p.jobs} />
         <div data-testid="content-performance">
           <strong className="small">Performance</strong>
           <p className="small muted" style={{ margin: 0 }}>
-            {d.performance.verified_analytics ? "Verified analytics." : "Not reported: no verified platform analytics exist."} {d.performance.reason ?? ""}
+            {d.performance.verified_analytics ? "Reported by the platform." : "Not reported: no verified platform analytics exist."} {d.performance.reason ?? ""}
           </p>
+          {d.performance.figures.map((f) => (
+            <div key={`${f.job_id}-${f.source}`} className="small" data-testid="content-figures">
+              {platformLabel(f.platform)}, {f.period_start} to {f.period_end} {f.synthetic ? <span className="badge badge-warn">practice figures, not real</span> : null}
+              <ul style={{ margin: 0, paddingLeft: "1rem" }}>
+                {f.metrics.map((m) => (
+                  <li key={m.metric}>
+                    {YT_METRIC_LABEL[m.metric] ?? humanize(m.metric)}: {metricText(m.metric, m.value)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           {d.performance.observations.length ? (
             <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
               {d.performance.observations.map((o) => (

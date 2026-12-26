@@ -39,11 +39,13 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
+from brain_nexus.publishing import progress
+from brain_nexus.publishing.progress import WORDS as PROGRESS
 
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0061_owner_test_budget"
+SCHEMA_REVISION = "0064_youtube_release"
 
 
 def run_root(key: str) -> str:
@@ -204,6 +206,18 @@ class Facts:
     schedule_state: str | None = None        # schedule_intents.state (PREPARED/CANCELLED/SUPERSEDED)
     publications: tuple[tuple[str, bool, bool], ...] = ()  # (state, synthetic, verified: platform_ref + receipt)
     stalled: bool = False
+    progress: str | None = None              # publishing.progress: where the leading publication job stands
+
+
+# what has to happen before a planned publication goes out (publishing.progress)
+NEXT_STEP = {"PLANNED": "people release it by hand", "WAITING_FOR_RELEASE": "people release it by hand",
+             "RELEASED": "the publisher posts it once and records the link"}
+
+
+def _verified(pb: dict[str, Any]) -> bool:
+    """A real publication that the public can see, with its reference and its receipt."""
+    return bool(pb["state"] == "PUBLISHED" and not pb["synthetic"] and pb["platform_ref"] and pb["has_receipt"]
+                and not pb["private"])
 
 
 def derive(f: Facts) -> tuple[str, str, str | None]:
@@ -224,9 +238,11 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     for state, synthetic, verified in f.publications:
         if state == "PUBLISHED" and not synthetic and verified:
             return "published", "a verified platform receipt is recorded", None
+    if f.progress == "UPLOADED_PRIVATE":
+        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube"
     for state, synthetic, _ in f.publications:
         if state in ("PENDING", "DELIVERING", "RECONCILE_REQUIRED") and not synthetic:
-            return "publishing", f"publication job {state}", None
+            return "publishing", PROGRESS[f.progress][1] if f.progress else f"publication job {state}", None
     if f.automation_status == "cancelled":
         return "cancelled", _explain(f.automation_error) or "the automation run was cancelled", None
     by = {i: (k, s, r) for i, k, s, r in f.stages}
@@ -242,6 +258,11 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     if f.revision_feedback and f.approval != "GO":
         return "revision_required", f.revision_feedback, "regenerate a new version"
     if f.approval == "GO":
+        if f.progress in NEXT_STEP:
+            return "scheduled", PROGRESS[f.progress][1], NEXT_STEP[f.progress]
+        if f.progress in ("FAILED", "NOT_POSTED", "UNKNOWN"):
+            return "approved", f"approved; {PROGRESS[f.progress][0].lower()}: {PROGRESS[f.progress][1]}", \
+                "a person looks at the publication job"
         s17 = by.get(17)
         if s17 and s17[1] == "PASS" and f.schedule_state == "PREPARED":
             return "scheduled", "a schedule intent is prepared; live publishing is OFF, so nothing is published", None
@@ -467,10 +488,13 @@ class ContentCenter:
                 " FROM schedule_intents WHERE tenant_id=:t AND intent_id = ANY(:i)"),
                 {"t": tid, "i": iids}).mappings()} if iids else {}
             pubs = [dict(r) for r in conn.execute(text(
-                "SELECT job_id, brand_id, platform, account_id, state, approval_id, asset_sha256, platform_ref,"
-                " receipt IS NOT NULL AS has_receipt, synthetic, attempts, last_code, created_at, updated_at"
+                "SELECT job_id, brand_id, platform, account_id, state, approval_id, asset_sha256, platform_ref, not_before,"
+                " receipt IS NOT NULL AS has_receipt, receipt->>'privacy_status' = 'private' AS private, synthetic,"
+                " attempts, last_code, created_at, updated_at"
                 " FROM publication_jobs WHERE tenant_id=:t AND (approval_id = ANY(:a) OR asset_sha256 = ANY(:s))"),
                 {"t": tid, "a": aids, "s": shas}).mappings()] if (aids or shas) else []
+            stands = progress.of_jobs(conn, tid, [pb["job_id"] for pb in pubs])
+            pubs = [{**pb, "progress": stands[str(pb["job_id"])]} for pb in pubs]
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
                 "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
@@ -601,8 +625,8 @@ class ContentCenter:
             stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),
             approval=decision, decision_note=(ap or {}).get("decision_note"), revision_feedback=fb,
             schedule_state=intent["state"] if intent else None,
-            publications=tuple((p["state"], bool(p["synthetic"]), bool(p["platform_ref"] and p["has_receipt"]))
-                               for p in pubs),
+            publications=tuple((p["state"], bool(p["synthetic"]), _verified(p)) for p in pubs),
+            progress=(progress.leading(p["progress"] for p in pubs) or {}).get("key"),
             stalled=stalled), ctx
 
     @staticmethod
@@ -668,6 +692,7 @@ class ContentCenter:
             dest = None
         intent = ctx["intent"]
         ap = ctx["approval"]
+        planned = min((pb["not_before"] for pb in ctx["pubs"] if pb["not_before"] and pb["progress"]["key"] in NEXT_STEP), default=None)
         holds = sum(1 for s in ctx["stages"] if s["status"] in ("HELD", "BLOCKED"))
         out = {
             "content_id": cid, "tenant_id": d.tid, "client_name": d.name if p is not None and is_platform_admin(p) else None,
@@ -685,7 +710,8 @@ class ContentCenter:
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
-            "scheduled_at": _ts(intent["scheduled_at"]) if intent and intent["state"] == "PREPARED" else None,
+            "scheduled_at": _ts(planned or (intent["scheduled_at"] if intent and intent["state"] == "PREPARED" else None)),
+            "publication_progress": progress.leading(pb["progress"] for pb in ctx["pubs"]),
             "published_at": None,
             "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
             "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
@@ -694,8 +720,7 @@ class ContentCenter:
             "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
                 "finished_at"), cur.created_at] if _dt(x))),
         }
-        verified = [pb for pb in ctx["pubs"] if pb["state"] == "PUBLISHED" and not pb["synthetic"]
-                    and pb["platform_ref"] and pb["has_receipt"]]
+        verified = [pb for pb in ctx["pubs"] if _verified(pb)]
         if status == "published" and verified:
             out["published_at"] = _ts(max(_dt(pb["updated_at"]) for pb in verified))
         return out
@@ -847,7 +872,7 @@ class ContentCenter:
                "approval": self._approval_view(d.tid, ctx["approval"]),
                "schedule": self._intent_view(ctx["intent"]),
                "publication": self._publication_view(ctx["pubs"]),
-               "performance": self._performance(stages),
+               "performance": self._performance(stages, self._figures(d.tid, ctx["pubs"])),
                "knowledge_references": int(sel.prun["knowledge_count"]) if sel.prun and
                sel.prun.get("knowledge_count") is not None else None,
                "revisions": [self._revision_view(rv, versions) for rv in d.revisions if rv["content_id"] == cid],
@@ -1004,14 +1029,13 @@ class ContentCenter:
                                          " NOT_PUBLISHED"})
             if key == "publication":
                 pubs = ctx.get("pubs") or []
-                verified = [pb for pb in pubs if pb["state"] == "PUBLISHED" and not pb["synthetic"]
-                            and pb["platform_ref"] and pb["has_receipt"]]
+                verified = [pb for pb in pubs if _verified(pb)]
                 for pb in pubs:
-                    kind = "synthetic_delivery" if pb["synthetic"] else f"publication_{pb['state'].lower()}"
-                    events.append({"kind": kind,
+                    test = pb["progress"]["key"] == "TEST_ONLY"
+                    events.append({"kind": "synthetic_delivery" if test else f"publication_{pb['state'].lower()}",
                                    "at": _ts(pb["updated_at"]),
-                                   "detail": f"{pb['platform']} job {pb['state']}" + (" (synthetic: not a publication)"
-                                                                                      if pb["synthetic"] else "")})
+                                   "detail": f"{pb['platform']}: {pb['progress']['label']}" + (" (synthetic: not a publication)"
+                                                                                               if test else "")})
                 status = "PASS" if verified else "NOT_APPLICABLE" if not pubs else "PENDING"
                 reason = ("verified platform receipt recorded" if verified else
                           "live publishing is OFF: nothing is published in this sandbox")
@@ -1120,19 +1144,27 @@ class ContentCenter:
 
     @staticmethod
     def _publication_view(pubs: list[dict[str, Any]]) -> dict[str, Any]:
-        verified = [pb for pb in pubs if pb["state"] == "PUBLISHED" and not pb["synthetic"] and pb["platform_ref"]
-                    and pb["has_receipt"]]
+        verified = [pb for pb in pubs if _verified(pb)]
         return {"verified": [{"job_id": str(pb["job_id"]), "platform": pb["platform"], "account_id": pb["account_id"],
-                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["updated_at"])}
+                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["updated_at"]),
+                              "progress": pb["progress"]}
                              for pb in verified],
-                "synthetic_deliveries": sum(1 for pb in pubs if pb["synthetic"]),
+                "synthetic_deliveries": sum(1 for pb in pubs if pb["synthetic"] and pb["state"] == "PUBLISHED"),
                 "jobs": [{"job_id": str(pb["job_id"]), "platform": pb["platform"], "state": pb["state"],
                           "synthetic": bool(pb["synthetic"]), "attempts": int(pb["attempts"]),
-                          "last_code": pb["last_code"], "updated_at": _ts(pb["updated_at"])} for pb in pubs][:20],
+                          "last_code": pb["last_code"], "updated_at": _ts(pb["updated_at"]), "progress": pb["progress"],
+                          "planned_for": _ts(pb["not_before"]) if pb["not_before"] else None} for pb in pubs][:20],
                 "note": LIVE_OFF}
 
+    def _figures(self, tid: str, pubs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        from brain_nexus.publishing.youtube import analytics
+
+        with self.db.scoped(tid) as conn:
+            return analytics.of_jobs(conn, tid, [pb["job_id"] for pb in pubs if pb["state"] == "PUBLISHED"])
+
     @staticmethod
-    def _performance(stages: list[dict[str, Any]]) -> dict[str, Any]:
+    def _performance(stages: list[dict[str, Any]], figures: list[dict[str, Any]]) -> dict[str, Any]:
+        real = any(not f["synthetic"] for f in figures)
         s18 = next((s for s in stages if s["index"] == 18), None) or {}
         ev = s18.get("evidence") or {}
         points = []
@@ -1142,8 +1174,8 @@ class ContentCenter:
                 points.append({"metric": m["metric"][:80],
                                "value": val if isinstance(val, (int, float)) and not isinstance(val, bool) else None})
         return {"status": s18.get("status") or "PENDING", "reason": (s18.get("reason") or "")[:400] or None,
-                "observations": points[:30], "synthetic": True, "verified_analytics": False,
-                "note": "no verified platform analytics exist (publishing and analytics are OFF); recorded "
+                "observations": points[:30], "figures": figures, "synthetic": not real, "verified_analytics": real,
+                "note": "figures as the platform reported them" if real else "no verified platform analytics exist (publishing and analytics are OFF); recorded "
                         "observations are synthetic and never a performance claim"}
 
     @staticmethod
@@ -1341,7 +1373,8 @@ class ContentCenter:
 
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
         verified: list[dict[str, Any]] = []
-        counts = {"synthetic_deliveries": 0, "synthetic_receipts": 0, "prepared_schedules": 0}
+        counts = {"synthetic_deliveries": 0, "synthetic_receipts": 0, "prepared_schedules": 0, "private_uploads": 0}
+        public = " AND receipt->>'privacy_status' IS DISTINCT FROM 'private'"  # the public cannot see a private video
         for tid, brand in self.scopes(p, tenant_id, all_clients=True):
             a = {"t": tid, "b": brand}
             bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
@@ -1349,7 +1382,7 @@ class ContentCenter:
                 for r in conn.execute(text(
                         "SELECT job_id, brand_id, platform, account_id, platform_ref, approval_id, asset_sha256,"
                         " format, updated_at FROM publication_jobs WHERE tenant_id=:t AND state='PUBLISHED' AND NOT"
-                        " synthetic AND platform_ref IS NOT NULL AND receipt IS NOT NULL" + bsql +
+                        " synthetic AND platform_ref IS NOT NULL AND receipt IS NOT NULL" + public + bsql +
                         " ORDER BY updated_at DESC LIMIT 1000"), a).mappings():
                     verified.append({"tenant_id": tid, "job_id": str(r["job_id"]), "brand_id": r["brand_id"],
                                      "platform": r["platform"], "account_id": r["account_id"],
@@ -1357,7 +1390,11 @@ class ContentCenter:
                                      "approval_id": str(r["approval_id"]) if r["approval_id"] else None,
                                      "asset_sha256": r["asset_sha256"], "published_at": _ts(r["updated_at"])})
                 counts["synthetic_deliveries"] += conn.execute(text(
-                    "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND synthetic" + bsql), a).scalar_one()
+                    "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND synthetic AND state='PUBLISHED'" + bsql),
+                    a).scalar_one()
+                counts["private_uploads"] += conn.execute(text(
+                    "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND NOT synthetic AND state='PUBLISHED'"
+                    " AND receipt->>'privacy_status' = 'private'" + bsql), a).scalar_one()
                 counts["synthetic_receipts"] += conn.execute(text(
                     "SELECT count(*) FROM platform_receipts WHERE tenant_id=:t" + bsql), a).scalar_one()
                 counts["prepared_schedules"] += conn.execute(text(
@@ -1368,12 +1405,13 @@ class ContentCenter:
         page = verified[off:off + lim]
         for v in page:
             with self.db.scoped(v["tenant_id"], v["brand_id"]) as conn:
+                v["progress"] = progress.of_jobs(conn, v["tenant_id"], [v["job_id"]])[v["job_id"]]
                 v["media_status"] = media_status.of_approval(conn, v["tenant_id"], v["brand_id"], v["approval_id"]) or \
                     media_status.of(conn, v["tenant_id"], v["brand_id"], [v["asset_sha256"]])[v["asset_sha256"]]
         return {"items": page, "total": len(verified), "limit": lim, "offset": off,
                 "not_publications": counts, "live_publishing": "OFF", "explanation": LIVE_OFF,
                 "rule": "listed only with a non-synthetic publication job in state PUBLISHED that carries a platform "
-                        "reference and a receipt; scheduled, prepared or synthetic deliveries are never listed"}
+                        "reference and a receipt; scheduled, prepared, private or synthetic deliveries are never listed"}
 
     # ---- overview ------------------------------------------------------------------------------------------------
     def overview(self, p: Principal, *, tenant_id: str | None = None) -> dict[str, Any]:

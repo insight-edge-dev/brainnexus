@@ -150,6 +150,7 @@ whose real execution is enabled must have its credential; production refuses rea
 | `GOOGLE_REDIRECT_URI` | | | OAuth redirect URI registered on the Web client; always allowlisted, exact match. |
 | `BN_YOUTUBE_REDIRECT_URIS` | | | Additional allowlisted redirect URIs, comma-separated, exact match. |
 | `BN_YOUTUBE_REAL_TRANSPORT` | | | `0` (default). `1` permits the real Google transport only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests. Live publishing stays HELD by the gate regardless. |
+| `BN_YOUTUBE_CONNECT_ENABLED` | | API only | `0` (default). `1` lets a person connect a real YouTube channel, in staging and production only (PROPOSED). The API can then reach four Google addresses: exchange, renew and end a grant, and ask which channel it belongs to. Publishing, reading results and paid providers stay off. Set by `compose.youtube-connect.yml`; every worker refuses to start with it. |
 | `BN_YOUTUBE_UPLOAD_CHUNK_BYTES` | | | Resumable upload chunk size, a multiple of 262144 (default 8388608). |
 | `BN_YOUTUBE_DAILY_UNITS` | | | Project-wide daily Data API unit budget enforced locally (default 10000). |
 | `BN_YOUTUBE_DAILY_UPLOADS` | | | Project-wide daily `videos.insert` budget enforced locally (default 100). |
@@ -187,7 +188,7 @@ live test procedure: `docs/sandbox/WHATSAPP_GATEWAY.md`.
 |---|---|---|---|
 | `BN_WA_GATEWAY_SECRET` | S | gateway only | Shared HMAC-SHA256 service secret (at least 32 characters) for backend → gateway calls. Read on demand; never logged or returned. |
 | `BN_WA_SESSION_KEY` | S | gateway only | 64 hex characters (AES-256-GCM key) sealing every stored WhatsApp session file. Gateway process only. |
-| `BN_MANUAL_RELEASE_ENABLED` | | | `0` (default). `1` opens the manual release of single WhatsApp updates, in staging and production only (PROPOSED ADR-0075). Do not set it before a named independent reviewer has accepted the ADR. |
+| `BN_MANUAL_RELEASE_ENABLED` | | | `0` (default). `1` opens the release by hand of single WhatsApp updates and private YouTube uploads, in staging and production only (PROPOSED ADR-0075). Do not set it before a named independent reviewer has accepted the ADR. |
 | `BN_WHATSAPP_GATEWAY_ENABLED` | | | `0` (default). `1` permits the real gateway transport and real engines only together with `BN_PROVIDER_REAL_ENABLED=1`, outside tests, in development/sandbox. |
 | `BN_WA_GATEWAY_URL` | | | Gateway base URL; loopback hosts only (default `http://127.0.0.1:47811`). |
 | `BN_WA_GATEWAY_PORT` | | | Gateway listen port on 127.0.0.1 (default 47811). |

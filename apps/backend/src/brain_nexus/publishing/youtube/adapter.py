@@ -90,6 +90,8 @@ def video_body(m: formats.YouTubeMetadata) -> dict[str, Any]:
     snippet: dict[str, Any] = {"title": m.title, "description": m.description, "tags": list(m.tags)}
     if m.category_id:
         snippet["categoryId"] = m.category_id
+    if m.language:
+        snippet |= {"defaultLanguage": m.language, "defaultAudioLanguage": m.language}
     status: dict[str, Any] = {"privacyStatus": m.privacy_status}
     if m.publish_at is not None:
         at = m.publish_at if m.publish_at.tzinfo else m.publish_at.replace(tzinfo=timezone.utc)
@@ -98,7 +100,8 @@ def video_body(m: formats.YouTubeMetadata) -> dict[str, Any]:
         status["selfDeclaredMadeForKids"] = m.self_declared_made_for_kids
     if m.contains_synthetic_media is not None:
         status["containsSyntheticMedia"] = m.contains_synthetic_media
-    return {"snippet": snippet, "status": status}
+    paid = {} if m.paid_promotion is None else {"paidProductPlacementDetails": {"hasPaidProductPlacement": m.paid_promotion}}
+    return {"snippet": snippet, "status": status, **paid}
 
 
 @dataclass

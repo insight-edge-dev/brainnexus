@@ -1,0 +1,20 @@
+# BRAIN NEXUS connecting YouTube channels: OVERLAY after compose.yml (and compose.workers.yml). PREPARED, NOT DEPLOYED,
+# IN NO DEFAULT COMMAND, OFF BY DEFAULT. PROPOSED (Mission 45): it needs a named security review before it is switched on.
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.youtube-connect.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# It lets a person connect a real channel, and nothing else. Publishing stays off: with BN_YOUTUBE_CONNECT_ENABLED=1 the API
+# can only exchange, renew and end a grant at Google and ask which channel it belongs to (youtube/transport.py,
+# ConnectOnlyTransport). Every other address is refused in the process, and paid providers stay off.
+#
+# The API alone gets the switch and the keys (rule P16 of tools/ci/topology_check.py; every worker refuses to start with
+# them). Never put them into app.env or backend.config.env: the workers load those files.
+services:
+  backend:
+    environment:
+      BN_YOUTUBE_CONNECT_ENABLED: ${BN_YOUTUBE_CONNECT_ENABLED:-0}
+      BN_YOUTUBE_REAL_TRANSPORT: "0"
+      BN_LIVE_PUBLISHING: "0"
+    env_file:
+      - ${BN_YOUTUBE_CONNECT_SECRETS_FILE:?path to the YouTube connection keys env file (outside the repo)}

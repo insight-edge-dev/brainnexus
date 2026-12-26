@@ -47,6 +47,7 @@ from brain_nexus.core.content_requests import ContentRequests
 from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
 from brain_nexus.media.media_status import Origin as MediaOrigin
 from brain_nexus.media.media_status import Release as MediaRelease
+from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.sandbox.media_views import StepRequest
 
 log = logging.getLogger("brain_nexus.sandbox.content")
@@ -112,6 +113,7 @@ class ContentItemSummary(_Out):
     approval_id: str | None
     approval_decision: str | None
     scheduled_at: str | None
+    publication_progress: JobProgress | None = None  # the publication job nearest to the public (Mission 45); null: none
     published_at: str | None
     thumbnail_sha256: str | None
     asset_count: int
@@ -334,6 +336,7 @@ class ContentVerifiedPublication(_Out):
     account_id: str
     platform_ref: str
     published_at: str | None
+    progress: JobProgress
 
 
 class ContentPublicationJob(_Out):
@@ -344,6 +347,8 @@ class ContentPublicationJob(_Out):
     attempts: int
     last_code: str | None
     updated_at: str | None
+    progress: JobProgress  # where it stands, in plain words (Mission 45)
+    planned_for: str | None
 
 
 class ContentPublication(_Out):
@@ -358,7 +363,20 @@ class ContentObservation(_Out):
     value: float | None
 
 
+class ContentFigures(_Out):
+    """What the platform reported for one publication of this piece (Mission 45). A missing figure is null, never 0."""
+    job_id: str
+    platform: str
+    video_id: str
+    source: Literal["analytics_api", "reporting_api"]
+    period_start: str
+    period_end: str
+    synthetic: bool
+    metrics: list[ContentObservation]
+
+
 class ContentPerformance(_Out):
+    figures: list[ContentFigures]
     status: str
     reason: str | None
     observations: list[ContentObservation]
@@ -643,12 +661,14 @@ class PublishedItem(_Out):
     asset_sha256: str
     published_at: str | None
     media_status: MediaStatus
+    progress: JobProgress
 
 
 class NotPublications(_Out):
     synthetic_deliveries: int
     synthetic_receipts: int
     prepared_schedules: int
+    private_uploads: int
 
 
 class PublishedList(_Out):
