@@ -1,0 +1,447 @@
+"""One person's browser for tools/ci/idp_up_check.sh; runs inside the throwaway project, on the network of the proxy.
+
+  python idp_up_check.py STEP [args]      state (throwaway passwords, authenticator secrets, cookies) in /tmp/state.json
+  python idp_up_check.py mailsink         SMTP on :2525 that keeps the messages, HTTP on :8026 that shows them
+
+Everything goes through the public https names, as a browser would, with normal certificate checks. No fake token anywhere:
+the forms of the provider are filled in and its real tokens are what the API gets. Prints no password, code or token."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import html
+import json
+import os
+import re
+import secrets
+import sys
+import time
+from email import message_from_string, policy
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+
+CONSOLE, AUTH = "https://console.bn.test", "https://auth.bn.test"
+ISSUER = AUTH + "/realms/brain-nexus"
+CALLBACK = CONSOLE + "/auth/callback"
+STATE = Path("/tmp/state.json")
+S: dict = json.loads(STATE.read_text()) if STATE.exists() else {}
+
+
+def save() -> None:
+    STATE.write_text(json.dumps(S))
+
+
+def check(ok: object, what: str) -> None:
+    if not ok:
+        sys.exit(f"idp: FAILED: {what}")
+    print(f"idp: {what}", flush=True)
+
+
+def client(cookies: dict | None = None):
+    import httpx
+
+    return httpx.Client(timeout=60, follow_redirects=False, cookies=cookies, headers={"Accept-Language": "en"})
+
+
+def person(who: str) -> dict:
+    return S.setdefault(who, {"email": f"{who}@bn.test"})
+
+
+def code_now(secret_b32: str, who: dict) -> str:
+    """The authenticator app. A code is used once only (the provider refuses a repeat), so wait for the next one."""
+    while True:
+        n = int(time.time()) // 30
+        if n > who.get("last_code", 0):
+            break
+        time.sleep(1)
+    who["last_code"] = n
+    save()
+    mac = hmac.new(base64.b32decode(secret_b32 + "=" * (-len(secret_b32) % 8)), n.to_bytes(8, "big"), hashlib.sha1).digest()
+    o = mac[-1] & 15
+    return f"{(int.from_bytes(mac[o:o + 4], 'big') & 0x7FFFFFFF) % 10 ** 6:06d}"
+
+
+def form(page: str) -> tuple[str, dict]:
+    m = re.search(r"<form[^>]*\baction=\"([^\"]+)\"", page)
+    if not m:
+        return "", {}
+    hidden = {}
+    for tag in re.findall(r"<input[^>]*>", page):
+        if 'type="hidden"' in tag:
+            n, v = re.search(r'name="([^"]*)"', tag), re.search(r'value="([^"]*)"', tag)
+            if n:
+                hidden[n.group(1)] = html.unescape(v.group(1)) if v else ""
+    return html.unescape(m.group(1)), hidden
+
+
+def said(page: str) -> str:
+    t = re.findall(r'(?:id="input-error[^"]*"|class="[^"]*(?:alert__title|kc-feedback-text|instruction)[^"]*")[^>]*>\s*([^<]+)', page)
+    return " / ".join(html.unescape(x).strip() for x in t if x.strip())[:200]
+
+
+def follow(c, r):
+    """Redirects inside the provider; stops at the console's callback and returns its query."""
+    for _ in range(12):
+        if r.status_code not in (302, 303):
+            return r, None
+        to = urljoin(str(r.request.url), r.headers["location"])
+        if to.startswith(CALLBACK):
+            return r, parse_qs(urlsplit(to).query)
+        if not to.startswith(AUTH):
+            sys.exit(f"idp: FAILED: the provider sends the browser to {urlsplit(to).netloc}")
+        r = c.get(to)
+    sys.exit("idp: FAILED: endless redirects")
+
+
+def walk(c, r, who: dict, *, password: str | None = None, otp: str | None = "real") -> tuple[dict | None, list[str], str]:
+    """Fill in whatever the provider asks until it returns to the console or refuses. -> (callback query, pages, message)"""
+    seen: list[str] = []
+    for _ in range(12):
+        r, back = follow(c, r)
+        if back is not None:
+            return back, seen, ""
+        page = r.text
+        action, data = form(page)
+        if "totpSecret" in data:
+            seen.append("set up authenticator")
+            who.pop("last_code", None)
+            who["totp"] = base64.b32encode(data["totpSecret"].encode()).decode().rstrip("=")
+            data |= {"totp": code_now(who["totp"], who), "userLabel": "check"}
+        elif 'name="password-new"' in page:
+            seen.append("choose password")
+            who["password"] = "Check " + secrets.token_urlsafe(18)
+            data |= {"password-new": who["password"], "password-confirm": who["password"]}
+        elif 'name="otp"' in page:
+            if "authenticator code" in seen:
+                return None, seen, said(page)
+            seen.append("authenticator code")
+            if otp is None:
+                return None, seen, "stopped at the authenticator code"
+            data["otp"] = "000000" if otp == "wrong" else code_now(who["totp"], who)
+        elif 'name="password"' in page:
+            if "password" in seen:
+                return None, seen, said(page)
+            seen.append("password")
+            data |= {"username": who["email"], "password": password or who["password"]}
+        else:
+            nxt = re.search(r'<a[^>]*href="([^"]*/login-actions/[^"]*)"', page)
+            if nxt and "one-time link" not in seen:
+                seen.append("one-time link")
+                r = c.get(urljoin(str(r.request.url), html.unescape(nxt.group(1))))
+                continue
+            return None, seen, said(page) or f"HTTP {r.status_code}"
+        save()
+        r = c.post(urljoin(str(r.request.url), action), data=data)
+    sys.exit(f"idp: FAILED: endless forms {seen}")
+
+
+def mail(to: str, word: str) -> str:
+    import httpx
+
+    for _ in range(30):
+        for m in reversed(httpx.get("http://mailsink:8026/", trust_env=False).json()):
+            msg = message_from_string(m["data"], policy=policy.default)
+            if to in m["to"] and not m.get("used") and word.lower() in msg["subject"].lower():
+                link = re.search(r"https://auth\.bn\.test/\S+", msg.get_body(("plain",)).get_content())
+                if link and link.group(0) not in S.setdefault("links", []):
+                    S["links"].append(link.group(0))
+                    save()
+                    return link.group(0)
+        time.sleep(1)
+    sys.exit(f"idp: FAILED: no e-mail about {word!r}")
+
+
+ORIGIN = {"Origin": CONSOLE}
+
+
+def sign_in(name: str, tenant: str, brand: str | None = None, **kw) -> tuple[int, dict, list[str], str]:
+    """The website's own steps: ask the API, go to the provider, return with the code, get a session cookie."""
+    who = person(name)
+    c = client()
+    st = c.post(CONSOLE + "/api/auth/login", headers=ORIGIN,
+                json={"redirect_uri": CALLBACK, "tenant_id": tenant, "brand_id": brand, "property_id": None})
+    check(st.status_code == 200, "the API starts a sign-in") if st.status_code != 200 else None
+    back, seen, why = walk(c, c.get(st.json()["authorization_url"]), who, **kw)
+    if back is None:
+        return 0, {}, seen, why
+    r = c.post(CONSOLE + "/api/auth/callback", headers=ORIGIN,
+               json={"state": back["state"][0], "code": back["code"][0], "redirect_uri": CALLBACK})
+    tok = c.cookies.get("__Host-bn_session")
+    if r.status_code == 200:
+        ck = r.headers.get("set-cookie", "").lower()
+        if not (tok and "secure" in ck and "httponly" in ck and "samesite=lax" in ck):
+            sys.exit("idp: FAILED: session cookie attributes")
+        who["cookie"] = tok
+        save()
+    return r.status_code, r.json(), seen, ""
+
+
+def api(name: str, method: str, path: str, body: dict | None = None, **kw):
+    with client({"__Host-bn_session": person(name)["cookie"]}) as c:
+        return c.request(method, CONSOLE + "/api/" + path, json=body, headers=ORIGIN | kw)
+
+
+def real_claims(name: str, **kw) -> dict:
+    """The ID token itself, for the claim checks: the same client and secret as the API, a sign-in of its own."""
+    v, who = secrets.token_urlsafe(48), person(name)
+    c = client()
+    q = {"response_type": "code", "client_id": "brain-nexus-console", "redirect_uri": CALLBACK, "scope": "openid", "state": "s", "nonce": "n",
+         "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode(), "code_challenge_method": "S256"}
+    back, _seen, why = walk(c, c.get(ISSUER + "/protocol/openid-connect/auth?" + urlencode(q)), who, **kw)
+    if back is None:
+        sys.exit(f"idp: FAILED: no code for {name}: {why}")
+    data = {"grant_type": "authorization_code", "code": back["code"][0], "redirect_uri": CALLBACK, "code_verifier": v}
+    r = c.post(ISSUER + "/protocol/openid-connect/token", data=data, auth=("brain-nexus-console", os.environ["CHECK_CLIENT_SECRET"]))
+    body = r.json()
+    if "refresh_token" in body:
+        sys.exit("idp: FAILED: a refresh token was issued")
+    part = body["id_token"].split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+# ---- steps ------------------------------------------------------------------------------------------------------
+def public() -> None:
+    with client() as c:
+        d = c.get(ISSUER + "/.well-known/openid-configuration").json()
+        base = ISSUER + "/protocol/openid-connect"
+        check(d["issuer"] == ISSUER and (d["authorization_endpoint"], d["token_endpoint"], d["jwks_uri"], d["end_session_endpoint"])
+              == (base + "/auth", base + "/token", base + "/certs", base + "/logout"), "issuer and the four written-out addresses are the provider's own")
+        for h in ({"Host": "evil.test"}, {"X-Forwarded-Host": "evil.test"}):
+            r = c.get(ISSUER + "/.well-known/openid-configuration", headers=h)
+            check(r.status_code != 200 or "evil.test" not in r.text, f"a forged {next(iter(h))} changes no address")
+        closed = ["/", "/admin/", "/admin/master/console/", "/admin/realms/brain-nexus/users", "/realms/master", "/metrics", "/health",
+                  "/realms/master/protocol/openid-connect/auth", "/realms/brain-nexus", "/realms/brain-nexus/account/",
+                  "/realms/brain-nexus/clients-registrations/default", "/realms/brain-nexus/protocol/openid-connect/registrations",
+                  "/realms/brain-nexus/protocol/openid-connect/userinfo", "/realms/brain-nexus/protocol/openid-connect/token/introspect"]
+        tricks = ["/realms/brain-nexus/login-actions/../../../admin/", "/realms/brain-nexus/login-actions/..%2f..%2f..%2fadmin/",
+                  "/realms/brain-nexus/login-actions/..;/..;/..;/admin/", "/realms/brain-nexus/login-actions/%2e%2e/%2e%2e/%2e%2e/admin/",
+                  "//admin/", "/ADMIN/", "/resources/x/login/../../../admin/", "/realms/brain-nexus/login-actions/..%252f..%252f..%252fadmin/"]
+        import httpx
+
+        for p in closed + tricks:
+            r = c.send(httpx.Request("GET", httpx.URL(AUTH).copy_with(raw_path=p.encode())))
+            if r.status_code not in (400, 404):
+                sys.exit(f"idp: FAILED: {p} answers {r.status_code} from outside")
+        check(True, f"from outside: console, master realm, account pages, registration, metrics closed ({len(closed)} addresses, {len(tricks)} tricks)")
+        check(c.get(CONSOLE + "/api/auth/status").json().get("login_available") is True, "the website reports sign-in as available")
+        r = c.get(base + "/auth", params={"response_type": "code", "client_id": "brain-nexus-console", "redirect_uri": CONSOLE + "/other",
+                                          "scope": "openid", "code_challenge": "x" * 43, "code_challenge_method": "S256"})
+        check(r.status_code == 400, "another return address is refused")
+        r = c.get(base + "/auth", params={"response_type": "code", "client_id": "brain-nexus-console", "redirect_uri": CALLBACK, "scope": "openid"})
+        check("error=invalid_request" in r.headers.get("location", "") or r.status_code == 400, "a sign-in without PKCE is refused")
+
+
+def owner_first_time() -> None:
+    who = person("owner")
+    who["password"] = sys.stdin.readline().strip()
+    save()
+    code, body, seen, why = sign_in("owner", "platform-operator")
+    check(seen == ["password", "choose password", "set up authenticator"] or seen == ["password", "set up authenticator", "choose password"],
+          f"first sign-in with the one-time password: the owner had to do: {', '.join(seen)} {why}")
+    check(code == 403, f"that first sign-in proves no second factor yet, so the API refuses it ({code} {body.get('reason')})")
+
+
+def owner_mfa() -> None:
+    cl = real_claims("owner")
+    check(cl["amr"] == ["pwd", "mfa"] or set(cl["amr"]) == {"pwd", "mfa"}, f"real token after password and authenticator: amr={cl['amr']} groups={cl['groups']}")
+    check(cl["aud"] == "brain-nexus-console" and cl["iss"] == ISSUER, "its audience is the application alone, its issuer the public name")
+    S["owner_sub"] = cl["sub"]
+    save()
+
+
+def denied(name: str, tenant: str, reason: str, brand: str | None = None) -> None:
+    code, body, _s, why = sign_in(name, tenant, brand)
+    check(code == 403 and body.get("reason") == reason, f"{name} -> {tenant}: refused by the API ({code} {body.get('reason')}{why})")
+
+
+def owner_in() -> None:
+    code, body, seen, why = sign_in("owner", "platform-operator")
+    check(code == 200 and body["roles"] == ["platform_admin"] and body["mfa"] is True,
+          f"Super Admin signed in: asked for {' and '.join(seen)}; roles {body.get('roles')}, mfa {body.get('mfa')} {why}{body.get('reason', '')}")
+
+
+def owner_same_person() -> None:
+    cl = real_claims("owner")
+    check(cl["sub"] == S["owner_sub"] and set(cl["amr"]) == {"pwd", "mfa"},
+          "after a new password AND a new authenticator the owner has the same `sub`, so the Super Admin membership still fits")
+
+
+def no_second_factor() -> None:
+    code, _b, seen, why = sign_in("owner", "platform-operator", otp=None)
+    check(code == 0 and seen == ["password", "authenticator code"], "the right password alone gives no code: the provider asks for the authenticator")
+    code, _b, seen, why = sign_in("owner", "platform-operator", otp="wrong")
+    check(code == 0, f"a wrong authenticator code gives nothing ({why})")
+
+
+def one_factor_admin() -> None:
+    """The account was put, on purpose, in a state where the provider asks for the password only."""
+    cl = real_claims("owner")
+    check(cl["amr"] == ["pwd"] and "bn-platform-admins" in cl["groups"], f"real token with the password only: amr={cl['amr']}, groups still {cl['groups']}")
+    code, body, _s, _w = sign_in("owner", "platform-operator")
+    check(code == 403 and body.get("reason") == "NO_ROLES", f"the API itself refuses an administrator without a second factor ({code} {body.get('reason')})")
+
+
+def clients() -> None:
+    for t in ("client-a", "client-b"):
+        r = api("owner", "POST", "sandbox/platform/clients", {"tenant_id": t, "display_name": t, "brands": [{"brand_id": t + "-brand", "name": t}]},
+                **{"Idempotency-Key": secrets.token_hex(12)})
+        check(r.status_code == 201, f"Super Admin made {t} ({r.status_code} {r.json().get('error_code', '')})")
+
+
+def invite(name: str, tenant: str, role: str) -> None:
+    who = person(name)
+    r = api("owner", "POST", f"sandbox/clients/{tenant}/invitations",
+            {"actor_id": name, "display_name": name, "roles": [role], "email": who["email"]}, **{"Idempotency-Key": secrets.token_hex(12)})
+    check(r.status_code == 201, f"Super Admin invited {name} to {tenant} as {role} ({r.status_code} {r.json().get('error_code', '')})")
+    who["invite"] = r.json()["token"]
+    save()
+
+
+def by_link(name: str, word: str) -> None:
+    who = person(name)
+    link = mail(who["email"], word)
+    c = client()
+    back, seen, why = walk(c, c.get(link), who)
+    check(back is None and "choose password" in seen, f"{name} used the e-mailed one-time link: {', '.join(seen)} ({why})")
+    with client() as c2:
+        _b, again, why = walk(c2, c2.get(link), dict(who))
+    check("choose password" not in again and "set up authenticator" not in again, f"the same link does nothing a second time ({why})")
+
+
+def accept(name: str, tenant: str) -> None:
+    who, c = person(name), client()
+    base = "http://backend:8000/sandbox/v1"  # the API's own two calls; the website's page for them is tested elsewhere
+    r = c.post(base + "/invitations/accept/start", headers=ORIGIN, json={"tenant_id": tenant, "redirect_uri": CALLBACK})
+    back, _seen, why = walk(c, c.get(r.json()["authorization_url"]), who)
+    check(back, f"{name} signed in at the provider for the invitation {why}")
+    r = c.post(base + "/invitations/accept/complete", headers=ORIGIN,
+               json={"tenant_id": tenant, "token": who["invite"], "state": back["state"][0], "code": back["code"][0], "redirect_uri": CALLBACK})
+    check(r.status_code == 200, f"{name} accepted the invitation to {tenant} at the API ({r.status_code} {r.json().get('error_code', '')})")
+
+
+def member(name: str, tenant: str, role: str, other: str) -> None:
+    code, body, seen, why = sign_in(name, tenant)
+    check(code == 200 and body["roles"] == [role] and body["scope"]["tenant_id"] == tenant,
+          f"{name} signed in to {tenant}: {' and '.join(seen)}; roles {body.get('roles')} {why}{body.get('reason', '')}")
+    own, foreign = api(name, "GET", f"sandbox/clients/{tenant}"), api(name, "GET", f"sandbox/clients/{other}")
+    print(f"idp:   own client {own.status_code}, other client {foreign.status_code} {foreign.json().get('error_code')}, "
+          f"list of all clients {api(name, 'GET', 'sandbox/platform/clients').status_code}")
+    check(own.status_code == 200 and own.json()["tenant_id"] == tenant and foreign.status_code in (403, 404)
+          and other not in foreign.text.replace(f"/{other}", "") and api(name, "GET", "sandbox/platform/clients").status_code == 403,
+          f"{name} sees {tenant} and nothing of {other}")
+    denied(name, other, "NO_MEMBERSHIP")
+
+
+def portal(name: str, tenant: str, other: str) -> None:
+    code, body, seen, why = sign_in(name, tenant)
+    check(code == 200 and body["roles"] == ["client_viewer"] and body["audience"] == "client", f"{name} signed in to {tenant} as {body.get('roles')} ({', '.join(seen)}) {why}")
+    cl = real_claims(name)
+    check(cl["amr"] == ["pwd"] and cl["email_verified"] is True, f"real token of a viewer without an authenticator: amr={cl['amr']}, address checked")
+    foreign = api(name, "GET", f"sandbox/clients/{other}")
+    everyone = api(name, "GET", "sandbox/platform/clients")
+    check(foreign.status_code in (403, 404) and everyone.status_code == 403, f"{name} gets nothing of {other} ({foreign.status_code}) and no list of clients ({everyone.status_code})")
+    denied(name, other, "NO_MEMBERSHIP")
+
+
+def disabled_only(name: str) -> None:
+    r = api(name, "GET", "auth/session")
+    check(r.status_code == 200, f"known limit: switched off at the provider alone, {name}'s open session still works until it ends")
+
+
+def suspend(name: str, tenant: str) -> None:
+    team = api("owner", "GET", f"sandbox/clients/{tenant}/team").json()["items"]
+    v = next(m["version"] for m in team if m["actor_id"] == name)
+    r = api("owner", "POST", f"sandbox/clients/{tenant}/team/{name}/lifecycle", {"to": "suspended", "expected_version": v, "reason": "check"},
+            **{"Idempotency-Key": secrets.token_hex(12)})
+    check(r.status_code == 200 and r.json()["effects"]["revoked_sessions"] >= 1, f"Super Admin suspended {name}: {r.json().get('effects')} {r.json().get('error_code', '')}")
+    r = api(name, "GET", "auth/session")
+    check(r.status_code == 401, f"{name}'s open session ended at once ({r.status_code})")
+
+
+def locked_out(name: str) -> None:
+    code, _b, _s, why = sign_in(name, "client-b")
+    check(code == 0, f"{name} can no longer sign in at the provider ({why})")
+
+
+def recover(name: str, tenant: str) -> None:
+    who, c = person(name), client()
+    old = who["password"]
+    st = c.post(CONSOLE + "/api/auth/login", headers=ORIGIN, json={"redirect_uri": CALLBACK, "tenant_id": tenant, "brand_id": None, "property_id": None}).json()
+    page = c.get(st["authorization_url"])
+    m = re.search(r'href="([^"]*reset-credentials[^"]*)"', page.text)
+    check(m, "the sign-in page offers password recovery")
+    page = c.get(urljoin(AUTH, html.unescape(m.group(1))))
+    action, data = form(page.text)
+    r, _ = follow(c, c.post(action, data=data | {"username": who["email"]}))
+    known = said(r.text)
+    c3 = client()
+    page = c3.get(urljoin(AUTH, html.unescape(re.search(r'href="([^"]*reset-credentials[^"]*)"', c3.get(st["authorization_url"]).text).group(1))))
+    action, data = form(page.text)
+    r, _ = follow(c3, c3.post(action, data=data | {"username": "nobody@bn.test"}))
+    check(known and said(r.text) == known, "the page says the same for a known and an unknown address")
+    back, seen, why = walk(c, c.get(mail(who["email"], "reset")), who)
+    if "choose password" not in seen or old == who["password"]:
+        sys.exit(f"idp: FAILED: recovery {seen} {why}")
+    asked = ["password", "authenticator code"] if "totp" in who else ["password"]
+    if back is None and seen != ["choose password"]:
+        asked = seen[seen.index("choose password") + 1:]
+    code, body, seen2, why = sign_in(name, tenant)
+    check(code == 200 and seen2 == (["password", "authenticator code"] if "totp" in who else ["password"]),
+          f"{name} recovered the password by e-mail and signed in with it (asked for {' and '.join(seen2)}): the authenticator stays as it was")
+    check(back is None or "authenticator code" in seen or "totp" not in who, "the recovery link itself signs nobody in past the authenticator")
+    code, _b, _s, why = sign_in(name, tenant, password=old)
+    check(code == 0, f"the old password no longer works ({why})")
+
+
+def guessing(name: str) -> None:
+    for _ in range(5):
+        sign_in(name, "client-a", password="wrong password " + secrets.token_hex(4))
+    code, _b, _s, why = sign_in(name, "client-a")
+    check(code == 0, f"after five wrong passwords even the right one waits ({why})")
+
+
+def mailsink() -> None:
+    import socketserver
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    box: list[dict] = []
+
+    class Smtp(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            say = lambda t: self.wfile.write((t + "\r\n").encode())  # noqa: E731
+            say("220 sink")
+            to: list[str] = []
+            while line := self.rfile.readline().decode("utf-8", "replace").strip():
+                w = line[:4].upper()
+                if w == "RCPT":
+                    to.append(line)
+                if w == "DATA":
+                    say("354 go")
+                    data = ""
+                    while (x := self.rfile.readline().decode("utf-8", "replace")) not in (".\r\n", ""):
+                        data += x[1:] if x.startswith("..") else x
+                    box.append({"to": " ".join(to), "data": data})
+                say("221 bye" if w == "QUIT" else "250 ok")
+                if w == "QUIT":
+                    return
+
+    class Show(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(box).encode())
+
+        def log_message(self, *_a) -> None:
+            pass
+
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    threading.Thread(target=socketserver.ThreadingTCPServer(("0.0.0.0", 2525), Smtp).serve_forever, daemon=True).start()
+    HTTPServer(("0.0.0.0", 8026), Show).serve_forever()
+
+
+if __name__ == "__main__":
+    globals()[sys.argv[1]](*sys.argv[2:])
+    save()

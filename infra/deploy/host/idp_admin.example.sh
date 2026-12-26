@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# BRAIN NEXUS accounts at the sign-in provider (topology/compose.idp.yml, PROPOSED). TEMPLATE: run as root on the server.
+#   idp_admin.sh database              once, before the first start: role and database `keycloak` in the bundled PostgreSQL
+#   idp_admin.sh setup                 once, after the first start (again after changing BN_IDP_SMTP_*): console address, e-mail
+#   idp_admin.sh first-admin EMAIL     the first Super Admin's account; prints the command that makes it one
+#   idp_admin.sh add EMAIL GROUP...    account of an invited person, e.g. bn-client-admins (the invitation is made in the app)
+#   idp_admin.sh disable|enable EMAIL  sign-in off / on. The person's open session ends in the app: Team -> Suspend or Remove
+#   idp_admin.sh reset-password EMAIL  new one-time password (when no e-mail can be sent)
+#   idp_admin.sh reset-authenticator EMAIL   lost phone: after checking by voice or in person who is asking
+#   idp_admin.sh list                  accounts: state, address checked, groups
+#   idp_admin.sh console-account NAME  personal account for the console, over the SSH tunnel
+# The person sets their own password and authenticator: with e-mail configured through a one-time link (24 h), otherwise with a
+# one-time password that is shown ONCE here and only on a terminal; it must be replaced at the first sign-in. Without e-mail
+# nobody has proved the address: add --address-checked, which says that YOU checked it with the person.
+# No password is an argument of any command, and none is stored. Settings: BN_DEPLOY_ENV=staging|production.
+set -euo pipefail
+P="${BN_COMPOSE_PROJECT:-brain-nexus-${BN_DEPLOY_ENV:?staging|production}}"
+usage() { sed -n '3,12p' "$0" >&2; exit 2; }
+cid() { docker ps -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=$1" | head -1 | grep . \
+  || { echo "idp: service $1 of $P does not run" >&2; exit 2; }; }
+checked=0; args=()
+for a in "$@"; do if [ "$a" = --address-checked ]; then checked=1; else args+=("$a"); fi; done
+set -- "${args[@]}"; cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
+
+if [ "$cmd" = database ]; then
+  f="${BN_IDP_SECRETS_FILE:-/etc/brain-nexus/secrets/idp.env}"
+  pw="$(sed -n 's/^KC_DB_PASSWORD=//p' "$f" | tr -d '\r')"
+  [[ "$pw" =~ ^[A-Za-z0-9]{32,}$ ]] || { echo "idp: KC_DB_PASSWORD in $f must be 32 or more letters and digits (openssl rand -hex 32)" >&2; exit 2; }
+  # its first start holds one lock while it makes its tables, longer than the 60 s the server allows everybody else
+  # over standard input: never in a process list or a log
+  printf '%s\n' "SET log_statement='none'; SET log_min_error_statement='panic';" "CREATE ROLE keycloak LOGIN PASSWORD '$pw';" \
+    "ALTER ROLE keycloak SET idle_in_transaction_session_timeout='15min';" 'CREATE DATABASE keycloak OWNER keycloak;' 'REVOKE ALL ON DATABASE keycloak FROM PUBLIC;' \
+    | docker exec -i "$(cid postgres)" sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'
+  echo "idp: role and database keycloak made"; exit 0
+fi
+
+case "$cmd" in
+  setup|list) [ $# -eq 0 ] || usage ;;
+  first-admin) [ $# -eq 1 ] || usage; set -- "$1" bn-platform-admins ;;
+  add) [ $# -ge 2 ] || usage ;;
+  disable|enable|reset-password|reset-authenticator|console-account) [ $# -eq 1 ] || usage ;;
+  *) usage ;;
+esac
+case "$cmd" in
+  setup|list) ;;
+  console-account) [[ "$1" =~ ^[a-z][a-z0-9._-]{2,31}$ ]] || { echo "idp: NAME must be 3-32 lower-case letters or digits" >&2; exit 2; } ;;
+  *) [[ "$1" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{3,190}$ ]] || { echo "idp: not an e-mail address" >&2; exit 2; } ;;
+esac
+for g in "${@:2}"; do [[ "$g" =~ ^bn-[a-z-]+$ ]] || { echo "idp: $g is not a group" >&2; exit 2; }; done
+c="$(cid idp)"; tty=0; if [ -t 1 ] || [ "${BN_IDP_SHOW_ONE_TIME:-0}" = 1 ]; then tty=1; fi
+
+# Everything below runs inside the provider's container; the service account's secret is already in its environment.
+docker exec -i "$c" bash -s -- "$cmd" "$checked" "$tty" "$@" <<'INNER'
+set -euo pipefail
+cmd="$1"; checked="$2"; tty="$3"; shift 3
+R=brain-nexus; cfg="$(mktemp -d)"; trap 'rm -rf "$cfg"' EXIT
+export KC_CLI_CLIENT_SECRET="$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"
+k() { /opt/keycloak/bin/kcadm.sh "$@" --config "$cfg/k"; }
+die() { echo "idp: $*" >&2; exit 1; }
+k config credentials --server http://localhost:8080 --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" >/dev/null 2>&1 \
+  || die "the service account cannot sign in (KC_BOOTSTRAP_ADMIN_CLIENT_SECRET of the FIRST start?)"
+esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+uid() { k get users -r "${2:-$R}" -q "$3=$1" -q exact=true -c | tr -d '\n' | sed -n 's/^\[ *{ *"id" *: *"\([0-9a-f-]*\)".*/\1/p'; }
+need() { id="$(uid "$1" "$R" email)"; [ -n "$id" ] || die "no account with this address"; }
+one_time() { # user id, realm, extra words
+  [ "$tty" = 1 ] || die "a one-time password is shown on a terminal only"
+  local pw; pw="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-HJ-NP-Za-km-z2-9' | head -c 20)"; [ ${#pw} -eq 20 ] || die "no random data"
+  printf '{"type":"password","temporary":true,"value":"%s"}' "$pw" | k update "users/$1/reset-password" -r "$2" -n -f - >/dev/null
+  echo "idp: one-time password, shown once, to be replaced at the first sign-in:  $pw"
+}
+signs_out() { k create "users/$1/logout" -r "$R" -b '{}' >/dev/null; }
+
+case "$cmd" in
+  setup)
+    if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
+      printf '{"smtpServer":{"host":"%s","port":"%s","from":"%s","fromDisplayName":"Brain Nexus","starttls":"%s","auth":"%s","user":"%s","password":"%s"}}' \
+        "$(esc "$BN_IDP_SMTP_HOST")" "$BN_IDP_SMTP_PORT" "$(esc "${BN_IDP_SMTP_FROM:?set BN_IDP_SMTP_FROM}")" "$BN_IDP_SMTP_STARTTLS" "$BN_IDP_SMTP_AUTH" \
+        "$(esc "${BN_IDP_SMTP_USER:-}")" "$(esc "${BN_IDP_SMTP_PASSWORD:-}")" | k update "realms/$R" -m -f -
+      k update "realms/$R" -s resetPasswordAllowed=true
+      echo "idp: e-mail set"
+    else
+      k update "realms/$R" -s resetPasswordAllowed=false   # a link that can never arrive is not offered
+      echo "idp: NO e-mail: links and password recovery are off (reset-password is the way)"
+    fi
+    # master = the console's own accounts: used through the SSH tunnel only, so its pages live on that address. Last: this
+    # changes who issues the token this script holds, so the token ends here.
+    k update realms/master -s "attributes.frontendUrl=$KC_HOSTNAME_ADMIN" -s registrationAllowed=false -s resetPasswordAllowed=false \
+      -s bruteForceProtected=true -s failureFactor=5 -s eventsEnabled=true -s eventsExpiration=7776000 -s adminEventsEnabled=true \
+      -s 'passwordPolicy=length(14) and notUsername(undefined)' -s otpPolicyCodeReusable=false ;;
+  first-admin|add)
+    email="$1"; shift
+    [ -n "${BN_IDP_SMTP_HOST:-}" ] || [ "$checked" = 1 ] || die "no e-mail is configured: add --address-checked after checking the address with the person"
+    [ -z "$(uid "$email" "$R" email)" ] || die "this address already has an account"
+    known="$(k get groups -r "$R" -q max=100 -c)"
+    for g in "$@"; do case "$known" in *"\"name\":\"$g\""*) ;; *) die "unknown group $g" ;; esac; done
+    groups="$(printf '"%s",' "$@")"; verified=false; [ -n "${BN_IDP_SMTP_HOST:-}" ] || verified=true
+    todo='"UPDATE_PASSWORD"'
+    case " $* " in *" bn-platform-admins "*|*" bn-client-admins "*|*" bn-client-approvers "*|*" bn-financial-reviewers "*) todo="$todo,\"CONFIGURE_TOTP\"" ;; esac
+    id="$(printf '{"username":"%s","email":"%s","enabled":true,"emailVerified":%s,"groups":[%s],"requiredActions":[%s]}' \
+      "$email" "$email" "$verified" "${groups%,}" "$todo" | k create users -r "$R" -i -f -)"
+    if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
+      if ! k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b "[$todo]" >"$cfg/out" 2>&1; then
+        k delete "users/$id" -r "$R" || true; die "the e-mail could not be sent; no account was made"; fi
+      echo "idp: one-time link sent, valid 24 hours"
+    else one_time "$id" "$R"; fi
+    echo "idp: account made. Subject (sub): $id"
+    if [ "$cmd" = first-admin ]; then
+      echo "idp: now, once:  bn run --rm --no-deps backend python scripts/deploy_identity.py bootstrap-admin --issuer $KC_HOSTNAME/realms/$R --subject $id --actor owner --confirm-first-admin"
+      echo "idp: then the person signs in at https://$BN_PUBLIC_HOST/sign-in?client=platform-operator"
+    fi ;;
+  disable) need "$1"; k update "users/$id" -r "$R" -s enabled=false; signs_out "$id"; echo "idp: sign-in is off. End the open session in the app now: Team -> Suspend or Remove" ;;
+  enable) need "$1"; k update "users/$id" -r "$R" -s enabled=true; echo "idp: sign-in is on" ;;
+  reset-password) need "$1"; one_time "$id" "$R"; signs_out "$id" ;;
+  reset-authenticator)
+    need "$1"; n=0
+    for x in $(k get "users/$id/credentials" -r "$R" -c | tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)","type":"otp".*/\1/p'); do k delete "users/$id/credentials/$x" -r "$R"; n=$((n + 1)); done
+    # both: whoever has only the old password must not be the one who sets up the new authenticator
+    if [ -n "${BN_IDP_SMTP_HOST:-}" ]; then
+      k update "users/$id" -r "$R" -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
+      k update "users/$id/execute-actions-email" -r "$R" -n -q lifespan=86400 -b '["UPDATE_PASSWORD","CONFIGURE_TOTP"]' >/dev/null
+      echo "idp: one-time link sent"
+    else k update "users/$id" -r "$R" -s 'requiredActions=["CONFIGURE_TOTP"]'; one_time "$id" "$R"; fi
+    signs_out "$id"; echo "idp: $n authenticator(s) removed" ;;
+  list)
+    k get users -r "$R" -q max=500 -c | tr -d '\n' | sed 's/},{"id"/}\n{"id"/g' | sed -n 's/^\[\{0,1\}{"id":"\([0-9a-f-]*\)".*/\1/p' | while read -r id; do
+      u="$(k get "users/$id" -r "$R" -c </dev/null)"; g="$(k get "users/$id/groups" -r "$R" -c </dev/null | tr '{' '\n' | sed -n 's/.*"name":"\([^"]*\)".*/\1/p' | tr '\n' ' ')"
+      f() { printf '%s' "$u" | sed -n "s/.*\"$1\":\"\{0,1\}\([^\",]*\).*/\1/p"; }
+      printf '%s  enabled=%s  address_checked=%s  authenticator=%s  %s\n' "$(f email)" "$(f enabled)" "$(f emailVerified)" "$(f totp)" "$g"
+    done ;;
+  console-account)
+    [ -z "$(uid "$1" master username)" ] || die "this name exists"
+    [ "$tty" = 1 ] || die "a one-time password is shown on a terminal only"
+    id="$(printf '{"username":"%s","enabled":true,"requiredActions":["UPDATE_PASSWORD","CONFIGURE_TOTP"]}' "$1" | k create users -r master -i -f -)"
+    k add-roles -r master --uusername "$1" --rolename admin; one_time "$id" master
+    echo "idp: ssh -L ${KC_HOSTNAME_ADMIN##*:}:127.0.0.1:${KC_HOSTNAME_ADMIN##*:} <server>, then $KC_HOSTNAME_ADMIN/admin/" ;;
+esac
+INNER
