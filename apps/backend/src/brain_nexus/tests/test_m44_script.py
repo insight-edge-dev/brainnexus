@@ -36,11 +36,15 @@ GOOD = {
          "the loss you accepted.", "evidence_ids": ["f3"]}],
     "closing": "Set the limit while you are calm, because nobody decides well in a hurry.",
     "pictures": {
-        "opening": "A shopkeeper in Jaipur pausing at the half-open shutter of a small store at sunrise, seen from the street",
-        "points": ["Close view of a hand writing in a worn cloth notebook beside a steel cup of tea, early light",
-                   "A bicycle resting against a low garden wall where a village path ends, wide view after rain",
-                   "A tailor measuring dark blue cloth with a tape on a long wooden bench, seen from above"],
-        "closing": "An empty wicker chair on a quiet balcony with potted plants at dusk, seen from inside the room"}}
+        "place": "A small home trading desk by a wide window at dusk, two monitors with soft, unreadable light, a bookshelf behind",
+        "opening": "A trader seen from behind sits still before two monitors with blurred candlestick shapes, wide view",
+        "points": ["Close view of a hand writing a plan in a paper notebook beside a dark laptop, pen in sharp focus",
+                   "A low side view along the edge of a glowing monitor, one soft price path far out of focus",
+                   "A calculator and a trade journal lie next to a keyboard under one warm lamp, seen from above"],
+        "closing": "An empty office chair is turned away from the dimmed screens, the evening city soft outside"},
+    "scenes": [{"treatment": "place", "diagram": ""}, {"treatment": "place", "diagram": ""},
+               {"treatment": "diagram", "diagram": "price falls to the stop level and the trade closes"},
+               {"treatment": "diagram", "diagram": "a wider stop means a smaller position"}, {"treatment": "place", "diagram": ""}]}
 
 
 class Model:
@@ -87,6 +91,9 @@ def test_a_script_is_written_from_the_approved_facts_only():
     changed(points=GOOD["points"][:2]), changed(closing=GOOD["hook"]),
     changed(pictures={**GOOD["pictures"], "opening": "Photo of piles of gold beside a rising chart on a big screen"}),
     changed(pictures={**GOOD["pictures"], "closing": GOOD["pictures"]["opening"]}),
+    changed(pictures={**GOOD["pictures"], "closing": "A tailor seen from behind lays a paper pattern over cloth in a quiet workroom"}),
+    changed(pictures={**GOOD["pictures"], "closing": "A trading monitor showing prices in large readable numbers, close view at dusk"}),
+    changed(scenes=GOOD["scenes"][:3]), changed(scenes=[{"treatment": "presenter", "diagram": ""}, *GOOD["scenes"][1:]]),
     changed(points=[*GOOD["points"][:2], {**GOOD["points"][2], "text": "Cats like warm places near the kitchen in winter, "
                                           "and they sleep there for many quiet hours."}])])
 def test_a_wrong_form_is_sent_back_once(bad):
@@ -209,5 +216,6 @@ def test_the_writer_of_the_benchmark_tests_keeps_the_form_of_every_piece():
         ask = f"points_min={s.points[0]} words_per_point={s.per_point} spoken={s.spoken} language={lang}" + (
             f" words_opening_max={s.on_camera[0]}" if s.on_camera else "")
         out = S.ScriptOut.model_validate(MR.script(N(messages=[N(parts=[N(text=f"{ask}\n{ev}")])])))
-        given = N(format=form, language=lang, knowledge=[N(item_id=f"ev{i}", text=c) for i, (_t, c) in enumerate(told)])
+        given = N(format=form, language=lang, category="", topic="Forex for beginners",
+                  knowledge=[N(item_id=f"ev{i}", text=c) for i, (_t, c) in enumerate(told)])
         assert S._checks(out, given, None) == [], (form, lang)

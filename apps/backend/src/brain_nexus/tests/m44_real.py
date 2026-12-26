@@ -21,15 +21,16 @@ from brain_nexus.connectors.provider_types import Operation
 from brain_nexus.tests import m44_media as M
 
 SCENES = (
-    "A shopkeeper in Jaipur pausing at the half-open shutter of a small store at sunrise, seen from the street",
-    "Close view of a hand writing in a worn cloth notebook beside a steel cup of tea, early light",
-    "A bicycle resting against a low garden wall where a village path ends, wide view after rain",
-    "A tailor measuring dark blue cloth with a tape on a long wooden bench, seen from above",
-    "Fishing boats tied to a quiet jetty in Kochi while the water rises, far view at noon",
-    "A carpenter's plane and fresh wood shavings on a workshop floor, low angle, warm window light",
-    "A woman watering young plants on a rooftop, from behind, hazy evening",
-    "A row of closed umbrellas drying in a school corridor, soft side light",
-    "An empty wicker chair on a balcony with potted plants at dusk, seen from inside the room")
+    "A trader seen from behind sits before two monitors with blurred candlestick shapes, wide view from the door",
+    "Close view of a hand writing a plan in a paper notebook beside a dark laptop, early light",
+    "A low side view along the edge of a glowing monitor, one soft price path far out of focus",
+    "A calculator and a trade journal lie next to a keyboard under one warm lamp, seen from above",
+    "Two analysts stand with their backs to us before a wide wall display in a dark control room, far view",
+    "A financial news studio before the broadcast, an empty curved desk in cool side light, low angle",
+    "A woman at a standing desk looks from her tablet to a world map on the office wall, from behind",
+    "A row of dimmed workstations in a brokerage hall after hours, soft rim light on the chair backs",
+    "An empty office chair is turned away from the switched-off screens, the evening city soft outside")
+PLACE = "A quiet trading room by a wide window at dusk, monitors with soft, unreadable light, a bookshelf far behind"
 HINDI: dict[str, Any] = {
     "title": "लीवरेज को पहले समझें", "hook": "क्या छोटी सी चाल भी बड़ा असर कर सकती है?",
     "key": "लीवरेज फ़ायदे और नुकसान दोनों को बड़ा कर देता है, इसलिए पहले पूरी पोजीशन को देखें।",
@@ -73,14 +74,18 @@ def script(request: Any) -> dict[str, Any]:
     ev = re.findall(r"<<<EVIDENCE evidence_id=(\S+) trust=trusted [^\n]*>>>\n(.*?)\n<<<END", said, re.S)
     want = lambda k: re.search(rf"\b{k}=\W*(\w+)", said).group(1)  # noqa: E731
     n, per, spoken = int(want("points_min")), int(want("words_per_point")), want("spoken").lower() == "true"
-    pics = {"opening": SCENES[0], "points": list(SCENES[1:n + 1]), "closing": SCENES[-1]}
+    pics = {"opening": SCENES[0], "points": list(SCENES[1:n + 1]), "closing": SCENES[-1], "place": PLACE}
+    face = bool(re.search(r"\bwords_opening_max=\W*\d", said))
+    ends = {"treatment": "presenter" if face else "place", "diagram": ""}
+    scenes = [ends, *({"treatment": "diagram" if k % 2 else "place", "diagram": "the price reaches the stop level" if k % 2 else ""}
+                      for k in range(n)), ends]
     if want("language") == "hi":
         x, ids = HINDI_STOP if "स्टॉप" in said else HINDI, [ev[0][0]]  # a writer writes about the topic of the order
         if re.search(r"\bwords_opening_max=\W*\d", said):  # what a presenter says is short
             x = {**x, "key": x["short"][0], "closing": x["short"][1]}
         return {"title": x["title"], "hook": x["hook"], "key_message": {"text": x["key"], "evidence_ids": ids},
                 "points": [{"heading": h, "text": t, "evidence_ids": ids} for h, t in x["points"][:n]],
-                "closing": x["closing"], "pictures": pics}
+                "closing": x["closing"], "pictures": pics, "scenes": scenes}
     lines = [(i, s) for i, t in ev for s in re.split(r"(?<=\.)\s+", t.strip())]
     first = {i: next(s for j, s in lines if j == i) for i, _t in ev}
     lines = [*first.items(), *(x for x in lines if x[1] not in first.values())]  # one sentence of every fact first
@@ -100,7 +105,7 @@ def script(request: Any) -> dict[str, Any]:
     if re.search(r"\bwords_opening_max=\W*\d", said):  # what a presenter says is short
         key = "One calm habit helps a beginner more than speed does."
     return {"title": "One idea before you begin", "hook": "What would a careful person look at first?",
-            "key_message": {"text": key, "evidence_ids": [ev[0][0]]}, "points": pts, "pictures": pics,
+            "key_message": {"text": key, "evidence_ids": [ev[0][0]]}, "points": pts, "pictures": pics, "scenes": scenes,
             "closing": "Read it again tomorrow, slowly and without any hurry at all." if spoken else "Read it again tomorrow."}
 
 
