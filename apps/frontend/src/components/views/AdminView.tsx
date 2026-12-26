@@ -7,10 +7,12 @@
  * reason: the backend decides (OIDC session with MFA, tenant_admin, no self-administration, configured role maxima).
  * Identities shown are the IdP subject and actor id; nothing here reads or shows a token.
  */
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
+import { forgetAll } from "../../lib/kept";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, useActorRoles } from "../forms/shared";
 import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
@@ -99,6 +101,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
     setBusy(true);
     try {
       await authApi.logout();
+      forgetAll();
       shell.refreshAuth();
       onChange();
     } catch (e) {
@@ -333,6 +336,7 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
       }}
     >
       <h3>Grant a membership</h3>
+      <p className="small muted" data-testid="admin-grant-hint">For chosen brands, single pages or an end date use <Link href="/workspace?tab=team">the team list</Link>: there each person has the button “Access”.</p>
       <label>
         IdP subject <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
       </label>

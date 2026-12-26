@@ -56,7 +56,7 @@ from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.connectors import client_spend
-from brain_nexus.core import content_strategy
+from brain_nexus.core import content_strategy, property_gate
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -760,6 +760,12 @@ class ProductionCoordinator:
             theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
             if theme and len(theme.strip()) >= 3:
                 body = body.model_copy(update={"topic": theme.strip()[:200]})
+        with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:  # Mission 45: the switches of the property
+            may = property_gate.check(conn, p.scope.tenant_id, body.brand_id, "content", body.property_id,
+                                      rehearsal=test is not None)
+        if not may.allowed:
+            raise ProductionError(404 if may.code == property_gate.NO_PROPERTY and body.property_id else 409, str(may.code),
+                                  str(may.message))
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
         if test is not None and body.ai_mode != "mock":

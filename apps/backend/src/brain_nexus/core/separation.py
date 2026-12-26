@@ -10,6 +10,8 @@ and the case is reported at read time as ``AUTHOR_UNKNOWN`` (owner decision pend
 
 from __future__ import annotations
 
+from typing import Any
+
 SELF_APPROVAL = "SELF_APPROVAL"
 SELF_APPROVAL_MESSAGE = "the author of a submission can never approve or reject it (R16-02)"
 
@@ -24,6 +26,19 @@ def is_self_decision(author_id: str | None, actor_id: str | None) -> bool:
     return bool(author_id) and bool(actor_id) and author_id == actor_id
 
 
+def is_same_person(conn: Any, tenant_id: str, p: Any, *others: str | None) -> bool:
+    """Mission 45: is the person who acts now one of ``others``, also under a second actor id of the same sign-in?
+
+    Every place where a second person has to decide asks this; two accounts of one person are never two people."""
+    from brain_nexus.core.approval_decision import human_key
+
+    ids = {o for o in others if o}
+    if p.actor_id in ids:
+        return True
+    me = human_key(conn, tenant_id, p.actor_id, getattr(p, "user_id", None))
+    return any(human_key(conn, tenant_id, o) == me for o in ids)
+
+
 def separation_state(author_id: str | None, approver_id: str | None) -> str:
     """Read-time view of a stored approval row."""
     if not author_id:
@@ -34,4 +49,4 @@ def separation_state(author_id: str | None, approver_id: str | None) -> str:
 
 
 __all__ = ["SELF_APPROVAL", "SELF_APPROVAL_MESSAGE", "SOD_OK", "SOD_VIOLATED_LEGACY", "SOD_AUTHOR_UNKNOWN",
-           "is_self_decision", "separation_state"]
+           "is_same_person", "is_self_decision", "separation_state"]

@@ -56,7 +56,7 @@ test("navigation keeps the console entries: Command Center and Published Library
 test("Super Admin navigation: platform administration first, no console page lost", () => {
   const nav = portalNav("super_admin");
   expect(nav[0].label).toBe("Platform");
-  expect(hrefs([nav[0]])).toEqual(["/", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"]);
+  expect(hrefs([nav[0]])).toEqual(["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"]);
   expect(nav[nav.length - 1].label).toBe("Administration");
   const got = hrefs(nav);
   for (const h of ALL) expect(got, h).toContain(h);

@@ -36,6 +36,7 @@ from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import content_about, content_index, storyboard_view
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
@@ -46,7 +47,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0074_release_records"
+SCHEMA_REVISION = "0067_brand_access"
 
 
 def run_root(key: str) -> str:
@@ -820,7 +821,9 @@ class ContentCenter:
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
             if brand is None or brand in brands:
-                yield tid, brand, prop, brands, content_index.refresh(self, tid)
+                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                    complete = content_index.refresh(self, tid)
+                yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
         """The found pieces (updated, piece, tenant, brand) as they are now, read again from their records."""
@@ -1573,7 +1576,8 @@ class ContentCenter:
         pending_approvals = 0
         truncated = False
         for tid, brand in self.scopes(p, tenant_id, all_clients=True):
-            truncated = not content_index.refresh(self, tid) or truncated
+            with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                truncated = not content_index.refresh(self, tid) or truncated
             prop = None if is_platform_admin(p) else p.scope.property_id
             with self.db.scoped(tid) as conn:
                 name, _ = self._names(conn, tid, brand)

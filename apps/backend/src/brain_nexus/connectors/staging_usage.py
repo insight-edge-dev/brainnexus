@@ -286,7 +286,7 @@ def correct(db: Any, settings: Any, p: Any, *, corrects_seq: int, cost_microcred
     """Append a CORRECTION row for an existing record (never an UPDATE). ``billing_approver`` only, with evidence;
     the requester of the original request can never correct it (R16-02)."""
     from brain_nexus.core.contracts import EventStatus
-    from brain_nexus.core.separation import is_self_decision
+    from brain_nexus.core.separation import is_same_person
 
     if "billing_approver" not in p.roles:
         raise StagingUsageError("NOT_AUTHORIZED", "corrections require the billing_approver role")
@@ -302,7 +302,7 @@ def correct(db: Any, settings: Any, p: Any, *, corrects_seq: int, cost_microcred
         reserved = conn.execute(text("SELECT actor_id FROM staging_usage_records WHERE tenant_id=:t AND"
                                      " request_key=:k AND kind='RESERVED'"),
                                 {"t": p.scope.tenant_id, "k": orig["request_key"]}).first()
-        if reserved is not None and is_self_decision(reserved[0], p.actor_id):
+        if reserved is not None and is_same_person(conn, p.scope.tenant_id, p, reserved[0]):
             raise StagingUsageError("SELF_APPROVAL", "the requester cannot correct its own usage (R16-02)")
         variance = None
         if cost_microcredits is not None and orig["estimate_microcredits"] is not None:

@@ -45,6 +45,7 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
 
 # Mission 45: an entry of the client or shared level, a brand's access to the client level (both: memory/withdrawals.py), and
@@ -655,7 +656,7 @@ def reinstate(db: Database, settings: Settings, p: Principal, brand_id: str, tom
             raise AuthError(ErrorCode.NOT_FOUND, "tombstone not found in this brand")
         if t["subject_kind"] not in REINSTATABLE:
             raise AuthError(ErrorCode.FORBIDDEN, "a revoked approval is never reinstated: request a fresh approval")
-        if t["actor_id"] == p.actor_id:
+        if is_same_person(conn, p.scope.tenant_id, p, t["actor_id"]):
             raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the revoker cannot reinstate their own revocation")
         entry = lift(conn, settings, tenant_id=p.scope.tenant_id, brand_id=brand_id, tombstone=t, actor_id=p.actor_id, note=note)
     publish(ledger, [entry])

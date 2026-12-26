@@ -23,7 +23,9 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core import audit
 from brain_nexus.core import approval_subjects
+from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
+from brain_nexus.core.build_info import running_build
 from brain_nexus.core.clients import BRAND_REQUIRED
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
@@ -234,6 +236,7 @@ class SandboxService:
         # never runs inside one, so this returns None for every network caller). See runner_identity.
         from brain_nexus.workflows.automation.runner_identity import workload_principal
 
+        READING.set(None)  # Mission 45: set again below when this request reads with chosen access
         p = workload_principal(authorization)
         if p is not None:
             from brain_nexus.core.rate_limit import note_authenticated
@@ -242,19 +245,21 @@ class SandboxService:
             return p
         p = session_principal(self, authorization)
         # ---- end Batch 7 lane B ----
-        if p is not None:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
-            from brain_nexus.core.clients import ClientError
-            from brain_nexus.core.team import overlay
-
-            try:
-                p = overlay(self.db, p)
-            except ClientError as e:
-                raise SandboxError(e.status, e.code, e.message) from None
+        session = p is not None
         if p is None:
             try:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        reading = None
+        if session or p.rostered:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
+            from brain_nexus.core.clients import ClientError
+            from brain_nexus.core.team import narrowed
+
+            try:
+                p, reading = narrowed(self.db, p, ASKED.get())
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message, details=e.details) from None
         # Mission 38 lane H: tenant/brand in the request's structured-log context (ids only; config/logs.py).
         from brain_nexus.config.logs import bind as _bind_log_context
 
@@ -270,9 +275,11 @@ class SandboxService:
         from brain_nexus.core.clients import ClientError
 
         try:  # Mission 43: a platform administrator reading one client (only on routers that declare client_scope)
-            return narrow(self.db, self.settings, p)
+            p = narrow(self.db, self.settings, p)
         except ClientError as e:
             raise SandboxError(e.status, e.code, e.message) from None
+        READING.set(reading)  # from here on the database shows this request only the granted brands and properties
+        return p
 
     def _require_scope(self, p: Principal, tenant_id: str | None, brand_id: str | None,
                        property_id: str | None = None) -> None:
@@ -283,6 +290,13 @@ class SandboxService:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if s.property_id is not None and property_id is not None and property_id != s.property_id:
             raise SandboxError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+        if p.brands is not None and not self._granted(p, brand_id, property_id):
+            raise SandboxError(403, "SCOPE_DENIED", "this record is outside your access")
+
+    @staticmethod
+    def _granted(p: Principal, brand_id: str | None, property_id: str | None = None) -> bool:
+        """Mission 45: a record that is not in the database, for a person with chosen access."""
+        return p.brands is None or brand_id in p.brands or property_id in (p.properties or ())
 
     # ---- idempotency ---------------------------------------------------------------
     def _check_idem(self, p: Principal, op: str, key: str, body_hash: str):
@@ -374,7 +388,7 @@ class SandboxService:
                     scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"], property_id=None))
         if not scopes:
             scopes.append(p.scope)
-        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "synthetic": True}
+        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "build": running_build(), "synthetic": True}
 
     def brands(self, p: Principal) -> list[dict[str, Any]]:
         out = []
@@ -401,6 +415,8 @@ class SandboxService:
         out = []
         for wf in self.state.all("workflow", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and wf["brand_id"] != p.scope.brand_id:
+                continue
+            if not self._granted(p, wf["brand_id"]):
                 continue
             out.append({k: v for k, v in wf.items() if k not in {"tenant_id", "brand_id"}})
         return out
@@ -600,6 +616,8 @@ class SandboxService:
         for rec in self.state.all("receipt", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and rec["brand_id"] != p.scope.brand_id:
                 continue
+            if not self._granted(p, rec["brand_id"], rec["_property_id"]):
+                continue
             out.append({k: v for k, v in rec.items() if not k.startswith("_")} | {
                 "created_at": format_utc(rec["created_at"])})
         return out
@@ -665,7 +683,8 @@ class SandboxService:
         }
 
     def audit_rows(self, p: Principal) -> dict[str, Any]:
-        with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+        # the chain is checked as a whole; the entries of other brands are left out below
+        with whole_client(), self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
             rows = conn.execute(text(
                 "SELECT tenant_id, chain_index, event, prev_hash, record_hash, key_id, created_at"
                 " FROM audit_log WHERE tenant_id=:t ORDER BY chain_index"), {"t": p.scope.tenant_id}
@@ -682,6 +701,8 @@ class SandboxService:
             if p.scope.brand_id is not None and env.get("brand_id") not in (None, p.scope.brand_id):
                 continue
             if p.scope.property_id is not None and env.get("property_id") not in (None, p.scope.property_id):
+                continue
+            if not self._granted(p, env.get("brand_id"), env.get("property_id")):
                 continue
             created = r["created_at"]
             items.append({
@@ -712,6 +733,8 @@ class SandboxService:
         out = []
         for r in self.state.all("request", p.scope.tenant_id, p.scope.brand_id):
             if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
+                continue
+            if not self._granted(p, r["brand_id"], r["property_id"]):
                 continue
             out.append({k: v for k, v in r.items() if k not in {"tenant_id"}})
         return out

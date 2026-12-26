@@ -31,6 +31,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/content/requests", label: "Content Requests", icon: "file" },
       { href: "/operations", label: "Operations Center", icon: "activity" },
       { href: "/activity", label: "Activity", icon: "clock" },
+      { href: "/universe", label: "Universe", icon: "globe" },
       { href: "/content/published", label: "Published Library", icon: "check" },
       // Mission 43: the library people browse comes first; /media keeps the file inspection and render tools.
       { href: "/media/library", label: "Media Library", icon: "database" },

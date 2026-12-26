@@ -17,7 +17,6 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, useAction } from "../m37/common";
 import { DataTable, FilterSelect, type Column } from "../ui/kit";
 import { SectionState } from "../ui/resource";
-import { TrendChart } from "../ui/surface";
 
 const FETCH = { anyOf: PUBLISH_ROLES.ytAnalyst, what: "Fetching figures" };
 const DAYS = [7, 28];
@@ -68,20 +67,33 @@ export function PiecePerformance({ mode, accountId, roles }: { mode: ApiMode; ac
   );
 }
 
+/** The number, and its length beside the highest one shown here. Videos are separate things: no line joins them. */
+function Bar({ n, top }: { n: number; top: number }) {
+  return (
+    <>
+      {num(n)}
+      {top > 0 && n >= 0 ? (
+        <div className="meter" aria-hidden="true" style={{ minWidth: "5rem", marginTop: 4 }}>
+          <span style={{ width: `${(100 * n) / top}%` }} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
   const columns: Column<PiecePerformanceItem>[] = [
     { id: "title", head: "Video", cell: (x) => <>{x.title ?? "Title not reported"}{x.synthetic ? <span className="badge badge-warn"> test data</span> : null}</> },
     { id: "format", head: "Format", cell: (x) => humanize(x.format), wide: true },
     { id: "days", head: "Days", cell: (x) => `${day(x.period_start)} to ${day(x.period_end)}` },
-    { id: "value", head: label(metric), num: true, cell: (x) => (x.state !== "measured" ? "–" : x.metrics[metric] == null ? NOT_REPORTED : num(x.metrics[metric])) },
+    { id: "value", head: label(metric), num: true, cell: (x) => (x.state !== "measured" ? "–" : x.metrics[metric] == null ? NOT_REPORTED : <Bar n={x.metrics[metric] ?? 0} top={top} />) },
     { id: "place", head: "Place", cell: (x) => <span data-testid="piece-perf-place">{x.state === "measured" ? placeText(x, metric) : x.state_text}</span> },
     { id: "age", head: "Figures", cell: (x) => (x.age && x.fetched_at ? figureAge({ state: x.age, fetched_at: x.fetched_at }) : "–"), wide: true },
   ];
-  const line = v.pieces.filter((x) => x.state === "measured").reverse();
+  const top = Math.max(0, ...v.pieces.map((x) => (x.state === "measured" ? (x.metrics[metric] ?? 0) : 0)));
   return (
     <div className="stack">
       {v.waiting ? <p className="small" data-testid="piece-perf-waiting">{v.waiting} {v.waiting === 1 ? "video has" : "videos have"} no figures yet although the days are over.</p> : null}
-      {line.length > 1 ? <TrendChart label={`${label(metric)} of each video in its first ${v.days} days`} now={line.map((x) => x.metrics[metric] ?? null)} days={line.map((x) => `${day(x.published_at)} ${x.title ?? ""} (${x.video_id})`)} empty={<p>None of these videos reports this figure.</p>} /> : null}
       <DataTable caption={`Videos and their ${label(metric)}`} columns={columns} rows={v.pieces} rowKey={(x) => x.job_id} none={<p>No published video of this channel yet.</p>} testId="piece-perf-table" />
       <h4>Differences worth a question</h4>
       {v.differences.length ? (

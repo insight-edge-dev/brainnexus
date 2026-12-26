@@ -37,7 +37,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import access_grants, audit, property_gate
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
@@ -294,6 +294,17 @@ class AutomationStore:
         automation or this automation."""
         if (off := OT.off_ref(conn, tid, brand, "automation", str(automation_id))) is not None:
             raise ClientError(409, OT.OFF_CODE, OT.refusal(off), {"toggle": off["event_id"], "scope": off["scope"]})
+
+    @staticmethod
+    def _property_guard(conn: Connection, tid: str, brand: str, account_id: str | None, *, test: bool) -> str:
+        """Mission 45: the property this automation works for must be active with "content" switched on. The property is the
+        account's; without one, the first of the brand that is ready. Returns it."""
+        prop = conn.execute(text("SELECT property_id FROM social_accounts WHERE tenant_id=:t AND brand_id=:b AND"
+                                 " account_id=:a"), {"t": tid, "b": brand, "a": account_id}).scalar() if account_id else None
+        try:
+            return property_gate.require(conn, tid, brand, "content", prop, rehearsal=test)
+        except property_gate.PropertyRefused as e:
+            raise ClientError(e.status, e.code, e.message, e.details) from None
 
     def owner_toggle_off(self, conn: Connection, tid: str, brand: str | None, automation_id: str | None,
                          toggle: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -1135,6 +1146,7 @@ class AutomationStore:
             raise ClientError(409, TK.ACTIVE, "a human has taken manual control of this brand",
                               {"fence": int(fence["fence"])})
         self._toggle_guard(conn, tid, a["brand_id"], a["automation_id"])  # Mission 41 lane H (QA501-Q03-03)
+        self._property_guard(conn, tid, a["brand_id"], account_id, test=test)
         if not test and (why := ran_out(conn, tid, a["brand_id"])) is not None:  # Mission 45 (T25)
             raise ClientError(409, why, "something this client's work depends on ran out and its renewal is not recorded")
         if test and version is not None:
@@ -1416,17 +1428,28 @@ class AutomationStore:
                             {"at": "start", "code": OT.OFF_CODE, "toggle": off["event_id"], "scope": off["scope"]})
                 return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
                                         {"r": r["run_id"]}).mappings().one())
+            # Mission 45: the property was switched off, or the person who started this lost the brand, while it waited
+            stop, prop = None, None
+            try:
+                prop = self._property_guard(conn, tid, r["brand_id"], r["account_id"], test=r["trigger"] == "test")
+                if not access_grants.still_has_brand(conn, tid, r["created_by"], r["brand_id"]):
+                    stop = "ACCESS_WITHDRAWN"
+            except ClientError as e:
+                stop = e.code
+            if stop:
+                conn.execute(text("UPDATE automation_runs SET status=:s, error_code=:e, finished_at=now() WHERE run_id=:r"),
+                             {"s": "held" if resumed else "cancelled", "e": stop, "r": r["run_id"]})
+                self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_cancelled", str(r["run_id"]),
+                            {"at": "start", "code": stop})
+                return row(conn.execute(text("SELECT * FROM automation_runs WHERE run_id=:r"),
+                                        {"r": r["run_id"]}).mappings().one())
             conn.execute(text("UPDATE automation_runs SET status='running', started_at = CASE WHEN :again THEN started_at"
                               " ELSE now() END WHERE run_id=:r"), {"r": r["run_id"], "again": resumed})
             if resumed:
                 self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_resumed", str(r["run_id"]),
                             {"reason": "the worker that had started this run stopped"})
             run = row(r)
-        prop = None
         try:
-            with self.db.scoped(tid, run["brand_id"]) as conn:
-                prop = conn.execute(text("SELECT property_id FROM properties WHERE tenant_id=:t AND brand_id=:b"
-                                         " ORDER BY property_id LIMIT 1"), {"t": tid, "b": run["brand_id"]}).scalar()
             result = executor(p, run["detail"]["plan"], {**run, "property_id": prop})
             status = RUN_STATUS.get(result.get("run_status", "FAILED"), "failed")
             err = None if status != "failed" else result.get("error_code") or result.get("run_status")

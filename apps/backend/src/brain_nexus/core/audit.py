@@ -77,10 +77,16 @@ def append(conn: Connection, key: bytes | None, key_id: str, envelope: K01Envelo
     event = {"envelope": envelope.model_dump(mode="json"), "detail": detail or {}}
     # Serialize appends per tenant chain inside this transaction.
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('audit:' || :t))"), {"t": tenant_id})
+    # Mission 45: a person with chosen brands may only read those, but the chain goes on from its real last entry
+    narrowed = conn.execute(text("SELECT current_setting('app.access_scope', true)")).scalar() == "on"
+    if narrowed:
+        conn.execute(text("SELECT set_config('app.access_scope', '', true)"))
     last = conn.execute(
         text("SELECT chain_index, record_hash FROM audit_log WHERE tenant_id = :t ORDER BY chain_index DESC LIMIT 1"),
         {"t": tenant_id},
     ).first()
+    if narrowed:
+        conn.execute(text("SELECT set_config('app.access_scope', 'on', true)"))
     idx, prev = (last[0] + 1, last[1]) if last else (1, GENESIS)
     h = record_hash(key, tenant_id=tenant_id, chain_index=idx, prev_hash=prev, event=event, key_id=key_id)
     conn.execute(

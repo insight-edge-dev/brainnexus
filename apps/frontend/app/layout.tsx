@@ -52,7 +52,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     </p>
                   </>
                 ) : (
-                  <p>Brain Nexus {PROTOTYPE_VERSION} · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
+                  <p>Brain Nexus · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
                 )}
               </footer>
             </div>

@@ -46,7 +46,7 @@ from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, ope
                                       require_platform_admin, row)
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
 from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorized_roots, authorized_set,
                                        brand_principal, brand_selected_nodes, children_map, decorate, lineage,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
@@ -304,7 +304,7 @@ class KnowledgeStore:
                                {"i": iid, "t": tenant_id}).mappings().first()
             if cur is None:
                 raise ClientError(404, "NOT_FOUND", "client intelligence item not found")
-            if is_self_decision(cur["created_by"], p.actor_id):
+            if is_same_person(conn, tenant_id, p, cur["created_by"]):
                 raise ClientError(403, SELF_APPROVAL, "the author of an item cannot review it")
             if cur["review_state"] != "unreviewed" or cur["status"] != "active":
                 raise ClientError(409, "INVALID_STATE", f"item is {cur['status']} / {cur['review_state']}")
@@ -420,7 +420,7 @@ class KnowledgeStore:
                                {"i": iid, "t": op}).mappings().first()
             if cur is None:
                 raise ClientError(404, "NOT_FOUND", "shared knowledge item not found")
-            if is_self_decision(cur["created_by"], p.actor_id):
+            if is_same_person(conn, op, p, cur["created_by"]):
                 raise ClientError(403, SELF_APPROVAL, "the platform admin who added an item cannot review it")
             if cur["review_state"] != "unreviewed" or cur["status"] != "active":
                 raise ClientError(409, "INVALID_STATE", f"item is {cur['status']} / {cur['review_state']}")

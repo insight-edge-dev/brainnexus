@@ -53,10 +53,20 @@ class HealthResponse(ResponseModel):
     spend_cap_minor: Literal[0] = 0
 
 
+class BuildOut(ResponseModel):
+    """Which build the server runs (Mission 45): from its release manifest, from its working copy, or not known."""
+
+    source: Literal["release", "checkout", "unknown"]
+    commit: str | None
+    built_at: UtcTimestamp | None
+    changed: bool | None
+
+
 class ContextResponse(ResponseModel):
     actor_id: str
     roles: list[str]
     scopes: list[Scope]
+    build: BuildOut | None = None
     synthetic: Literal[True] = True
 
 

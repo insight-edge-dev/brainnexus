@@ -41,7 +41,7 @@ export function CalendarList({ rows, zone, config, labels, selected, onSelect }:
                     <Icon name={e.platform === "youtube" ? "youtube" : "whatsapp"} size={14} />
                     <span>
                       <span className="mono">{time}</span> {e.topic}
-                      <span className="cell-sub">
+                      <span className="cell-sub" style={{ display: "block" }}>
                         {platformLabel(e.platform)} · {channel(e.channel_id)} · {humanize(e.format)}
                         {zone === "channel" ? ` · ${e.timezone}` : ""}
                       </span>

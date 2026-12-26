@@ -84,13 +84,13 @@ def _err(r, status, code):
     assert (r.status_code, r.json().get("error_code")) == (status, code), r.text
 
 
-PEOPLE = {f"m45wd-{n}": {"actor_id": f"m45wd-{n}", "tenant_id": t, "brand_id": b, "roles": roles, "human": True}
+PEOPLE = {f"m45wd-{n}-made-up-access-code": {"actor_id": f"m45wd-{n}", "tenant_id": t, "brand_id": b, "roles": roles, "human": True}
           for n, t, b, roles in (("ann", A, ONE, ["brand_editor"]), ("ben", A, ONE, ["brand_editor"]), ("cem", A, ONE, ["brand_editor"]),
                                  ("dia", A, ONE, ["publisher"]), ("eve", B, OTHER, ["brand_editor"]))}
 
 
 def _h(name):
-    return {"Authorization": f"Bearer m45wd-{name}"}
+    return {"Authorization": f"Bearer m45wd-{name}-made-up-access-code"}
 
 
 @pytest.fixture(scope="module")

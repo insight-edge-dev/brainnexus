@@ -318,6 +318,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
     for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
         app.include_router(_r)
+    from brain_nexus.sandbox.properties_router import build_properties_router  # Mission 45: T16, T17, T42
+    app.include_router(build_properties_router(sandbox))  # …/clients/{id}/launch, properties, team access, export
     from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
     app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
     from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)

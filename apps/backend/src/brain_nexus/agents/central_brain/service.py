@@ -55,6 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
+from brain_nexus.core import property_gate
 from brain_nexus.core import takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
@@ -894,6 +895,10 @@ class CentralBrain:
             return
         if row.get("spec_workflow_id") == "W01":
             out = onboarding_pipeline.on_onboarding_decision(row, p.actor_id, decision)
+            if decision == "GO":  # Mission 45: the approved proposal becomes a draft property with regions and rights
+                from brain_nexus.core import onboarding_records
+
+                out["records"] = onboarding_records.create(self.db, self.settings, row, p.actor_id)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "onboarding": out},
                               audit_type="brain.approval.recorded")
@@ -1225,6 +1230,12 @@ class CentralBrain:
         the same key with a different request raises ``IdempotencyConflict``. Scope is checked before
         anything is stored (``ContextScopeError``)."""
         self.context_engine.resolve_scope(p, req)
+        if (function := property_gate.function_of(req)) is not None:  # Mission 45: the switches of the property
+            with self.db.scoped(p.scope.tenant_id, req.brand_id) as conn:
+                a = property_gate.check(conn, p.scope.tenant_id, req.brand_id, function, req.property_id,
+                                        rehearsal=bool(req.test_run))
+            if not a.allowed:
+                raise ContextScopeError(str(a.code), str(a.message), 409)
         row, created = self.store.create(
             tenant_id=p.scope.tenant_id, brand_id=req.brand_id, property_id=req.property_id, actor_id=p.actor_id,
             correlation_id=correlation_id, idempotency_key=idempotency_key,

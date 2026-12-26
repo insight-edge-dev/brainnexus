@@ -388,6 +388,40 @@ test.describe("Publishing history", () => {
     expect(log.external).toEqual([]);
   });
 
+  test("a send that does not come back is marked as unknown with a reason; refusals keep their words", async ({ page }) => {
+    let state: "DELIVERING" | "RECONCILE_REQUIRED" = "DELIVERING";
+    let refuse = true;
+    const log = await installM37(page, m39Gets(CTX_EDITOR), (c) => {
+      if (c.method === "GET" && c.path === "publishing/jobs/fx-job-amb") return { body: job("fx-job-amb", state, { last_code: state === "DELIVERING" ? null : "MARKED_UNKNOWN" }) };
+      if (c.method === "POST" && c.path === "publishing/jobs/fx-job-amb/hold") {
+        state = "RECONCILE_REQUIRED";
+        return { body: job("fx-job-amb", state, { last_code: "MARKED_UNKNOWN" }) };
+      }
+      if (c.method === "POST" && c.path === "publishing/jobs/fx-job-amb/resolve" && refuse) {
+        refuse = false;
+        return err(409, "SAME_PERSON", "another person must confirm that nothing was published: you started this send");
+      }
+      return undefined;
+    });
+    await page.goto("/workspace?tab=publishing");
+    await page.locator('[data-testid=pub-row][data-job="fx-job-amb"]').getByTestId("pub-open").click();
+    const d = page.getByTestId("pub-detail");
+    await expect(d.getByTestId("pub-resolve")).toBeDisabled();
+    await d.getByTestId("pub-unknown").click();
+    await expect(page.getByTestId("pub-unknown-dialog-submit")).toBeDisabled();
+    await page.getByTestId("pub-unknown-dialog-reason").fill("the upload has not moved for an hour");
+    await page.getByTestId("pub-unknown-dialog-submit").click();
+    await expect(d.getByTestId("pub-action-done")).toContainText("Marked as unknown: the job is now Reconcile required");
+    await expect(d.getByTestId("pub-last-code")).toContainText("Check the channel before anything is sent again");
+    await expect(d.getByTestId("pub-unknown")).toHaveCount(0);
+    expect(posts(log.calls, "publishing/jobs/fx-job-amb/hold")[0].body).toEqual({ reason: "the upload has not moved for an hour" });
+    await d.getByTestId("pub-resolve").click();
+    await page.getByTestId("pub-resolve-no").check();
+    await page.getByTestId("pub-resolve-dialog-reason").fill("looked at the channel: nothing there");
+    await page.getByTestId("pub-resolve-dialog-submit").click();
+    await expect(d.getByTestId("pub-action-error")).toContainText(/another person/i);
+  });
+
   test("a published job: synthetic receipt, no resolve/cancel/execute; filters reach the query", async ({ page }) => {
     const log = await installM37(page, m39Gets(CTX_EDITOR));
     await page.goto("/workspace?tab=publishing");

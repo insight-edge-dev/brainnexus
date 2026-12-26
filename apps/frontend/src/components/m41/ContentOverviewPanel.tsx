@@ -11,7 +11,7 @@ import { formatUtc } from "../../lib/format";
 import { countText } from "../../lib/reported";
 import type { SandboxState } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
-import { KpiCard } from "../ui/primitives";
+import { FigureStrip } from "../ui/surface";
 import { SectionGate } from "./common";
 import { ContentTruncated } from "./ContentTruncated";
 
@@ -47,28 +47,14 @@ export function ContentOverviewPanel({
           return (
             <div className="stack">
               {o.truncated ? <ContentTruncated testId="content-overview-truncated" /> : null}
-              <div className="grid grid-kpi" data-testid="content-kpis">
-                <KpiCard label="Content items" value={o.items} icon="inbox" note={madeOf(o.by_origin)} testId="content-kpi-items" />
-                <KpiCard label="In production" value={o.in_production} icon="activity" tone="cyan" note="from research to quality check" testId="content-kpi-production" />
-                <KpiCard
-                  label="Awaiting approval"
-                  value={count("awaiting_approval")}
-                  icon="approvals"
-                  tone="amber"
-                  note={`${o.pending_approvals} open approval request(s), with working steps`}
-                  testId="content-kpi-approval"
-                />
-                <KpiCard label="Needs attention" value={attention} icon="alert" tone="red" note="to revise, failed or held" testId="content-kpi-attention" />
-                <KpiCard label="Scheduled" value={count("scheduled")} icon="calendar" note={`${o.scheduled_next_7_days} in the next 7 days · not published`} testId="content-kpi-scheduled" />
-                <KpiCard
-                  label="Published (verified)"
-                  value={o.published_verified}
-                  icon="check"
-                  tone="green"
-                  note={o.live_publishing === "OFF" ? "live publishing is OFF" : "confirmed by the platform"}
-                  testId="content-kpi-published"
-                />
-              </div>
+              <FigureStrip testId="content-kpis" items={[
+                { id: "items", label: "Content items", value: o.items, note: madeOf(o.by_origin), testId: "content-kpi-items" },
+                { id: "production", label: "In production", value: o.in_production, note: "from research to quality check", testId: "content-kpi-production" },
+                { id: "approval", label: "Awaiting approval", value: count("awaiting_approval"), note: `${o.pending_approvals} open approval request(s), with working steps`, warn: !!n("awaiting_approval"), testId: "content-kpi-approval" },
+                { id: "attention", label: "Needs attention", value: attention, note: "to revise, failed or held", warn: parts.some((x) => !!x), testId: "content-kpi-attention" },
+                { id: "scheduled", label: "Scheduled", value: count("scheduled"), note: `${o.scheduled_next_7_days} in the next 7 days · not published`, testId: "content-kpi-scheduled" },
+                { id: "published", label: "Published (verified)", value: o.published_verified, note: o.live_publishing === "OFF" ? "live publishing is OFF" : "confirmed by the platform", testId: "content-kpi-published" },
+              ]} />
               <p className="small muted" style={{ margin: 0 }} data-testid="content-kpi-performance">
                 Performance: {o.performance.reported ? "reported" : "not reported"} ({o.performance.reason}).
               </p>
@@ -86,11 +72,10 @@ export function ContentOverviewPanel({
                 </div>
               ) : null}
               {admin && o.clients.length > 0 ? (
-                <div className="card" data-testid="content-clients">
-                  <div className="card-head">
-                    <h2>Clients</h2>
-                    <span className="small muted">As of {formatUtc(o.generated_at)}.</span>
-                  </div>
+                <details className="card fold" data-testid="content-clients" open={quickLinks || undefined}>
+                  <summary>
+                    Figures per client ({o.clients.length}) <span className="small muted">as of {formatUtc(o.generated_at)}</span>
+                  </summary>
                   <div className="table-wrap">
                     <table>
                       <thead>
@@ -134,7 +119,7 @@ export function ContentOverviewPanel({
                       </tbody>
                     </table>
                   </div>
-                </div>
+                </details>
               ) : null}
             </div>
           );
