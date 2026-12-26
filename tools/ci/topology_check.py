@@ -343,7 +343,8 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
                     continue
                 env = {k: str(x or "") for k, x in (services[name].get("environment") or {}).items()}
                 v += [f"P13 {name} receives {n}, which it must not hold" for n in held if env.get(n)
-                      and n.startswith(("BN_TOMBSTONE_", "BN_IDP_", "CLOUDINARY_", "OPENAI_"))]
+                      and n.startswith(("BN_TOMBSTONE_", "BN_IDP_", "CLOUDINARY_", "OPENAI_",
+                                         "ELEVENLABS_", "HEYGEN_", "YOUTUBE_"))]
                 if role == "publisher":  # its own switch and key are off in the template on purpose
                     env.update({worker_main.PUBLISHER_ENABLED_ENV: "1", worker_main.VAULT_KEY: "x" * 40})
                 v += [f"P13 {name} ({store}, secrets filled in): {g}" for g in worker_main.guard(role, env)]
