@@ -60,7 +60,8 @@ SOURCES: dict[str, dict[str, str]] = {
         "artifact_refs": "media_assets.storage_key, media_storage_objects", "approval_refs": "approvals.asset_sha256",
         "publication_id": "publication_jobs.platform_ref", "metric_refs": "youtube_analytics_snapshots.video_id"},
     "K06": {
-        "lease_until": "steps.started_at plus the plan's timeout, while the step runs", "max_attempts": "plan.steps.max_attempts",
+        "leased": "brain_execution_events step_leased without a later step_started",
+        "lease_until": "the time the step was taken plus the plan's timeout, while a worker holds it", "max_attempts": "plan.steps.max_attempts",
         "priority": "content_calendar_entries.priority", "dependencies": "plan.steps.depends_on",
         "deadline": "content_calendar_entries.planned_date and slot", "approval_gates": "plan.steps.gate, plan.approval.level",
         "input_refs": "digest of each step this one depends on", "output_refs": "digest of the step's output",
@@ -91,7 +92,9 @@ SOURCES: dict[str, dict[str, str]] = {
         "fallback": "the manual evidence path of the source gateway"},
     "K16": {"limit": "youtube_analytics_snapshots.availability"},
     "K17": {
-        "event_id": "watchdog events.seq", "tenant_id": "the platform operator (services are platform-wide)",
+        "event_id": "watchdog events.seq, else automation_schedule_fires", "tenant_id": "the platform operator, or the client whose automation stopped",
+        "brand_id": "automation_schedule_fires.brand_id", "property_id": "brain_executions.property_id of the failed run",
+        "task_id": "automation_runs.production_run_id",
         "version": "number of journal events of the incident", "evidence_refs": "watchdog events.seq",
         "status": "an incident is a detected fact", "safe_action": "freezes.actions",
         "ack_deadline": "incidents.opened_at_ms plus services.ack_timeout_s"},
@@ -138,18 +141,6 @@ SOURCES: dict[str, dict[str, str]] = {
 
 # contract -> field -> why no value can exist today
 NO_SOURCE: dict[str, dict[str, str]] = {
-    "K03": {"confidence": "nobody rates how sure a memory entry is, and the system does not invent a rating",
-            "expires_at": "a memory entry has no end date: it counts until it is replaced or retracted",
-            "retention_rule": "the owner has not decided how long brand memory is kept"},
-    "K04": {"stream": "no step assigns one of the traffic streams"},
-    "K06": {"leased": "taking and starting a step is one moment here; no state lies between them"},
-    "K08": {"numerator_denominator": "the platforms' exports give the finished figure, never its two parts",
-            "confidence": "a recorded number is not an estimate; no confidence is made up"},
-    "K09": {"memory_scope": "a prompt release has no memory rule of its own; row security limits every step to its brand"},
-    "K11": {"retention_rule": "no retention rule is stored per connector grant"},
-    "K17": {k: "the watchdog watches services of the whole platform, not of one client's work"
-            for k in ("brand_id", "property_id", "task_id")},
-    "K19": {"provider_account_ref": "usage lines do not name the account at the provider"},
     "K20": {"price_version": "an entry states an amount, not the unit price it came from"},
     "K21": {"valid_until": "no end date is agreed with any client", "payment_verification_ref": "no payment is ever taken"},
     "K22": {"expires_at": "a grant does not end by itself; an administrator ends it",
@@ -371,7 +362,8 @@ CLASS_OF = {"knowledge": "factual", "audience": "factual", "guideline": "procedu
 
 def _k03(q: Ask) -> Iterator[Record]:
     for m in _all(q.c, "SELECT item_id, tenant_id, brand_id, property_id, content, trust, created_at, kind, title, source_ref,"
-                       " version, supersedes, status, tags, content_sha256, created_by FROM memory_items WHERE " + IN_BRAND +
+                       " version, supersedes, status, tags, content_sha256, created_by, confidence, confidence_reason, expires_at,"
+                       " retention_rule FROM memory_items WHERE " + IN_BRAND +
                        " ORDER BY created_at DESC LIMIT :n", **q.p):
         r = Record("K03", f"memory:{m['item_id']}", m, False)
         r.put("classification", CLASS_OF.get(m["kind"]), "a free note belongs to no class")
@@ -379,6 +371,10 @@ def _k03(q: Ask) -> Iterator[Record]:
                         " CAST(:i AS uuid) ORDER BY created_at DESC", b=m["brand_id"], i=m["item_id"])
         r.put("owner", (rev or {}).get("created_by"), "nobody has reviewed this entry; its author is known, a reviewer is not")
         r.put("acl", {"read": {k: m[k] for k in ("tenant_id", "brand_id", "property_id")}, "enforced_by": "row security"})
+        r.put("confidence", {"level": m["confidence"], "reason": m["confidence_reason"]} if m["confidence"] else None,
+              "the person who added it did not say how sure it is")
+        r.put("expires_at", m["expires_at"], "it has no end date: it counts until it is replaced or withdrawn")
+        r.put("retention_rule", m["retention_rule"], "added before the rule was recorded")
         yield r
 
 
@@ -410,6 +406,8 @@ def _k04(q: Ask) -> Iterator[Record]:
             props = [run["property_id"]] if run["property_id"] else [x["property_id"] for x in _all(
                 q.c, "SELECT property_id FROM properties WHERE brand_id = :b ORDER BY 1", b=run["brand_id"])]
             r.put("target_properties", props or None, "the brand has no property")
+            r.put("stream", {"stream": o["stream"], "reason": o.get("stream_reason")} if o.get("stream") else None,
+                  "scored before traffic streams were assigned")
             r.put("constraints", {"risk": o["risk"], "claim_status": d.get("claim_status"), "next_action": d.get("next_action")})
             yield r
 
@@ -463,11 +461,12 @@ def _k05(q: Ask) -> Iterator[Record]:
 RETRY = ("TRANSIENT", "TIMEOUT")
 
 
-def _state(run: Row, step: Row | None, started: bool, plan: Row) -> str:
+def _state(run: Row, step: Row | None, started: bool, plan: Row, leased: bool = False) -> str:
     """One RC4 task state from what is stored; the first rule that fits decides."""
     if step is None:
         return ("cancelled" if run["status"] == "CANCELLED" else "running" if started and run["status"] == "RUNNING" else
-                "failed" if run["status"] == "FAILED" else "blocked" if run["status"] in ("HELD", "DENIED") else "queued")
+                "failed" if run["status"] == "FAILED" else "blocked" if run["status"] in ("HELD", "DENIED") else
+                "leased" if leased and run["status"] in ("PLANNED", "RUNNING") else "queued")
     code = (step.get("failure") or {}).get("failure_class")
     if step["status"] == "FAILED":
         left = int(step.get("attempt") or 1) < int(plan.get("max_attempts") or 1)
@@ -483,8 +482,10 @@ def _k06(q: Ask) -> Iterator[Record]:
                     **q.p):
         plan = run["plan"] or {}
         done = {s["step_id"]: s for s in run["steps"] or []}
-        began = {e["step_id"] for e in _all(q.c, "SELECT DISTINCT step_id FROM brain_execution_events WHERE execution_id ="
-                                                 " CAST(:e AS uuid) AND kind = 'step_started'", e=run["execution_id"])}
+        log = _all(q.c, "SELECT step_id, kind, payload, created_at FROM brain_execution_events WHERE execution_id = CAST(:e AS uuid)"
+                        " AND kind IN ('step_started', 'step_leased') ORDER BY seq", e=run["execution_id"])
+        began = {e["step_id"]: e for e in log if e["kind"] == "step_started"}  # the last one of each step
+        taken = {e["step_id"]: e for e in log if e["kind"] == "step_leased"}
         entry = _entry_of(q, run["execution_id"]) or (_one(
             q.c, "SELECT * FROM content_calendar_entries WHERE entry_id::text = :i", i=str((run["objective"] or {}).get("entry_id")))
             if (run["objective"] or {}).get("entry_id") else None)
@@ -498,12 +499,14 @@ def _k06(q: Ask) -> Iterator[Record]:
                 "task_id": ref, "workflow_version": f"{plan.get('workflow_id')}@{str(plan.get('registry_sha256') or '')[:12]}",
                 "role_id": p["role_id"], "worker_id": None, "lease_fence": (s or {}).get("attempt"),
                 "context_version": plan.get("context_version")}, run["synthetic"])
-            state = _state(run, s, p["step_id"] in began, p)
+            state = _state(run, s, p["step_id"] in began, p, p["step_id"] in taken)
             r.found["state"] = state
-            r.put("worker_id", None, "the stored step does not name its worker; the workflow history does")
-            at = (s or {}).get("started_at")
+            held = began.get(p["step_id"]) or taken.get(p["step_id"]) or {}
+            r.put("worker_id", (held.get("payload") or {}).get("worker_id"), "the step was recorded before its worker was kept"
+                  if held or s else "no worker has taken it")
+            at = held.get("created_at") if s is None else s.get("started_at")
             r.put("lease_until", format_utc(datetime.fromisoformat(at.replace("Z", "+00:00")) + timedelta(seconds=p["timeout_s"]))
-                  if state == "running" and at else None, "no worker holds this step now")
+                  if state in ("running", "leased") and at else None, "no worker holds this step now")
             r.put("max_attempts", p["max_attempts"])
             r.put("priority", f"P{entry['priority']}" if entry else None, "the work belongs to no calendar entry")
             r.put("dependencies", [f"{run['execution_id']}:{d}" for d in p["depends_on"]])
@@ -567,6 +570,11 @@ def _k08(q: Ask) -> Iterator[Record]:
             acc = access.get((f["platform"], f["channel_id"]))
             r.put("permission", {"access": acc["status"], "may_be_learned_from": acc["memory_eligible"]} if acc else None,
                   "the run kept no access row for this channel")
+            r.put("numerator_denominator", {"numerator": f["numerator"], "denominator": f["denominator"]}
+                  if f.get("denominator") is not None else None, "the source gave the finished rate only"
+                  if f["unit"] in ("percent", "ratio") else "this number is no rate")
+            r.put("confidence", {"level": f["confidence"], "reason": f["confidence_reason"]} if f.get("confidence") else None,
+                  "the estimate was given without one" if f["measure_class"] == "estimated" else "a reported number is no estimate")
             r.put("coverage", {"days": f["window_days"], "evidence": f["evidence_class"], "missing": f.get("missing_reason")})
             r.put("conversion_event_id", f["record_id"] if f["measure_class"] == "first_party" else None,
                   "the platform reports this number; it is no conversion on the client's own site")
@@ -584,6 +592,7 @@ def _output_records(q: Ask, contract: str, workflows: tuple[str, ...], fits: Cal
 def _k09(q: Ask) -> Iterator[Record]:
     for run, _s, p, r in _output_records(q, "K09", ("W21",), lambda o: "release_id" in o and "links" in o):
         r.put("approval_refs", [run["approval_id"]] if run["approval_id"] else [])
+        r.put("memory_scope", _get(r.base, "links.memory_scope"), "released before the memory rule was part of a release")
         r.put("worker_limits", {"attempts": p["max_attempts"], "seconds": p["timeout_s"], "units": p["max_units"]} if p else None,
               "the plan of the run is not stored")
         yield r
@@ -604,6 +613,7 @@ def _k11(q: Ask) -> Iterator[Record]:
         g = r.base["grant"]
         r.put("property_id", run["property_id"], "the grant covers the whole brand")
         r.put("role", "worker")
+        r.put("retention_rule", g.get("retention_rule"), "the request did not say how long the data may be kept")
         on = _one(q.c, "SELECT record_id FROM provider_activation_records a WHERE provider_id = :c AND kind = 'GO' AND NOT synthetic"
                        " AND expires_at > now() AND NOT EXISTS (SELECT 1 FROM provider_activation_records r WHERE r.kind = 'REVOKE'"
                        " AND r.provider_id = a.provider_id AND r.seq > a.seq)", c=g["connector_id"])
@@ -645,9 +655,38 @@ def _k16(q: Ask) -> Iterator[Record]:
 STATE_OF = {"OPEN": "open", "ACKED": "acknowledged", "RESOLVED": "resolved"}
 
 
+def _stopped_automations(q: Ask) -> Iterator[Record]:
+    """Mission 45: the incidents of one client: a schedule that the system stopped after repeated failures."""
+    for f in _all(q.c, "SELECT f.fire_id, f.tenant_id, f.brand_id, f.schedule_id, f.run_id, f.reason, f.updated_at, f.synthetic,"
+                       " s.status, s.status_reason, s.created_by, s.updated_at AS changed_at, r.detail->>'production_run_id' AS production_run_id, x.property_id"
+                       " FROM automation_schedule_fires f JOIN automation_schedules s ON s.schedule_id = f.schedule_id"
+                       " LEFT JOIN automation_runs r ON r.run_id = f.run_id LEFT JOIN brain_executions x ON"
+                       " x.execution_id::text = r.detail->>'production_run_id' WHERE f.escalated AND f.tenant_id = :t AND"
+                       " (CAST(:b AS text) IS NULL OR f.brand_id = :b) ORDER BY f.updated_at DESC LIMIT :n", **q.p):
+        r = Record("K17", f"stopped:{f['fire_id']}", {
+            "incident_id": f["fire_id"], "service_id": f"automation-schedule:{f['schedule_id']}", "kind": "automation_stopped",
+            "severity": "SEV2", "owner_role": f["created_by"]}, f["synthetic"])
+        still = f["status"] == "paused" and f["status_reason"] == "ESCALATED_CONSECUTIVE_FAILURES"
+        r.put("event_id", f"fire:{f['fire_id']}")
+        r.put("tenant_id", f["tenant_id"])
+        r.put("brand_id", f["brand_id"])
+        r.put("property_id", f["property_id"], "the automation works for the whole brand")
+        r.put("task_id", f["production_run_id"] or f["run_id"], "the last fire started no run")
+        r.put("version", "1")
+        r.put("occurred_at", f["updated_at"])
+        r.put("evidence_refs", [x for x in (f"fire:{f['fire_id']}", f["run_id"] and f"run:{f['run_id']}") if x])
+        r.put("status", "observed")
+        r.put("state", "open" if still else "resolved")
+        r.put("safe_action", "stopped: the schedule, until a person resumes it")
+        r.put("ack_deadline", None, "no time limit is set for a person's answer; the schedule stays stopped")
+        yield r
+
+
 def _k17(q: Ask) -> Iterator[Record]:
-    """The watchdog keeps its own file; the platform administrator reads it (its services are platform-wide)."""
+    """A client's stopped automations; and the watchdog's own file, which the platform administrator reads."""
     from brain_nexus.core.clients import operator_tenant
+
+    yield from _stopped_automations(q)
 
     path = os.environ.get("BN_WATCHDOG_STATE", "")
     if q.tenant != operator_tenant() or not path or not Path(path).is_file():
@@ -665,6 +704,8 @@ def _k17(q: Ask) -> Iterator[Record]:
             first = next((e["seq"] for e in seqs if e["kind"] == "incident.opened"), None)
             r.put("event_id", f"watchdog:{first}" if first else None, "the journal has no opening entry for this incident")
             r.put("tenant_id", q.tenant)
+            for k in ("brand_id", "property_id", "task_id"):
+                r.put(k, None, "the service belongs to the whole platform, not to one client's work")
             r.put("version", str(max(1, len(seqs))))
             r.put("occurred_at", _ms(i["opened_at_ms"]))
             r.put("evidence_refs", [f"watchdog:{e['seq']}" for e in seqs])
@@ -747,6 +788,7 @@ def _k19(q: Ask) -> Iterator[Record]:
         r.put("rate_version", f"{rate['rate_card_id']}:v{rate['version']}" if rate else None, why)
         r.put("fx_ref", (priced["fx"] or {}).get("fx_id"), "no conversion was needed" if inr is not None else why)
         r.put("outcome", OUTCOME[u["outcome"]])
+        r.put("provider_account_ref", u["provider_account_ref"], "the line did not name the account at the provider")
         r.put("valuation", "unknown" if money is None else "reconciled" if billed else "estimated")
         yield r
 

@@ -365,10 +365,18 @@ def test_consecutive_failures_escalate_and_pause(c, world, admin_engine):
     with admin_engine.begin() as conn:
         assert conn.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id=:t AND"
                                  " event->'envelope'->>'event_type'='automation.schedule_escalated'"), {"t": cid}).scalar() == 1
+    # Mission 45: the stopped schedule is an incident of this client only (contract K17), open until a person resumes it
+    def incidents(tenant):
+        from brain_nexus.core import rc4_projection as rp
+        with c.app.state.sandbox.db.scoped(tenant, None) as conn:
+            return [x for x in rp.records(conn, tenant, None, "K17", limit=100) if s["schedule_id"] in str(x)]
+
+    assert [x["fields"]["payload"]["state"] for x in incidents(cid)] == ["open"] and not incidents("m38a")
     # resuming resets the counter
     r = c.post(f"/sandbox/v1/automations/schedules/{s['schedule_id']}/status", headers=H(f"{cid}:author"),
                json={"status": "active", "expected_version": state["schedule"]["version"]}).json()
     assert r["consecutive_failures"] == 0 and r["status_reason"] is None
+    assert [x["fields"]["payload"]["state"] for x in incidents(cid)] == ["resolved"]
 
 
 def test_patch_trigger_reconcile_auth_and_sandbox_cadence(c, world, settings):

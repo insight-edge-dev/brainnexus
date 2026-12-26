@@ -21,7 +21,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import brand_voice, wording
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
     ContextStatus,
@@ -110,7 +110,7 @@ class ContextEngine:
     def assemble(self, p: Principal, req: ObjectiveRequest, obj: NormalizedObjective,
                  workflow_capabilities: list[dict[str, Any]], limits: dict[str, Any],
                  extra_items: tuple[ContextItem, ...] = (),
-                 knowledge: dict[str, Any] | None = None) -> ExecutionContext:
+                 knowledge: dict[str, Any] | None = None, correlation_id: str | None = None) -> ExecutionContext:
         """``extra_items``: deterministic facts the service read for W05/W14 (calendar, approvals...).
         ``knowledge``: retrieval override {"tags", "prefer_ids", "limit"} (calendar-grounded drafting, W05)."""
         from brain_nexus.sandbox.service import channels_for_brand  # single source of channel config
@@ -212,6 +212,9 @@ class ContextEngine:
                                             "guidance": tips}, source="db:learning_proposals", trust=Trust.TRUSTED,
                                      ref_ids=tuple(learned["source"])))
         mem_item("audience", ("audience",))
+        if obj.platform in PLANNING_PLATFORMS or req.article is not None:  # Mission 45: what the client says about its content
+            items = brand_voice.into_context(items, brand_voice.said(
+                self.db, scope.tenant_id, scope.brand_id or "", platform=obj.platform, correlation_id=correlation_id), req.language)
         if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
             from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
 

@@ -40,13 +40,13 @@ function catalog(): Map<string, NavEntry> {
 // brand of the signed-in account's own organization ("Tools of a brand's team") have nothing to show to an administrator
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"] },
+  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/workspace", "/settings/content", "/avatar-studio"] },
   { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/calendar", "/media/library", "/content/published"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
-  { label: "Installation", folded: true, items: ["/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
-  { label: "Subjects & knowledge", folded: true, items: ["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
-  { label: "Tools of a brand's team", folded: true, items: ["/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
+  { label: "Installation", folded: true, items: ["/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend", "/spending"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
+  { label: "Tools of a brand's team", folded: true, items: ["/workspace/watch", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
 
@@ -56,17 +56,18 @@ const CLIENT: Layout = [
   { label: "Automation", items: ["/automations", "/executions"] },
   { label: "Results", items: ["/analytics", "/cockpit"] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
-  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/brain", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/studio", "/production", "/creative/briefs", "/creative/qc", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/credits"] },
+  { label: "More tools", folded: true, items: ["/workspace/watch", "/studio", "/production", "/creative/briefs", "/creative/qc", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/credits", "/spending"] },
 ];
 
 /**
  * Mission 45: pages about the installation and its AI services (names, limits and costs of the platform). They are not
  * for a client's people: not in their menu, and the route guard explains it. The backend refuses the list of AI services
- * to anybody signed in for a client organization (``PLATFORM_ONLY``).
+ * to anybody signed in for a client organization (``PLATFORM_ONLY``). "/factory" (pieces at the same time) and "/handoffs"
+ * (tasks given to a person) work on the brand of the reader, so its team opens them from the automations and its own list.
  */
-const INSTALLATION_PAGES: readonly string[] = ["/providers", "/readiness", "/benchmark", "/health", "/security", "/factory", "/prompts", "/spend", "/usage", "/budget", "/recovery", "/continuity", "/lifecycle", "/handoffs", "/demo"];
+const INSTALLATION_PAGES: readonly string[] = ["/providers", "/readiness", "/benchmark", "/health", "/security", "/prompts", "/spend", "/usage", "/budget", "/recovery", "/continuity", "/lifecycle", "/demo"];
 export const isInstallationPage = (path: string): boolean => INSTALLATION_PAGES.some((h) => path === h || path.startsWith(`${h}/`));
 
 const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin"] }];

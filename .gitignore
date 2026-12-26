@@ -39,6 +39,8 @@ Thumbs.db
 *.sql.gz
 *.sql.bz2
 backups/
+# the page about backups is source code, not a backup
+!apps/frontend/app/platform/guardian/backups/
 
 # Logs. Curated H0 evidence logs under docs/**/evidence/ stay tracked; any other log is local-only.
 *.log

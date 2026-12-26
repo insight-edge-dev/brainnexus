@@ -43,6 +43,8 @@ from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
 from brain_nexus.core.contracts import Decision, EventStatus, PublishMode, PublishRequest
 from brain_nexus.core.evidence import validate_gate_evidence
+from brain_nexus.core.guardian import stop
+from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
@@ -171,8 +173,8 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
         killed = conn.execute(
             text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
-                 " OR (level='tenant' AND key=:t) OR (level='platform' AND key=:pl))"),
-            {"t": p.scope.tenant_id, "pl": platform},
+                 " OR (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='platform' AND key=:pl))"),
+            {"t": p.scope.tenant_id, "b": req.route.scope.brand_id or "", "pl": platform},
         ).first()
         if killed:
             return PublishOutcome(Decision.DENY, "KILL_SWITCH")
@@ -190,6 +192,10 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
         if destinations.unregistered(conn, p.scope.tenant_id, req.route.scope.brand_id, req.destinations):
             return PublishOutcome(Decision.DENY, destinations.NOT_REGISTERED)  # Mission 45: a link leads to a registered page
+        # Mission 45 (T25, T26): a link that does not work, or a dependency that ran out, holds this publication only.
+        if (why := stop.publish_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.idempotency_key,
+                                        req.asset_sha256)):
+            return PublishOutcome(Decision.HOLD, why)
         return regulated
 
     def _evaluate(self, conn: Connection, p: Principal, req: PublishRequest) -> PublishOutcome:
@@ -316,6 +322,9 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, e.code.value)
         self._lock(conn, s.tenant_id, req.idempotency_key)
         if (why := self.common_refusal(conn, p, req)):
+            return PublishOutcome(Decision.DENY, why)
+        # Mission 45: on a server something goes live only from a build that named people cleared for this place.
+        if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
         from brain_nexus.media import media_status
 

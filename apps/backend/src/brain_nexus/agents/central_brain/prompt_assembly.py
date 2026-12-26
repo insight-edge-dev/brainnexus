@@ -207,10 +207,11 @@ def _block(item: EvidenceItem, text: str) -> str:
 
 
 def assemble(task_kind: str, parameters: dict[str, str | int | bool], evidence: tuple[EvidenceItem, ...], *,
-             tenant_id: str, brand_id: str | None, max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS
-             ) -> AssembledPrompt:
+             tenant_id: str, brand_id: str | None, max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+             additions: str | None = None) -> AssembledPrompt:
     """Build the message list for one task. ``parameters`` are deterministic, code-derived values (platform, counts,
-    ids); user-supplied text (topic, brief) must be passed as an *untrusted evidence item*, not as a parameter."""
+    ids); user-supplied text (topic, brief) must be passed as an *untrusted evidence item*, not as a parameter.
+    ``additions``: the approved prompt version of the task (``prompt_release``), sent after the rules, never instead."""
     if task_kind not in TASK_INSTRUCTIONS:
         raise KeyError(f"no trusted instructions for task kind {task_kind!r}")
     for it in evidence:  # brand isolation: the passport of THIS run only
@@ -258,6 +259,7 @@ def assemble(task_kind: str, parameters: dict[str, str | int | bool], evidence: 
 
     params = "\n".join(f"{k}={json.dumps(v)}" for k, v in sorted(parameters.items()))
     msgs = [Message(role="system", trusted=True, parts=(ContentPart(kind="text", text=TASK_INSTRUCTIONS[task_kind]),)),
+            *([Message(role="developer", trusted=True, parts=(ContentPart(kind="text", text=additions),))] if additions else []),
             Message(role="developer", trusted=True,
                     parts=(ContentPart(kind="text", text=f"Task parameters (deterministic):\n{params or '(none)'}\n"
                                                          f"Allowed evidence ids: {json.dumps(included)}"),))]

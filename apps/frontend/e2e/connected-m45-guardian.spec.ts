@@ -1,0 +1,232 @@
+/**
+ * Mission 45: the watch pages. What is not known never looks good, a check that does not run is said first, every action
+ * sends what the person entered and is confirmed only after the server stored it. Fixture backend: the rules themselves are
+ * tested in apps/backend. Every page is also checked at a phone's width.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
+
+const T = "2026-12-26T09:00:00.000Z";
+const now = () => new Date(Date.now() - 60_000).toISOString();
+const SHOTS = process.env.BN_E2E_SHOTS; // a folder: keep pictures of the pages for a look by a person
+const PASS = () => ({ at: now(), every_minutes: 5, failed: 0, running: true });
+const measure = (m: string, state: string, value: number | null, unit: string, over: Record<string, unknown> = {}) => ({ measure: m, subject: "fx-host", value, unit, state, detail: {}, source: "fixture", measured_at: now(), old: false, ...over });
+const ALERT = {
+  alert_id: "00000000-0000-4000-8000-0000000000a1", tenant_id: "platform-operator", brand_id: null, source: "renewals", kind: "ends_soon", subject_type: null, subject_id: null, severity: "critical", level: "3d", title: "Fixture domain ends in 3 days",
+  detail: "The domain ends soon.", action: "Renew it and record the proof.", link: "/platform/guardian/renewals", state: "open", first_seen_at: T, last_seen_at: T, occurrences: 4, notified_at: T, notify_count: 2, seen_at: null, seen_by: null, resolved_at: null, resolved_by: null, resolution: null,
+};
+const RENEWAL = {
+  asset_id: "00000000-0000-4000-8000-0000000000b1", tenant_id: "platform-operator", brand_id: null, kind: "domain", name: "fixture.example", vendor: "Fixture registrar", owner_name: "Fixture Owner", secret_name: null, end_known: "date", ends_on: "2026-12-20", auto_renew: "unknown", payment: "unknown",
+  proof: "Fixture invoice", proof_on: "2026-01-01", blocks_level: "global", blocks_key: "*", status: "ran_out", days_left: -7, blocks_now: true, version: 3, created_by: "fx-admin", created_at: T, updated_at: T, retired_at: null,
+};
+const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai", unit: "usd_micro", balance: null, as_of: null, source: null, person_name: null, proof: null, used_since: null, used_last_day: 0, orders_total: 3, spike: null, left: null, per_day: null, days_left: null, level: null, state: "unknown", reason: "Nobody has stated a balance.", ...over });
+const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
+const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", last_check: null };
+const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
+const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
+const ENDED = {
+  item_id: "00000000-0000-4000-8000-0000000000d1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-1", ending_id: "fx-end-1", platform: "youtube", platform_ref: null, todo: "take_down_or_renew", state: "open", created_at: T,
+  outcome: null, report_note: null, observed_at: null, reported_by: null, settled_by: null, settled_at: null, why: "expired", ended_at: T,
+};
+const WAITS = { tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-2", platform: "whatsapp", why: "APPROVAL_EXPIRED", since: T };
+const RECEIVER = { receiver_id: "00000000-0000-4000-8000-0000000000e1", kind: "telegram", name: "Fixture duty phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical", enabled: false, version: 1, updated_by: "fx-admin", updated_at: T, last_delivery: null };
+const answer = (state: string, value: number | null, text: string) => ({ state, value, text });
+
+const GETS: Record<string, unknown> = {
+  "guardian/overview": { checks: PASS(), measurements: [measure("memory_used", "unknown", null, "percent"), measure("disk_used", "warning", 78, "percent"), measure("waiting", "ok", 0, "runs")], open_alerts: { critical: 1 } },
+  "guardian/alerts": { items: [ALERT] },
+  "guardian/renewals": { items: [RENEWAL], not_listed: [{ kind: "certificate", name: "Certificate of the application", secret_name: null, blocks_level: null, blocks_key: null }], steps: [30, 15, 7, 3, 1] },
+  "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })] },
+  "guardian/provider-errors": { days: 7, total: 1, counts: [{ provider_id: "openai", error_class: "quota", count: 1 }], items: [FAILED] },
+  "guardian/links": { checks_enabled: false, items: [LINK] },
+  "guardian/connections": { items: [CONNECTION] },
+  "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
+  "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
+  "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
+};
+const open = async (page: Page, path: string, ctx: unknown = CTX_ADMIN, over: Record<string, unknown> = {}, handler?: Handler) => {
+  const log = await installM37(page, { ...m37Gets(ctx), ...GETS, ...over }, handler);
+  await page.goto(path);
+  await expect(page.getByTestId("guardian")).toBeVisible();
+  return log;
+};
+/** Enter in a dialog: a reason, then send. */
+async function say(page: Page, dialog: string, words: string) {
+  await page.getByTestId(`${dialog}-reason`).fill(words);
+  await page.getByTestId(`${dialog}-submit`).click();
+}
+
+const PAGES: [string, string, unknown][] = [
+  ...["", "/renewals", "/providers", "/links", "/connections", "/endings", "/queue", "/capacity", "/backups", "/receivers"].map((p): [string, string, unknown] => [`/platform/guardian${p}`, p.slice(1) || (p ? "" : "overview"), CTX_ADMIN]),
+  ...["", "/renewals", "/links", "/connections", "/endings"].map((p): [string, string, unknown] => [`/workspace/watch${p}`, p.slice(1) || "queue", CTX_EDITOR]),
+];
+for (const [path, section, ctx] of PAGES) {
+  test(`${path} shows its data and never scrolls sideways`, async ({ page }) => {
+    await open(page, path, ctx);
+    await expect(page.getByTestId("guardian")).toHaveAttribute("data-section", section);
+    await expect(page.getByTestId("guardian-tabs").locator('[aria-current="page"]')).toHaveCount(1);
+    await expect(page.getByTestId("state").first()).toBeVisible().catch(async () => expect(page.getByTestId("queue-item").first()).toBeVisible());
+    for (const width of [1440, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(over, `${path} at ${width}: the page scrolls sideways`).toBeLessThanOrEqual(1);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/guardian${path.replaceAll("/", "-")}-${width}.png`, fullPage: true });
+    }
+  });
+}
+
+test("a value nobody could read says not known, a measured zero says zero", async ({ page }) => {
+  await open(page, "/platform/guardian/capacity");
+  const memory = page.locator('[data-measure="memory_used"]');
+  await expect(memory).toContainText("not known");
+  await expect(memory.getByTestId("state")).toHaveText("Not known");
+  await expect(page.locator('[data-measure="waiting"]')).toContainText("0 runs");
+  await expect(page.locator('[data-measure="disk_used"]').getByTestId("state")).toHaveText("Look at it");
+});
+
+test("the three servers: measured values, a worker that is gone, and a server that sends nothing is not known", async ({ page }) => {
+  const workers = (text: string, value: number | null, old = false) => measure("workers", value ? "ok" : "critical", value, "alive", { detail: { text }, old });
+  const show = (m: unknown[]) => open(page, "/platform/guardian/capacity", CTX_ADMIN, { "guardian/overview": { checks: PASS(), measurements: m, open_alerts: {} } });
+  const at = (k: string) => page.locator(`[data-server="${k}"]`);
+  await show([measure("memory_used", "ok", 41, "percent"), measure("disk_used", "ok", 30, "percent"), workers("queue workers: core=1 scheduler=1 media=0 (no live poller: media)", 0)]);
+  await expect(at("core")).toHaveAttribute("data-state", "ok");
+  await expect(at("core")).toContainText("41 %");
+  await expect(at("media")).toHaveAttribute("data-state", "critical");
+  await expect(at("media")).toContainText("none runs");
+  await expect(at("data")).toHaveAttribute("data-state", "unknown");
+  await page.unrouteAll();
+  await show([measure("memory_used", "unknown", 41, "percent", { old: true }), measure("disk_used", "ok", 30, "percent"), workers("queue workers: core=1 scheduler=1 media=1", 1, true)]);
+  await expect(at("core")).toHaveAttribute("data-state", "unknown");
+  await expect(at("core")).toContainText("not known");
+  await expect(at("media")).toContainText("not known");
+});
+
+test("when the checks do not run the page says that what it shows is old", async ({ page }) => {
+  await open(page, "/platform/guardian", CTX_ADMIN, { "guardian/overview": { checks: { at: T, every_minutes: 5, failed: 0, running: false }, measurements: [measure("disk_used", "unknown", 40, "percent", { old: true })], open_alerts: {} } });
+  await expect(page.getByTestId("checks-state")).toHaveAttribute("data-running", "false");
+  await expect(page.getByTestId("checks-state")).toContainText("have not run since");
+  await expect(page.getByTestId("measurement")).toContainText("too old");
+});
+
+test("seen is not solved: the alert stays open after somebody has seen it", async ({ page }) => {
+  let seen = false;
+  const log = await open(page, "/platform/guardian", CTX_ADMIN, {}, (c) => {
+    if (c.path === `guardian/alerts/${ALERT.alert_id}/seen`) return (seen = true), { body: { ...ALERT, seen_by: "fx-admin", seen_at: T, events: [] } };
+    if (c.path === "guardian/alerts") return { body: { items: [seen ? { ...ALERT, seen_by: "fx-admin", seen_at: T } : ALERT] } };
+    return undefined;
+  });
+  await page.getByTestId("alert-seen").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("alert-done")).toContainText("stays open");
+  await expect(page.getByTestId("alert")).toContainText("seen by fx-admin");
+  await expect(page.getByTestId("alert-seen")).toHaveCount(0);
+  expect(posts(log.calls, `guardian/alerts/${ALERT.alert_id}/seen`)).toHaveLength(1);
+});
+
+test("a renewal is recorded with its new end and its proof, and a refused one stays open in the dialog", async ({ page }) => {
+  let refuse = true;
+  const path = `guardian/renewals/${RENEWAL.asset_id}/renew`;
+  const log = await open(page, "/platform/guardian/renewals", CTX_ADMIN, {}, (c) => (c.path === path ? (refuse ? ((refuse = false), err(409, "VERSION_CONFLICT", "changed meanwhile")) : { body: { ...RENEWAL, status: "ok", version: 4 } }) : undefined));
+  await expect(page.getByTestId("renewal")).toContainText("Stops now: all work");
+  await expect(page.getByTestId("renewal-missing")).toContainText("Certificate of the application");
+  await page.getByTestId("renewal-renew").click();
+  await page.getByTestId("renew-dialog-reason").fill("Fixture invoice of the registrar");
+  await expect(page.getByTestId("renew-dialog-submit")).toBeDisabled(); // no date yet
+  await page.getByTestId("end-day").fill("2027-12-20");
+  await page.getByTestId("renew-dialog-submit").click();
+  await expect(page.getByTestId("renew-error")).toBeVisible();
+  await expect(page.getByTestId("renewal-done")).toHaveCount(0);
+  await page.getByTestId("renew-dialog-submit").click();
+  await expect(page.getByTestId("renewal-done")).toContainText("Recorded for fixture.example");
+  expect(posts(log.calls, path)[1].body).toMatchObject({ version: 3, end_known: "date", ends_on: "2027-12-20", proof: "Fixture invoice of the registrar" });
+});
+
+test("balances: unknown is never good, and a stated balance needs an amount, a name and a proof", async ({ page }) => {
+  const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => (c.path === "guardian/balances" && c.method === "POST" ? { body: { provider_id: "openai", unit: "usd_micro", amount: 12_500_000, as_of: T, person_name: "Fixture Owner", proof: "account page", recorded_by: "fx-admin", recorded_at: T } } : undefined));
+  const openai = page.locator('[data-provider="openai"]');
+  await expect(openai.getByTestId("state")).toHaveText("Not known");
+  await expect(page.locator('[data-provider="heygen"]').getByTestId("state")).toHaveText("Good");
+  await expect(page.getByTestId("provider-error")).toContainText("It was not tried again.");
+  await expect(page.getByTestId("provider-error")).toContainText("A person must settle it.");
+  await openai.getByTestId("balance-state").click();
+  await page.getByTestId("balance-dialog-reason").fill("Page of the account");
+  await page.getByTestId("balance-amount").fill("about ten");
+  await page.getByTestId("balance-name").fill("Fixture Owner");
+  await expect(page.getByTestId("balance-dialog-submit")).toBeDisabled();
+  await page.getByTestId("balance-amount").fill("12.50");
+  await page.getByTestId("balance-dialog-submit").click();
+  await expect(page.getByTestId("balance-done")).toContainText("Recorded for OpenAI");
+  expect(posts(log.calls, "guardian/balances")[0].body).toMatchObject({ provider_id: "openai", amount: 12_500_000, person_name: "Fixture Owner", proof: "Page of the account" });
+});
+
+test("links: with checks switched off nothing counts as checked and the button says why", async ({ page }) => {
+  await open(page, "/workspace/watch/links", CTX_EDITOR);
+  await expect(page.getByTestId("links-off")).toContainText("posts with a link wait");
+  await expect(page.getByTestId("link").getByTestId("state")).toHaveText("Not checked");
+  await expect(page.getByTestId("link-check")).toBeDisabled();
+});
+
+test("connections: a lost account says that its posts wait and leads to where it is disconnected", async ({ page }) => {
+  await open(page, "/workspace/watch/connections", CTX_EDITOR);
+  await expect(page.getByTestId("connection")).toContainText("Its posts wait.");
+  await expect(page.getByTestId("connection-open")).toHaveAttribute("href", "/workspace?tab=connections");
+});
+
+test("ended rights: one person reports, the same person cannot confirm, the page takes nothing down itself", async ({ page }) => {
+  let item: Record<string, unknown> = ENDED;
+  const log = await open(page, "/platform/guardian/endings", CTX_ADMIN, {}, (c) => {
+    if (c.path === `guardian/endings/${ENDED.item_id}/report`) return { body: (item = { ...ENDED, state: "reported", outcome: "taken_down", report_note: "Removed on the channel", observed_at: T, reported_by: "fx-admin" }) };
+    if (c.path === `guardian/endings/${ENDED.item_id}/confirm`) return err(409, "SECOND_PERSON_REQUIRED", "another person");
+    if (c.path === "guardian/endings") return { body: { ...(GETS["guardian/endings"] as object), items: [item] } };
+    return undefined;
+  });
+  await expect(page.getByTestId("sweep-off")).toContainText("can be incomplete");
+  await expect(page.getByTestId("ending-waiting")).toContainText("Ask for a new one");
+  await page.getByTestId("ending-report").click();
+  await say(page, "ending-dialog", "Removed on the channel");
+  await expect(page.getByTestId("ending-done")).toContainText("Another person has to confirm");
+  await expect(page.getByTestId("ending")).toHaveAttribute("data-state", "reported");
+  expect(posts(log.calls, `guardian/endings/${ENDED.item_id}/report`)[0].body).toMatchObject({ tenant_id: "fx-client-a", outcome: "taken_down", note: "Removed on the channel" });
+  await page.getByTestId("ending-confirm").click();
+  await expect(page.getByTestId("ending-error")).toContainText("Another person has to confirm this");
+  await expect(page.getByTestId("ending")).toHaveAttribute("data-state", "reported");
+});
+
+test("queue: a client's team sees why work waits and may not take the places kept for urgent work", async ({ page }) => {
+  const path = `guardian/queue/${QUEUED.run_id}/priority`;
+  const log = await open(page, "/workspace/watch", CTX_EDITOR, {}, (c) => (c.path === path ? { body: { run_id: QUEUED.run_id, priority: 1, priority_name: "Next" } } : undefined));
+  await expect(page.getByTestId("queue-item")).toContainText("This client uses its share");
+  await page.getByTestId("queue-move").click();
+  await expect(page.getByTestId("priority-0")).toHaveCount(0);
+  await say(page, "priority-dialog", "A person waits for it");
+  await expect(page.getByTestId("queue-done")).toContainText("Fixture automation: Next.");
+  expect(posts(log.calls, path)[0].body).toEqual({ tenant_id: "fx-client-a", priority: 1, reason: "A person waits for it" });
+});
+
+test("alert receivers: only names of settings are asked, a new receiver is off, and a test that was not sent is no success", async ({ page }) => {
+  const log = await open(page, "/platform/guardian/receivers", CTX_ADMIN, {}, (c) => {
+    if (c.path === `guardian/receivers/${RECEIVER.receiver_id}/test`) return { body: { result: "not_sent", code: "DELIVERY_OFF", receipt: null, stand_in: false, at: null } };
+    if (c.path === "guardian/receivers" && c.method === "POST") return { body: { ...RECEIVER, name: "Fixture second phone" } };
+    return undefined;
+  });
+  await expect(page.getByTestId("delivery-off")).toBeVisible();
+  await page.getByRole("button", { name: "Send a test" }).click();
+  await expect(page.getByTestId("receiver-error")).toContainText("switched off on this server");
+  await page.getByTestId("receiver-add").click();
+  await say(page, "receiver-dialog", "Fixture second phone");
+  await expect(page.getByTestId("receiver-done")).toContainText("still off");
+  expect(posts(log.calls, "guardian/receivers")[0].body).toEqual({ kind: "telegram", name: "Fixture second phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical" });
+});
+
+test("backups: nothing found is not known, never good", async ({ page }) => {
+  await open(page, "/platform/guardian/backups");
+  for (const s of await page.getByTestId("backup-answer").all()) await expect(s).toHaveAttribute("data-state", "unknown");
+  await expect(page.getByTestId("guardian-backups")).toContainText("No backup found.");
+});
+
+test("a role that may not read gets the reason instead of an empty page", async ({ page }) => {
+  await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => (c.path === "guardian/providers" ? err(403, "ROLE_REQUIRED", "for the platform team") : undefined));
+  await expect(page.getByTestId("runway")).toHaveCount(0);
+  await expect(page.getByTestId("runway-state")).toBeVisible();
+});

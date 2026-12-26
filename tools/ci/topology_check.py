@@ -30,9 +30,15 @@ staging and production templates, then checks statically:
       and the media worker gets the Cloudinary keys and nothing else; without the overlay P3 holds unchanged
   P16 the overlay for connecting YouTube channels (compose.youtube-connect.yml, PROPOSED, in no default command): the switch,
       the key for the stored grants and its file reach the API alone; off unless switched on; publishing stays pinned off
+  P17 the overlay for link checks and alert receivers (compose.guardian-egress.yml, PROPOSED, in no default command): only the
+      core worker gets its way out, only it and the API load the receivers file, both switches off unless switched on
   P15 the sign-in provider overlay (compose.idp.yml, PROPOSED, in no default command): the provider publishes its console
       on loopback only and shares networks with nothing but the proxy (`idp-web`) and PostgreSQL (`idp-db`, internal);
       its host name is fixed and https, and the proxy answers for that name inside the server
+  P16 the worker for real AI content (Mission 45, PROPOSED ADR-0076; compose.generation.yml, in no default command): only with
+      its profile, every switch 0 in the template, a way out of its own that no other service joins, no network shared with
+      backend/frontend/proxy, the three provider keys loaded by it alone; with keys and switches filled in it is still
+      refused without the signed gate record
   P10 production application host: the backend (API Temporal client) and both workers carry Temporal mTLS settings
       (Mission 39 lane I; compose.workers-mtls.yml)
   D1  Dockerfiles: digest-pinned bases, final-stage non-root USER, HEALTHCHECK, package managers removed
@@ -71,7 +77,10 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
 }
 # with or without a registry address in front (ghcr.io/<owner>/brain-nexus-backend@sha256:...)
 OWN_IMAGES = re.compile(r"^(?:[a-z0-9.-]+(?::\d+)?/)?(?:[a-z0-9._-]+/)*brain-nexus-(backend|frontend|media)@sha256:")
+GENERATION_EGRESS = "generation-egress"  # the way out of worker-generation, of nobody else (compose.generation.yml only)
 MEDIA_EGRESS = "media-egress"  # the one network with a way out that a worker may join (compose.media-egress.yml only)
+GUARDIAN_EGRESS = "guardian-egress"  # the way out of the core worker for its checks (compose.guardian-egress.yml only)
+GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED")
 # the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
@@ -105,7 +114,8 @@ def _exc(name: str, check: str) -> bool:
 
 
 def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = None,
-                  env_name: str = "staging", media_egress: bool = False, connect: bool = False) -> list[str]:
+                  env_name: str = "staging", media_egress: bool = False, connect: bool = False,
+                  guardian: bool | None = None) -> list[str]:
     """Pure invariant check of one rendered compose project (``docker compose config --format json``).
 
     ``kind``: ``app`` (application host: compose.yml + overlays), ``media-host`` or ``watchdog-host``."""
@@ -245,6 +255,27 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING"):
             if str(penv.get(k)) != "0":
                 v.append(f"P11 worker-publisher does not pin {k}=0")
+    # P16 the worker for real AI content (Mission 45, PROPOSED)
+    gen = services.get("worker-generation")
+    if gen is not None:
+        gnets, genv = _nets(gen), gen.get("environment") or {}
+        for other in ("backend", "frontend", "proxy"):
+            if other in services and gnets & _nets(services[other]):
+                v.append(f"P16 worker-generation shares network(s) {sorted(gnets & _nets(services[other]))} with {other}")
+        if gnets - internal != {GENERATION_EGRESS}:
+            v.append(f"P16 worker-generation must have {GENERATION_EGRESS} as its only way out, found {sorted(gnets - internal)}")
+        if "generation" not in (gen.get("profiles") or []):
+            v.append("P16 worker-generation is not behind the profile 'generation'")
+        for k in (worker_main.GENERATION_ENABLED_ENV, "BN_PROVIDER_REAL_ENABLED", "BN_LIVE_PUBLISHING", "BN_YOUTUBE_REAL_TRANSPORT"):
+            if str(genv.get(k)) != "0":
+                v.append(f"P16 worker-generation: {k} is not 0 in the template")
+        for name, s in sorted(services.items()):
+            on = str((s.get("environment") or {}).get("BN_CLIENT_SPENDING_ENABLED") or "0")
+            if on != "0":
+                v.append(f"P16 {name}: BN_CLIENT_SPENDING_ENABLED is not 0 in the template")
+    joined = sorted(n for n, s in services.items() if GENERATION_EGRESS in _nets(s))
+    if joined not in ([], ["worker-generation"]):
+        v.append(f"P16 {GENERATION_EGRESS} must hold worker-generation only, found {joined}")
     # P15 the sign-in provider (PROPOSED)
     idp = services.get("idp")
     if idp is not None:
@@ -273,9 +304,20 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
         for k in ("BN_YOUTUBE_REAL_TRANSPORT", "BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED"):
             if str(benv.get(k)) != "0":
                 v.append(f"P16 backend does not pin {k}=0 beside the connection switch")
+    # P17 link checks and alert receivers (Mission 45, PROPOSED). ``guardian``: None = without the overlay, else switched on or off
+    on = sorted(n for n, s in services.items() if GUARDIAN_EGRESS in _nets(s))
+    if on != ([] if guardian is None else ["worker-core"]) or (guardian is None and GUARDIAN_EGRESS in networks):
+        v.append(f"P17 {GUARDIAN_EGRESS} belongs to the core worker in its own overlay, found {on}")
+    for name, svc in services.items():
+        senv = svc.get("environment") or {}
+        if held := sorted(k for k in senv if k.startswith("BN_ALERT_")):
+            if name not in ("backend", "worker-core") or guardian is None:
+                v.append(f"P17 {name} receives {held}")
+        if guardian is False and any(str(senv.get(k) or "0") != "0" for k in GUARDIAN_SWITCHES):
+            v.append(f"P17 {name}: link checks or alerts are not off by default")
     # P10 production app host: every Temporal client presents its mTLS identity (Mission 39 lane I)
     if kind == "app" and env_name == "production":
-        for name in ("backend", "worker-core", "worker-media", "worker-publisher"):
+        for name in ("backend", "worker-core", "worker-media", "worker-publisher", "worker-generation"):
             if name in services:
                 env = services[name].get("environment") or {}
                 missing = [k for k in worker_main.TLS_FILES if not env.get(k)]
@@ -393,6 +435,35 @@ def filled_secrets_violations(files: list[Path], env_file: Path, profiles: list[
     return v
 
 
+def generation_key_violations(files: list[Path], env_file: Path, profiles: list[str], tmp: Path) -> list[str]:
+    """P16 with fake values in the worker's own secrets file and every switch on: only this worker receives the keys, and it is
+    still refused, because no signed gate record is there."""
+    text = (DEPLOY / "secrets" / "generation.env.example").read_text(encoding="utf-8")
+    names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
+    v = [] if sorted(names) == sorted(worker_main.GENERATION_CREDENTIALS) else [f"P16 generation.env.example names {names}"]
+    own, on = tmp / "BN_GENERATION_SECRETS_FILE.placeholder", tmp / "generation-on.env"
+    own.write_text("".join(f"{n}={'x' * 40}\n" for n in names), encoding="utf-8")
+    on.write_text(env_file.read_text(encoding="utf-8") + "BN_GENERATION_WORKER_ENABLED=1\nBN_GENERATION_REAL_ENABLED=1\n"
+                  "BN_CLIENT_SPENDING_ENABLED=1\n", encoding="utf-8")
+    try:
+        services = compose_config(files, on, profiles)["services"]
+    finally:
+        own.write_text("", encoding="utf-8")
+    for name, s in sorted(services.items()):
+        env = {k: str(x or "") for k, x in (s.get("environment") or {}).items()}
+        got = [n for n in names if env.get(n)]
+        if name != "worker-generation":
+            v += [f"P16 {name} receives {n}" for n in got]
+            if (env.get("BN_PROVIDER_REAL_ENABLED") or "0") != "0":
+                v.append(f"P16 {name} is switched to real calls together with the generation worker")
+            continue
+        v += [f"P16 {name} does not receive {n}" for n in names if n not in got]
+        refused = worker_main.guard("generation", env)
+        if len(refused) != 1 or "GATE_RECORD_" not in refused[0]:
+            v.append(f"P16 {name} without a gate record: expected exactly the gate refusal, found {refused}")
+    return v
+
+
 def template_paths_outside_repo() -> list[str]:
     v = []
     for tpl in [DEPLOY / "deploy.env.example", DEPLOY / "deploy.production.env.example",
@@ -438,6 +509,19 @@ def run_all() -> dict[str, Any]:
             report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                            "violations": found})
             report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # the worker for real AI content (Mission 45, PROPOSED): its profile is in no default command
+            label = "app: compose + workers + generation (profile)"
+            gfiles = [base, workers, *mtls, TOPO / "compose.generation.yml"]
+            cfg = compose_config(gfiles, env, [*profiles, "generation"])
+            found = check_project(cfg, kind="app", env_name=env_name)
+            if "worker-generation" not in cfg["services"]:
+                found.append("P16 worker-generation is not in the rendered project")
+            if "worker-generation" in compose_config(gfiles, env, profiles)["services"]:
+                found.append("P16 worker-generation starts without its profile")
+            found += generation_key_violations(gfiles, env, [*profiles, "generation"], tmp)
+            report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                           "violations": found})
+            report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
             # the managed media store (opt-in overlay), with its three keys filled in (fake values)
             label = "app: compose + workers + media egress (opt-in)"
             menv, keys = tmp / f"media-{env_name}.env", tmp / "BN_MEDIA_SECRETS_FILE.placeholder"
@@ -472,6 +556,23 @@ def run_all() -> dict[str, Any]:
                 if CONNECT_ONLY[0] not in got:
                     found.append("P16 the backend does not get the switch")
                 found += [f"P16 backend does not receive {n}" for n in names if on and not got.get(n)]
+                report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
+                                               "violations": found})
+                report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]
+            # link checks and alert receivers (opt-in overlay, PROPOSED): off as rendered, then switched on with values filled in
+            for on in (False, True):
+                label = f"app: compose + workers + Guardian way out (opt-in, {'on' if on else 'off'})"
+                genv, keys = tmp / f"guardian-{env_name}.env", tmp / "BN_GUARDIAN_SECRETS_FILE.placeholder"
+                text = (DEPLOY / "secrets" / "guardian.env.example").read_text(encoding="utf-8")
+                names = re.findall(r"^([A-Z][A-Z0-9_]+)=$", text, re.M)
+                keys.write_text("".join(f"{n}={'x' * 40}\n" for n in names) if on else "", encoding="utf-8")
+                genv.write_text(env.read_text(encoding="utf-8") + f"BN_GUARDIAN_SECRETS_FILE={keys.as_posix()}\n"
+                                + ("".join(f"{n}=1\n" for n in GUARDIAN_SWITCHES) if on else ""), encoding="utf-8")
+                cfg = compose_config([base, workers, *mtls, TOPO / "compose.guardian-egress.yml"], genv, profiles)
+                found = check_project(cfg, kind="app", env_name=env_name, guardian=on)
+                for name in ("backend", "worker-core"):
+                    got = cfg["services"][name].get("environment") or {}
+                    found += [f"P17 {name} does not receive {n}" for n in (*GUARDIAN_SWITCHES, *(names if on else ())) if not got.get(n)]
                 report["combinations"].append({"name": f"{label} ({env_name})", "services": sorted(cfg["services"]),
                                                "violations": found})
                 report["violations"] += [f"[{label} ({env_name})] {x}" for x in found]

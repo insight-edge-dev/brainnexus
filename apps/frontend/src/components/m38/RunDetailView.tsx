@@ -30,6 +30,8 @@ import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
+import type { SpendingMissing } from "../../contracts/generated";
+import { MissingList } from "../m45/parts";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
@@ -173,6 +175,8 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const fire = r.fire ?? null;
   const lateness = r.trigger === "schedule" ? startDelayText(r.timing?.start_delay_s) : null;
   const cancellable = (CANCELLABLE_RUN_STATUSES as readonly string[]).includes(r.status);
+  // Mission 45: why a run of this automation was not made for real
+  const why = ((r.detail as { result?: { simulated_because?: SpendingMissing[] } } | null | undefined)?.result?.simulated_because ?? []).filter((x) => typeof x?.detail === "string");
   const retryable = (RETRYABLE_RUN_STATUSES as readonly string[]).includes(r.status);
   const wrongAutomation = r.automation_id !== automationId;
   return (
@@ -268,7 +272,10 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <dt>Account</dt>
             <dd>{reported(r.account_id)}</dd>
             <dt>Simulated</dt>
-            <dd>{r.synthetic === true ? "yes: no real provider was used" : NOT_REPORTED}</dd>
+            <dd data-testid="run-simulated">
+              {r.synthetic === true ? "yes: no real provider was used" : r.synthetic === false ? "no: real AI providers make this piece, under the standing approval of a named person" : NOT_REPORTED}
+              {why.length ? <MissingList items={why} testId="run-simulated-why" /> : null}
+            </dd>
           </dl>
           {failCode || r.status === "failed" ? (
             <div className="notice bad" role="alert" data-testid="run-detail-failure" data-code={failCode ?? ""}>
@@ -284,7 +291,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                 ) : null}
                 {failedStage ? <div>Failed at stage {humanize(failedStage.stage)}{failedStage.explanation ? `: ${failedStage.explanation}` : ""}</div> : null}
                 {detailErr ? <div>{detailErr}</div> : null}
-                {retryable ? <div className="small">Retry records a new attempt (at most 3; after that a person decides).</div> : null}
+                {retryable ? <div className="small">Retry records a new attempt (at most 3; after that a person decides).{r.synthetic === false ? " It can cost money again, inside the standing approval." : ""}</div> : null}
               </div>
             </div>
           ) : null}

@@ -44,6 +44,13 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY": True, "BN_LOG_FORMAT": False,
     # Mission 44: signs the short-lived links to protected media (media/artifacts.py).
     "BN_MEDIA_ACCESS_SIGNING_KEY": True,
+    # Mission 45: Guardian checks, places of the queue. The values behind BN_ALERT_<name> are named on the page Alert receivers.
+    "BN_BACKUP_METRICS_DIR": False, "BN_GUARDIAN_CHECK_MINUTES": False, "BN_DESTINATION_CHECKS_ENABLED": False,
+    "BN_ALERT_DELIVERY_ENABLED": False, "BN_PUBLIC_ORIGIN": False, "BN_MAX_RUNNING_RUNS": False,
+    "BN_RESERVED_URGENT_RUNS": False, "BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT": False,
+    # Mission 45 (PROPOSED ADR-0076): real AI content for clients, off by default.
+    "BN_CLIENT_SPENDING_ENABLED": False, "BN_GENERATION_WORKER_ENABLED": False, "BN_GENERATION_GATE_FILE": False,
+    "BN_PROVIDER_ACCOUNTS": False,
 }
 
 

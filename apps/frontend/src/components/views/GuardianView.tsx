@@ -8,6 +8,7 @@
  * A check never retries, restores, recharges, switches, probes, renews, grants or publishes: it ends pending an
  * independent human in Approvals, or HELD. This page has no approve, acknowledge, reset or restore control.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList } from "../../contracts/generated";
@@ -48,6 +49,7 @@ const EMPTY: GuardianRunList = { items: [], next_cursor: null, synthetic: true }
 function Header({ wf, onRefresh }: { wf: GuardianWorkflow; onRefresh?: () => void }) {
   const c = COPY[wf];
   return (
+    <>
     <PageHeader
       eyebrow={c.eyebrow}
       title={c.title}
@@ -60,6 +62,8 @@ function Header({ wf, onRefresh }: { wf: GuardianWorkflow; onRefresh?: () => voi
         ) : undefined
       }
     />
+    <Notice tone="info">What the system itself measures, what ends soon and what warns stands on <Link href={wf === "W27" ? "/platform/guardian" : "/platform/guardian/renewals"}>{wf === "W27" ? "Watch & Alerts" : "Renewals"}</Link>. Here somebody enters observations by hand and lets them be checked.</Notice>
+    </>
   );
 }
 

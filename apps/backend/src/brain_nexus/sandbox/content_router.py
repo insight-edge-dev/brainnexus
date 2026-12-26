@@ -44,10 +44,13 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
+from brain_nexus.media.client_spending import ClientSpending
 from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
 from brain_nexus.media.media_status import Origin as MediaOrigin
 from brain_nexus.media.media_status import Release as MediaRelease
 from brain_nexus.publishing.progress import JobProgress
+from brain_nexus.sandbox.client_spending_router import PaidOffer
+from brain_nexus.sandbox.client_spending_router import call as paid_call
 from brain_nexus.sandbox.media_views import StepRequest
 
 log = logging.getLogger("brain_nexus.sandbox.content")
@@ -85,6 +88,11 @@ class ContentAutomationRef(_Out):
     attempt: int
 
 
+ContentPhaseKey = Literal["requested", "researching", "planning", "generating", "rendering", "quality_review",
+                          "awaiting_approval", "approved", "scheduled", "publishing", "published", "performance",
+                          "learning"]
+
+
 class ContentItemSummary(_Out):
     content_id: str
     tenant_id: str
@@ -101,7 +109,7 @@ class ContentItemSummary(_Out):
     platform: str | None
     destination: ContentDestination | None
     automation: ContentAutomationRef | None
-    origin: Literal["automation", "retry", "manual", "regeneration"]
+    origin: Literal["automation", "retry", "manual", "regeneration", "manual_edit"]
     status: ContentStatus
     status_label: str
     status_reason: str
@@ -123,6 +131,14 @@ class ContentItemSummary(_Out):
     holds: int
     created_at: str | None
     updated_at: str | None
+    phase: ContentPhaseKey | None = None  # where it is between idea and learning (``content_lifecycle``)
+    phase_label: str | None = None
+    stopped_label: str | None = None      # why it does not move on (held, rejected, failed, cancelled); null: it moves
+    media_kind: Literal["video", "image", "audio"] | None = None  # what can be played or looked at
+    archived: bool = False
+    archived_at: str | None = None
+    archived_by: str | None = None
+    archive_reason: str | None = None
 
 
 class ContentStatusCount(_Out):
@@ -154,14 +170,49 @@ class ContentItemList(_Out):
     offset: int
     status_counts: list[ContentStatusCount]
     facets: ContentFacets
+    archived_count: int = 0  # archived pieces that match the same filters
     truncated: bool  # a client has more records than one read covers: totals and counts cover only the newest
+    live_publishing: Literal["OFF"]
+    synthetic: Literal[True]
+
+
+class ContentIdea(_Out):
+    """An open content request: somebody wants a piece and nobody has started it yet."""
+
+    request_id: str
+    tenant_id: str
+    client_name: str | None
+    brand_id: str
+    brand_name: str | None
+    topic: str
+    format_label: str
+    requested_by: str
+    wanted_by: str | None
+    created_at: str | None
+
+
+class ContentBoardColumn(_Out):
+    phase: ContentPhaseKey
+    label: str
+    count: int
+    items: list[ContentItemSummary]
+
+
+class ContentBoard(_Out):
+    ideas_count: int
+    ideas: list[ContentIdea]
+    columns: list[ContentBoardColumn]
+    total: int
+    archived_count: int
+    facets: ContentFacets
+    truncated: bool
     live_publishing: Literal["OFF"]
     synthetic: Literal[True]
 
 
 class ContentVersion(_Out):
     version: int
-    origin: Literal["automation", "retry", "manual", "regeneration"]
+    origin: Literal["automation", "retry", "manual", "regeneration", "manual_edit"]
     status: ContentStatus
     status_label: str
     status_reason: str
@@ -389,7 +440,7 @@ class ContentPerformance(_Out):
 
 class ContentRevisionOut(_Out):
     revision_id: str
-    kind: Literal["revision_requested", "regeneration"]
+    kind: Literal["revision_requested", "regeneration", "manual_edit"]
     source_version: int
     new_version: int | None
     feedback: str | None
@@ -417,6 +468,10 @@ class ContentRunAction(ContentActionState):
     run_id: str | None
 
 
+class ContentScheduleAction(ContentActionState):
+    intent_id: str | None
+
+
 class ContentActions(_Out):
     approve: ContentActionState
     reject: ContentActionState
@@ -424,6 +479,9 @@ class ContentActions(_Out):
     regenerate: ContentActionState
     retry_automation: ContentRunAction
     resume: ContentRunAction
+    archive: ContentActionState | None = None
+    restore: ContentActionState | None = None
+    cancel_schedule: ContentScheduleAction | None = None
     asset_hash: str | None
     content_version: int | None
     expected_version: int
@@ -437,7 +495,7 @@ class ContentCosts(_Out):
     estimated_upper_bound_units: int | None
     automation_estimated_microcredits: int | None
     automation_actual_microcredits: int | None
-    real_spend_authorized: Literal[False]
+    real_spend_authorized: bool
     media: list[StepRequest] = []  # the pictures, voices and clips this version ordered (Mission 44)
 
 
@@ -471,6 +529,11 @@ class ContentResearch(_Out):
     freshness: str | None
     category: str | None
     synthetic: bool
+    item_id: str | None = None
+    supports_claims: bool = False   # whether a statement of the piece may rest on it
+    permission: str | None = None   # why it may be used
+    used_at: str | None = None
+    used_by: list[str] = []         # the roles that got it
 
 
 class ContentAgent(_Out):
@@ -501,11 +564,6 @@ class ContentAbout(_Out):
     generation: Literal["real", "simulated", "mixed"] | None
     rights: ContentRights | None
     internal: ContentInternal | None
-
-
-ContentPhaseKey = Literal["requested", "researching", "planning", "generating", "rendering", "quality_review",
-                          "awaiting_approval", "approved", "scheduled", "publishing", "published", "performance",
-                          "learning"]
 
 
 class ContentPhaseOutput(_Out):
@@ -643,7 +701,7 @@ class ContentItemDetail(ContentItemSummary):
 
 class ContentActionOut(_Out):
     content_id: str
-    action: Literal["approve", "reject", "request_revision", "regenerate"]
+    action: Literal["approve", "reject", "request_revision", "regenerate", "archive", "restore"]
     outcome: str
     approval_decision: str | None
     new_version: int | None
@@ -761,9 +819,26 @@ class ContentRevisionIn(_In):
     feedback: str = Field(min_length=3, max_length=2000)
 
 
+class ContentArchiveIn(_In):
+    expected_version: int = Field(ge=1)
+    reason: str | None = Field(default=None, min_length=3, max_length=500)
+
+
+class ContentPaidVersion(_In):
+    confirm: bool = Field(description="the person has read the highest cost and wants the real version")
+    max_microcredits: int = Field(ge=1, description="exactly the highest cost that was shown")
+    code: str | None = Field(default=None, max_length=40, description="the code of the person; not needed on a server")
+
+
+class ContentPaidOfferIn(_In):
+    expected_version: int = Field(ge=1)
+
+
 class ContentRegenerateIn(_In):
     expected_version: int = Field(ge=1)
     feedback: str | None = Field(default=None, min_length=3, max_length=2000)
+    # Mission 45: a new version costs nothing unless a person confirms exactly the highest cost that was shown
+    paid: ContentPaidVersion | None = None
 
 
 # ---- portal ----------------------------------------------------------------------------------------------------------
@@ -871,6 +946,7 @@ def build_content_router(svc: Any) -> APIRouter:
     from brain_nexus.sandbox.service import SandboxError
 
     center = ContentCenter(svc.db, svc.settings)
+    money = ClientSpending(svc)
     r = APIRouter(prefix="/sandbox/v1", tags=["content"], responses=STANDARD_ERRORS)
 
     def call(fn, *a, **kw):
@@ -928,14 +1004,30 @@ def build_content_router(svc: Any) -> APIRouter:
               language: str | None = Query(default=None, max_length=32), provider: str | None = Query(default=None, max_length=64),
               status: list[ContentStatus] | None = Query(default=None), automation_id: str | None = None,
               created_from: str | None = None, created_to: str | None = None,
-              q: str | None = Query(default=None, max_length=200), limit: int = Query(default=25, ge=1, le=100),
+              q: str | None = Query(default=None, max_length=200), phase: ContentPhaseKey | None = None, archived: bool = False,
+              limit: int = Query(default=25, ge=1, le=100),
               offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)):
+        """Pieces, newest first. Archived pieces are listed only with ``archived=true``, and then only they."""
         p = reader(authorization)
         return call(center.list, p, tenant_id=tenant_id, brand_id=brand_id, platform=platform,
                     destination=destination, fmt=format, origin=origin, release=release,
                     language=language, provider=provider, status=list(status or []), automation_id=automation_id,
                     created_from=_parse_day(created_from, "created_from"),
-                    created_to=_parse_day(created_to, "created_to"), q=q, limit=limit, offset=offset)
+                    created_to=_parse_day(created_to, "created_to"), q=q, phase=phase, archived=archived, limit=limit, offset=offset)
+
+    @r.get("/content/board", response_model=ContentBoard)
+    def board(tenant_id: str | None = None, brand_id: str | None = None, platform: str | None = None,
+              destination: str | None = None, format: str | None = None,
+              origin: MediaOrigin | None = None, release: MediaRelease | None = None,
+              language: str | None = Query(default=None, max_length=32), provider: str | None = Query(default=None, max_length=64),
+              automation_id: str | None = None, created_from: str | None = None, created_to: str | None = None,
+              q: str | None = Query(default=None, max_length=200), per_phase: int = Query(default=6, ge=1, le=24),
+              authorization: str | None = Header(default=None)):
+        """From the idea to what was learned: open requests, then the pieces at each step of the one lifecycle."""
+        return call(center.board, reader(authorization), tenant_id=tenant_id, brand_id=brand_id, platform=platform,
+                    destination=destination, fmt=format, origin=origin, release=release, language=language, provider=provider,
+                    automation_id=automation_id, created_from=_parse_day(created_from, "created_from"),
+                    created_to=_parse_day(created_to, "created_to"), q=q, per_phase=per_phase)
 
     @r.get("/content/items/{content_id}", response_model=ContentItemDetail)
     def item(content_id: str, tenant_id: str | None = None, version: int | None = Query(default=None, ge=1),
@@ -1204,27 +1296,67 @@ def build_content_router(svc: Any) -> APIRouter:
 
         return idempotent(p, request, f"content_revision:{content_id}", body, run)
 
+    def _may_regenerate(p: Principal, content_id: str, tenant_id: str | None, expected: int):
+        d, versions, _, actions = _current(p, content_id, tenant_id, expected)
+        if center.regeneration_of(d, content_id, versions) is not None:
+            raise SandboxError(409, "ALREADY_REGENERATED", f"version {len(versions)} was already regenerated")
+        if not actions["regenerate"]["allowed"]:
+            reason = actions["regenerate"]["reason"] or "regeneration is not available"
+            raise SandboxError(*((403, "FORBIDDEN") if reason.startswith("Needs") else (409, "NOT_REGENERABLE")), reason)
+        svc.require_client_executable(d.tid)
+        return d, versions
+
+    def _asked_for(d: Any, src: dict[str, Any], said: str | None) -> str | None:
+        """What people asked of the next version, the newest first, then what the version before already followed. It is
+        untrusted text: ``brand_voice`` follows it in wording and emphasis only."""
+        asked = [said, *(rv["feedback"] for rv in d.revisions if rv["kind"] == "revision_requested"
+                         and str(rv["source_run_id"]) == str(src["execution_id"])), (src["objective"] or {}).get("wishes")]
+        lines = dict.fromkeys(line.strip() for text_ in asked for line in (text_ or "").splitlines() if line.strip())
+        return "\n".join(lines)[:2000].strip() or None
+
+    def _next_version(d: Any, src: dict[str, Any], *, real: bool, said: str | None = None):
+        """The same piece again, with everything a person chose for it. Real providers are never asked because the version
+        before asked them: only ``real`` decides that, and it needs a confirmed amount."""
+        from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
+        from brain_nexus.media import provider_hold
+
+        tenant, o = d.tid, dict(src["objective"] or {})
+        if real and (row := svc.brain.store.get(tenant, src["brand_id"], str(src["execution_id"]))) is not None:
+            with svc.db.scoped(tenant, src["brand_id"]) as conn:
+                o |= provider_hold.other_choices(conn, row)  # T23: a provider was away and a person chose another engine
+        o["wishes"] = _asked_for(d, src, said)
+        topic = (src["state"] or {}).get("selected_topic") or o.get("topic")
+        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes")
+        mode = {"ai_mode": "real", "ai_scope": "script"} if real else {
+            "ai_mode": "deterministic" if o.get("ai_mode") == "deterministic" else "mock",
+            **({"max_microcredits": o["max_microcredits"]} if o.get("max_microcredits") and o.get("ai_mode") != "real" else {})}
+        return ProductionRunCreate.model_validate({
+            "brand_id": src["brand_id"], "property_id": src["property_id"], "pipeline": o["pipeline"],
+            **({"topic": topic} if topic else {}), **{k: o[k] for k in keep if o.get(k) is not None}, **mode})
+
+    @r.post("/content/items/{content_id}/regenerate/offer", response_model=PaidOffer)
+    def regenerate_offer(content_id: str, body: ContentPaidOfferIn, tenant_id: str | None = None,
+                         authorization: str | None = Header(default=None)):
+        """What the next version costs at most when real providers make it, and what is missing for that. Orders nothing."""
+        p = actor(authorization)
+        d, versions = _may_regenerate(p, content_id, tenant_id, body.expected_version)
+        return paid_call(money.offer, p, _next_version(d, versions[-1].prun, real=True))
+
     @r.post("/content/items/{content_id}/regenerate", response_model=ContentActionOut)
     def regenerate(content_id: str, body: ContentRegenerateIn, request: Request, tenant_id: str | None = None,
                    authorization: str | None = Header(default=None)):
-        from brain_nexus.agents.central_brain.production_b9c import (ProductionCoordinator, ProductionError,
-                                                                     ProductionRunCreate)
+        from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator, ProductionError
         from brain_nexus.agents.central_brain.production_b9c_dispatch import AsgiClient, forwarded_headers
 
         p = actor(authorization)
 
         def run() -> dict[str, Any]:
-            d, versions, _, actions = _current(p, content_id, tenant_id, body.expected_version)
-            prior = center.regeneration_of(d, content_id, versions)
-            if prior is not None:
-                raise SandboxError(409, "ALREADY_REGENERATED", f"version {len(versions)} was already regenerated")
-            if not actions["regenerate"]["allowed"]:
-                reason = actions["regenerate"]["reason"] or "regeneration is not available"
-                code, status = (("FORBIDDEN", 403) if reason.startswith("Needs") else ("NOT_REGENERABLE", 409))
-                raise SandboxError(status, code, reason)
+            d, versions = _may_regenerate(p, content_id, tenant_id, body.expected_version)
             src = versions[-1].prun
-            obj = src["objective"] or {}
-            svc.require_client_executable(d.tid)
+            create = _next_version(d, src, real=body.paid is not None, said=body.feedback)
+            key = f"content-regen:{content_id}:v{len(versions)}"
+            # refuse before anything changes: the planned time of the version before stays when the new one cannot start
+            paid_by = paid_call(money.check, p, create, key, **body.paid.model_dump()) if body.paid else None
             # One active calendar entry per topic and channel: the superseded version's entry is released through
             # the existing calendar cancel route (caller's credentials, writer roles, audited) before the new run
             # plans the same topic again. Already released (409) or gone (404) is fine; anything else refuses.
@@ -1243,16 +1375,12 @@ def build_content_router(svc: Any) -> APIRouter:
                     raise SandboxError(rel.status_code, str(err.get("error_code") or "CALENDAR_RELEASE_FAILED"),
                                        str(err.get("message") or "the previous version's calendar entry could not"
                                                                  " be released"))
-            topic = (src["state"] or {}).get("selected_topic") or obj.get("topic")
-            create = ProductionRunCreate.model_validate({
-                "brand_id": src["brand_id"], "property_id": src["property_id"], "pipeline": obj["pipeline"],
-                **({"topic": topic} if topic else {}),
-                **{k: obj[k] for k in ("ai_mode", "max_microcredits", "automation_id", "language", "narration_language",
-                                       "narration_voice_id") if obj.get(k) is not None}})
             co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
             try:
-                _, view = co.start(p, create, f"content-regen:{content_id}:v{len(versions)}", corr(request),
-                                   durable=True)
+                if paid_by is not None:
+                    _, view = paid_by.start(co, corr(request))
+                else:
+                    _, view = co.start(p, create, key, corr(request), durable=True)
             except ProductionError as e:
                 raise SandboxError(e.status, e.code, e.message) from None
             call(center.record_revision, p, d, content_id, versions, kind="regeneration", feedback=body.feedback,
@@ -1261,6 +1389,32 @@ def build_content_router(svc: Any) -> APIRouter:
                            view["run_id"])
 
         return idempotent(p, request, f"content_regenerate:{content_id}", body, run)
+
+    def _put(event: Literal["archive", "restore"], content_id: str, body: ContentArchiveIn, request: Request,
+             tenant_id: str | None, authorization: str | None) -> JSONResponse:
+        p = actor(authorization)
+
+        def run() -> dict[str, Any]:
+            d, versions, _, actions = _current(p, content_id, tenant_id, body.expected_version)
+            state = actions[event]
+            if not state["allowed"]:
+                role = state["reason"].startswith(("Needs", "A person"))
+                raise SandboxError(403 if role else 409, "FORBIDDEN" if role else "ARCHIVE_NOT_POSSIBLE", state["reason"])
+            call(center.record_archive, p, d, content_id, versions, event=event, reason=body.reason)
+            return _result(p, content_id, tenant_id, event, "ARCHIVED" if event == "archive" else "RESTORED", None, None, None)
+
+        return idempotent(p, request, f"content_{event}:{content_id}", body, run)
+
+    @r.post("/content/items/{content_id}/archive", response_model=ContentActionOut)
+    def archive(content_id: str, body: ContentArchiveIn, request: Request, tenant_id: str | None = None,
+                authorization: str | None = Header(default=None)):
+        """Take a finished or stopped piece out of the lists. Nothing is deleted; its approval, files and history stay."""
+        return _put("archive", content_id, body, request, tenant_id, authorization)
+
+    @r.post("/content/items/{content_id}/restore", response_model=ContentActionOut)
+    def restore(content_id: str, body: ContentArchiveIn, request: Request, tenant_id: str | None = None,
+                authorization: str | None = Header(default=None)):
+        return _put("restore", content_id, body, request, tenant_id, authorization)
 
     return r
 

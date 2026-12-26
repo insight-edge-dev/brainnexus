@@ -24,6 +24,7 @@
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
+#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, compares it, keeps the result
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
 #   ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]
@@ -201,7 +202,8 @@ with_backend_env() {
   ( load_sandbox_env
     export BN_ENV=dev BN_PROTO_APP_PASSWORD="$BN_SANDBOX_APP_PASSWORD" BN_PROTO_AUDIT_HMAC_KEY="$BN_SANDBOX_AUDIT_KEY" \
       BN_PROTO_AUDIT_KEY_ID="$BN_SANDBOX_AUDIT_KEY_ID" BN_COMPOSE_ENV_FILE="$(compose_env)" \
-      BN_SANDBOX_STATE_FILE="$STATE_FILE" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" PYTHONPATH="$BACKEND/src"
+      BN_SANDBOX_STATE_FILE="$STATE_FILE" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" PYTHONPATH="$BACKEND/src" \
+      BN_BACKUP_DIR="${BN_BACKUP_DIR:-$BACKUP_DIR}"
     unset BN_TEST_PG_DISPOSABLE
     native_env_paths
     cd "$BACKEND" && "$@" )
@@ -301,6 +303,7 @@ cmd_backend() {
     BN_SANDBOX_STATE_FILE="$STATE_FILE" PYTHONPATH="$BACKEND/src" \
     BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" BN_PRODUCTION_RUNS_DIR="$PRODUCTION_RUNS_DIR" \
     BN_WATCHDOG_STATE="$WATCHDOG_STATE" BN_WATCHDOG_URL="http://127.0.0.1:$WATCHDOG_PORT/" \
+    BN_BACKUP_DIR="${BN_BACKUP_DIR:-$BACKUP_DIR}" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
       --timeout-graceful-shutdown 20
   wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
@@ -541,6 +544,9 @@ cmd_sandbox() {
     migrate) sandbox_db migrate ;;
     status) sandbox_db status ;;
     guard-check) sandbox_db guard-check ;;
+    restore-check)  # Mission 45 (T24): the page Backups reads the kept result
+      [ -f "$BACKUP_DIR/LATEST" ] || die "no backup yet: ./dev.sh sandbox backup"
+      with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;;
     backup) local d; d="$(backup_sandbox)"; say "backup written to ${d#"$ROOT"/}" ;;
     reset)
       [ -t 0 ] || die "reset needs an interactive terminal (explicit confirmation)"
@@ -552,7 +558,7 @@ cmd_sandbox() {
       [ -f "$STATE_FILE" ] && mv "$STATE_FILE" "$d/sandbox_state.reset-moved.json"
       BN_SANDBOX_RESET_CONFIRMED="$ans" sandbox_db reset --confirm "$ans" ;;
     --yes) die "'sandbox --yes' was removed: it reset data. Use ./dev.sh up (keeps data) or ./dev.sh sandbox reset." ;;
-    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|guard-check|reset" ;;
+    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|guard-check|reset" ;;
   esac
 }
 
@@ -735,6 +741,8 @@ workers_ready() { local r; for r in core media; do curl -fs -o /dev/null --max-t
 
 # Mission 41 central (item 11): the media store backend the API uses (non-secret: the shell, else the root .env).
 media_store_backend() { local b="${BN_MEDIA_STORE_BACKEND:-$(root_env_value BN_MEDIA_STORE_BACKEND)}"; b="${b//[[:space:]]/}"; printf '%s' "${b,,}"; }
+# the names of brain_nexus/core/human_session.py (AGENT_MARKERS); a test keeps both lists the same
+AGENT_MARKS="CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_AGENT_SDK CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED CURSOR_AGENT AIDER_MODEL GITHUB_ACTIONS CI"
 # Prints NAME=value lines (one per line) for the role's environment. Values may be secrets: never printed by callers.
 worker_env_lines() { # role
   local role="$1" v k
@@ -794,6 +802,22 @@ worker_env_lines() { # role
         [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
       done
     fi
+  fi
+  # Mission 45: the core worker runs the Guardian checks. Outside addresses are asked only with the two switches; the names
+  # BN_ALERT_* are the settings of the alert receivers (chat, sender), taken from this shell only.
+  if [ "$role" = core ]; then
+    printf 'BN_BACKUP_DIR=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}"
+    for k in BN_BACKUP_METRICS_DIR BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
+             BN_RESERVED_URGENT_RUNS BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT $(compgen -e BN_ALERT_ || true); do
+      [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
+    done
+  fi
+  # Mission 45 (PROPOSED ADR-0076): the core worker asks what a scheduled piece may cost, the generation worker orders it. The
+  # marks an AI or CI session leaves in its programs go along, so that a worker it started can never spend money.
+  if [ "$role" = core ] || [ "$role" = generation ]; then
+    printf 'BN_CLIENT_SPENDING_ENABLED=%s\n' "${BN_CLIENT_SPENDING_ENABLED:-0}"
+    [ "$role" = core ] && printf 'BN_GENERATION_WORKER_ENABLED=%s\n' "${BN_GENERATION_WORKER_ENABLED:-0}"
+    for k in $AGENT_MARKS; do [ -z "${!k:-}" ] || printf '%s=1\n' "$k"; done
   fi
   if [ "$role" = core ] || [ "$role" = publisher ] || [ "$role" = generation ]; then
     load_sandbox_env
@@ -1288,6 +1312,15 @@ cmd_activate_benchmark() {
 }
 [ "${1:-}" = activate-benchmark ] && { shift; cmd_activate_benchmark "$@"; exit $?; }
 # ---- end Mission 44 ----
+
+# ---- Mission 45 (PROPOSED ADR-0076): the code with which a person allows or starts paid work on the pages. HUMAN ONLY; it
+# spends nothing. ./dev.sh paid-starts code --client <id> --person <id> --name "First Last" (the page shows the whole line)
+if [ "${1:-}" = paid-starts ]; then
+  shift; p="$(py)"
+  sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+  with_backend_env person_python "$p" scripts/paid_starts.py "$@"; exit $?
+fi
+# ---- end Mission 45 ----
 
 # Mission 39 lane I: supply-chain inventory. Offline lockfile SBOMs + licence policy (exit 1 on a flagged runtime
 # licence), then optional image SBOMs through the digest-pinned Trivy (tools/ci/image_sbom.sh). Never deploys/pushes.

@@ -37,6 +37,10 @@ const ACTIONS: Record<string, string> = {
   "platform.incident_acknowledged": "Acknowledged an incident", "platform.plan_saved": "Saved a plan", "owner_decision.recorded": "Recorded a decision of the owner",
   "memory.reviewed": "Reviewed what the brand memory learned", "memory.revoked": "Removed something from the brand memory", "memory.ingested": "Added something to the brand memory",
   "account.created": "Added an account", "connection.created": "Prepared a connection", "publication.reserved": "Prepared a publication", "search_terms.changed": "Changed the search terms",
+  "work.stopped": "Stopped work", "work.resumed": "Let stopped work go on", "work.assigned": "Gave work to a person", "work.accept": "Accepted work", "work.done": "Finished work that was given to them", "work.return": "Gave work back",
+  "content.piece.taken": "Took over a piece", "content.piece.edited": "Changed the words of a piece by hand", "content.piece.reassigned": "Passed a piece on to another person", "content.piece.handed_back": "Handed a piece back",
+  "brand.places.changed": "Changed how many pieces are made at the same time", "brand.places.ended": "Went back to the client's own number of pieces at the same time",
+  "guardian.incident_opened": "Opened an incident", "guardian.incident_work_stopped": "Stopped work because of an incident", "guardian.incident_note": "Added a note to an incident", "guardian.incident_repaired": "Reported a repair", "guardian.incident_repair_refused": "Refused a repair", "guardian.incident_work_released": "Let work go on after an incident", "guardian.incident_closed": "Checked a repair and closed the incident",
 };
 export const actionText = (action: string): string => ACTIONS[action] ?? ((w: string) => w.charAt(0).toUpperCase() + w.slice(1))(action.replace(/^platform\./, "").replace(/[._-]+/g, " "));
 

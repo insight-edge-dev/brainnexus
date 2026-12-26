@@ -82,7 +82,7 @@ def test_every_link_names_the_one_before_it(way, admin_engine):
             " r.approval_id = a.approval_id AS same_approval, r.placement_url, p.asset_sha256 AS gated, p.delivery_ref, p.synthetic,"
             " ARRAY[e.tenant_id, a.tenant_id, s.tenant_id, j.tenant_id, r.tenant_id, p.tenant_id] AS clients,"
             " ARRAY[e.brand_id, a.brand_id, s.brand_id, j.brand_id, r.brand_id, p.brand_id] AS brands"
-            " FROM publication_jobs j JOIN approvals a ON a.approval_id = j.approval_id JOIN brain_executions e ON e.approval_id = a.approval_id"
+            " FROM publication_jobs j JOIN approvals a ON a.approval_id = j.approval_id JOIN brain_executions e ON e.result->'state'->>'approval_id' = a.approval_id::text"
             " JOIN approval_signoffs s ON s.approval_id = a.approval_id AND s.decision = 'approve'"
             " JOIN manual_releases r ON r.job_id = j.job_id JOIN publish_records p ON p.idempotency_key = 'release:' || r.release_id"
             " WHERE j.job_id = :j"), {"j": job}).mappings().one()

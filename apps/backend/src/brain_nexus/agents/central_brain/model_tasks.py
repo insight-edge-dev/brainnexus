@@ -98,6 +98,7 @@ class TaskBinding:
     provider_id: str = "mock"
     mode: TaskMode = "deterministic"
     max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS
+    prompts: Any = None  # Mission 45: ``prompt_release.PromptReleases``: the approved prompt version of the brand
 
 
 class ModelTask(BaseModel):
@@ -224,6 +225,8 @@ class ModelTaskRecord(BaseModel):
     repairs_used: int
     usage: UsageTotal
     prompt_sha256: str
+    # Mission 45: the approved prompt version this request was put together with; ``sent``: a model was asked with it
+    prompt_version: dict[str, Any] | None = None
     evidence_ids: tuple[str, ...]
     dropped_evidence: tuple[str, ...]
     truncated_evidence: tuple[str, ...]
@@ -250,6 +253,7 @@ class ModelTaskResult(BaseModel):
     evals: tuple[EvalRecord, ...] = ()
     # Batch 6 lane B: what the output guard stripped/refused (paths + rule ids only, never output text).
     guard_findings: tuple[str, ...] = ()
+    prompt_version: dict[str, Any] | None = None
 
     @property
     def repairs_used(self) -> int:
@@ -260,7 +264,8 @@ class ModelTaskResult(BaseModel):
             task_kind=self.task.task_kind, schema_name=self.task.schema_name, mode=self.mode,
             provider_id=self.provider_id, model_id=self.model_id, fallback_used=self.fallback_used,
             fallback_reason=self.fallback_reason, attempts=self.attempts, repairs_used=self.repairs_used,
-            usage=self.usage, prompt_sha256=self.prompt.sha256, evidence_ids=self.prompt.included_ids,
+            usage=self.usage, prompt_sha256=self.prompt.sha256, prompt_version=self.prompt_version,
+            evidence_ids=self.prompt.included_ids,
             dropped_evidence=tuple(d.evidence_id for d in self.prompt.dropped if d.action == "dropped"),
             truncated_evidence=tuple(d.evidence_id for d in self.prompt.dropped if d.action == "truncated"),
             neutralised_evidence=tuple(sorted(self.prompt.flags)), approx_prompt_tokens=self.prompt.approx_tokens,
@@ -725,6 +730,18 @@ def _validate_answer(task: ModelTask, resp: ProviderResponse, key: str, allowed:
 def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel],
                    hooks: dict[str, EvalHook] | None = None, sanitize: OutputSanitizer | None = None,
                    checks: OutputChecks | None = None) -> ModelTaskResult:
+    """Run one typed task with the approved prompt version of its brand, when there is one (Mission 45), and record it."""
+    b: TaskBinding | None = getattr(rt, "binding", None)
+    version = b.prompts.for_task(b.tenant_id, b.brand_id, task.task_kind, task.role_id, task.capability_id) \
+        if b is not None and b.prompts is not None else None
+    res = _run_model_task(rt, task, fallback=fallback, hooks=hooks, sanitize=sanitize, checks=checks, version=version)
+    return res if version is None else res.model_copy(update={"prompt_version": {
+        "version_id": version.version_id, "sha256": version.sha256, "release": version.execution_id,
+        "sent": bool(res.attempts)}})
+
+
+def _run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel], hooks: dict[str, EvalHook] | None,
+                    sanitize: OutputSanitizer | None, checks: OutputChecks | None, version: Any) -> ModelTaskResult:
     """Run one typed task on the step runtime ``rt`` (needs ``rt.binding`` and ``rt.handle`` for provider mode).
 
     A runtime without a binding (unit-test fakes, legacy runtimes) runs deterministically. Raises
@@ -733,7 +750,8 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
     tenant = binding.tenant_id if binding else (task.evidence[0].tenant_id if task.evidence else "")
     brand = binding.brand_id if binding else (task.evidence[0].brand_id if task.evidence else None)
     prompt = assemble(task.task_kind, task.parameters, task.evidence, tenant_id=tenant, brand_id=brand,
-                      max_context_chars=binding.max_context_chars if binding else DEFAULT_MAX_CONTEXT_CHARS)
+                      max_context_chars=binding.max_context_chars if binding else DEFAULT_MAX_CONTEXT_CHARS,
+                      additions=version.additions if version is not None else None)
     fb = fallback()
     if not isinstance(fb, task.output_model):
         raise TypeError("fallback must return an instance of the task's output model")
