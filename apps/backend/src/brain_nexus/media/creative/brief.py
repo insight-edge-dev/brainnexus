@@ -854,16 +854,20 @@ def _unit_roles(kind: str, fmt_key: str, n: int, lead: LayoutFamily, avail: dict
         middle[at:at] = ["point"] * min(gap, points)  # type: ignore[list-item]
     roles: list[Role] = [first, *middle[:body_n], "takeaway"]
     roles = roles[:n] if n >= 2 else roles[:1]
-    return roles, _presenter_units(roles, middle=not exact) if presenter in ("full", "alternate") else [False] * len(roles)
+    return roles, _presenter_units(roles, middle=not exact or presenter == "full", back=presenter == "full") if presenter in ("full", "alternate") else [False] * len(roles)
 
 
-def _presenter_units(roles: list[Role], *, middle: bool = True) -> list[bool]:
+def _presenter_units(roles: list[Role], *, middle: bool = True, back: bool = False) -> list[bool]:
     """The units the presenter speaks on camera: the opening and the closing; in a draft of five units and more also the
-    talking one nearest to the middle (``middle``; a finished script is paid for by the second and does without). The others are told by the same voice over their own pictures and figures: a face that stays
-    for a whole Short tires the eye, and every second of it is paid for."""
+    talking one nearest to the middle (``middle``; in a hybrid piece a finished script does without, in a presenter video the
+    presenter comes back for it: the owner wants to see who speaks for about half of the time). The others are told by the
+    same voice over their own diagrams and places: a face that stays for a whole Short tires the eye, and every second of
+    it is paid for."""
     n = len(roles)
     on = {0, n - 1}
-    if middle and n >= 5:
+    if back and n == 4:
+        on.add(2)
+    elif middle and n >= 5:
         on.add(min(range(2, n - 2), key=lambda i: (roles[i] not in ("point", "myth_fact"), abs(i - (n - 1) / 2), i)))
     return [i in on for i in range(n)]
 

@@ -95,13 +95,16 @@ def test_a_script_can_bring_its_own_picture_for_every_passage():
 def test_a_presenter_opens_and_closes_and_the_pictures_carry_the_rest():
     for fmt in ("presenter_short", "hybrid_short"):
         flags = [[u.presenter for u in _brief(fmt, "First SIP", "youtube", copy_override=SCRIPT, units=n).units] for n in (4, 5)]
-        assert flags == [[True, False, False, True], [True, False, False, False, True]]  # a finished script: two paid clips
+        # a finished script: a presenter video brings its presenter back in the middle (owner, 2026-12-26: the presenter is
+        # seen for about half of the time); a hybrid piece keeps to the opening and the closing
+        assert flags == ([[True, False, True, True], [True, False, True, False, True]] if fmt == "presenter_short" else
+                         [[True, False, False, True], [True, False, False, False, True]])
         draft = _brief(fmt, "First SIP", "youtube", copy_override=SCRIPT.model_copy(update={"exact": False, "pictures": ()}), units=5)
         assert [u.presenter for u in draft.units] == [True, False, True, False, True]
     b = _brief("presenter_short", "First SIP", "youtube", copy_override=SCRIPT, units=5)
     talk = [n for n in A.plan_assets(b, max_images=5) if n.role == "presenter"]
     said = [b.timing.scenes_ms[u.index] / 1000 for u in b.units if u.presenter]
-    assert len(talk) == 2 and sum(said) <= 22 and sum(n.max_seconds for n in talk) <= 32
+    assert len(talk) == 3 and sum(said) >= 0.45 * sum(b.timing.scenes_ms) / 1000 and sum(n.max_seconds for n in talk) <= 48
     rolls = [n for n in A.plan_assets(b, max_images=5, max_clips=2) if n.role == "b_roll"]
     assert len(rolls) == 2 and not {n.unit_id for n in rolls} & {n.unit_id for n in talk}  # what moves stands between them
     assert all(s <= n.max_seconds <= s * 1.25 + 1 for s, n in zip(said, talk, strict=True))
