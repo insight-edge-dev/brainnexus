@@ -1,4 +1,4 @@
-import { ORIGIN, releaseText, statusOf, type HasStatus } from "../../lib/media-status";
+import { hasNoFile, ORIGIN, releaseText, statusOf, type HasStatus } from "../../lib/media-status";
 
 /**
  * What a file or a piece is and whether it may be published: the one badge of the product, on every card, player and list.
@@ -6,6 +6,12 @@ import { ORIGIN, releaseText, statusOf, type HasStatus } from "../../lib/media-s
  * badge only while nothing was decided; an approval, a rehearsal and a development test are always named.
  */
 export function MediaBadge({ of, long = false, corner = false }: { of: HasStatus; long?: boolean; corner?: boolean }) {
+  if (hasNoFile(of))
+    return (
+      <span className="media-badge" data-testid={corner ? "media-badge-corner" : "media-badge"} data-origin="NO_FILE" data-release="NOT_APPROVED">
+        <span className="mb mb-open" title="A run with real AI that has stored no file.">NO FILE YET</span>
+      </span>
+    );
   const s = statusOf(of);
   const approved = s.release === "APPROVED_FOR_PUBLICATION";
   const release = approved || long || (!corner && (s.rehearsed || s.development_test));

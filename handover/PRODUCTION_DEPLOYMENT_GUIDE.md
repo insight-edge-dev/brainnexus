@@ -36,7 +36,7 @@ on a server of its own, with the same image digests.
 - [ ] `bn config --quiet`; `config.check` says `"valid": true`; both worker checks are clean (R4)
 - [ ] Database started and provisioned
 - [ ] Temporal: role, two databases, tables, server, namespace
-- [ ] Backup made, then migration; `status` says `"up_to_date": true`, head `0063_platform_admins` or the newer one of your release
+- [ ] Backup made, then migration; `status` says `"up_to_date": true`, head `0062_client_spending` (it follows `0064_youtube_release`) or the newer one of your release
 
 ## 5. Start and first sign-in
 

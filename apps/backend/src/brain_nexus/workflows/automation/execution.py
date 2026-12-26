@@ -8,15 +8,23 @@ One function builds the ``Executor`` that ``AutomationStore.execute`` calls, for
 
 Either way ``ProductionCoordinator`` chains the existing endpoints in-process with exactly those headers, so every
 stage re-applies authentication, roles, scope, idempotency, the provider gateway (mock) and the publish block.
+
+A run is simulated unless its automation has a standing approval of a named person in force (Mission 45, PROPOSED ADR-0076;
+``media.client_spending``) and nothing else is missing; a simulated run says why. A paid run is made by the generation worker:
+this process holds no key and waits for it. A paid run that failed is never repeated by itself.
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from brain_nexus.core.authz import Principal
+
+PAID_WAIT_S, PAID_LOOK_S = 50 * 60.0, 5.0  # one attempt of the activity may take an hour; then it asks again (``RunBusy``)
+OPEN = ("RUNNING", "PLANNED", "QUEUED")
 
 
 def run_create(plan: dict[str, Any], *, brand_id: str, property_id: str | None, automation_id: str | None = None,
@@ -50,6 +58,7 @@ class RunBusy(Exception):
 
 def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correlation_id: str | None = None):
     from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator, ProductionError
+    from brain_nexus.media.client_spending import ClientSpending
 
     def run(p: Principal, plan: dict[str, Any], run_row: dict[str, Any]) -> dict[str, Any]:
         from brain_nexus.agents.central_brain import wording
@@ -62,9 +71,24 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
                           automation_id=str(run_row["automation_id"]) if run_row.get("automation_id") else None,
                           account_id=run_row.get("account_id"))
         coord = ProductionCoordinator(svc, app, forward)
+        key, cid = f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"])
+        paid, simulated = None, []
         try:
-            created, view = coord.start(p, body, f"automation:{run_row['run_id']}", correlation_id or str(run_row["run_id"]))
-            if not created and view["run_status"] in ("RUNNING", "PLANNED", "QUEUED"):  # its worker died: go on with it
+            before = paid_before(svc, p, key)
+            if before is None:
+                paid, simulated = ClientSpending(svc).for_automation(p, body, str(run_row.get("trigger") or ""))
+                if paid is not None:
+                    most = sum(paid.planned.values())
+                    body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": most})
+                created, view = coord.start(p, body, key, cid, durable=paid is not None, paid=paid)
+            else:
+                created, view = False, coord.view(before)
+                if before["status"] == "RECEIVED":  # the worker died before the money was set aside: nothing was ordered
+                    return {"run_id": view["run_id"], "run_status": "FAILED", "error_code": "CLIENT_RUN_NOT_APPROVED", "paid": True,
+                            "error": "the run stopped before its money was set aside; nothing was ordered"}
+            if paid is not None or before is not None:
+                view = wait_for_generation(coord, p, view)
+            elif not created and view["run_status"] in OPEN:  # its worker died: go on with it
                 view = coord.view(coord.carry_out(p, coord._row(p, view["run_id"])))
         except ProductionError as e:
             if e.code == "RUN_BUSY":
@@ -72,8 +96,32 @@ def make_production_executor(svc: Any, app: Any, forward: dict[str, str], correl
             return {"run_status": "FAILED", "error_code": e.code, "error": e.message}
         return {"run_id": view["run_id"], "run_status": view["run_status"], "pipeline": view["pipeline"],
                 "topic": view.get("topic"),
-                "waiting_for": view.get("waiting_for"), "published": False}
+                "waiting_for": view.get("waiting_for"), "published": False,
+                **({"simulated_because": simulated} if simulated else {}),
+                **({"paid": True} if paid is not None or before is not None else {})}
     return run
+
+
+def paid_before(svc: Any, p: Principal, key: str) -> dict[str, Any] | None:
+    """The real run this automation run already started, if any: a second attempt follows it and never starts another."""
+    from sqlalchemy import text
+
+    t, b = p.scope.tenant_id, p.scope.brand_id
+    with svc.db.scoped(t, b) as conn:
+        eid = conn.execute(text("SELECT execution_id FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k AND"
+                                " objective->>'ai_mode' = 'real'"), {"t": t, "k": f"production-b9c:{key}"}).scalar()
+    return None if eid is None else svc.brain.store.get(t, b, str(eid))
+
+
+def wait_for_generation(coord: Any, p: Principal, view: dict[str, Any]) -> dict[str, Any]:
+    """The run as the generation worker leaves it. ``RunBusy`` when it takes longer than one attempt may."""
+    end = time.monotonic() + PAID_WAIT_S
+    while view["run_status"] in OPEN and not view.get("waiting_for"):
+        if time.monotonic() > end:
+            raise RunBusy("the generation worker still works on this run")
+        time.sleep(PAID_LOOK_S)
+        view = coord.get(p, view["run_id"])
+    return view
 
 
 @contextmanager

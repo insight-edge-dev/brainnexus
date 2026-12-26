@@ -67,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/avatar-studio", label: "Avatar & Voice Studio", icon: "users" },
       { href: "/workspace", label: "Client Workspace", icon: "brand" },
       { href: "/settings/content", label: "Content Settings", icon: "settings" },
+      { href: "/spending", label: "Spending Approvals", icon: "spend" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
       { href: "/executions", label: "Executions", icon: "activity" },
     ],

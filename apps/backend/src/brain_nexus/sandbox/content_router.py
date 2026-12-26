@@ -435,7 +435,7 @@ class ContentCosts(_Out):
     estimated_upper_bound_units: int | None
     automation_estimated_microcredits: int | None
     automation_actual_microcredits: int | None
-    real_spend_authorized: Literal[False]
+    real_spend_authorized: bool
     media: list[StepRequest] = []  # the pictures, voices and clips this version ordered (Mission 44)
 
 

@@ -1202,7 +1202,7 @@ function BillingBody({ d }: { d: UsageOut }) {
         <KpiCard testId="billing-allocation" label="Credits per month" icon="spend" value={d.credit_allocation_microcredits === 0 ? "no limit" : microcredits(d.credit_allocation_microcredits)} note="a run over them does not start" />
         <KpiCard testId="billing-limit" label="Monthly spend limit" icon="shield" value={microcredits(d.spend_limit_microcredits)} />
         <KpiCard testId="billing-reserved" label="Reserved ceilings" icon="layers" value={microcredits(d.reserved_ceiling_microcredits)} note={d.month ? `month ${d.month}` : "current month"} />
-        <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={`real spend ${d.real_spend_authorized === false ? "not authorized" : "not reported"}`} />
+        <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={d.real_spend_authorized ? "money is allowed for real AI content, see Spending approvals" : "no money is allowed for real AI content"} />
       </section>
       <p className="small muted">Credits are limits and simulated costs, not prices or invoices. No price is shown until the owner sets one.</p>
       {alerts.length ? (

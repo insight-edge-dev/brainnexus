@@ -165,7 +165,7 @@ test.describe("B9-5 pages offline", () => {
     await expect(page.getByTestId("production-disabled-reason")).toContainText("Offline Demo Mode");
     const real = page.getByTestId("production-ai-mode").locator("option[value=real]");
     await expect(real).toBeDisabled();
-    await expect(real).toContainText("requires owner verification, billing approval and a human GO (see /providers)");
+    await expect(real).toContainText("is started under Create content, where a person confirms its highest cost");
     const run = page.getByTestId("production-run");
     await expect(run).toHaveCount(1);
     await expect(run).toHaveAttribute("data-status", "AWAITING_APPROVAL");

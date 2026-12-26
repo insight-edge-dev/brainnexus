@@ -45,7 +45,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0064_youtube_release"
+SCHEMA_REVISION = "0062_client_spending"
 
 
 def run_root(key: str) -> str:
@@ -715,7 +715,9 @@ class ContentCenter:
             "published_at": None,
             "thumbnail_sha256": self._thumbnail(assets), "asset_count": len(assets),
             "real_asset_count": sum(1 for x in assets if not x["synthetic"]),
-            "synthetic": not assets or any(x["synthetic"] for x in assets),
+            # without a file its run decides: a run with real AI is no simulation, even when it stored nothing (D-65)
+            "synthetic": any(x["synthetic"] for x in assets) if assets else
+            ((cur.prun or {}).get("objective") or {}).get("ai_mode") != "real",
             "_files": {x["sha256"]: x["synthetic"] for x in assets}, "holds": holds, "created_at": _ts(first.created_at),
             "updated_at": _ts(max(_dt(x) for x in [(cur.prun or {}).get("updated_at"), (cur.arun or {}).get(
                 "finished_at"), cur.created_at] if _dt(x))),
@@ -1213,13 +1215,13 @@ class ContentCenter:
         def total(k: str) -> int | None:
             vals = [int(c[k]) for c in cs if isinstance(c.get(k), int)]
             return sum(vals) if vals else None
-        a = v.arun or {}
+        a, state = v.arun or {}, (v.prun or {}).get("state") or {}
         return {"provider_requests": total("provider_requests"), "mock_requests": total("mock_requests"),
                 "real_requests": total("real_requests"), "real_spent_microcredits": total("real_spent_microcredits"),
                 "estimated_upper_bound_units": total("estimated_upper_bound_units"),
                 "automation_estimated_microcredits": a.get("estimated_cost_microcredits"),
                 "automation_actual_microcredits": a.get("actual_cost_microcredits"),
-                "real_spend_authorized": False}
+                "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
     def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]

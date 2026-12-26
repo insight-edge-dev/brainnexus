@@ -1,0 +1,133 @@
+/**
+ * Mission 45 (PROPOSED ADR-0076, T23; beyond RC4): a person allows a budget, sees what is missing for a real piece, confirms its
+ * exact highest cost, and decides what happens with a piece that stopped because a provider was away. Hermetic fixture
+ * backend: nothing is ordered. The rules are proved by test_m45_client_spending_db and test_m45_provider_hold*.
+ */
+import { expect, test } from "@playwright/test";
+import type { ClientSpendingOut, PaidOffer, ProviderHoldOut, SpendingApproval } from "../src/contracts/generated";
+import { CID, m41Gets, REAL } from "./fixtures/m41-backend";
+import { CTX_EDITOR, err, installM37, m37Gets, type Call } from "./fixtures/m37-backend";
+
+const T = "2026-12-27T10:00:00.000Z";
+const RUN = "0f8b7c1e-1111-4222-8333-444455556666";
+const COMMAND = "./dev.sh paid-starts code --client fx-client-a --person fx-editor";
+const posts = (calls: Call[], end: string) => calls.filter((c) => c.method === "POST" && c.path.endsWith(end));
+
+const budget = (over: Partial<SpendingApproval> = {}): SpendingApproval => ({
+  seq: 7, brand_id: null, provider_id: "openai", automation_id: null, automation_name: null, period: "month", max_microcredits: 1_000_000, per_run_max_microcredits: 500_000, human_name: "Bela Biller",
+  human_role: "billing_approver", reason: "first test", expires_at: T, created_at: T, state: "in_force", spent_microcredits: 200_000, reserved_microcredits: 0, unclear_microcredits: 0, held_microcredits: 0, left_microcredits: 800_000, ...over,
+});
+const overview = (over: Partial<ClientSpendingOut> = {}): ClientSpendingOut => ({
+  tenant_id: "fx-client-a", open: true, closed_because: null, may_approve: true, code_needed: true, command: COMMAND, budgets: [], standing: [], runs: [], automations: [],
+  owner_limits: { provider_microcredits: 10_000_000, total_microcredits: 40_000_000, note: "Nothing on this page raises them." }, ...over,
+});
+const offer = (over: Partial<PaidOffer> = {}): PaidOffer => ({
+  possible: true, missing: [], format: "faceless_short", max_microcredits: 778_000, max_usd: "0.7780", by_provider: [{ provider_id: "openai", max_microcredits: 650_000, max_usd: "0.6500" }, { provider_id: "elevenlabs", max_microcredits: 128_000, max_usd: "0.1280" }],
+  code_needed: true, command: COMMAND, ...over,
+});
+
+test("switched off: the page says why and who can change it, and offers no form", async ({ page }) => {
+  const why = { code: "CLIENT_SPENDING_OFF", provider_id: null, detail: "real AI content for clients is switched off on this installation", who: "the owner of this installation" };
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "client-spending": overview({ open: false, closed_because: why }) });
+  await page.goto("/spending");
+  await expect(page.getByTestId("spending-closed")).toContainText("Everything is simulated here now.");
+  await expect(page.getByTestId("spending-closed-why")).toContainText("Who can change it: the owner of this installation");
+  await expect(page.getByTestId("budgets-empty")).toBeVisible();
+  await expect(page.getByTestId("budget-open")).toHaveCount(0);
+});
+
+test("a budget is allowed in the person's name and ended with a reason", async ({ page }) => {
+  let now = overview();
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR) }, (c) => {
+    if (c.path === "client-spending") return { body: now };
+    if (c.path === "client-spending/budgets") return (now = overview({ budgets: [budget()] })), { status: 201, body: budget() };
+    if (c.path === "client-spending/7/end") return (now = overview({ budgets: [budget({ state: "ended" })] })), { body: budget({ state: "ended" }) };
+    return undefined;
+  });
+  await page.goto("/spending");
+  await page.getByTestId("budget-open").click();
+  const send = page.getByTestId("budget-submit");
+  await page.getByTestId("budget-most").fill("11");
+  await page.getByTestId("budget-piece").fill("0.5");
+  await page.getByTestId("budget-name").fill("Bela Biller");
+  await page.getByTestId("budget-reason").fill("first test");
+  await page.getByTestId("budget-code").fill("ABCD-EFGH-JKLM");
+  await expect(page.getByTestId("budget-form")).toContainText("At most USD 10.00: the owner's limit.");
+  await expect(send).toBeDisabled();
+  await page.getByTestId("budget-most").fill("1");
+  await expect(send).toHaveText("Allow USD 1.00 in my name");
+  await send.click();
+  await expect(page.getByTestId("budget-left")).toHaveText("USD 0.80 left");
+  expect(posts(log.calls, "/budgets")[0].body).toMatchObject({ provider_id: "openai", period: "month", max_microcredits: 1_000_000, per_run_max_microcredits: 500_000, full_name: "Bela Biller", code: "ABCD-EFGH-JKLM" });
+  await page.getByTestId("budget-end").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("the test is over");
+  await dialog.getByRole("button", { name: "End it now" }).click();
+  await expect(page.getByTestId("budget")).toHaveAttribute("data-state", "ended");
+});
+
+test("without the right a person sees the budgets and cannot allow or end one", async ({ page }) => {
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "client-spending": overview({ may_approve: false, budgets: [budget({ state: "used_up", left_microcredits: 0 })] }) });
+  await page.goto("/spending");
+  await expect(page.getByTestId("budget")).toContainText("USD 0.00 left");
+  await expect(page.getByTestId("spending-role")).toBeVisible();
+  await expect(page.getByTestId("budget-open")).toHaveCount(0);
+  await expect(page.getByTestId("budget-end")).toHaveCount(0);
+});
+
+const hold = (over: Partial<ProviderHoldOut> = {}): ProviderHoldOut => ({
+  provider_id: "elevenlabs", provider: "ElevenLabs", code: "RETRIES_EXHAUSTED", since: T, answered_since: null, may_decide: true, decision: null, piece: null,
+  held: [{ part: "voice", unit_id: "u1", provider_id: "elevenlabs", because: "unavailable" }, { part: "voice", unit_id: "u2", provider_id: "elevenlabs", because: "not_ordered" }],
+  kept: [{ part: "script", count: 1 }, { part: "picture", count: 3 }], others: [{ engine: "heygen", label: "HeyGen voice", provider_id: "heygen" }], ...over,
+});
+const graph = (provider_hold: ProviderHoldOut) => ({
+  attempt: 1, automation_id: null, brand_id: "fx-brand-a", client_view: false, content_id: CID, correlation_id: null, costs_visible: false, created_at: T, current: [], duration_ms: 10, edges: [], error_code: null, files: [],
+  id: RUN, kind: "production", media_status: REAL, moving: false, next: [], nodes: [], origin: "real_provider", parent: null, production_run_id: RUN, revision: "r1", stalled: false, started_by: null, state: "held", tenant_id: "fx-client-a",
+  test_run: false, timeline: [], title: "Fixture run", totals: null, updated_at: T, workflow: null, provider_hold,
+});
+
+test("a piece held by a provider that is away: another engine is refused with the reason, waiting leads to a confirmed new try", async ({ page }) => {
+  let now = hold();
+  const piece = { brand_id: "fx-brand-a", pipeline: "shorts" as const, topic: "Leverage in practice", language: "en" as const };
+  const answers: PaidOffer[] = [offer({ possible: false, missing: [{ code: "CLIENT_BUDGET_MISSING", provider_id: "openai", detail: "OpenAI: nobody has approved a budget for this client", who: "the Super Admin" }] }), offer()];
+  const log = await installM37(page, m41Gets("editor"), (c) => {
+    if (c.path === `executions/production/${RUN}/graph`) return { body: graph(now) };
+    if (c.path === `executions/production/${RUN}/provider-choice`) {
+      if ((c.body as { choice: string }).choice === "other_engine") return err(409, "ENGINE_NOT_APPROVED", "the Super Admin has not opened this engine for the client");
+      return (now = hold({ decision: { choice: "wait", engine: null, by: "fx-editor", at: T, checks: [] }, piece })), { body: now };
+    }
+    if (c.path === "client-spending/offer") return { body: answers.shift() ?? offer() };
+    if (c.path === "client-spending/runs") return { status: 202, body: { run_id: "1f8b7c1e-1111-4222-8333-444455556666" } };
+    return undefined;
+  });
+  await page.goto(`/executions/production/${RUN}`);
+  await expect(page.getByTestId("hold-parts")).toHaveText("This piece is held because ElevenLabs is unavailable. Missing because of it: 1 voice. Not ordered any more: 1 voice.");
+  await expect(page.getByTestId("hold-meanwhile")).toContainText("Already made and kept: 1 script, 3 pictures.");
+  await expect(page.getByTestId("real-run")).toHaveCount(0);
+  await page.getByTestId("hold-use-heygen").click();
+  await expect(page.getByTestId("provider-hold")).toContainText("the Super Admin has not opened this engine for the client");
+  await page.getByTestId("hold-wait").click();
+  await expect(page.getByTestId("hold-decision")).toContainText("Decision: wait for ElevenLabs (by fx-editor");
+  // nothing can be confirmed while something is missing
+  await page.getByTestId("real-look").click();
+  await expect(page.getByTestId("real-missing-list")).toContainText("Who can change it: the Super Admin");
+  await expect(page.getByTestId("real-start")).toHaveCount(0);
+  await page.getByTestId("real-look").click();
+  await expect(page.getByTestId("real-most")).toHaveText("USD 0.7780");
+  await page.getByTestId("real-start").click();
+  await expect(page.getByTestId("real-confirm-yes")).toBeDisabled();
+  await page.getByTestId("real-code").fill("ABCD-EFGH-JKLM");
+  expect(posts(log.calls, "/runs")).toEqual([]);
+  await page.getByTestId("real-confirm-yes").click();
+  await expect(page.getByTestId("real-open-run")).toBeVisible();
+  const sent = posts(log.calls, "client-spending/runs");
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body).toMatchObject({ ...piece, confirm: true, max_microcredits: 778_000, code: "ABCD-EFGH-JKLM" });
+});
+
+test("a person without the right sees the hold and no choice", async ({ page }) => {
+  await installM37(page, { ...m41Gets("editor"), [`executions/production/${RUN}/graph`]: graph(hold({ may_decide: false })) });
+  await page.goto(`/executions/production/${RUN}`);
+  await expect(page.getByTestId("provider-hold")).toContainText("An editor, publisher or administrator of the client decides");
+  await expect(page.getByTestId("hold-wait")).toHaveCount(0);
+});

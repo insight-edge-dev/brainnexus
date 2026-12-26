@@ -39,7 +39,7 @@ function catalog(): Map<string, NavEntry> {
 const PLANNED_SETTINGS: NavEntry = { label: "Settings", icon: "settings", planned: true };
 
 const SUPER_ADMIN: Layout = [
-  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/release", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content"] },
+  { label: "Platform", items: ["/", "/platform", "/platform/clients", "/platform/plans", "/platform/readiness", "/platform/release", "/platform/decisions", "/platform/provider-selection", "/avatar-studio", "/workspace", "/settings/content", "/spending"] },
   { label: "Content operations", items: ["/operations", "/content", "/content/requests", "/content/published", "/approvals", "/calendar", "/production", "/runs", "/platforms", "/media/library", "/media"] },
   // Mission 41 central merge: Lane C creative production lab (briefs, QC & output, Creative DNA; internal principals only)
   { label: "Creative production", items: ["/creative/briefs", "/creative/qc", "/creative/dna"] },
@@ -60,7 +60,7 @@ const CLIENT: Layout = [
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Category intelligence", items: ["/workspace/strategy", "/workspace/niches", "/intelligence/knowledge", "/intelligence/why", "/learning"] },
   { label: "Automation", items: ["/automations", "/executions", "/runs", "/workflows"] },
-  { label: "Insights", items: ["/analytics", "/cockpit", "/budget"] },
+  { label: "Insights", items: ["/analytics", "/cockpit", "/budget", "/spending"] },
 ];
 
 const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/admin"] }];
