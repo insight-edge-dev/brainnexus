@@ -110,12 +110,12 @@ with server settings; the image refuses `BN_ENV=dev` and development tokens. Tes
 
 ## 9. Tried and not tried
 
-`tools/ci/rc_up_check.sh <backend image> <frontend image>` starts exactly these files with throwaway secrets and removes them again.
+`tools/ci/rc_up_check.sh <backend image> <frontend image>` starts these files, without the HTTPS proxy, with throwaway secrets and removes everything again.
 
 - **Tried here, 2026-12-26, with staging and with production rules:** both images build and run; migrations to `0061`; refusal without a backup; Temporal set up; all
   seven services healthy; API ready; three work queues polled; TLS to the database, client certificates to Temporal; first
   administrator once; a stopped worker comes back. About 1 GB of memory at rest. `/readyz` also says `objectstore: unavailable`: no object store was set up; it does not decide readiness.
-- **Not tried:** a real Linux server, sections 2, 5 (address and certificate) and 6 with real storage, the release workflow, a real
+- **Not tried:** a real Linux server, the HTTPS proxy, sections 2, 5 (address and certificate) and 6 with real storage, the release workflow, a real
   sign-in, monitoring, alerts, rollback between two releases, load. The database restore was tried with small test data only.
 - **Known limits:** no FFmpeg in the image, so the server cannot render video; media stays on the server's disk until the Cloudinary route
   (`compose.media-egress.yml`) is reviewed; Temporal 1.32.4 and the 150 database connections are proposals (T13). All of this needs a human review.
