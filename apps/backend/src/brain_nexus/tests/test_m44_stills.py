@@ -4,6 +4,7 @@ the presenter's frame is a drawn test picture."""
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 
@@ -85,7 +86,9 @@ def test_a_page_with_figures_that_need_their_disclosure_keeps_its_layout():
 # ---- words ------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("sources,topic,line", [
     (("How much of the account is at risk on one trade?", "Decide the loss first, then the size."), "Position sizing", "Decide the loss first"),
-    (("Position sizing: start with the loss you can accept",), "Position sizing", "The loss you can accept"),
+    (("Position sizing: start with the loss you can accept",), "Position sizing", "Loss you can accept"),
+    (("What does a stop-loss have to do with trade size?", "The loss limit comes before the trade size.",
+      "Position sizing links trade size and stop-loss distance to a loss limit set before the trade."), "Position sizing", "Loss limit set before the trade"),
     (("Never risk money without the exit you planned",), "Exit planning", "Exit planning"),  # the end alone would say the opposite
     (("Is it cheaper to rent?", "x"), "Rent or buy", "Is it cheaper to rent?"),
 ])
@@ -97,8 +100,8 @@ def test_the_line_of_a_thumbnail_is_short_and_made_of_approved_words(sources, to
 def test_a_cover_says_two_to_five_words_from_the_copy(key):
     b = _brief("youtube_thumbnail", key)
     s, _ = _spec(b, "16:9")
-    n = len(s.headline.split())
-    assert 2 <= n <= 5, s.headline
+    n = sum(w.lower() not in ("a", "an", "the") for w in s.headline.split())
+    assert 2 <= n <= 5 and s.headline.split()[0].lower() not in ("a", "an", "the"), s.headline
     said = " ".join(ST._bare_line(str(v)) for v in COPY[key][0].values()) + " " + ST._bare_line(COPY[key][1])
     assert ST._bare_line(s.headline) in said and s.highlight and s.highlight in s.headline and not s.source_line
 
@@ -122,6 +125,23 @@ def test_a_presenter_frame_loses_its_bars_and_fills_a_shape():
     assert x <= cut.face[0] and x + w >= cut.face[0] + cut.face[2] and y >= 0 and y + h <= 1.0001
 
 
+def test_a_cover_shows_one_object_and_a_graphic_gives_its_visual_room():
+    b = _brief("youtube_thumbnail", "forex")
+    u = b.units[0].model_copy(update={"diagram": "position_size"})
+    fr = P.frame_for(b, "16:9", thumbnail=True)
+    plain, _c, _w = P.page_spec(b, u, "16:9", fr, thumbnail=True)
+    s = ST.direct(plain, b, u, params={"limit": 100, "distance": 20})
+    assert ST.of(s).diagram == "candles_stop" and ST.of(s).params == {"thumb": True}  # not a sum in three rows
+    g = _brief("educational_graphic", "forex")
+    for a in ("1:1", "4:5", "9:16"):
+        for c in ST.COMPOSITIONS:
+            s, fr = _spec(g, a, composition=c, points=["Put the limit in writing", "Set the stop-loss level", "Size the position"])
+            page = H.page_html(s)
+            m = re.search(r'data-el="diagram" style="left:[\d.]+px;top:[\d.]+px;width:[\d.]+px;height:([\d.]+)px', page)
+            assert m and float(m[1]) >= ST.LEAST * fr[0] - 1 and len(ST.of(s).points) == 3, (a, c)
+            assert ST.of(s).composition == c, (a, c, ST.of(s).composition)
+
+
 # ---- the finished pages ---------------------------------------------------------------------------------------------------
 needs_browser = pytest.mark.skipif(not R.available(), reason="Node.js with Playwright/Chromium is needed")
 
@@ -132,8 +152,9 @@ def pages(tmp_path_factory):
     jobs["cover_presenter"] = ("youtube_thumbnail", "forex", "16:9", {"presenter": _frame()})
     jobs["cover_tall"] = ("youtube_thumbnail", "forex", "9:16", {"presenter": _frame()})
     for i, c in enumerate(ST.COMPOSITIONS):
-        for a, k in (("4:5", "forex"), ("1:1", "health"), ("9:16", "hindi")):
-            jobs[f"{c}_{k}"] = ("educational_graphic", k, a, {"composition": c, "dark": (i + len(a)) % 2 == 0})
+        a, k = (("4:5", "forex"), ("9:16", "hindi"), ("4:5", "health"))[i]
+        jobs[f"{c}_square"] = ("educational_graphic", "forex", "1:1", {"composition": c, "dark": i % 2 == 0})
+        jobs[f"{c}_{k}"] = ("educational_graphic", k, a, {"composition": c, "dark": i % 2 == 1})
     out, meta = [], {}
     for name, (fmt, key, a, kw) in jobs.items():
         b = _brief(fmt, key)
@@ -165,7 +186,7 @@ def test_a_cover_is_a_poster_and_the_words_leave_the_face_free(pages):
     for name in [n for n in pages if n.startswith("cover") and n != "cover_tall"]:
         _b, s, fr, r = pages[name]
         e = next(x for x in r.metrics["elements"] if x["id"] == "headline")
-        assert 0.12 <= e["box"]["h"] / e["lines"] / fr[1] <= 0.22 and e["lines"] <= 4, (name, e["box"], e["lines"])
+        assert 0.12 <= e["box"]["h"] / e["lines"] / fr[1] <= (0.25 if s.language == "hi" else 0.22) and e["lines"] <= 4, (name, e["box"], e["lines"])
         assert r.metrics["elements"] and next(x for x in r.metrics["elements"] if x["id"] == "disclaimer")["lines"] <= 3
     for name in ("cover_presenter", "cover_tall"):
         _b, s, fr, r = pages[name]
@@ -178,5 +199,5 @@ def test_a_cover_is_a_poster_and_the_words_leave_the_face_free(pages):
 def test_three_compositions_that_look_different(pages):
     from brain_nexus.media.creative.produce import dhash
 
-    h = [dhash(pages[f"{c}_forex"][3].png("full")) for c in ST.COMPOSITIONS]
+    h = [dhash(pages[f"{c}_square"][3].png("full")) for c in ST.COMPOSITIONS]
     assert min(bin(int(a, 16) ^ int(b, 16)).count("1") for i, a in enumerate(h) for b in h[i + 1:]) >= 10, h

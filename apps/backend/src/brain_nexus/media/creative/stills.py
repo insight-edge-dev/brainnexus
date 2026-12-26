@@ -32,6 +32,7 @@ from brain_nexus.media.creative.palette import Palette, contrast, derive_palette
 FAMILY = "directed_still"
 COMPOSITIONS = ("summit", "panel", "diagonal")  # feed graphics; "photo" when a picture is given
 THUMB_WORDS = (2, 5)
+LEAST = 0.36  # the visual of a graphic is at least so tall, as a share of the page's width
 SCRIPT = "production-run:"
 FINE = 26.0  # fine print of a graphic at the 1080 reference: the required finance notice on one line of the page
 
@@ -185,7 +186,7 @@ def _shapes(k: str, r: random.Random, w: float, h: float, hy: float, body: str, 
 _SMALL = frozenset("a an the of to in on at for and or but with by from as is are be it its this that these those you your we our can do does "
                    "will before after when what why how which who than then into not no if so per every each one all"
                    " है हैं का की के को से में पर और या ये यह वह एक ही भी तो ने कि जो तक अपने अपना अपनी".split())
-_FLIPS = re.compile(r"\b(not?|never|without|avoid|don'?t|do not|cannot|can'?t|isn'?t|aren'?t|stop|myth|unless|except|only if|less|nothing|hardly)\b"
+_FLIPS = re.compile(r"\b(not?|never|without|avoid|don'?t|do not|cannot|can'?t|isn'?t|aren'?t|stop(?![- ]loss)|myth|unless|except|only if|less|nothing|hardly)\b"
                     r"|नहीं|मत|बिना|कभी नहीं|भ्रम", re.I)
 _WEIGHTY = frozenset("loss risk limit cost mistake price pain sleep heart sugar safety home loan rent fees debt tax trap stress habit goal plan size sizing "
                      "नुकसान जोखिम लक्ष्य बचत समय सेहत घर आदत".split())
@@ -206,34 +207,46 @@ def split_title(text: str) -> tuple[str, str]:
     return m[1].strip(), rest[:1].upper() + rest[1:]
 
 
+_ARTICLES = frozenset(("a", "an", "the"))
+_TENSE = frozenset("loss losses risk risks limit stop-loss before first wrong mistake mistakes cost costs why how without lose losing cheaper more less myth "
+                   "never you your pain tired stress trap habit change start hidden enough too fail fails truth नुकसान जोखिम पहले गलती क्यों कितना कैसे सीमा आदत".split())
+
+
+def _pull(line: str) -> int:
+    """How much a line holds: a question, a risk, an order ("before", "first")."""
+    return sum(_bare(w) in _TENSE for w in line.split()) + (2 if line.endswith(("?", "？")) else 0)
+
+
 def short_line(*sources: str, topic: str = "") -> str:
-    """The line of a thumbnail: 2 to 5 whole words that stand together in the approved words. First a whole clause of
-    that length, then the end of a longer clause from an article or question word on, when nothing that is left out
-    turns the meaning (a "not", "never", "without"). Otherwise the topic's own name, else the first source as it is."""
+    """The line of a thumbnail: 2 to 5 words that stand together in the approved words, an article aside. Either a whole
+    clause, or the end of a longer one from a noun or question word on, when nothing that is left out turns the meaning
+    (a "not", "never", "without"). It has to hold a tension: a question, a risk, an order; the one that holds most wins.
+    A line that only names a thing ("trade size") is no cover line: then the topic's own name stands there."""
     lo, hi = THUMB_WORDS
-    whole, tails = [], []
+    names = {_bare_line(topic), *(_bare_line(split_title(s)[0]) for s in sources if s)}
+    found: list[tuple[int, int, int, str]] = []
+    plain: list[tuple[int, str]] = []
     for rank, src in enumerate(sources):
         for part in re.split(r"(?<=[.?!।])\s+|\s*[:;–—|]\s+|,\s+", src or ""):
             part = part.strip().rstrip(".,:;।")
             words = part.split()
-            if lo <= len(words) <= hi and lang.visible_len(part) <= 34:
-                whole.append((rank, -len(words), part))
-            elif len(words) > hi:
-                for i in range(1, len(words) - lo + 1):
-                    t = words[i:]
-                    if len(t) <= hi and _bare(t[0]) in _STARTS and not _FLIPS.search(part) and lang.visible_len(" ".join(t)) <= 34 \
-                            and len(t) >= 3:
-                        tails.append((rank, i, " ".join(t)))
-                        break
-    names = {_bare_line(topic), *(_bare_line(split_title(s)[0]) for s in sources if s)}
-    said = [x for x in whole if _bare_line(x[2]) not in names]
-    pick = min(said, default=None) or min(tails, default=None) or min(whole, default=None)
-    if pick:
-        line = pick[2]
-        return line[:1].upper() + line[1:]
-    if topic and len(topic.split()) <= 6:
-        return topic.strip()
-    return next((s.strip() for s in sources if s), topic)
+            for i in range(len(words)):
+                tail = i > 0
+                if tail and (_FLIPS.search(part) or _bare(words[i]) not in _STARTS):
+                    continue
+                t = words[i + 1:] if _bare(words[i]) in _ARTICLES else words[i:]
+                n, line = sum(_bare(w) not in _ARTICLES for w in t), " ".join(t)
+                if not (max(lo, 3) if tail else lo) <= n <= hi or lang.visible_len(line) > 34 or _bare_line(line) in names:
+                    continue
+                pull = _pull(line)
+                if pull >= (2 if tail else 1):
+                    found.append((-pull - (0 if tail else 1), rank, i, line))
+                elif not tail and n >= 3:
+                    plain.append((rank, line))
+    line = min(found)[3] if found else min(plain)[1] if plain else ""
+    if not line:
+        line = topic.strip() if topic and len(topic.split()) <= 6 else next((s.strip() for s in sources if s), topic)
+    return line[:1].upper() + line[1:]
 
 
 def _bare_line(t: str) -> str:
@@ -427,6 +440,7 @@ class Still:
     points: list[str] = field(default_factory=list)
     cta: str = ""
     presenter: Cut | None = None
+    low: bool = False  # set while drawing: the visual found no room
 
 
 def of(s: PageSpec) -> Still | None:
@@ -478,20 +492,24 @@ def direct(spec: PageSpec, brief: Any, unit: Any, *, presenter: bytes | None = N
         m = brief.messaging
         line = short_line(title, m.hook, m.takeaway, m.key_message, topic=brief.topic) if unit.index == 0 else short_line(title)
         spec.headline = line
-        spec.kicker = kicker if _bare_line(kicker) != _bare_line(line) and len(kicker) <= 36 else ""
+        spec.kicker = kicker if _bare_line(kicker) not in _bare_line(line) and len(kicker) <= 36 else ""
         if not _supplied(brief):
             spec.source_line = ""  # the calculation note stands in the video's description and in the video itself
     else:
         spec.headline, spec.kicker = title, kicker
     spec.highlight = strong_word(spec.headline, unit.highlight)
     words = " ".join((unit.headline, brief.messaging.hook, brief.messaging.key_message, *unit.points, *(t for c in unit.cells for t in c)))
-    kind = (unit.diagram if _knows(unit.diagram) else "") or _pick(f"{words} {lang.gloss(words) if spec.language == 'hi' else ''}", cat)
+    said = f"{words} {lang.gloss(words) if spec.language == 'hi' else ''}"
+    kind = (unit.diagram if _knows(unit.diagram) else "") or _pick(said, cat)
+    if thumb and _single(kind, said, cat) != kind:
+        kind, params = _single(kind, said, cat), None  # the figures belonged to the other picture
     if kind and params is None:
         params = _params(kind, words)
     if not kind and spec.image is None and len(listed) >= 2 and _knows("checklist_ticks") and max(map(lang.visible_len, listed)) <= 26:
         kind, params, points = "checklist_ticks", {"labels": listed}, []  # nothing truly fits: the piece's own points, drawn
     if kind and thumb and kind not in _LISTS:
-        params = {"thumb": True, **(params or {})}
+        short = {"distance_label": "स्टॉप" if spec.language == "hi" else "Stop"} if kind == "position_size" else {}
+        params = {**short, **(params or {}), "thumb": True}
     # a cover competes in a feed: always the deep field; a graphic follows the brand scheme the plan chose for it
     deep = dark if dark is not None else thumb or luminance(spec.palette.background) < 0.2 or (n >> 4) % 3 == 0
     spec.palette = stage_palette(spec.palette, deep)
@@ -514,11 +532,16 @@ def _pick(text: str, category: str) -> str:
     except ImportError:
         return ""
     kind = str(diagrams.pick(text, category))
-    # one look has to be enough: where the words also speak of the stop on the market's path, that is the picture, not a sum
-    if kind in ("position_size", "stop_distance", "risk_plan") and hasattr(diagrams, "ranked") and any(
-            k == "candles_stop" for _n, k in diagrams.ranked(text, category)):
-        return "candles_stop"
-    return kind
+    return _single(kind, text, category)
+
+
+def _single(kind: str, text: str, category: str) -> str:
+    """One object instead of a sum in rows: where the words also speak of a stop, it is the stop on the market's path."""
+    if kind not in ("position_size", "stop_distance", "risk_plan"):
+        return kind
+    from brain_nexus.media.creative import diagrams
+
+    return "candles_stop" if any(k == "candles_stop" for _n, k in diagrams.ranked(text, category)) else kind
 
 
 def _knows(kind: str) -> bool:
@@ -556,7 +579,8 @@ def _visual(s: PageSpec, st: Still, box: Box, *, size: float, css: str = "", glo
     from brain_nexus.media.creative import diagrams
 
     u = _u(s)
-    if h < 170 * u or w < 260 * u:
+    if h < (LEAST * s.width if st.kind == "graphic" and _aspect(s) != "16:9" else 170 * u) or w < 260 * u:
+        st.low = True  # ``_graphic`` then takes another composition; a flat strip explains nothing
         return ""
     low = {"thumb": True} if h < 470 * u and st.diagram not in _LISTS else {}  # a low picture says it with fewer words
     if low:
@@ -640,7 +664,7 @@ def _cover_tall(s: PageSpec, st: Still) -> str:
     bg = s.palette.background
     out = [_place(s, st)]
     if st.presenter is not None:
-        out.append(_presenter(s, st, (0, H_ * 0.3, W, H_ * 0.7), face=0.28, at=(0.56, 0.36), shape="rise"))
+        out.append(_presenter(s, st, (0, H_ * 0.31, W, H_ * 0.52), face=0.3, at=(0.62, 0.3), shape="rise"))
     elif s.image is not None:
         from brain_nexus.media.creative import photo as PH
 
@@ -654,12 +678,17 @@ def _cover_tall(s: PageSpec, st: Still) -> str:
     head, need = _headline(s, x0, ty, x1 - x0, H_ * 0.3, most=4, top=H_ * 0.1, upper=True)
     out.append(_shade(s, f"linear-gradient(180deg,color-mix(in srgb,{bg} 60%,transparent),transparent 40%,transparent 62%,color-mix(in srgb,{bg} 88%,transparent) 76%)"))
     if st.diagram:
-        dy = ty + need + 40 * u if st.presenter is None and s.image is None else H_ * 0.555
+        dy = ty + need + 40 * u if st.presenter is None and s.image is None else y1 - fh - 40 * u - LEAST * W
         out.append(_visual(s, st, (x0 * 0.6, dy, W - x0 * 1.2, y1 - fh - 40 * u - dy), size=1.5))
     return "".join(out) + kick + head + foot
 
 
 # ---- graphics ----------------------------------------------------------------------------------------------------------
+def _keep(text: str) -> str:
+    """"stop-loss" stays on one line."""
+    return re.sub(r"(\w+(?:-\w+)+)", r'<span style="white-space:nowrap">\1</span>', H.E(text))
+
+
 def _numbers(s: PageSpec, st: Still) -> bool:
     return not (s.myth and s.fact)
 
@@ -675,7 +704,21 @@ def _columns(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> 
         num = f'<div class="still_num" data-layer="typography" data-el="point_{i + 1}_n1" style="font-size:{_px(54 * u)}">{i + 1}</div>' if _numbers(s, st) else ""
         out.append(f'<div data-layer="surface" data-el="line_{i + 1}" class="still_line" style="{_box(px, y, cw, 6 * u)}background:{p.accent}"></div>'
                    f'<div class="col" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(px, y + 18 * u, cw, h - 18 * u)}gap:{_px(6 * u)}">{num}'
-                   + _t(f"point_{i + 1}", "subhead", t, max_lines=4, style=f"font-size:{_px(41 * u)};line-height:{1.32 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=4, inner=_keep(t), style=f"font-size:{_px(41 * u)};line-height:{1.32 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
+    return "".join(out)
+
+
+def _line_up(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> str:
+    """The points in one low row: the figure beside its words."""
+    u, n = _u(s), max(1, len(st.points))
+    g = 24 * u
+    cw = (w - g * (n - 1)) / n
+    out = []
+    for i, t in enumerate(st.points):
+        px = x + i * (cw + g)
+        num = (f'<span class="still_num" data-layer="typography" data-el="point_{i + 1}_n1" style="font-size:{_px(66 * u)}">{i + 1}</span>' if _numbers(s, st) else "")
+        out.append(f'<div class="col still_row" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(px, y, cw, h)}gap:{_px(14 * u)}">{num}'
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=3, inner=_keep(t), style=f"flex:1 1 0;min-width:0;font-size:{_px(33 * u)};line-height:{1.28 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
     return "".join(out)
 
 
@@ -690,7 +733,7 @@ def _rows(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> str
         size = min(rh * 0.92, 92 * u)
         num = (f'<span class="still_num" data-layer="typography" data-el="point_{i + 1}_n1" style="font-size:{_px(size)};min-width:{_px(size * 0.86)}">{i + 1}</span>' if _numbers(s, st) else "")
         out.append(f'<div class="col still_row" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(x, y1, w, rh)}gap:{_px(16 * u)}">{num}'
-                   + _t(f"point_{i + 1}", "subhead", t, max_lines=2, style=f"flex:1 1 0;min-width:0;font-size:{_px(min(54 * u, rh * 0.6))};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=2, inner=_keep(t), style=f"flex:1 1 0;min-width:0;font-size:{_px(min(54 * u, rh * 0.6))};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:700") + "</div>")
     return "".join(out)
 
 
@@ -709,7 +752,7 @@ def _flow(s: PageSpec, st: Still, x: float, y: float, w: float, h: float) -> str
         bg, fg = (p.accent, p.on_accent) if last else (deep, ensure_contrast(p.surface_ink, deep, 5)[0])
         out.append(f'<div class="still_step" data-layer="surface" data-el="step_{i + 1}" style="{_box(px, y, cw, h)}background:{bg};clip-path:polygon(0 0,{tip},0 100%{notch})"></div>'
                    f'<div class="col" data-fit-box="point_{i + 1}" data-fit-group="points" style="{_box(px + (22 * u if i == 0 else k + 20 * u), y + 8 * u, cw - k - (30 * u if i == 0 else k + 24 * u), h - 16 * u)}justify-content:center">'
-                   + _t(f"point_{i + 1}", "subhead", t, max_lines=4, style=f"color:{fg};font-size:{_px(37 * u)};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:720") + "</div>")
+                   + _t(f"point_{i + 1}", "subhead", t, max_lines=4, inner=_keep(t), style=f"color:{fg};font-size:{_px(37 * u)};line-height:{1.3 if s.language == 'hi' else 1.1};font-weight:720") + "</div>")
     return "".join(out)
 
 
@@ -728,6 +771,21 @@ def _low(s: PageSpec, st: Still, x: float, bottom: float, w: float) -> tuple[str
 
 
 def _graphic(s: PageSpec, st: Still) -> str:
+    """The chosen composition; when its visual finds no room, another one, at last without the points."""
+    chosen, points = st.composition, st.points
+    order = [chosen] if chosen == "photo" else [chosen, *(c for c in COMPOSITIONS if c != chosen)]
+    for st.points, st.composition in [(q, c) for q in ((points, []) if points else ([],)) for c in order]:
+        s.placed.clear()
+        st.low = False
+        out = _composed(s, st)
+        if not st.low:
+            return out
+    st.points, st.composition = points, chosen
+    s.placed.clear()
+    return _composed(s, st)
+
+
+def _composed(s: PageSpec, st: Still) -> str:
     u, W, H_ = _u(s), float(s.width), float(s.height)
     x0, y0, x1, y1 = float(s.safe["left_px"]), float(s.safe["top_px"]), W - s.safe["right_px"], H_ - s.safe["bottom_px"]
     p, bg, w = s.palette, s.palette.background, x1 - x0
@@ -737,13 +795,14 @@ def _graphic(s: PageSpec, st: Still) -> str:
     low, lh = _low(s, st, x0, y1, w)
     end = y1 - lh - (34 if st.points else 60) * u  # where the content ends
     ch = end - y0
-    pts = bool(st.points)
+    pts, square = bool(st.points), asp == "1:1"
+    most, share = (2, 0.18) if square else (3, 0.25)  # the headline leaves the larger part to the visual
     kick, kh = "", 0.0
     fall = f"linear-gradient(180deg,transparent {(end - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 78%,transparent) {(end + 40 * u) / H_ * 100:.1f}%)"
     ksize = 32 * u
     out = [_place(s, st), _shade(s, fall, "shade_foot")]
     if st.composition == "photo":
-        ph = y0 + ch * 0.54
+        ph = y0 + ch * (0.5 if square else 0.56)
         if st.presenter is not None:
             out.append(_presenter(s, st, (0, 0, W, ph * 1.12), face=0.5, at=(0.76 if st.diagram else 0.5, 0.36), shape="melt"))
         elif s.image is not None:
@@ -751,41 +810,43 @@ def _graphic(s: PageSpec, st: Still) -> str:
 
             pic, _c = PH.place(s, 0, 0, W, ph * 1.1, at=(0.64 if st.diagram else 0.5, 0.5), css="mask-image:linear-gradient(180deg,#000 66%,transparent 99%);")
             out += [pic, _shade(s, f"linear-gradient(180deg,color-mix(in srgb,{bg} 60%,transparent) 0%,transparent {ph * 0.35 / H_ * 100:.0f}%)")]
-        if st.diagram:
-            dw = W * 0.6
-            out.append(_glass(s, (x0 - 14 * u, ph * 0.5, dw, ph * 0.5)))
-            out.append(_visual(s, st, (x0 + 10 * u, ph * 0.5 + 20 * u, dw - 48 * u, ph * 0.5 - 40 * u), size=1.15, glow=False))
+        gh = LEAST * W + 32 * u
+        if st.diagram and ph - gh > y0 + 90 * u:  # otherwise the person or the picture is the one visual
+            dw = W * 0.56
+            out.append(_glass(s, (x0 - 14 * u, ph - gh, dw, gh)))
+            out.append(_visual(s, st, (x0 + 8 * u, ph - gh + 16 * u, dw - 44 * u, gh - 31 * u), size=1.15, glow=False))
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize) if s.kicker else ("", 0, 0)
         ph += 30 * u
         rest = end - ph
         rows = min(rest * 0.6, _point_h(s, st, w, u)) if pts else 0
-        head, need = _headline(s, x0, ph, w, rest - rows - 24 * u, most=3, top=104 * u)
-        out += [head, _columns(s, st, x0, ph + need + 36 * u, w, end - ph - need - 36 * u) if pts else ""]
+        if square and pts:
+            rows = 92 * u
+        head, need = _headline(s, x0, ph, w, rest - rows - 36 * u, most=3, top=104 * u)
+        out += [head, "" if not pts else (_line_up if square else _columns)(s, st, x0, ph + need + 36 * u, w, end - ph - need - 36 * u)]
     elif st.composition == "summit":  # the visual stands on top, the headline carries it
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize) if s.kicker else ("", 0, 0)
-        rows = _point_h(s, st, w, u) if pts else 0
-        hh = min(ch * 0.29, 320 * u)
-        head_probe, need = _headline(s, x0, 0, w, hh, most=3, top=122 * u)
-        hy = end - rows - (34 * u if pts else 0) - need
-        dy = y0 + kh + 34 * u if kh else y0
+        rows = 0 if not pts else 84 * u if square else _point_h(s, st, w, u)
+        _probe, need = _headline(s, x0, 0, w, ch * share, most=most, top=122 * u)
+        hy = end - rows - (26 * u if pts else 0) - need
+        dy = y0 + kh + 24 * u if kh else y0
         side = x0 if st.diagram in _LISTS else x0 * 0.55
-        out.append(_visual(s, st, (side, dy, W - side - (W - x1 if st.diagram in _LISTS else 26 * u), hy - dy - 34 * u), size=1.45))
+        out.append(_visual(s, st, (side, dy, W - side - (W - x1 if st.diagram in _LISTS else 26 * u), hy - dy - 26 * u), size=1.45))
         out.append(_shade(s, f"linear-gradient(180deg,transparent {(hy - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 80%,transparent) {(hy + 30 * u) / H_ * 100:.1f}%)"))
-        head, _n = _headline(s, x0, hy, w, need + 2, most=3, top=122 * u)
-        out += [head, _columns(s, st, x0, end - rows, w, rows) if pts else ""]
+        head, _n = _headline(s, x0, hy, w, need + 2, most=most, top=122 * u)
+        out += [head, "" if not pts else (_line_up if square else _columns)(s, st, x0, end - rows, w, rows)]
     elif st.composition == "panel":  # the headline first, the visual on a sheet of glass that runs out of the frame
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize, solid=False) if s.kicker else ("", 0, 0)
         hy = y0 + kh + (26 * u if kh else 0)
-        head, need = _headline(s, x0, hy, w, ch * 0.29, most=3, top=128 * u)
-        py = hy + need + 44 * u
+        head, need = _headline(s, x0, hy, w, ch * share, most=most, top=128 * u)
+        py = hy + need + 36 * u
         if asp == "1:1" and pts:
             box = (W * 0.47, py, W * 0.6, end - py)
             out += [_glass(s, box, tilt=-3), _visual(s, st, (box[0] + 26 * u, box[1] + 24 * u, W - box[0] - 44 * u, box[3] - 48 * u), size=1.1, css="transform:rotate(-3deg);", glow=False)]
             rows_html = _rows(s, st, x0, py + 10 * u, W * 0.42 - x0, end - py - 10 * u)
         else:
-            rows = min((end - py) * 0.4, len(st.points) * 78 * u) if pts else 0
-            box = (x0, py, W, end - py - rows - (40 * u if pts else 0))
-            out += [_glass(s, box, tilt=-2.2), _visual(s, st, (box[0] + 34 * u, box[1] + 26 * u, W - x0 - 60 * u, box[3] - 52 * u), size=1.4, css="transform:rotate(-2.2deg);", glow=False)]
+            rows = len(st.points) * 62 * u if pts else 0
+            box = (x0, py, W, end - py - rows - (30 * u if pts else 0))
+            out += [_glass(s, box, tilt=-2.2), _visual(s, st, (box[0] + 34 * u, box[1] + 20 * u, W - x0 - 60 * u, box[3] - 40 * u), size=1.4, css="transform:rotate(-2.2deg);", glow=False)]
             rows_html = _rows(s, st, x0, end - rows, w, rows) if pts else ""
         out += [head, rows_html]
     else:  # diagonal: a field of the brand's strong colour cuts through the frame and carries the headline
@@ -793,15 +854,15 @@ def _graphic(s: PageSpec, st: Still) -> str:
         on = "#0B0F14" if contrast("#0B0F14", field_c) > contrast("#FFFFFF", field_c) else "#FFFFFF"
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize, solid=st.dark) if s.kicker else ("", 0, 0)
         hy = y0 + kh + (24 * u if kh else 0)
-        head, need = _headline(s, x0, hy, w, ch * 0.29, most=3, top=122 * u, colour=on, mark=p.accent if st.dark and contrast(p.accent, field_c) >= 3 else on)
-        a, b = hy + need + (108 if asp == "1:1" else 150) * u, hy + need + 36 * u
+        head, need = _headline(s, x0, hy, w, ch * share, most=most, top=122 * u, colour=on, mark=p.accent if st.dark and contrast(p.accent, field_c) >= 3 else on)
+        a, b = hy + need + (80 if square else 140) * u, hy + need + 26 * u
         out.append(f'<div class="art" data-layer="artwork" data-el="field" style="{_box(0, 0, W, a)}filter:drop-shadow(0 {_px(16 * u)} {_px(26 * u)} rgba(0,0,0,.35))">'
                    f'<svg viewBox="0 0 {_f(W)} {_f(a)}" preserveAspectRatio="none"><path d="M0 0H{_f(W)}V{_f(b)}L0 {_f(a)}Z" fill="{field_c}"/>'
                    f'<path d="M{_f(W * 0.62)} 0H{_f(W)}V{_f(b)}L{_f(W * 0.3)} {_f(b + (a - b) * 0.7)}Z" fill="{mix(field_c, "#FFFFFF", 0.12)}" opacity="0.6"/>'
                    f'<path d="M0 {_f(a - 5 * u)}L{_f(W)} {_f(b - 5 * u)}" stroke="{p.accent if st.dark else p.display}" stroke-width="{_f(10 * u)}"/></svg></div>')
-        rows = 128 * u if pts else 0
-        dy = hy + need + (126 if asp != "1:1" else 104) * u
-        out.append(_visual(s, st, (x0, dy, w, end - rows - (30 * u if pts else 0) - dy), size=1.4))
+        rows = (96 if square else 120) * u if pts else 0
+        dy = hy + need + (64 if square else 112) * u
+        out.append(_visual(s, st, (x0, dy, w, end - rows - (22 * u if pts else 0) - dy), size=1.4))
         out += [head, _flow(s, st, x0, end - rows, w, rows) if pts else ""]
     return "".join(out) + kick + low
 
