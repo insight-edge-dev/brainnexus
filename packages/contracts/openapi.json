@@ -28509,6 +28509,90 @@
         "title": "FamilyMember",
         "type": "object"
       },
+      "FigureDifference": {
+        "additionalProperties": false,
+        "description": "Two groups of videos whose figures differ. A reason for a question, never a cause and never a change.",
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "median_group": {
+            "title": "Median Group",
+            "type": "number"
+          },
+          "median_others": {
+            "title": "Median Others",
+            "type": "number"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "others": {
+            "title": "Others",
+            "type": "string"
+          },
+          "pieces_group": {
+            "title": "Pieces Group",
+            "type": "integer"
+          },
+          "pieces_others": {
+            "title": "Pieces Others",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "trait": {
+            "enum": [
+              "time",
+              "day",
+              "length",
+              "language"
+            ],
+            "title": "Trait",
+            "type": "string"
+          },
+          "trait_label": {
+            "title": "Trait Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "format",
+          "trait",
+          "trait_label",
+          "metric",
+          "group",
+          "others",
+          "median_group",
+          "median_others",
+          "pieces_group",
+          "pieces_others",
+          "jobs",
+          "question"
+        ],
+        "title": "FigureDifference",
+        "type": "object"
+      },
       "FireList": {
         "properties": {
           "items": {
@@ -45866,6 +45950,301 @@
         "title": "PersonConsent",
         "type": "object"
       },
+      "PieceContext": {
+        "additionalProperties": false,
+        "properties": {
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "missing": {
+            "description": "how many measured videos are missing before a place is given",
+            "title": "Missing",
+            "type": "integer"
+          },
+          "of": {
+            "description": "measured videos of the same channel and format that report this figure",
+            "title": "Of",
+            "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 is the highest; null while there are too few videos to compare with",
+            "title": "Place"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric",
+          "value",
+          "of",
+          "median",
+          "place",
+          "missing"
+        ],
+        "title": "PieceContext",
+        "type": "object"
+      },
+      "PiecePerformanceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "age": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "old",
+                  "ended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "context": {
+            "items": {
+              "$ref": "#/components/schemas/PieceContext"
+            },
+            "title": "Context",
+            "type": "array"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "published_at": {
+            "title": "Published At",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "state": {
+            "enum": [
+              "measured",
+              "running",
+              "not_fetched",
+              "private"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_text": {
+            "title": "State Text",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "approval_id",
+          "video_id",
+          "title",
+          "format",
+          "language",
+          "seconds",
+          "synthetic",
+          "published_at",
+          "period_start",
+          "period_end",
+          "state",
+          "state_text",
+          "metrics",
+          "fetched_at",
+          "age",
+          "context"
+        ],
+        "title": "PiecePerformanceItem",
+        "type": "object"
+      },
+      "PiecePerformanceView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/FigureDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "enough": {
+            "title": "Enough",
+            "type": "integer"
+          },
+          "fetched": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/PiecePerformanceItem"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "timezone_set": {
+            "title": "Timezone Set",
+            "type": "boolean"
+          },
+          "waiting": {
+            "description": "videos whose days are over and whose figures nobody has fetched",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "days",
+          "enough",
+          "timezone",
+          "timezone_set",
+          "synthetic",
+          "waiting",
+          "pieces",
+          "differences"
+        ],
+        "title": "PiecePerformanceView",
+        "type": "object"
+      },
       "PieceStoryboard": {
         "additionalProperties": false,
         "properties": {
@@ -45885,6 +46264,21 @@
           "scenes"
         ],
         "title": "PieceStoryboard",
+        "type": "object"
+      },
+      "PieceWindowBody": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "days after the publication of each video: 7 or 28",
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "PieceWindowBody",
         "type": "object"
       },
       "Pillar": {
@@ -139264,6 +139658,72 @@
         "summary": "History"
       }
     },
+    "/sandbox/v1/publishing/jobs/{job_id}/hold": {
+      "post": {
+        "description": "A person says that a running send does not come back: its result is unknown until it is checked.",
+        "operationId": "mark_unknown_sandbox_v1_publishing_jobs__job_id__hold_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Unknown"
+      }
+    },
     "/sandbox/v1/publishing/jobs/{job_id}/reconcile": {
       "post": {
         "operationId": "reconcile_sandbox_v1_publishing_jobs__job_id__reconcile_post",
@@ -149649,6 +150109,135 @@
           }
         },
         "summary": "Analytics Ingest"
+      }
+    },
+    "/sandbox/v1/youtube/accounts/{account_id}/analytics/pieces": {
+      "get": {
+        "description": "Every published video over the same number of days after its publication, beside comparable ones.",
+        "operationId": "analytics_pieces_sandbox_v1_youtube_accounts__account_id__analytics_pieces_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiecePerformanceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analytics Pieces"
+      },
+      "post": {
+        "operationId": "analytics_pieces_fetch_sandbox_v1_youtube_accounts__account_id__analytics_pieces_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PieceWindowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiecePerformanceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analytics Pieces Fetch"
       }
     },
     "/sandbox/v1/youtube/accounts/{account_id}/analytics/proposals": {

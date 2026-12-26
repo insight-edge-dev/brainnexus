@@ -14,6 +14,7 @@ import { formatInt, humanize } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { PiecePerformance } from "../m45/PiecePerformance";
 import { EmptyState, Notice } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
@@ -88,6 +89,7 @@ export function YouTubeAnalyticsPanel({ mode, scope, brandId }: { mode: ApiMode;
                     </select>
                   </div>
                 </div>
+                <PiecePerformance key={sel.account_id} mode={mode} accountId={sel.account_id} roles={scope.roles} />
                 <AccountAnalytics key={`${sel.account_id}-${days}`} mode={mode} scope={scope} accountId={sel.account_id} days={days} />
               </>
             );

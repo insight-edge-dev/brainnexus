@@ -151,7 +151,7 @@ test("every view fits every width, and works with the keyboard", async ({ page }
     for (const width of [1920, 1440, 1366, 1024, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${view} at ${width}`).toBeLessThanOrEqual(1);
-      if (SHOTS && [1440, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
+      if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
   }
   await page.getByTestId("calendar-entry").first().focus();

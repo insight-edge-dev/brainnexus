@@ -40,10 +40,10 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await expect(page.getByTestId("journey-source")).toContainText("no key named BN_CALLBACK_KEY_SHOP, so nothing is accepted");
   await page.getByTestId("journey-days").selectOption("7");
   await expect.poll(() => new Set(log.calls.filter((c) => c.path === "conversions").map((c) => new URLSearchParams(c.search).get("start"))).size).toBe(2);
-  for (const width of [1440, 390]) {
+  for (const width of [1920, 1366, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const over = await page.getByTestId("journey-results").evaluate((e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - window.innerWidth]);
-    if (width === 390) expect(Math.max(...over)).toBeLessThanOrEqual(1);
+    expect(Math.max(...over)).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/journeys-${width}.png` });
   }
 });
