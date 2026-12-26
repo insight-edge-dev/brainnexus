@@ -303,7 +303,7 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
 
 
 STARTS_AT = 0.1  # a diagram is never an empty field: its first parts stand there with the first frame
-BUILT_AT = 0.86  # share of its time on screen after which a diagram is complete
+BUILT_AT = 1.0  # a diagram is complete at about three quarters of its time; to the end it breathes, it never stands frozen
 
 
 def direct(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, *, rhythm: Rhythm = SHORT) -> tuple[Shot, ...]:

@@ -86,6 +86,7 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
     scenes: dict[str, Scene] = {}
     used: frozenset[str] = frozenset()
     kinds_ = _kinds(brief.units, name, dia)
+    script = " ".join(f"{u.headline}. {u.narration} {' '.join(u.points)}" for u in brief.units)  # one example for the whole piece
     for u in brief.units:
         says = f"{u.headline}. {u.narration} {' '.join(u.points)}"
         kind = u.diagram if u.diagram in dia.KINDS else kinds_[u.unit_id] if not u.diagram else dia.pick(f"{u.diagram} {says}" if u.diagram else says, name, used) or (
@@ -97,7 +98,7 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
         if treatment == "diagram" and not kind:
             treatment = "place"
         scenes[u.unit_id] = Scene(u.unit_id, treatment, kind if treatment != "place" else "",
-                                  dia.params_for(kind, says) if kind else {}, u.setting or home,
+                                  dia.params_for(kind, says, piece=script) if kind else {}, u.setting or home,
                                   OBJECTIVE.get(u.role, "explain one step"), subject=_subject(u, kind, dia, treatment, home),
                                   picture_ok=fits is None or bool(fits.ok), picture_reasons=tuple(fits.reasons) if fits is not None and not fits.ok else ())
         if kind and treatment != "place":
