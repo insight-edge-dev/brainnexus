@@ -8,7 +8,7 @@
  * shown for an accepted request is the status of its content item. A Super Admin reads all requests and answers none.
  */
 import Link from "next/link";
-import { useCallback, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { contentHref, isProducing } from "../../lib/content-client";
 import {
@@ -31,10 +31,12 @@ import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { RealRun } from "../m45/RealRun";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { LifecycleStrip } from "./Lifecycle";
+import "../m45/content-board.css";
 
 registerErrorText(REQUEST_ERROR_TEXT);
 const LIMIT = 20;
@@ -209,7 +211,7 @@ function RequestForm({ scope, onSent }: { scope: WorkspaceScope; onSent: () => v
             <label htmlFor={ids.details}>Details for your team (optional)</label>
             <textarea id={ids.details} className="input" rows={3} maxLength={4000} value={details} onChange={(e) => setDetails(e.target.value)} aria-describedby={`${ids.details}-hint`} data-testid="request-details" />
             <span id={`${ids.details}-hint`} className="field-hint">
-              The person who answers reads this. The production itself does not use it.
+              The person who answers reads this, and a single production follows it in wording and emphasis. It changes no approval, no price and no fact.
             </span>
           </div>
         </div>
@@ -229,6 +231,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
   const [ask, setAsk] = useState<"accept" | "decline" | "cancel" | null>(null);
   const [progress, setProgress] = useState(false);
   const [starting, setStarting] = useState(false);
+  const paid = useMemo(() => contentRequestsApi.paid(r.request_id, r.topic), [r.request_id, r.topic]);
   const busyStart = r.starting || starting;
   const producing = isProducing(r.content_status);
   usePoll(onFollow, 5_000, r.starting || producing);
@@ -236,7 +239,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
   const accept = async (automationId: string | null) => {
     setAsk(null);
     setStarting(true);
-    await act(() => contentRequestsApi.accept(r.request_id, automationId), automationId ? "Accepted. The automation run is queued." : "Accepted. The production has started; its progress is shown below.");
+    await act(() => contentRequestsApi.accept(r.request_id, automationId), automationId ? "Accepted. The automation run is queued." : "Accepted. The simulated production has started; its progress is shown below.");
     setStarting(false);
   };
   const act = async (fn: () => Promise<unknown>, done: string) => {
@@ -288,7 +291,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
           <div className="btn-row">
             {r.can_accept ? (
               <button type="button" className="btn btn-sm btn-primary" disabled={a.busy} onClick={() => setAsk("accept")} data-testid="request-accept">
-                Accept and start production
+                Accept (simulated, free)
               </button>
             ) : null}
             {r.can_decline ? (
@@ -302,6 +305,20 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
               </button>
             ) : null}
           </div>
+        ) : null}
+        {!busyStart && r.can_accept ? (
+          <details className="request-real" data-testid="request-real">
+            <summary className="small">Have real AI providers make it</summary>
+            <RealRun
+              heading="Make this request for real"
+              api={paid}
+              piece={async () => ({ piece: paid.piece, people: null })}
+              signature={r.request_id}
+              disabled={a.busy}
+              tenant={null}
+              onStarted={() => void act(async () => undefined, "Accepted. The real piece is being made for at most the amount you confirmed.")}
+            />
+          </details>
         ) : null}
         <ActionStatus a={a} testId="request-action" />
       </div>
@@ -348,7 +365,7 @@ function AcceptDialog({ r, automations, busy, onCancel, onAccept }: { r: ClientC
       <p>
         One run starts for “{r.topic}”{chosen ? "" : ` (${r.format_label})`}. It passes the usual checks and then waits for an independent approval. Nothing is published.
       </p>
-      <p className="small muted">{chosen ? "The automation gets the topic, language and format of the request." : `A single production uses the topic, format and date. It does not use the requested language (${languageLabel(r.language)}).`}</p>
+      <p className="small muted">{chosen ? "The automation gets the topic, language and format of the request, not its details: its own instructions count." : r.language === "hi-Latn" ? "A single production cannot be made in Hinglish; English and Hindi are possible." : "The production uses the topic, format, date, language and wishes of the request. It is simulated and costs nothing."}</p>
     </ConfirmDialog>
   );
 }

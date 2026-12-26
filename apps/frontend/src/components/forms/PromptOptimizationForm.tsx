@@ -7,7 +7,7 @@
  * requester; nothing is promoted automatically.
  */
 import { useId, useState } from "react";
-import type { PromptChangeCreate, PromptDefectCreate, PromptEvalCaseCreate, PromptOptimizationCreate, PromptOptimizationResult } from "../../contracts/generated";
+import type { PromptChangeCreate, PromptDefectCreate, PromptEvalCaseCreate, PromptOptimizationCreate, PromptOptimizationResult, PromptTargetOut } from "../../contracts/generated";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { humanize } from "../../lib/format";
 import { Icon } from "../ui/Icon";
@@ -40,10 +40,10 @@ function score(v: string): number | null {
   return n !== null && n >= 0 && n <= 1 ? n : null;
 }
 
-export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { brandId: string; offline: boolean; actorId: string | null; onDone: () => void }) {
+export function PromptOptimizationForm({ brandId, offline, actorId, targets, onDone }: { brandId: string; offline: boolean; actorId: string | null; targets: PromptTargetOut[]; onDone: () => void }) {
   const id = useId();
-  const [role, setRole] = useState("");
-  const [cap, setCap] = useState("");
+  const [target, setTarget] = useState("");
+  const [role, cap] = target ? target.split("/") : ["", ""];
   const [trigger, setTrigger] = useState<PromptOptimizationCreate["trigger"]>("quality_regression");
   const [hypothesis, setHypothesis] = useState("");
   const [source, setSource] = useState<PromptOptimizationCreate["data_source"]>("evaluation_fixture");
@@ -58,23 +58,22 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
 
   const errors: string[] = [];
   if (!brandId) errors.push("No brand in scope");
-  if (!PATTERNS.role.test(role)) errors.push("Agent: its number, A01 to A65");
-  if (!PATTERNS.capability.test(cap)) errors.push("Target capability: Cnnn, Onn or V4Cnn");
-  const h = lenErr("Hypothesis", hypothesis, 10, 500);
+  if (!target) errors.push("Instruction: choose which one to improve");
+  const h = lenErr("What should get better", hypothesis, 10, 500);
   if (h) errors.push(h);
-  if (!PATTERNS.promptRef.test(defect.defect_id)) errors.push("Defect ID: letters, digits, . _ - (up to 40)");
-  for (const e of [lenErr("Defect description", defect.description, 3, 300), lenErr("Defect evidence reference", defect.evidence_ref, 1, 200), lenErr("Change text", change.text, 1, 600), lenErr("Change rationale", change.rationale, 3, 300)]) if (e) errors.push(e);
+  if (!PATTERNS.promptRef.test(defect.defect_id)) errors.push("Name of the fault: letters, digits, . _ - (up to 40)");
+  for (const e of [lenErr("What goes wrong", defect.description, 3, 300), lenErr("Where it was seen", defect.evidence_ref, 1, 200), lenErr("New text", change.text, 1, 600), lenErr("Why this helps", change.rationale, 3, 300)]) if (e) errors.push(e);
   cases.forEach((c, i) => {
     const n = i + 1;
-    if (!PATTERNS.promptRef.test(c.case_id)) errors.push(`Case ${n} ID: letters, digits, . _ - (up to 40)`);
-    const r = lenErr(`Case ${n} input reference`, c.input_ref, 1, 120);
+    if (!PATTERNS.promptRef.test(c.case_id)) errors.push(`Case ${n} name: letters, digits, . _ - (up to 40)`);
+    const r = lenErr(`Case ${n}, what was asked`, c.input_ref, 1, 120);
     if (r) errors.push(r);
-    if (score(c.baseline_score) === null || score(c.challenger_score) === null) errors.push(`Case ${n} scores: recorded values between 0 and 1 for both versions`);
+    if (score(c.baseline_score) === null || score(c.challenger_score) === null) errors.push(`Case ${n}: a result between 0 and 1 for both versions`);
   });
   const heldOut = cases.filter((c) => c.split === "held_out").length;
   const mh = numOrNull(minHeldOut);
-  if (mh === null || !Number.isInteger(mh) || mh < 5 || mh > 50) errors.push("Minimum held-out cases: 5–50");
-  if (!PATTERNS.evaluator.test(evaluator)) errors.push("Evaluated by: the harness or person ID that recorded the outcomes (lowercase, 3–64)");
+  if (mh === null || !Number.isInteger(mh) || mh < 5 || mh > 50) errors.push("Cases to keep aside: 5 to 50");
+  if (!PATTERNS.evaluator.test(evaluator)) errors.push("Tested by: who recorded the results (small letters, 3 to 64 characters)");
   const ready = !offline && errors.length === 0;
 
   async function submit() {
@@ -110,53 +109,52 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
     <section className="card" data-testid="w21-form">
       <div className="card-head">
         <div>
-          <h2>Submit a prompt optimization</h2>
+          <h2>Propose a better instruction</h2>
           <p>
-            Compares two versions once, with results for the same cases (test data, no evidence). Production user data and unknown sources are held.
-            Protected sections are accepted only so a weakening edit is refused with a reason.
+            Name the fault, the change and the results of both versions on the same test cases. The proposal is checked at once: real customer data, a change of a fixed rule or a worse result stops it. Nothing is
+            used before another person approves it.
           </p>
         </div>
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
+        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled.</Notice>}
         <div className="form-grid">
-          <div className="field">
-            <label htmlFor={`${id}-role`}>Target role ID</label>
-            <input id={`${id}-role`} className="input" maxLength={3} value={role} disabled={dis} onChange={(e) => setRole(e.target.value.toUpperCase())} data-testid="w21-role" />
+          <div className="field span-2">
+            <label htmlFor={`${id}-target`}>Instruction to improve</label>
+            <select id={`${id}-target`} className="select" value={target} disabled={dis} onChange={(e) => setTarget(e.target.value)} data-testid="w21-target">
+              <option value="">Choose…</option>
+              {targets.map((t) => <option key={`${t.role_id}/${t.capability_id}`} value={`${t.role_id}/${t.capability_id}`}>{t.used_for.join(", ")}</option>)}
+            </select>
           </div>
           <div className="field">
-            <label htmlFor={`${id}-cap`}>Target capability ID</label>
-            <input id={`${id}-cap`} className="input" maxLength={5} value={cap} disabled={dis} onChange={(e) => setCap(e.target.value.toUpperCase())} data-testid="w21-capability" />
-          </div>
-          <div className="field">
-            <label htmlFor={`${id}-trig`}>Trigger</label>
+            <label htmlFor={`${id}-trig`}>Why now</label>
             <select id={`${id}-trig`} className="select" value={trigger} disabled={dis} onChange={(e) => setTrigger(e.target.value as typeof trigger)}>
               {TRIGGERS.map((t) => <option key={t} value={t}>{humanize(t)}</option>)}
             </select>
           </div>
           <div className="field">
-            <label htmlFor={`${id}-src`}>Data source</label>
+            <label htmlFor={`${id}-src`}>Where the test cases come from</label>
             <select id={`${id}-src`} className="select" value={source} disabled={dis} onChange={(e) => setSource(e.target.value as typeof source)} data-testid="w21-source">
               {SOURCES.map((t) => <option key={t} value={t}>{humanize(t)}</option>)}
             </select>
           </div>
           <div className="field span-2">
-            <label htmlFor={`${id}-hyp`}>Hypothesis</label>
+            <label htmlFor={`${id}-hyp`}>What should get better, and why</label>
             <input id={`${id}-hyp`} className="input" maxLength={500} value={hypothesis} disabled={dis} onChange={(e) => setHypothesis(e.target.value)} data-testid="w21-hypothesis" />
           </div>
           <fieldset className="field span-2" disabled={dis}>
-            <legend>Measured defect</legend>
+            <legend>The fault that was seen</legend>
             <div className="form-grid">
-              <input aria-label="Defect ID" className="input" placeholder="Defect ID" maxLength={40} value={defect.defect_id} onChange={(e) => setDefect({ ...defect, defect_id: e.target.value })} data-testid="w21-defect-id" />
+              <input aria-label="Defect ID" className="input" placeholder="Short name, for example long-openings" maxLength={40} value={defect.defect_id} onChange={(e) => setDefect({ ...defect, defect_id: e.target.value })} data-testid="w21-defect-id" />
               <select aria-label="Defect category" className="select" value={defect.category} onChange={(e) => setDefect({ ...defect, category: e.target.value as PromptDefectCreate["category"] })}>
                 {DEFECT_CATS.map((c) => <option key={c} value={c}>{humanize(c)}</option>)}
               </select>
-              <input aria-label="Defect description" className="input" placeholder="Description" maxLength={300} value={defect.description} onChange={(e) => setDefect({ ...defect, description: e.target.value })} data-testid="w21-defect-description" />
-              <input aria-label="Defect evidence reference" className="input" placeholder="Evidence reference" maxLength={200} value={defect.evidence_ref} onChange={(e) => setDefect({ ...defect, evidence_ref: e.target.value })} data-testid="w21-defect-evidence" />
+              <input aria-label="What goes wrong" className="input" placeholder="What goes wrong" maxLength={300} value={defect.description} onChange={(e) => setDefect({ ...defect, description: e.target.value })} data-testid="w21-defect-description" />
+              <input aria-label="Where it was seen" className="input" placeholder="Where it was seen" maxLength={200} value={defect.evidence_ref} onChange={(e) => setDefect({ ...defect, evidence_ref: e.target.value })} data-testid="w21-defect-evidence" />
             </div>
           </fieldset>
           <fieldset className="field span-2" disabled={dis}>
-            <legend>Section change (addresses the defect above)</legend>
+            <legend>The change of the instruction</legend>
             <div className="form-grid">
               <select aria-label="Section" className="select" value={change.section} onChange={(e) => setChange({ ...change, section: e.target.value as PromptChangeCreate["section"] })}>
                 {SECTIONS.map((c) => <option key={c} value={c}>{humanize(c)}</option>)}
@@ -164,30 +162,30 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
               <select aria-label="Operation" className="select" value={change.operation} onChange={(e) => setChange({ ...change, operation: e.target.value as PromptChangeCreate["operation"] })}>
                 {OPS.map((c) => <option key={c} value={c}>{humanize(c)}</option>)}
               </select>
-              <input aria-label="Change text" className="input" placeholder="Text" maxLength={600} value={change.text} onChange={(e) => setChange({ ...change, text: e.target.value })} data-testid="w21-change-text" />
-              <input aria-label="Change rationale" className="input" placeholder="Rationale" maxLength={300} value={change.rationale} onChange={(e) => setChange({ ...change, rationale: e.target.value })} data-testid="w21-change-rationale" />
+              <input aria-label="Change text" className="input" placeholder="New text" maxLength={600} value={change.text} onChange={(e) => setChange({ ...change, text: e.target.value })} data-testid="w21-change-text" />
+              <input aria-label="Change rationale" className="input" placeholder="Why this helps" maxLength={300} value={change.rationale} onChange={(e) => setChange({ ...change, rationale: e.target.value })} data-testid="w21-change-rationale" />
             </div>
           </fieldset>
           <fieldset className="field span-2" disabled={dis} data-testid="w21-cases">
-            <legend>Recorded fixture outcomes (both versions, same cases; {heldOut} held-out)</legend>
+            <legend>Results of both versions on the same test cases ({heldOut} kept aside)</legend>
             <div className="stack">
               {cases.map((c, i) => (
                 <div key={i} className="form-grid" data-testid="w21-case">
-                  <input aria-label={`Case ${i + 1} ID`} className="input" placeholder="Case ID" maxLength={40} value={c.case_id} onChange={(e) => setCase(i, "case_id", e.target.value)} />
-                  <input aria-label={`Case ${i + 1} input reference`} className="input" placeholder="Input reference" maxLength={120} value={c.input_ref} onChange={(e) => setCase(i, "input_ref", e.target.value)} />
+                  <input aria-label={`Case ${i + 1} ID`} className="input" placeholder="Name of the case" maxLength={40} value={c.case_id} onChange={(e) => setCase(i, "case_id", e.target.value)} />
+                  <input aria-label={`Case ${i + 1} input reference`} className="input" placeholder="What was asked" maxLength={120} value={c.input_ref} onChange={(e) => setCase(i, "input_ref", e.target.value)} />
                   <select aria-label={`Case ${i + 1} split`} className="select" value={c.split} onChange={(e) => setCase(i, "split", e.target.value as CaseRow["split"])}>
-                    <option value="held_out">Held out</option>
-                    <option value="train">Train</option>
+                    <option value="held_out">Kept aside</option>
+                    <option value="train">Used while writing</option>
                   </select>
                   <select aria-label={`Case ${i + 1} category`} className="select" value={c.category} onChange={(e) => setCase(i, "category", e.target.value as CaseRow["category"])}>
                     {CASE_CATS.map((x) => <option key={x} value={x}>{humanize(x)}</option>)}
                   </select>
-                  <input aria-label={`Case ${i + 1} baseline score (0–1)`} className="input" placeholder="Baseline score 0–1" inputMode="decimal" value={c.baseline_score} onChange={(e) => setCase(i, "baseline_score", e.target.value)} />
-                  <input aria-label={`Case ${i + 1} challenger score (0–1)`} className="input" placeholder="Challenger score 0–1" inputMode="decimal" value={c.challenger_score} onChange={(e) => setCase(i, "challenger_score", e.target.value)} />
+                  <input aria-label={`Case ${i + 1} baseline score (0–1)`} className="input" placeholder="Present version, 0 to 1" inputMode="decimal" value={c.baseline_score} onChange={(e) => setCase(i, "baseline_score", e.target.value)} />
+                  <input aria-label={`Case ${i + 1} challenger score (0–1)`} className="input" placeholder="New version, 0 to 1" inputMode="decimal" value={c.challenger_score} onChange={(e) => setCase(i, "challenger_score", e.target.value)} />
                   <div className="chip-row">
-                    <label className="check-row"><input type="checkbox" checked={c.baseline_pass} onChange={(e) => setCase(i, "baseline_pass", e.target.checked)} /> Baseline passed</label>
-                    <label className="check-row"><input type="checkbox" checked={c.challenger_pass} onChange={(e) => setCase(i, "challenger_pass", e.target.checked)} /> Challenger passed</label>
-                    <label className="check-row"><input type="checkbox" checked={c.critical} onChange={(e) => setCase(i, "critical", e.target.checked)} /> Critical</label>
+                    <label className="check-row"><input type="checkbox" checked={c.baseline_pass} onChange={(e) => setCase(i, "baseline_pass", e.target.checked)} /> Present version passed</label>
+                    <label className="check-row"><input type="checkbox" checked={c.challenger_pass} onChange={(e) => setCase(i, "challenger_pass", e.target.checked)} /> New version passed</label>
+                    <label className="check-row"><input type="checkbox" checked={c.critical} onChange={(e) => setCase(i, "critical", e.target.checked)} /> Must never fail</label>
                   </div>
                   {cases.length > 1 && (
                     <button type="button" className="btn btn-sm" onClick={() => setCases((cur) => cur.filter((_, j) => j !== i))}>
@@ -204,23 +202,23 @@ export function PromptOptimizationForm({ brandId, offline, actorId, onDone }: { 
             </div>
           </fieldset>
           <div className="field">
-            <label htmlFor={`${id}-eval`}>Evaluated by (harness or person ID)</label>
+            <label htmlFor={`${id}-eval`}>Tested by</label>
             <input id={`${id}-eval`} className="input" maxLength={64} value={evaluator} disabled={dis} onChange={(e) => setEvaluator(e.target.value)} data-testid="w21-evaluator" />
           </div>
           <div className="field">
-            <label htmlFor={`${id}-mh`}>Minimum held-out cases</label>
+            <label htmlFor={`${id}-mh`}>Cases to keep aside, at least</label>
             <input id={`${id}-mh`} className="input" inputMode="numeric" value={minHeldOut} disabled={dis} onChange={(e) => setMinHeldOut(e.target.value)} />
           </div>
         </div>
         {!offline && mh !== null && heldOut < mh && (
           <p className="muted" data-testid="w21-heldout-warning">
-            {heldOut} held-out case(s) entered; the system holds a run with fewer than {mh} (no comparison is made). You can still submit to record that outcome.
+            {heldOut} cases kept aside. With fewer than {mh} no comparison is made and the proposal is stopped. You can still submit it to record that.
           </p>
         )}
         {!offline && <FormErrors errors={errors} testId="w21-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w21-submit">
-            <Icon name="refresh" size={14} /> {busy ? "Running optimization…" : "Run prompt optimization"}
+            <Icon name="refresh" size={14} /> {busy ? "Checking the proposal…" : "Check and submit for approval"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

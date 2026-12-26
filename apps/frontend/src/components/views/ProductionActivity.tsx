@@ -83,9 +83,9 @@ export function ProductionActivityPanel({ a }: { a: ProductionRunActivity }) {
         <li data-testid="production-activity-holds">
           Holds: {a.holds.length ? a.holds.map((h) => `${h.stage_index} ${humanize(h.stage_key)} ${h.status}: ${h.reason || "no reason recorded"}`).join(" · ") : "none"}
         </li>
-        <li data-testid="production-activity-budget" data-real-authorized={String((b.real_spend_authorized as unknown) === true)}>
+        <li data-testid="production-activity-budget" data-real-authorized={String(b.real_spend_authorized)}>
           Budget: simulated {b.mock_requests} request(s), {b.mock_used_units}/{b.mock_reserved_units} units used/reserved · provider requests {b.provider_requests} · real requests {b.real_requests}, real spend {usdText(b.real_spent_microcredits)} · limit of this run{" "}
-          {b.run_ceiling_microcredits == null ? "not set" : usdText(b.run_ceiling_microcredits)} · real spend authorized <strong>{(b.real_spend_authorized as unknown) === true ? "YES (unexpected)" : "no"}</strong> (cap 0; see <Link href="/spend">Spend</Link>)
+          {b.run_ceiling_microcredits == null ? "not set" : usdText(b.run_ceiling_microcredits)} · real spend allowed for this run <strong>{b.real_spend_authorized ? "yes" : "no"}</strong> (see <Link href="/spending">Spending approvals</Link>)
         </li>
         <li data-testid="production-activity-authority" data-any={String(!!anyAuthority)}>
           Model authority: approve {String(!!auth.can_approve)}, publish {String(!!auth.can_publish)}, authorize spend {String(!!auth.can_authorize_spend)}, change scope {String(!!auth.can_change_scope)} · guard findings {countText(auth.guard_findings)}

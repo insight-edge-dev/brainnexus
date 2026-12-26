@@ -21,7 +21,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.content_items import run_root
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, target_tenant
 from brain_nexus.agents.central_brain import run_recovery
-from brain_nexus.media import media_status
+from brain_nexus.media import media_status, provider_hold
 from brain_nexus.workflows import execution_graph as eg
 from brain_nexus.workflows import execution_media as em
 
@@ -241,11 +241,12 @@ class Executions:
             if kind == "production":
                 g = self._production(conn, tid, row, client, EXPLAIN)
                 parent = str(row["idempotency_key"] or "").removeprefix("production-b9c:automation:")
-                return self._head(kind, row, eg.brain_state(row), client, title=((row["result"] or {}).get("state") or {}).get("selected_topic")
+                hold = None if client else provider_hold.view(conn, p, row)
+                return {"provider_hold": hold, **self._head(kind, row, eg.brain_state(row), client, title=((row["result"] or {}).get("state") or {}).get("selected_topic")
                                   or (row["objective"] or {}).get("topic"),
                                   workflow=(row["objective"] or {}).get("pipeline"),
                                   parent=("automation", parent) if parent != row["idempotency_key"] else None,
-                                  content_id=self._content_id(conn, tid, row)), g
+                                  content_id=self._content_id(conn, tid, row))}, g
             g = eg.brain_graph(row, registry=self.registry, events=self._events(conn, rid),
                                approval=self._approvals(conn, tid, [row.get("approval_id")]).get(
                                    str(row.get("approval_id"))))

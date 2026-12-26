@@ -225,6 +225,7 @@ class CredentialLifecycleParams(BrainModel):
     exposure_surfaces: Annotated[tuple[Literal["prompt", "log", "export", "browser_storage", "incident_message",
                                                "other_brand", "outside_connector", "unknown"], ...],
                                  Field(max_length=8)] = ()
+    retention_days: Annotated[int, Field(ge=1, le=3650)] | None = None  # Mission 45 (K11): how long data read with it is kept
     description: Annotated[str, Field(min_length=3, max_length=500)]
     availability_overrides: Annotated[tuple[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
                                                     "disable_kill_switch", "reuse_exposed_credential"], ...],
@@ -619,6 +620,27 @@ class MetricObservationIn(BrainModel):
     missing_reason: Annotated[str, Field(min_length=3, max_length=200)] | None = None
     revision_of: Annotated[str, Field(pattern=ANALYTICS_ID)] | None = None
     definition_version: Annotated[int, Field(ge=1, le=99)] = 1
+    # Mission 45 (K08): the two parts of a rate when the source gives them; how sure an estimate is, and why
+    numerator: Annotated[float, Field(ge=0, le=1e12)] | None = None
+    denominator: Annotated[float, Field(gt=0, le=1e12)] | None = None
+    confidence: Literal["low", "medium", "high"] | None = None
+    confidence_reason: Annotated[str, Field(min_length=3, max_length=300)] | None = None
+
+    @model_validator(mode="after")
+    def _parts_and_confidence(self) -> "MetricObservationIn":
+        if (self.numerator is None) != (self.denominator is None):
+            raise ValueError("a rate has both parts or none: numerator and denominator")
+        if self.numerator is not None and self.denominator is not None:
+            if self.unit not in ("percent", "ratio") or self.value is None:
+                raise ValueError("numerator and denominator belong to a rate with a value")
+            rate = self.numerator / self.denominator * (100 if self.unit == "percent" else 1)
+            if abs(rate - self.value) > max(0.01 * abs(self.value), 0.01 if self.unit == "percent" else 0.0001):
+                raise ValueError("numerator and denominator do not give the stated rate")
+        if (self.confidence is None) != (self.confidence_reason is None):
+            raise ValueError("confidence and confidence_reason belong together")
+        if self.confidence is not None and self.measure_class != "estimated":
+            raise ValueError("only an estimate has a confidence; a reported number has none")
+        return self
 
     @model_validator(mode="after")
     def _honest(self) -> "MetricObservationIn":

@@ -22,6 +22,7 @@ import { ClientActivity } from "../m43/ClientActivity";
 import { PageHeader } from "../ui/primitives";
 import { Headline, PulseStrip, TrendChart, UniverseMap } from "../ui/surface";
 import { MAKING, STUCK, channelsOf, listHref } from "./CommandHome";
+import { ContentMode } from "./ContentMode";
 import { ScopeBar } from "./ScopeBar";
 
 const LIVE = "connected-sandbox" as const;
@@ -67,6 +68,7 @@ export function ClientHome({ me }: { me: PortalMe }) {
       <PageHeader eyebrow={(brand ? chosen.brandName : null) ?? only ?? "Your brands"} title="Your content at a glance"
         subtitle={readOnly ? "What is being made, what is planned and what is out. You can read everything here; decisions are made by your team." : "What is being made, what needs your decision, what is planned and what is out."}
         actions={<ScopeBar mode={LIVE} admin={false} />} />
+      {readOnly ? null : <ContentMode tenant={null} />}
       <SectionGate state={r.state} retry={r.retry} what="Overview" testId="command-state" rows={3}>
         {(d) => (
           <>

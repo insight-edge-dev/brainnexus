@@ -237,7 +237,7 @@ test.describe("content requests", () => {
     expect(posts(log.calls, "content/requests").map((c) => c.body)).toEqual([{ brand_id: "fx-brand-a", topic: "New fixture topic", details: null, format: "carousel", language: "hi", wanted_by: null }]);
     const row = page.locator('[data-request-id="fx-req-1"]');
     await row.getByTestId("request-accept").click();
-    await expect(page.getByRole("dialog")).toContainText("does not use the requested language (Hinglish)");
+    await expect(page.getByRole("dialog")).toContainText("cannot be made in Hinglish");
     await page.getByTestId("request-accept-with").selectOption("fx-auto-1");
     await page.getByTestId("confirm-submit").click();
     await expect(row.getByTestId("request-content")).toContainText("Generating");
@@ -245,6 +245,28 @@ test.describe("content requests", () => {
     await expect(row.getByTestId("request-accept")).toHaveCount(0);
     expect(posts(log.calls, "content/requests/fx-req-1/accept").map((c) => c.body)).toEqual([{ automation_id: "fx-auto-1" }]);
     expect(log.calls.filter((c) => c.path === "automations").map((c) => [q(c).get("brand_id"), q(c).get("status")])).toContainEqual(["fx-brand-a", "active"]);
+  });
+
+  test("a request made for real: the highest cost is shown, and only exactly that amount is confirmed", async ({ page }) => {
+    let rows = [request({ language: "en", format: "static" })];
+    const log = await installM37(page, m41Gets("editor"), (c) => {
+      if (c.path === "content/requests") return { body: listOf(rows) };
+      if (c.path === "content/requests/fx-req-1/offer")
+        return { body: { possible: true, missing: [], format: "static", max_microcredits: 120_000, max_usd: "0.1200", by_provider: [{ provider_id: "openai", max_microcredits: 120_000, max_usd: "0.1200" }], code_needed: false, command: null } };
+      if (c.path === "content/requests/fx-req-1/accept") return (rows = [request(ACCEPTED)]), { body: rows[0] };
+      return undefined;
+    });
+    await page.goto("/content/requests");
+    await expect(page.getByTestId("request-accept")).toHaveText("Accept (simulated, free)");
+    await page.getByTestId("request-real").locator("summary").click();
+    await page.getByTestId("real-look").click();
+    await expect(page.getByTestId("real-most")).toHaveText("USD 0.1200");
+    expect(posts(log.calls, "content/requests/fx-req-1/accept")).toHaveLength(0);
+    await page.getByTestId("real-start").click();
+    await page.getByTestId("real-confirm-yes").click();
+    await expect(page.getByTestId("request-content")).toContainText("Generating");
+    await expect(page.getByTestId("request-real")).toHaveCount(0);
+    expect(posts(log.calls, "content/requests/fx-req-1/accept").map((c) => c.body)).toEqual([{ paid: { confirm: true, max_microcredits: 120_000 } }]);
   });
 
   test("a refused answer is shown, and a decline needs a reason", async ({ page }) => {

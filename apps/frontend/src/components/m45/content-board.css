@@ -1,0 +1,29 @@
+/* Mission 45: the steps of a piece above each other; only layout, colours and radii come from the shared tokens */
+.steps-rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(30%, 128px), 1fr)); gap: 6px; margin: 0; padding: 12px 18px; list-style: none; border-bottom: 1px solid var(--border); }
+.steps-rail button { width: 100%; min-height: 54px; padding: 6px 8px; display: grid; gap: 2px; text-align: left; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-2); font-size: 0.78rem; cursor: pointer; }
+.steps-rail button strong { font-size: 1.05rem; color: var(--text); }
+.steps-rail button[data-empty="true"] strong { color: var(--text-3); }
+.steps-rail button[aria-pressed="true"] { border-color: var(--primary); background: var(--surface-2); color: var(--text); }
+.steps-rail button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.step-block { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.step-block:last-child { border-bottom: 0; }
+.step-block > header { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.step-block h3 { margin: 0; font-size: 1rem; }
+.step-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.step-card { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.step-card.is-idea { grid-template-columns: minmax(0, 1fr); border-style: dashed; }
+.step-card .media-thumb { width: 74px; height: 74px; aspect-ratio: auto; padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: pointer; }
+.step-card > div { min-width: 0; display: grid; gap: 3px; align-content: start; overflow-wrap: anywhere; }
+.media-thumb { position: relative; }
+.play-mark { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: rgb(4 12 20 / 78%); color: #fff; pointer-events: none; }
+.more-filters { flex-basis: 100%; }
+.more-filters > summary { cursor: pointer; padding: 4px 0; min-height: 28px; }
+/* a phone shows one piece under the other instead of a table that runs out of the screen */
+@media (max-width: 760px) {
+  .content-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .content-list table, .content-list tbody { display: block; width: 100%; min-width: 0; }
+  .content-list tr { display: grid; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .content-list td { display: block; min-width: 0; max-width: none !important; padding: 0; border: 0; overflow-wrap: anywhere; }
+}
+.request-real[open] > summary { margin-bottom: 0.6rem; }
+.more-filters > div { display: flex; flex-wrap: wrap; gap: 0.6rem; padding-top: 8px; }

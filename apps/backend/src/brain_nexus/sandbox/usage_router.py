@@ -28,6 +28,7 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain import usage_meter as um
 from brain_nexus.agents.central_brain.contracts import UsageMeteringParams
 from brain_nexus.agents.central_brain.skills_usage import BILLING_OWNER, W29_EXCEPTIONS, W29_GATES
+from brain_nexus.connectors.provider_gateway import MockProvider
 from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import EventStatus
@@ -61,6 +62,7 @@ def record_out(r: dict[str, Any], duplicate: bool = False) -> dict[str, Any]:
             "capability_id": r.get("capability_id"), "asset_sha256": r.get("asset_sha256"),
             "reservation_id": str(r["reservation_id"]) if r.get("reservation_id") else None,
             "source": r["source"], "occurred_at": _ts(r.get("occurred_at")), "record_sha256": r["record_sha256"],
+            "provider_account_ref": r.get("provider_account_ref"),
             "created_at": _ts(r.get("created_at")), "duplicate": duplicate, "synthetic": bool(r["synthetic"])}
 
 
@@ -170,7 +172,8 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(422, "TRACE_REQUIRED", "a usage line must trace to an execution_id or a task_id")
         if body.source != "RECORDED_EXPORT" and not body.synthetic:
             raise SandboxError(422, "SYNTHETIC_REQUIRED", "mock-gateway and synthetic usage is always synthetic")
-        line = {**body.model_dump(), "tenant_id": t, "brand_id": b}
+        account = body.provider_account_ref or (MockProvider.account_ref if body.source == "MOCK_GATEWAY" else None)
+        line = {**body.model_dump(), "tenant_id": t, "brand_id": b, "provider_account_ref": account}
         rid = um.usage_record_id(t, body.provider_id, body.request_id, body.line_id)
         line["usage_record_id"] = rid
         sha = um.record_sha256(line)
@@ -193,16 +196,17 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             ins = conn.execute(text(
                 "INSERT INTO usage_records (usage_record_id, tenant_id, brand_id, property_id, provider_id, request_id,"
                 " line_id, meter, unit, quantity, outcome, execution_id, task_id, step_id, role_id, capability_id,"
-                " asset_sha256, reservation_id, source, synthetic, occurred_at, record_sha256, recorded_by)"
+                " asset_sha256, reservation_id, source, synthetic, occurred_at, record_sha256, recorded_by,"
+                " provider_account_ref)"
                 " VALUES (:id, :t, :b, :pr, :prov, :req, :line, :meter, :unit, CAST(:q AS numeric), :out, :e, :task,"
-                " :step, :role, :cap, :asset, CAST(:res AS uuid), :src, :syn, CAST(:occ AS timestamptz), :sha, :by)"
+                " :step, :role, :cap, :asset, CAST(:res AS uuid), :src, :syn, CAST(:occ AS timestamptz), :sha, :by, :acc)"
                 " ON CONFLICT (tenant_id, provider_id, request_id, line_id) DO NOTHING RETURNING usage_record_id"),
                 {"id": rid, "t": t, "b": b, "pr": p.scope.property_id, "prov": body.provider_id,
                  "req": body.request_id, "line": body.line_id, "meter": body.meter, "unit": body.unit,
                  "q": body.quantity, "out": body.outcome, "e": body.execution_id, "task": body.task_id,
                  "step": body.step_id, "role": body.role_id, "cap": body.capability_id, "asset": body.asset_sha256,
                  "res": body.reservation_id, "src": body.source, "syn": body.synthetic, "occ": body.occurred_at,
-                 "sha": sha, "by": p.actor_id}).first()
+                 "sha": sha, "by": p.actor_id, "acc": account}).first()
             row = dict(conn.execute(text("SELECT * FROM usage_records WHERE tenant_id=:t AND provider_id=:p AND"
                                          " request_id=:r AND line_id=:l"),
                                     {"t": t, "p": body.provider_id, "r": body.request_id, "l": body.line_id})

@@ -3,7 +3,8 @@
 * ``GET  /content/requests``               the requests in the caller's scope with counts per state
 * ``POST /content/requests``               ask for a piece of content (any person of the client except a viewer)
 * ``POST /content/requests/{id}/accept``   start one production run, or one run of the named automation (publisher,
-                                           brand editor)
+                                           brand editor); simulated and free unless ``paid`` confirms the highest cost
+* ``POST /content/requests/{id}/offer``    what the piece costs at most when real providers make it; orders nothing
 * ``POST /content/requests/{id}/decline``  decline with a reason (publisher, brand editor)
 * ``POST /content/requests/{id}/cancel``   withdraw an unanswered request (the person who asked)
 
@@ -18,12 +19,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.content_items import ContentCenter
 from brain_nexus.core.content_requests import ContentRequests, StartAutomation
+from brain_nexus.media.client_spending import ClientSpending
+from brain_nexus.sandbox.client_spending_router import PaidOffer
+from brain_nexus.sandbox.client_spending_router import call as paid_call
+from brain_nexus.sandbox.content_router import ContentPaidVersion
 
 RequestState = Literal["SUBMITTED", "ACCEPTED", "DECLINED", "CANCELLED"]
 RequestFormat = Literal["whatsapp", "shorts", "longform", "static", "carousel"]
@@ -50,6 +55,14 @@ class ClientContentRequestAccept(_In):
     """Without an automation the request becomes one ordinary production run."""
 
     automation_id: UUID | None = None
+    # Mission 45: a production costs nothing unless a person confirms exactly the highest cost that was shown
+    paid: ContentPaidVersion | None = None
+
+    @model_validator(mode="after")
+    def _one_way(self) -> ClientContentRequestAccept:
+        if self.paid is not None and self.automation_id is not None:
+            raise ValueError("an automation spends under its own standing approval; confirm a price for one production only")
+        return self
 
 
 class ClientContentRequestDecline(_In):
@@ -107,6 +120,7 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
     from brain_nexus.sandbox.service import SandboxError
 
     requests = ContentRequests(ContentCenter(svc.db, svc.settings), start_automation)
+    money = ClientSpending(svc)
     r = APIRouter(prefix="/sandbox/v1/content/requests", tags=["content"], responses=STANDARD_ERRORS)
 
     def call(fn, *a, **kw):
@@ -136,30 +150,49 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
         return JSONResponse(status_code=201 if created else 200,
                             content=ClientContentRequest.model_validate(view).model_dump(mode="json"))
 
+    def _run_of(row: dict[str, Any]) -> Any:
+        """The production run that a request asks for: its topic, format, date, language and the words of the person who
+        asked (untrusted: ``brand_voice`` follows them in wording and emphasis only)."""
+        from brain_nexus.agents.central_brain import wording
+        from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
+
+        wanted = row["wanted_by"]
+        try:
+            language = wording.of_tag(row.get("language"))
+        except ValueError as e:
+            raise SandboxError(409, "REQUEST_LANGUAGE_UNSUPPORTED", str(e)) from None
+        return ProductionRunCreate(
+            brand_id=row["brand_id"], property_id=row["property_id"], pipeline=row["format"], topic=row["topic"],
+            language=language, wishes=(row.get("details") or "")[:2000].strip() or None,
+            planned_date=wanted if wanted and wanted > datetime.now(timezone.utc).date() else None)
+
+    @r.post("/{request_id}/offer", response_model=PaidOffer)
+    def offer(request_id: str, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        row = call(requests.waiting, p, request_id)
+        svc.require_client_executable(p.scope.tenant_id)
+        return paid_call(money.offer, p, _run_of(row))
+
     @r.post("/{request_id}/accept", response_model=ClientContentRequest)
     def accept(request_id: str, request: Request, body: ClientContentRequestAccept | None = None,
                authorization: str | None = Header(default=None)):
-        from brain_nexus.agents.central_brain import wording
-        from brain_nexus.agents.central_brain.production_b9c import (ProductionCoordinator, ProductionError,
-                                                                     ProductionRunCreate)
+        from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator, ProductionError
         from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
 
         p = who(authorization)
+        paid = body.paid if body else None
 
         def start(row: dict[str, Any], key: str) -> str:
             svc.require_client_executable(p.scope.tenant_id)
-            wanted = row["wanted_by"]
+            create = _run_of(row)
+            co = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))
+            corr = getattr(request.state, "correlation_id", "missing-correlation-id")
             try:
-                language = wording.of_tag(row.get("language"))
-            except ValueError as e:
-                raise SandboxError(409, "REQUEST_LANGUAGE_UNSUPPORTED", str(e)) from None
-            create = ProductionRunCreate(
-                brand_id=row["brand_id"], property_id=row["property_id"], pipeline=row["format"], topic=row["topic"],
-                language=language,
-                planned_date=wanted if wanted and wanted > datetime.now(timezone.utc).date() else None)
-            try:
-                _, view = ProductionCoordinator(svc, request.app, forwarded_headers(request.headers)).start(
-                    p, create, key, getattr(request.state, "correlation_id", "missing-correlation-id"), durable=True)
+                if paid is not None:
+                    checked = paid_call(money.check, p, create, key, **paid.model_dump())
+                    _, view = paid_call(checked.start, co, corr)
+                else:
+                    _, view = co.start(p, create, key, corr, durable=True)
             except ProductionError as e:
                 raise SandboxError(e.status, e.code, e.message) from None
             return view["run_id"]

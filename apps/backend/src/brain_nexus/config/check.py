@@ -44,6 +44,9 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     "BN_TOMBSTONE_S3_SECRET_ACCESS_KEY": True, "BN_LOG_FORMAT": False,
     # Mission 44: signs the short-lived links to protected media (media/artifacts.py).
     "BN_MEDIA_ACCESS_SIGNING_KEY": True,
+    # Mission 45 (PROPOSED ADR-0076): real AI content for clients, off by default.
+    "BN_CLIENT_SPENDING_ENABLED": False, "BN_GENERATION_WORKER_ENABLED": False, "BN_GENERATION_GATE_FILE": False,
+    "BN_PROVIDER_ACCOUNTS": False,
 }
 
 
