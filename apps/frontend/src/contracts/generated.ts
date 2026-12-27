@@ -4127,6 +4127,12 @@ export interface CostSum {
   "unclear_orders": number;
 }
 
+export interface CountedResults {
+  "how": "reported" | "by_hand" | "practice";
+  "results": number;
+  "visits": number;
+}
+
 export interface CoverConcept {
   "asset_sha256"?: string | null;
   "concept_id": string;
@@ -4688,13 +4694,25 @@ export interface CreditNoteIn {
   "reason": string;
 }
 
+export interface CreditOpenHoldOut {
+  "amount_microcredits": number;
+  "hold_id": string;
+  "piece": string;
+  "quantity"?: number | null;
+  "says": "GOES_ON" | "MADE" | "NOT_MADE" | "UNKNOWN";
+  "used_microcredits": number;
+  "why": string;
+}
+
 export interface CreditOperationCreate {
   "amount_microcredits"?: number | null;
   "op": "grant" | "reserve" | "settle" | "release";
   "op_key": string;
   "outcome"?: "accepted" | "declined" | "cancelled" | null;
+  "quantity"?: number | null;
   "reservation_op_key"?: string | null;
   "spend_reservation_id"?: string | null;
+  "unit"?: string | null;
   "usage_record_id"?: string | null;
 }
 
@@ -4795,6 +4813,7 @@ export interface CreditRunResult {
   "spec_workflow_id"?: string | null;
   "status": string;
   "synthetic"?: true;
+  "wallet_of"?: "client" | "test";
 }
 
 export interface CreditWalletOut {
@@ -4804,10 +4823,21 @@ export interface CreditWalletOut {
   "consumed_microcredits"?: number | null;
   "created_at"?: string | null;
   "granted_microcredits"?: number | null;
+  "open_holds"?: CreditOpenHoldOut[];
   "open_reservations"?: number;
+  "price_version"?: number | null;
   "reserved_microcredits"?: number | null;
+  "stop"?: string | null;
   "synthetic"?: true;
   "wallet_exists": boolean;
+  "wallet_of"?: "client" | "test";
+  "work"?: CreditWorkPriceOut[];
+}
+
+export interface CreditWorkPriceOut {
+  "microcredits"?: number | null;
+  "name": string;
+  "unit": string;
 }
 
 export interface CreditsCorrect {
@@ -8780,6 +8810,92 @@ export interface LogoutResponse {
   "logout_url": string | null;
   "revoked": boolean;
   "revoked_sessions"?: number;
+}
+
+export interface LookBackChoice {
+  "key": "go_on" | "compare" | "change" | "stop" | "wait";
+  "label": string;
+}
+
+export interface LookBackFigures {
+  "baseline": StartingFigures;
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "published_at": string;
+  "results": CountedResults[];
+  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_platform_figures";
+}
+
+export interface LookBackIn {
+  "brand_id": string;
+  "days": 7 | 30;
+  "do_by": string;
+  "expected_version": number;
+  "finding": string;
+  "job_id": string;
+  "next_step": "go_on" | "compare" | "change" | "stop" | "wait";
+  "next_text": string;
+  "person": string;
+}
+
+export interface LookBackItem {
+  "account_id": string;
+  "baseline": StartingFigures;
+  "days": 7 | 30;
+  "due_on": string;
+  "earlier": LookBackReview[];
+  "format": string;
+  "job_id": string;
+  "limits": string[];
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "platform": string;
+  "published_at": string;
+  "results": CountedResults[];
+  "review": LookBackReview | null;
+  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_platform_figures";
+  "state_text": string;
+  "step": "not_yet" | "figures_missing" | "to_write" | "written" | "not_counted";
+  "synthetic": boolean;
+  "title": string;
+  "version": number;
+  "video_id": string | null;
+}
+
+export interface LookBackPerson {
+  "actor_id": string;
+  "name": string;
+}
+
+export interface LookBackReview {
+  "do_by": string;
+  /** as they stood when it was written */
+  "figures": LookBackFigures;
+  "finding": string;
+  "limits": string[];
+  "next_label": string;
+  "next_step": "go_on" | "compare" | "change" | "stop" | "wait";
+  "next_text": string;
+  "person": string;
+  "person_name": string;
+  "version": number;
+  "written_at": string;
+  "written_by": string;
+  "written_by_name": string;
+}
+
+export interface LookBackView {
+  "brand_id": string;
+  "days": number[];
+  "items": LookBackItem[];
+  "may_write": boolean;
+  "next_steps": LookBackChoice[];
+  "people": LookBackPerson[];
+  "practice": boolean;
+  "waiting": number;
+  "why_not": string | null;
 }
 
 export interface MadeFigure {
@@ -12920,6 +13036,7 @@ export interface PropertyDryRun {
   "checks": PropertyCheck[];
   "client_active": boolean;
   "functions": DryRunFunction[];
+  "open_points"?: string[];
   "property_id": string;
   "ready": boolean;
   "routes": DryRunRoute[];
@@ -12937,7 +13054,9 @@ export interface PropertyEvent {
 
 export interface PropertyGoal {
   "days": number;
+  "due_on"?: string | null;
   "metric": string;
+  "owner"?: string | null;
   "target": number;
   "unit": string;
 }
@@ -14337,6 +14456,7 @@ export interface ReleaseIn {
 
 export interface ReleaseMissing {
   "code": string;
+  "href"?: string | null;
   "text": string;
 }
 
@@ -16546,6 +16666,12 @@ export interface StandingAllow {
   "reason": string;
   /** the client; needed for a platform administrator only */
   "tenant_id"?: string | null;
+}
+
+export interface StartingFigures {
+  "metrics": Record<string, number | null>;
+  /** comparable pieces that went out before; 0: there are no starting figures */
+  "pieces": number;
 }
 
 export interface StateCount {

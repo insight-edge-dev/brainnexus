@@ -291,13 +291,23 @@ def settle(conn: Connection, tenant: str, brand: str | None, reservation_key: st
             "debited_microcredits": debit, "counted": state == "SETTLED"}
 
 
-def entries(conn: Connection, tenant: str, brand: str | None, limit: int = 1000) -> list[dict[str, Any]]:
+def entries(conn: Connection, tenant: str, brand: str | None, limit: int = 1000, *, used_by: str | None = None) -> list[dict[str, Any]]:
+    """``used_by`` (the client's own wallet): only the entries of what this brand held, the newest of them."""
+    if used_by is not None:
+        return [dict(r) for r in conn.execute(text(
+            f"SELECT * FROM (SELECT {ENTRY_COLS} FROM credit_ledger_entries WHERE tenant_id=:t AND brand_id IS NULL AND reservation_id IN (SELECT"
+            " reservation_id FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NULL AND used_by_brand_id=:u)"
+            " ORDER BY created_at DESC, transaction_id LIMIT :n) x ORDER BY created_at, transaction_id"), {"t": tenant, "u": used_by, "n": limit}).mappings()]
     return [dict(r) for r in conn.execute(text(
         f"SELECT {ENTRY_COLS} FROM credit_ledger_entries WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM CAST(:b AS text)"
         " ORDER BY created_at, transaction_id LIMIT :n"), {"t": tenant, "b": brand, "n": limit}).mappings()]
 
 
-def reservations(conn: Connection, tenant: str, brand: str | None, limit: int = 500) -> list[dict[str, Any]]:
+def reservations(conn: Connection, tenant: str, brand: str | None, limit: int = 500, *, used_by: str | None = None) -> list[dict[str, Any]]:
+    if used_by is not None:
+        return [dict(r) for r in conn.execute(text(
+            f"SELECT * FROM (SELECT {RES_COLS} FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NULL AND used_by_brand_id=:u"
+            " ORDER BY created_at DESC LIMIT :n) x ORDER BY created_at"), {"t": tenant, "u": used_by, "n": limit}).mappings()]
     return [dict(r) for r in conn.execute(text(
         f"SELECT {RES_COLS} FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NOT DISTINCT FROM CAST(:b AS text)"
         " ORDER BY created_at LIMIT :n"),
