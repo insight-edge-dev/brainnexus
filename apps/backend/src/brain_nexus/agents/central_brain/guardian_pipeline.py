@@ -6,7 +6,8 @@ Context (prepare), in the requester's tenant/brand scope:
 * ``as_of``: the system clock.
 * W27 only: ``watchdog_state`` (the independent watchdog's allowlisted state, read-only, path from
   ``BN_WATCHDOG_STATE``), ``backup_state`` (``read_backup_state``: path from ``BN_BACKUP_DIR`` only, read-only,
-  checksums verified, never restored or written) and ``credit_wallet`` (the brand's synthetic W30 wallet, RLS).
+  checksums verified, never restored or written) and ``credit_client`` (how long the client's
+  own credits last) or, for a client without any, ``credit_wallet`` (the brand's synthetic W30 wallet, RLS).
 
 Finalize checks the sealed hash chain, then writes one PENDING approval (author = the requester) or ends HELD:
 W27 with an open P0 (watchdog unobservable, backup/restore unverified, uncontained P0 security incident); W28 with no
@@ -103,18 +104,25 @@ def guardian_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tupl
     items = [_item("guardian_request", fact, "request:guardian (observations/note are data)", Trust.UNTRUSTED),
              _item("as_of", {"utc": _now()}, "system:clock")]
     if fact["workflow"] == "W27":
+        from brain_nexus.agents.central_brain import credit_client
         from brain_nexus.agents.central_brain import credit_ledger as cl
+        from brain_nexus.config import provisional_defaults as pd
         from brain_nexus.agents.central_brain.credit_pipeline import wallet_fact
         from brain_nexus.sandbox.watchdog_router import read_watchdog_state
 
         tenant, brand = p.scope.tenant_id, req.brand_id
-        with brain.db.scoped(tenant, brand) as conn:
-            w = wallet_fact(cl.get_wallet(conn, tenant, brand))
+        own = credit_client.health(brain.db, tenant, pd.LOW_RUNWAY_DAYS)
+        if own is not None:
+            credits = _item("credit_client", own, "db:the client's credits, their use and its subscription (RLS)")
+        else:
+            with brain.db.scoped(tenant, brand) as conn:
+                w = wallet_fact(cl.get_wallet(conn, tenant, brand))
+            credits = _item("credit_wallet", w, "db:credit_wallets (synthetic W30 test credits, RLS)", ok=w is not None)
         items += [_item("watchdog_state", read_watchdog_state(os.environ.get(WATCHDOG_ENV)),
                         "watchdog:state file (read-only, allowlisted)"),
                   _item("backup_state", read_backup_state(os.environ.get(BACKUP_ENV)),
                         "backups:LATEST+SHA256SUMS (read-only)"),
-                  _item("credit_wallet", w, "db:credit_wallets (synthetic W30 test credits, RLS)", ok=w is not None)]
+                  credits]
     return tuple(items)
 
 
@@ -133,9 +141,8 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
         if idx == 1:
             return {"scope": scope, "as_of": as_of, "events": list(req.get("provider_events") or [])}
         if idx == 2:
-            w = _val(ctx, "credit_wallet")
-            return {"scope": scope, "as_of": as_of, "billing": list(req.get("billing") or []), "wallet": w,
-                    "errors": by[1]}
+            return {"scope": scope, "as_of": as_of, "billing": list(req.get("billing") or []), "wallet": _val(ctx, "credit_wallet"),
+                    "client_credits": _val(ctx, "credit_client"), "errors": by[1]}
         if idx == 3:
             return {"scope": scope, "as_of": as_of, "watchdog": _val(ctx, "watchdog_state", {"status": "MISSING"}),
                     "billing": by[2]}
@@ -199,6 +206,7 @@ def finalize_w27(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
     lines = [f"Provider errors: {by} (nothing retried here; uncertain charges reconciled, never duplicated).",
              f"Billing: {sum(1 for r in bill['rows'] if r['status'] == 'GREEN')}/{len(bill['rows'])} green, "
              f"{bill['alerts']} alert(s), isolated {list(bill['isolated_providers'])}; no recharge.",
+             *([f"Credits of the client: {own['why']}."] if (own := bill.get("client_credits")) else []),
              f"Watchdog {wd['watchdog_status']}: {wd['detection']}; {len(wd['incidents'])} open incident(s), "
              f"{wd['escalated']} escalated, {wd['duplicates_suppressed']} duplicate(s) suppressed; never acked/reset.",
              f"Failover: {fo['degraded']} lane(s) degraded and held; nothing switched.",

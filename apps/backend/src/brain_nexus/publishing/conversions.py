@@ -16,6 +16,8 @@ reports what happens there, and the recorded consent to measure it. A person rec
 * Events of a piece that only the stand-in "published" are practice and never add to the real figures.
 * A result that names no journey, or a name nobody ever recorded, has an unknown origin: it is stored apart (``unknown_results``),
   listed, and never counted for a piece. What is known and does not hold (ended, withdrawn, no consent) stays refused.
+* A visit can ask not to be measured (``opt_out``; C126): the page reports it, or a person records it. From then on none of its events is
+  shown or counted anywhere (all readers use the view ``counted_visits``) and nothing new of it is accepted. It is never too late for that.
 * A visit is qualified only under a definition that a person recorded and another one approved. The event names that definition;
   under a new one the count starts again, and figures of two definitions are never added.
 """
@@ -46,6 +48,7 @@ KEY_REF = re.compile(r"BN_CALLBACK_KEY_[A-Z0-9_]{1,40}")
 VISIT = re.compile(r"(?!\+?[0-9_-]+$)[A-Za-z0-9_-]{8,64}")  # a code with letters: never a telephone or card number
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{2,59}")  # as a journey is called
 KINDS = tuple(rules.STEPS)
+OPT_OUT = "opt_out"  # no step of a visit: it ends the measuring of it
 QUALIFIED = "qualified-visit"  # the one subject of the registry ``visit_rule``
 WRITERS = frozenset({"publisher", "brand_editor"})
 MAX_AGE = rules.MAX_AGE  # per kind; the reason is written there
@@ -140,9 +143,9 @@ def bind_account(conn: Connection, tenant: str, brand: str, provider: str, accou
     """Keeps an account of a provider for this brand; False when another brand has it. The row of another brand cannot be read here, so
     the primary key of the table answers: the first one stays, and afterwards the own row is there or it is not."""
     row = {"p": provider, "a": account, "t": tenant, "b": brand}
-    conn.execute(text("INSERT INTO callback_accounts (provider, provider_account, tenant_id, brand_id) VALUES (:p, :a, :t, :b)"
+    conn.execute(text("INSERT INTO measured_accounts (provider, account_name, tenant_id, brand_id) VALUES (:p, :a, :t, :b)"
                       " ON CONFLICT DO NOTHING"), row)
-    return conn.execute(text("SELECT 1 FROM callback_accounts WHERE provider=:p AND provider_account=:a AND tenant_id=:t AND brand_id=:b"),
+    return conn.execute(text("SELECT 1 FROM measured_accounts WHERE provider=:p AND account_name=:a AND tenant_id=:t AND brand_id=:b"),
                         row).first() is not None
 
 
@@ -192,8 +195,9 @@ class Conversions:
         if set(e) != fields or not all(isinstance(e[k], str) for k in fields - free) or not all(isinstance(e[k], (str, type(None))) for k in free):
             raise ConversionError(400, "EVENT_INVALID", f"an event has exactly these fields: {', '.join(sorted(FIELDS))};"
                                   " a qualified visit also its definition")
-        if active is None and e["kind"] != "reversal":
-            raise ConversionError(409, "SOURCE_ENDED", "this source was withdrawn: it can only take back a result that was counted")
+        if active is None and e["kind"] not in ("reversal", OPT_OUT):
+            raise ConversionError(409, "SOURCE_ENDED", "this source was withdrawn: it can only take back a result that was counted, or report that a"
+                                  " visit asked not to be measured")
         v = src["value"]
         return self._store(tenant, brand, journey=e["journey"], visit=e["visit"], kind=e["kind"], at=at, reverses=e["reverses"],
                            via="callback", source=source, provider=v["provider"], account=v["provider_account"],
@@ -219,7 +223,11 @@ class Conversions:
         now = self.clock()
         if journey is not None and not NAME.fullmatch(journey):
             raise ConversionError(422, "EVENT_INVALID", "a journey is named as it was recorded; without one, leave the name empty")
-        _must(rules.fields(kind, reverses=reverses, definition=definition))
+        if kind == OPT_OUT:
+            if journey is None or visit is None or reverses or definition:
+                raise ConversionError(422, "EVENT_INVALID", "a visit that asks not to be measured names its journey and its code, and nothing else")
+        else:
+            _must(rules.fields(kind, reverses=reverses, definition=definition))
         fits = visit is not None and VISIT.fullmatch(visit) or visit is None and journey is None
         if not fits or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", key) or at.tzinfo is None:
             raise ConversionError(422, "EVENT_INVALID", "an event needs its key, a time with its zone and the code of the visit: 8 to 64"
@@ -232,12 +240,17 @@ class Conversions:
                 if (earlier := self._earlier(conn, provider, account, key)) is not None:
                     _must(rules.repeated(earlier["body_sha256"], sha))
                     return _ack(earlier["id"], kind, practice=earlier["synthetic"], origin=earlier["origin"], duplicate=True)
+                if kind == OPT_OUT:
+                    return self._opt_out(conn, tenant, brand, journey=str(journey), visit=str(visit), at=at, via=via, source=source, provider=provider,
+                                         account=account, key=key, by=by, proof=proof, sha=sha, now=now)
                 if _origin_unknown(conn, tenant, brand, journey, kind):
                     return self._apart(conn, tenant, brand, reported_as=journey, kind=kind, at=at, reverses=reverses, via=via, provider=provider,
                                        account=account, key=key, by=by, proof=proof, sha=sha, now=now)
                 if journey is None:
                     raise ConversionError(422, "EVENT_INVALID", "only a result can come without its journey")
                 conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{journey}/{visit}"})
+                if self._opted_out(conn, tenant, brand, journey, str(visit)) is not None:
+                    raise ConversionError(409, "VISIT_OPTED_OUT", "this visit asked not to be measured; nothing about it is stored any more")
                 seen = self._visit(conn, tenant, brand, journey, str(visit))
                 if rules.STEPS[kind].after == "conversion":
                     facts = self._take_back(seen, at, reverses, via, provider, account, now)
@@ -248,10 +261,10 @@ class Conversions:
                     _must(rules.definition(definition, str(rule["entry_id"]) if rule else None))
                 eid = uuid.uuid4()
                 conn.execute(text(
-                    "INSERT INTO conversion_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination,"
-                    " consent_ref, recorded_via, provider, provider_account, provider_event, visit, kind, reverses, occurred_at,"
+                    "INSERT INTO visit_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination,"
+                    " consent_entry, recorded_via, provider, account_name, report_key, visit, kind, takes_back, occurred_at,"
                     " synthetic, recorded_by, evidence_ref, body_sha256, definition_id) VALUES (:e, :t, :b, :j, :journey_entry_id, :job_id, :destination,"
-                    " :consent_ref, :via, :p, :a, :k, :v, :kind, :rev, :at, :synthetic, :by, :ev, :sha, CAST(:def AS uuid))"),
+                    " :consent_entry, :via, :p, :a, :k, :v, :kind, :rev, :at, :synthetic, :by, :ev, :sha, CAST(:def AS uuid))"),
                     {**facts, "e": eid, "t": tenant, "b": brand, "j": journey, "via": via, "p": provider, "a": account, "k": key, "v": visit,
                      "kind": kind, "at": at, "by": by, "ev": proof, "sha": sha, "def": definition})
                 return _ack(eid, kind, practice=facts["synthetic"], origin="known", counted=True)
@@ -262,17 +275,50 @@ class Conversions:
     def _earlier(conn: Connection, provider: str, account: str, key: str) -> dict[str, Any] | None:
         """What is stored under this key of the provider. One key is one event, whether its origin is known or not."""
         r = conn.execute(text(
-            "SELECT event_id AS id, body_sha256, synthetic, 'known' AS origin FROM conversion_events WHERE provider=:p AND provider_account=:a AND"
-            " provider_event=:k UNION ALL SELECT result_id, body_sha256, false, 'unknown' FROM unknown_results WHERE provider=:p AND"
-            " provider_account=:a AND provider_event=:k LIMIT 1"), {"p": provider, "a": account, "k": key}).mappings().first()
+            "SELECT event_id AS id, body_sha256, synthetic, 'known' AS origin FROM visit_events WHERE provider=:p AND account_name=:a AND"
+            " report_key=:k UNION ALL SELECT result_id, body_sha256, false, 'unknown' FROM unknown_results WHERE provider=:p AND"
+            " account_name=:a AND report_key=:k UNION ALL SELECT opt_out_id, body_sha256, false, 'known' FROM visit_opt_outs WHERE provider=:p AND"
+            " account_name=:a AND report_key=:k LIMIT 1"), {"p": provider, "a": account, "k": key}).mappings().first()
         return dict(r) if r else None
 
     @staticmethod
     def _visit(conn: Connection, tenant: str, brand: str, journey: str, visit: str) -> dict[str, dict[str, Any]]:
         """The stored events of a visit by their kind (the table holds one of each)."""
-        rows = conn.execute(text("SELECT * FROM conversion_events WHERE tenant_id=:t AND brand_id=:b AND journey=:j AND visit=:v"),
+        rows = conn.execute(text("SELECT * FROM visit_events WHERE tenant_id=:t AND brand_id=:b AND journey=:j AND visit=:v"),
                             {"t": tenant, "b": brand, "j": journey, "v": visit}).mappings()
         return {r["kind"]: dict(r) for r in rows}
+
+    @staticmethod
+    def _opted_out(conn: Connection, tenant: str, brand: str, journey: str, visit: str) -> Any:
+        return conn.execute(text("SELECT opt_out_id FROM visit_opt_outs WHERE tenant_id=:t AND brand_id=:b AND journey=:j AND visit=:v"),
+                            {"t": tenant, "b": brand, "j": journey, "v": visit}).scalar()
+
+    def _opt_out(self, conn: Connection, tenant: str, brand: str, *, journey: str, visit: str, at: datetime, via: str, source: str | None,
+                 provider: str, account: str, key: str, by: str, proof: str | None, sha: str, now: datetime) -> dict[str, Any]:
+        """The visit is not measured any more. It only takes figures away, so it is accepted whatever became of the journey, its source or its
+        consent, however late, and also before the first event of the visit."""
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{journey}/{visit}"})
+        entry = kept(conn, tenant, brand, "journey", journey)
+        if entry is None:
+            raise ConversionError(404, "JOURNEY_NOT_REGISTERED", "no approved journey has this name")
+        seen = self._visit(conn, tenant, brand, journey, visit)
+        if via == "callback" and entry["value"].get("source") != source and not any(
+                (e["provider"], e["account_name"]) == (provider, account) for e in seen.values()):
+            raise ConversionError(409, "SOURCE_OF_ANOTHER_JOURNEY", "this source does not report for this journey")
+        if via == "person" and not seen:
+            raise ConversionError(409, "ORDER", "no event of this visit is recorded")
+        if at > now + timedelta(seconds=SKEW_S):
+            raise ConversionError(422, "EVENT_TIME", "this time is in the future")
+        practice = any(e["synthetic"] for e in seen.values())
+        if (done := self._opted_out(conn, tenant, brand, journey, visit)) is not None:
+            return _ack(done, OPT_OUT, practice=practice, origin="known", duplicate=True)
+        oid = uuid.uuid4()
+        conn.execute(text(
+            "INSERT INTO visit_opt_outs (opt_out_id, tenant_id, brand_id, journey, visit, recorded_via, provider, account_name, report_key,"
+            " occurred_at, recorded_by, evidence_ref, body_sha256) VALUES (:i, :t, :b, :j, :v, :via, :p, :a, :k, :at, :by, :ev, :sha)"),
+            {"i": oid, "t": tenant, "b": brand, "j": journey, "v": visit, "via": via, "p": provider, "a": account, "k": key, "at": at,
+             "by": by, "ev": proof, "sha": sha})
+        return _ack(oid, OPT_OUT, practice=practice, origin="known")
 
     def _apart(self, conn: Connection, tenant: str, brand: str, *, reported_as: str | None, kind: str, at: datetime, reverses: str | None,
                via: str, provider: str, account: str, key: str, by: str, proof: str | None, sha: str, now: datetime) -> dict[str, Any]:
@@ -284,9 +330,9 @@ class Conversions:
         back = None
         if kind == "reversal":
             back = conn.execute(text(
-                "SELECT u.result_id, u.occurred_at, EXISTS (SELECT 1 FROM unknown_results r WHERE r.reverses = u.result_id) AS done FROM"
-                " unknown_results u WHERE u.tenant_id=:t AND u.brand_id=:b AND u.provider=:p AND u.provider_account=:a AND u.kind='conversion'"
-                " AND :r IN (u.provider_event, u.result_id::text)"),
+                "SELECT u.result_id, u.occurred_at, EXISTS (SELECT 1 FROM unknown_results r WHERE r.takes_back = u.result_id) AS done FROM"
+                " unknown_results u WHERE u.tenant_id=:t AND u.brand_id=:b AND u.provider=:p AND u.account_name=:a AND u.kind='conversion'"
+                " AND :r IN (u.report_key, u.result_id::text)"),
                 {"t": tenant, "b": brand, "p": provider, "a": account, "r": reverses}).mappings().first()
             if back is None or at < back["occurred_at"]:
                 raise ConversionError(409, "ORDER", "a reversal names an earlier result of unknown origin from the same source")
@@ -294,7 +340,7 @@ class Conversions:
                 raise ConversionError(409, "ALREADY_COUNTED", "this result was already taken back")
         rid = uuid.uuid4()
         conn.execute(text(
-            "INSERT INTO unknown_results (result_id, tenant_id, brand_id, kind, reverses, recorded_via, provider, provider_account, provider_event,"
+            "INSERT INTO unknown_results (result_id, tenant_id, brand_id, kind, takes_back, recorded_via, provider, account_name, report_key,"
             " reported_as, occurred_at, recorded_by, evidence_ref, body_sha256) VALUES (:i, :t, :b, :kind, :rev, :via, :p, :a, :k, :as, :at, :by,"
             " :ev, :sha)"), {"i": rid, "t": tenant, "b": brand, "kind": kind, "rev": back and back["result_id"], "via": via, "p": provider,
                              "a": account, "k": key, "as": reported_as, "at": at, "by": by, "ev": proof, "sha": sha})
@@ -315,7 +361,7 @@ class Conversions:
         _must(rules.follows(seen, kind, at, via, v["job_id"]))
         _must(rules.timing(kind, at, now, ground.public_since))
         return {"journey_entry_id": entry["entry_id"], "job_id": v["job_id"], "destination": v["destination"], "synthetic": ground.practice,
-                "consent_ref": str(ground.consent["entry_id"]) if ground.consent else "", "rev": None}
+                "consent_entry": str(ground.consent["entry_id"]) if ground.consent else "", "rev": None}
 
     @staticmethod
     def _take_back(seen: rules.Visit, at: datetime, reverses: str | None, via: str, provider: str, account: str,
@@ -325,7 +371,7 @@ class Conversions:
         _must(rules.undone(seen, reverses, at, via, provider, account))
         _must(rules.timing("reversal", at, now))
         result = seen["conversion"]
-        return {**{k: result[k] for k in ("journey_entry_id", "job_id", "destination", "synthetic", "consent_ref")}, "rev": result["event_id"]}
+        return {**{k: result[k] for k in ("journey_entry_id", "job_id", "destination", "synthetic", "consent_entry")}, "rev": result["event_id"]}
 
     # ---- reading -----------------------------------------------------------------------------------------
     def report(self, tenant: str, brand: str, start: date, end: date) -> dict[str, Any]:
@@ -339,12 +385,12 @@ class Conversions:
                 "SELECT e.journey, CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via='person' THEN 'by_hand' ELSE"
                 " 'reported' END AS how, count(*) FILTER (WHERE e.kind='click') AS clicks, count(*) FILTER (WHERE"
                 " e.kind='conversion') AS conversions, count(*) FILTER (WHERE e.kind='conversion' AND EXISTS (SELECT 1 FROM"
-                " conversion_events r WHERE r.reverses = e.event_id)) AS taken_back, max(e.occurred_at) AS last_at FROM"
-                " conversion_events e WHERE e.tenant_id=:t AND e.brand_id=:b AND e.occurred_at >= :s AND e.occurred_at < :e"
+                " counted_visits r WHERE r.takes_back = e.event_id)) AS taken_back, max(e.occurred_at) AS last_at FROM"
+                " counted_visits e WHERE e.tenant_id=:t AND e.brand_id=:b AND e.occurred_at >= :s AND e.occurred_at < :e"
                 " GROUP BY 1, 2"), a).mappings()}
             under = [dict(r) for r in conn.execute(text(  # per definition: never one sum over two meanings
                 "SELECT e.journey, CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via='person' THEN 'by_hand' ELSE 'reported' END AS how,"
-                " e.definition_id::text AS definition, count(*) AS visits FROM conversion_events e WHERE e.tenant_id=:t AND e.brand_id=:b AND"
+                " e.definition_id::text AS definition, count(*) AS visits FROM counted_visits e WHERE e.tenant_id=:t AND e.brand_id=:b AND"
                 " e.kind='qualified' AND e.occurred_at >= :s AND e.occurred_at < :e GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"), a).mappings()]
             rule = current(conn, tenant, brand, "visit_rule").get(QUALIFIED)
             now_in_force = str(rule["entry_id"]) if rule else None
@@ -354,9 +400,11 @@ class Conversions:
                           " entry_id = ANY(CAST(:ids AS uuid[])) ORDER BY created_at DESC, entry_id"),
                           {**a, "ids": sorted({x["definition"] for x in under} | ({now_in_force} if now_in_force else set()))}).mappings()]
             unknown = self._unknown(conn, a)
+            opted_out = conn.execute(text("SELECT count(*) FROM visit_opt_outs WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND"
+                                          " occurred_at < :e"), a).scalar_one()
             journeys = current(conn, tenant, brand, "journey")
             for name in {j for j, _ in figures} - set(journeys):  # ended or withdrawn: what was counted stays visible
-                r = conn.execute(text("SELECT e.value FROM conversion_events c JOIN registry_entries e ON e.entry_id ="
+                r = conn.execute(text("SELECT e.value FROM counted_visits c JOIN registry_entries e ON e.entry_id ="
                                       " c.journey_entry_id WHERE c.tenant_id=:t AND c.brand_id=:b AND c.journey=:j LIMIT 1"),
                                  {**a, "j": name}).mappings().one()
                 journeys[name] = {"value": r["value"], "ended": True}
@@ -377,12 +425,12 @@ class Conversions:
                        for k, s in sorted(current(conn, tenant, brand, "callback_source").items())]
             events = [{**dict(r), "event_id": str(r["event_id"]), "occurred_at": format_utc(r["occurred_at"])} for r in conn.execute(text(
                 "SELECT event_id, journey, visit, kind, occurred_at, recorded_via, synthetic AS practice, evidence_ref FROM"
-                " conversion_events WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND occurred_at < :e"
+                " counted_visits WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND occurred_at < :e"
                 " ORDER BY occurred_at DESC, event_id LIMIT 50"), a).mappings()]
         total = {how: {k: sum(int(r[k]) for (_, h), r in figures.items() if h == how) for k in ("clicks", "conversions", "taken_back")}
                  for how in ("reported", "by_hand", "practice")}
         return {"brand_id": brand, "start": start.isoformat(), "end": end.isoformat(), "journeys": rows, "sources": sources,
-                "definitions": rules, "unknown": unknown, "events": events,
+                "definitions": rules, "unknown": unknown, "opted_out": int(opted_out), "events": events,
                 "totals": [self._figures(how, {**n, "last_at": None}) for how, n in total.items()],
                 "forecast": None, "forecast_note": "No forecast is made. An estimate would be shown apart and never added here."}
 
@@ -390,8 +438,8 @@ class Conversions:
     def _unknown(conn: Connection, a: dict[str, Any]) -> dict[str, Any]:
         """Results of the period whose piece nobody knows. They are in no other figure."""
         rows = [dict(r) for r in conn.execute(text(
-            "SELECT u.result_id, u.recorded_via, u.provider, u.provider_account, u.reported_as, u.occurred_at, u.evidence_ref, EXISTS (SELECT 1"
-            " FROM unknown_results r WHERE r.reverses = u.result_id) AS taken_back FROM unknown_results u WHERE u.tenant_id=:t AND u.brand_id=:b"
+            "SELECT u.result_id, u.recorded_via, u.provider, u.account_name, u.reported_as, u.occurred_at, u.evidence_ref, EXISTS (SELECT 1"
+            " FROM unknown_results r WHERE r.takes_back = u.result_id) AS taken_back FROM unknown_results u WHERE u.tenant_id=:t AND u.brand_id=:b"
             " AND u.kind='conversion' AND u.occurred_at >= :s AND u.occurred_at < :e ORDER BY u.occurred_at DESC, u.result_id"), a).mappings()]
 
         def n(via: str, back: bool) -> int:
@@ -399,7 +447,7 @@ class Conversions:
 
         return {"reported": n("callback", False), "by_hand": n("person", False), "taken_back": sum(1 for r in rows if r["taken_back"]),
                 "items": [{"result_id": str(r["result_id"]), "recorded_via": r["recorded_via"], "source": "" if r["recorded_via"] == "person" else
-                           f"{r['provider']}, {r['provider_account']}", "reported_as": r["reported_as"], "occurred_at": format_utc(r["occurred_at"]),
+                           f"{r['provider']}, {r['account_name']}", "reported_as": r["reported_as"], "occurred_at": format_utc(r["occurred_at"]),
                            "evidence_ref": r["evidence_ref"], "taken_back": r["taken_back"]} for r in rows[:50]]}
 
     @staticmethod

@@ -96,6 +96,7 @@ def usage_summary(view: dict[str, Any], decision: str | None = None) -> dict[str
             "incomplete_lines": len(c["incomplete_line_ids"]) if "incomplete_line_ids" in c else None,
             "unknown_lines": len(pr["unknown_line_ids"]) if "unknown_line_ids" in pr else None,
             "total_inr": d.get("total_inr"), "known_total_inr": d.get("known_total_inr"),
+            "client_credits_used_microcredits": sum(u["microcredits"] for u in used) if (used := res.get("client_credits_used")) else None,
             "cost_dna_reconciled": (d.get("decision") == "RECONCILED") if d else None,
             "allocation_decision": al.get("decision"), "allocation_balanced": al.get("balanced"),
             "shares": [{"brand_id": s["brand_id"], "share_inr": s["share_inr"], "weight": s["weight"]}
@@ -234,6 +235,12 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         return {"items": [record_out(x) for x in rows], "next_cursor": None, "synthetic": True}
 
     # ---- rate cards / FX / invoices ---------------------------------------------------------------
+    def examples_only(synthetic: bool, what: str) -> None:
+        """Mission 45 (T30): one person of a client's team enters examples here; a real rate needs two administrators."""
+        if not synthetic:
+            raise SandboxError(409, "SECOND_PERSON_NEEDED", f"a real {what} is entered by a platform administrator under Supplier rates and"
+                               " counts after another one approved it; here only examples can be entered")
+
     def rate_out(x: dict[str, Any], duplicate: bool = False) -> dict[str, Any]:
         return {"rate_card_id": x["rate_card_id"], "provider_id": x["provider_id"], "meter": x["meter"],
                 "unit": x["unit"], "version": int(x["version"]), "rate_per_unit": str(um.dec(x["rate_per_unit"])),
@@ -247,6 +254,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         key = key_of(request)
         if body.source == "SYNTHETIC" and not body.synthetic:
             raise SandboxError(422, "SYNTHETIC_REQUIRED", "a synthetic rate card is always synthetic")
+        examples_only(body.synthetic, "rate of a supplier")
         t = p.scope.tenant_id
         with svc.db.scoped(t, p.scope.brand_id) as conn:
             ins = conn.execute(text(
@@ -288,6 +296,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         key = key_of(request)
         if body.source == "SYNTHETIC" and not body.synthetic:
             raise SandboxError(422, "SYNTHETIC_REQUIRED", "synthetic FX evidence is always synthetic")
+        examples_only(body.synthetic, "exchange rate")
         if um.dec(body.rate) is None or um.dec(body.rate) <= 0:  # type: ignore[operator]
             raise SandboxError(422, "VALIDATION_FAILED", "FX rate must be > 0")
         t = p.scope.tenant_id

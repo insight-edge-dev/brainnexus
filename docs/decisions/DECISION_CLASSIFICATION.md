@@ -3,7 +3,7 @@
 A = developer-level technical (decided now and recorded) · B = mandatory engineering governance · C = client/business · D = production activation.
 B, C and D keep their approval requirements, and independent work continues around them.
 
-**Basis for working before T00:** the T00 fallback in `TEAM_REQUIREMENTS_TREE_RC3.md` reads "Start sandbox without credentials; do not enable live side effects." T01 and T02 list T00 as a predecessor, and their acceptance needs "exact actual signed scope, command, independent reviewer and artifact proof". So sandbox preparation is permitted, but formal task completion is not (ADR-0021).
+**Basis for working before T00:** the T00 fallback in `TEAM_REQUIREMENTS_TREE_RC3.md` allows a sandbox without credentials and without live side effects. T01 and T02 list T00 as a predecessor, and their acceptance needs "exact actual signed scope, command, independent reviewer and artifact proof". So sandbox preparation is permitted, but formal task completion is not (ADR-0021).
 
 ## A: decided by the supervising developer (PROVISIONAL-DEV, in `DECISIONS.md`)
 | Item | Decision |

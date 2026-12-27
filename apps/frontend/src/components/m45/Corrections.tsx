@@ -94,6 +94,19 @@ function HeldPieces({ rows, tenant }: { rows: readonly CorrectionWaiting[]; tena
   );
 }
 
+const span = (m: number) => (m < 60 ? `${m} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} days`);
+
+/** From the record of the mistake. What nobody wrote down stays unknown; it is never shown as 0. */
+function tookText(c: CorrectionOut): string {
+  const t = c.times;
+  const seen = !t.public_places
+    ? "Nothing of it was public."
+    : t.minutes_public_after !== null
+      ? `Gone or changed on every platform after ${span(t.minutes_public_after)}.`
+      : `Seen gone or changed at ${t.seen_changed} of ${t.public_places} public ${t.public_places === 1 ? "place" : "places"}.`;
+  return `What was not sent yet stopped at once. ${seen}${t.minutes_until_closed !== null ? ` Closed after ${span(t.minutes_until_closed)}.` : ""}`;
+}
+
 export function CorrectionCard({ c, tenant, onChange, showPiece = false }: { c: CorrectionOut; tenant: string | null; onChange: () => void; showPiece?: boolean }) {
   const a = useAction();
   const [item, setItem] = useState<{ x: CorrectionItem; needed: boolean } | null>(null);
@@ -114,6 +127,8 @@ export function CorrectionCard({ c, tenant, onChange, showPiece = false }: { c: 
           <dd>{c.what_is_wrong}</dd>
           <dt>{c.remedy === "correct" ? "What is right" : "Decision"}</dt>
           <dd>{c.remedy === "correct" ? c.what_is_right : "The piece is taken back. No corrected version is made."}</dd>
+          <dt>How long it took</dt>
+          <dd data-testid="correction-times">{tookText(c)}</dd>
           {c.closed_note ? (
             <>
               <dt>Closed</dt>

@@ -1,4 +1,5 @@
-"""Sandbox implementations for W30 "NEXUS Credit Ledger & Pricing Engine" (SYNTHETIC TEST CREDITS ONLY).
+"""Implementations for W30 "NEXUS Credit Ledger & Pricing Engine". With ``client`` in its input a step works over the wallet and the
+approved price of a client (``credit_client``, Mission 45); everything else here is about TEST CREDITS.
 
 | Step | Role | Capability | Output (spec wording) |
 |---|---|---|---|
@@ -25,18 +26,24 @@ import hashlib
 import json
 from typing import Any, Literal
 
+from brain_nexus.agents.central_brain import credit_client as cc
 from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
+from brain_nexus.core.commercial.common import WORK_UNITS
 
 CREDIT_DEFINITION = {"unit": "microcredit", "credits_per_unit": "1 credit = 1000000 microcredits",
                      "monetary_value": None, "monetary_value_status": "NONE: sandbox test unit, not money",
                      "commercial": False, "synthetic": True}
-W30_GATES = ("Price change applies prospectively; no negative/undefined rate; gross spread is not net profit.",
-             "Concurrent tasks cannot overspend; cross-tenant reserve denied; duplicate reserve idempotent.",
-             "Duplicate settlement no second debit; over-reservation held; declined charge not counted.",
-             "Unauthorized client cannot read supplier cost; price change audit and rollback evidence.")
+CLIENT_CREDIT = {"unit": "microcredit", "credits_per_unit": "1 credit = 1000000 microcredits", "monetary_value": None,
+                 "monetary_value_status": "stands in the agreement with the client, not here", "commercial": True}
+W30_GATES = ("A new price counts from now on and is never negative or empty; the margin is not called profit.",
+             "Parallel tasks stay within the balance, clients are separate, and a repeated reservation counts "
+             "once.",
+             "A repeated settlement charges nothing more, what was reserved too much is held, and a refused "
+             "charge does not count.",
+             "Clients do not see supplier costs; a price change is logged and can be taken back.")
 
 
 def _sha(obj: Any) -> str:
@@ -78,6 +85,20 @@ class Operation(SkillModel):
     outcome: str | None = None
     spend_reservation_id: str | None = None
     usage_record_id: str | None = None
+    unit: str | None = None
+    quantity: int | None = None
+
+
+class ClientSnap(SkillModel):
+    """``credit_client.snapshot``: the client's wallet, the approved price and the open holds of the brand."""
+
+    wallet: dict[str, int] | None
+    price_version: int | None
+    charges: dict[str, int | None]
+    stop: str | None
+    room: int | None
+    own: dict[str, dict[str, Any]]
+    open: tuple[dict[str, Any], ...]
 
 
 class WalletSnap(SkillModel):
@@ -101,6 +122,7 @@ class PriceBookInput(SkillModel):
     trigger: str
     price_changes: tuple[PriceChange, ...] = ()
     book: tuple[BookEntry, ...] = ()
+    client: ClientSnap | None = None
 
 
 class ProposedEntry(SkillModel):
@@ -126,6 +148,7 @@ class PriceBookRecord(SkillModel):
     proposed: tuple[ProposedEntry, ...]
     errors: tuple[str, ...]
     current_entry_count: int
+    in_force: dict[str, Any] | None = None  # the approved price of a client: version, credits per kind of work
     price_book_sha256: str
     activated: Literal[False] = False
     synthetic: Literal[True] = True
@@ -133,6 +156,12 @@ class PriceBookRecord(SkillModel):
 
 def price_book(rt: StepRuntime, inp: PriceBookInput) -> HandlerResult:
     rt.use_tool("decision queue")
+    if inp.client is not None:
+        refused = [cc.PRICE_ELSEWHERE] if inp.price_changes else []
+        body = {"decision": "HELD" if refused else "NO_CHANGE", "credit_definition": CLIENT_CREDIT, "proposed": [], "errors": refused,
+                "current_entry_count": 0, "in_force": {"version": inp.client.price_version, "charges": inp.client.charges}}
+        rec = PriceBookRecord(**body, price_book_sha256=_sha(body))  # type: ignore[arg-type]
+        return HandlerResult(ResultStatus.HELD if refused else ResultStatus.COMPLETED, rec, tuple(refused), 1.0)
     book = [b.model_dump() for b in inp.book]
     errors: list[str] = []
     proposed: list[ProposedEntry] = []
@@ -180,6 +209,7 @@ class WalletInput(SkillModel):
     wallet: WalletSnap | None = None
     reservations: tuple[ReservationSnap, ...] = ()
     operations: tuple[Operation, ...] = ()
+    client: ClientSnap | None = None
     price_book_sha256: str
 
 
@@ -192,6 +222,8 @@ class PlannedOp(SkillModel):
     reason: str
     spend_reservation_id: str | None = None
     usage_record_id: str | None = None
+    unit: str | None = None
+    quantity: int | None = None
 
 
 class WalletRecord(SkillModel):
@@ -213,6 +245,12 @@ def _projection(w: WalletSnap | None) -> dict[str, int]:
 
 def wallet_reservations(rt: StepRuntime, inp: WalletInput) -> HandlerResult:
     rt.use_tool("approved ops controls")
+    if inp.client is not None:
+        lines, refused, after = cc.plan_holds(inp.client.model_dump(), [o.model_dump() for o in inp.operations])
+        body = {"decision": "PLANNED" if lines else "NO_OPERATIONS", "wallet_exists": inp.client.wallet is not None, "planned": lines, "held": refused,
+                "projected": after, "hashes": {"price_book": inp.price_book_sha256}}
+        rec = WalletRecord(**body, wallet_sha256=_sha(body))  # type: ignore[arg-type]
+        return HandlerResult(ResultStatus.COMPLETED, rec, tuple(refused), 1.0)
     proj = _projection(inp.wallet)
     known = {r.idempotency_key: r for r in inp.reservations}
     planned: list[PlannedOp] = []
@@ -225,7 +263,7 @@ def wallet_reservations(rt: StepRuntime, inp: WalletInput) -> HandlerResult:
         key = cl.op_key(brand, o.op_key, o.op)
         amt = o.amount_microcredits
         if amt is None or amt <= 0:
-            exp, why = "DENIED", f"{o.op} needs a positive amount"
+            exp, why = "DENIED", f"{o.op} needs a positive amount" + (" (kind and quantity are for a client with credits of its own)" if o.unit else "")
         elif o.op == "grant":
             exp, why = "GRANTED", "synthetic test grant (no purchase, top-up or payment)"
             proj["granted_microcredits"] += amt
@@ -263,6 +301,7 @@ class SettlementInput(SkillModel):
     planned: tuple[PlannedOp, ...] = ()
     operations: tuple[Operation, ...] = ()
     projected: dict[str, int]
+    client: ClientSnap | None = None
     wallet_sha256: str
 
 
@@ -276,6 +315,8 @@ class PlannedClose(SkillModel):
     debit_microcredits: int
     counted: bool
     reason: str
+    by: str = "run"  # credits of a client: "records" (written at once) or "person" (a second person decides)
+    quantity: int | None = None
 
 
 class SettlementRecord(SkillModel):
@@ -290,6 +331,13 @@ class SettlementRecord(SkillModel):
 
 def settlement(rt: StepRuntime, inp: SettlementInput) -> HandlerResult:
     rt.use_tool("approved ops controls")
+    if inp.client is not None:
+        ends, open_ones, after = cc.plan_closes(inp.client.model_dump(), [p.model_dump() for p in inp.planned], [o.model_dump() for o in inp.operations],
+                                                inp.projected)
+        body = {"decision": "PLANNED" if ends else "NO_OPERATIONS", "closes": ends, "held": open_ones, "projected": after,
+                "hashes": {"wallet": inp.wallet_sha256}}
+        rec = SettlementRecord(**body, settlement_sha256=_sha(body))  # type: ignore[arg-type]
+        return HandlerResult(ResultStatus.COMPLETED, rec, tuple(open_ones), 1.0)
     proj = dict(inp.projected)
     open_res = {r.idempotency_key: (r.amount_microcredits, r.state) for r in inp.reservations}
     for p in inp.planned:
@@ -403,6 +451,9 @@ def pricing_review(rt: StepRuntime, inp: ReviewInput) -> HandlerResult:
         if p.rate_status == "PENDING_OWNER":
             findings.append({"rule": "pricing.pending_owner", "severity": "INFO",
                              "detail": f"{p.unit_key}: rate PENDING owner; prices nothing until the owner sets it"})
+    if inp.price_book.in_force is not None and (none := [u for u, n in inp.price_book.in_force["charges"].items() if n is None]):
+        findings.append({"rule": "pricing.no_price", "severity": "INFO", "detail": "no approved credit price, so it cannot be held or ordered: "
+                         + ", ".join(WORK_UNITS.get(u, u) for u in none)})
     rec_state = str(inp.reconciliation.get("state") or "UNKNOWN")
     if rec_state == "DISCREPANCY":
         findings.append({"rule": "ledger.reconciliation", "severity": "WARN",

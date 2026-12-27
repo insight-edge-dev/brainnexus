@@ -26,14 +26,16 @@ from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 
-W29_GATES = ("Dedup request+meter line; failed actual usage recorded; trace to task and asset.",
-             "Rate change never rewrites historical entries; missing quantity/rate/FX stays unknown.",
-             "Video trace totals reconcile to unique request lines; failed or incomplete records visible; no zero for "
+W29_GATES = ("Each usage line counts once, failed calls too, and leads to its task and piece.",
+             "A new price does not change old entries; without quantity, price or exchange rate the cost is "
              "unknown.",
-             "No double-charge across brands; sum allocated shares equals source total; unauthorized data never shared.",
-             "Duplicate invoice ignored; correction retains old entries; discrepancy routed to billing owner.")
-W29_EXCEPTIONS = ("Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial "
-                  "commitment.")
+             "The total of a video matches its single usage lines; failed and unknown parts are shown, not "
+             "counted as zero.",
+             "Brands do not pay twice, the shares add up to the total, and nobody sees data of others.",
+             "A repeated invoice is ignored, a correction keeps the old entry, and differences go to the billing "
+             "owner.")
+W29_EXCEPTIONS = ("Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are "
+                  "reconciled. No blind retry and no payment promise.")
 BILLING_OWNER = "billing_owner"
 Dict = dict[str, Any]
 

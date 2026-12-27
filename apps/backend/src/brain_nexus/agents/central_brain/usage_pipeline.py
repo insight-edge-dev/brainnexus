@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain.contracts import (
     ObjectiveRequest,
     Trust,
 )
+from brain_nexus.core.commercial import second, wallet
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -114,13 +115,14 @@ def usage_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[C
                    " WHERE tenant_id=:t AND reservation_id = ANY(CAST(:ids AS uuid[]))"),
                    {"t": tenant, "ids": rids}).mappings()} if rids else {}
         providers = sorted({ln["provider_id"] for ln in lines})
+        # Mission 45 (T30): an example rate prices examples; a real one counts only after a second person approved it
         rates = [_plain(dict(r)) for r in conn.execute(text(
-            "SELECT rate_card_id, provider_id, meter, unit, version, rate_per_unit, currency, effective_from, source,"
-            " source_ref, synthetic FROM usage_rate_cards WHERE tenant_id=:t ORDER BY provider_id, meter, version"),
-            {"t": tenant}).mappings()]
+            "SELECT e.rate_card_id, e.provider_id, e.meter, e.unit, e.version, e.rate_per_unit, e.currency, e.effective_from, e.source,"
+            f" e.source_ref, e.synthetic FROM usage_rate_cards e WHERE e.tenant_id=:t AND (e.synthetic OR {second.approved('SUPPLIER_RATE')})"
+            " ORDER BY e.provider_id, e.meter, e.version"), {"t": tenant}).mappings()]
         fx = [_plain(dict(r)) for r in conn.execute(text(
-            "SELECT fx_id, from_currency, to_currency, rate, as_of, source, source_ref, synthetic FROM usage_fx_records"
-            " WHERE tenant_id=:t ORDER BY as_of"), {"t": tenant}).mappings()]
+            "SELECT e.fx_id, e.from_currency, e.to_currency, e.rate, e.as_of, e.source, e.source_ref, e.synthetic FROM usage_fx_records e"
+            f" WHERE e.tenant_id=:t AND (e.synthetic OR {second.approved('EXCHANGE_RATE')}) ORDER BY e.as_of"), {"t": tenant}).mappings()]
         invoices = [_plain(dict(r)) for r in conn.execute(text(
             "SELECT entry_id, provider_id, invoice_id, line_id, revision, meter, quantity, amount, currency,"
             " period_start, period_end, source, synthetic, entry_sha256 FROM usage_invoice_entries"
@@ -206,6 +208,9 @@ def finalize_w29(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                                     "capture/pricing/cost DNA/allocation/reconciliation hash chain mismatch"}}, {}
     c, pr, d, al, rv = (by_index[i] for i in (1, 2, 3, 4, 5))
     rec = rv["reconciliation"]
+    window = c["trace"]["window"]
+    with brain.db.scoped(tenant) as conn:  # what the client itself pays with; a supplier's price is never in it
+        used = wallet.used_by(conn, tenant, brand, window.get("period_start"), window.get("period_end"))
     lines = [f"Usage metering for brand {brand}: {len(c['lines'])} unique request line(s), "
              f"{len(c['duplicates'])} duplicate(s) ignored, {len(c['failed_line_ids'])} failed and "
              f"{len(c['incomplete_line_ids'])} incomplete line(s) metered.",
@@ -217,6 +222,8 @@ def finalize_w29(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              f"Invoice reconciliation: {len(rec.get('duplicates_ignored') or [])} duplicate entr(y/ies) ignored, "
              f"{len(rec.get('superseded_retained') or [])} superseded entr(y/ies) retained, "
              f"{len(rv['escalations'])} discrepancy escalation(s) to the billing owner.",
+             *([f"Credits of the client used by this brand: {sum(u['microcredits'] for u in used) / wallet.MICRO:g} ("
+                + ", ".join(f"{u['work']}: {u['microcredits'] / wallet.MICRO:g}" for u in used) + ")."] if used else []),
              "Approve to accept this evidence record; reject to discard it. Nothing was reserved, paid, committed or "
              "resolved automatically."]
     payload = "\n".join(lines)
@@ -240,7 +247,7 @@ def finalize_w29(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              "au": row["actor_id"], "r": "standard", "l": "sandbox_review"})
     result = {"kind": "usage_metering", "title": f"Usage and cost DNA {eid[:8]}", "payload": payload,
               "payload_sha256": psha, "window": c["trace"]["window"], "capture": c, "pricing": pr, "cost_dna": d,
-              "allocation": al, "invoice_reconciliation": rv, "escalations": list(rv["escalations"]),
+              "allocation": al, "invoice_reconciliation": rv, "escalations": list(rv["escalations"]), "client_credits_used": used,
               "approval_level": "sandbox_review", "approver_role": plan.approval.approver_role,
               "independent_approval_required": True, "findings": list(rv.get("findings") or []), "claims": [],
               "spend_committed": False, "applied": False, "published": False, "synthetic": True}

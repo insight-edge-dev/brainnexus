@@ -217,7 +217,7 @@ CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
     _n("human_approval", "control", "Independent human approval", ApprovalCfg,
        accepts=("quality_assurance", "human_approval", "store_media", "preview_output")),
     _n("scheduling_preparation", "delivery", "Scheduling preparation", accepts=("human_approval",)),
-    _n("authorized_publication", "delivery", "Authorized publication (held: live OFF)", PublicationCfg,
+    _n("authorized_publication", "delivery", "Publication (held: live publishing is off)", PublicationCfg,
        accepts=("scheduling_preparation",)),
     _n("analytics", "analytics", "Analytics (recorded imports)", accepts=("authorized_publication",
                                                                            "scheduling_preparation")),

@@ -53,8 +53,8 @@ test("verdicts: a pass is pending human review (never accepted); unknown or abse
   const pass = verdictView("QC_PASSED_PENDING_HUMAN_REVIEW");
   expect(pass.tone).toBe("ok");
   expect(pass.label).toBe("QC passed · pending human review");
-  expect(pass.detail).toContain("not commercial acceptance");
-  expect(pass.detail).toContain("BLOCKED");
+  expect(pass.detail).toContain("A named person still has to accept the piece");
+  expect(pass.detail).toContain("cannot be published");
   expect(`${pass.label} ${pass.detail}`.toLowerCase()).not.toContain("accepted.");
   expect(verdictView("REPAIR_REQUIRED").tone).toBe("warn");
   expect(verdictView("HELD").tone).toBe("bad");

@@ -260,6 +260,9 @@ def test_presenter_clip_and_timeline_handlers(tmp_path):
     assert e.value.code == "TIMELINE_REFUSED" and e.value.details["code"] == "SEGMENT_RESOLUTION_MISMATCH"
 
 
+PLATFORM = "m38-platform-" + uuid.uuid4().hex + uuid.uuid4().hex
+
+
 # ---- API: in-process mode (development default) -------------------------------------------------------------------
 @pytest.fixture
 def api(db, settings, admin_engine, tmp_path, monkeypatch):
@@ -274,7 +277,9 @@ def api(db, settings, admin_engine, tmp_path, monkeypatch):
     with admin_engine.begin() as c:
         c.execute(text("INSERT INTO brands VALUES ('brand-b8c', :t, 'Brand B8C (media tests)') ON CONFLICT DO NOTHING"),
                   {"t": "tenant-a"})
-    return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(TABLE)))
+    return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator({**TABLE, PLATFORM: {
+        "actor_id": "actor-m38-platform", "roles": ["platform_admin"], "tenant_id": "platform-operator", "brand_id": None,
+        "human": True}})))
 
 
 def _h(token_key="ED", key=None):
@@ -374,7 +379,7 @@ def test_queue_mode_without_workers_queues_and_sync_render_is_503(api, queued):
     s = api.post("/sandbox/v1/creative/render/static", headers=h, json={"brand_id": B, "headline": "No worker"})
     assert s.status_code == 503 and s.json()["error_code"] == "MEDIA_WORKER_UNAVAILABLE"
     assert s.json()["retryable"] is True and s.json()["details"]["job_id"]
-    w = api.get("/sandbox/v1/media/workers", headers=h).json()
+    w = api.get("/sandbox/v1/media/workers", headers={"Authorization": f"Bearer {PLATFORM}"}).json()
     assert w["dispatch"] == "queue" and w["media_queue"] == queued["BN_TEMPORAL_MEDIA_QUEUE"]
     assert w["media_pollers"] == 0
 

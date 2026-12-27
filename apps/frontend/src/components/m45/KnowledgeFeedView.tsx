@@ -421,13 +421,17 @@ function JobRow({ job, place, libraryHref, canChange, onChanged }: { job: Librar
           {job.byte_size ? ` · ${bytesText(job.byte_size)}` : ""} · by {job.created_by}, {formatUtc(job.created_at)}
           {last && !isOpen(job.stage) ? ` · ended ${formatUtc(last.at)}` : ""}
         </div>
-        <StageLine job={job} />
-        {job.error_text ? (
+        {job.entry_deleted ? (
+          <span className="small muted" data-testid="job-deleted">Read, and deleted later. Nobody uses it any more.</span>
+        ) : (
+          <StageLine job={job} />
+        )}
+        {job.error_text && !job.entry_deleted ? (
           <p className="small" data-testid="job-error">
             <strong>{job.error_text}</strong> {job.what_to_do}
           </p>
         ) : null}
-        {job.stage === "review" ? <p className="small">It waits for a person, because it is about competitors, reads like an instruction to an AI or holds an identity or card number. Another person than {job.created_by} decides in the library whether it may be used.</p> : null}
+        {job.stage === "review" && !job.entry_deleted ? <p className="small">It waits for a person, because it is about competitors, reads like an instruction to an AI or holds an identity or card number. Another person than {job.created_by} decides in the library whether it may be used.</p> : null}
         <ActionStatus a={a} testId="job-action" />
       </div>
       {canChange ? (

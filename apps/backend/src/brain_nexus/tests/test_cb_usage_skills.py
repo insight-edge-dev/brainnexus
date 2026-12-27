@@ -357,6 +357,7 @@ class FakeConn:
 
     def execute(self, stmt, params=None):
         self.log.append((str(stmt), params))
+        return []
 
 
 class FakeBrain:

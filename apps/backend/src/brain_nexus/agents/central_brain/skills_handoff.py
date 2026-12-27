@@ -51,11 +51,12 @@ SECRET_RE = re.compile(
     r"(?i)\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd)\s*[:=]\s*\S+"
     r"|\bbearer\s+[A-Za-z0-9._\-]{16,}|\bsk-[A-Za-z0-9]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b")
 SEAL_KIND = "sha256-digest (sandbox: no signing key; not a cryptographic signature)"
-W20_GATES = ("No unrestricted cross-tenant access; secrets excluded; restricted platform data excluded from AI use.",
-             "Deny by default; no agent access expansion.",
-             "Do not depend on chat transcript or transient context alone.",
-             "Missing context/stale requirement -> reject and route to originating owner.",
-             "Hypothesis vs fact and accepted vs rejected separated; approved decisions not overwritten silently.")
+W20_GATES = ("Clients stay separate, secrets are left out, and AI gets no restricted platform data.",
+             "Access is denied unless granted; no agent gains rights.",
+             "The task is recorded for good and does not rely on a chat.",
+             "Context missing or requirement outdated: refuse and return it to its owner.",
+             "Fact and assumption, accepted and rejected are told apart; an approved decision is never replaced "
+             "quietly.")
 
 
 def _sha(obj: Any) -> str:

@@ -134,7 +134,7 @@ test("offline /runs: the execution explains what the AI did, why it is held and 
   await expect(a).toBeVisible({ timeout: 15_000 });
   await expect(a).toHaveAttribute("data-active", "NONE");
   await expect(a.getByTestId("ai-activity-now")).toContainText("Not running");
-  await expect(a.getByTestId("ai-activity-output")).toContainText("sample-role-a/sample-cap-a");
+  await expect(a.getByTestId("ai-activity-output")).toContainText("Draft (sample)");
   await expect(a.getByTestId("ai-activity-held")).toContainText("Hold: sample hold");
   await expect(a.getByTestId("ai-activity-budget").getByRole("link", { name: /Spend/ })).toHaveAttribute("href", "/spend");
   expect(calls).toEqual([]);
@@ -153,8 +153,11 @@ test("offline /usage: rate-card, FX and invoice forms validate and stay disabled
   await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("greater than 0");
   await fx.getByTestId("w29-fx-form-rate").fill("83.1");
   await expect(fx.getByTestId("w29-fx-form-errors")).toHaveCount(0);
-  await fx.getByTestId("w29-fx-form-synthetic").uncheck();
-  await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("marked as test data");
+  // Mission 45: only examples are entered here; a real rate needs two platform administrators, and the server refuses it at this place
+  for (const id of ["w29-rate-form", "w29-fx-form"]) {
+    await expect(page.getByTestId(`${id}-synthetic`)).toHaveCount(0);
+    await expect(page.getByTestId(id)).toContainText("Supplier rates");
+  }
   expect(calls).toEqual([]);
 });
 

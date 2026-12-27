@@ -135,7 +135,7 @@ step "the API accepts these settings under staging rules"
 dc up -d --wait postgres
 one migrate python scripts/deploy_db.py provision >/dev/null
 dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' _ brain_nexus_staging >"$tmp/premigrate/brain_nexus_staging.dump"
-(cd "$tmp/premigrate" && sha256sum ./*.dump | sed 's# \*\?\./#  #' >SHA256SUMS)
+(cd "$tmp/premigrate" && sha256sum ./*.dump | sed 's# [ *]\./#  #' >SHA256SUMS)
 one migrate >/dev/null; step "database migrated"
 nobody="$(dc exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d brain_nexus_staging -c "
   SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM tenant_memberships), (SELECT count(*) FROM client_team_members),

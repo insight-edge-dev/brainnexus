@@ -8,8 +8,8 @@ module holds only:
 * ``script_as_draft``: a typed adapter from a W08/W09 script output to the W06 draft contract the fact-check (A16
   C038), creative (A18 C023) and compliance (A41 O41) steps read (``title``, ``body``, ``sentences``);
 * the step input builders for the three YouTube variants;
-* the creative profile gate at step 5. W06 step 5 ("Creative package": brand consistency and permitted rights;
-  direct variant per platform) needs an owner-approved YouTube creative/visual profile. None is approved
+* the creative profile gate at step 5. W06 step 5 ("Creative package": fits the brand, rights are cleared,
+  each platform has its own variant) needs an owner-approved YouTube creative/visual profile. None is approved
   (owner decision), so the step HOLDS with ``CREATIVE_PROFILE_PENDING``: steps 1-4 run, nothing after step 5 runs,
   nothing is published. No profile is invented here: ``APPROVED_YOUTUBE_CREATIVE_PROFILES`` is empty and only an
   owner decision recorded outside this module may fill it.
@@ -75,7 +75,7 @@ def script_as_draft(script: Mapping[str, Any], capability: str) -> W06Draft:
 class YouTubeCreativeProfile(SkillModel):
     """Required fields of an owner-approved YouTube creative/visual profile for W06 step 5 (schema only).
 
-    Sourced from the W06 step 5 gate ("Brand consistency and permitted rights; direct variant per platform") and
+    Sourced from the W06 step 5 gate (brand fit, cleared rights, one variant for each platform) and
     the fields the existing sandbox destination profiles already carry (``skills_video.SHORTS_PROFILE``,
     ``skills_longform.LONGFORM_PROFILE``). Values are an owner decision; none is assumed."""
 

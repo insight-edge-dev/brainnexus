@@ -18,7 +18,8 @@ from brain_nexus.tests.test_m43_media_library import OTHER, TN, api, brand, h, n
 V1 = "/sandbox/v1/"
 PAGES = ("calendar", "intelligence", "research", "articles", "benchmark", "credits", "usage", "evidence", "factory",
          "context/handoffs", "continuity", "lifecycle", "think-tank", "pipeline", "production", "recovery", "policy",
-         "security", "content-requests", "brain/executions", "creative/ratings", "creative/references", "registries")
+         "security", "content-requests", "brain/executions", "creative/ratings", "creative/references", "registries",
+         "conversions", "next-steps", "channel-growth", "result-origins")
 MARK = "Platform administrators only: read this client"
 
 

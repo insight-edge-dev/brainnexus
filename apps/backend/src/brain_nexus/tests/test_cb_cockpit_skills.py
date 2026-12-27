@@ -3,10 +3,8 @@ verified activity stream and the approved reporting view, then planning, the ful
 and finalize against a fake brain, the read-only snapshot (collection stubbed) and the API models. Pure tests (no
 DB, no network).
 
-W19 gates (spec): founder internal, team authorized assigned work, clients only permitted brand views, no
-browser-only security; no artificial universal ranking or missing values disguised as zero; require versioned
-approval, hold or escalation; disconnected or sample stream clearly labelled, never fabricate live nodes; client
-sees approved subset, no confidential rationale across brands.
+W19 gates: the server decides what the founder, the team and a client see; no made-up ranking or zero; decisions are
+versioned; a sample stream says so; clients see approved data only.
 """
 
 from __future__ import annotations
