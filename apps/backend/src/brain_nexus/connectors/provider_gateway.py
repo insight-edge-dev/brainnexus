@@ -39,7 +39,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import after_restore, audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
@@ -846,6 +846,9 @@ class ProviderGateway:
                 prior = self._existing_request(conn, scope.tenant_id, request.idempotency_key)
                 if prior is not None:
                     return self._duplicate(conn, p, request, prior)
+                # Mission 45 (T081): after a restore nothing with money leaves until a person compared the orders with the provider's
+                if not mock and (why := after_restore.order_refusal(conn, scope.tenant_id, request.run_id)):
+                    return self._refuse(p, request, why, ErrorKind.PROVIDER_DISABLED, after_restore.SAYS[why], conn)
                 # 3. provider approved + routed model + known rate
                 if spec is None or not (mock or self._decision(spec) in APPROVED_DECISIONS):
                     return self._refuse(p, request, "PROVIDER_NOT_APPROVED", ErrorKind.NOT_AUTHORIZED,
@@ -1069,6 +1072,8 @@ class ProviderGateway:
                         stop = ("KILL_SWITCH", ErrorKind.PROVIDER_DISABLED, f"kill switch {k} active")
                     elif not adapter.synthetic and su.shutdown_active(conn, scope.tenant_id, self._env()):
                         stop = ("STAGING_SHUTDOWN", ErrorKind.PROVIDER_DISABLED, "staging emergency shutdown")
+                    elif not adapter.synthetic and (held := after_restore.order_refusal(conn, scope.tenant_id, request.run_id)):
+                        stop = (held, ErrorKind.PROVIDER_DISABLED, after_restore.SAYS[held])
                     elif off := ot.off_ref(conn, scope.tenant_id, scope.brand_id, "provider", request.provider_id,
                                            lock=True):
                         stop = (ot.OFF_CODE, ErrorKind.PROVIDER_DISABLED, ot.refusal(off))

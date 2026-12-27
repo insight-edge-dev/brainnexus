@@ -569,6 +569,7 @@ export interface ApprovalItem {
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
   "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
@@ -2470,6 +2471,11 @@ export interface ClientMessageAddress {
 export interface ClientMessageAddresses {
   "items": ClientMessageAddress[];
   "on": boolean;
+}
+
+export interface ClientName {
+  "name": string;
+  "tenant_id": string;
 }
 
 export interface ClientOut {
@@ -9297,6 +9303,11 @@ export interface LoginStartResponse {
   "state": string;
 }
 
+export interface LogoIn {
+  "brand_id": string;
+  "reference_id": string;
+}
+
 export interface LogoutResponse {
   "logout_url": string | null;
   "revoked": boolean;
@@ -12794,11 +12805,27 @@ export interface PollRules {
   "question": number;
 }
 
+export interface PortalLogo {
+  /** false: it stands on a light plate */
+  "on_dark": boolean;
+  /** asks for the file again when the look changed (/portal/look/preview) */
+  "version": number;
+}
+
+export interface PortalLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": PortalLogo | null;
+  "name": string;
+}
+
 export interface PortalMe {
   "actor_id": string;
   "brand_id": string | null;
   "client_role": "client_admin" | "approver" | "editor" | "client_viewer" | "member" | null;
   "human": boolean;
+  /** how the application looks for the people of this client; null: as always */
+  "look"?: PortalLook | null;
   "notes": string[];
   "operator_tenant_id": string;
   "permissions": string[];
@@ -16091,6 +16118,103 @@ export interface ResearchSignalsCreate {
   "variant"?: "emerging_signals" | "unanswered_questions" | "predictive_hypotheses" | null;
 }
 
+export interface Reseller {
+  "clients": ResellerClient[];
+  /** the reseller's own client account; its brand assets hold the logo */
+  "home": string | null;
+  "home_tenant_id": string | null;
+  "look": ResellerLook | null;
+  "name": string;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  "reseller_id": string;
+}
+
+export interface ResellerBoard {
+  "clients": ClientName[];
+  "resellers": Reseller[];
+}
+
+export interface ResellerClient {
+  "assigned_by": string;
+  "assignment_id": string;
+  "client": string;
+  "ended_at": UtcTimestamp | null;
+  "ended_because": string | null;
+  "ended_by": string | null;
+  /** the last day; null: without an end */
+  "ends_on": string | null;
+  "note": string;
+  "starts_on": string;
+  "state": "planned" | "in_force" | "over" | "ended";
+  "tenant_id": string;
+}
+
+export interface ResellerClientEndIn {
+  "note": string;
+}
+
+export interface ResellerClientIn {
+  "ends_on"?: string | null;
+  "note": string;
+  "starts_on": string;
+  "tenant_id": string;
+}
+
+export interface ResellerIn {
+  "home_tenant_id"?: string | null;
+  "name": string;
+  "note": string;
+}
+
+export interface ResellerLogo {
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogoChoice {
+  "brand": string;
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogos {
+  "logos": ResellerLogoChoice[];
+}
+
+export interface ResellerLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": ResellerLogo | null;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  /** only recorded: nothing is sent from it */
+  "sender_address": string | null;
+  "sender_name": string | null;
+  "shown_name": string;
+  "version": number;
+}
+
+export interface ResellerLookIn {
+  "accent_colour"?: string | null;
+  "button_colour"?: string | null;
+  /** the version on the page; 0: there was none */
+  "expected_version": number;
+  "logo"?: LogoIn | null;
+  "note": string;
+  "sender_address"?: string | null;
+  "sender_name"?: string | null;
+  "shown_name": string;
+}
+
 export interface ResolvedTemplate {
   "brand_approved": boolean;
   "brand_id": string | null;
@@ -16133,6 +16257,50 @@ export interface ResourceUse {
 
 export interface RestoreIn {
   "expected_latest_version": number;
+}
+
+export interface RestoredDecisionIn {
+  /** where the person looked and what was there */
+  "compared": string;
+  "decision": "release" | "done";
+  /** done, for a post: its number on the platform, which the platform confirms */
+  "platform_ref"?: string | null;
+}
+
+export interface RestoredItem {
+  "account_name": string | null;
+  /** how often it had been sent when the backup was made */
+  "attempts": number | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "compared": string | null;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "file": string | null;
+  "handle": string | null;
+  "held_at": string;
+  "hold_id": string;
+  "kind": "publication" | "account" | "paid_run" | "orders";
+  /** the last post of this account, or the last order of this client, that the backup knows of */
+  "last_known_at": string | null;
+  "most_micro_usd": number | null;
+  "planned_for": string | null;
+  "platform": string | null;
+  "ref": string;
+  "started_at": string | null;
+  "started_by": string | null;
+  /** settled: the post was closed through its own work order */
+  "state": "waiting" | "released" | "done" | "settled";
+  "you_may_decide": boolean;
+}
+
+export interface RestoredList {
+  /** false: this database is a restored copy and post-restore has not run, so nothing goes out at all */
+  "checked": boolean;
+  "earlier": RestoredItem[];
+  /** more than these wait */
+  "more": boolean;
+  "waiting": RestoredItem[];
 }
 
 export interface ResultFinding {
