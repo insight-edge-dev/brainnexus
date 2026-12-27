@@ -422,6 +422,33 @@ def test_patch_trigger_reconcile_auth_and_sandbox_cadence(c, world, settings):
     assert staging._check_spec("daily", {"times": ["09:00"]}, "UTC") == {"times": ["09:00"]}
 
 
+def test_after_a_missed_run_the_page_gets_the_real_next_time_and_the_reason(c, world, admin_engine):
+    """Mission 45: nothing ran at the stored time, so it stayed in the past and was shown as the next one."""
+    cid, aid = "m38a", world["auto"]["m38a"]["automation_id"]
+    s = _schedule(c, cid, aid, world["acct"][cid], spec={"times": [(datetime.now(UTC) + timedelta(hours=6)).strftime("%H:%M")]})
+    past = _slot(s) - timedelta(days=3)
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE automation_schedules SET next_run_at=:n WHERE schedule_id=:s"), {"n": past, "s": s["schedule_id"]})
+
+    def shown() -> dict:
+        items = c.get(f"/sandbox/v1/automations/{aid}", headers=H(f"{cid}:viewer")).json()["schedules"]
+        return next(x for x in items if x["schedule_id"] == s["schedule_id"])
+
+    got = shown()
+    assert _slot(got) > datetime.now(UTC) and got["missed"]["recorded"] is False and "not made up" in got["missed"]["why"]
+    assert datetime.fromisoformat(got["missed"]["at"].replace("Z", "+00:00")) == _slot(got) - timedelta(days=1)
+    one = c.get(f"/sandbox/v1/automations/schedules/{s['schedule_id']}", headers=H(f"{cid}:viewer")).json()["schedule"]
+    assert (one["next_run_at"], one["missed"]) == (got["next_run_at"], got["missed"])
+    with admin_engine.connect() as conn:  # looking changes nothing
+        assert conn.execute(text("SELECT next_run_at FROM automation_schedules WHERE schedule_id=:s"),
+                            {"s": s["schedule_id"]}).scalar_one() == past
+    # a paused schedule waits on purpose: nothing is called missed
+    paused = c.post(f"/sandbox/v1/automations/schedules/{s['schedule_id']}/status", headers=H(f"{cid}:author"),
+                    json={"status": "paused", "expected_version": s["version"]})
+    assert paused.status_code == 200, paused.text
+    assert shown()["missed"] is None
+
+
 def test_studio_settings_through_the_api_clone_and_archive(c, world):
     cid, acct = "m38a", world["acct"]["m38a"]
     bad = c.post("/sandbox/v1/automations", headers=H(f"{cid}:author"), json={

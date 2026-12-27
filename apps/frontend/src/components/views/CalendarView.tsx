@@ -5,11 +5,14 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
+  ActiveTimes,
+  ActiveTimesList,
   BrandList,
   CalendarEntryDetail,
   CalendarEntryList,
   CalendarEntryOut,
   CalendarExecutionSummary,
+  CalendarPage,
   ChannelConfigItem,
   ChannelConfigList,
   ContextResponse,
@@ -34,13 +37,15 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { publishingApi } from "../../lib/publishing-client";
-import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
+import { useRetryAll, useSandbox, type SandboxState } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { withKind } from "../../lib/property-kind";
 import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
+import { AppName } from "../shell/Look";
 import { SeasonMark, useSeasons, type Seasons } from "../m45/Season";
 import "../m45/calendar.css";
 
@@ -76,7 +81,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Planning"
       title="Content Calendar"
-      subtitle="What is planned, on which channel and when. Brain Nexus proposes topics from the approved knowledge of the brand; a person approves every piece before it gets a publishing time. Nothing is sent from this page."
+      subtitle={<>What is planned, on which channel and when. <AppName /> proposes topics from the approved knowledge of the brand; a person approves every piece before it gets a publishing time. Nothing is sent from this page.</>}
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -101,8 +106,8 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   const tone = ex.status === "HELD" || ex.status === "FAILED" || ex.status === "DENIED" ? "warn" : "info";
   return (
     <Notice tone={tone} icon="workflows">
-      <span data-testid="calendar-outcome">
-        {ex.spec_workflow_id ?? "Central Brain"} · <StatusBadge value={ex.status} label={ex.status === "PREPARED" ? "Prepared — not published" : undefined} /> ·
+      <span data-testid="calendar-outcome" data-workflow={ex.spec_workflow_id ?? undefined}>
+        Central Brain · <StatusBadge value={ex.status} label={ex.status === "PREPARED" ? "Prepared — not published" : undefined} /> ·
         execution <span className="mono">{shortId(ex.execution_id)}</span>
         {ex.entry_ids && ex.entry_ids.length > 0 && <> · {ex.entry_ids.length} entries proposed ({calendarProposalCounts(ex)})</>}
         {ex.failure_message && <> · {ex.failure_message}</>}
@@ -117,7 +122,25 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   );
 }
 
-function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
+/** For which page or channel of the brand the work is (TR01-01). With only one there is nothing to choose. */
+function PagePick({ pages, value, busy, onPick, testId }: { pages: CalendarPage[]; value: string; busy: boolean; onPick: (id: string) => void; testId: string }) {
+  const id = useId();
+  if (pages.length < 2) return null;
+  const now = pages.find((p) => p.property_id === value);
+  return (
+    <div className="field">
+      <label htmlFor={id}>For which page or channel</label>
+      <select id={id} className="select" value={value} disabled={busy} data-testid={testId} onChange={(e) => onPick(e.target.value)}>
+        <option value="">Choose…</option>
+        {pages.map((p) => <option key={p.property_id} value={p.property_id}>{withKind(p.name, p.kind)}</option>)}
+      </select>
+      {now && now.status !== "active" ? <span className="field-hint" data-testid={`${testId}-waits`}>It is not active yet: nothing is written for it before a person activates it.</span> : null}
+    </div>
+  );
+}
+
+function PlanPanel({ brandId, start, channels, pages, times, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; pages: CalendarPage[]; times: SandboxState<ActiveTimesList>; block: string | null; onDone: () => void }) {
+  const [page, setPage] = useState("");
   const ids = { horizon: useId(), research: useId() };
   const [horizon, setHorizon] = useState(7);
   const [research, setResearch] = useState("");
@@ -133,6 +156,7 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
       const ex = await sandboxApi.planCalendar(
         {
           brand_id: brandId,
+          ...(page ? { property_id: page } : {}),
           start_date: start,
           horizon_days: horizon,
           research_inputs: lines.map((text, i) => ({
@@ -177,9 +201,11 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
             <textarea id={ids.research} className="textarea" rows={3} maxLength={4000} value={research} onChange={(e) => setResearch(e.target.value)} disabled={busy}
               placeholder="What you would like to have a piece about" />
           </div>
+          <PagePick pages={pages} value={page} busy={busy} onPick={setPage} testId="plan-page" />
         </div>
+        <ReaderTimes times={times} channels={channels} />
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !!block} data-testid="plan-button">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !!block || (pages.length > 1 && !page)} data-testid="plan-button">
             <Icon name="zap" size={14} /> {busy ? "Planning…" : "Propose plan"}
           </button>
         </div>
@@ -188,6 +214,27 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
         {result && <ExecutionOutcome ex={result} />}
       </div>
     </section>
+  );
+}
+
+/** Which times a plan proposed now would use, and why: when readers come, or that there are too few figures to say so. */
+function ReaderTimes({ times, channels }: { times: SandboxState<ActiveTimesList>; channels: ChannelConfigItem[] }) {
+  if (times.error) return <p className="small muted" style={{ margin: 0 }} data-testid="reader-times-error">When readers come could not be read now. A plan can still be proposed.</p>;
+  const rows = times.data?.items ?? [];
+  if (!rows.length) return null;
+  const known = rows.filter((t) => t.state === "known").length;
+  return (
+    <details data-testid="reader-times">
+      <summary className="small">{known ? `When readers come is known for ${known} of ${rows.length} ${rows.length === 1 ? "channel" : "channels"}` : rows.some((t) => t.state === "none") ? "Readers come at all hours: no time stands out" : "Too few figures yet to say when readers come"}</summary>
+      <ul className="list small" style={{ margin: 0, padding: 0 }}>
+        {rows.map((t) => (
+          <li key={t.channel_id} className="list-row stack" data-testid="reader-times-row" data-state={t.state} style={{ gap: 2, paddingLeft: 0, paddingRight: 0, overflowWrap: "anywhere" }}>
+            <strong>{platformLabel(t.platform)} · {channels.find((c) => c.channel_id === t.channel_id)?.label ?? t.channel_id}: <span className="mono">{t.plan_slots.join(", ")}</span></strong>
+            <span className="muted">{t.plan_text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -208,7 +255,8 @@ const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long
 const ALL_ENTRY_FORMATS = [...new Set(Object.values(ENTRY_FORMATS).flatMap((l) => l.map((f) => f.value as string)))];
 
 /** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09, W08 or W10 later. */
-function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
+function AddEntryPanel({ brandId, start, config, pages, block, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; pages: CalendarPage[]; block: string | null; onDone: () => void }) {
+  const [page, setPage] = useState("");
   const ids = { channel: useId(), date: useId(), slot: useId(), topic: useId(), format: useId() };
   const [channelId, setChannelId] = useState("");
   const [day, setDay] = useState(start);
@@ -234,7 +282,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
     setError(null);
     try {
       const e = await sandboxApi.createCalendarEntry(
-        { brand_id: brandId, channel_id: channel.channel_id, planned_date: day, slot_local: slot.slice(0, 5), topic: topic.trim(), format: fmt.value },
+        { brand_id: brandId, ...(page ? { property_id: page } : {}), channel_id: channel.channel_id, planned_date: day, slot_local: slot.slice(0, 5), topic: topic.trim(), format: fmt.value },
         newKey(),
       );
       setCreated(e);
@@ -277,6 +325,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
             <label htmlFor={ids.slot}>Local time ({channel?.timezone ?? "channel timezone"})</label>
             <input id={ids.slot} className="input" type="time" value={slot} onChange={(e) => setSlot(e.target.value)} disabled={busy} />
           </div>
+          <PagePick pages={pages} value={page} busy={busy} onPick={setPage} testId="entry-page" />
           <div className="field span-2">
             <label htmlFor={ids.topic}>Topic</label>
             <input id={ids.topic} className="input" type="text" maxLength={200} value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy}
@@ -285,7 +334,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
         </div>
         {channel ? <SlotMeaning brandId={brandId} channelId={channel.channel_id} date={day} slot={slot.slice(0, 5)} zone={null} /> : null}
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3 || !!block} data-testid="add-entry-button">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3 || !!block || (pages.length > 1 && !page)} data-testid="add-entry-button">
             <Icon name="calendar" size={14} /> {busy ? "Adding…" : "Add entry"}
           </button>
         </div>
@@ -293,7 +342,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
         {error && <Notice tone="bad">{error}</Notice>}
         {created && (
           <Notice tone="info" icon="calendar">
-            Added {created.topic} · {created.workflow_id} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the calendar to draft it.
+            Added {created.topic} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the calendar to draft it.
           </Notice>
         )}
       </div>
@@ -354,6 +403,7 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
             {platformLabel(e.platform)} · <span className="mono">{e.channel_id}</span> · {e.planned_date} {e.slot_local} {e.timezone}
             {e.scheduled_at_utc ? ` (${formatUtc(e.scheduled_at_utc)})` : ""} · {humanize(e.format)} · priority {e.priority}
           </p>
+          {e.property_name ? <p className="small" style={{ margin: 0 }} data-testid="detail-page">For {withKind(e.property_name, e.property_kind)}</p> : null}
           <SeasonMark seasons={seasons} subject={e.topic} day={e.planned_date} long />
         </div>
         <div className="row">
@@ -390,7 +440,7 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
           {(e.status === "PLANNED" || e.status === "REJECTED") && (
             <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!block} data-testid="generate-button"
               onClick={() => act(() => sandboxApi.generateEntry(e.entry_id, newKey()))}>
-              <Icon name="studio" size={14} /> {busy ? "Working…" : `Draft with ${e.workflow_id}`}
+              <Icon name="studio" size={14} /> {busy ? "Working…" : "Write the draft"}
             </button>
           )}
           {e.status === "APPROVED" && (
@@ -460,13 +510,14 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
   );
 }
 
-function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; config: ChannelConfigItem[]; block: string | null; onSaved: () => void }) {
+function ConfigPanel({ brandId, config, times, block, onSaved }: { brandId: string; config: ChannelConfigItem[]; times: ActiveTimes[]; block: string | null; onSaved: () => void }) {
   const ids = { tz: useId(), ppw: useId(), slots: useId(), gap: useId(), from: useId(), to: useId() };
   const [editing, setEditing] = useState<ChannelConfigItem | null>(null);
   const [form, setForm] = useState({ tz: "", ppw: 0, slots: "", gap: 60, from: "", to: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const seen = times.find((t) => t.channel_id === editing?.channel_id);
   function edit(c: ChannelConfigItem) {
     setEditing(c);
     setError(null);
@@ -550,7 +601,9 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
             </div>
             <div className="field">
               <label htmlFor={ids.slots}>Slots (HH:MM, comma separated)</label>
-              <input id={ids.slots} className="input" value={form.slots} onChange={(e) => setForm({ ...form, slots: e.target.value })} />
+              <input id={ids.slots} className="input" value={form.slots} onChange={(e) => setForm({ ...form, slots: e.target.value })} data-testid="config-slots" />
+              {seen ? <span className="field-hint" data-testid="config-reader-times">{seen.text}</span> : null}
+              {seen?.times.length ? <div className="btn-row"><button type="button" className="btn btn-sm" onClick={() => setForm({ ...form, slots: seen.times.map((t) => t.start).join(", ") })} data-testid="config-use-times">Use the times when readers come</button></div> : null}
             </div>
             <div className="field">
               <label htmlFor={ids.gap}>Minimum gap between posts (minutes)</label>
@@ -800,7 +853,9 @@ function ConnectedCalendar() {
   const retryAll = useRetryAll(brands.retry, entries.retry, config.retry);
   const loadLimits = useCallback(() => (brand ? publishingApi.formatSettings(brand, from, to) : Promise.resolve<FormatSettingsView>({ start: from, end: to, items: [] })), [brand, from, to]);
   const limits = useSandbox<FormatSettingsView>("connected-sandbox", loadLimits);
-  const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh);
+  const loadTimes = useCallback(() => (brand ? sandboxApi.calendarActiveTimes(brand) : Promise.resolve<ActiveTimesList>({ items: [] })), [brand]);
+  const times = useSandbox<ActiveTimesList>("connected-sandbox", loadTimes);
+  const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh, times.refresh);
   const seasons = useSeasons("connected-sandbox", brand, (entries.state.data?.items ?? []).map((e) => e.topic));
   const block = roleBlock(context.state.data?.roles, ROLE_REQUIREMENTS.calendarWriter);
 
@@ -822,6 +877,7 @@ function ConnectedCalendar() {
     );
   }
   const channels = config.state.data.items;
+  const pages = config.state.data.pages ?? [];
   const placed: Placed[] = entries.state.data.items.map((entry) => ({ entry, ...shownAt(entry, zone, mine) })).filter((r) => r.day >= from && r.day <= to);
   const rows = placed.filter((r) => matches(r.entry, filter));
   const items = rows.map((r) => r.entry);
@@ -833,9 +889,9 @@ function ConnectedCalendar() {
   // for an account that may only look they stay closed, with the reason in the line itself
   const tools = (
     <>
-      <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel brandId={brand} start={start} channels={channels} block={block} onDone={refreshAll} /></PhoneFold>
-      <PhoneFold title="Add an entry" testId="fold-add" startOpen={asked.has("variant")}><AddEntryPanel brandId={brand} start={start} config={channels} block={block} onDone={refreshAll} /></PhoneFold>
-      <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} block={block} onSaved={refreshAll} /></PhoneFold>
+      <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel key={brand} brandId={brand} start={start} channels={channels} pages={pages} times={times.state} block={block} onDone={refreshAll} /></PhoneFold>
+      <PhoneFold title="Add an entry" testId="fold-add" startOpen={asked.has("variant")}><AddEntryPanel key={brand} brandId={brand} start={start} config={channels} pages={pages} block={block} onDone={refreshAll} /></PhoneFold>
+      <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} times={times.state.data?.items ?? []} block={block} onSaved={refreshAll} /></PhoneFold>
     </>
   );
   return (
@@ -896,7 +952,7 @@ function ConnectedCalendar() {
               </label>
             </>
           )}
-          {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let Brain Nexus propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
+          {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let <AppName /> propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
         </section>
 
         {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} seasons={seasons} onChanged={refreshAll} onClose={() => setSelected(null)} />}

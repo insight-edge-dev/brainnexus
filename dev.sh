@@ -11,7 +11,7 @@
 #   ./dev.sh infra up|stop|status|config   Postgres/Temporal/Garage (compose project brain-nexus-dev; volumes never deleted)
 #   ./dev.sh backend | frontend        start one app in the background (logs in .run/)
 #   ./dev.sh build                     production build of the frontend into apps/frontend/.next
-#   ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]
+#   ./dev.sh watchdog [start|status|challenge|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]
 #                                      T22 watchdog foundation (separate process, own state in .local/watchdog;
 #                                      monitoring only, mock notification sink, never restarts anything)
 #   ./dev.sh workers [start|stop|status|check] [core|media|all]   local Temporal workers (clean env; health :8091/:8092)
@@ -394,8 +394,9 @@ cmd_watchdog() {
       wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 60 || die "watchdog did not come up; see .run/watchdog.log"
       record_listener watchdog "$WATCHDOG_PORT" ;;
     status) watchdog_py status --state "$WATCHDOG_STATE" ;;
+    challenge) watchdog_py challenge --config "$WATCHDOG_CONFIG" --state "$WATCHDOG_STATE" ;;
     ack|reset) watchdog_py "$sub" "$@" --state "$WATCHDOG_STATE" ;;
-    *) die "usage: ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]" ;;
+    *) die "usage: ./dev.sh watchdog [start|status|challenge|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]" ;;
   esac
 }
 
@@ -872,7 +873,7 @@ worker_env_lines() { # role
   # Mission 45: the core worker runs the Guardian checks. Outside addresses are asked only with the two switches; the names
   # BN_ALERT_* are the settings of the alert receivers (chat, sender), taken from this shell only.
   if [ "$role" = core ]; then
-    printf 'BN_BACKUP_DIR=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}"
+    printf 'BN_BACKUP_DIR=%s\nBN_WATCHDOG_STATE=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}" "$WATCHDOG_STATE"
     for k in BN_BACKUP_METRICS_DIR BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
              BN_RESERVED_URGENT_RUNS BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT $(compgen -e BN_ALERT_ || true); do
       [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
@@ -1379,6 +1380,13 @@ cmd_benchmark() {
   esac
 }
 [ "${1:-}" = benchmark ] && { shift; cmd_benchmark "$@"; exit $?; }
+# ---- Mission 45 (TR20-03): one launch run on a named state, kept as one bundle of evidence. No provider, no GO, ends held ----
+cmd_launch_run() {
+  local p; p="$(py)"
+  sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+  with_backend_env "$p" scripts/launch_run.py --allow-persistent-sandbox "$@"
+}
+[ "${1:-}" = launch-run ] && { shift; cmd_launch_run "$@"; exit $?; }
 # ---- end Mission 41 Lane E ----
 # ---- Mission 44 (operator-approved beyond RC4): one guided command for the real benchmark (OP-11) ----
 # ./dev.sh activate-benchmark --new             the empty approval file -> .local/benchmark_approval.json

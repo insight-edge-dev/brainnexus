@@ -16,8 +16,10 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.agents.central_brain import production_b9c as pb
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.content_passport import content_id_of, run_of_id
 from brain_nexus.core.contracts import Scope
 from brain_nexus.core.piece_control import check, held_by
+from brain_nexus.core.piece_store import runs_of
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import places as PL
@@ -147,6 +149,10 @@ def test_a_person_takes_over_edits_and_an_independent_person_decides_about_the_n
     assert now["asset_count"] == before["asset_count"]
     first = ok(c.get(f"{I}/{cid}", headers=H("author"), params={"version": 1}))
     assert first["script"]["text"] == before["script"]["text"] and first["selected_status"] == "cancelled"
+    with db.scoped(T1, BA) as conn:  # every list names the edited version by its piece, and the piece knows both runs
+        runs = [r["run_id"] for r in runs_of(conn, T1, BA, cid)]
+        assert runs == [now["production_run_id"], before["production_run_id"]]
+        assert {content_id_of(conn, T1, run_of_id(conn, T1, r)) for r in runs} == {cid}
     refused(approve(c, now), 409, "PIECE_TAKEN_OVER")
     assert ok(back(c, cid))["active"] is False
     now = item(c, cid)
@@ -362,6 +368,9 @@ def test_a_takeover_while_the_automation_runs_stops_it_until_the_hand_back(c, db
     ok(back(c, cid, who="second", fence=3))
     now = item(c, cid)
     assert now["content_id"] == cid and now["status"] == "awaiting_approval" and now["versions"][-1]["origin"] == "manual_edit"
+    with db.scoped(T1, BA) as conn:
+        assert content_id_of(conn, T1, run_of_id(conn, T1, now["production_run_id"])) == cid
+        assert runs_of(conn, T1, BA, cid)[0]["run_id"] == now["production_run_id"]
     listed = ok(c.get(I, headers=H("author"), params={"limit": 100}))["items"]
     assert [x["version"] for x in listed if x["content_id"] == cid] == [2] and not any(
         x["content_id"] == f"pr-{now['production_run_id']}" for x in listed)

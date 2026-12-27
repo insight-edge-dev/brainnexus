@@ -287,7 +287,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
         CP.component("ai_disclosure", ai, ai or "The text has no note that it was made with AI"),
         CP.component("cta", {"link": link} if link else None, link or "None", link=link),
         CP.component("destination", dest, f.label, **dest)]
-    out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts)
+    out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts, ended=piece.ended)
     was = {c["key"]: c for c in piece.checks}
     settings, _ = profile(conn, tenant, brand, n["property_id"], f.platform, f.key)
     made = adapt(f, src, settings, body.get("link_line"))
@@ -314,7 +314,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
         wrong.append(f"The rights of {len(blocked)} file(s) are not cleared for {f.platform.capitalize()}.")
     checks.append(CP.check("rules", "fail", *wrong) if wrong else CP.check("rules", "open", own_posts.NO_ROOM) if silent else CP.check(
         "rules", "pass", "The notices are there and the rights are cleared."))
-    stop = ("This version was withdrawn." if n["withdrawn"] else "The piece has a newer version. Make this version again from it."
+    stop = ("This version was withdrawn." if n["withdrawn"] else piece.ended if piece.ended else "The piece has a newer version. Make this version again from it."
             if newest and newest["run_id"] != str(n["source_run_id"]) else "A correction is open for this piece." if corrections.open_for(
                 conn, tenant, brand, n["content_id"]) or corrections.open_for(conn, tenant, brand, out.content_id) else None)
     again = None if stop else corrections.look_again(conn, tenant, conn.execute(text("SELECT approval_id FROM approvals WHERE tenant_id = :t AND subject_ref = :s"),

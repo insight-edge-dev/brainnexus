@@ -126,7 +126,7 @@ def test_spend_zero_real_cap_and_synthetic(client):
     b = r.json()
     assert b["spend_cap_minor"] == 0 and b["real_cap_microcredits"] == 0 and b["synthetic"] is True
     assert all(p["synthetic"] is True for p in b["providers"])
-    openai = next(p for p in b["providers"] if p["provider_id"] == "openai")
+    openai = next(p for p in b["providers"] if p["provider_id"] == "text and picture service")  # said in words to a client
     assert openai["cap_microcredits"] == 0 and openai["kind"] == "real"
 
 

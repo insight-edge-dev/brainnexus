@@ -34,6 +34,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from textwrap import shorten
 from typing import Any
 
 from sqlalchemy import text
@@ -243,7 +244,7 @@ def claim_points(ev: dict[str, Any] | None) -> list[dict[str, Any]]:
         i = by_id.get(cid)
         if i is None or i["usage"] != "claim_support":  # defensive: only approved knowledge supports claims
             continue
-        out.append({"item_id": f"mem:{cid}", "kind": "knowledge", "title": i["content"][:60],
+        out.append({"item_id": f"mem:{cid}", "kind": "knowledge", "title": shorten(i["content"], 60, placeholder=" …"),
                     "tags": i["tags"], "content": i["content"],
                     "source_ref": (f"memory_chunk:{cid}#sha256={i['content_sha256'][:16]} "
                                    f"({i['provenance']['source_ref']})")[:500],

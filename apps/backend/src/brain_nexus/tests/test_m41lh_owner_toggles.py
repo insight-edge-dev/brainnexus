@@ -244,7 +244,7 @@ def test_four_states_stay_distinct_and_on_never_makes_live(c, world):
     assert oa["staged"]["staged_limits"] == "not reported"  # missing data is "not reported", never zero
     # requested ON, approval missing, live OFF: ON is recorded and changes nothing else
     on = _ok(_toggle(c, f"{CA}:admin", kind="provider", scope_key="openai", requested="ON"), 201)
-    assert (on["requested"], on["scope"], on["created"]) == ("ON", "client provider openai", True)
+    assert (on["requested"], on["scope"], on["created"]) == ("ON", "client provider text and picture service", True)
     oa = _scope(_ok(c.get(T, headers=H(f"{CA}:admin"))), "provider", "openai")
     assert (oa["requested"]["state"], oa["requested"]["effective"], oa["approved"]["state"], oa["live"]["state"]) == \
         ("ON", "ON", "NOT_APPROVED", "OFF") and oa["live"]["real_admitted"] is False

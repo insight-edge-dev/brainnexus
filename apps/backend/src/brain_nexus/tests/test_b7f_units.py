@@ -78,3 +78,15 @@ def test_configured_space_is_never_usable_and_defaults_to_pending_owner():
     assert configured_space({"BN_MEMORY_EMBEDDING_PROVIDER": "openai", "BN_MEMORY_EMBEDDING_MODEL_ID":
                              "text-embedding-3-large", "BN_MEMORY_EMBEDDING_DIM": "1536"})["docs_match"] is False
     assert all(d["status"] == "DOCS_READ_UNVERIFIED" for d in DOCS_CANDIDATES)
+
+
+def test_a_passage_without_a_title_is_named_by_whole_words():
+    from brain_nexus.core.content_about import opening
+
+    long = "The dough rests for twelve hours in the cold room and is folded twice before it goes into the hot oven of the bakery on Monday mornings."
+    pts = claim_points({**EV, "items": [_item("c1", "claim_support", long)]})
+    assert pts[0]["title"].endswith(" …") and long.startswith(pts[0]["title"][:-2]) and long[len(pts[0]["title"]) - 2] == " " and len(pts[0]["title"]) <= 60
+    old = long[:120]  # as older records keep it
+    assert opening(old, "mem:c1").endswith(" …") and long.startswith(opening(old, "mem:c1")[:-2] + " ")
+    for title, ref in (("Fees of the plan", "mem:c1"), (old, "kn:brand:1"), (None, "mem:c1"), (long, "mem:c1")):
+        assert opening(title, ref) == title

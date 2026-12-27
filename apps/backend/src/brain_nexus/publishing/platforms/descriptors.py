@@ -8,7 +8,8 @@ decides whether a platform may be touched at all:
   reach a platform ships disabled and fails closed.
 * ``instagram`` / ``x`` / ``telegram`` / ``google_seo``: DISABLED_BY_SCOPE ("other_platforms_off").
 * ``facebook``: EXCLUDED.
-* ``website``: PENDING_SCOPE (website scope awaits an owner decision; deployment/activation HELD).
+* ``website``: PENDING_SCOPE. It belongs to the scope (G46-09): its contract is built and tried with a stand-in (``publishing.website``).
+  What is missing is the real site, the program that builds it and its key; until then nothing reaches it.
 
 ``require_enabled`` is the single deny point every platform entry point calls first.
 """
@@ -80,7 +81,8 @@ DESCRIPTORS: dict[str, ConnectorDescriptor] = {d.platform: d for d in (
     ConnectorDescriptor(platform="website", label="Website", state="PENDING_SCOPE", planning_channel_count=0,
                         publishing_method="NONE", fallback_method="NONE", oauth_supported=False,
                         analytics_source="NONE", feedback_source="NONE",
-                        reason="website scope pending owner decision; deployment/activation HELD"),
+                        reason="the contract for the website is built and tried with a stand-in; it is switched off until the real site, the "
+                               "program that builds it and its key are there"),
 )}
 ENABLED = frozenset(p for p, d in DESCRIPTORS.items() if d.state == "ENABLED_PLANNING")
 

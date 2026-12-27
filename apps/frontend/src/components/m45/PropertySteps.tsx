@@ -12,6 +12,7 @@ import {
   FUNCTIONS,
   LANGUAGE_CODE,
   LANGUAGES,
+  KIND_WORDS,
   PRESENCE,
   PROPERTY_STATUS,
   PUBLISH_FORMATS,
@@ -118,7 +119,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
             {p.name} <PropertyBadge status={p.status} />
           </h2>
           <p>
-            {p.brand_name} · {p.kind === "generic" ? "generic, without the brand's name" : "branded"}
+            {p.brand_name} · {KIND_WORDS[p.kind]}
             {p.carried_over ? " · was already working before properties were introduced" : ""}
           </p>
           <p className="small" data-testid="readiness" style={{ margin: 0 }}>
@@ -178,7 +179,8 @@ function Identity({ p, a, save, can, kept }: StepProps) {
     name: v.name.trim().length < 2 ? "Give the property a name of at least two letters." : null,
     description: v.description.trim() || p.carried_over ? null : "Say in one or two sentences what this property is about.",
     audience: v.audience.trim() || p.carried_over ? null : "Say who it is for, for example: people with their first job.",
-    disclosure: v.kind === "generic" && !v.disclosure.trim() ? "A generic property says openly who runs it." : null,
+    disclosure: v.kind !== "branded" && !v.disclosure.trim() ? "A property like this says openly who runs it." : null,
+    niche: v.kind === "adjacent" && !v.niche.trim() ? "Name the subject next to the one of the brand." : null,
   });
   const text = (s: string) => (s.trim() ? s.trim() : undefined);
   return (
@@ -193,10 +195,11 @@ function Identity({ p, a, save, can, kept }: StepProps) {
     >
       <fieldset disabled={!can || a.busy} className="form-grid" style={{ border: 0, padding: 0, margin: 0 }}>
         <Field id={`${id}-n`} label="Name" error={shown.name}><input id={`${id}-n`} className="input" data-testid="p-name" value={v.name} maxLength={120} onChange={set("name")} /></Field>
-        <Field id={`${id}-k`} label="Type" hint="A generic property has its own name and says openly who runs it.">
+        <Field id={`${id}-k`} label="Type" hint="A generic page and one about a neighbouring subject say openly who runs them.">
           <select id={`${id}-k`} className="select" data-testid="p-kind" value={v.kind} onChange={(e) => setV({ ...v, kind: e.target.value as typeof v.kind })}>
             <option value="branded">Branded: carries the brand&apos;s name</option>
             <option value="generic">Generic: a page of its own</option>
+            <option value="adjacent">Neighbouring: about a subject next to the brand&apos;s</option>
           </select>
         </Field>
         <Field id={`${id}-p`} label="Where it lives">
@@ -204,11 +207,11 @@ function Identity({ p, a, save, can, kept }: StepProps) {
             {Object.entries(PRESENCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </Field>
-        <Field id={`${id}-c`} label="Subject"><input id={`${id}-c`} className="input" value={v.niche} maxLength={200} placeholder="for example: budgeting for beginners" onChange={set("niche")} /></Field>
+        <Field id={`${id}-c`} label="Subject" error={shown.niche}><input id={`${id}-c`} className="input" data-testid="p-niche" value={v.niche} maxLength={200} placeholder="for example: budgeting for beginners" onChange={set("niche")} /></Field>
         <Field id={`${id}-d`} label="What it is about" error={shown.description}><textarea id={`${id}-d`} className="textarea" data-testid="p-description" value={v.description} maxLength={1000} onChange={set("description")} /></Field>
         <Field id={`${id}-a`} label="Who it is for" error={shown.audience}><textarea id={`${id}-a`} className="textarea" data-testid="p-audience" value={v.audience} maxLength={500} onChange={set("audience")} /></Field>
         <Field id={`${id}-t`} label="How it speaks"><input id={`${id}-t`} className="input" value={v.tone} maxLength={300} placeholder="for example: calm, plain words" onChange={set("tone")} /></Field>
-        {v.kind === "generic" ? (
+        {v.kind !== "branded" ? (
           <Field id={`${id}-o`} label="Who runs it" error={shown.disclosure} hint="This sentence is shown to the public, for example: “Run by Example Ltd.”"><input id={`${id}-o`} className="input" data-testid="p-disclosure" value={v.disclosure} maxLength={500} onChange={set("disclosure")} /></Field>
         ) : null}
         <label className="check-row">
@@ -580,6 +583,7 @@ function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps
   const id = useId();
   const [move, setMove] = useState<Move | null>(null);
   const [focus, setFocus] = useState(false);
+  const [read, setRead] = useState(false);
   const closed = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) closed.current?.focus();
@@ -607,6 +611,9 @@ function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps
       ) : (
         <p data-testid="dry-ready" style={{ margin: 0 }}><strong>Everything needed is there.</strong></p>
       )}
+      {d.to_confirm && p.status !== "active" && p.status !== "archived" ? (
+        <p data-testid="to-confirm" style={{ margin: 0 }}><strong>A person has to confirm who runs it.</strong> {d.to_confirm} The administrator who activates this property reads these words and confirms them.</p>
+      ) : null}
       {p.status === "active" || p.status === "archived" ? null : (
         <section className="stack" aria-labelledby={`${id}-who`} data-testid="launch-owner">
           <h3 id={`${id}-who`} style={{ margin: 0 }}>Who brings this launch to the end</h3>
@@ -636,7 +643,7 @@ function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps
       ) : null}
       {moves.length ? (
         <div className="btn-row">
-          {moves.map((m) => <button key={m} type="button" className={`btn ${m === "archive" ? "btn-ghost" : `btn-${MOVES[m].tone}`}`} data-testid={`move-${m}`} disabled={a.busy || ((m === "request" || m === "activate") && open.length > 0)} onClick={() => setMove(m)}>{MOVES[m].label}</button>)}
+          {moves.map((m) => <button key={m} type="button" className={`btn ${m === "archive" ? "btn-ghost" : `btn-${MOVES[m].tone}`}`} data-testid={`move-${m}`} disabled={a.busy || ((m === "request" || m === "activate") && open.length > 0)} onClick={() => { setRead(false); setMove(m); }}>{MOVES[m].label}</button>)}
         </div>
       ) : null}
       <details>
@@ -647,8 +654,14 @@ function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps
         {p.history.length === 0 ? <p className="small muted">Nothing was changed yet.</p> : null}
       </details>
       {move ? (
-        <ReasonDialog title={MOVES[move].title} confirmLabel={MOVES[move].label} tone={MOVES[move].tone} busy={a.busy} testId="move-dialog" onCancel={() => setMove(null)} onConfirm={(reason) => { const m = move; setMove(null); setFocus(true); act(() => launchApi.step(tid, p.property_id, { step: m, reason, expected_version: p.version }), MOVES[m].done); }}>
+        <ReasonDialog title={MOVES[move].title} confirmLabel={MOVES[move].label} tone={MOVES[move].tone} busy={a.busy} confirmDisabled={move === "activate" && d.to_confirm != null && !read} testId="move-dialog" onCancel={() => setMove(null)} onConfirm={(reason) => { const m = move; setMove(null); setFocus(true); act(() => launchApi.step(tid, p.property_id, { step: m, reason, expected_version: p.version, confirms_who_runs_it: m === "activate" && read }), MOVES[m].done); }}>
           <p>{MOVES[move].text}</p>
+          {move === "activate" && d.to_confirm ? (
+            <>
+              <p>{d.to_confirm}</p>
+              <label className="check-row"><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} data-testid="confirm-who-runs-it" /> I have read this and I confirm that it is true.</label>
+            </>
+          ) : null}
         </ReasonDialog>
       ) : null}
     </div>

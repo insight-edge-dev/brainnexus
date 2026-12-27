@@ -245,3 +245,45 @@ def test_reading_the_targets_needs_a_member_of_the_brand(client):
 
     assert client.get(f"{PR}/targets").status_code == 401
     assert client.get(f"{PR}/targets", headers=H1, params={"brand_id": BW}).status_code == 403
+
+
+def test_taking_a_version_back_leaves_corrections_and_withdrawals_as_they_are(client, db, admin_engine):
+    """QA501-Q07-03: what was corrected or withdrawn while the newer version was in use stays so when the older one is back."""
+    from brain_nexus.memory import revocation as rv
+    from brain_nexus.memory.brand_memory import BrandMemory
+    from brain_nexus.tests.conftest import principal
+
+    one, two = (release(client, s) for s in ("Write the date of every figure.", "Write the place of every figure."))
+    for r in (one, two):
+        assert _decide(client, r["approval_id"], H_APP).status_code == 200
+    who, mem = principal(actor="m45pr-editor", roles=("brand_editor",), brand=BW, prop=None, human=True), BrandMemory(db)
+    note = mem.add_knowledge(who, BW, kind="knowledge", title="Old fee", content=f"The fee is nine {uuid.uuid4().hex}", source_ref="doc:fee", tags=("m45pr-fee",))
+    mem.retract_knowledge(who, BW, item_id=note, reason="the fee changed", source_ref="policy:fee")
+    piece = S.finished(admin_engine, "Piece with a mistake", brand=BW, prop="prop-m45pr")
+    tables = ("revocation_tombstones", "revocation_reinstatements", "derived_artifact_holds", "content_corrections", "content_correction_items")
+
+    def kept() -> dict:
+        with admin_engine.connect() as x:
+            return {t: x.execute(text(f"SELECT r::text FROM {t} r WHERE brand_id = :b ORDER BY 1"), {"b": BW}).scalars().all() for t in tables}
+
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("INSERT INTO content_corrections (correction_id, tenant_id, brand_id, property_id, content_id, content_version, kind, remedy,"
+                       " what_is_wrong, what_is_right, state, opened_by) SELECT gen_random_uuid(), tenant_id, brand_id, 'prop-m45pr', :c, 1, 'wrong_fact',"
+                       " 'correct', 'the fee is wrong', 'the fee is ten', 'open', 'm45pr-editor' FROM brands WHERE brand_id = :b"),
+                  {"b": BW, "c": str(piece.get("content") or piece["run"])})
+    before = kept()
+    assert before["revocation_tombstones"] and before["content_corrections"]
+    try:
+        assert client.post(f"{PR}/releases/{two['execution_id']}/rollback", headers={**H_APP, **_idem()}, json={"reason": "not better"}).status_code == 200
+        assert call(client)[0].record.prompt_version["version_id"] == one["version_id"]  # the older version is back
+        assert kept() == before
+        with db.scoped(T1, BW) as conn:
+            assert [t["subject_id"] for t in rv.active(conn, BW, kind="memory_item")] == [str(note)]
+        assert mem.knowledge(who, BW, ("knowledge",), ("m45pr-fee",)) == []
+    finally:
+        with admin_engine.begin() as x:  # rows of this test only
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM content_corrections WHERE brand_id = :b"), {"b": BW})
+            x.execute(text("DELETE FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": piece["approval"]})
+            x.execute(text("DELETE FROM brain_executions WHERE execution_id = :e"), {"e": piece["run"]})

@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.youtube_profiles import ProposedYouTubeCreativeProfile
+from brain_nexus.core.service_names import OriginRecord
 from brain_nexus.media.presenter_models import PresenterJob  # home lane B
 from brain_nexus.media.render.pipelines import RenderBundle
 from brain_nexus.media.rights import RightsDecision
@@ -91,6 +92,7 @@ class MadeFor(_Out):
     """For which page or channel a file was made, and for whom (Mission 45). No property: for the whole brand, said by a person."""
     property_id: str | None
     property_name: str | None
+    property_kind: Literal["branded", "generic", "adjacent"] | None = None
     audience: str | None
     basis: Literal["work", "only_property", "made_from", "person"]
     named_by: str
@@ -253,7 +255,7 @@ class MediaAssetRecord(_Out):
     source: str
     license_status: str
     synthetic: bool
-    provenance: dict[str, Any]
+    provenance: OriginRecord
     rights_status: Literal["BLOCKED", "CLEARED_PENDING_HUMAN"]
     retention_days: int
     expires_at: str | None = None

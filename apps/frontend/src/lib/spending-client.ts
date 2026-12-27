@@ -73,7 +73,7 @@ export function usedText(a: Pick<SpendingApproval, "spent_microcredits" | "reser
 export const SPENDING_ERROR_TEXT: Record<string, string> = {
   CLIENT_SPENDING_OFF: "Real AI content for clients is switched off on this installation.",
   CLIENT_SPENDING_NOT_HERE: "Real AI content for clients is not allowed on this installation.",
-  AGENT_OR_CI_SESSION: "Brain Nexus was started by an AI or test session, which may never spend money.",
+  AGENT_OR_CI_SESSION: "The program was started by an AI or test session, which may never spend money.",
   CLIENT_APPROVER_REQUIRED: "Only the Super Admin or a billing approver of the whole client can do this.",
   START_CODE_REQUIRED: "Type the code from your own terminal.",
   START_CODE_INVALID: "This code does not work. Make a new one in your own terminal.",

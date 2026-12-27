@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +18,10 @@ class ProfileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=0, description="the newest version the person saw; 0: there is none")
     description: str = Field(min_length=10, max_length=1000)
+    promise: str | None = Field(default=None, max_length=300, description="what people get from the channel; empty: not written yet")
+    rhythm: str | None = Field(default=None, max_length=200, description="how often it posts, in words")
+    series: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default_factory=list, max_length=10, description="names of its recurring series")
+    behind_it: str | None = Field(default=None, max_length=300, description="who runs the channel and whom it works with")
     links: list[str] = Field(default_factory=list, max_length=10, description="pages the brand has approved")
     platform_identity: str | None = Field(default=None, min_length=3, max_length=200, description="the name or number of the account at the platform")
     looks_after: str = Field(pattern=ID)
@@ -42,6 +46,10 @@ class ProfilePerson(BaseModel):
 class ProfileVersion(BaseModel):
     version: int
     description: str
+    promise: str | None
+    rhythm: str | None
+    series: list[str]
+    behind_it: str | None
     links: list[str]
     platform_identity: str | None
     people: list[ProfilePerson]
@@ -69,6 +77,17 @@ class ProfileConnected(BaseModel):
     title: str | None
 
 
+class ProfileDraft(BaseModel):
+    """Words a work run has suggested. They count for nothing until a person writes them into a version and another one approves it."""
+
+    promise: str
+    rhythm: str | None
+    series: list[str]
+    names_who_is_behind_it: bool | None = Field(description="whether the approved guidelines of the brand say who is behind it; null: not known")
+    run: str
+    at: str
+
+
 class ProfileAllowed(BaseModel):
     allowed: bool
     reason: str | None
@@ -91,6 +110,7 @@ class ChannelProfileOut(BaseModel):
     earlier: list[ProfileVersion]
     people: list[ProfilePick]
     pages: list[ProfilePage]
+    draft: ProfileDraft | None = Field(description="the newest suggestion of a work run for a channel of this platform; null: none")
     connected_as: ProfileConnected | None = Field(description="the account that is really connected; null: none")
     identity_fits: bool | None = Field(description="null: nothing to compare")
     actions: ProfileActions

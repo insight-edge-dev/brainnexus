@@ -232,6 +232,20 @@ def _text(v: Any, n: int = 300) -> str:
     return redact(str(v))[:n]
 
 
+# Reasons a run stores for a program that reads it; the page says what a person has to do. The record stays as it is.
+_FOR_PEOPLE = {"AWAITING_INDEPENDENT_APPROVAL": "Another person has to decide in Approvals. Whoever asked for the piece cannot approve it."}
+
+
+def _why(reason: Any) -> str | None:
+    said = _text(reason or "", 400)
+    return _FOR_PEOPLE.get(said.partition(":")[0]) or said or None
+
+
+def named(order: Any) -> str | None:
+    """How a page names a run that was ordered in words: the first line is the subject, the rest is the wish."""
+    return re.sub(r"^Topic:\s*", "", str(order or "").strip().partition("\n")[0]).strip() or None
+
+
 def facts(d: Any, limit: int = 24) -> list[dict[str, str]]:
     """The scalar findings of a step, as readable pairs. Nested output is counted, not dumped; private keys are left
     out, and secret-like text is redacted."""
@@ -376,7 +390,7 @@ def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = ()
             prov = s.get("provenance") or {}
             roles = ((s.get("evidence") or {}).get("plan_steps") or []) if k == "agent_delegation" else []
             use = _provider(prov)
-            n.reason = _text(s.get("reason") or "", 400) or None
+            n.reason = _why(s.get("reason"))
             if state == "skipped" and (n.reason or "").startswith("needs "):
                 n.reason = "Not run: an earlier step stopped before it delivered what this step needs."
             n.sub = ", ".join(u["provider"] for u in use["uses"] if u["provider"] != "mock") or (
@@ -895,8 +909,8 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
         route = s.get("routing") or {}
         n.reason = (_text((r.get("warnings") or [None])[0] or f"stored status {r.get('status')}", 300)
                     if state in ("held", "failed") and r else
-                    "Blocked by policy: this step never runs in the sandbox." if s.get("disposition") == "BLOCKED_BY_POLICY"
-                    else "Not reached: it depends on an outcome this run cannot have."
+                    "Publishing is switched off, so this step does not run." if s.get("disposition") == "BLOCKED_BY_POLICY"
+                    else "Not reached: it needs a result that only a published piece has."
                     if s.get("disposition") == "NOT_REACHED" else None)
         n.detail = {"purpose": _text(s.get("expected_output"), 300), "agents": [who], "attempts": attempts or None,
                     "inputs": [f"step {d}" for d in deps[i]] or ["objective and retrieved knowledge"],

@@ -119,8 +119,11 @@ export function MyDataView({ mode }: { mode: ApiMode }) {
   );
 }
 
+const FIRST = 10; // on a phone every entry is a block of its own
+
 function Access({ mode }: { mode: ApiMode }) {
   const r = useSandbox<SupportLog>(mode, myPlanApi.supportLog);
+  const [all, setAll] = useState(false);
   if (r.state.status === "error") return <ActionError error={r.state.error} testId="access-error" />;
   if (!r.state.data) return <LoadingState label="Reading who opened something…" rows={1} />;
   return (
@@ -130,8 +133,9 @@ function Access({ mode }: { mode: ApiMode }) {
         caption="Access by the operator"
         empty="Nobody of the operator has opened anything of yours."
         head={["When", "What", "Only read", "Reason"]}
-        rows={r.state.data.items.map((x, i) => ({ key: String(i), cells: [formatUtc(x.at), x.what.charAt(0).toUpperCase() + x.what.slice(1), x.read_only ? "Yes" : "No, changed", x.reason ?? "—"] }))}
+        rows={(all ? r.state.data.items : r.state.data.items.slice(0, FIRST)).map((x, i) => ({ key: String(i), cells: [formatUtc(x.at), x.what.charAt(0).toUpperCase() + x.what.slice(1), x.read_only ? "Yes" : "No, changed", x.reason ?? "—"] }))}
       />
+      {!all && r.state.data.items.length > FIRST ? <div className="card-body"><button type="button" className="btn" onClick={() => setAll(true)} data-testid="access-all">Show all {r.state.data.items.length}</button></div> : null}
     </Card>
   );
 }

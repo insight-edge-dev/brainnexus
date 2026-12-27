@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize } from "../../lib/format";
 import { withoutCodes } from "../../lib/plain-text";
 import { Icon, type IconName } from "./Icon";
 
@@ -82,6 +82,8 @@ export function ExecutionSteps({ steps, roleNames, testId = "execution-steps" }:
   );
 }
 
+const DECIDED: Record<string, string> = { GO: "Approved", REJECTED: "Not approved", REVOKED: "The approval was taken back" };
+
 /** The human decision this run waits on (or received). Decisions are made only on the Approvals page. */
 export function ApprovalLink({ approvalId, decision, what }: { approvalId: string | null | undefined; decision: string | null | undefined; what: string }) {
   if (!approvalId) {
@@ -99,12 +101,12 @@ export function ApprovalLink({ approvalId, decision, what }: { approvalId: strin
       <div>
         {pending ? (
           <>
-            Approval <code title={approvalId}>{shortId(approvalId)}</code> is pending: a named human other than the requester decides {what}.{" "}
+            Another person, not the one who asked, decides {what}.{" "}
             <Link href="/approvals">Open Approvals</Link>. This page cannot approve.
           </>
         ) : (
           <>
-            Approval <code title={approvalId}>{shortId(approvalId)}</code>: {humanize(decision)} by a human in Approvals. <Link href="/approvals">View in Approvals</Link>.
+            {DECIDED[decision] ?? humanize(decision)} by a person in Approvals. <Link href="/approvals">View in Approvals</Link>.
           </>
         )}
       </div>
@@ -157,6 +159,7 @@ export function RunCard({
   children,
   testId = "run-card",
   stepsFallback,
+  stopText,
 }: {
   run: RunLike;
   title: ReactNode;
@@ -166,6 +169,8 @@ export function RunCard({
   testId?: string;
   /** Shown instead of the step trace when the summary carries no `steps` (the backend omits them). */
   stepsFallback?: ReactNode;
+  /** What stopped it in plain words, when the page explains the reason itself below. */
+  stopText?: string;
 }) {
   const kinds = [...runKinds(run.status, run.approval_id, run.approval_decision), ...extraKinds];
   return (
@@ -174,7 +179,7 @@ export function RunCard({
         <div>
           <h2>{title}</h2>
           <p>
-            Run <code title={run.execution_id}>{shortId(run.execution_id)}</code> · status {humanize(run.status)}
+            {humanize(run.status)}
             {run.created_at ? (
               <>
                 {" "}· recorded <time dateTime={run.created_at}>{formatUtc(run.created_at)}</time>
@@ -193,7 +198,7 @@ export function RunCard({
           <div className="notice warn" data-testid="run-stop-reason">
             <Icon name="alert" size={16} />
             <div>
-              Stopped{run.failure_code ? ` (${humanize(run.failure_code)})` : ""}: {run.failure_message ? withoutCodes(run.failure_message) : "no reason recorded"}. Nothing after this point ran.
+              {stopText ?? `Stopped${run.failure_code ? ` (${humanize(run.failure_code)})` : ""}: ${run.failure_message ? withoutCodes(run.failure_message) : "no reason recorded"}.`} Nothing after this point ran.
             </div>
           </div>
         ) : null}

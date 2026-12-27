@@ -609,7 +609,7 @@ def test_a_held_item_offers_regeneration_to_writers_only(env, runs):
     assert d["status"] == "held" and d["actions"]["regenerate"]["allowed"] is True
     assert any(p["status"] in ("HELD", "BLOCKED") for p in d["timeline"])
     admin = _item(c, "a_admin", cid)["actions"]["regenerate"]
-    assert admin["allowed"] is False and "publisher or brand_editor" in admin["reason"]
+    assert admin["allowed"] is False and "Publisher or Editor" in admin["reason"]
     wide = _item(c, "a_writer", cid)["actions"]["regenerate"]
     assert wide["allowed"] is False and f"scoped to brand {BA}" in wide["reason"]
 
