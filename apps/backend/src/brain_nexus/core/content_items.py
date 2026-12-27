@@ -41,13 +41,13 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
-from brain_nexus.publishing import progress
+from brain_nexus.publishing import made_public, progress
 from brain_nexus.publishing.progress import WORDS as PROGRESS
 
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0084_channel_settings"
+SCHEMA_REVISION = "0086_publishing_facts"
 
 
 def run_root(key: str) -> str:
@@ -255,11 +255,13 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     if f.progress in ("CORRECTING", "CORRECTED"):
         return "published", PROGRESS[f.progress][1], \
             "a person changes or removes it on the platform and writes what they saw" if f.progress == "CORRECTING" else None
+    if f.progress == "MADE_PUBLIC":
+        return "published", PROGRESS["MADE_PUBLIC"][1], None
     for state, synthetic, verified in f.publications:
         if state == "PUBLISHED" and not synthetic and verified:
             return "published", "a verified platform receipt is recorded", None
     if f.progress == "UPLOADED_PRIVATE":
-        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube"
+        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube and records its link"
     for state, synthetic, _ in f.publications:
         if state in ("PENDING", "DELIVERING", "RECONCILE_REQUIRED") and not synthetic:
             return "publishing", PROGRESS[f.progress][1] if f.progress else f"publication job {state}", None
@@ -535,7 +537,11 @@ class ContentCenter:
                 " FROM publication_jobs WHERE tenant_id=:t AND (approval_id = ANY(:a) OR asset_sha256 = ANY(:s))"),
                 {"t": tid, "a": aids, "s": shas}).mappings()] if (aids or shas) else []
             stands = progress.of_jobs(conn, tid, [pb["job_id"] for pb in pubs])
-            pubs = [{**pb, "progress": stands[str(pb["job_id"])]} for pb in pubs]
+            shown = made_public.confirmed(conn, tid, [(pb["brand_id"], pb["job_id"]) for pb in pubs if pb["private"] and not pb["synthetic"]])
+            pubs = [{**pb, "progress": stands[str(pb["job_id"])], "out_at": pb["updated_at"]} for pb in pubs]
+            for pb in pubs:
+                if (seen := shown.get(str(pb["job_id"]))):  # Mission 45: two people say that the public can see it since then
+                    pb.update(private=False, out_at=seen["public_at"])
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
                 "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
@@ -783,7 +789,7 @@ class ContentCenter:
         }
         verified = [pb for pb in ctx["pubs"] if _verified(pb)]
         if status == "published" and verified:
-            out["published_at"] = _ts(max(_dt(pb["updated_at"]) for pb in verified))
+            out["published_at"] = _ts(max(_dt(pb["out_at"]) for pb in verified))
         return out
 
     @staticmethod
@@ -857,9 +863,11 @@ class ContentCenter:
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+                complete = not content_index.pending(conn, tid)
             if brand is None or brand in brands:
-                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
-                    complete = content_index.refresh(self, tid)
+                if not complete:
+                    with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                        complete = content_index.refresh(self, tid)
                 yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -1312,7 +1320,7 @@ class ContentCenter:
     def _publication_view(pubs: list[dict[str, Any]]) -> dict[str, Any]:
         verified = [pb for pb in pubs if _verified(pb)]
         return {"verified": [{"job_id": str(pb["job_id"]), "platform": pb["platform"], "account_id": pb["account_id"],
-                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["updated_at"]),
+                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["out_at"]),
                               "progress": pb["progress"]}
                              for pb in verified],
                 "synthetic_deliveries": sum(1 for pb in pubs if pb["synthetic"] and pb["state"] == "PUBLISHED"),
@@ -1587,11 +1595,17 @@ class ContentCenter:
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
         verified: list[dict[str, Any]] = []
         counts = {"synthetic_deliveries": 0, "synthetic_receipts": 0, "prepared_schedules": 0, "private_uploads": 0}
-        public = " AND receipt->>'privacy_status' IS DISTINCT FROM 'private'"  # the public cannot see a private video
+        # the public cannot see a private video, unless one person recorded that it is public now and another one confirmed it
+        public = " AND (receipt->>'privacy_status' IS DISTINCT FROM 'private' OR job_id = ANY(CAST(:ok AS uuid[])))"
         for tid, brand in self.scopes(p, tenant_id, all_clients=True):
             a = {"t": tid, "b": brand}
             bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
             with self.db.scoped(tid) as conn:
+                private = conn.execute(text(
+                    "SELECT brand_id, job_id FROM publication_jobs WHERE tenant_id=:t AND NOT synthetic AND state='PUBLISHED'"
+                    " AND receipt->>'privacy_status' = 'private'" + bsql), a).all()
+                shown = made_public.confirmed(conn, tid, [(x, j) for x, j in private])
+                a["ok"] = sorted(shown)
                 for r in conn.execute(text(
                         "SELECT job_id, brand_id, platform, account_id, platform_ref, approval_id, asset_sha256,"
                         " format, updated_at FROM publication_jobs WHERE tenant_id=:t AND state='PUBLISHED' AND NOT"
@@ -1601,13 +1615,11 @@ class ContentCenter:
                                      "platform": r["platform"], "account_id": r["account_id"],
                                      "platform_ref": r["platform_ref"], "format": r["format"],
                                      "approval_id": str(r["approval_id"]) if r["approval_id"] else None,
-                                     "asset_sha256": r["asset_sha256"], "published_at": _ts(r["updated_at"])})
+                                     "asset_sha256": r["asset_sha256"], "published_at": _ts(shown.get(str(r["job_id"]), {}).get("public_at") or r["updated_at"])})
                 counts["synthetic_deliveries"] += conn.execute(text(
                     "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND synthetic AND state='PUBLISHED'" + bsql),
                     a).scalar_one()
-                counts["private_uploads"] += conn.execute(text(
-                    "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND NOT synthetic AND state='PUBLISHED'"
-                    " AND receipt->>'privacy_status' = 'private'" + bsql), a).scalar_one()
+                counts["private_uploads"] += len(private) - len(shown)
                 counts["synthetic_receipts"] += conn.execute(text(
                     "SELECT count(*) FROM platform_receipts WHERE tenant_id=:t" + bsql), a).scalar_one()
                 counts["prepared_schedules"] += conn.execute(text(
