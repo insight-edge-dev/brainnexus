@@ -23,6 +23,9 @@ import type {
   FxIn,
   GrowthReport,
   HoldIn,
+  InterfaceKeyIn,
+  InterfaceKeyMade,
+  InterfaceKeys,
   InvoiceList,
   MyData,
   MyPlan,
@@ -134,6 +137,9 @@ export const myPlanApi = {
   askDeletion: (reason: string) => post<MyData>("my-data/deletion", { reason }),
   withdraw: (id: string) => post<MyData>(`my-data/deletion/${seg(id)}/withdraw`),
   supportLog: () => sandboxGet<SupportLog>("my-data/support-log"),
+  keys: () => sandboxGet<InterfaceKeys>("my-data/keys"),
+  makeKey: (b: InterfaceKeyIn) => post<InterfaceKeyMade>("my-data/keys", b),
+  withdrawKey: (id: string) => post<InterfaceKeys>(`my-data/keys/${seg(id)}/withdraw`),
   /** The file itself; the server keeps only its fingerprint. */
   async exportFile(withFiles: boolean): Promise<{ blob: Blob; name: string }> {
     let res: Response;
@@ -276,6 +282,8 @@ export const DOCUMENT_TEXT: Record<string, string> = { DRAFT: "Draft", ISSUED: "
 export const say = (map: Record<string, string>, key: string | null | undefined) => (key ? (map[key] ?? key.replace(/[_.]/g, " ").toLowerCase()) : "—");
 
 registerErrorText({
+  INTERFACE_OFF: "The operator has not switched this on. No other system can read anything.",
+  TOO_MANY_KEYS: "The most keys that can work at the same time are in use. Withdraw one first.",
   SUBSCRIPTION_SUSPENDED: "The subscription is paused, so no new work can start.",
   SUBSCRIPTION_NOT_STARTED: "The subscription waits for its first payment, so no work can start yet.",
   SUBSCRIPTION_ENDED: "The subscription has ended, so no new work can start.",

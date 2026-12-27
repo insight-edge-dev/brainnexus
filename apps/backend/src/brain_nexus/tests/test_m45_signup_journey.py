@@ -98,7 +98,8 @@ def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people
     ok(c.post(team, headers=H("admin"), json={"actor_id": f"{CID}-approver", "display_name": "Approver", "roles": ["sandbox_approver"], "brand_id": BRAND}), 201)
     ok(c.patch(prop, headers=H("admin"), json={
         "expected_version": version(), "identity": {"description": "Plain lessons about risk", "audience": "Beginners", "tone": "calm"},
-        "languages": ["en"], "regions": ["IN"], "goals": [{"metric": "approved posts", "target": 5, "unit": "posts", "days": 30}],
+        "languages": ["en"], "regions": ["IN"], "goals": [{"metric": "approved posts", "target": 5, "unit": "posts", "days": 30, "owner": f"{CID}-approver",
+                                                             "due_on": (date.today() + timedelta(days=30)).isoformat()}],
         "rights": {"basis": "owned", "holder": "The client"}, "approvers": [f"{CID}-approver"]}))
     ok(c.put(f"{prop}/switches", headers=H("admin"), json={"expected_version": version(), "switches": {"content": True, "research": True}, "reason": "agreed"}))
     dry = ok(c.get(f"{prop}/dry-run", headers=H("admin")))

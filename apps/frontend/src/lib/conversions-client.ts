@@ -26,7 +26,7 @@ export function period(days: number, now = new Date()): { start: string; end: st
 }
 
 /** Which earlier events of a visit, recorded by hand, can get the next step. */
-export function openVisits(events: ConversionEventRow[], journey: string, kind: "qualified" | "conversion" | "reversal"): ConversionEventRow[] {
+export function openVisits(events: ConversionEventRow[], journey: string, kind: "qualified" | "conversion" | "reversal" | "opt_out"): ConversionEventRow[] {
   const own = events.filter((e) => e.journey === journey && e.recorded_via === "person");
   const before = kind === "reversal" ? "conversion" : "click";
   return own.filter((e) => e.kind === before && !own.some((x) => x.visit === e.visit && x.kind === kind));
@@ -38,6 +38,8 @@ export function newVisit(): string {
 }
 
 registerErrorText({
+  PATH_NOT_ALLOWED: "The consent does not cover which pages a visit opens.",
+  VISIT_OPTED_OUT: "This visit asked not to be measured. Nothing about it is stored any more.",
   DESTINATION_NOT_REGISTERED: "The page is not registered and approved for this brand.",
   LINK_NOT_IN_PIECE: "The published text does not link to this page.",
   PIECE_NOT_PUBLISHED: "A journey starts with a published piece.",

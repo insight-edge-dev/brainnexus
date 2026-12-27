@@ -134,6 +134,14 @@ def refuse(conn: Connection, tenant: str, amount: int, r: dict[str, Any]) -> NoR
     raise ClientError(409, "CREDITS_REFUSED", r["reason"])
 
 
+def used_by(conn: Connection, tenant: str, brand: str, start: Any, end: Any) -> list[dict[str, Any]]:
+    """What the client's credits of one brand were used for in a window. The transaction is scoped to the client, not to the brand."""
+    return [{"work": PIECES.get(r.pipeline, r.pipeline), "count": int(r.n), "microcredits": int(r.used)} for r in conn.execute(text(
+        "SELECT pipeline, sum(CASE WHEN unit_microcredits IS NULL THEN 1 ELSE settled_microcredits / unit_microcredits END) AS n, sum(settled_microcredits) AS used FROM credit_reservations WHERE tenant_id=:t AND brand_id"
+        " IS NULL AND used_by_brand_id=:b AND state='SETTLED' AND settled_microcredits > 0 AND closed_at >= CAST(:s AS timestamptz) AND closed_at <"
+        " CAST(:e AS timestamptz) GROUP BY pipeline ORDER BY pipeline"), {"t": tenant, "b": brand, "s": start, "e": end})]
+
+
 def release(conn: Connection, tenant: str, key: str, actor: str) -> None:
     """Give a hold back when its work never came into being."""
     cl.get_wallet(conn, tenant, None, lock=True)  # the wallet first, like everybody else

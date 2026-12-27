@@ -442,7 +442,7 @@ def test_studio_heygen_is_held_without_consent_and_readiness_is_honest(client, m
     assert j["job"]["state"] == "HELD" and j["decision"] == "HOLD" and j["cost_bound_microcredits"] is None
     assert j["cost_note"].startswith("PENDING_OWNER")
     rd = client.get(f"{M}/video/presenter/readiness", headers=H).json()
-    assert rd["real_execution_enabled"] is False and rd["heygen_rate_configured"] is False
+    assert rd["real_execution_enabled"] is False and rd["rate_configured"] is False
     assert any(x.startswith("REAL_EXECUTION_DISABLED") for x in rd["blockers"])
     assert any(x.startswith("AVATAR_CONSENT_MISSING") for x in rd["blockers"]) and rd["publish"] == "BLOCKED"
     c = client.post(f"{M}/video/presenter/jobs/{j['job']['job_id']}/cancel", headers=H, json={}).json()

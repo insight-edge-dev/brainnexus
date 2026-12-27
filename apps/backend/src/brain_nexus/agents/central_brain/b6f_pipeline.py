@@ -60,7 +60,8 @@ def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
 
 def b6f_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:
     fact = request_fact(req)
-    items = [_item("b6f_request", fact, f"request:{fact['workflow']} (caller data)", Trust.UNTRUSTED),
+    read = (fact.get(fact["workflow"].lower()) or {}).get("from_records")
+    items = [_item("b6f_request", fact, f"request:{fact['workflow']} ({'stored records, read by the server' if read else 'caller data'})", Trust.UNTRUSTED),
              _item("as_of", {"utc": _now()}, "system:clock")]
     if fact["workflow"] == "W31":
         items.append(_item("commercial_config", {"plan_catalog": cp.PLAN_CATALOG, "payment_gateway": cp.PAYMENT_GATEWAY,
@@ -226,6 +227,12 @@ def _rows(out: dict[str, Any], key: str, value: str) -> list[dict[str, Any]]:
     return [r for r in out.get("rows") or [] if r.get(key) == value]
 
 
+# the fields a step needs by its contract; with stored records they stay empty and are not looked at
+RECORDED_BLANK: dict[str, dict[int, dict[str, Any]]] = {
+    "W31": {1: {"plan_catalog": None, "subscription": None, "requests": []}, 2: {"gateway": None, "webhooks": []}, 3: {"invoice_policy": None, "invoices": []}},
+    "W32": {1: {"niche_config": {}, "lanes": []}, 2: {"probes": []}, 3: {}}}
+
+
 def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
                 execution_id: str = "") -> dict[str, Any]:
     wf = plan.workflow_id
@@ -235,6 +242,9 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
     by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
     idx = step.workflow_step_index
     prev = (by.get(idx - 1) or {}).get("sha256") if idx > 1 else None
+    if wf in ("W31", "W32") and d.get("from_records"):  # Mission 45: what the server read, nothing typed
+        return {"scope": scope, "recorded": d.get("recorded", []), **RECORDED_BLANK[wf][idx], **({"prior_sha256": prev} if idx > 1 else {}),
+                **({} if wf == "W32" and idx < 3 else {"as_of": as_of})}
     if wf == "W13":
         if idx == 1:
             return {"scope": scope, "queries": d.get("queries", [])}
