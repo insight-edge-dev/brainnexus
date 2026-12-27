@@ -252,7 +252,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     items = [it for it in items if wording.matches(clean_topic(it.get("title")), language)]
     rivals = _competitor_items(db, tenant, brand, [it["item_ref"] for it in items])
     try:
-        ins = category_insights.insights(db, p, tenant_id=tenant, brand_id=brand, now=now)
+        ins = category_insights.insights(db, p, tenant_id=tenant, brand_id=brand, now=now, for_ai=True)
         demand = {o["topic"]: float(o["score"]) for o in ins["opportunities"]["opportunities"]}
         rising = {t["topic"] for t in ins["trends"]["topics"] if t["direction"] in ("rising", "new")}
     except ClientError:

@@ -9,7 +9,7 @@ import { useCallback, useId, useState } from "react";
 import type { KnowledgeRunList, KnowledgeSourceIn, KnowledgeSourceList, KnowledgeSourceOut } from "../../contracts/generated";
 import { ldKey, sourcesApi } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
-import { BASIS_TEXT, TRUST_TEXT, basesFor, type Owner } from "../../lib/library-client";
+import { AI_USE_TEXT, BASIS_TEXT, NO_AI_ANSWER, TRUST_TEXT, aiUseBody, basesFor, type Owner } from "../../lib/library-client";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
@@ -17,6 +17,7 @@ import { Kv, SectionGate } from "../m41/common";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { DataTable, Drawer, StateTag } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
+import { AiUseDecide, AiUseField, AiUseList } from "./AiUse";
 import { KnowledgePage, type Area, type KnowledgePlace } from "./knowledge-place";
 
 type Kind = KnowledgeSourceOut["collector"];
@@ -62,6 +63,7 @@ function Sources({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
   const list = useSandbox<KnowledgeSourceList>(mode, load);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [decided, setDecided] = useState(0);
   const a = useAction();
   const shown = list.state.data?.sources.find((s) => s.source_id === open);
   return (
@@ -133,15 +135,16 @@ function Sources({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
                 ]}
               />
             </section>
+            {d.may_change || area === "client" ? <AiUseList key={decided} mode={mode} owner={place.owner} brands={place.brands} onChanged={list.refresh} /> : null}
           </>
         )}
       </SectionGate>
-      {shown ? <SourceDrawer key={shown.source_id} mode={mode} area={area} s={shown} owner={place.owner} mayChange={!!list.state.data?.may_change} onClose={() => setOpen(null)} onChanged={list.refresh} /> : null}
+      {shown ? <SourceDrawer key={shown.source_id} mode={mode} area={area} s={shown} owner={place.owner} mayChange={!!list.state.data?.may_change} onClose={() => setOpen(null)} onChanged={list.refresh} onDecided={() => (setDecided((n) => n + 1), list.refresh())} /> : null}
     </div>
   );
 }
 
-function SourceDrawer({ mode, area, s, owner, mayChange, onClose, onChanged }: { mode: ApiMode; area: Area; s: KnowledgeSourceOut; owner: Owner; mayChange: boolean; onClose: () => void; onChanged: () => void }) {
+function SourceDrawer({ mode, area, s, owner, mayChange, onClose, onChanged, onDecided }: { mode: ApiMode; area: Area; s: KnowledgeSourceOut; owner: Owner; mayChange: boolean; onClose: () => void; onChanged: () => void; onDecided: () => void }) {
   const id = useId();
   const api = apiOf(owner);
   const loadRuns = useCallback(() => apiOf(owner).runs(s.source_id), [owner, s.source_id]);
@@ -218,11 +221,19 @@ function SourceDrawer({ mode, area, s, owner, mayChange, onClose, onChanged }: {
         <Kv label="Last read" value={s.last_collected_at ? formatUtc(s.last_collected_at) : "Never"} />
         <Kv label="Next reading" value={s.next_collection_at ? formatUtc(s.next_collection_at) : byHand ? "Only when somebody adds something" : "Not planned"} testId="source-next" />
         <Kv label="Why we may use it" value={BASIS_TEXT[s.permission_basis as keyof typeof BASIS_TEXT] ?? "not reported"} />
+        <Kv label="May AI read it?" value={`${AI_USE_TEXT[s.ai_use][0]}. ${s.ai_use === "unknown" ? AI_USE_TEXT.unknown[2] : `${s.ai_use_by ?? "Somebody"}, ${s.ai_use_at ? formatUtc(s.ai_use_at) : "time not reported"}: ${s.ai_use_note ?? "no reason given"}`}`} testId="source-ai-use" />
         <Kv label="Terms" value={s.terms_reviewed_at ? `read on ${formatUtc(s.terms_reviewed_at)}` : "not read by a person yet"} />
         {s.compliance_notes ? <Kv label="Reference" value={s.compliance_notes} /> : null}
         {s.competitor_label ? <Kv label="About the competitor" value={s.competitor_label} /> : null}
         <Kv label="Added by" value={`${s.created_by}, ${formatUtc(s.created_at)}`} />
       </dl>
+      {mayChange && !over ? (
+        <>
+          <h3>May AI read it?</h3>
+          <p className="small muted">Your answer holds at once for everything it brought and will bring.</p>
+          <AiUseDecide owner={owner} items={[{ kind: "source", id: s.source_id }]} now={s.ai_use} onDone={onDecided} />
+        </>
+      ) : null}
       {mayChange && !over ? (
         <form
           className="stack"
@@ -305,7 +316,7 @@ function SourceDrawer({ mode, area, s, owner, mayChange, onClose, onChanged }: {
 
 function NewSource({ place, busy, onAdd }: { place: KnowledgePlace; busy: boolean; onAdd: (b: KnowledgeSourceIn) => void }) {
   const id = useId();
-  const [f, setF] = useState({ kind: "website_fetch" as Kind, name: "", node: "", url: "", terms: "", read: false, robots: "", basis: "", every: 1440, trust: "normal" as "high" | "normal" | "low", days: "", rival: "", ref: "" });
+  const [f, setF] = useState({ kind: "website_fetch" as Kind, name: "", node: "", url: "", terms: "", read: false, robots: "", basis: "", every: 1440, trust: "normal" as "high" | "normal" | "low", days: "", rival: "", ref: "", ai: NO_AI_ANSWER });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const net = READS.includes(f.kind);
   const web = (u: string) => /^https?:\/\/[^\s/]+\.[^\s/]+/i.test(u.trim());
@@ -330,7 +341,7 @@ function NewSource({ place, busy, onAdd }: { place: KnowledgePlace; busy: boolea
         onAdd({
           node_id: f.node, name: f.name.trim(), collector: f.kind as KnowledgeSourceIn["collector"], url: net ? f.url.trim() : null, terms_url: net ? f.terms.trim() : null, terms_reviewed: f.read,
           robots_policy: net ? (f.robots as "allowed") : "not_applicable", permission_basis: f.basis as KnowledgeSourceIn["permission_basis"], fetch_interval_minutes: f.every, trust: f.trust, fresh_for_days: days,
-          ...(f.ref.trim() ? { compliance_notes: f.ref.trim() } : {}), ...(f.rival.trim() ? { source_type: "competitor" as const, competitor_label: f.rival.trim() } : {}),
+          ...aiUseBody(f.ai), ...(f.ref.trim() ? { compliance_notes: f.ref.trim() } : {}), ...(f.rival.trim() ? { source_type: "competitor" as const, competitor_label: f.rival.trim() } : {}),
         });
       }}
     >
@@ -371,6 +382,7 @@ function NewSource({ place, busy, onAdd }: { place: KnowledgePlace; busy: boolea
             ))}
           </select>
         </div>
+        <AiUseField value={f.ai} onChange={(v) => set("ai", v)} />
         {net ? (
           <>
             <div className="field span-2">
