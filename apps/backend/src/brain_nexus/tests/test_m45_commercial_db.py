@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
@@ -504,6 +504,23 @@ def test_the_orders_of_one_file_are_added_up_and_an_order_without_a_file_is_name
     assert groups[sha]["orders"] == 2 and groups[sha]["total_usd_micro"] == 40 and rep["order_count"] == 2
     assert groups[None]["orders"] >= 1  # not linked to a file: its own line, not left out
     assert sum(g["orders"] for g in rep["groups"]) == rep["totals"]["orders"]
+    # a report asks for prices once, however many orders there are (36 real orders took 5 to 8 s before)
+    asked: list[str] = []
+
+    def count(_c, _cur, statement, *_rest) -> None:
+        asked.append(statement)
+
+    with db.scoped(T1) as conn:
+        got = [dict(r) for r in conn.execute(text(f"SELECT {orders.ORDER_COLS} FROM provider_requests WHERE tenant_id=:t AND idempotency_key = ANY(:k)"),
+                                             {"t": T1, "k": [r.idempotency_key for r in (*two, alone)]}).mappings()]
+        assert len(got) == 3
+        event.listen(conn, "before_cursor_execute", count)
+        orders.lock_prices(conn, got[0])
+        one = len(asked)
+        asked.clear()
+        orders.lock_prices(conn, *got)
+        assert one > 0 and len([x for x in asked if x.lstrip().startswith("SELECT")]) <= one
+        assert conn.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == T1  # back in the client's own scope
 
 
 def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811

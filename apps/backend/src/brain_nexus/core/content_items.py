@@ -857,9 +857,11 @@ class ContentCenter:
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+                complete = not content_index.pending(conn, tid)
             if brand is None or brand in brands:
-                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
-                    complete = content_index.refresh(self, tid)
+                if not complete:
+                    with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                        complete = content_index.refresh(self, tid)
                 yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
