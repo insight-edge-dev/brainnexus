@@ -41,6 +41,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
+import { AppName } from "../shell/Look";
 import { SeasonMark, useSeasons, type Seasons } from "../m45/Season";
 import "../m45/calendar.css";
 
@@ -76,7 +77,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Planning"
       title="Content Calendar"
-      subtitle="What is planned, on which channel and when. Brain Nexus proposes topics from the approved knowledge of the brand; a person approves every piece before it gets a publishing time. Nothing is sent from this page."
+      subtitle={<>What is planned, on which channel and when. <AppName /> proposes topics from the approved knowledge of the brand; a person approves every piece before it gets a publishing time. Nothing is sent from this page.</>}
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -896,7 +897,7 @@ function ConnectedCalendar() {
               </label>
             </>
           )}
-          {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let Brain Nexus propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
+          {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let <AppName /> propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
         </section>
 
         {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} seasons={seasons} onChanged={refreshAll} onClose={() => setSelected(null)} />}

@@ -459,7 +459,7 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
         who = svc.principal(authorization)
         p = call(for_client, svc.db, who, tenant_id, brand_id)
         if is_client(p):
-            raise SandboxError(403, "FORBIDDEN", "only the team of Brain Nexus sees how the agents work")
+            raise SandboxError(403, "FORBIDDEN", "only the team of the platform sees how the agents work")
         if p.scope.brand_id != brand_id:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if write and not (p.human and (p.roles & WRITE_ROLES or is_platform_admin(who))):

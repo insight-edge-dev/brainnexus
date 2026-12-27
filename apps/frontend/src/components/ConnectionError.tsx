@@ -2,6 +2,7 @@ import { usePathname } from "next/navigation";
 import { missingScope } from "../lib/scope-required";
 import type { SandboxErrorInfo } from "../lib/use-sandbox";
 import { ScopeRequired } from "./ScopeRequired";
+import { AppName } from "./shell/Look";
 import { Icon } from "./ui/Icon";
 import { SupportDetails } from "./ui/SupportDetails";
 
@@ -64,7 +65,7 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
         </h2>
         <p>
           {routeAbsent
-            ? "This version of Brain Nexus does not have it."
+            ? <>This version of <AppName /> does not have it.</>
             : "It does not exist, or it belongs to another organization or brand."}{" "}
           <strong>{error.message}</strong>
         </p>
@@ -108,7 +109,7 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
       <p>
         {unreadable
           ? "The service sent something in a form this page does not know, so nothing of it is shown. Your data is not changed."
-          : <>{answered ? "Something went wrong there. Your data is not changed by looking at this page." : "Brain Nexus cannot be reached at the moment."} <strong>{error.message}</strong></>}
+          : <>{answered ? "Something went wrong there. Your data is not changed by looking at this page." : <><AppName /> cannot be reached at the moment.</>} <strong>{error.message}</strong></>}
       </p>
       <p className="small">{answered ? "Try again. If it stays, give the details below to your administrator." : "Wait a moment and try again. On a development computer: start the services first."}</p>
       <div>
