@@ -25,7 +25,7 @@ import { InsightsPanel, QuarantinePanel, SourceHealthPanel } from "../m43/Knowle
 import { BrandGrantsPanel, ClientIntelPanel, ClientSharedPanel } from "./ClientKnowledgePanels";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
 import { MeaningPanel, SearchModeLine } from "./SearchByMeaning";
-import { LabelLine, LdHeader, LdStatus, LdTabs, LevelBadge, NoBrandInScope, ScopeNote, SyntheticMark, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, LevelBadge, NoBrandInScope, ScopeNote, SyntheticMark, ToneBadge } from "./common";
 
 type Tab = "overview" | "private" | "grants" | "shared" | "sources" | "insights" | "review";
 const TABS: { key: Tab; label: string }[] = [
@@ -44,7 +44,6 @@ function Header() {
       area="client"
       title="Knowledge levels"
       subtitle="What Brain Nexus may know about this brand and its subjects, level by level, and what it would use for a given question."
-      actions={<LdTabs area="client" current="/intelligence/knowledge" />}
     />
   );
 }
@@ -78,7 +77,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           <Header />
           <ScopeBar scope={scope} testId="knowledge-scope" />
           {!tenant || !brand ? (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="knowledge-no-brand" />
+            <NoBrandInScope scope={scope} testId="knowledge-no-brand" />
           ) : (
             <ResourceGate resources={[tax, niches]} header={null} loadingLabel="Loading the brand's category…" rows={2}>
               {() => {

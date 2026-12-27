@@ -20,6 +20,7 @@ import { usageApi, type CreditReservationRow } from "../../lib/usage-client";
 import { useRetryAll, type SandboxErrorInfo, type SandboxState } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -434,7 +435,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
         {offline ? null : <RealFigures what="credits" />}
         {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and runs" />}
         <Notice tone="info">
-          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}
+          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; what was really spent is on{" "}
           <Link href="/spend">Spend &amp; Usage</Link>.
         </Notice>
         <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
@@ -442,7 +443,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
         <Section s={recon.state} onRetry={recon.retry}>{(r) => <Reconciliation r={r} />}</Section>
         <Section s={ledger.state} onRetry={ledger.retry}>{(l) => <LedgerHistory l={l} />}</Section>
         <Section s={book.state} onRetry={book.retry}>{(b) => <PriceBook b={b} />}</Section>
-        <CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <OwnRecordsOnly><CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
         <Section s={runs.state} onRetry={runs.retry}>
           {(d) =>
             d.items.length === 0 ? (

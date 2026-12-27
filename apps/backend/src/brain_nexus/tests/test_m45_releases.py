@@ -18,6 +18,7 @@ from brain_nexus.core import release_manifest as RM
 from brain_nexus.core import release_records as RR
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.m44_support import RELEASES
+from brain_nexus.tests.wire import wire_errors
 
 OP, A = "platform-operator", "m45r"
 TOK: dict[str, str] = {}
@@ -37,7 +38,9 @@ def H(who: str) -> dict[str, str]:
 
 def ok(r, code=200):
     assert r.status_code == code, f"{r.status_code} {r.text[:600]}"
-    return r.json()
+    out = r.json()
+    assert R not in str(r.request.url) or wire_errors(out) == []
+    return out
 
 
 def no(r, status: int, code: str):

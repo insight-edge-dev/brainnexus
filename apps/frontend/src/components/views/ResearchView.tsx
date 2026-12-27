@@ -18,6 +18,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -420,9 +421,11 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
         {offline || !brand ? null : <ResearchHistory key={`${brand}|${items.map((r) => `${r.execution_id}${r.approval_decision ?? ""}`).join()}`} mode={mode} brand={brand} />}
         <section className="stack" data-testid="research-w02" aria-label="Older figures">
           <h2>Older figures</h2>
-          <EveryField open={offline || !!linkedW02} title="Enter figures with every field, or practice data">
-            <BackfillForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-          </EveryField>
+          <OwnRecordsOnly>
+            <EveryField open={offline || !!linkedW02} title="Enter figures with every field, or practice data">
+              <BackfillForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+            </EveryField>
+          </OwnRecordsOnly>
           {w02.length === 0 ? (
             <EmptyState icon="database" title="No figures yet" testId="w02-empty">
               Enter figures you already have, above.
@@ -433,9 +436,11 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
         </section>
         <section className="stack" data-testid="research-w03" aria-label="Observed demand">
           <h2>Observed demand</h2>
-          <EveryField open={offline || !!linkedW03} title="Enter signals with every field, or practice data">
-            <SignalsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-          </EveryField>
+          <OwnRecordsOnly>
+            <EveryField open={offline || !!linkedW03} title="Enter signals with every field, or practice data">
+              <SignalsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+            </EveryField>
+          </OwnRecordsOnly>
           {w03.length === 0 ? (
             <EmptyState icon="search" title="Nothing noticed yet" testId="w03-empty">
               Enter what you noticed, above.

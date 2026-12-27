@@ -98,20 +98,23 @@ SELECT up.root,
 
 # the production runs that list a file, with their approval: the words and the files belong to one run
 _RUNS = r"""
-SELECT m.sha #>> '{}' AS sha, e.execution_id, e.result->'state'->'draft_wording' AS draft, ap.decision, ap.approver_kind,
-       ap.approver_human, ap.approver_id, ap.asset_sha256 = e.result->'state'->>'payload_sha256' AS same_words,
+SELECT m.sha, e.execution_id, e.draft, ap.decision, ap.approver_kind,
+       ap.approver_human, ap.approver_id, ap.asset_sha256 = e.words AS same_words,
        (ap.expires_at IS NULL OR ap.expires_at > now()) AS live,
        (SELECT max(s.created_at) FROM approval_signoffs s WHERE s.tenant_id = ap.tenant_id
           AND s.approval_id = ap.approval_id AND s.decision = 'approve' AND s.content_version = ap.content_version) AS at,
        (SELECT max(a.created_at) FROM media_assets a WHERE a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id
-          AND a.sha256 = m.sha #>> '{}') AS stored
-  FROM brain_executions e
-  CROSS JOIN LATERAL (SELECT jsonb_path_query(e.result, '$.stages[*].media[*].asset_sha256') AS sha
-                      UNION SELECT jsonb_path_query(e.result, '$.state.package.files[*].sha256')) m
-  LEFT JOIN approvals ap ON ap.tenant_id = e.tenant_id AND ap.brand_id = e.brand_id
-                        AND ap.approval_id::text = e.result->'state'->>'approval_id'
- WHERE e.tenant_id = :t AND e.brand_id = :b AND e.objective->>'kind' = 'production_run_b9c' AND m.sha #>> '{}' = ANY(:s)
-   AND (CAST(:r AS text) IS NULL OR e.execution_id::text = :r)
+          AND a.sha256 = m.sha) AS stored
+  FROM (SELECT x.tenant_id, x.brand_id, x.execution_id, x.created_at, x.result, x.result->'state'->'draft_wording' AS draft,
+               x.result->'state'->>'payload_sha256' AS words, x.result->'state'->>'approval_id' AS approval
+          FROM brain_executions x
+         WHERE x.tenant_id = :t AND x.brand_id = :b AND x.objective->>'kind' = 'production_run_b9c'
+           AND (CAST(:r AS text) IS NULL OR x.execution_id::text = :r)
+        OFFSET 0) e  -- each large result is read once per run, not once per approval of the client
+  CROSS JOIN LATERAL (SELECT jsonb_path_query(e.result, '$.stages[*].media[*].asset_sha256') #>> '{}' AS sha
+                      UNION SELECT jsonb_path_query(e.result, '$.state.package.files[*].sha256') #>> '{}') m
+  LEFT JOIN approvals ap ON ap.tenant_id = e.tenant_id AND ap.brand_id = e.brand_id AND ap.approval_id::text = e.approval
+ WHERE m.sha = ANY(:s)
  ORDER BY e.created_at DESC
 """
 

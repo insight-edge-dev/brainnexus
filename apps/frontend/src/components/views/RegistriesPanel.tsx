@@ -163,9 +163,15 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
           </>
         )}
         {d.action === "RECORD" && registry === "destination" && (
-          <label className="row">
-            <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
-          </label>
+          <>
+            <div className="field">
+              <label htmlFor={`${id}-for`}>What the page is for (optional)</label>
+              <input id={`${id}-for`} className="input" maxLength={200} value={d.purpose} onChange={(e) => set({ purpose: e.target.value })} placeholder="For example: course about risk" data-testid="registry-page-purpose" />
+            </div>
+            <label className="row">
+              <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
+            </label>
+          </>
         )}
         {d.action === "RECORD" && registry === "link_rule" && (
           <label className="row">
@@ -185,7 +191,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
           <input id={`${id}-note`} className="input" maxLength={1000} value={d.note} onChange={(e) => set({ note: e.target.value })} />
         </div>
       </div>
-      <p className="muted small">{meta.hint} A recorded entry waits for a different human sandbox_approver; it never publishes anything.</p>
+      <p className="muted small">{meta.hint} A recorded entry waits for a second person who may approve; it never publishes anything.</p>
       <FormErrors errors={errors} testId="registry-errors" />
       <div className="btn-row">
         <button type="submit" className="btn btn-primary" disabled={busy || errors.length > 0 || disabledReason !== null} data-testid="registry-submit">
@@ -197,7 +203,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
       {done && (
         <Notice tone="ok">
           <span role="status" data-testid="registry-recorded">
-            Recorded {done.action} for <code>{done.subject_key}</code>: {REGISTRY_STATUS_TEXT[done.status]}.
+            {done.action === "REVOKE" ? "Withdrawn" : "Recorded"}: <code>{done.subject_key}</code>. {REGISTRY_STATUS_TEXT[done.status]}.
           </span>
         </Notice>
       )}

@@ -19,6 +19,7 @@ import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
 import { MOCK_CONTINUITY_RUNS, MOCK_LIFECYCLE_RUNS } from "../../mock/guardian";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, FormErrors, errText, lenErr, newKey, SubmissionOutcome, useActor } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -219,7 +220,7 @@ export function GuardianView({ mode, workflow }: { mode: ApiMode; workflow: Guar
             <div className="stack" data-testid="guardian-console" data-workflow={workflow}>
               {offline && <OfflineSampleNotice what={`${workflow} Guardian runs`} />}
               <BrandSelect id={`${workflow}-brand`} brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
-              <CheckForm wf={workflow} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+              <OwnRecordsOnly><CheckForm wf={workflow} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
               {items.length === 0 ? (
                 <EmptyState icon="shield" title={`No ${workflow} runs yet`} testId="guardian-empty">
                   Run a check above. What was never recorded counts as not known, never as good.

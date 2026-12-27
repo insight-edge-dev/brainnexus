@@ -104,6 +104,21 @@ test("/demo shows an honest empty state with the demo commands when no run exist
   expect(calls).toEqual([]);
 });
 
+test("/demo keeps to the window with a run of many long names", async ({ page }) => {
+  rmSync(DIR, { recursive: true, force: true });
+  mkdirSync(path.join(DIR, RUN), { recursive: true });
+  const one = manifest().scenarios[0];
+  const many = ["whatsapp", "carousel", "youtube_short", "youtube_long", "article", "newsletter", "campaign"].map((scenario) => ({ ...one, scenario, media: [], report: null }));
+  writeFileSync(path.join(DIR, RUN, "demo_manifest.json"), JSON.stringify(manifest({ scenarios: many })));
+  await noBackend(page);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/demo");
+    await expect(page.getByTestId("demo-run-select")).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+  }
+});
+
 test("/demo lists a run, shows 14 stages with holds as holds, previews and downloads synthetic media", async ({ page }) => {
   writeRun();
   const calls = await noBackend(page);

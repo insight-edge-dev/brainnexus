@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, T, account, client, err, installM37, posts, summary, type Call, type Reply } from "./fixtures/m37-backend";
+import { usable } from "./fixtures/a11y";
 import { m38Gets, member } from "./fixtures/m38-backend";
 
 const C = "clients/fx-client-a";
@@ -229,6 +230,7 @@ test.describe("launching a client", () => {
     await page.goto("/onboarding");
     await expect(page.getByTestId("read-only")).toBeVisible();
     for (const gone of ["add-brand", "add-property", "step-save", "people", "ws-invitations"]) await expect(page.getByTestId(gone)).toHaveCount(0);
+    await usable(page, "launch, reader");
   });
 
   test("a failed load says so and can be repeated; no client says so too", async ({ page }) => {
@@ -309,6 +311,7 @@ test.describe("access of one person", () => {
     await page.goto("/workspace?tab=team");
     await page.locator('[data-testid="team-row"][data-actor="fx-approver"]').getByTestId("team-access").click();
     await expect(page.getByTestId("access-now")).toContainText("Sees every brand, also new ones.");
+    await usable(page, "access of a person");
     await page.getByTestId("access-none").click();
     await page.getByTestId("access-new-brands").uncheck();
     await page.getByTestId("access-pick-fx-brand-a").check();

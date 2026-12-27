@@ -13,6 +13,7 @@ import type {
   ManualEvidenceResult,
 } from "../../contracts/generated";
 import { MOCK_EVIDENCE_DEFINITIONS, MOCK_TENANTS, PLATFORM_ROWS } from "../../mock/data";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
@@ -754,7 +755,7 @@ function ConnectedEvidence() {
         ) : (
           <>
             <DefinitionsCard defs={d} />
-            <EvidenceForm key={`${brand}:${channel.channel_id}`} brandId={brand} channel={channel} defs={d} offline={false} onDone={list.refresh} />
+            <OwnRecordsOnly><EvidenceForm key={`${brand}:${channel.channel_id}`} brandId={brand} channel={channel} defs={d} offline={false} onDone={list.refresh} /></OwnRecordsOnly>
           </>
         )}
         <SnapshotList items={items} />
@@ -787,7 +788,7 @@ function OfflineEvidence() {
         </div>
         <DefinitionsCard defs={defs} offline />
         {hydrated ? (
-          <EvidenceForm key={channel.channel_id} brandId={brand.brand_id} channel={channel} defs={defs} offline onDone={() => undefined} />
+          <OwnRecordsOnly><EvidenceForm key={channel.channel_id} brandId={brand.brand_id} channel={channel} defs={defs} offline onDone={() => undefined} /></OwnRecordsOnly>
         ) : (
           <LoadingState label="Preparing the form…" rows={1} />
         )}

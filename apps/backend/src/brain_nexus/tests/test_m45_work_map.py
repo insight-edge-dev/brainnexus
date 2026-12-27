@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.core.guardian import alerts as AL
+from brain_nexus.core.work_holds import clear
 from brain_nexus.core.work_map import KEYS, STATES, advise, state_of
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
@@ -240,6 +241,19 @@ def test_the_list_of_what_is_on_hold(c, piece):
         "kind": "hold", "ref": piece, "assignee": "m45w-author", "note": "I write it again"}))["current"]
     row = next(x for x in ok(c.get(HOLDS, headers=H("author")))["items"] if x["content_id"] == piece)
     assert row["assignment"]["assignment_id"] == given["assignment_id"]
+
+
+def test_the_reason_of_a_hold_is_in_words_for_people():
+    for code in ("TOPIC_ALREADY_PLANNED", "CATEGORY_NOT_ON_RECORD", "CALENDAR_CONFLICT", "ILLEGAL_TRANSITION"):
+        for lead in ("", "HTTP 409 ", "HTTP 409 (expected (200, 201)) "):
+            why, nxt = clear(f"{lead}{code}: raw words", "x")
+            assert code not in why and "HTTP" not in why and "raw" not in why and nxt, (lead, why)
+    assert clear("claim c1 unsupported; claim c2 unsupported", None)[0].startswith("2 statements")
+    assert clear("copy checks failing: ['too_long', 'no_source']", None)[0] == "The check of the words found: too long, no source."
+    # an unknown reason is not hidden, and an unknown action is not replaced
+    assert clear("the opening is too long", "ask the author") == ("The opening is too long", "ask the author")
+    assert clear("HTTP 500 SOMETHING_NEW: the disk is full", None) == ("The disk is full", None)
+    assert clear("", None) == ("", None)
 
 
 def test_the_worst_thing_decides():

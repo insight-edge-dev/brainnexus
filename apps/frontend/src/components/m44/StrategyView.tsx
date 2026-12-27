@@ -14,14 +14,14 @@ import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, newKey } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
-import { LdTabs, NoBrandInScope, ToneBadge } from "../m41ld/common";
+import { NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
 const TONE = { DRAFT: "idle", SUBMITTED: "warn", APPROVED: "ok", REJECTED: "bad", WITHDRAWN: "idle" } as const;
 
 function Header() {
-  return <PageHeader title="Content strategy" subtitle="What this brand's content is for, about which subjects, in which formats and how often. The approved version guides planning, the calendar and every script." actions={<LdTabs area="client" current="/workspace/strategy" />} />;
+  return <PageHeader title="Content strategy" subtitle="What this brand's content is for, about which subjects, in which formats and how often. The approved version guides planning, the calendar and every script." />;
 }
 
 export function StrategyView({ mode }: { mode: ApiMode }) {
@@ -45,7 +45,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           <Header />
           <ScopeBar scope={scope} testId="strategy-scope" />
           {!brand ? (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="strategy-no-brand">
+            <NoBrandInScope scope={scope} testId="strategy-no-brand">
               A content strategy belongs to a brand. Add a brand in the workspace first.
             </NoBrandInScope>
           ) : (

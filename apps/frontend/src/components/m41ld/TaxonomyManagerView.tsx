@@ -37,7 +37,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdStatus, LdTabs, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, ToneBadge } from "./common";
 
 const ADMIN = { anyOf: ["platform_admin"], what: "Taxonomy management" } as const;
 
@@ -47,7 +47,6 @@ function Header() {
       area="platform"
       title="Category taxonomy"
       subtitle="The subject areas for clients and brands: industry, category, subcategory and niche. A retired area stays readable but can no longer be chosen."
-      actions={<LdTabs area="platform" current="/platform/taxonomy" />}
     />
   );
 }

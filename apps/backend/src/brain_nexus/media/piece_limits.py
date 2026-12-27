@@ -36,6 +36,7 @@ SCRIPTS = 2          # requests to the language model: the script and one repair
 
 MOST: dict[str, Most] = {
     "educational_graphic": Most(), "social_static": Most(), "financial_infographic": Most(), "youtube_thumbnail": Most(),
+    "text_only": Most(pictures=0),  # Mission 45: a WhatsApp update of words only: the script and nothing else
     "carousel": Most(pictures=6),
     "faceless_short": Most(pictures=6, speeches=6, speech_characters=1_600),
     "presenter_short": Most(pictures=5, speeches=5, speech_characters=1_500, clips=3, clip_seconds=45, longest_clip=18),

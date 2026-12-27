@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { ClientSelectionView, CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
+import { usable } from "./fixtures/a11y";
 import { installM37, posts } from "./fixtures/m37-backend";
 import { CID, m41Gets } from "./fixtures/m41-backend";
 
@@ -117,6 +118,7 @@ test("only the receipt of exactly the approved version counts as published", asy
   await open(page, /Passport/, {});
   const rows = page.getByTestId("passport-publications").getByRole("listitem");
   await expect(rows.nth(0)).toContainText("confirmed by the platform");
+  await usable(page, "a piece, passport");
   await expect(rows.nth(1)).toContainText("another version than the approved one");
   await expect(rows.nth(1)).not.toContainText("confirmed");
   await expect(rows.nth(2)).toContainText("practice, not a publication");
@@ -160,10 +162,12 @@ for (const [width, height] of SIZES) {
     await open(page, /Languages/, { "client-studio/selections": selections(), "search-figures": figures, [D]: derived({ translations: [translation()], shorts: [short()] }) });
     await expect(page.getByTestId("short")).toBeVisible();
     expect(await fits()).toBeLessThanOrEqual(0);
+    if (width === SIZES[0][0]) await usable(page, "a piece, languages");
     for (const [path, id] of [["/client-studio", "selection"], ["/search-figures", "search-source"]]) {
       await page.goto(path);
       await expect(page.getByTestId(id)).toBeVisible();
       expect(await fits(), path).toBeLessThanOrEqual(0);
+      if (width === SIZES[0][0]) await usable(page, path);
     }
   });
 }

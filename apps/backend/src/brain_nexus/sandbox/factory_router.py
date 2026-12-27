@@ -16,7 +16,7 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -36,6 +36,7 @@ from brain_nexus.agents.central_brain.skills_factory import (
     W22_GATES,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import brand_places_router
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -77,7 +78,7 @@ def factory_summary(view: dict[str, Any], decision: str | None = None, in_force:
 
 
 def build_factory_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/factory")
+    r = APIRouter(prefix="/sandbox/v1/factory", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
