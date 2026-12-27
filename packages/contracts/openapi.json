@@ -1063,6 +1063,142 @@
         "title": "ActivationPhaseIn",
         "type": "object"
       },
+      "ActiveTime": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "hours",
+          "visits"
+        ],
+        "title": "ActiveTime",
+        "type": "object"
+      },
+      "ActiveTimes": {
+        "additionalProperties": false,
+        "description": "At which times of the day readers opened the links of published pieces, on the clock of the channel.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "channel",
+              "platform"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "channel_id": {
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "plan_slots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plan Slots",
+            "type": "array"
+          },
+          "plan_text": {
+            "title": "Plan Text",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "since_days": {
+            "title": "Since Days",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "known",
+              "none",
+              "too_few"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "times": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveTime"
+            },
+            "title": "Times",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel_id",
+          "platform",
+          "timezone",
+          "state",
+          "basis",
+          "since_days",
+          "visits",
+          "days",
+          "pieces",
+          "times",
+          "text",
+          "plan_slots",
+          "plan_text"
+        ],
+        "title": "ActiveTimes",
+        "type": "object"
+      },
+      "ActiveTimesList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveTimes"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ActiveTimesList",
+        "type": "object"
+      },
       "ActivityEntry": {
         "additionalProperties": false,
         "properties": {
@@ -25659,7 +25795,8 @@
               "qualified",
               "conversion",
               "reversal",
-              "opt_out"
+              "opt_out",
+              "page"
             ],
             "title": "Kind",
             "type": "string"
@@ -25931,6 +26068,13 @@
             "title": "Name",
             "type": "string"
           },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/JourneyPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
           "piece": {
             "title": "Piece",
             "type": "string"
@@ -25984,6 +26128,7 @@
           "expires_on",
           "practice",
           "stopped",
+          "paths",
           "qualified",
           "figures"
         ],
@@ -48336,6 +48481,53 @@
         "title": "JourneyChoices",
         "type": "object"
       },
+      "JourneyPath": {
+        "additionalProperties": false,
+        "description": "The registered pages that visits opened after the page of the journey, as sums.",
+        "properties": {
+          "how": {
+            "enum": [
+              "reported",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/PageMove"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageVisits"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "rare": {
+            "description": "pages that too few visits opened to be listed",
+            "title": "Rare",
+            "type": "integer"
+          },
+          "visits": {
+            "description": "visits that went on to another registered page",
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "visits",
+          "pages",
+          "moves",
+          "rare"
+        ],
+        "title": "JourneyPath",
+        "type": "object"
+      },
       "JourneyPiece": {
         "additionalProperties": false,
         "properties": {
@@ -68669,6 +68861,49 @@
         "title": "PageLinks",
         "type": "object"
       },
+      "PageMove": {
+        "additionalProperties": false,
+        "properties": {
+          "came_from": {
+            "title": "Came From",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "came_from",
+          "page",
+          "visits"
+        ],
+        "title": "PageMove",
+        "type": "object"
+      },
+      "PageVisits": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "visits"
+        ],
+        "title": "PageVisits",
+        "type": "object"
+      },
       "PaidOffer": {
         "properties": {
           "by_provider": {
@@ -76867,6 +77102,278 @@
           "usage"
         ],
         "title": "PlaygroundTryHit",
+        "type": "object"
+      },
+      "Playlist": {
+        "additionalProperties": false,
+        "description": "``in_force``: approved, and at least two of its videos are still active.",
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "active_videos": {
+            "title": "Active Videos",
+            "type": "integer"
+          },
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PENDING_REVIEW",
+              "REJECTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistVideo"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "entry_id",
+          "status",
+          "author_id",
+          "created_at",
+          "decided_by",
+          "title",
+          "about",
+          "account_id",
+          "videos",
+          "practice",
+          "active_videos",
+          "in_force"
+        ],
+        "title": "Playlist",
+        "type": "object"
+      },
+      "PlaylistAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "name"
+        ],
+        "title": "PlaylistAccount",
+        "type": "object"
+      },
+      "PlaylistSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "videos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Videos",
+            "type": "array"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "practice",
+          "title",
+          "why",
+          "videos"
+        ],
+        "title": "PlaylistSuggestion",
+        "type": "object"
+      },
+      "PlaylistVideo": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "content_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "job_id",
+          "account_id",
+          "title",
+          "practice",
+          "active",
+          "why_not",
+          "content_id",
+          "link"
+        ],
+        "title": "PlaylistVideo",
+        "type": "object"
+      },
+      "Playlists": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "largest": {
+            "title": "Largest",
+            "type": "integer"
+          },
+          "playlists": {
+            "items": {
+              "$ref": "#/components/schemas/Playlist"
+            },
+            "title": "Playlists",
+            "type": "array"
+          },
+          "smallest": {
+            "title": "Smallest",
+            "type": "integer"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistVideo"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "accounts",
+          "videos",
+          "playlists",
+          "suggestions",
+          "smallest",
+          "largest"
+        ],
+        "title": "Playlists",
         "type": "object"
       },
       "PolicyChangeCreate": {
@@ -93524,7 +94031,8 @@
               "next_step",
               "discovery",
               "audience",
-              "origin"
+              "origin",
+              "playlist"
             ],
             "title": "Registry",
             "type": "string"
@@ -140983,6 +141491,89 @@
           }
         },
         "summary": "Calendar"
+      }
+    },
+    "/sandbox/v1/calendar/active-times": {
+      "get": {
+        "description": "When readers come, per channel, and which times a plan proposed now would use.",
+        "operationId": "times_sandbox_v1_calendar_active_times_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveTimesList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Times"
       }
     },
     "/sandbox/v1/calendar/config": {
@@ -220699,6 +221290,92 @@
         "summary": "Requeue"
       }
     },
+    "/sandbox/v1/playlists": {
+      "get": {
+        "description": "Nothing is read from or made at YouTube.",
+        "operationId": "kept_playlists_sandbox_v1_playlists_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlists"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kept Playlists",
+        "tags": [
+          "growth"
+        ]
+      }
+    },
     "/sandbox/v1/policy": {
       "get": {
         "operationId": "state_sandbox_v1_policy_get",
@@ -226946,7 +227623,8 @@
                 "next_step",
                 "discovery",
                 "audience",
-                "origin"
+                "origin",
+                "playlist"
               ],
               "title": "Registry",
               "type": "string"
@@ -227075,7 +227753,8 @@
                 "next_step",
                 "discovery",
                 "audience",
-                "origin"
+                "origin",
+                "playlist"
               ],
               "title": "Registry",
               "type": "string"
@@ -227174,7 +227853,8 @@
                 "next_step",
                 "discovery",
                 "audience",
-                "origin"
+                "origin",
+                "playlist"
               ],
               "title": "Registry",
               "type": "string"

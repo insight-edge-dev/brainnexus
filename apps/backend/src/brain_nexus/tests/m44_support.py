@@ -111,11 +111,13 @@ def drop_publishing_facts(c) -> None:
     if c.execute(text("SELECT to_regclass('unknown_results')")).scalar() is None:
         return
     c.execute(text("DELETE FROM unknown_results"))
+    if c.execute(text("SELECT to_regclass('visit_pages')")).scalar():  # 0100
+        c.execute(text("DELETE FROM visit_pages"))
     if c.execute(text("SELECT to_regclass('visit_opt_outs')")).scalar():  # 0098
         c.execute(text("DELETE FROM visit_opt_outs"))
     c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
-    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin'))"))
-    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin')"))
+    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'playlist'))"))
+    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'playlist')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
     if c.execute(text("SELECT to_regclass('youtube_video_viewing')")).scalar():
         c.execute(text("DELETE FROM youtube_video_viewing"))

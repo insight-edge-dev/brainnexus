@@ -72,6 +72,9 @@ export function TrendChart({ label, now, before, days, unit, empty, step = "Day"
   const b = before ? scaleOf(pts(before), W, H, { min: 0, max: top, count: days.length }) : null;
   const x = (i: number) => (days.length > 1 ? (i / (days.length - 1)) * W : W / 2);
   const say = (v: number | null | undefined) => (v === null || v === undefined ? "not measured" : `${v.toLocaleString("en")}${unit ? ` ${unit}` : ""}`);
+  // a value without a neighbour makes no line: it stands as a point, and the only one of the chart with its value beside it
+  const alone = now.flatMap((v, i) => (v !== null && (now[i - 1] ?? null) === null && (now[i + 1] ?? null) === null ? [{ i, v }] : []));
+  const only = now.filter((v) => v !== null).length === 1;
   const move = (d: number) => setAt((i) => Math.min(days.length - 1, Math.max(0, (i ?? (d > 0 ? -1 : days.length)) + d)));
   return (
     <div data-testid="trend">
@@ -86,7 +89,7 @@ export function TrendChart({ label, now, before, days, unit, empty, step = "Day"
       ) : (
         <div
           className="chart" role="img" tabIndex={0}
-          aria-label={`${label}. ${days[0]} to ${days[days.length - 1]}. ${at === null ? `Use the arrow keys to read ${step === "Hour" ? "an" : "a"} ${step.toLowerCase()}.` : `${days[at]}: ${say(now[at])}`}`}
+          aria-label={`${label}. ${days[0]} to ${days[days.length - 1]}. ${only ? `Only ${days[alone[0].i]} is known: ${say(alone[0].v)}. ` : ""}${at === null ? `Use the arrow keys to read ${step === "Hour" ? "an" : "a"} ${step.toLowerCase()}.` : `${days[at]}: ${say(now[at])}`}`}
           onKeyDown={(e) => { if (e.key === "ArrowRight") move(1); else if (e.key === "ArrowLeft") move(-1); else return; e.preventDefault(); }}
           onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(nearest((e.clientX - r.left) / r.width, days.length)); }}
           onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}
@@ -98,6 +101,16 @@ export function TrendChart({ label, now, before, days, unit, empty, step = "Day"
             <path className="chart-line" d={linePath(a.points)} />
             {at !== null ? <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="var(--ink-3)" strokeWidth="1" vectorEffect="non-scaling-stroke" /> : null}
           </svg>
+          {alone.map(({ i, v }) => (
+            <span key={i} data-testid="trend-point" aria-hidden="true" style={{ position: "absolute", left: `${(x(i) / W) * 100}%`, top: H - (v / top) * H, width: 0, height: 0, pointerEvents: "none" }}>
+              <i style={{ position: "absolute", left: x(i) === 0 ? 0 : x(i) === W ? -10 : -5, top: v === top ? 0 : -5, width: 10, height: 10, borderRadius: "50%", background: "var(--accent)" }} />
+              {only && at === null ? (
+                <span className="small" style={{ position: "absolute", top: v === top ? -4 : v / top < 0.15 ? -22 : -9, whiteSpace: "nowrap", ...(i > (days.length - 1) / 2 ? { right: 16 } : { left: 16 }) }}>
+                  <strong>{say(v)}</strong> <span className="muted">{days[i]}</span>
+                </span>
+              ) : null}
+            </span>
+          ))}
           {at !== null ? (
             <div className="chart-tip" style={at > days.length / 2 ? { right: `${100 - (x(at) / W) * 100 + 2}%` } : { left: `${(x(at) / W) * 100 + 2}%` }}>
               <strong>{days[at]}</strong><br />{say(now[at])}{before ? <><br /><span className="muted">before: {say(before[at])}</span></> : null}

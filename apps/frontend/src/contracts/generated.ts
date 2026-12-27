@@ -174,6 +174,33 @@ export interface ActivationPhaseIn {
   "phase": "P0" | "P1" | "P2" | "P3";
 }
 
+export interface ActiveTime {
+  "end": string;
+  "hours": number;
+  "start": string;
+  "visits": number;
+}
+
+export interface ActiveTimes {
+  "basis": "channel" | "platform";
+  "channel_id": string;
+  "days": number;
+  "pieces": number;
+  "plan_slots": string[];
+  "plan_text": string;
+  "platform": string;
+  "since_days": number;
+  "state": "known" | "none" | "too_few";
+  "text": string;
+  "times": ActiveTime[];
+  "timezone": string;
+  "visits": number;
+}
+
+export interface ActiveTimesList {
+  "items": ActiveTimes[];
+}
+
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
@@ -3972,7 +3999,7 @@ export interface ConversionAck {
   "counted": boolean;
   "duplicate": boolean;
   "event_id": string;
-  "kind": "click" | "qualified" | "conversion" | "reversal" | "opt_out";
+  "kind": "click" | "qualified" | "conversion" | "reversal" | "opt_out" | "page";
   "origin": "known" | "unknown";
   "practice": boolean;
 }
@@ -4016,6 +4043,7 @@ export interface ConversionJourney {
   "job_id": string;
   "journey": string;
   "name": string;
+  "paths": JourneyPath[];
   "piece": string;
   "platform": string;
   "practice": boolean;
@@ -7645,6 +7673,16 @@ export interface JourneyChoices {
   "sources": JourneySource[];
 }
 
+export interface JourneyPath {
+  "how": "reported" | "practice";
+  "moves": PageMove[];
+  "pages": PageVisits[];
+  /** pages that too few visits opened to be listed */
+  "rare": number;
+  /** visits that went on to another registered page */
+  "visits": number;
+}
+
 export interface JourneyPiece {
   "destinations": string[];
   "job_id": string;
@@ -10736,6 +10774,17 @@ export interface PageLinks {
   "video"?: VideoRef | null;
 }
 
+export interface PageMove {
+  "came_from": string;
+  "page": string;
+  "visits": number;
+}
+
+export interface PageVisits {
+  "page": string;
+  "visits": number;
+}
+
 export interface PaidOffer {
   "by_provider": OfferProvider[];
   "code_needed": boolean;
@@ -12118,6 +12167,56 @@ export interface PlaygroundTryHit {
   "title"?: string | null;
   "usage": string;
   "version"?: number | null;
+}
+
+export interface Playlist {
+  "about": string;
+  "account_id": string;
+  "active_videos": number;
+  "author_id": string;
+  "created_at": string;
+  "decided_by": string | null;
+  "entry_id": string;
+  "in_force": boolean;
+  "key": string;
+  "practice": boolean;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "title": string;
+  "videos": PlaylistVideo[];
+}
+
+export interface PlaylistAccount {
+  "account_id": string;
+  "name": string;
+}
+
+export interface PlaylistSuggestion {
+  "account_id": string;
+  "practice": boolean;
+  "title": string;
+  "videos": string[];
+  "why": string;
+}
+
+export interface PlaylistVideo {
+  "account_id": string;
+  "active": boolean;
+  "content_id": string | null;
+  "job_id": string;
+  "link": string | null;
+  "practice": boolean;
+  "title": string;
+  "why_not": string | null;
+}
+
+export interface Playlists {
+  "accounts": PlaylistAccount[];
+  "brand_id": string;
+  "largest": number;
+  "playlists": Playlist[];
+  "smallest": number;
+  "suggestions": PlaylistSuggestion[];
+  "videos": PlaylistVideo[];
 }
 
 export interface PolicyChangeCreate {
@@ -14729,7 +14828,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "playlist";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;

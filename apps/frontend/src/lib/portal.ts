@@ -41,7 +41,7 @@ function catalog(): Map<string, NavEntry> {
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
   { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"] },
-  { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published"] },
+  { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published", "/content/playlists"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/search-figures", "/cockpit"] },
   { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
@@ -62,7 +62,7 @@ const OWN: Record<string, NavEntry> = {
 };
 
 const CLIENT: Layout = [
-  { label: "Workspace", items: ["/", "/content", OWN.work, "/activity", "/content/requests", "/calendar", "/approvals", "/media/library", "/content/published"] },
+  { label: "Workspace", items: ["/", "/content", OWN.work, "/activity", "/content/requests", "/calendar", "/approvals", "/media/library", "/content/published", "/content/playlists"] },
   { label: "Brand", items: ["/universe", OWN.brand, "/settings/content", OWN.presenter, OWN.channels] },
   { label: "Automation", items: ["/automations", "/executions"] },
   { label: "Results", items: [OWN.performance, OWN.reports] },
